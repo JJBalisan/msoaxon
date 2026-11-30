@@ -48,9 +48,10 @@ TABLES = {
     "inhibition_window": "scripts/inhibition_window.py",
     "event_protocols": "scripts/event_protocols.py",
 }
-# the start of _fast.resolve's warning when a mode falls back to "exact";
-# the filter matches it as a prefix, the log scan anywhere
-FALLBACK = '{} asked for, but the msoaxon-fast extension'
+# the start of _fast.resolve's warning when a mode falls back to "exact",
+# which the filter matches as a prefix (PYTHONWARNINGS splits on commas, so
+# it must hold none); the log scan looks for FALLBACK_RAN anywhere
+FALLBACK = "{} asked for"
 FALLBACK_RAN = 'running mode="exact"'
 
 

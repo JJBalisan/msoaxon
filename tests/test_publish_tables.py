@@ -75,7 +75,10 @@ def test_refuses_a_mode_that_cannot_run(pt, tmp_path, monkeypatch):
 
 
 def test_child_warning_fallback_fails_the_run(pt, tmp_path, monkeypatch):
-    child = _child(tmp_path, f"warnings.warn({FALLBACK!r})\n")
+    """The warning itself stops the child, before it can finish."""
+    child = _child(
+        tmp_path, f"warnings.warn({FALLBACK!r})\nprint('child finished')\n"
+    )
     monkeypatch.setattr(pt, "TABLES", {"t": str(child)})
     out = tmp_path / "out"
     with pytest.raises(SystemExit) as e:
@@ -85,6 +88,9 @@ def test_child_warning_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     assert rec["exit_status"] != 0
     assert rec["mode_asked"] == "native"
     assert rec["mode_ran"] != "native"
+    log = (out / "t.txt").read_text()
+    assert "Invalid -W option" not in log  # the filter parsed
+    assert "child finished" not in log  # and raised
 
 
 def test_printed_fallback_fails_the_run(pt, tmp_path, monkeypatch):
