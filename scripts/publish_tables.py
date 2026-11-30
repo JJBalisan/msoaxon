@@ -3,8 +3,7 @@
     uv run scripts/publish_tables.py --out-dir figures/tables
 
 Each table is one of the repo's own scripts, run here as a subprocess in
-native mode (--mode native, so the run fails loudly if the extension is
-missing rather than falling back to the reference):
+native mode by default:
 
 - na_availability: scripts/na_availability.py, the 2 x 2 of #79 (rest
   {-68, -58} x somatic Na V-half {-62.5, -77}, both models);
@@ -13,11 +12,23 @@ missing rather than falling back to the reference):
 - event_protocols: scripts/event_protocols.py, the four protocol tables of
   #78.
 
-For each it writes <out-dir>/<name>.txt (the script's output) and adds an
-entry to <out-dir>/provenance.json: the commit (and whether the tree was
-clean), the exact command, the wall time, the host's CPU count and the exit
-status. --only runs a subset; extra arguments after -- go to every script
-(for example -- --quick for a smoke test).
+A table published as native must have run native. msoaxon falls back to
+mode="exact" with a warning when the extension cannot run, so this driver
+
+- refuses to start (exit 2, nothing run) when the asked-for mode would not
+  run in this environment (msoaxon._fast.effective);
+- turns that fallback warning into an error in every child and its pool
+  workers (PYTHONWARNINGS), and also fails a child whose log shows it;
+- records the mode asked for and the mode that ran, and exits 1 if any
+  table failed.
+
+For each table it writes <out-dir>/<name>.txt (the script's output) and an
+entry in <out-dir>/provenance.json: the commit, its tree hash (which a
+squash merge keeps, though it orphans the commit), whether the tree was
+clean, the exact command, the wall time, the CPU count, the exit status
+and the modes. --out-dir resolves against the caller's working directory.
+--only runs a subset; arguments after -- go to every script (for example
+-- --quick for a smoke test).
 """
 
 import argparse
@@ -29,12 +40,18 @@ import subprocess
 import sys
 import time
 
+from msoaxon import _fast
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TABLES = {
     "na_availability": "scripts/na_availability.py",
     "inhibition_window": "scripts/inhibition_window.py",
     "event_protocols": "scripts/event_protocols.py",
 }
+# the start of _fast.resolve's warning when a mode falls back to "exact";
+# the filter matches it as a prefix, the log scan anywhere
+FALLBACK = '{} asked for, but the msoaxon-fast extension'
+FALLBACK_RAN = 'running mode="exact"'
 
 
 def git(*args: str) -> str:
@@ -57,43 +74,66 @@ def run_one(
 
     Args:
         name: A key of TABLES.
-        out: The output directory.
+        out: The output directory, absolute.
         mode: The solver mode passed to the script.
         extra: Further arguments for the script.
 
     Returns:
-        The provenance record of the run.
+        The provenance record of the run; exit_status is nonzero if the
+        script failed or fell back from mode.
     """
     sub = out / name
-    cmd = [
-        sys.executable,
-        TABLES[name],
-        "--out-dir",
-        str(sub),
-        "--mode",
-        mode,
-        *extra,
-    ]
+    log_path = out / f"{name}.txt"
+    script = REPO / TABLES[name]  # an absolute entry stays as it is
+    cmd = [sys.executable, str(script), "--out-dir", str(sub)]
+    cmd += ["--mode", mode, *extra]
+    env = dict(os.environ)
+    if mode != "exact":
+        asked = FALLBACK.format(f'mode="{mode}"')
+        flt = f"error:{asked}:UserWarning"
+        env["PYTHONWARNINGS"] = ",".join(
+            w for w in (env.get("PYTHONWARNINGS"), flt) if w
+        )
     started = datetime.datetime.now(datetime.UTC)
     t0 = time.perf_counter()
-    with open(out / f"{name}.txt", "w") as log:
+    with open(log_path, "w") as log:
         # this interpreter on the repo's own scripts
         status = subprocess.run(  # noqa: S603
-            cmd, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, check=False
+            cmd,
+            cwd=REPO,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=False,
         ).returncode
     wall = time.perf_counter() - t0
-    print(f"{name}: exit {status}, {wall / 60:.1f} min", flush=True)
+    fell_back = mode != "exact" and FALLBACK_RAN in log_path.read_text()
+    if fell_back and status == 0:
+        status = 1
+    ran = "exact" if fell_back else mode
+    print(f"{name}: exit {status}, mode {ran}, {wall / 60:.1f} min", flush=True)
+    rel = script.relative_to(REPO) if script.is_relative_to(REPO) else script
     return {
-        "command": " ".join(["uv run", *cmd[1:2], *(str(c) for c in cmd[2:])]),
+        "command": " ".join(["uv run", str(rel), *cmd[2:]]),
         "started_utc": started.isoformat(timespec="seconds"),
         "wall_time_s": round(wall, 1),
         "exit_status": status,
-        "output": str(out / f"{name}.txt"),
+        "mode_asked": mode,
+        "mode_ran": ran,
+        "output": str(log_path),
     }
 
 
-def main() -> None:
-    """Parses the command line and runs the tables."""
+def main(argv: list[str] | None = None) -> None:
+    """Parses the command line and runs the tables.
+
+    Args:
+        argv: The arguments, or None for sys.argv.
+
+    Raises:
+        SystemExit: 2 if the mode cannot run here (nothing is run), 1 if
+            any table failed or fell back.
+    """
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -104,20 +144,33 @@ def main() -> None:
     )
     ap.add_argument("--only", nargs="+", choices=tuple(TABLES))
     ap.add_argument("extra", nargs="*", help="arguments after --")
-    a = ap.parse_args()
-    out = pathlib.Path(a.out_dir)
+    a = ap.parse_args(argv)
+    if (got := _fast.effective(a.mode)) != a.mode:
+        print(
+            f"--mode {a.mode} would run mode={got!r} here (is the fast "
+            "extra built? uv sync --extra fast); nothing was run",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     prov_path = out / "provenance.json"
     prov = json.loads(prov_path.read_text()) if prov_path.exists() else {}
     head = {
         "commit": git("rev-parse", "HEAD"),
+        "tree": git("rev-parse", "HEAD^{tree}"),
         "tree_clean": git("status", "--porcelain") == "",
         "cpus": os.cpu_count(),
     }
+    failed = []
     for name in a.only or tuple(TABLES):
         prov[name] = {**head, **run_one(name, out, a.mode, a.extra)}
         prov_path.write_text(json.dumps(prov, indent=1))
+        if prov[name]["exit_status"] != 0:
+            failed.append(name)
     print(f"saved {prov_path}")
+    if failed:
+        sys.exit(f"failed or fell back from mode={a.mode!r}: {failed}")
 
 
 if __name__ == "__main__":
