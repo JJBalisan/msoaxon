@@ -23,6 +23,9 @@ severities are written "sev-1/2/3" to keep them apart.
   2.0.0; N2 (a) the new API's shape is decided in PR 15a from written
   options with sample calls. JJ on #179, 30 Nov 2026
   (issuecomment-7286250487).
+- N3 (a) P9 tolerances set from the measured native-vs-exact spread, in
+  PR 2; N4 (b) the #88 batch entry point is part of PR 15b. JJ in the
+  kickoff session, 30 Nov 2026: "Measure spread" and "Part of PR 15b".
 
 ## Done checks
 
@@ -38,7 +41,7 @@ Each passes or fails on a named command. "Status" is today, on this branch.
 | P6 | settled root sees the RHS's leading entries; events never alter steps; bit-equal on one platform | `tests/test_settled.py`, step-prefix tests | Python passes; port: none |
 | P7 | searches probe the same x sequence | PR 8's test | none |
 | P8 | `benchmark_search.py` total, port <= 1.0x native, median of 3, same machine | PR 15b's parity report | the only performance target |
-| P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | tolerances open (N3) |
+| P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | tolerances measured in PR 2 (N3a), then approved by JJ |
 
 Integrator acceptance (hold under any D1 answer): P1 including
 `t_last == t_end`; P6; the random sweep (`PYTHON.md:463-467`) no worse than
@@ -81,13 +84,8 @@ inputs (A6).
 
 ## Open questions for JJ
 
-D1-D9, Q1-Q6, N1 and N2 are answered (above). Two remain, with options in
-the plan's section 7:
-
-- **N3** P9 tolerances: measured from native-vs-exact spread (rec.) or
-  reused from P3g by quantity.
-- **N4** the #88 batch entry point (none exists; #88 closed): out of the
-  port (rec.) or part of 15b.
+None open: D1-D9, Q1-Q6 and N1-N4 are answered (above). New ones go here
+as they come up.
 
 ## Log
 
@@ -98,3 +96,5 @@ the plan's section 7:
   N1-N4 open.
 - 30 Nov 2026: JJ answered N1 (a, 2.0.0) and N2 (a, decided in 15a);
   N3 and N4 open.
+- 30 Nov 2026: JJ answered N3 (a, measured spread) and N4 (b, batch
+  entry point in 15b). No open questions.

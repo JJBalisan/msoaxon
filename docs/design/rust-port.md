@@ -202,7 +202,7 @@ means the crate driving the whole run, called through the Python front end
 | P6 | Single source of the voltage block: the settled root sees exactly the RHS's leading entries; events never alter steps (step-time prefix tests, `tests/test_analysis.py:366`, `tests/test_coverage.py:439,450`) | bit-equal on one platform, as now |
 | P7 | Searches: on a deterministic synthetic response, the Rust `smallest_firing`, `crossing`, `smallest_crossing` probe the same x sequence as `_bisect` | exact equality of the probe sequence and the result |
 | P8 | Speed: `benchmark_search.py` total, port vs native today, same machine, median of 3 | port <= 1.0x native's time. Not a wall-clock bound |
-| P9 | The analysis modules D6b adds: `initiation` (`find_spikes`, `group_fractions`, `sustained_input`), `resonance` (`impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold`), and `coincidence`'s `probability_trials`, `bilateral_probability`, `trial_spikes`, `fibre_window_trials`, `itd_sweep`, `prepulse_thresholds`, `half_width` | their tests (`tests/test_initiation.py`, `test_resonance.py`, `test_event_protocols.py`, `test_inhibition.py` and the rest that call them) pass unchanged, and their published numbers stay within tolerances JJ sets (section 7, N3) |
+| P9 | The analysis modules D6b adds: `initiation` (`find_spikes`, `group_fractions`, `sustained_input`), `resonance` (`impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold`), and `coincidence`'s `probability_trials`, `bilateral_probability`, `trial_spikes`, `fibre_window_trials`, `itd_sweep`, `prepulse_thresholds`, `half_width` | their tests (`tests/test_initiation.py`, `test_resonance.py`, `test_event_protocols.py`, `test_inhibition.py` and the rest that call them) pass unchanged, and their published numbers stay within tolerances set from the measured native-vs-exact spread (N3a, PR 2), approved by JJ |
 
 The random sweep in `PYTHON.md:463-467` (12 of 392 runs past the golden
 tolerance by at most 2.25x, 1 of 423 failing with "Step size is too small")
@@ -219,7 +219,7 @@ Python the default reference (A3), and lists its "done" check in the body.
 | PR | Content | Done when |
 |---|---|---|
 | 1 | Workspace split (D4): move `core.rs`, `two.rs`, `integrate.rs` to `msoaxon-core`; `lib.rs` to `msoaxon-py`. CI and wheels follow; add a macOS x86_64 (`macos-15-intel`) row to `test.yml`'s `pytest-fast` matrix (D7). Remove the kickoff's `parity-port` binary (Q6); `tests/test_parity.py` calls the port through `msoaxon-py`. | `cargo test -p msoaxon-core` passes with no pyo3 in `cargo tree`; no `parity-port` left; wheels build on all five rows; the new macOS x86_64 row passes `-m "not slow"`; P1 passes |
-| 2 | Parity harness: `scripts/parity.py` writes the reference fixtures with provenance, run by a `workflow_dispatch` job on `ubuntu-24.04` that uploads them as an artifact to commit (Q4; a workflow change, so the branch is pushed over SSH); the kickoff's `tests/test_parity.py` grows to run P1-P4 against them (Q2, slow-marked); D8 tolerances in one table. | fixtures committed from the CI artifact, provenance naming the runner image; the harness passes against today's native; deliberately perturbing one tolerance makes it fail |
+| 2 | Parity harness: `scripts/parity.py` writes the reference fixtures with provenance, run by a `workflow_dispatch` job on `ubuntu-24.04` that uploads them as an artifact to commit (Q4; a workflow change, so the branch is pushed over SSH); the kickoff's `tests/test_parity.py` grows to run P1-P4 against them (Q2, slow-marked); D8 tolerances in one table; the native-vs-exact spread of the D6b modules' published numbers measured and P9's tolerances proposed from it (N3a) for JJ's approval. | fixtures committed from the CI artifact, provenance naming the runner image; the harness passes against today's native; deliberately perturbing one tolerance makes it fail |
 | 3 | Shared constants: `SETTLED_FRACTION`, `SPIKE_TEST_FRACTION`, `RAMP_RISE`, `EPSG_TAIL`, `_bisect`'s constants, `START/T_END/FACTOR` as a `consts` module, plus a test that Python and Rust values are equal. | the equality test passes; no literal of these values left in `rust/` outside `consts` (grep check) |
 | 4 | Segment rules in Rust: `breakpoints`, `input_end`, `pre_stimulus_is_quiet`, per stimulus and for `Events`. | P5 for these three |
 | 5 | Whole-run driver in Rust: segments, duplicate-start drop, event stop (today `_solve.integrate`'s loop, `msoaxon/_solve.py:310-335`). Native `integrate` calls it in one crossing of the binding. | P1, P6 |
@@ -237,7 +237,7 @@ Python the default reference (A3), and lists its "done" check in the body.
 | 14c | `coincidence` trials: `trial_spikes`, `probability_trials`, `bilateral_probability`, `fibre_window_trials` (D6b). Seeds and Synaptic tables stay inputs (A6). | P9 for these |
 | 14d | `coincidence`: `itd_sweep`, `prepulse_thresholds`, `half_width` (D6b). | P9 for these |
 | 15a | New Python API, design only (D2b, N2): written options for names and signatures, each with sample calls, put to JJ in a decisions update; no code. | JJ's choice recorded |
-| 15b | New API over the crate (native); the old public names call the crate in native mode, `mode="exact"` keeps the Python bodies as the reference until retirement. | full suite passes with no test edits other than marking; P1-P9 pass; one parity report attached |
+| 15b | New API over the crate (native), including the #88 batch entry point (N4b: parameter sets in, a table of summaries out, deterministic seeds, process-pool friendly); the old public names call the crate in native mode, `mode="exact"` keeps the Python bodies as the reference until retirement. Likely over 400 lines: split (API, batch entry point) before review. | full suite passes with no test edits other than marking; P1-P9 pass; one parity report attached |
 | 15c | Old names deprecated (D2b): each warns `DeprecationWarning` pointing at its new name, for one minor release; the scripts and `publish_tables.py` move to the new API; the tests that call old names move in their own named step. | no script calls a deprecated name; P1-P9 still pass |
 | 16 | Docs: `PYTHON.md` "Port contract" and "Native mode" rewritten for the crate, CHANGELOG minor version. | doc review by JJ |
 | 17+ | Retirement (D3a), only after the exit rule holds: delete `mode="exact"`, the numpy/scipy model paths and the scipy driver, and (after the deprecation release) the old names, in PRs of 400 lines or fewer; both removals ship together as 2.0.0 (N1). | section 6; the committed fixtures still pass |
@@ -293,7 +293,8 @@ the port is structural, and it is not worth a regression.
 ## 7. Questions JJ's answers raise
 
 N1 and N2 answered by JJ on #179, 30 Nov 2026 ("Decision (JJ, 30 Nov
-2026), N1-N2"): **N1 (a)**, **N2 (a)**. N3 and N4 are open.
+2026), N1-N2"): **N1 (a)**, **N2 (a)**. N3 and N4 answered by JJ in the
+kickoff session the same day: **N3 (a)**, **N4 (b)**.
 
 - **N1 Version for the removals.** Removing the old names (D2b) and
   `mode="exact"` (D3a) breaks callers; the CHANGELOG follows semver.
@@ -306,10 +307,11 @@ N1 and N2 answered by JJ on #179, 30 Nov 2026 ("Decision (JJ, 30 Nov
   module's published numbers in PR 2's harness and set tolerances from
   it, as D8's were (rec.). (b) Reuse P3g's rules by quantity (thresholds
   rel 2e-4, windows abs 0.5 µs, mV abs 0.06, Rin rel 1e-3) and, for trial
-  probabilities, identical firing counts at fixed seeds.
+  probabilities, identical firing counts at fixed seeds. **Answer: (a).**
 - **N4 The #88 batch entry point.** Section 2's D6 named it, but no batch
   function exists in `msoaxon/` and #88 is closed. (a) Out of the port: a
   new feature after 15b, crate first (rec.). (b) Part of the new API, 15b.
+  **Answer: (b).**
 
 ---
 
