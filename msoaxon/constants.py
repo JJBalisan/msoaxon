@@ -55,6 +55,18 @@ def minf(
     return 1.0 / (1.0 + np.exp((V + vhalf) / k))
 
 
+# Na steady-state inactivation (hinf below): its slope [mV] and two
+# midpoints [mV]. NA_VHALF_DEFAULT is msoAxon.m's and TwoCpt.m's, and every
+# default uses it. NA_VHALF_SCOTT_2010 is the somatic midpoint Scott, Mathews
+# & Golding 2010 (J Neurosci 30:2039) measured; with the same slope it gives
+# about 92% of channels inactivated at their resting potential, -58 mV
+# (#79). Select it with soma_na_vhalf, or multi.SCOTT_2010_NA and
+# two.SCOTT_2010_NA.
+NA_H_SLOPE = 7.77
+NA_VHALF_DEFAULT = -62.5
+NA_VHALF_SCOTT_2010 = -77.0
+
+
 def hinf(V: np.ndarray | float, vhalf: float = 62.5) -> np.ndarray | float:
     """Na inactivation: Scott et al 2010.
 
@@ -65,7 +77,7 @@ def hinf(V: np.ndarray | float, vhalf: float = 62.5) -> np.ndarray | float:
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp((V + vhalf) / 7.77))
+    return 1.0 / (1.0 + np.exp((V + vhalf) / NA_H_SLOPE))
 
 
 def na_open(

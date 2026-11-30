@@ -166,7 +166,7 @@ to this model; the two-compartment model reads them (below).
 | Argument | Default | Effect |
 |---|---|---|
 | `soma_klt_scale`, `ais_klt_scale`, `dendrite_klt_scale` | 1.0 | Multiply g_KLT in that region (Scott et al. 2005; Mathews et al. 2010) |
-| `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 |
+| `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
 
@@ -844,7 +844,7 @@ Findings:
 - An earlier estimate here (half-way point of the threshold curve, ~340 µs)
   measured a different quantity.
 - Inhibition is modelled as an event (see "Inhibition: the IPSG and `dt_inh`"
-  below); the results are proposals until approved (#77). The targets:
+  below); the published `dt_inh` table is there (#77). The targets:
   Myoga et al. 2014 found an AP half-width of 208 µs with inhibition 0.2 ms
   before the pair, and the optimum moved by −73 µs with inhibition leading by
   0.1 ms and by +41 µs with it lagging by 0.6 ms. Roberts et al. 2013
@@ -1016,11 +1016,13 @@ experiments (next section), the spike matches mature cells.
 Each item has an issue (label `literature-2026-10`):
 
 - glycinergic inhibition as a protocol: an IPSG event and a `dt_inh` axis on
-  the window and the noisy trials exist; the results are proposals until
-  approved (#77)
+  the window and the noisy trials exist, and the `dt_inh` table is published
+  under "Inhibition: the IPSG and `dt_inh`" (#77); in vivo IPSG kinetics are
+  still missing from the literature
 - protocols on the event-list input (below): fibre counts, Poisson arrivals,
   pre-pulses, EPSC trains and a trial-based ITD sweep are built and reachable
-  from the searches; the results are proposals until approved (#78)
+  from the searches, and their four tables are published under "Events from
+  the searches and the protocols" (#78)
 - axon geometry as parameters: internode length, diameter, node length, AIS
   length and start and myelin capacitance are folded into the constants
   (#81)
@@ -1115,10 +1117,25 @@ than the spike.
   conductance stays calibrated at −62.5 mV, so a shift changes how many
   channels are available at rest, not how many there are.
 
-  **Proposed table, for JJ's decision (#79).** Nothing here is a default or a
-  published number: `uv run scripts/na_availability.py` prints it and saves
-  `figures/na_availability/`. Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
-  both models, V½ at the soma only, exact mode (no `native` shortcut). The
+  **The Scott 2010 setting (#79, decided 30 Nov 2026).**
+  `constants.NA_VHALF_SCOTT_2010` (−77 mV, with the model's slope
+  `constants.NA_H_SLOPE`, 7.77 mV) selects it through `soma_na_vhalf`; the
+  presets `multi.SCOTT_2010_NA` (`soma_na_vhalf=-77, rebalance_rest=True`,
+  for `membrane(v0, **multi.SCOTT_2010_NA)`) and `two.SCOTT_2010_NA`
+  (`soma_na_vhalf=-77`, for `two_cpt(..., **two.SCOTT_2010_NA)`) are the
+  same choice by name. The default stays `constants.NA_VHALF_DEFAULT`
+  (−62.5 mV), so no published result moves; `tests/test_scott_na.py` checks
+  that the default membrane and parameters are unchanged (a default
+  `two_cpt` trace is bit-identical to an explicit −62.5) and that the setting
+  rests about 92% inactivated at −58 mV in both models.
+
+  **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
+  both models, V½ at the soma only, native mode: `uv run
+  scripts/na_availability.py --mode native`, 3.5 s wall on 4 vCPUs (commit,
+  tree and every run's command under "Provenance of the #77, #78 and #79
+  tables" below). It matches the earlier exact-mode run on 1.12.1 to the
+  printed digit in every cell except the 2-compartment −58 mV, −77 mV
+  rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
   45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
   True)` throughout, so its default cell differs a little from the published
   `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.8
@@ -1127,7 +1144,7 @@ than the spike.
   The 45-compartment −58 mV rows are the soma-only rebalance of #128 (the
   script's `rebalance_rest=True` today; before it the whole cable moved to
   −58 mV, today's `axon_rest=-58`, and fired on its own, so those rows had no
-  Rin). Every row below is `scripts/na_availability.py --mode exact` on 1.12.1.
+  Rin).
   The −58 mV rows' spike margin is node 3 minus the soma, which includes node
   3's 0.17 mV resting offset below it (see "Spike criterion"; #135).
 
@@ -1143,7 +1160,7 @@ than the spike.
   | −68, −62.5 | 33% | 3851 pA | 2.42 MΩ | 587 µs | 199 µs | 6.3 / 12.9 / 17.4 mV |
   | −68, −77 | 76% | 4431 pA | 2.38 MΩ | 577 µs | 191 µs | no inflection (peak 23.5 / 29.0 / 37.7) |
   | −58, −62.5 | 64% | 1963 pA | 2.34 MΩ | 595 µs | 217 µs | no inflection (peak 13.2 / 16.2 / 21.5) |
-  | −58, −77 | 92% | 2035 pA | 2.32 MΩ | 588 µs | 215 µs | no inflection (peak 13.0 / 15.9 / 21.0) |
+  | −58, −77 | 92% | 2034 pA | 2.32 MΩ | 588 µs | 215 µs | no inflection (peak 13.0 / 15.9 / 21.0) |
 
   - **Scott's V½ moves the rheobase and little else:** at −68 mV, −77 raises
     rheobase by 16% (45-compartment) and 15% (2-compartment), and moves Rin,
@@ -1179,11 +1196,13 @@ than the spike.
     45-compartment cell is the same cell at another operating point. The rest axis is not the
     same experiment in the two columns. (That calibration is the model's, from
     TwoCpt.m, and is unchanged here.)
-  - **A preset is proposed, not added:** a named Scott-consistent membrane
-    (like `GOLDWYN_2019`: rest −58 mV, `soma_na_vhalf=-77`) would give the
-    rows above as one option. The 45-compartment instability at −58 is
-    resolved by the soma-only rebalance (#128); the full texts of Scott 2010
-    and Lehnert 2014's methods still have to say which V½ goes where.
+  - **The V½ setting is added, a rest preset is not:** `SCOTT_2010_NA` sets
+    the V½ only (JJ's decision on #79); a Scott-consistent membrane at rest
+    −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
+    or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
+    The 45-compartment instability at −58 is resolved by the soma-only
+    rebalance (#128); the full texts of Scott 2010 and Lehnert 2014's
+    methods still have to say which V½ goes where.
 - `rebalance_rest`: sets the leak reversals so the soma rests at `v0`, with
   every gate at steady state. Without it, removing KLT makes the cell fire
   with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
@@ -1394,8 +1413,9 @@ order, as `np.bincount` does, so fast stays bit-identical to `"exact"` on
 darwin-arm64 (`tests/test_fast.py`). Native agrees with the reference to the
 golden tolerance (`tests/test_events.py`); there is no Events golden trace.
 
-Not yet: a breakpoint policy for dense lists, where a Casarez-style
-hundred-synapse drive means a hundred or more solver restarts per run (#78).
+Breakpoint policy (#78, decided 30 Nov 2026): one solver restart per onset,
+dense lists included. A Casarez-style hundred-synapse drive is a hundred or
+more restarts per run; there is no coarser restart grid.
 
 ### Events from the searches and the protocols (#78)
 
@@ -1452,6 +1472,87 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 
 `scripts/event_protocols.py` runs all four and prints the tables.
 
+**Published tables (#78, decided 30 Nov 2026).** Both models, one solver
+restart per onset, native mode: `uv run scripts/event_protocols.py --mode
+native` at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
+below, after #77's table). **The grids are the script's defaults, smaller
+than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
+and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
+101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
+measurements: the pre-pulse size (Franken 2015's pre-pulse EPSG is not in the
+notes this was built from, so four sizes are swept) and the ITD sweep's
+unitary conductance, `CASAREZ_G` = 1.1 nS (calibrated to this model so that
+the sweep is tuned; Casarez's own value is not in those notes).
+
+1. Fibre drive: n fibres × 37 nS per side, Gaussian onset jitter 0.32 ms,
+   delays −0.8 to +0.8 ms in 0.1 ms steps, 30 trials per delay, 8 repeats.
+
+   | model | fibres/side | P(ITD 0) | P(\|ITD\| 0.8 ms) | half-width [µs], mean ± sd (range) |
+   |---|---|---|---|---|
+   | 45-compartment | 2 | 0.37 | 0.07 | 752 ± 153 (464–976) |
+   | 45-compartment | 3 | 0.70 | 0.24 | 1053 ± 97 (910–1225) |
+   | 2-compartment | 2 | 0.37 | 0.07 | 728 ± 136 (464–943) |
+   | 2-compartment | 3 | 0.68 | 0.24 | 1008 ± 73 (904–1139) |
+
+   Every repeat falls below half maximum. Two fibres per side (74 nS)
+   fire the cell about a third of the time at ITD 0, three (111 nS) 70%,
+   in line with Couchman 2010's 2–4 fibres (about 90 nS) firing it from
+   rest. The half-widths are 2–5 times the 3% window of a deterministic pair,
+   because the 0.32 ms jitter (Myoga 2014's figure) dominates.
+
+2. Pre-pulse: the EPSG-pair threshold rise [nS] after one EPSG of the given
+   peak at −1.0 / −0.75 / −0.5 ms (Franken 2015: +7.2 / +6.6 nS at 1.0 /
+   0.75 ms). Tolerance 1e-4.
+
+   | model | pre-pulse [nS] (assumed) | threshold, none [nS] | −1.0 ms | −0.75 ms | −0.5 ms |
+   |---|---|---|---|---|---|
+   | 45-compartment | 10 | 48.01 | +4.9 | +4.6 | +1.9 |
+   | 45-compartment | 15 | 48.01 | +7.3 | +7.1 | +3.0 |
+   | 45-compartment | 20 | 48.01 | +9.8 | +9.7 | +4.2 |
+   | 45-compartment | 37 | 48.01 | +17.7 | +19.5 | +8.8 |
+   | 2-compartment | 10 | 47.76 | +5.0 | +4.6 | +1.9 |
+   | 2-compartment | 15 | 47.76 | +7.5 | +7.2 | +3.1 |
+   | 2-compartment | 20 | 47.76 | +10.1 | +9.9 | +4.3 |
+   | 2-compartment | 37 | 47.76 | +18.5 | +20.3 | +9.3 |
+
+   The rise scales with the assumed pre-pulse; a 15 nS pre-pulse gives
+   Franken's +7.2 / +6.6 nS within 0.1–0.6 nS. That match is a choice of
+   pre-pulse, not a prediction. At every size the rise at −0.5 ms is less
+   than half that at −0.75 ms.
+
+3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
+   the train (Khurana 2011: a rise of up to 60%).
+
+   | model | rate [Hz] | Rin rest [MΩ] | Rin train [MΩ] | change | depolarisation [mV] |
+   |---|---|---|---|---|---|
+   | 45-compartment | 100 | 2.62 | 2.62 | +0% | +0.21 |
+   | 45-compartment | 200 | 2.81 | 2.73 | −3% | +0.41 |
+   | 45-compartment | 300 | 2.86 | 2.70 | −6% | +0.59 |
+   | 45-compartment | 400 | 2.79 | 2.37 | −15% | +0.77 |
+   | 2-compartment | 100 | 2.70 | 2.69 | −0% | +0.18 |
+   | 2-compartment | 200 | 2.90 | 2.80 | −3% | +0.36 |
+   | 2-compartment | 300 | 2.95 | 2.78 | −6% | +0.53 |
+   | 2-compartment | 400 | 2.89 | 2.41 | −17% | +0.71 |
+
+   **Neither model reproduces Khurana's rise:** the input resistance falls by
+   up to 17% during a train, where the slices rose by up to 60%, while the
+   trains depolarise the soma by under 1 mV. Which current causes the fall is
+   not measured here. "Rin rest" is the same probe without the train, timed
+   to the middle of that rate's train, so it differs a little by rate.
+
+4. Casarez-style ITD sweep: 125 synapses per side of 1.1 nS (**assumed**,
+   above), release probability 0.45, onset jitter 0.1 ms, ITDs −0.5 to +0.5 ms
+   in 0.1 ms steps, 30 trials per ITD (Casarez: 400 trials in 10 µs steps).
+
+   | model | peak | half-width [µs] | centre [µs] | centroid [µs] |
+   |---|---|---|---|---|
+   | 45-compartment | 1.00 | 460 | +8 | +2 |
+   | 2-compartment | 1.00 | 458 | +9 | +5 |
+
+   The sweep is tuned by construction (the conductance was chosen for it);
+   the centre sits within 10 µs of 0, as a symmetric input should, and the
+   residue is trial noise at 30 trials.
+
 ### Inhibition: the IPSG and `dt_inh` (#77)
 
 `synaptic.ipsg(t, g=40, node=1, tau=(0.28, 1.5), e_rev=-80)` is one glycinergic
@@ -1480,6 +1581,81 @@ replaced by an equal leak at rest (`membrane(klt_to_leak="chord")`: each
 compartment's KLT conductance at rest added to its leak), and for the
 two-compartment model with KLT present and with the same substitution
 (`two_cpt(klt_to_leak="chord")`).
+
+**Published table (#77, decided 30 Nov 2026).** 40 nS IPSG (rise 0.28 ms,
+decay 1.5 ms, reversal −80 mV, at the soma), Myoga's EPSG (0.1, 0.3) ms,
+excitation 3% above the lowest threshold over delay with the IPSG present,
+search tolerances 1e-4. Width and centre of the window on the signed delay
+(the second EPSG's onset after the first) in µs; the centre is given as its
+shift from the same configuration without inhibition (`none`, whose centre is
+0). Native mode: `uv run scripts/inhibition_window.py --mode native`, 18.8 s
+wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
+below (provenance after this section).
+
+| dt_inh [ms] | 45-cpt KLT: width / shift | 45-cpt KLT, rest balanced | 45-cpt KLT → leak | 2-cpt KLT | 2-cpt KLT → leak |
+|---|---|---|---|---|---|
+| none | 219 / 0 | 217 / 0 | 473 / 0 | 217 / 0 | 482 / 0 |
+| −0.6 | 223 / +24 | 221 / +24 | 418 / +37 | 221 / +24 | 420 / +34 |
+| −0.4 | 220 / +14 | 219 / +14 | 416 / +6 | 218 / +14 | 416 / +3 |
+| −0.2 | 220 / −5 | 219 / −5 | 435 / −57 | 217 / −5 | 433 / −59 |
+| −0.1 | 221 / −19 | 220 / −19 | 471 / −116 | 218 / −19 | 468 / −117 |
+| 0 | 223 / −35 | 222 / −36 | 476 / −177 | 220 / −35 | 473 / −177 |
+| +0.1 | 219 / −49 | 218 / −48 | 439 / −210 | 215 / −48 | 438 / −211 |
+| +0.2 | 210 / −47 | 209 / −46 | 413 / −210 | 207 / −46 | 414 / −213 |
+| +0.4 | 210 / −13 | 209 / −13 | 400 / −166 | 208 / −11 | 401 / −167 |
+| +0.6 | 218 / 0 | 218 / 0 | 411 / −110 | 217 / 0 | 414 / −106 |
+
+Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
+23.10; with it, up to 52.45 / 52.54 / 34.57 / 52.29 / 35.40 (at dt_inh −0.2 or
+−0.4 ms).
+
+- **With KLT, inhibition shifts the centre by at most 49 µs and changes the
+  width by at most 10 µs** (207 to 223 against 217 to 219 µs), in both models,
+  and the balanced rest moves nothing by more than 2 µs. That is closer to
+  Roberts 2013, Franken 2015 and Casarez 2026 (no significant shift of best
+  ITD) than to Myoga 2014, though not their narrowing either: at −0.2 ms the
+  width is 217 to 220 µs against 217 to 219 µs without inhibition, where Myoga
+  report 208 against 221 µs. Myoga's shifts, −73 µs with inhibition leading by
+  0.1 ms and +41 µs lagging by 0.6 ms, are not reproduced: here −19 µs at
+  dt_inh −0.1 ms, and 0 at +0.6 ms. Myoga's shifts are of the AP-probability
+  optimum in their model; this table's centre is the threshold window's, on
+  the signed delay above.
+- **Replacing KLT by an equal leak makes the shift four times larger** (up to
+  −211 µs at +0.1 to +0.2 ms) and the window about twice as wide, in both
+  models: the Kv1 history effect Roberts et al. invoke is what keeps the
+  centre in place here.
+- **Held at 3% above the threshold without inhibition, the excitation does not
+  fire at all** for dt_inh ≤ +0.2 ms in any configuration, and the KLT → leak
+  configurations fire at no dt_inh; with KLT, +0.4 ms gives 180 /
+  179 / 191 µs (shift −13 / −13 / −11 µs) and +0.6 ms the uninhibited window.
+- **Noisy-trial check** (2-compartment, KLT present, dt_inh −0.2 ms, 30 trials
+  per delay, 5 µs onset jitter, 1% amplitude CV): half-width 212 µs, centre
+  +1 µs, against `window_edges`' 217 µs and −5 µs.
+- The IPSG kinetics are slice values (above), so this table inherits that
+  assumption.
+
+### Provenance of the #77, #78 and #79 tables
+
+`uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
+in native mode. It refuses to start when native would not run (exit 2), fails
+any table whose run falls back to `mode="exact"`, and writes
+`figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
+record is copied here). All three ran on 30 Nov 2026, from a clean tree, on 4
+vCPUs, with mode asked and mode ran both `native`:
+
+| Table | Script | Wall time |
+|---|---|---|
+| #79 2 × 2 | `scripts/na_availability.py --mode native` | 3.5 s |
+| #77 `dt_inh` | `scripts/inhibition_window.py --mode native` | 18.8 s |
+| #78 four protocols | `scripts/event_protocols.py --mode native` | 37.9 s |
+
+Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
+`758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus
+#79's setting, which changes no default, and the driver; nothing else in the
+models differs. A squash merge orphans the commit; the tree hash still
+names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
+the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
+printed the same tables, digit for digit.
 
 ## Axon geometry
 

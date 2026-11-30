@@ -41,6 +41,16 @@ MSO_STIM_TYPES = _common.STIM_TYPES + ("EPSGbilateral",)
 # msoAxon.m's resting potential [mV]: where membrane(rebalance_rest=True)
 # holds the axon (internodes and nodes) unless axon_rest says otherwise
 AXON_REST = -68.0
+
+# The Scott et al 2010 Na inactivation setting (#79): their somatic midpoint,
+# -77 mV, at the soma only, with the rest rebalanced so the soma still rests
+# at v0. membrane(**SCOTT_2010_NA) or membrane(v0, **SCOTT_2010_NA); the
+# default membrane keeps -62.5 mV. Scott measured somatic channels, so the
+# AIS and nodes keep -62.5 mV.
+SCOTT_2010_NA = {
+    "soma_na_vhalf": C.NA_VHALF_SCOTT_2010,
+    "rebalance_rest": True,
+}
 _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
