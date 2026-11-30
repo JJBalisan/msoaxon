@@ -2,14 +2,23 @@
 
 The review-loop decisions file for the port. The plan is
 `docs/design/rust-port.md` (PR #178); this file does not repeat its tables,
-it cites them by ID. Check IDs P1-P8 are the plan's parity checks; finding
+it cites them by ID. Check IDs P1-P9 are the plan's parity checks; finding
 severities are written "sev-1/2/3" to keep them apart.
 
 ## Decided
 
-A1-A9 in the plan's section 1 (JJ on #28, 30 Nov 2026, and the 12 Oct
-constraints). Nothing else is decided: D1-D9 below carry the plan's
-recommendation, not an answer.
+- A1-A9: the plan's section 1 (JJ on #28, 30 Nov 2026, and the 12 Oct
+  constraints).
+- D1-D9 and Q1-Q6: JJ on #179, 30 Nov 2026 ("Decision (JJ, 30 Nov 2026)",
+  issuecomment-7285758311), tabled in the plan's section 2. In short: D1
+  diffsol `=0.18.0` + TreeLu; **D2 a new, smaller Python API, old names
+  deprecated over one minor**; **D3 delete the exact Python paths at the
+  exit rule**; D4 workspace core + py; D5, D7, D8 approved as proposed;
+  **D6 every analysis module**; D9 the Python breakpoint rule kept; Q1
+  phase 1 = PRs 1-15 (now 1-15c); Q2 PR 2 grows `tests/test_parity.py`;
+  Q3 the skeleton stands; **Q4 fixtures from ubuntu x86_64 CI**; Q5 each
+  PR into `main`; Q6 `parity-port` goes in PR 1. Bold: against the plan's
+  first recommendation.
 
 ## Done checks
 
@@ -19,12 +28,13 @@ Each passes or fails on a named command. "Status" is today, on this branch.
 |---|---|---|---|
 | P1 | golden traces, rtol 1e-4 / atol 5e-3 mV, `t_last == t_end` exactly (A4) | `tests/test_golden.py` per mode; `tests/test_parity.py` for the port | Python and native pass; port: strict xfail (stub) |
 | P2 | `benchmark_search.py --check`: 0 flips, rel 2e-4 | `uv run python scripts/benchmark_search.py --check` | not wired to the port |
-| P3a-g | published numbers, tolerances per plan row | PR 2's `tests/test_parity.py` | tolerances open (D8) |
+| P3a-g | published numbers, tolerances per plan row (D8, approved) | PR 2's `tests/test_parity.py` | not wired |
 | P4 | 28 jpg-grid halving outputs equal | `tests/test_coverage.py` | Python passes; port: none |
 | P5 | Python-only rules, exact equality | per-rule tests, PRs 4, 7, 14 | none |
 | P6 | settled root sees the RHS's leading entries; events never alter steps; bit-equal on one platform | `tests/test_settled.py`, step-prefix tests | Python passes; port: none |
 | P7 | searches probe the same x sequence | PR 8's test | none |
-| P8 | `benchmark_search.py` total, port <= 1.0x native, median of 3, same machine | PR 15's parity report | the only performance target |
+| P8 | `benchmark_search.py` total, port <= 1.0x native, median of 3, same machine | PR 15b's parity report | the only performance target |
+| P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | tolerances open (N3) |
 
 Integrator acceptance (hold under any D1 answer): P1 including
 `t_last == t_end`; P6; the random sweep (`PYTHON.md:463-467`) no worse than
@@ -67,29 +77,21 @@ inputs (A6).
 
 ## Open questions for JJ
 
-The plan's D1-D9 (section 2) with its recommendations, plus these raised by
-starting the project:
+D1-D9 and Q1-Q6 are answered (above). The answers raise four more, set out
+with options in the plan's section 7:
 
-- **Q1 Phase 1 scope.** The plan has PRs 1-17 and no phases. (a) Phase 1 =
-  PRs 1-8: the crate drives whole runs for `multi` and `two`, every stimulus
-  incl. `Events` (already in `rust/src/core.rs:284`), searches generic;
-  analysis modules wait. (b) Phase 1 = PRs 1-15: everything to the
-  front-end flip. (c) Phase 1 = `multi` only; `two` follows.
-- **Q2 This PR is a "PR 0"** the plan does not list, and it creates
-  `tests/test_parity.py`, PR 2's filename. (a) Keep both; PR 2 grows this
-  file. (b) Rename this skeleton.
-- **Q3 Skeleton placement presumes D4(a).** `rust/msoaxon-core` is a
-  workspace member beside `msoaxon-fast`; no files moved. If D4 is (b), the
-  member is deleted and the stub moves behind a feature.
-- **Q4 Reference platform** for fixtures: (a) macOS arm64, Python 3.13 (plan's
-  recommendation); (b) ubuntu x86_64 CI, so fixtures regenerate in CI.
-- **Q5 Base branch.** (a) Each PR into `main`, Python stays default (plan);
-  (b) an integration branch `port/rust`, merged to `main` at the exit rule.
-- **Q6 The `parity-port` binary** stands in for the PyO3 front end the plan
-  names. (a) Remove it in PR 1 once `msoaxon-py` exists; (b) keep it as a
-  Python-free CLI for the crate.
+- **N1** version for removing the old names and `mode="exact"`: 2.0.0
+  (rec.) or minor releases.
+- **N2** new API shape: options in PR 15a's design (rec.) or JJ sketches now.
+- **N3** P9 tolerances: measured from native-vs-exact spread (rec.) or
+  reused from P3g by quantity.
+- **N4** the #88 batch entry point (none exists; #88 closed): out of the
+  port (rec.) or part of 15b.
 
 ## Log
 
 - 30 Nov 2026: project started (review-loop gate 1); skeleton, CI steps and
   harness in the first draft PR. No reviewers (JJ's say-so only).
+- 30 Nov 2026: JJ answered D1-D9 and Q1-Q6 on #179; plan updated (PRs
+  14a-14d for D6b, 15a-15c for D2b, CI fixtures for Q4, D3a retirement);
+  N1-N4 open.
