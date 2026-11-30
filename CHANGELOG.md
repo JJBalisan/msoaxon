@@ -22,7 +22,9 @@ moves and no computed result moves.
   `multi.SCOTT_2010_NA` and `two.SCOTT_2010_NA`, selected through
   `soma_na_vhalf`. Defaults unchanged (`tests/test_scott_na.py`).
   `scripts/publish_tables.py` reruns the #79, #77 and #78 tables in native
-  mode and records commit, command and wall time; the tables are published
+  mode, refuses to run or fails rather than fall back to exact, and records
+  commit, tree, command, wall time and the mode that ran
+  (`tests/test_publish_tables.py`); the tables are published
   in `PYTHON.md` (#77, #78, #79), with the pre-pulse size and the 1.1 nS
   unitary conductance marked as assumptions.
 - An M-type (Kv7) K current in both models, off by default (#85). The gate

@@ -1130,11 +1130,10 @@ than the spike.
   rests about 92% inactivated at −58 mV in both models.
 
   **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
-  both models, V½ at the soma only. Run on commit `46ae9b0` (main `1522ff8`
-  plus the setting above, which changes no default) in native mode on 4
-  vCPUs: `uv run scripts/na_availability.py --mode native` (here through
-  `uv run scripts/publish_tables.py`, which records commit, command and wall
-  time), 3.2 s wall. It matches the earlier exact-mode run on 1.12.1 to the
+  both models, V½ at the soma only, native mode: `uv run
+  scripts/na_availability.py --mode native`, 3.5 s wall on 4 vCPUs (commit,
+  tree and every run's command under "Provenance of the #77, #78 and #79
+  tables" below). It matches the earlier exact-mode run on 1.12.1 to the
   printed digit in every cell except the 2-compartment −58 mV, −77 mV
   rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
   45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
@@ -1474,10 +1473,12 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 `scripts/event_protocols.py` runs all four and prints the tables.
 
 **Published tables (#78, decided 30 Nov 2026).** Both models, one solver
-restart per onset. Run on commit `46ae9b0` (main `1522ff8` plus #79's setting,
-which changes no default) in native mode on 4 vCPUs: `uv run
-scripts/event_protocols.py --mode native` at its defaults (30 trials, 8
-repeats), 37.3 s wall for all four. Two inputs are **assumptions**, not
+restart per onset, native mode: `uv run scripts/event_protocols.py --mode
+native` at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
+below, after #77's table). **The grids are the script's defaults, smaller
+than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
+and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
+101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
 measurements: the pre-pulse size (Franken 2015's pre-pulse EPSG is not in the
 notes this was built from, so four sizes are swept) and the ITD sweep's
 unitary conductance, `CASAREZ_G` = 1.1 nS (calibrated to this model so that
@@ -1587,10 +1588,9 @@ excitation 3% above the lowest threshold over delay with the IPSG present,
 search tolerances 1e-4. Width and centre of the window on the signed delay
 (the second EPSG's onset after the first) in µs; the centre is given as its
 shift from the same configuration without inhibition (`none`, whose centre is
-0). Run on commit `46ae9b0` (main `1522ff8` plus #79's setting, which changes
-no default) in native mode on 4 vCPUs: `uv run scripts/inhibition_window.py
---mode native`, 18.1 s wall (with the fixed-excitation block and the noisy-trial
-check below).
+0). Native mode: `uv run scripts/inhibition_window.py --mode native`, 18.8 s
+wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
+below (provenance after this section).
 
 | dt_inh [ms] | 45-cpt KLT: width / shift | 45-cpt KLT, rest balanced | 45-cpt KLT → leak | 2-cpt KLT | 2-cpt KLT → leak |
 |---|---|---|---|---|---|
@@ -1633,6 +1633,29 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
   +1 µs, against `window_edges`' 217 µs and −5 µs.
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
+
+### Provenance of the #77, #78 and #79 tables
+
+`uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
+in native mode. It refuses to start when native would not run (exit 2), fails
+any table whose run falls back to `mode="exact"`, and writes
+`figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
+record is copied here). All three ran on 30 Nov 2026, from a clean tree, on 4
+vCPUs, with mode asked and mode ran both `native`:
+
+| Table | Script | Wall time |
+|---|---|---|
+| #79 2 × 2 | `scripts/na_availability.py --mode native` | 3.5 s |
+| #77 `dt_inh` | `scripts/inhibition_window.py --mode native` | 18.8 s |
+| #78 four protocols | `scripts/event_protocols.py --mode native` | 37.9 s |
+
+Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
+`758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus
+#79's setting, which changes no default, and the driver; nothing else in the
+models differs. A squash merge orphans the commit; the tree hash still
+names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
+the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
+printed the same tables, digit for digit.
 
 ## Axon geometry
 
