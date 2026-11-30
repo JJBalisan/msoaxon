@@ -16,6 +16,15 @@ moves and no computed result moves.
 
 ### Added
 
+- A Scott et al 2010 Na inactivation setting for both models (#79):
+  `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
+  mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets
+  `multi.SCOTT_2010_NA` and `two.SCOTT_2010_NA`, selected through
+  `soma_na_vhalf`. Defaults unchanged (`tests/test_scott_na.py`).
+  `scripts/publish_tables.py` reruns the #79, #77 and #78 tables in native
+  mode and records commit, command and wall time; the tables are published
+  in `PYTHON.md` (#77, #78, #79), with the pre-pulse size and the 1.1 nS
+  unitary conductance marked as assumptions.
 - An M-type (Kv7) K current in both models, off by default (#85). The gate
   is Mainen & Sejnowski 1996's `km.mod` (V-half -30 mV, slope 9 mV, Q10 2.3
   from 23 C; tau 12.0 ms at -58 mV), an inference from Jing et al 2025 and
