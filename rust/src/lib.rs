@@ -1,17 +1,15 @@
 //! The Python binding of the Rust right-hand sides of msoaxon's
 //! 45-compartment and two-compartment models.
 //!
-//! The models themselves are in [`core`] and [`two`] (plain Rust, no pyo3,
-//! usable from a Rust integrator). This file only converts the numpy
+//! The models themselves are in [`core`] and [`two`], re-exported from the
+//! pyo3-free `msoaxon-core` crate (`rust/msoaxon-core`, #28 D4a). This file only converts the numpy
 //! arguments, calls the constructors and wraps the results as the
 //! `MultiRhs` and `TwoCptRhs` classes that scipy's BDF solver calls as
 //! `f(t, x)`; msoaxon builds one per `mso_axon` or `two_cpt` call. Their
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub mod core;
-pub mod integrate;
-pub mod two;
+pub use msoaxon_core::{core, integrate, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
@@ -19,10 +17,10 @@ use pyo3::prelude::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-impl From<core::CoreError> for PyErr {
-    fn from(e: core::CoreError) -> PyErr {
-        PyValueError::new_err(e.0)
-    }
+/// A model error as Python's `ValueError` (a function, not `From`: both
+/// types live in other crates).
+fn py_err(e: core::CoreError) -> PyErr {
+    PyValueError::new_err(e.0)
 }
 
 fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {
@@ -140,7 +138,7 @@ impl MultiRhs {
             parent: parent.as_array().to_vec(),
             child: child.as_array().to_vec(),
             active,
-            gating: core::Gating::from_map(&gating)?,
+            gating: core::Gating::from_map(&gating).map_err(py_err)?,
             g_m: g_m.as_ref().map(to_vec),
         };
         let spec = core::StimSpec {
@@ -159,7 +157,7 @@ impl MultiRhs {
             events,
         };
         Ok(MultiRhs {
-            inner: core::MultiRhs::new(params, &spec)?,
+            inner: core::MultiRhs::new(params, &spec).map_err(py_err)?,
         })
     }
 
@@ -202,9 +200,9 @@ impl MultiRhs {
     /// segment.
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
-            inner: Mutex::new(AnyIntegrator::Multi(integrate::Integrator::new(
-                self.inner.clone(),
-            )?)),
+            inner: Mutex::new(AnyIntegrator::Multi(
+                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+            )),
         })
     }
 }
@@ -279,10 +277,11 @@ impl TwoCptRhs {
         };
         Ok(TwoCptRhs {
             inner: two::TwoCptRhs::new(
-                two::TwoParams::from_map(&params)?,
-                core::Gating::from_map(&gating)?,
+                two::TwoParams::from_map(&params).map_err(py_err)?,
+                core::Gating::from_map(&gating).map_err(py_err)?,
                 &spec,
-            )?,
+            )
+            .map_err(py_err)?,
         })
     }
 
@@ -312,9 +311,9 @@ impl TwoCptRhs {
     /// Returns a BDF integrator over this right-hand side (`Integrator`).
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
-            inner: Mutex::new(AnyIntegrator::Two(integrate::Integrator::new(
-                self.inner.clone(),
-            )?)),
+            inner: Mutex::new(AnyIntegrator::Two(
+                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+            )),
         })
     }
 }
@@ -412,10 +411,12 @@ impl Integrator {
                 )));
             }
         }
-        let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run(&y0, t0, t1, rtol, atol, max_step, &events)
-        })?;
+        let run = py
+            .allow_threads(|| {
+                let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                it.run(&y0, t0, t1, rtol, atol, max_step, &events)
+            })
+            .map_err(py_err)?;
         let nt = run.t.len();
         let y = PyArray1::from_vec(py, run.y).reshape([nt, n])?;
         Ok((PyArray1::from_vec(py, run.t), y, run.stopped))

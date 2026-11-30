@@ -296,7 +296,7 @@ name twice, so a re-run of a published tag fails at the upload.
 passes `mode` on, so it also works in `model_kw`
 (`coincidence.threshold("multi", 0.1, model_kw={"mode": "exact"})`) and
 `measure.passive_step(..., mode=...)`. `two_cpt(..., mode=...)` takes the same
-modes (#108): `two._rhs` is ported too (`rust/src/two.rs`), and the table below
+modes (#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and the table below
 holds for it with `two._rhs` in place of `multi._rhs`.
 
 | `mode` | Right-hand side |
@@ -383,7 +383,7 @@ What runs where: `mso_axon` still splits the run at the stimulus breakpoints,
 keeps the pre-stimulus cache (keyed with the mode, so a native prefix never
 serves a fast run) and builds the two event closures; `_solve._segment` hands
 each segment to `_fast.Native.segment`, which calls
-`msoaxon_fast.Integrator.run` (`rust/src/integrate.rs`). Rust then does every
+`msoaxon_fast.Integrator.run` (`rust/msoaxon-core/src/integrate.rs`). Rust then does every
 step, Newton iteration, Jacobian, LU and event test of the segment and returns
 the whole trajectory at once: the segment start, every accepted step, and the
 end (`t_end` exactly) or the event. The integrator is built once per right-hand
@@ -1650,8 +1650,8 @@ vCPUs, with mode asked and mode ran both `native`:
 | #78 four protocols | `scripts/event_protocols.py --mode native` | 37.9 s |
 
 Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
-`758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus
-#79's setting, which changes no default, and the driver; nothing else in the
+`758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus the
+setting from #79, which changes no default, and the driver; nothing else in the
 models differs. A squash merge orphans the commit; the tree hash still
 names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
 the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)

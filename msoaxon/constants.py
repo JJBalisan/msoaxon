@@ -163,10 +163,10 @@ def ainf(V: np.ndarray | float, vhalf: float = 80.4) -> np.ndarray | float:
 # Every time constant takes a rate factor q (default 1.0), the Q10 factor of
 # membrane()'s temperature knob: q > 1 is faster, and q = 1.0 leaves every bit
 # unchanged (x / 1.0 == x). The factor is applied where the Rust right-hand
-# side can apply it with the numbers it already takes (rust/src/core.rs): it
-# multiplies taum's and tauh's divisor, divides taup's and taua's temperature
-# factor, and divides the numerator and constant of tauw and tauz. Keep
-# _fast._gating in step.
+# side can apply it with the numbers it already takes
+# (rust/msoaxon-core/src/core.rs): it multiplies taum's and tauh's divisor,
+# divides taup's and taua's temperature factor, and divides the numerator and
+# constant of tauw and tauz. Keep _fast._gating in step.
 _P_TEMP = 3 ** ((22 - 35) / 10)  # Q10 of 3 from 22 C
 _A_TEMP = 3 ** ((32 - 35) / 10)  # Q10 of 3 from 32 C
 

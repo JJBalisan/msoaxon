@@ -6,9 +6,9 @@ rust-version = "1.99"  # see rust-toolchain.toml
 description = "Rust right-hand sides for msoaxon's two models"
 publish = false
 
-# #28 port, provisional on D4 (docs/design/rust-port-decisions.md): the
-# pyo3-free core crate sits beside this one. `cargo test` here still tests
-# only msoaxon-fast; CI runs the member with -p msoaxon-core.
+# #28 port (D4a, docs/design/rust-port-decisions.md): this crate is the
+# PyO3 binding; the models live in the pyo3-free msoaxon-core. `cargo test`
+# here tests only msoaxon-fast; CI runs the member with -p msoaxon-core.
 [workspace]
 members = ["msoaxon-core"]
 
@@ -19,13 +19,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 pyo3 = { version = "0.25", features = ["abi3-py311"] }
 numpy = "0.25"
-# default-features = false: the `nalgebra`/`faer` features only forward to
-# diffsol-la/-nl, which diffsol already enables unconditionally, so the empty
-# set still gives FaerSparseMat + FaerSparseLU + OdeBuilder + bdf.
-diffsol = { version = "=0.18.0", default-features = false }
-# diffsol 0.18 does not re-export the linear-solver trait integrate.rs's
-# structured solver implements (diffsol-la is already its dependency)
-diffsol-la = { version = "=0.3.0", default-features = false }
+# the models and the integrator, without pyo3
+msoaxon-core = { path = "msoaxon-core" }
 
 [profile.release]
 opt-level = 3

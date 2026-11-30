@@ -88,8 +88,9 @@ jobs:
   # it, and run the suite with mode="fast" as the default. The jobs above
   # never install it, so they keep testing the pure-Python fallback.
   # Windows and linux-aarch64 are here so native mode has run on every wheel
-  # target (#106). fmt and clippy do not depend on the platform, so only the
-  # first two entries run them; the diffsol-real prototype crate is built
+  # target (#106); macOS x86_64 is here too, not gating (#28 D7). fmt and
+  # clippy do not depend on the platform, so only the first two entries run
+  # them; the diffsol-real prototype crate is built
   # once, on ubuntu-24.04.
   pytest-fast:
     runs-on: ${{ matrix.os }}
@@ -103,6 +104,9 @@ jobs:
           # the slow script tests are OS-independent (see pytest-windows)
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
           - {os: ubuntu-24.04-arm, timeout: 15, lint: false, pytest-args: ""}
+          # the runner most likely to disappear; built and smoke-tested in
+          # wheels.yml too
+          - {os: macos-15-intel, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
     steps:
       - uses: actions/checkout@v7
       # the toolchain is pinned (rust/rust-toolchain.toml says why); the
@@ -137,18 +141,23 @@ jobs:
       # Cargo.toml, so the test binary links; maturin turns it on for wheels)
       - run: cargo test
         working-directory: rust
-      # the #28 port's pyo3-free crate, a workspace member: the steps above
-      # check only msoaxon-fast, so name the member
-      # (docs/design/rust-port-decisions.md)
-      - if: matrix.lint
-        run: cargo fmt --check -p msoaxon-core
-        working-directory: rust
+      # msoaxon-core, the models without pyo3 (#28 D4a), is a workspace
+      # member: cargo fmt above covers it, clippy and test above do not
       - if: matrix.lint
         run: cargo clippy -p msoaxon-core --all-targets -- -D warnings
         working-directory: rust
       - run: cargo test -p msoaxon-core
         working-directory: rust
-      # prototype/diffsol-real includes rust/src/core.rs by #[path]: build it
+      - name: msoaxon-core has no pyo3
+        shell: bash
+        working-directory: rust
+        run: |
+          tree=$(cargo tree -p msoaxon-core -e normal,build)
+          if grep -q pyo3 <<<"$tree"; then
+            echo "pyo3 in msoaxon-core's dependencies" >&2
+            exit 1
+          fi
+      # prototype/diffsol-real includes msoaxon-core's core.rs by #[path]: build it
       # here so a change to core.rs cannot silently break it (#113). Its
       # dump_cases.py and compare.py stay run by hand (its README).
       - name: prototype/diffsol-real fmt
@@ -182,15 +191,11 @@ jobs:
       - run: uv run pytest -q ${{ matrix.pytest-args }}
         env:
           MPLBACKEND: Agg
-      # #28 parity harness: the Python reference against the port's stub.
-      # Must report XFAIL (strict): a SKIP or a pass fails this step.
-      - name: Parity harness (port stub, expected failure)
-        if: runner.os != 'Windows'  # the binary path is POSIX here
+      # #28 parity harness: the Python reference against the port through
+      # the binding. Must report XFAIL (strict) until PR 5's whole-run port:
+      # a SKIP or a pass fails this step.
+      - name: Parity harness (no port yet, expected failure)
         shell: bash
-        working-directory: rust
         run: |
-          cargo build -p msoaxon-core --bin parity-port
-          cd ..
-          MSOAXON_PORT_BIN="$PWD/rust/target/debug/parity-port" \
-            uv run pytest tests/test_parity.py -n 0 -rxXs | tee parity.txt
+          uv run pytest tests/test_parity.py -n 0 -rxXs | tee parity.txt
           grep -q '^XFAIL tests/test_parity.py::test_port_matches' parity.txt

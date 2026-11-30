@@ -660,13 +660,16 @@ dependencies = [
 [[package]]
 name = "msoaxon-core"
 version = "0.0.0"
+dependencies = [
+ "diffsol",
+ "diffsol-la",
+]
 
 [[package]]
 name = "msoaxon-fast"
 version = "1.12.1"
 dependencies = [
- "diffsol",
- "diffsol-la",
+ "msoaxon-core",
  "numpy",
  "pyo3",
 ]
