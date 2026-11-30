@@ -31,6 +31,12 @@ R1_DEFAULT = 10.0
 NA_VHALF_NEG = 62.5
 NA_VHALF = -NA_VHALF_NEG
 
+# The Scott et al 2010 Na inactivation setting (#79): their somatic midpoint,
+# -77 mV (constants.NA_VHALF_SCOTT_2010), at the soma only.
+# two_cpt(**SCOTT_2010_NA); rest holds at v0 without a rebalance, since this
+# model subtracts the resting currents. The default keeps -62.5 mV.
+SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
+
 # BDF solver settings of two_cpt. TwoCpt.m's ode15s options have rtol = atol =
 # 1e-6; this is multi's 1e-8, because at 1e-6 native and exact differ by the
 # golden traces' tolerance and which runs cross it depends on the platform.
