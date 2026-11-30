@@ -19,6 +19,10 @@ severities are written "sev-1/2/3" to keep them apart.
   Q3 the skeleton stands; **Q4 fixtures from ubuntu x86_64 CI**; Q5 each
   PR into `main`; Q6 `parity-port` goes in PR 1. Bold: against the plan's
   first recommendation.
+- N1 (a) the old names and `mode="exact"` are removed together in
+  2.0.0; N2 (a) the new API's shape is decided in PR 15a from written
+  options with sample calls. JJ on #179, 30 Nov 2026
+  (issuecomment-7286250487).
 
 ## Done checks
 
@@ -77,12 +81,9 @@ inputs (A6).
 
 ## Open questions for JJ
 
-D1-D9 and Q1-Q6 are answered (above). The answers raise four more, set out
-with options in the plan's section 7:
+D1-D9, Q1-Q6, N1 and N2 are answered (above). Two remain, with options in
+the plan's section 7:
 
-- **N1** version for removing the old names and `mode="exact"`: 2.0.0
-  (rec.) or minor releases.
-- **N2** new API shape: options in PR 15a's design (rec.) or JJ sketches now.
 - **N3** P9 tolerances: measured from native-vs-exact spread (rec.) or
   reused from P3g by quantity.
 - **N4** the #88 batch entry point (none exists; #88 closed): out of the
@@ -95,3 +96,5 @@ with options in the plan's section 7:
 - 30 Nov 2026: JJ answered D1-D9 and Q1-Q6 on #179; plan updated (PRs
   14a-14d for D6b, 15a-15c for D2b, CI fixtures for Q4, D3a retirement);
   N1-N4 open.
+- 30 Nov 2026: JJ answered N1 (a, 2.0.0) and N2 (a, decided in 15a);
+  N3 and N4 open.

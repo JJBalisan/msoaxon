@@ -236,11 +236,11 @@ Python the default reference (A3), and lists its "done" check in the body.
 | 14b | `resonance`: `impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold` (D6b). | P9 for `resonance` |
 | 14c | `coincidence` trials: `trial_spikes`, `probability_trials`, `bilateral_probability`, `fibre_window_trials` (D6b). Seeds and Synaptic tables stay inputs (A6). | P9 for these |
 | 14d | `coincidence`: `itd_sweep`, `prepulse_thresholds`, `half_width` (D6b). | P9 for these |
-| 15a | New Python API, design only (D2b): names, signatures and sample calls, put to JJ as options in a decisions update. | JJ's answer recorded |
+| 15a | New Python API, design only (D2b, N2): written options for names and signatures, each with sample calls, put to JJ in a decisions update; no code. | JJ's choice recorded |
 | 15b | New API over the crate (native); the old public names call the crate in native mode, `mode="exact"` keeps the Python bodies as the reference until retirement. | full suite passes with no test edits other than marking; P1-P9 pass; one parity report attached |
 | 15c | Old names deprecated (D2b): each warns `DeprecationWarning` pointing at its new name, for one minor release; the scripts and `publish_tables.py` move to the new API; the tests that call old names move in their own named step. | no script calls a deprecated name; P1-P9 still pass |
 | 16 | Docs: `PYTHON.md` "Port contract" and "Native mode" rewritten for the crate, CHANGELOG minor version. | doc review by JJ |
-| 17+ | Retirement (D3a), only after the exit rule holds: delete `mode="exact"`, the numpy/scipy model paths and the scipy driver, and (after the deprecation release) the old names, in PRs of 400 lines or fewer; the release is a new major version under the CHANGELOG's semver rule (section 7, N1). | section 6; the committed fixtures still pass |
+| 17+ | Retirement (D3a), only after the exit rule holds: delete `mode="exact"`, the numpy/scipy model paths and the scipy driver, and (after the deprecation release) the old names, in PRs of 400 lines or fewer; both removals ship together as 2.0.0 (N1). | section 6; the committed fixtures still pass |
 
 PRs 4 and 8 do not depend on each other and can be reviewed in parallel;
 PR 7's stop-test rule (the 0.75 x factor test, P5) can also be written on
@@ -292,13 +292,16 @@ the port is structural, and it is not worth a regression.
 
 ## 7. Questions JJ's answers raise
 
+N1 and N2 answered by JJ on #179, 30 Nov 2026 ("Decision (JJ, 30 Nov
+2026), N1-N2"): **N1 (a)**, **N2 (a)**. N3 and N4 are open.
+
 - **N1 Version for the removals.** Removing the old names (D2b) and
   `mode="exact"` (D3a) breaks callers; the CHANGELOG follows semver.
   (a) Both removals ship together as 2.0.0 (rec.). (b) Each in a minor
-  release, as worded, accepting the break in a 1.x.
+  release, as worded, accepting the break in a 1.x. **Answer: (a).**
 - **N2 New API shape (D2b).** (a) Decide in PR 15a from a written set of
   options with sample calls, before any code (rec.). (b) JJ sketches the
-  names now.
+  names now. **Answer: (a).**
 - **N3 P9 tolerances.** (a) Measure the native-vs-exact spread of each
   module's published numbers in PR 2's harness and set tolerances from
   it, as D8's were (rec.). (b) Reuse P3g's rules by quantity (thresholds
