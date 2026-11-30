@@ -128,8 +128,10 @@ speed from the crate already. Port them later if profiling says so.
 
 **D7. Platforms that gate the exit rule.** Recommendation: Linux x86_64,
 Linux aarch64 and macOS arm64 gate it; Windows x86_64 and macOS x86_64 must
-build wheels and pass `-m "not slow"`, as CI runs them now
-(`.github/workflows/test.yml:101-105`). The macOS x86_64 runner
+build wheels and pass `-m "not slow"`. Today only Windows does that in
+`test.yml` (`.github/workflows/test.yml:101-105`: ubuntu, macos-26,
+windows, ubuntu-arm); macOS x86_64 is only built and smoke-tested in
+`wheels.yml`, so PR 1 adds a macOS x86_64 row to `test.yml`. The macOS x86_64 runner
 (`macos-15-intel`, `.github/workflows/wheels.yml:38`) is the one most likely
 to disappear.
 
@@ -156,7 +158,7 @@ means the crate driving the whole run, called through the Python front end.
 |---|---|---|
 | P1 | Golden traces, every case in `tests/golden_traces.json`, both models, dendrite trees included | `assert_allclose(rtol=1e-4, atol=5e-3)` at every sample and `t_last == t_end` exactly (`tests/test_golden.py:54,303`) on every gating platform (D7) |
 | P2 | `scripts/benchmark_search.py --check`, all 20 searches | 0 flipped spike decisions; every search value within rel 2e-4 of the reference (the budget of `tests/test_analysis.py:122`) |
-| P3a | Rheobase, 100 ms somatic step, node 3, v0 -68 mV: 2-CPT 3850.9 pA, 45-CPT 3784.1 pA (`tests/test_somatic.py:81`; `PYTHON.md:920`, `:1160`) | rel 2e-4 (±0.8 pA) |
+| P3a | Rheobase, 100 ms somatic step, node 3, v0 -68 mV: 2-CPT 3850.9 pA, 45-CPT 3784.1 pA (`tests/test_somatic.py:82`; `PYTHON.md:920`, `:1160`) | rel 2e-4 (±0.8 pA) |
 | P3b | Rheobase at the 50% criterion: 3850, 3881, 2072 pA (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3c | Coincident thresholds: 48.01, 47.76, 26.35 nS at 10 mV; 48.81, 48.26, 26.39 nS at 50% (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3d | 3% coincidence windows: 201.2, 199.0, 167.4 µs (model EPSG); 219, 217, 182 µs (Myoga EPSG) (`PYTHON.md:806-810`, `:918-924`) | abs 0.5 µs. Native already moves windows by up to 0.3 µs (`PYTHON.md:449-454`) |
@@ -183,7 +185,7 @@ Python the default reference (A3), and lists its "done" check in the body.
 
 | PR | Content | Done when |
 |---|---|---|
-| 1 | Workspace split (D4): move `core.rs`, `two.rs`, `integrate.rs` to `msoaxon-core`; `lib.rs` to `msoaxon-py`. CI and wheels follow. | `cargo test -p msoaxon-core` passes with no pyo3 in `cargo tree`; wheels build on all five rows; P1 passes |
+| 1 | Workspace split (D4): move `core.rs`, `two.rs`, `integrate.rs` to `msoaxon-core`; `lib.rs` to `msoaxon-py`. CI and wheels follow; add a macOS x86_64 (`macos-15-intel`) row to `test.yml`'s `pytest-fast` matrix (D7). | `cargo test -p msoaxon-core` passes with no pyo3 in `cargo tree`; wheels build on all five rows; the new macOS x86_64 row passes `-m "not slow"`; P1 passes |
 | 2 | Parity harness: `scripts/parity.py` writes the reference fixtures with provenance; `tests/test_parity.py` runs P1-P4 against them (slow-marked); D8 tolerances in one table. | fixtures committed; the harness passes against today's native; deliberately perturbing one tolerance makes it fail |
 | 3 | Shared constants: `SETTLED_FRACTION`, `SPIKE_TEST_FRACTION`, `RAMP_RISE`, `EPSG_TAIL`, `_bisect`'s constants, `START/T_END/FACTOR` as a `consts` module, plus a test that Python and Rust values are equal. | the equality test passes; no literal of these values left in `rust/` outside `consts` (grep check) |
 | 4 | Segment rules in Rust: `breakpoints`, `input_end`, `pre_stimulus_is_quiet`, per stimulus and for `Events`. | P5 for these three |
@@ -201,9 +203,14 @@ Python the default reference (A3), and lists its "done" check in the body.
 | 16 | Docs: `PYTHON.md` "Port contract" and "Native mode" rewritten for the crate, CHANGELOG minor version. | doc review by JJ |
 | 17+ | Retirement (D3), only after the exit rule holds: tag, then remove `mode="exact"` and the scipy driver in PRs of 400 lines or fewer. | section 6 |
 
-PRs 4, 7 and 8 do not depend on each other and can be reviewed in parallel.
-PRs 5-6 depend on 4; 9-14 depend on 7-8. If a PR would exceed 400 lines
-(likely candidates: 5, 10, 12), split it before review, not after.
+PRs 4 and 8 do not depend on each other and can be reviewed in parallel;
+PR 7's stop-test rule (the 0.75 x factor test, P5) can also be written on
+its own then. PR 7 as a whole depends on PR 5: today's spike decision runs
+the model before reading the result (`_margin_run` calls `run_model`,
+`msoaxon/_dispatch.py:188-206`), so "(fired, margin) from one call" needs
+the whole-run driver. PRs 5-6 depend on 4; 9-14 depend on 7-8. If a PR
+would exceed 400 lines (likely candidates: 5, 10, 12, 15), split it before
+review, not after.
 
 ## 5. Risks and mitigations
 
