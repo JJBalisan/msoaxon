@@ -1,0 +1,14 @@
+[package]
+name = "msoaxon-core"
+# 0.0.0 until PR 1 of docs/design/rust-port.md moves the models in; the crate
+# takes msoaxon's version from then on (tests/test_version.py checks only
+# msoaxon-fast today).
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99"  # see ../rust-toolchain.toml
+description = "msoaxon's models without Python (#28 port; skeleton)"
+publish = false
+
+# No dependencies: the skeleton is std only. pyo3 never enters this crate
+# (D4a); `cargo tree -p msoaxon-core` must stay free of it.
+[dependencies]

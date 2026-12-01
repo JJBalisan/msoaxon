@@ -6,6 +6,12 @@ rust-version = "1.99"  # see rust-toolchain.toml
 description = "Rust right-hand sides for msoaxon's two models"
 publish = false
 
+# #28 port, provisional on D4 (docs/design/rust-port-decisions.md): the
+# pyo3-free core crate sits beside this one. `cargo test` here still tests
+# only msoaxon-fast; CI runs the member with -p msoaxon-core.
+[workspace]
+members = ["msoaxon-core"]
+
 [lib]
 name = "msoaxon_fast"
 crate-type = ["cdylib", "rlib"]
