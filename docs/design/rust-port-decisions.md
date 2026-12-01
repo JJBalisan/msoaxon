@@ -26,6 +26,10 @@ severities are written "sev-1/2/3" to keep them apart.
 - N3 (a) P9 tolerances set from the measured native-vs-exact spread, in
   PR 2; N4 (b) the #88 batch entry point is part of PR 15b. JJ in the
   kickoff session, 30 Nov 2026: "Measure spread" and "Part of PR 15b".
+- PR 1 layout: the binding keeps its name, Cargo package `msoaxon-fast` at
+  `rust/` (the plan's "msoaxon-py" is its role); PR 1 stacks on #179 and
+  retargets to `main` once #179 merges. JJ in the kickoff session, 30 Nov
+  2026: "Keep msoaxon-fast" and "Stack on #179".
 
 ## Done checks
 
@@ -98,3 +102,4 @@ as they come up.
   N3 and N4 open.
 - 30 Nov 2026: JJ answered N3 (a, measured spread) and N4 (b, batch
   entry point in 15b). No open questions.
+- 30 Nov 2026: PR 1 (workspace split) opened, stacked on #179.

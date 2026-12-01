@@ -1,14 +1,20 @@
 [package]
 name = "msoaxon-core"
-# 0.0.0 until PR 1 of docs/design/rust-port.md moves the models in; the crate
-# takes msoaxon's version from then on (tests/test_version.py checks only
-# msoaxon-fast today).
+# unversioned: internal and never published; the release version lives on
+# msoaxon-fast, which tests/test_version.py checks
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.99"  # see ../rust-toolchain.toml
-description = "msoaxon's models without Python (#28 port; skeleton)"
+description = "msoaxon's two models and their BDF integrator, without Python"
 publish = false
 
-# No dependencies: the skeleton is std only. pyo3 never enters this crate
-# (D4a); `cargo tree -p msoaxon-core` must stay free of it.
+# pyo3 never enters this crate (D4a); CI fails if `cargo tree -p
+# msoaxon-core` shows it. The pins moved here from msoaxon-fast unchanged.
 [dependencies]
+# default-features = false: the `nalgebra`/`faer` features only forward to
+# diffsol-la/-nl, which diffsol already enables unconditionally, so the empty
+# set still gives FaerSparseMat + FaerSparseLU + OdeBuilder + bdf.
+diffsol = { version = "=0.18.0", default-features = false }
+# diffsol 0.18 does not re-export the linear-solver trait integrate.rs's
+# structured solver implements (diffsol-la is already its dependency)
+diffsol-la = { version = "=0.3.0", default-features = false }

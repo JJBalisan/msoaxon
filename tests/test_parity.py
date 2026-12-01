@@ -1,29 +1,30 @@
 """Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
 
 Runs the Python reference (mode="exact") on a golden case and compares it
-with the port at the golden-trace tolerance (decision A4). The port is
-reached through `parity-port`, a placeholder binary in rust/msoaxon-core
-that stands in for the PyO3 front end until PR 1; today it is a stub, so
-the comparison is a strict expected failure: it turns red the day the port
-starts agreeing, and the xfail then comes off. PR 2 replaces this file with
-the full P1-P4 harness.
+with the port at the golden-trace tolerance (decision A4). The port is the
+crate driving a whole run, reached through the PyO3 binding (msoaxon_fast,
+Q6): its entry point, PORT_ENTRY, arrives with the whole-run driver in PR 5.
+Until then the comparison is a strict expected failure: it turns red the
+day the port starts agreeing, and the xfail then comes off. PR 2 grows this
+file into the full P1-P4 harness (Q2).
 
-The port test runs only when MSOAXON_PORT_BIN names the built binary:
+The port test needs the fast extra:
 
-    cargo build --manifest-path rust/Cargo.toml -p msoaxon-core
-    MSOAXON_PORT_BIN=rust/target/debug/parity-port \
-        uv run pytest tests/test_parity.py -n 0 -rxXs
+    uv sync --extra fast
+    uv run pytest tests/test_parity.py -n 0 -rxXs
 """
 
 import json
-import os
-import subprocess
 
 import numpy as np
 import pytest
 import test_golden
 
+from msoaxon import _fast
+
 CASE = "multi/EPSG"
+# msoaxon_fast's whole-run entry point, added by PR 5 (name set there)
+PORT_ENTRY = "run_case"
 
 
 class PortMismatchError(AssertionError):
@@ -45,15 +46,10 @@ def compare(got, want):
             raise PortMismatchError(f"{key}: {e}") from None
 
 
-def port_trace(binary, case):
+def port_trace(case):
     """The port's trace for case, or None when it is not ported."""
-    out = subprocess.run(
-        [binary, case], capture_output=True, text=True, check=False
-    )
-    if out.returncode == 3:  # parity-port: not ported
-        return None
-    out.check_returncode()
-    return json.loads(out.stdout)
+    entry = getattr(_fast._import_ext(), PORT_ENTRY, None)
+    return None if entry is None else entry(case)
 
 
 @pytest.fixture(scope="module")
@@ -76,10 +72,10 @@ def test_compare_rejects_a_perturbed_trace(golden):
 
 
 @pytest.mark.skipif(
-    not os.environ.get("MSOAXON_PORT_BIN"), reason="MSOAXON_PORT_BIN not set"
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
 )
 @pytest.mark.xfail(
-    raises=PortMismatchError, strict=True, reason="port is a stub (PR 0)"
+    raises=PortMismatchError, strict=True, reason="no whole-run port yet (PR 5)"
 )
 def test_port_matches_python_reference(golden):
     want = test_golden.sample(CASE, mode="exact")
@@ -89,4 +85,4 @@ def test_port_matches_python_reference(golden):
         compare(want, golden[CASE])
     except PortMismatchError as e:
         pytest.fail(f"reference drifted from the golden trace: {e}")
-    compare(port_trace(os.environ["MSOAXON_PORT_BIN"], CASE), want)
+    compare(port_trace(CASE), want)

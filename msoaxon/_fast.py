@@ -449,8 +449,8 @@ class Native:
             )
         except ValueError as e:
             # diffsol's own failures, building the problem or solving it
-            # (rust/src/integrate.rs prefixes them); the argument checks
-            # stay ValueError
+            # (rust/msoaxon-core/src/integrate.rs prefixes them); the
+            # argument checks stay ValueError
             if not str(e).startswith("diffsol:"):
                 raise
             raise RuntimeError(f"integration failed on [{a}, {b}]: {e}") from e

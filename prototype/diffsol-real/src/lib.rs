@@ -1,6 +1,6 @@
 //! diffsol 0.18 BDF on msoaxon's real 45-compartment right-hand side.
 //!
-//! Lane D experiment E1 (issue #28). The model is `rust/src/core.rs`,
+//! Lane D experiment E1 (issue #28). The model is `rust/msoaxon-core/src/core.rs`,
 //! included verbatim (no pyo3). A [`Case`] is one `mso_axon` run as
 //! `dump_cases.py` captured it: the constructor arguments of the stimulus
 //! and the stimulus-free ("none") right-hand sides, y0, the breakpoints,
@@ -12,7 +12,7 @@
 
 // core.rs's test fixtures are for rust/'s own tests; unused here
 #[cfg_attr(test, allow(dead_code))]
-#[path = "../../../rust/src/core.rs"]
+#[path = "../../../rust/msoaxon-core/src/core.rs"]
 pub mod core;
 
 use std::cell::Cell;
