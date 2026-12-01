@@ -680,6 +680,17 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   45-compartment model's 66.6 nS, which about 63 nS would match. That is threshold
   only, and the two −58 mV cells differ for other reasons too (see "Somatic
   spike"), so it stays at 119 nS.
+
+  **Decision (#163, decided 30 Nov 2026, restated 1 Dec 2026).** Of #163's
+  three options, the one chosen is a helper that calibrates `gNa2` to a target
+  threshold for any `v0` and node, which also covers the nodes on the
+  placeholder 140 nS. Keeping 119 nS as the answer and adding a calibrated
+  value for −58 mV only were not chosen. The helper is not built yet. Until it
+  is, nothing changes: `gNa2` is still 119 nS at node 3, 25.5 at node 5 and 140
+  elsewhere, at every `v0`, and `two_cpt(..., gNa2=...)` is still how
+  another value is set. Two things are not decided: what `GOLDWYN_2019`,
+  which also runs at −58 mV, should use (#163 asks for the two to be settled
+  together), and whether any default changes once the helper exists.
 - `Spiking.m` doesn't clear `reset` between columns.
 - `SA(2)` uses `1.66/3` where `0.66/2` was probably meant. The stored `Area.mat`
   was built with it.

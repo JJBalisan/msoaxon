@@ -110,6 +110,10 @@ moves and no computed result moves.
   119 nS, E_K −90 mV, E_Na 69 mV; KHT 0 is the one thing it drops). The
   preset, its numbers and the golden traces are unchanged; the comment on
   `two.GOLDWYN_2019` says the same (#162).
+- `PYTHON.md`, the `gNa2` quirk: records #163's decision (30 Nov 2026), a
+  helper that calibrates `gNa2` to a target threshold for any `v0` and node.
+  The helper is not built and no default changes; what `GOLDWYN_2019` should
+  use and whether any default changes later are open (#163).
 
 ## 1.12.1 (7 Nov 2026)
 
