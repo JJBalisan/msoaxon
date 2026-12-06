@@ -851,6 +851,61 @@ pull request and not published here until it is approved. The protocol:
   plane (their Fig 5 is a firing-rate difference at re-referenced g_Na, their
   Fig 10F a refractory period), so the row compares trends, not numbers.
 
+**Published row (#84, decided 6 Dec 2026): g_Na re-referenced.** JJ's
+decision: re-reference the axonal Na at each point the way Goldwyn et al. do,
+with their literal reference input and `TwoCpt.m`'s cell.
+`uv run scripts/coupling_plane_ref.py` (also run by `publish_tables.py`, as
+`coupling_plane_ref`) does it:
+
+- the reference input is Goldwyn et al.'s unitary EPSG, 125.25 (e^{−t/0.18} −
+  e^{−t/0.1}) nS, whose peak is 26.70 nS; only the peak is taken, the
+  kinetics are ours (`synaptic.EPSG_TAU`, the same 0.1 and 0.18 ms);
+- the cell is the one above: `TwoCpt.m` at −68 mV, node 3's area ratio and
+  channel fractions; only `couple12`, `couple21` and `gNa2` change;
+- g_Na^ref is the `gNa2` at which a coincident pair of those EPSGs (delay 0)
+  just reaches the 10 mV criterion (`coincidence.calibrate_gna2(26.70, 3,
+  -68.0, model_kw=...)`, searched from 1 to 1e4 nS to 1e-4), so every point's
+  pair threshold is the reference input; the row reports g_Na^ref and the 3%
+  window at it, with the 30 mV spike-height check above;
+- the 45-compartment model is placed by its window alone (201.1 µs).
+
+Native mode, grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
+(provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
+the 3% window [µs]:
+
+| couple12 \ couple21 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.1 | none | | | | | | | | |
+| 0.2 | 5828 / 150 | none | | | | | | | |
+| 0.3 | 2982 / 158 | 6070 / 158 | 9325 / 159 | | | | | | |
+| 0.4 | 1736 / 164 | 3559 / 164 | 5521 / 165 | 7638 / 166 | | | | | |
+| 0.5 | 1077 / 171 | 2224 / 171 | 3485 / 172 | 4879 / 173 | 6427 / 174 | | | | |
+| 0.6 | 689 / 178 | 1432 / 178 | 2269 / 178 | 3218 / 180 | 4302 / 181 | 5554 / 182 | | | |
+| 0.7 | 445 / 186 | 930 / 186 | 1490 / 186 | 2142 / 187 | 2912 / 188 | 3834 / 190 | 4957 / 192 | | |
+| 0.8 | 284 / 196 | 596 / 196 | 965 / 196 | 1409 / 197 | 1950 / 198 | 2626 / 199 | 3494 / 201 | 4648 / 203 | |
+| 0.9 | 174 / 210 | 367 / 210 | 600 / 210 | 888 / 210 | 1253 / 211 | 1730 / 212 | 2378 / 213 | 3313 / 215 | 4780 / 217 |
+
+Node 3's own point (0.976, 0.293): g_Na^ref 380.8 nS (the lookup has 119
+nS), window 224.9 µs. Every spike is 65 mV tall or more.
+
+- **The window is set by the forward coupling.** Down a column it changes by
+  at most 7 µs; along a row it goes from 150 µs (`couple12` 0.2) to 210 µs
+  (0.9).
+- **g_Na^ref is set by both, and spans 174 nS to 9.3 µS.** It rises with the
+  backward coupling and falls with the forward one; of Goldwyn et al.'s three
+  configurations, forward (0.8, 0.2) needs the least, 596 nS, then strong
+  (0.8, 0.7) 3494 nS and weak (0.3, 0.2) 6070 nS, Goldwyn et al.'s order
+  ("few sodium channels needed" for forward coupling).
+- **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
+  pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
+  search stops at 1e4 nS because in `mode="exact"` a run at 2e4 nS fails
+  inside scipy's event location at node 3's point.
+- **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
+  point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
+  alone does not fix `couple21`: on a 0.025 grid (not published) the
+  201.1 µs contour runs from `couple12` 0.84 at `couple21` 0.1 to 0.79 at
+  0.775, with g_Na^ref from 237 to 4511 nS along it.
+
 ### Coincidence window
 
 Measured the way Myoga et al. 2014 did in adult gerbil MSO at 35 °C
@@ -1714,6 +1769,16 @@ models differs. A squash merge orphans the commit; the tree hash still
 names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
 the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
 printed the same tables, digit for digit.
+
+### Provenance of the #84 row
+
+`uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
+and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
+JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`. The
+same g_Na^ref values come out of `mode="exact"` to four or more digits at
+the points checked (node 3 381.11 nS, (0.8, 0.7) 3493.99 nS, (0.3, 0.2)
+6069.84 nS).
 
 ## Axon geometry
 
