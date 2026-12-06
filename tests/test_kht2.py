@@ -168,14 +168,19 @@ def test_rust_two_rhs_matches_numpy_with_kht2(with_m, input_node):
 
 @needs_ext
 @pytest.mark.filterwarnings("ignore::msoaxon.DriftWarning")
-def test_native_matches_exact_with_kht2():
+# 400 pA stays subthreshold. 6 nA takes V2 over Jing et al's -20 mV spike
+# criterion (scripts/jing_deprivation.py), which this cell first reaches
+# between about 4.3 and 5.2 nA (#85's table), so the two modes are compared
+# through a spike with the axon's KHT active
+@pytest.mark.parametrize("amp", [400.0, 6000.0])
+def test_native_matches_exact_with_kht2(amp):
     # the golden traces' tolerance, as test_kv7.py's
     runs = {
         mode: two.two_cpt(
             "step",
             5,
             40,
-            400.0,
+            amp,
             3,
             "active-full",
             50,
@@ -189,6 +194,9 @@ def test_native_matches_exact_with_kht2():
         for mode in ("exact", "native")
     }
     assert runs["native"][1].shape[1] == 14
+    for mode in runs:
+        spiked = runs[mode][1][:, 1].max() >= -20.0
+        assert spiked == (amp > 5226.0), mode
     grid = np.linspace(0, 50, 1000)
     for col in (0, 1):
         a = np.interp(grid, runs["exact"][0], runs["exact"][1][:, col])
