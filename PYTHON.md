@@ -733,6 +733,12 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   coincidence.calibrate_gna2(target, 3, -58.0).gNa2  # 62.76
   ```
 
+  The table is `mode="exact"` (targets and calibration both). Native mode,
+  the default with the extension, gives the same values to the digits shown
+  except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
+  relative, larger than the default `rel_tol` of 1e-4, which bounds the
+  search within one mode, not the agreement between modes.
+
   | Node | `v0` | Target (45-compartment) | Calibrated `gNa2` | Lookup's `gNa2` |
   |---|---|---|---|---|
   | 3 | −68 mV | 48.008 nS (default membrane) | 117.64 nS | 119 |
