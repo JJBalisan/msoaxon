@@ -902,9 +902,9 @@ the 3% window [µs]:
 Node 3's own point (0.976, 0.293): g_Na^ref 380.8 nS (the lookup has 119
 nS), window 224.9 µs. Every spike is 65 mV tall or more.
 
-- **The window is set by the forward coupling.** Down a column it changes by
-  at most 7 µs; along a row it goes from 150 µs (`couple12` 0.2) to 210 µs
-  (0.9).
+- **The window is set by the forward coupling.** Down a column (`couple12`
+  0.2 to 0.9) it goes from 150 µs to 210 µs; along a row it changes by at
+  most 7.9 µs (row 0.9, 209.6 to 217.5 µs unrounded).
 - **g_Na^ref is set by both, and spans 174 nS to 9.3 µS.** It rises with the
   backward coupling and falls with the forward one; of Goldwyn et al.'s three
   configurations, forward (0.8, 0.2) needs the least, 596 nS, then strong
