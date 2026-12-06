@@ -106,6 +106,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | KLT, w | 1 / (1 + exp((V + 57.34) / -11.7)) | 21.5 / (6 exp((V + 60) / 7) + 24 exp(-(V + 60) / 50.6)) + 0.35 | Mathews et al. 2010 |
 | KLT, z | 0.73 / (1 + exp((V + 67) / 6.16)) + 0.27 | 170 / (5 exp((V + 60) / 10) + exp(-(V + 70) / 8)) + 10.7 | Mathews et al. 2010 |
 | h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
+| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 2.3^(-1.2) / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 12.0 at -58 mV | `km.mod` (Mainen & Sejnowski 1996), 23 to 35 °C with Q10 = 2.3 (`constants.uinf`, `tauu`; #85). Jing et al. 2025's Appendix, after Kuba et al. 2015, has the same gate with 0.36 for 2.3^(-1.2) = 0.368 |
 
 Currents, as `multi._rhs` writes them (`two._rhs` is the same with the Na,
 KLT and h currents' value at rest subtracted; KHT and leak are not, below):
@@ -116,6 +117,7 @@ KLT and h currents' value at rest subtracted; KHT and leak are not, below):
 | KHT | g_KHT p (V - E_K) | E_K = -90 mV (code) |
 | KLT | g_KLT w⁴ z (V - E_K) | E_K = -90 mV (code) |
 | h | g_h a (V - E_h) | E_h = -35 mV (code) |
+| M-type K (off by default) | g_M u (V - E_K), without `km.mod`'s temperature factor on g_M | E_K = -90 mV (code) |
 | Leak | g_lk (V - E_lk) | E_lk = v0 (the resting potential; code) |
 
 The 0.007 is the non-inactivating Na fraction (code). The h current is linear
@@ -169,6 +171,13 @@ to this model; the two-compartment model reads them (below).
 | `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
+| `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
+| `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
+| `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
+| `morph` | `LUMPED` | The geometry: `with_dendrites`, or the axon builder under "Axon geometry" |
 
 ### Two-compartment model (`two.two_cpt`, `TwoCpt.m`)
 
@@ -207,7 +216,13 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
 
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
-`axon_na_vhalf`). The channel sets for each `model_type` are in `two._channels`
+`axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
+add it to the soma or the axon, with the gates u1, u2 (13 states);
+`soma_klt_to_m`, `klt_to_m` swap a compartment's KLT for M of the same
+maximal conductance, and `axon_cap_scale`, `axon_leak_scale` (1.0) scale the
+axon compartment (#85). `coincidence.calibrate_gna2` finds the g_Na2 that
+gives a target threshold at any node and v0 (see "Quirks kept on purpose").
+The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
 kept on purpose").
 
@@ -1069,17 +1084,14 @@ Each item has an issue (label `literature-2026-10`):
   pre-pulses, EPSC trains and a trial-based ITD sweep are built and reachable
   from the searches, and their four tables are published under "Events from
   the searches and the protocols" (#78)
-- axon geometry as parameters: internode length, diameter, node length, AIS
-  length and start and myelin capacitance are folded into the constants
-  (#81)
-- variation in cell properties along the frequency map: Ih density, V½ and
-  time constant, Na oscillation parameters (#82)
-- temperature as a parameter rather than two Q10 literals (#82)
-- a Kv7 / M-type current (#85)
 
-Dendrites, listed here until October 2026, are in (see below), and so is
-the initiation-site readout (#80, `msoaxon.initiation`, table above), and so is
-the free two-compartment coupling (#84, see "Lineage").
+Dendrites, listed here until October 2026, are in (see below), and so are
+the M-type K current, off by default (#85, "Model descriptions"), the axon
+geometry as parameters (`with_axon`, "Axon geometry"; its sweeps are #81's),
+the gate knobs for the frequency map and temperature as a parameter
+(`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`,
+#82), the initiation-site readout (#80, `msoaxon.initiation`, table above)
+and the free two-compartment coupling (#84, see "Lineage").
 
 ### Somatic spike
 
