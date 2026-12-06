@@ -13,7 +13,8 @@
 //! axon compartment.
 //!
 //! The state is `two.py`'s: V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2, and,
-//! with the M-type K current on (gM1 or gM2 not 0, #85), u1, u2.
+//! with the M-type K current on (gM1 or gM2 not 0, #85), u1, u2; with the
+//! axon compartment's KHT on (gKHT2 not 0, #85), u1, u2 and p2.
 
 use std::collections::HashMap;
 
@@ -27,8 +28,14 @@ pub const NSTATES: usize = 11;
 /// The number of states with it: u1 and u2 appended.
 pub const NSTATES_M: usize = 13;
 
+/// The number of states with the axon's KHT: u1, u2 and p2 appended.
+pub const NSTATES_KHT2: usize = 14;
+
 /// The M gates' state indices and compartments.
 const M_GATES: [(usize, usize); 2] = [(11, 0), (12, 1)];
+
+/// The axon's KHT gate p2: its state index and compartment.
+const P2_GATE: (usize, usize) = (13, 1);
 
 /// Each gate's state index and its compartment (0 the soma, 1 the axon).
 const GATES: [(usize, usize); 9] = [
@@ -106,6 +113,9 @@ two_params! {
     /// The M-type K conductances [nS] and resting currents [pA] (#85);
     /// both conductances 0 is no M current and 11 states.
     g_m1 = "gM1", g_m2 = "gM2", im0_1 = "IM0_1", im0_2 = "IM0_2",
+    /// The axon compartment's KHT conductance [nS] and resting current
+    /// [pA] (#85); 0 is none.
+    g_kht2 = "gKHT2", ikht0_2 = "IKHT0_2",
 }
 
 /// The stimulus, with the fields of `_common.stimulus` that
@@ -448,8 +458,10 @@ pub struct TwoCptRhs {
     stim: Stim,
     /// Whether the stimulus enters the soma (`IappLoc == 1`).
     soma_input: bool,
-    /// Whether the M current is on (`TwoCptParams.has_m`).
+    /// Whether the state has the M gates (`TwoCptParams.has_u`).
     m_on: bool,
+    /// Whether the axon's KHT is on (`TwoCptParams.has_kht2`).
+    kht2_on: bool,
     /// [`jac_sparsity`], built once.
     rows: Vec<usize>,
     cols: Vec<usize>,
@@ -575,23 +587,27 @@ impl TwoCptRhs {
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
         let soma_input = p.iapp_loc == 1.0;
-        let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0;
-        let (rows, cols) = jac_sparsity_m(m_on);
+        let kht2_on = p.g_kht2 != 0.0;
+        let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0 || kht2_on;
+        let (rows, cols) = jac_sparsity_ext(m_on, kht2_on);
         Ok(TwoCptRhs {
             p,
             gating,
             stim,
             soma_input,
             m_on,
+            kht2_on,
             rows,
             cols,
         })
     }
 
-    /// The number of states: [`NSTATES`], or [`NSTATES_M`] with the M
-    /// current.
+    /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M
+    /// current, or [`NSTATES_KHT2`] with the axon's KHT.
     pub fn nstates(&self) -> usize {
-        if self.m_on {
+        if self.kht2_on {
+            NSTATES_KHT2
+        } else if self.m_on {
             NSTATES_M
         } else {
             NSTATES
@@ -660,7 +676,15 @@ impl TwoCptRhs {
             let im1 = p.g_m1 * u1 * (v1 - p.e_k) - p.im0_1;
             let im2 = p.g_m2 * u2 * (v2 - p.e_k) - p.im0_2;
             out[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht - im1) / p.cap1;
-            out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2) / p.cap2;
+            if self.kht2_on {
+                // the axon's KHT after M, as two._rhs
+                let p2 = x[13];
+                let ikht2 = p.g_kht2 * p2 * (v2 - p.v_k) - p.ikht0_2;
+                out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2 - ikht2) / p.cap2;
+                out[13] = rate_p(c, v2, p2);
+            } else {
+                out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2) / p.cap2;
+            }
             out[11] = rate_u(c, v1, u1);
             out[12] = rate_u(c, v2, u2);
         } else {
@@ -688,12 +712,13 @@ impl TwoCptRhs {
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
         let z = p.z_rest;
-        let mut j = [[0.0f64; NSTATES_M]; NSTATES_M];
+        let mut j = [[0.0f64; NSTATES_KHT2]; NSTATES_KHT2];
         let (u1, u2) = if self.m_on {
             (x[11], x[12])
         } else {
             (0.0, 0.0)
         };
+        let p2 = if self.kht2_on { x[13] } else { 0.0 };
 
         // d Iapp_c / d V_v: every stimulus but "Events" is driven by V1,
         // into the compartment it enters; an event by its own compartment
@@ -742,7 +767,8 @@ impl TwoCptRhs {
             + p.g_c
             + p.g_na2 * m2_3 * m2 * nah2
             + p.g_h2 * a2
-            + p.g_m2 * u2;
+            + p.g_m2 * u2
+            + p.g_kht2 * p2;
         j[1][1] = (d[1][1] - g2) / p.cap2;
         j[1][0] = (p.g_c + d[1][0]) / p.cap2;
         j[1][4] = -(p.g_klt2 * 4.0 * w2_3 * z * e_k2) / p.cap2;
@@ -775,6 +801,13 @@ impl TwoCptRhs {
                 j[g][g] = dx;
             }
         }
+        if self.kht2_on {
+            j[1][13] = -(p.g_kht2 * (v2 - p.v_k)) / p.cap2;
+            let (g, k) = P2_GATE;
+            let (dv, dx) = jac_p(c, v2, p2);
+            j[g][k] = dv;
+            j[g][g] = dx;
+        }
         for (e, (&r, &col)) in self.rows.iter().zip(&self.cols).enumerate() {
             out[e] = j[r][col];
         }
@@ -798,8 +831,20 @@ pub fn jac_sparsity() -> (Vec<usize>, Vec<usize>) {
 
 /// [`jac_sparsity`], with the M gates u1 and u2 when `m_on`.
 pub fn jac_sparsity_m(m_on: bool) -> (Vec<usize>, Vec<usize>) {
+    jac_sparsity_ext(m_on, false)
+}
+
+/// [`jac_sparsity_m`], with the axon's KHT gate p2 too when `kht2_on`
+/// (which needs `m_on`: p2 comes after u1 and u2).
+pub fn jac_sparsity_ext(m_on: bool, kht2_on: bool) -> (Vec<usize>, Vec<usize>) {
     let m_gates: &[(usize, usize)] = if m_on { &M_GATES } else { &[] };
-    let gates: Vec<(usize, usize)> = GATES.iter().chain(m_gates).copied().collect();
+    let p2_gate: &[(usize, usize)] = if kht2_on { &[P2_GATE] } else { &[] };
+    let gates: Vec<(usize, usize)> = GATES
+        .iter()
+        .chain(m_gates)
+        .chain(p2_gate)
+        .copied()
+        .collect();
     let (mut rows, mut cols) = (Vec::new(), Vec::new());
     for v in 0..2 {
         let mut col = vec![0, 1];
@@ -857,6 +902,8 @@ pub(crate) mod tests {
             ("gM2", 0.0),
             ("IM0_1", 0.0),
             ("IM0_2", 0.0),
+            ("gKHT2", 0.0),
+            ("IKHT0_2", 0.0),
             ("couple12", 0.8),
         ]
         .map(|(k, v)| (k.to_string(), v))
@@ -960,7 +1007,22 @@ pub(crate) mod tests {
         }
     }
 
-    /// [`models`], and an EPSG pair and a step with the M current.
+    /// [`params`] with the axon's KHT on (#85), and M in both or neither.
+    pub(crate) fn kht2_params(iapp_loc: f64, with_m: bool) -> TwoParams {
+        let base = if with_m {
+            m_params(iapp_loc)
+        } else {
+            params(iapp_loc)
+        };
+        TwoParams {
+            g_kht2: 150.0,
+            ikht0_2: -2.0,
+            ..base
+        }
+    }
+
+    /// [`models`], and an EPSG pair and a step with the M current, the
+    /// axon's KHT, and both.
     fn all_models() -> Vec<(String, TwoCptRhs, f64)> {
         let mut out = models();
         for loc in [1.0, 2.0] {
@@ -968,27 +1030,35 @@ pub(crate) mod tests {
                 (spec("EPSGpair", 5.0, 5.2, 50.0), 5.3),
                 (spec("step", 5.0, 10.0, 3000.0), 6.0),
             ] {
-                let name = format!("M, {} into {loc}", s.stim_type);
-                out.push((
-                    name,
-                    TwoCptRhs::new(m_params(loc), gating(), &s).unwrap(),
-                    t,
-                ));
+                for (label, p) in [
+                    ("M", m_params(loc)),
+                    ("KHT2", kht2_params(loc, false)),
+                    ("M and KHT2", kht2_params(loc, true)),
+                ] {
+                    let name = format!("{label}, {} into {loc}", s.stim_type);
+                    out.push((name, TwoCptRhs::new(p, gating(), &s).unwrap(), t));
+                }
             }
         }
         out
     }
 
     /// [`states`] for `rhs`: with the M gates, u1 and u2 appended, and one
-    /// more state with V2 at -30 mV exactly, tau_u's removable point.
+    /// more state with V2 at -30 mV exactly, tau_u's removable point; with
+    /// the axon's KHT, p2 after them.
     fn states_for(rhs: &TwoCptRhs) -> Vec<(&'static str, Vec<f64>)> {
         let mut out = states();
-        if rhs.nstates() == NSTATES_M {
+        if rhs.nstates() >= NSTATES_M {
             let mut at = out[0].1.clone();
             at[1] = -30.0;
             out.push(("V2 at -30 mV", at));
             for (_, x) in &mut out {
                 x.extend([0.04, 0.3]);
+            }
+        }
+        if rhs.nstates() == NSTATES_KHT2 {
+            for (_, x) in &mut out {
+                x.push(0.2);
             }
         }
         out
@@ -1061,6 +1131,37 @@ pub(crate) mod tests {
         assert!((a[1] - b[1] - im2 / p.cap2).abs() < 1e-9 * a[1].abs().max(1.0));
         assert_eq!(b[11], rate_u(&c, x[0], 0.05));
         assert_eq!(b[12], rate_u(&c, x[1], 0.4));
+    }
+
+    #[test]
+    fn the_axonal_kht_comes_after_m_and_off_changes_nothing() {
+        let s = spec("step", 5.0, 10.0, 3000.0);
+        let with_m = TwoCptRhs::new(m_params(1.0), gating(), &s).unwrap();
+        let both = TwoCptRhs::new(kht2_params(1.0, true), gating(), &s).unwrap();
+        let alone = TwoCptRhs::new(kht2_params(1.0, false), gating(), &s).unwrap();
+        assert_eq!(
+            (both.nstates(), alone.nstates()),
+            (NSTATES_KHT2, NSTATES_KHT2)
+        );
+        assert_eq!(jac_sparsity_ext(true, false), jac_sparsity_m(true));
+        assert_eq!(jac_sparsity_ext(true, true).0.len(), 4 + 12 * 3);
+        let mut x = states()[1].1.clone();
+        x.extend([0.05, 0.4]);
+        let (mut a, mut b) = ([0.0; NSTATES_M], [0.0; NSTATES_KHT2]);
+        with_m.eval(6.0, &x, &mut a);
+        x.push(0.2);
+        both.eval(6.0, &x, &mut b);
+        // the soma and every gate as with M alone; the axon loses IKHT2
+        assert_eq!(a[0], b[0]);
+        assert_eq!(a[2..], b[2..NSTATES_M]);
+        let (p, c) = (kht2_params(1.0, true), gating());
+        let ikht2 = p.g_kht2 * 0.2 * (x[1] - p.v_k) - p.ikht0_2;
+        assert!((a[1] - b[1] - ikht2 / p.cap2).abs() < 1e-9 * a[1].abs().max(1.0));
+        assert_eq!(b[13], rate_p(&c, x[1], 0.2));
+        // without M its u gates run but carry no current
+        let mut y = [0.0; NSTATES_KHT2];
+        alone.eval(6.0, &x, &mut y);
+        assert_eq!(y[11..13], b[11..13]);
     }
 
     #[test]

@@ -220,7 +220,12 @@ The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 add it to the soma or the axon, with the gates u1, u2 (13 states);
 `soma_klt_to_m`, `klt_to_m` swap a compartment's KLT for M of the same
 maximal conductance, and `axon_cap_scale`, `axon_leak_scale` (1.0) scale the
-axon compartment (#85). `coincidence.calibrate_gna2` finds the g_Na2 that
+axon compartment (#85). The axon compartment has no KHT unless `gKHT2` (nS,
+default 0) adds it (#85, for Jing et al. 2025's model, which has KHT in the
+AIS): its gate p2 has the soma's KHT kinetics at V2 and comes after u1, u2,
+which are then there whatever `gM1`, `gM2` are (14 states); its resting
+current is subtracted and the leak keeps its value, so rest stays at v0.
+`coincidence.calibrate_gna2` finds the g_Na2 that
 gives a target threshold at any node and v0 (see "Quirks kept on purpose").
 The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
@@ -818,6 +823,7 @@ same bits as before.
 | `klt1`, `klt2`, `h1`, `h2`, `na1` | fraction of the compartment's resting conductance that is KLT, h and (soma) Na; a compartment's fractions sum to at most 1, less the soma's KHT share (0.46% at the default `gKHT`) | [0, 1] |
 | `gNa2` | axonal Na conductance [nS] | ≥ 0 |
 | `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
+| `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
 | `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see "Somatic spike" | finite |
 | `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
 

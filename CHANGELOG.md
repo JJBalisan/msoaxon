@@ -44,6 +44,12 @@ moves and no computed result moves.
   key and bit is as before.
   A nonzero `gM1`/`gM2` or a KLT -> M swap with a model type that has no
   KLT raises rather than running without M.
+- `two_cpt(gKHT2=)`: KHT in the two-compartment model's axon compartment
+  (#85, Jing et al 2025's AIS KHT), off by default (0). Its gate p2 is the
+  soma's KHT gate at V2, appended after u1 and u2 (14 states); its resting
+  current is subtracted and the leak keeps its value. Ported to the Rust
+  right-hand side and its Jacobian; without it every state and bit is as
+  before (`tests/test_kht2.py`).
 - `coincidence.calibrate_gna2(target, node, v0)` (#163, option 3): the
   two-compartment `gNa2` whose pair threshold at delay 0 is `target`, for any
   node and `v0`, including the nodes on `TwoCpt.m`'s placeholder 140 nS. It
