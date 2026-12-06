@@ -75,7 +75,7 @@ def compare_check(check, got, want):
         tol, value = tolerance(check, key), got[key]
         try:
             if check == "P1":
-                compare(value, ref)
+                compare(value, ref, tol)
             elif ref is None or value is None:
                 assert value is ref, f"{value} vs {ref}"
             else:
@@ -84,17 +84,20 @@ def compare_check(check, got, want):
             raise ParityError(f"{check} {key}: {e}") from None
 
 
-def compare(got, want):
-    """Raise PortMismatchError unless got agrees with want (check P1)."""
+def compare(got, want, tol=None):
+    """Raise PortMismatchError unless got agrees with want (check P1).
+
+    tol is assert_allclose's rtol and atol, the golden traces' by default
+    (compare_check passes TOLERANCES["P1"]).
+    """
+    tol = test_golden.TOLERANCE if tol is None else tol
     if got is None:
         raise PortMismatchError("the port produced no trace")
     if got["t_last"] != want["t_last"]:
         raise PortMismatchError(f"t_last {got['t_last']} != {want['t_last']}")
     for key in ("soma", "axon"):
         try:
-            np.testing.assert_allclose(
-                got[key], want[key], **test_golden.TOLERANCE
-            )
+            np.testing.assert_allclose(got[key], want[key], **tol)
         except AssertionError as e:
             raise PortMismatchError(f"{key}: {e}") from None
 
@@ -155,6 +158,20 @@ def test_a_tighter_tolerance_fails(monkeypatch):
     monkeypatch.setitem(TOLERANCES, "P3d", {"rtol": 0.0, "atol": 0.3})
     with pytest.raises(ParityError, match="P3"):
         compare_check("P3", want | {"P3d/multi/model_us": 201.6}, want)
+
+
+def test_the_p1_row_is_the_one_used(golden, monkeypatch):
+    # a 4 uV shift is inside the golden tolerance (atol 5e-3 mV); tightening
+    # TOLERANCES["P1"] alone must make it fail
+    case = sorted(golden)[0]
+    want = {case: golden[case]}
+    got = {
+        case: dict(golden[case], soma=[v + 0.004 for v in golden[case]["soma"]])
+    }
+    compare_check("P1", got, want)
+    monkeypatch.setitem(TOLERANCES, "P1", {"rtol": 0.0, "atol": 0.0})
+    with pytest.raises(ParityError, match=f"P1 {case}: soma"):
+        compare_check("P1", got, want)
 
 
 def test_compare_check_rejects_missing_keys_and_none():
