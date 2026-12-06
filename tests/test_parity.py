@@ -67,6 +67,26 @@ def tolerance(check, key):
     return TOLERANCES[key.split("/")[0] if check == "P3" else check]
 
 
+def check_provenance(prov):
+    """Assert that one check's fixtures come from the parity-fixtures job.
+
+    A pull_request run checks out a merge ref, so where the GitHub fields
+    are recorded the event must be workflow_dispatch and the ref main's.
+    """
+    assert prov["mode"] == "exact"
+    assert prov["tree_clean"]
+    assert prov["runner_image"]["ImageOS"] == "ubuntu24"
+    assert prov["python"].startswith("3.13.")
+    github = prov.get("github") or {}
+    event, ref = github.get("GITHUB_EVENT_NAME"), github.get("GITHUB_REF")
+    if event is not None:
+        assert event == "workflow_dispatch", (
+            f"event {event}, not workflow_dispatch"
+        )
+    if ref is not None:
+        assert ref == "refs/heads/main", f"ref {ref}, not refs/heads/main"
+
+
 def compare_check(check, got, want):
     """Raise ParityError unless every value of a check is within tolerance."""
     if sorted(got) != sorted(want):
@@ -211,6 +231,64 @@ def test_only_keeps_the_provenance_of_the_checks_it_keeps(
     assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
 
 
+def test_provenance_records_the_github_event(tmp_path, monkeypatch):
+    out = tmp_path / "fixtures.json"
+    env = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_SHA": "0" * 40,
+    }
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    _parity_main(monkeypatch, "run")(["--out", str(out), "--only", "P4"])
+    prov = json.loads(out.read_text())["provenance"]["P4"]
+    assert prov["github"] == env
+
+
+def _good_provenance():
+    return {
+        "mode": "exact",
+        "tree_clean": True,
+        "runner_image": {"ImageOS": "ubuntu24"},
+        "python": "3.13.9",
+        "github": {
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_SHA": "0" * 40,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "match"),
+    [
+        ("GITHUB_EVENT_NAME", "pull_request", "workflow_dispatch"),
+        ("GITHUB_EVENT_NAME", "push", "workflow_dispatch"),
+        ("GITHUB_REF", "refs/pull/184/merge", "refs/heads/main"),
+        (
+            "GITHUB_REF",
+            "refs/heads/claude/rust-port-pr2-181",
+            "refs/heads/main",
+        ),
+    ],
+)
+def test_fixtures_from_a_pull_request_or_branch_are_refused(key, value, match):
+    good = _good_provenance()
+    check_provenance(good)
+    bad = _good_provenance()
+    bad["github"][key] = value
+    with pytest.raises(AssertionError, match=match):
+        check_provenance(bad)
+
+
+def test_fixtures_without_the_github_fields_are_not_refused_for_them():
+    prov = _good_provenance()
+    prov["github"] = dict.fromkeys(prov["github"])
+    check_provenance(prov)
+    del prov["github"]
+    check_provenance(prov)
+
+
 NEEDS_FIXTURES = pytest.mark.skipif(
     not FIXTURES.exists(),
     reason="no fixtures yet: run the parity-fixtures workflow, commit its file",
@@ -227,11 +305,8 @@ def test_fixtures_name_their_runner(fixtures):
     checks = sorted(set(fixtures) - {"provenance"})
     assert checks == ["P1", "P2", "P3", "P4"]
     assert sorted(fixtures["provenance"]) == checks
-    for prov in fixtures["provenance"].values():
-        assert prov["mode"] == "exact"
-        assert prov["tree_clean"]
-        assert prov["runner_image"]["ImageOS"] == "ubuntu24"
-        assert prov["python"].startswith("3.13.")
+    for check in checks:
+        check_provenance(fixtures["provenance"][check])
     assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
     assert len(fixtures["P4"]) == 28
 

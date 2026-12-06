@@ -21,8 +21,9 @@ What it records, per check of the plan's section 3:
 
 Each check has its own provenance (fixtures["provenance"][check]): the
 commit, its tree and whether it was clean, the command, the runner image
-(GitHub's ImageOS and ImageVersion), the GitHub run, the platform, the
-Python, numpy and scipy versions and the check's wall time.
+(GitHub's ImageOS and ImageVersion), the GitHub run, event, ref and sha
+(GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA; null off Actions), the
+platform, the Python, numpy and scipy versions and the check's wall time.
 --only runs a subset: it replaces those checks and their provenance and
 keeps the other checks already in --out, each with the provenance of the
 run that made it.
@@ -169,6 +170,11 @@ def provenance(argv: list[str]) -> dict[str, Any]:
             for k in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")
         },
         "github_run": os.environ.get("GITHUB_RUN_ID"),
+        # a pull_request run checks out a merge ref, not main
+        "github": {
+            k: os.environ.get(k)
+            for k in ("GITHUB_EVENT_NAME", "GITHUB_REF", "GITHUB_SHA")
+        },
         "platform": platform.platform(),
         "python": platform.python_version(),
         "versions": versions,
