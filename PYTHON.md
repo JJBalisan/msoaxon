@@ -712,10 +712,14 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
 
   The helper is `coincidence.calibrate_gna2(target, node=3, v0=-68.0)`. It
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
-  (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`, by Brent's
-  method on log threshold against log `gNa2` in `bracket` (default 1 to
-  1000 nS), each threshold to `rel_tol / 100`, and returns the value and the
-  threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
+  (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`. The
+  threshold need not fall monotonically as `gNa2` grows (at weak coupling it
+  first rises, then falls), so it samples `bracket` (default 1 to 1000 nS) at
+  `samples` (default 9) log-spaced points from the low end up, takes the
+  first pair of neighbouring samples on either side of the target, and finds
+  that crossing by Brent's method on log threshold against log `gNa2`, each
+  threshold to `rel_tol / 100`. So it returns the smallest `gNa2` at which
+  the sampled threshold crosses the target, and the threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
   `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
   nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
   target is usually the 45-compartment model's threshold in the same
@@ -742,9 +746,10 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   to 0.1% (the −58 mV row is slow-marked). Rows 4 and 5 use node 3's target
   only to show the spread: the 45-compartment threshold is read at node 3
   (the AIS), so matching it at another node is a choice of what to match, not
-  a calibration of that node. Each call is about ten threshold searches, a few
-  seconds in native mode. `UnstableRestWarning` is silenced while the bracket
-  is searched (at −58 mV its 1000 nS end has an unstable rest) and comes, if
+  a calibration of that node. Each call is up to `samples` threshold searches
+  and then about ten more, a few seconds in native mode. `UnstableRestWarning`
+  is silenced while the bracket is searched (at −58 mV its 1000 nS end has an
+  unstable rest) and comes, if
   it applies, from the last run, at the value returned.
 - `Spiking.m` doesn't clear `reset` between columns.
 - `SA(2)` uses `1.66/3` where `0.66/2` was probably meant. The stored `Area.mat`
@@ -1846,6 +1851,12 @@ JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`. The
 same g_Na^ref values come out of `mode="exact"` to four or more digits at
 the points checked (node 3 381.11 nS, (0.8, 0.7) 3493.99 nS, (0.3, 0.2)
 6069.84 nS).
+
+Rerun in native mode after `calibrate_gna2` began sampling its bracket for
+the first crossing (`samples=`, 6 Dec): every published cell, node 3's
+point, the 45-compartment placement and the end thresholds of the two
+"none" points are identical; unrounded, g_Na^ref and the window move by at
+most 1.6e-5 and 1.9e-5 relative, inside the 1e-4 tolerance.
 
 ### Provenance of the #85 table
 

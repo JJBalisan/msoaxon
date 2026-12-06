@@ -360,6 +360,7 @@ def calibrate_gna2(
     bracket: tuple[float, float] = (1.0, 1000.0),
     rel_tol: float = 1e-4,
     ceiling: float | None = None,
+    samples: int = 9,
 ) -> GNa2Calibration:
     """Finds the gNa2 at which the two-compartment threshold is `target`.
 
@@ -371,15 +372,24 @@ def calibrate_gna2(
     not change any default; pass the result as two_cpt(..., gNa2=) or in
     model_kw.
 
-    The threshold falls as gNa2 grows, so the root is found by Brent's
-    method on log(threshold / target) against log(gNa2) over `bracket`,
-    each threshold to rel_tol / 100 so that its own tolerance does not
-    move the root. A gNa2 too small to spike below `ceiling`, or so large
-    that the cell fires with no input, counts as a threshold of twice the
-    ceiling, or of target**2 / (2 * ceiling). About 10 threshold
-    searches. UnstableRestWarning is silenced while the bracket is
-    searched (its ends can be far from any cell worth running) and
-    raised, if it applies, by the last run, at the gNa2 returned.
+    The threshold need not fall monotonically as gNa2 grows: at weak
+    coupling it can first rise and then fall, so the target may be
+    crossed more than once, or crossed twice between two ends on the
+    same side of it. So the bracket is first sampled at `samples`
+    log-spaced points, from the low end up, until the threshold crosses
+    the target between two neighbouring samples; that crossing is then
+    found by Brent's method on log(threshold / target) against
+    log(gNa2), each threshold to rel_tol / 100 so that its own tolerance
+    does not move the root. The result is the smallest gNa2 at which the
+    sampled threshold crosses the target, deterministically; a pair of
+    crossings that both fall between two neighbouring samples is not
+    seen. A gNa2 too small to spike below `ceiling`, or so large that the
+    cell fires with no input, counts as a threshold of twice the
+    ceiling, or of target**2 / (2 * ceiling). Up to `samples` threshold
+    searches, then about 10. UnstableRestWarning is silenced while the
+    bracket is searched (its samples can be far from any cell worth
+    running) and raised, if it applies, by the last run, at the gNa2
+    returned.
 
     Args:
         target: The threshold to match [nS], > 0.
@@ -396,15 +406,18 @@ def calibrate_gna2(
             default 4 * target. Only whether the threshold is above or
             below target matters away from the root, so a low ceiling
             saves the slow runs of a cell that barely spikes.
+        samples: The number of log-spaced points, the two ends
+            included, at which the bracket is sampled for a crossing,
+            >= 2.
 
     Returns:
         The gNa2 found and the threshold there.
 
     Raises:
         ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
-            not above target, the bracket is not 0 < low < high, model_kw
-            has gNa2, or the threshold does not cross the target inside
-            the bracket (both ends on one side).
+            not above target, the bracket is not 0 < low < high, samples
+            is not an int >= 2, model_kw has gNa2, or the threshold does
+            not cross the target between any two neighbouring samples.
     """
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
@@ -414,6 +427,8 @@ def calibrate_gna2(
     lo, hi = bracket
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
+        raise ValueError(f"samples must be an int >= 2, got {samples!r}")
     model_kw = dict(model_kw or {})
     if "gNa2" in model_kw:
         raise ValueError("model_kw cannot set gNa2: it is what is searched")
@@ -446,17 +461,32 @@ def calibrate_gna2(
             return -beyond
         return math.log(th / target) if math.isfinite(th) else beyond
 
-    ends = math.log(lo), math.log(hi)
+    log_lo, log_hi = math.log(lo), math.log(hi)
+    step = (log_hi - log_lo) / (samples - 1)
+    points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
-        if residual(ends[0]) * residual(ends[1]) > 0:
+        # the first crossing from the low end: its root is the smallest
+        crossing = next(
+            (
+                (a, b)
+                for a, b in zip(points, points[1:], strict=False)
+                if residual(a) * residual(b) <= 0
+            ),
+            None,
+        )
+        if crossing is None:
             raise ValueError(
                 f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS "
-                f"at node {node}, v0 {v0!r}: the thresholds at the ends are "
-                f"{found[ends[0]]!r} and {found[ends[1]]!r} (0: fires with "
-                f"no input; inf: none up to the ceiling, {ceiling!r})"
+                f"at node {node}, v0 {v0!r}: the threshold crosses it "
+                f"between none of {samples} log-spaced samples; the "
+                f"thresholds at the ends are {found[log_lo]!r} and "
+                f"{found[log_hi]!r} (0: fires with no input; inf: none up "
+                f"to the ceiling, {ceiling!r})"
             )
-        log_g = optimize.brentq(residual, *ends, xtol=rel_tol / 2, rtol=1e-15)
+        log_g = optimize.brentq(
+            residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
+        )
     g = math.exp(log_g)
     return GNa2Calibration(g, run(g))
 

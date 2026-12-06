@@ -57,6 +57,9 @@ moves and no computed result moves.
   gives 117.64 nS for the 45-compartment model's 48.008 nS at -68 mV and
   62.76 nS for the rebalanced 66.592 nS at -58 mV, where `gNa2` stays 119
   (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
+  The threshold need not fall monotonically with `gNa2`, so the bracket is
+  sampled at `samples` (9) log-spaced points and the first crossing from the
+  low end is solved: the smallest `gNa2` that reaches the target.
 - `scripts/coupling_plane_ref.py` (#84, JJ's 6 Dec decision): at each point
   of Goldwyn et al 2019's coupling plane, g_Na^ref (the `gNa2` at which a
   coincident pair of Goldwyn's unitary EPSGs, 26.70 nS peak each, just

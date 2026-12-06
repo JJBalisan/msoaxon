@@ -1,10 +1,11 @@
 """coincidence.calibrate_gna2: gNa2 for a target threshold (#163)."""
 
+import math
 import warnings
 
 import pytest
 
-from msoaxon import _common, coincidence, multi, two
+from msoaxon import _common, _fast, coincidence, multi, two
 
 # the gNa2 values #163 reports would match the 45-compartment thresholds
 # (about 117.6 nS at -68 mV, 62.8 nS at -58 mV), to this [nS]
@@ -78,6 +79,8 @@ def test_no_default_moves():
         {"bracket": (10.0, 10.0)},
         {"ceiling": 40.0},
         {"model_kw": {"gNa2": 100.0}},
+        {"samples": 1},
+        {"samples": 2.5},
     ],
 )
 def test_bad_arguments_raise_before_any_run(kw, monkeypatch):
@@ -94,3 +97,53 @@ def test_target_outside_the_bracket_raises():
     # 1-2 nS of axonal Na is far too little to spike at 48 nS
     with pytest.raises(ValueError, match="no gNa2 in"):
         coincidence.calibrate_gna2(48.0, 3, -68.0, bracket=(1.0, 2.0))
+
+
+def _fake_threshold(curve):
+    """A stand-in for coincidence.threshold: curve(gNa2) as the threshold."""
+
+    def fake(model, delay, node, v0, *, model_kw, **kw):
+        return curve(model_kw["gNa2"])
+
+    return fake
+
+
+def test_finds_a_root_when_both_ends_are_on_one_side(monkeypatch):
+    # rises from 90 nS at gNa2 1 to 110 near 1000, then falls back to 30 at
+    # 1e4: both ends are below 100, but 100 is crossed twice in between
+    def curve(g):
+        x = math.log10(g)
+        return 90.0 + 20.0 * x / 3 if x <= 3 else 110.0 - 80.0 * (x - 3)
+
+    monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
+    cal = coincidence.calibrate_gna2(100.0, bracket=(1.0, 1e4))
+    # the smaller crossing, at 10**1.5
+    assert cal.gNa2 == pytest.approx(10**1.5, rel=1e-3)
+    assert cal.threshold == pytest.approx(100.0, rel=1e-3)
+
+
+def test_returns_the_smallest_of_several_roots(monkeypatch):
+    # three crossings of 50 nS, at gNa2 10, 100 and 1000; the ends differ in
+    # sign, so a bare root finder over the whole bracket may return any
+    def curve(g):
+        x = math.log10(g)
+        return 50.0 * 10 ** (-0.2 * (x - 1) * (x - 2) * (x - 3))
+
+    monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
+    cal = coincidence.calibrate_gna2(50.0, bracket=(1.0, 1e4))
+    assert cal.gNa2 == pytest.approx(10.0, rel=1e-3)
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+def test_threshold_that_rises_then_falls_is_calibrated():
+    # at weak coupling the threshold rises with gNa2 (91.2 nS at 1 nS, 94.9
+    # at 3162) before it falls (37.6 at 1e4): 92.5 nS is reached twice
+    kw = {"couple12": 0.2, "couple21": 0.2, "mode": "native"}
+    cal = coincidence.calibrate_gna2(
+        92.5, 3, -68.0, model_kw=kw, bracket=(1, 1e4)
+    )
+    assert cal.threshold == pytest.approx(92.5, rel=TH_REL_TOL)
+    # the rising crossing, between 1000 and 1778 nS
+    assert 1000.0 < cal.gNa2 < 1778.3
