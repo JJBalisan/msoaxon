@@ -1180,12 +1180,13 @@ def membrane(
             2, Rothman & Manis 2003's suggestion for scaling their
             conductances; also an assumption).
         soma_m_density: M-type (Kv7) K density at the soma [nS/um^2]
-            (C.uinf, C.tauu: km.mod's gate, an inference, see
-            constants.py). 0 everywhere (default) is msoAxon.m: no M
-            current and no M gate in the state. Any density > 0 adds an
-            eighth state block, u, which evolves whenever KLT's w does
-            (model types with KLT); its density takes the Q10 of the
-            other channels (q10_conductance). Its time constant takes
+            (C.uinf, C.tauu: Jing et al. 2025's gate, km.mod's rates
+            with tau factor 0.36, see constants.py). 0 everywhere
+            (default) is msoAxon.m: no M current and no M gate in the
+            state. Any density > 0 adds an eighth state block, u, which
+            evolves whenever KLT's w does (model types with KLT); its
+            density takes the Q10 of the other channels
+            (q10_conductance). Its time constant takes
             the repo's rate factor (q10, 3 by default) away from 35 C,
             not km.mod's own Q10 of 2.3: a choice, so that every gate
             shares one temperature rule. At 35 C the two agree.

@@ -622,9 +622,10 @@ def get_params(
             become 0 and glk1 and glk2 grow by the added conductance.
             None (default) keeps KLT; "chord" or "slope".
         gM1: Somatic M-type (Kv7) K conductance [nS], >= 0 (default: 0,
-            no M current). The gate is constants.uinf / tauu (km.mod's,
-            an inference: see constants.py); its resting current is
-            subtracted as every other's, so rest stays at v0. Only the
+            no M current). The gate is constants.uinf / tauu (Jing et
+            al. 2025's: km.mod's rates, tau factor 0.36; see
+            constants.py); its resting current is subtracted as every
+            other's, so rest stays at v0. Only the
             model types with KLT have it: a nonzero gM1 or gM2, or a
             KLT -> M swap, with any other model type is an error.
         gM2: The same for the axon compartment.
