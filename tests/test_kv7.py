@@ -37,25 +37,32 @@ GOLDWYN = {"r1": 8.5, "tau_est": 0.34, "gKHT": 0.0}
 DEPRIVED = {"klt_to_m": True, "axon_cap_scale": 1.5, "axon_leak_scale": 1.5}
 
 
-def km_tau(v: float) -> float:
-    """km.mod's 1 / (a + b) at 35 C, from its two rates as written."""
+def jing_tau(v: float, factor: float = 0.36) -> float:
+    """Jing et al 2025's factor / (a + b), from the two rates as written.
+
+    km.mod's factor at 35 C is its Q10 of 2.3 from 23 C, 2.3^-1.2.
+    """
     x = v + 30.0
     a = 0.001 * x / (1 - math.exp(-x / 9))
     b = -0.001 * x / (1 - math.exp(x / 9))
-    return 2.3 ** ((23 - 35) / 10) / (a + b)
+    return factor / (a + b)
 
 
 # --- the gate ----------------------------------------------------------------
 
 
-def test_the_gate_is_km_mod_and_jing_s_tau_at_their_rest():
-    # Jing et al 2025: tau_u = 12 ms at their -58 mV rest; Kuba et al 2015:
-    # V-half -30 mV, slope 9 mV
-    assert C.tauu(-58.0) == pytest.approx(12.02, abs=0.01)
+def test_the_gate_is_jing_s_with_their_tau_at_their_rest():
+    # Jing et al 2025: tau_u = 0.36 / (a + b), "12 ms" at their -58 mV rest
+    # (JJ, 6 Dec 2026: 0.36, not km.mod's 2.3^-1.2, which gives 12.02 ms);
+    # Kuba et al 2015: V-half -30 mV, slope 9 mV
+    assert C.tauu(-58.0) == pytest.approx(11.76, abs=0.01)
+    assert jing_tau(-58.0, 2.3 ** ((23 - 35) / 10)) == pytest.approx(
+        12.02, abs=0.01
+    )
     assert C.uinf(-30.0) == 0.5
     assert C.uinf(-21.0) == pytest.approx(1 / (1 + math.exp(-1)))
     for v in (-90.0, -58.0, -45.0, -29.0, 0.0, 30.0):
-        assert C.tauu(v) == pytest.approx(km_tau(v), rel=1e-12)
+        assert C.tauu(v) == pytest.approx(jing_tau(v), rel=1e-12)
 
 
 def test_tauu_is_continuous_through_its_removable_point():

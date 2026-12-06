@@ -28,9 +28,10 @@ moves and no computed result moves.
   in `PYTHON.md` (#77, #78, #79), with the pre-pulse size and the 1.1 nS
   unitary conductance marked as assumptions.
 - An M-type (Kv7) K current in both models, off by default (#85). The gate
-  is Mainen & Sejnowski 1996's `km.mod` (V-half -30 mV, slope 9 mV, Q10 2.3
-  from 23 C; tau 12.0 ms at -58 mV), an inference from Jing et al 2025 and
-  Kuba et al 2015, whose full texts were not read: `constants.uinf` and
+  is Jing et al 2025's (Appendix, after Kuba et al 2015): `km.mod`'s rates
+  (V-half -30 mV, slope 9 mV) with tau_u = 0.36 / (a + b), 11.76 ms at -58
+  mV (JJ, 6 Dec 2026: 0.36, not `km.mod`'s Q10 factor 2.3^-1.2 = 0.368):
+  `constants.uinf` and
   `constants.tauu`, its constants passed to Rust through `_fast._gating()`.
   `multi.membrane(soma_m_density=, ais_m_density=, node_m_density=)` adds an
   eighth state block, `u`, which moves with KLT's `w`; `ais_cap_scale` and

@@ -106,7 +106,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | KLT, w | 1 / (1 + exp((V + 57.34) / -11.7)) | 21.5 / (6 exp((V + 60) / 7) + 24 exp(-(V + 60) / 50.6)) + 0.35 | Mathews et al. 2010 |
 | KLT, z | 0.73 / (1 + exp((V + 67) / 6.16)) + 0.27 | 170 / (5 exp((V + 60) / 10) + exp(-(V + 70) / 8)) + 10.7 | Mathews et al. 2010 |
 | h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
-| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 2.3^(-1.2) / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 12.0 at -58 mV | `km.mod` (Mainen & Sejnowski 1996), 23 to 35 °C with Q10 = 2.3 (`constants.uinf`, `tauu`; #85). Jing et al. 2025's Appendix, after Kuba et al. 2015, has the same gate with 0.36 for 2.3^(-1.2) = 0.368 |
+| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
 
 Currents, as `multi._rhs` writes them (`two._rhs` is the same with the Na,
 KLT and h currents' value at rest subtracted; KHT and leak are not, below):
