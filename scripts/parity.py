@@ -27,6 +27,11 @@ platform, the Python, numpy and scipy versions and the check's wall time.
 --only runs a subset: it replaces those checks and their provenance and
 keeps the other checks already in --out, each with the provenance of the
 run that made it.
+
+P2 here covers only the values of benchmark_search.py's 20 searches (rel
+2e-4). Its other half, "0 flipped spike decisions", stays with
+`uv run python scripts/benchmark_search.py --check`, which this harness
+does not run.
 """
 
 import argparse
