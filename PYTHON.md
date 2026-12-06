@@ -701,9 +701,9 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   and node, which also covers the nodes on the placeholder 140 nS. Keeping
   119 nS as the answer and adding a calibrated value for −58 mV only were not
   chosen. No default moves: `gNa2` stays 119 nS at node 3, 25.5 at node 5 and
-  140 elsewhere, at every `v0`. One thing is not decided: what
-  `GOLDWYN_2019`, which also runs at −58 mV, should use (#163 asks for the
-  two to be settled together).
+  140 elsewhere, at every `v0`. `GOLDWYN_2019`, which also runs at −58 mV,
+  keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
+  See the note beside `GOLDWYN_2019` under "Lineage".
 
   The helper is `coincidence.calibrate_gna2(target, node=3, v0=-68.0)`. It
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
@@ -784,7 +784,7 @@ not been compared):
 | | Goldwyn 2019 | `GOLDWYN_2019` |
 |---|---|---|
 | Somatic Na | none: the axon compartment is the site of I_Na | kept, from the soma's resting fraction |
-| Axonal Na | yes | `gNa2` 119 nS, `TwoCpt.m`'s value for node 3 |
+| Axonal Na | yes | `gNa2` 119 nS, `TwoCpt.m`'s value for node 3, kept at −58 mV (below) |
 | h current | not in the model as described | kept, 37% of the soma's resting conductance |
 | KLT | frozen as a leak in the first simulations, dynamic in others | dynamic |
 | KHT | none | 0 |
@@ -795,6 +795,14 @@ Removing KHT alone barely matters (26.351 nS and 2069.6 pA at `gKHT=0` against
 26.371 nS and 2071.9 pA at the 183 nS default, −58 mV, 8.5 MΩ, 0.34 ms); the
 other differences have not been measured, and E_K and the h conductance both
 set the resting state. No number here moved for this: the rows were relabelled.
+
+`GOLDWYN_2019` keeps `gNa2` at 119 nS at −58 mV, so that it reproduces
+`TwoCpt.m` as published (JJ, 6 Dec 2026, #163). It is not calibrated there:
+`coincidence.calibrate_gna2` to the rebalanced 45-compartment threshold at
+−58 mV (66.59 nS) gives about 62.8 nS for `TwoCpt.m` at −58 mV (62.76 nS,
+"Quirks kept on purpose"), and 66.5 nS with `GOLDWYN_2019`'s own passive
+targets (`model_kw` 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
+threshold of 26.35 nS.
 
 The coupling `node` looks up (forward and backward constants, the area ratio,
 the KLT and h fractions and the axonal Na conductance) is a default, not a
