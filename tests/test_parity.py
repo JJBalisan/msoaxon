@@ -5,13 +5,8 @@ with the port at the golden-trace tolerance (decision A4). The port is the
 crate driving a whole run, reached through the PyO3 binding (msoaxon_fast,
 Q6): its entry point, PORT_ENTRY, arrives with the whole-run driver in PR 5.
 Until then the comparison is a strict expected failure: it turns red the
-day the port starts agreeing, and the xfail then comes off.
-
-PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
-scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
-"parity fixtures" workflow on ubuntu-24.04, Q4). Until PR 5 the run checked
-against them is today's native mode; TOLERANCES is D8's table. They are
-slow, need the fast extra, and skip while no fixtures are committed.
+day the port starts agreeing, and the xfail then comes off. PR 2 grows this
+file into the full P1-P4 harness (Q2).
 
 The port test needs the fast extra:
 
@@ -20,34 +15,12 @@ The port test needs the fast extra:
 """
 
 import json
-import math
-import pathlib
-import runpy
 
 import numpy as np
 import pytest
 import test_golden
 
 from msoaxon import _fast
-
-HERE = pathlib.Path(__file__).resolve().parent
-FIXTURES = HERE / "parity_fixtures.json"
-PARITY = HERE.parent / "scripts" / "parity.py"
-# D8 (docs/design/rust-port.md, section 3), approved 30 Nov 2026: per check,
-# assert_allclose's rtol and atol in the check's own unit. P1 also needs
-# t_last equal exactly; P4 is exact. P3g's reference is publish_tables.py's
-# native run, not these fixtures.
-TOLERANCES = {
-    "P1": {"rtol": 1e-4, "atol": 5e-3},  # mV
-    "P2": {"rtol": 2e-4, "atol": 0.0},  # each search value
-    "P3a": {"rtol": 2e-4, "atol": 0.0},  # rheobase, 10 mV [pA]
-    "P3b": {"rtol": 2e-4, "atol": 0.0},  # rheobase, 50% [pA]
-    "P3c": {"rtol": 2e-4, "atol": 0.0},  # coincident threshold [nS]
-    "P3d": {"rtol": 0.0, "atol": 0.5},  # 3% window [us]
-    "P3e": {"rtol": 0.0, "atol": 0.06},  # spike amplitude [mV]
-    "P3f": {"rtol": 1e-3, "atol": 0.0},  # passive step: rin_peak, tau
-    "P4": {"rtol": 0.0, "atol": 0.0},  # halving outputs / Q
-}
 
 CASE = "multi/EPSG"
 # msoaxon_fast's whole-run entry point, added by PR 5 (name set there)
@@ -56,32 +29,6 @@ PORT_ENTRY = "run_case"
 
 class PortMismatchError(AssertionError):
     """The port's trace is missing or differs from the reference."""
-
-
-class ParityError(AssertionError):
-    """A value differs from its reference fixture beyond its tolerance."""
-
-
-def tolerance(check, key):
-    """The D8 row for a fixture key: P3's keys start with their sub-check."""
-    return TOLERANCES[key.split("/")[0] if check == "P3" else check]
-
-
-def compare_check(check, got, want):
-    """Raise ParityError unless every value of a check is within tolerance."""
-    if sorted(got) != sorted(want):
-        raise ParityError(f"{check}: keys {sorted(set(got) ^ set(want))}")
-    for key, ref in want.items():
-        tol, value = tolerance(check, key), got[key]
-        try:
-            if check == "P1":
-                compare(value, ref)
-            elif ref is None or value is None:
-                assert value is ref, f"{value} vs {ref}"
-            else:
-                np.testing.assert_allclose(value, ref, equal_nan=True, **tol)
-        except AssertionError as e:
-            raise ParityError(f"{check} {key}: {e}") from None
 
 
 def compare(got, want):
@@ -139,64 +86,3 @@ def test_port_matches_python_reference(golden):
     except PortMismatchError as e:
         pytest.fail(f"reference drifted from the golden trace: {e}")
     compare(port_trace(CASE), want)
-
-
-def test_tolerance_table_covers_p1_to_p4():
-    assert set(TOLERANCES) == {"P1", "P2", "P4"} | {f"P3{c}" for c in "abcdef"}
-
-
-def test_a_tighter_tolerance_fails(monkeypatch):
-    want = {"P3c/multi/10mV": 48.01, "P3d/multi/model_us": 201.2}
-    got = {"P3c/multi/10mV": 48.01 * (1 + 1.5e-4), "P3d/multi/model_us": 201.6}
-    compare_check("P3", got, want)
-    monkeypatch.setitem(TOLERANCES, "P3c", {"rtol": 1e-4, "atol": 0.0})
-    with pytest.raises(ParityError, match="P3c/multi/10mV"):
-        compare_check("P3", got, want)
-    monkeypatch.setitem(TOLERANCES, "P3d", {"rtol": 0.0, "atol": 0.3})
-    with pytest.raises(ParityError, match="P3"):
-        compare_check("P3", want | {"P3d/multi/model_us": 201.6}, want)
-
-
-def test_compare_check_rejects_missing_keys_and_none():
-    with pytest.raises(ParityError, match="keys"):
-        compare_check("P2", {}, {"a": [1.0]})
-    with pytest.raises(ParityError, match="P3e"):
-        compare_check("P3", {"P3e/two/2.0x": None}, {"P3e/two/2.0x": 12.9})
-
-
-NEEDS_FIXTURES = pytest.mark.skipif(
-    not FIXTURES.exists(),
-    reason="no fixtures yet: run the parity-fixtures workflow, commit its file",
-)
-
-
-@pytest.fixture(scope="module")
-def fixtures():
-    return json.loads(FIXTURES.read_text())
-
-
-@NEEDS_FIXTURES
-def test_fixtures_name_their_runner(fixtures):
-    prov = fixtures["provenance"]
-    assert prov["mode"] == "exact"
-    assert prov["tree_clean"]
-    assert prov["runner_image"]["ImageOS"] == "ubuntu24"
-    assert prov["python"].startswith("3.13.")
-    assert sorted(set(fixtures) - {"provenance"}) == ["P1", "P2", "P3", "P4"]
-    assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
-    assert len(fixtures["P4"]) == 28
-
-
-@NEEDS_FIXTURES
-@pytest.mark.slow
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
-)
-@pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
-def test_native_matches_fixtures(fixtures, check, monkeypatch):
-    # until PR 5 the port is today's native mode, driven by Python
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
-    got = runpy.run_path(str(PARITY))["CHECKS"][check]()
-    compare_check(check, got, fixtures[check])
-    if check == "P3":
-        assert all(math.isfinite(v) for v in got.values() if v is not None)
