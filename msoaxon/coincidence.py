@@ -35,6 +35,8 @@ IPSG) while it scales the rest. Calls without `events` are untouched.
 """
 
 import dataclasses
+import math
+import warnings
 from collections.abc import Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
@@ -333,6 +335,130 @@ def threshold(
         raise _bisect.FiresWithoutInputError(
             f"coincidence.threshold({config}): {e}"
         ) from e
+
+
+class GNa2Calibration(NamedTuple):
+    """The axonal Na conductance that gives a two-compartment threshold.
+
+    Attributes:
+        gNa2: The calibrated axonal Na conductance [nS].
+        threshold: threshold("two", ...) at gNa2 [nS], within the
+            calibration's tolerance of the target.
+    """
+
+    gNa2: float  # noqa: N815 (two_cpt's keyword)
+    threshold: float
+
+
+def calibrate_gna2(
+    target: float,
+    node: int = 3,
+    v0: float = -68.0,
+    *,
+    delay: float = 0.0,
+    model_kw: dict[str, Any] | None = None,
+    bracket: tuple[float, float] = (1.0, 1000.0),
+    rel_tol: float = 1e-4,
+    ceiling: float | None = None,
+) -> GNa2Calibration:
+    """Finds the gNa2 at which the two-compartment threshold is `target`.
+
+    TwoCpt.m calibrated its axonal Na for nodes 3 (119 nS) and 5 (25.5)
+    only, apparently at -68 mV, and gives every other node 140 nS (#163).
+    This finds the value for any `node` and `v0` instead: the gNa2 at
+    which threshold("two", delay, node, v0) equals `target`, e.g. the
+    45-compartment model's threshold in the same configuration. It does
+    not change any default; pass the result as two_cpt(..., gNa2=) or in
+    model_kw.
+
+    The threshold falls as gNa2 grows, so the root is found by Brent's
+    method on log(threshold / target) against log(gNa2) over `bracket`,
+    each threshold to rel_tol / 100 so that its own tolerance does not
+    move the root. A gNa2 too small to spike below `ceiling`, or so large
+    that the cell fires with no input, counts as a threshold of twice the
+    ceiling, or of target**2 / (2 * ceiling). About 10 threshold
+    searches. UnstableRestWarning is silenced while the bracket is
+    searched (its ends can be far from any cell worth running) and
+    raised, if it applies, by the last run, at the gNa2 returned.
+
+    Args:
+        target: The threshold to match [nS], > 0.
+        node: The node whose coupling the two-compartment model takes
+            (the lookup of two.get_params), 1-indexed.
+        v0: Resting potential [mV].
+        delay: The EPSG-pair delay of the threshold [ms] (0: coincident).
+        model_kw: Further two_cpt keywords (r1, tau_est, couple12, ...);
+            not gNa2, which is what is searched.
+        bracket: The (low, high) gNa2 [nS] searched between, 0 < low <
+            high.
+        rel_tol: The relative tolerance of gNa2.
+        ceiling: The largest amplitude each threshold search tries [nS];
+            default 4 * target. Only whether the threshold is above or
+            below target matters away from the root, so a low ceiling
+            saves the slow runs of a cell that barely spikes.
+
+    Returns:
+        The gNa2 found and the threshold there.
+
+    Raises:
+        ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
+            not above target, the bracket is not 0 < low < high, model_kw
+            has gNa2, or the threshold does not cross the target inside
+            the bracket (both ends on one side).
+    """
+    _bisect.check_positive("target", target)
+    _bisect.check_positive("rel_tol", rel_tol)
+    ceiling = 4.0 * target if ceiling is None else ceiling
+    if not ceiling > target:
+        raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
+    lo, hi = bracket
+    if not 0 < lo < hi:
+        raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+    model_kw = dict(model_kw or {})
+    if "gNa2" in model_kw:
+        raise ValueError("model_kw cannot set gNa2: it is what is searched")
+    beyond = math.log(2.0 * ceiling / target)
+
+    def run(g: float) -> float:
+        return float(
+            threshold(
+                "two",
+                delay,
+                node,
+                v0,
+                model_kw={**model_kw, "gNa2": g},
+                rel_tol=rel_tol / 100,
+                ceiling=ceiling,
+            )
+        )
+
+    found: dict[float, float] = {}
+
+    def residual(log_g: float) -> float:
+        if log_g not in found:
+            try:
+                th = run(math.exp(log_g))
+            except _bisect.FiresWithoutInputError:
+                th = 0.0
+            found[log_g] = th
+        th = found[log_g]
+        if th == 0.0:
+            return -beyond
+        return math.log(th / target) if math.isfinite(th) else beyond
+
+    ends = math.log(lo), math.log(hi)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", _common.UnstableRestWarning)
+        if residual(ends[0]) * residual(ends[1]) > 0:
+            raise ValueError(
+                f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS "
+                f"at node {node}, v0 {v0!r}: the thresholds at the ends are "
+                f"{found[ends[0]]!r} and {found[ends[1]]!r} (0: fires with "
+                f"no input; inf: none up to the ceiling, {ceiling!r})"
+            )
+        log_g = optimize.brentq(residual, *ends, xtol=rel_tol / 2, rtol=1e-15)
+    g = math.exp(log_g)
+    return GNa2Calibration(g, run(g))
 
 
 def _threshold_task(task: tuple[tuple[Any, ...], dict[str, Any]]) -> float:

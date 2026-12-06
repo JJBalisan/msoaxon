@@ -686,10 +686,46 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   and node, which also covers the nodes on the placeholder 140 nS. Keeping
   119 nS as the answer and adding a calibrated value for −58 mV only were not
   chosen. No default moves: `gNa2` stays 119 nS at node 3, 25.5 at node 5 and
-  140 elsewhere, at every `v0`. The helper is not built yet; until it is,
-  `two_cpt(..., gNa2=...)` is still how another value is set. One thing is not
-  decided: what `GOLDWYN_2019`, which also runs at −58 mV, should use (#163
-  asks for the two to be settled together).
+  140 elsewhere, at every `v0`. One thing is not decided: what
+  `GOLDWYN_2019`, which also runs at −58 mV, should use (#163 asks for the
+  two to be settled together).
+
+  The helper is `coincidence.calibrate_gna2(target, node=3, v0=-68.0)`. It
+  finds the `gNa2` at which the two-compartment pair threshold at delay 0
+  (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`, by Brent's
+  method on log threshold against log `gNa2` in `bracket` (default 1 to
+  1000 nS), each threshold to `rel_tol / 100`, and returns the value and the
+  threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
+  `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
+  nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
+  target is usually the 45-compartment model's threshold in the same
+  configuration:
+
+  ```python
+  from msoaxon import coincidence, multi
+
+  mem = multi.membrane(-58.0, rebalance_rest=True)
+  target = coincidence.threshold("multi", 0.0, 3, -58.0, model_kw={"mem": mem})
+  coincidence.calibrate_gna2(target, 3, -58.0).gNa2  # 62.76
+  ```
+
+  | Node | `v0` | Target (45-compartment) | Calibrated `gNa2` | Lookup's `gNa2` |
+  |---|---|---|---|---|
+  | 3 | −68 mV | 48.008 nS (default membrane) | 117.64 nS | 119 |
+  | 3 | −58 mV | 66.592 nS (`rebalance_rest=True`) | 62.76 nS | 119 |
+  | 4 | −68 mV | 48.008 nS (node 3's) | 78.91 nS | 140 (placeholder) |
+  | 5 | −68 mV | 48.008 nS (node 3's) | 20.93 nS | 25.5 |
+
+  At the default `rel_tol` (1e-4) the threshold at the value returned is
+  within 0.002% of the target here; `tests/test_gna2_calibration.py` checks
+  the first two rows to 0.1 nS of #163's 117.6 and 62.8 nS and the threshold
+  to 0.1% (the −58 mV row is slow-marked). Rows 4 and 5 use node 3's target
+  only to show the spread: the 45-compartment threshold is read at node 3
+  (the AIS), so matching it at another node is a choice of what to match, not
+  a calibration of that node. Each call is about ten threshold searches, a few
+  seconds in native mode. `UnstableRestWarning` is silenced while the bracket
+  is searched (at −58 mV its 1000 nS end has an unstable rest) and comes, if
+  it applies, from the last run, at the value returned.
 - `Spiking.m` doesn't clear `reset` between columns.
 - `SA(2)` uses `1.66/3` where `0.66/2` was probably meant. The stored `Area.mat`
   was built with it.

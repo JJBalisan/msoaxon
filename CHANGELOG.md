@@ -43,6 +43,13 @@ moves and no computed result moves.
   key and bit is as before.
   A nonzero `gM1`/`gM2` or a KLT -> M swap with a model type that has no
   KLT raises rather than running without M.
+- `coincidence.calibrate_gna2(target, node, v0)` (#163, option 3): the
+  two-compartment `gNa2` whose pair threshold at delay 0 is `target`, for any
+  node and `v0`, including the nodes on `TwoCpt.m`'s placeholder 140 nS. It
+  returns `GNa2Calibration(gNa2, threshold)` and sets no default: at node 3 it
+  gives 117.64 nS for the 45-compartment model's 48.008 nS at -68 mV and
+  62.76 nS for the rebalanced 66.592 nS at -58 mV, where `gNa2` stays 119
+  (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
 - `spiking.spike_indices`: the sample of each spike by BinarySearch.m's rule;
   `count_spikes` is its length.
 - `scripts/kv7_deprivation.py`: Jing et al 2025's deprivation scenario
