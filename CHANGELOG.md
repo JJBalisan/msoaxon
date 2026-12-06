@@ -50,6 +50,12 @@ moves and no computed result moves.
   gives 117.64 nS for the 45-compartment model's 48.008 nS at -68 mV and
   62.76 nS for the rebalanced 66.592 nS at -58 mV, where `gNa2` stays 119
   (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
+- `scripts/coupling_plane_ref.py` (#84, JJ's 6 Dec decision): at each point
+  of Goldwyn et al 2019's coupling plane, g_Na^ref (the `gNa2` at which a
+  coincident pair of Goldwyn's unitary EPSGs, 26.70 nS peak each, just
+  reaches threshold; `TwoCpt.m`'s cell at -68 mV) and the 3% window there,
+  and the 45-compartment model placed by its window. `publish_tables.py`
+  runs it as `coupling_plane_ref` (`tests/test_coupling_plane_ref.py`).
 - `multi.with_axon(hillock_klt=False)` gives the hillock (`ais_start > 0`)
   no KLT, for #81's Goethals-Brette slope; the default keeps it, and without
   a hillock the option changes nothing, so every array and key is as before
