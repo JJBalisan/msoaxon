@@ -105,8 +105,8 @@ as they come up.
 - 30 Nov 2026: PR 1 (workspace split) opened, stacked on #179.
 - 6 Dec 2026: PR 2 started: `scripts/parity.py`, P1-P4 in
   `tests/test_parity.py` (skipped until `tests/parity_fixtures.json` is
-  committed from the `parity fixtures` workflow's artifact). Against an
-  exact run on a Linux x86_64 container (not the CI fixtures), today's
-  native fails two rows: P2 `BinarySearch.m sine` (one halving step, rel
+  committed from the `parity fixtures` workflow's artifact). Against that
+  artifact (PR #183's run, not committed) and a local exact run alike,
+  today's native fails two rows: P2 `BinarySearch.m sine` (one halving step, rel
   3.2e-4) and P3f `rin_peak` (rel 1.1e-3); P1, P3a-e, P3f `tau` and P4
   pass. Not loosened (A9): for JJ.
