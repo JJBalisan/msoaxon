@@ -181,6 +181,36 @@ def test_compare_check_rejects_missing_keys_and_none():
         compare_check("P3", {"P3e/two/2.0x": None}, {"P3e/two/2.0x": 12.9})
 
 
+def _parity_main(monkeypatch, run_id):
+    """scripts/parity.py's main with each check stubbed to {name: run_id}."""
+    script = runpy.run_path(str(PARITY))
+    for name in script["CHECKS"]:
+        monkeypatch.setitem(
+            script["CHECKS"], name, lambda name=name: {name: run_id}
+        )
+    monkeypatch.setenv("GITHUB_RUN_ID", run_id)
+    return script["main"]
+
+
+def test_only_keeps_the_provenance_of_the_checks_it_keeps(
+    tmp_path, monkeypatch
+):
+    out = tmp_path / "fixtures.json"
+    _parity_main(monkeypatch, "first")(["--out", str(out)])
+    _parity_main(monkeypatch, "second")(["--out", str(out), "--only", "P2"])
+    data = json.loads(out.read_text())
+    prov = data["provenance"]
+    assert sorted(prov) == ["P1", "P2", "P3", "P4"]
+    for name in ("P1", "P3", "P4"):
+        assert data[name] == {name: "first"}
+        assert prov[name]["github_run"] == "first"
+        assert "--only" not in prov[name]["command"]
+    assert data["P2"] == {"P2": "second"}
+    assert prov["P2"]["github_run"] == "second"
+    assert prov["P2"]["command"].endswith("--only P2")
+    assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
+
+
 NEEDS_FIXTURES = pytest.mark.skipif(
     not FIXTURES.exists(),
     reason="no fixtures yet: run the parity-fixtures workflow, commit its file",
@@ -194,12 +224,14 @@ def fixtures():
 
 @NEEDS_FIXTURES
 def test_fixtures_name_their_runner(fixtures):
-    prov = fixtures["provenance"]
-    assert prov["mode"] == "exact"
-    assert prov["tree_clean"]
-    assert prov["runner_image"]["ImageOS"] == "ubuntu24"
-    assert prov["python"].startswith("3.13.")
-    assert sorted(set(fixtures) - {"provenance"}) == ["P1", "P2", "P3", "P4"]
+    checks = sorted(set(fixtures) - {"provenance"})
+    assert checks == ["P1", "P2", "P3", "P4"]
+    assert sorted(fixtures["provenance"]) == checks
+    for prov in fixtures["provenance"].values():
+        assert prov["mode"] == "exact"
+        assert prov["tree_clean"]
+        assert prov["runner_image"]["ImageOS"] == "ubuntu24"
+        assert prov["python"].startswith("3.13.")
     assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
     assert len(fixtures["P4"]) == 28
 

@@ -19,10 +19,13 @@ What it records, per check of the plan's section 3:
   native run, so it is not here;
 - P4: the 28 jpg-grid halving outputs (tests/test_coverage.py's JPG_GRID).
 
-The provenance holds the commit, its tree and whether it was clean, the
-command, the runner image (GitHub's ImageOS and ImageVersion), the platform,
-the Python, numpy and scipy versions and each check's wall time. --only runs
-a subset (and keeps the other checks already in --out).
+Each check has its own provenance (fixtures["provenance"][check]): the
+commit, its tree and whether it was clean, the command, the runner image
+(GitHub's ImageOS and ImageVersion), the GitHub run, the platform, the
+Python, numpy and scipy versions and the check's wall time.
+--only runs a subset: it replaces those checks and their provenance and
+keeps the other checks already in --out, each with the provenance of the
+run that made it.
 """
 
 import argparse
@@ -172,7 +175,6 @@ def provenance(argv: list[str]) -> dict[str, Any]:
         "started_utc": datetime.datetime.now(datetime.UTC).isoformat(
             timespec="seconds"
         ),
-        "wall_time_s": {},
     }
 
 
@@ -194,12 +196,22 @@ def main(argv: list[str] | None = None) -> None:
     os.environ["MSOAXON_MODE"] = MODE
     out = pathlib.Path(a.out).resolve()
     fixtures = json.loads(out.read_text()) if out.exists() else {}
-    fixtures["provenance"] = prov = provenance(argv)
+    # per check: --only replaces only the provenance of what it reruns
+    provs = fixtures.setdefault("provenance", {})
+    if "commit" in provs:  # one provenance for every check, as PR 2 began
+        walls = provs.get("wall_time_s") or {}
+        provs = fixtures["provenance"] = {
+            k: {**provs, "wall_time_s": walls.get(k)}
+            for k in fixtures
+            if k != "provenance"
+        }
+    prov = provenance(argv)
     for name in a.only or tuple(CHECKS):
         t0 = time.perf_counter()
         fixtures[name] = CHECKS[name]()
-        prov["wall_time_s"][name] = round(time.perf_counter() - t0, 1)
-        print(f"{name}: {prov['wall_time_s'][name]} s", flush=True)
+        wall = round(time.perf_counter() - t0, 1)
+        provs[name] = {**prov, "wall_time_s": wall}
+        print(f"{name}: {wall} s", flush=True)
         out.write_text(json.dumps(fixtures, indent=1) + "\n")
     print(f"saved {out}")
 
