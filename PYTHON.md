@@ -1088,10 +1088,10 @@ Each item has an issue (label `literature-2026-10`):
 Dendrites, listed here until October 2026, are in (see below), and so are
 the M-type K current, off by default (#85, "Model descriptions"), the axon
 geometry as parameters (`with_axon`, "Axon geometry"; its sweeps are #81's),
-the gate knobs for the frequency map and temperature as a parameter
-(`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`,
-#82), the initiation-site readout (#80, `msoaxon.initiation`, table above)
-and the free two-compartment coupling (#84, see "Lineage").
+the gate knobs for the frequency map and temperature as a parameter (#82:
+`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
+the initiation-site readout (#80, `msoaxon.initiation`, table above) and the
+free two-compartment coupling (#84, see "Lineage").
 
 ### Somatic spike
 
