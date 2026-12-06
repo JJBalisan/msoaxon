@@ -1,4 +1,4 @@
-"""Reruns the PYTHON.md tables of #79, #77, #78 and #84; records provenance.
+"""Reruns the PYTHON.md tables of #79, #77, #78, #84, #85; records provenance.
 
     uv run scripts/publish_tables.py --out-dir figures/tables
 
@@ -12,7 +12,9 @@ native mode by default:
 - event_protocols: scripts/event_protocols.py, the four protocol tables of
   #78;
 - coupling_plane_ref: scripts/coupling_plane_ref.py, g_Na^ref and the 3%
-  window over Goldwyn's coupling plane for #84.
+  window over Goldwyn's coupling plane for #84;
+- jing_deprivation: scripts/jing_deprivation.py, Jing et al 2025's
+  deprivation scenario in the two-compartment model for #85.
 
 A table published as native must have run native. msoaxon falls back to
 mode="exact" with a warning when the extension cannot run, so this driver
@@ -50,6 +52,7 @@ TABLES = {
     "inhibition_window": "scripts/inhibition_window.py",
     "event_protocols": "scripts/event_protocols.py",
     "coupling_plane_ref": "scripts/coupling_plane_ref.py",
+    "jing_deprivation": "scripts/jing_deprivation.py",
 }
 # the start of _fast.resolve's warning when a mode falls back to "exact",
 # which the filter matches as a prefix (PYTHONWARNINGS splits on commas, so

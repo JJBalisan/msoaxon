@@ -63,6 +63,13 @@ moves and no computed result moves.
   reaches threshold; `TwoCpt.m`'s cell at -68 mV) and the 3% window there,
   and the 45-compartment model placed by its window. `publish_tables.py`
   runs it as `coupling_plane_ref` (`tests/test_coupling_plane_ref.py`).
+- `scripts/jing_deprivation.py` (#85, JJ's 6 Dec decision): Jing et al
+  2025's deprivation scenario in the two-compartment model at Goldwyn's
+  passive targets (KLT2 -> M of 21.9 nS, axon capacitance and leak +50%,
+  the axon's KHT 150 nS in the control and 225 or 75 nS deprived), with
+  their Fig 8 protocol: single-spike and repetitive thresholds and the
+  firing type against their 1360 -> 500 pA. `publish_tables.py` runs it as
+  `jing_deprivation` (`tests/test_jing_deprivation.py`).
 - `multi.with_axon(hillock_klt=False)` gives the hillock (`ais_start > 0`)
   no KLT, for #81's Goethals-Brette slope; the default keeps it, and without
   a hillock the option changes nothing, so every array and key is as before
