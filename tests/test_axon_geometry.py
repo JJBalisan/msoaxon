@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _dispatch, multi
+from msoaxon import _dispatch, coincidence, multi
 
 ARRAYS = (
     "sa",
@@ -300,3 +300,44 @@ def test_dendrite_knobs_and_temperature_on_a_hillock_chain():
     mem = multi.membrane(-68.0, morph=m, temperature=45.0)
     np.testing.assert_array_equal(mem.g_na, m.g_na * 2.0)
     assert mem.morph.g_kht[1] == 0.0  # the hillock still has no KHT
+
+
+def test_hillock_klt_off_zeroes_only_the_hillock_klt():
+    on = multi.with_axon(ais_start=4.0)
+    default = multi.with_axon(ais_start=4.0, hillock_klt=True)
+    off = multi.with_axon(ais_start=4.0, hillock_klt=False)
+    assert on.labels[1] == "hillock"
+    assert on.g_klt[1] == multi.LUMPED.g_klt[1] > 0
+    assert off.g_klt[1] == 0.0
+    for name in ARRAYS:
+        assert getattr(default, name).tobytes() == getattr(on, name).tobytes()
+        got, want = getattr(off, name), getattr(on, name)
+        if name == "g_klt":
+            assert got[2:].tobytes() == want[2:].tobytes()
+            assert got[0] == want[0]
+        else:
+            assert got.tobytes() == want.tobytes(), name
+    assert default.key == on.key != off.key
+
+
+def test_hillock_klt_off_without_a_hillock_changes_nothing():
+    m = multi.with_axon(hillock_klt=False)
+    for name in ARRAYS:
+        assert (
+            getattr(m, name).tobytes() == getattr(multi.LUMPED, name).tobytes()
+        )
+    assert m.key == multi.with_axon().key
+
+
+def test_hillock_klt_off_lowers_the_threshold():
+    # node 4 is the distal AIS with a hillock (labels 3-4 are the AIS)
+    th = {}
+    for klt in (True, False):
+        morph = multi.with_axon(ais_start=4.0, hillock_klt=klt)
+        assert morph.labels[3] == "AIS"
+        mem = multi.membrane(-68.0, morph=morph, rebalance_rest=True)
+        th[klt] = coincidence.threshold(
+            "multi", 0.0, node=4, model_kw={"mem": mem}
+        )
+    # 46.24 against 46.32 nS at 4 um: small, but past rel_tol 1e-4
+    assert th[False] < th[True]

@@ -50,6 +50,10 @@ moves and no computed result moves.
   gives 117.64 nS for the 45-compartment model's 48.008 nS at -68 mV and
   62.76 nS for the rebalanced 66.592 nS at -58 mV, where `gNa2` stays 119
   (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
+- `multi.with_axon(hillock_klt=False)` gives the hillock (`ais_start > 0`)
+  no KLT, for #81's Goethals-Brette slope; the default keeps it, and without
+  a hillock the option changes nothing, so every array and key is as before
+  (`tests/test_axon_geometry.py`).
 - `spiking.spike_indices`: the sample of each spike by BinarySearch.m's rule;
   `count_spikes` is its length.
 - `scripts/kv7_deprivation.py`: Jing et al 2025's deprivation scenario

@@ -1732,7 +1732,12 @@ channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
 (scaled with `diameter / 0.66`), so its frustum area is not exact for any
 diameter; `ais_start > 0` inserts a hillock between the soma and the AIS (the
 AIS's leak, KLT and h densities, no Na or KHT), a modelling choice rather than a
-measured one. The numbering stays physical: the hillock is compartment 2, the
+measured one; `hillock_klt=False` takes its KLT out (#81: at those densities a
+4 µm hillock adds about 36% to the AIS's KLT, which the Goethals-Brette slope
+should be run without); at `ais_start=0` there is no hillock and it changes
+nothing. KLT conducts at rest, so pair it with `membrane(...,
+rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
+from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
 `ais_start=0` and the proximal AIS beyond it, which changes threshold by 11% and

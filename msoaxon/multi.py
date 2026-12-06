@@ -507,6 +507,7 @@ def with_axon(
     internode_scale: np.ndarray | float | None = None,
     node_scale: np.ndarray | float | None = None,
     hold_ld: bool = False,
+    hillock_klt: bool = True,
 ) -> Morphology:
     """Builds the 45-compartment chain with the axon geometry as knobs.
 
@@ -530,7 +531,8 @@ def with_axon(
     later compartment moves up by one (AIS 3-4, the last node 46):
     compare sites across ais_start by Morphology.labels, or add one to
     the number. The hillock's channels are a modelling choice, not a
-    measured one.
+    measured one: hillock_klt=False takes its KLT out (#81), since at the
+    AIS's densities a 4 um hillock adds about 36% to the AIS's KLT.
 
     Args:
         internode_length: Internode length [um].
@@ -548,6 +550,10 @@ def with_axon(
             so the internode L/d stays at internode_length / 0.66
             (100 / 0.66 at the default length) whatever the diameter;
             False (default) leaves the length free.
+        hillock_klt: False gives the hillock no KLT (g_KLT 0; its h and
+            leak stay). Without a hillock (ais_start 0) it changes
+            nothing. KLT conducts at rest, so take rest from
+            membrane(..., rebalance_rest=True) to keep the hillock at v0.
 
     Returns:
         A Morphology, always an unbranched chain.
@@ -620,7 +626,7 @@ def with_axon(
         cap = np.insert(cap, 1, _SOMA_CM * 1e6 * 1e-8)
         g_na = np.insert(g_na, 1, 0.0)
         g_kht = np.insert(g_kht, 1, 0.0)
-        g_klt = np.insert(g_klt, 1, C.G_KLT[1])
+        g_klt = np.insert(g_klt, 1, C.G_KLT[1] if hillock_klt else 0.0)
         g_h = np.insert(g_h, 1, C.G_H[1])
         g_lk = np.insert(g_lk, 1, C.G_LK[1])
         n = N + 1
@@ -643,7 +649,9 @@ def with_axon(
             tuple(inter_scale.tolist()),
             tuple(nd_scale.tolist()),
             bool(hold_ld),
-        ),
+        )
+        # the key is unchanged wherever the arrays are
+        + (() if hillock_klt or ais_start <= 0 else ("no hillock KLT",)),
         n=n,
         sa=sa,
         cap=cap,
