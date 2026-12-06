@@ -1761,6 +1761,59 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
 
+### Jing et al. 2025's deprivation scenario (#85)
+
+**Published table (#85, decided 6 Dec 2026).** Jing et al. 2025 (J Comput
+Neurosci, [doi](https://doi.org/10.1007/s10827-025-00902-9)) model auditory
+deprivation in a soma–AIS two-compartment cell: in the AIS, KLT is replaced
+by M-type K (21.9 nS, Table 1) and the capacitance and leak grow by 50%.
+Their AIS KHT is 150 nS in the control; for the deprived cell their Table 1
+has 225 nS (+50%) and their text a 50% cut, so both readings are run. Their
+single-spike threshold falls from about 1360 to 500 pA, and the cell turns
+from phasic to tonic (repetitive above about 1250 pA).
+`uv run scripts/jing_deprivation.py` (also run by `publish_tables.py`, as
+`jing_deprivation`) applies JJ's reading of that scenario to `two_cpt`:
+
+- the cell is `two_cpt` at Goldwyn et al.'s passive targets
+  (`GOLDWYN_2019`: −58 mV, 8.5 MΩ, 0.34 ms, no somatic KHT), node 3, with
+  the axon compartment's KHT (`gKHT2`) as the AIS's;
+- deprived: `klt_to_m=True, gM2=21.9, axon_cap_scale=1.5,
+  axon_leak_scale=1.5`, and `gKHT2` 225 or 75 nS; gM has no temperature
+  factor, and tau_u is Jing et al.'s 0.36 / (a + b);
+- Jing et al.'s Fig 8 protocol: 50 ms somatic steps, a spike being an
+  upward crossing of −20 mV by the axon compartment's V2; the single-spike
+  and repetitive thresholds bisected to 1 pA (searched up to 10 nA), and
+  the spike counts at their steps (400 to 2200 pA by 300 pA) and at 1.25,
+  1.5 and 2 times the cell's own single-spike threshold.
+
+Native mode, 0.9 s wall on 4 vCPUs (provenance below):
+
+| Cell | gKHT2 [nS] | Single spike [pA] | Repetitive [pA] | Spikes, 400 to 2200 pA | Spikes, 1.25 / 1.5 / 2 × single | Type | Jing et al.: single / repetitive / type |
+|---|---|---|---|---|---|---|---|
+| control | 150 | 5091 | none | 0 at every step | 1 / 1 / 1 | phasic | 1360 / none / phasic |
+| deprived, Table 1 (+50%) | 225 | 5226 | none | 0 at every step | 1 / 1 / 1 | phasic | 500 / 1250 / tonic |
+| deprived, text (−50%) | 75 | 4263 | none | 0 at every step | 1 / 1 / 1 | phasic | 500 / 1250 / tonic |
+
+- **The scenario does not reproduce Jing et al.'s result in this cell.** The
+  control needs 5091 pA, almost four times their 1360 pA, and no step up to
+  2200 pA spikes. Deprivation moves the threshold by +3% (Table 1's KHT) or
+  −16% (the text's), not to 500 pA, and the cell stays phasic: one spike at
+  every step up to 10 nA, never two.
+- **The axon compartment is far smaller than their AIS.** Theirs is 14.5 pF
+  against a 30.1 pF soma, coupled by 56.4 nS; this one is 0.095 pF against
+  40.0 pF, coupled by 48.3 nS (`TwoCpt.m`'s node-3 compartment). So the
+  capacitance and leak +50% move almost nothing, and the AIS's KLT, which
+  the swap removes, is a small part of the cell's KLT (most of it is in the
+  soma). What moves the threshold here is the AIS KHT, which is large for
+  this compartment: 150 nS raises the threshold from 4155 pA (no AIS KHT)
+  to 5091 pA.
+- The rest of Jing et al.'s Table 1 (the soma's KLT and h halved, g_Na2
+  +50%, their own conductances, capacitances and reversal potentials) is
+  not part of this scenario, so this table is not a reproduction of their
+  model; it is their deprivation changes applied to this repository's cell.
+- Exact mode gives the control's threshold as 5091.6 pA, the same to the
+  1 pA resolution.
+
 ### Provenance of the #77, #78 and #79 tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
@@ -1793,6 +1846,13 @@ JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`. The
 same g_Na^ref values come out of `mode="exact"` to four or more digits at
 the points checked (node 3 381.11 nS, (0.8, 0.7) 3493.99 nS, (0.3, 0.2)
 6069.84 nS).
+
+### Provenance of the #85 table
+
+`uv run scripts/publish_tables.py --only jing_deprivation --out-dir
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
+and mode ran both `native`, in 0.9 s: commit `c9e4772` on the PR branch of
+JJBalisan/msoaxon#183, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.
 
 ## Axon geometry
 
