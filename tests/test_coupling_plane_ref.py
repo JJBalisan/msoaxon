@@ -11,8 +11,10 @@ import pathlib
 import subprocess
 import sys
 
+import numpy as np
 import pytest
-from scipy.optimize import brentq
+from scipy.integrate import solve_ivp
+from scipy.optimize import brentq, minimize_scalar
 
 from msoaxon import coincidence, synaptic
 
@@ -166,6 +168,58 @@ def test_other_errors_after_calibration_propagate(monkeypatch, stage, err):
     kw = {"height": err} if stage == "spike height" else {"window": err}
     _fake(monkeypatch, 596.0, **kw)
     with pytest.raises(type(err)):
+        script.measure_point(TASK)
+
+
+def _raised(call):
+    try:
+        call()
+    except ValueError as e:
+        return e
+    raise AssertionError("scipy did not raise")
+
+
+# ValueErrors scipy raises while checking its inputs: our misuse of scipy,
+# so a bug to stop on, not a run of the point failing (JJ, 7 Dec 2026)
+SCIPY_INPUT_ERRORS = {
+    "rhs of the wrong shape": lambda: solve_ivp(
+        lambda t, y: np.zeros(3), (0, 1), [1.0, 2.0], method="BDF"
+    ),
+    "max_step=0": lambda: solve_ivp(
+        lambda t, y: -y, (0, 1), [1.0], method="BDF", max_step=0
+    ),
+    "2-D y0": lambda: solve_ivp(lambda t, y: -y, (0, 1), [[1.0]], method="BDF"),
+    "unknown method": lambda: solve_ivp(
+        lambda t, y: -y, (0, 1), [1.0], method="XYZ"
+    ),
+    "invalid bracket": lambda: minimize_scalar(
+        lambda x: x * x, bracket=(1, 0.5, 2)
+    ),
+}
+
+
+@pytest.mark.parametrize("stage", ["spike height", "window"])
+@pytest.mark.parametrize("case", list(SCIPY_INPUT_ERRORS))
+def test_scipy_input_validation_after_calibration_propagates(
+    monkeypatch, stage, case
+):
+    err = _raised(SCIPY_INPUT_ERRORS[case])
+    kw = {"height": err} if stage == "spike height" else {"window": err}
+    _fake(monkeypatch, 596.0, **kw)
+    with pytest.raises(ValueError) as caught:
+        script.measure_point(TASK)
+    assert caught.value is err
+
+
+@pytest.mark.parametrize("stage", ["spike height", "window"])
+def test_the_event_location_message_outside_scipy_propagates(
+    monkeypatch, stage
+):
+    # the message alone is not enough: it must be raised inside scipy
+    err = ValueError("f(a) and f(b) must have different signs")
+    kw = {"height": err} if stage == "spike height" else {"window": err}
+    _fake(monkeypatch, 596.0, **kw)
+    with pytest.raises(ValueError):
         script.measure_point(TASK)
 
 

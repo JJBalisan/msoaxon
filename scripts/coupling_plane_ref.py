@@ -30,9 +30,10 @@ in the bracket brings the threshold to the reference) or "failed" (a run
 raised, and the message is kept: in the calibration, any ValueError but its
 own "no gNa2 in" refusal; in any run of the point, the solver's
 RuntimeError, but not RecursionError or NotImplementedError, which
-propagate; in the spike-height run or the window search, a ValueError
-raised inside scipy, such as its event location's "f(a) and f(b) must have
-different signs", while any other ValueError propagates).
+propagate; in the spike-height run or the window search, scipy's event
+location failing, the ValueError "f(a) and f(b) must have different signs"
+raised inside scipy, while any other ValueError propagates, including one
+scipy raises while checking its inputs (decision, JJ, 7 Dec 2026)).
 
 The bracket's upper end is 1e4 nS. The published row is native mode, where
 no point fails. mode="exact" fails at 8 of the 46 points with that end
@@ -76,23 +77,28 @@ MULTI_WINDOW_US = plane.MULTI_WINDOW_US
 BRACKET = (1.0, 1e4)  # [nS], the gNa2 searched
 STATUSES = ("fires", "graded", "wide", "unreferenced", "failed")
 NO_CROSSING = "no gNa2 in"  # the start of calibrate_gna2's own refusal
+# scipy's root finding when solve_ivp's event location fails
+EVENT_LOCATION_FAILED = "f(a) and f(b) must have different signs"
 
 
 def _run_failed(e: Exception) -> bool:
     """Whether e is a run of the point failing, not a bug to let through.
 
     That is the solver's RuntimeError (but not RecursionError or
-    NotImplementedError, its subclasses), or a ValueError raised inside
-    scipy: solve_ivp's event location, whose root finding raises "f(a) and
-    f(b) must have different signs" in mode="exact".
+    NotImplementedError, its subclasses), or scipy's event location failing:
+    the ValueError "f(a) and f(b) must have different signs" that its root
+    finding raises, inside scipy, in mode="exact". Any other ValueError,
+    including one scipy raises while checking its inputs, is not.
     """
     if isinstance(e, (RecursionError, NotImplementedError)):
         return False
     if isinstance(e, RuntimeError):
         return True
-    if not isinstance(e, ValueError) or e.__traceback__ is None:
+    if not isinstance(e, ValueError) or str(e) != EVENT_LOCATION_FAILED:
         return False
     tb = e.__traceback__
+    if tb is None:
+        return False
     while tb.tb_next is not None:
         tb = tb.tb_next
     return tb.tb_frame.f_globals.get("__name__", "").startswith("scipy.")
