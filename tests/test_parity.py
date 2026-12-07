@@ -28,7 +28,7 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _fast
+from msoaxon import _fast, multi
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
@@ -287,6 +287,16 @@ def test_fixtures_without_the_github_fields_are_not_refused_for_them():
     check_provenance(prov)
     del prov["github"]
     check_provenance(prov)
+
+
+def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
+    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
+    # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
+    monkeypatch.setenv(_fast.MODE_ENV, "exact")
+    got = runpy.run_path(str(PARITY))["p3f"]()
+    assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
+    assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
+    assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
 
 
 NEEDS_FIXTURES = pytest.mark.skipif(

@@ -195,7 +195,7 @@ means the crate driving the whole run, called through the Python front end
 | P3c | Coincident thresholds: 48.01, 47.76, 26.35 nS at 10 mV; 48.81, 48.26, 26.39 nS at 50% (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3d | 3% coincidence windows: 201.2, 199.0, 167.4 µs (model EPSG); 219, 217, 182 µs (Myoga EPSG) (`PYTHON.md:806-810`, `:918-924`) | abs 0.5 µs. Native already moves windows by up to 0.3 µs (`PYTHON.md:449-454`) |
 | P3e | Somatic spike amplitude at 1.5/2/3x rheobase: 45-CPT 7.4/13.3/18.2 mV, 2-CPT 6.3/12.9/17.4 mV | abs 0.06 mV per point (`tests/test_somatic.py:83-95`) |
-| P3f | `passive_step` default: `rin_peak` 4.869 MΩ, `tau` 0.1187 ms | rel 1e-3 (only three digits are settled, `PYTHON.md:456-461`) |
+| P3f | `passive_step` default, at solver rtol = atol 1e-11 (JJ, 7 Dec 2026, #181): `rin_peak` 4.7633 MΩ, `tau` 0.1217 ms | rel 1e-3 (at the default 1e-8 the two modes give 4.7621 and 4.7567) |
 | P3g | The Scott Na / rest tables (`PYTHON.md:1157-1166`) and the #77/#78 tables, published in native mode | per column: rheobase rel 2e-4, Rin rel 1e-3, half-width abs 1 µs, window abs 0.5 µs, spike abs 0.06 mV, "no inflection" unchanged. Reference is the `publish_tables.py` native run |
 | P4 | The 28 jpg-grid halving outputs (`tests/test_coverage.py:166-201`) | equal, as exact multiples of 150/128, with 20 of 28 matching the jpgs. A flip is reported to JJ (A9) |
 | P5 | Port of the Python-only rules, each against the Python function on a table of cases: `breakpoints`, `input_end`, `pre_stimulus_is_quiet` incl. the two-CPT exclusion (`tests/test_solve.py`), `np.interp` edge rules, `matlab_round`, `axon_column`, the 0.75 x factor stop test (`msoaxon/_solve.py:31-32`) | exact equality |

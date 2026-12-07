@@ -15,8 +15,8 @@ What it records, per check of the plan's section 3:
 - P2: the 20 searches of scripts/benchmark_search.py at rel_tol 1e-4;
 - P3a-f: the published numbers named in the plan (rheobase, at 10 mV and
   at 50% of the spike height; coincident thresholds; 3% windows; spike
-  amplitudes; the passive step). P3g's reference is publish_tables.py's own
-  native run, so it is not here;
+  amplitudes; the passive step, at a solver tolerance of 1e-11). P3g's
+  reference is publish_tables.py's own native run, so it is not here;
 - P4: the 28 jpg-grid halving outputs (tests/test_coverage.py's JPG_GRID).
 
 Each check has its own provenance (fixtures["provenance"][check]): the
@@ -59,6 +59,9 @@ CELLS = {
 MYOGA_TAU = (0.1, 0.3)  # [ms]; the model EPSG is synaptic.EPSG_TAU
 MARGIN = 0.03  # the 3% window
 MULTIPLES = (1.5, 2.0, 3.0)  # spike amplitude at these x rheobase
+# P3f's solver tolerance: at multi.RTOL's 1e-8, rin_peak's error is 2.6e-4
+# (exact) and 1.4e-3 (native); at 1e-11 both give 4.7633 MOhm (#181)
+P3F_TOL = 1e-11
 
 
 def git(*args: str) -> str:
@@ -97,7 +100,7 @@ def p2() -> dict[str, Any]:
 
 def p3() -> dict[str, Any]:
     """P3a-f: the published numbers."""
-    from msoaxon import coincidence, measure, somatic, synaptic
+    from msoaxon import coincidence, somatic, synaptic
 
     half = coincidence.Relative(0.5)
     out: dict[str, Any] = {}
@@ -121,9 +124,20 @@ def p3() -> dict[str, Any]:
         for k in MULTIPLES:
             amp = somatic.spike_amplitude(model, k * rb)
             out[f"P3e/{model}/{k}x"] = None if amp is None else amp["amplitude"]
-    step = measure.passive_step("multi")
-    out["P3f/rin_peak"], out["P3f/tau"] = step["rin_peak"], step["tau"]
-    return out
+    return out | p3f()
+
+
+def p3f() -> dict[str, Any]:
+    """P3f: the passive step, at rtol = atol P3F_TOL (JJ, 7 Dec, #181)."""
+    from msoaxon import measure, multi
+
+    saved = multi.RTOL, multi.ATOL
+    multi.RTOL = multi.ATOL = P3F_TOL
+    try:
+        step = measure.passive_step("multi")
+    finally:
+        multi.RTOL, multi.ATOL = saved
+    return {"P3f/rin_peak": step["rin_peak"], "P3f/tau": step["tau"]}
 
 
 def p4() -> dict[str, Any]:
