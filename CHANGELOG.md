@@ -62,6 +62,9 @@ moves and no computed result moves.
   low end is solved: the smallest `gNa2` that brings the threshold down to
   the target. A low end whose threshold is already at or below the target
   raises, since its first crossing would be a rising one, not g_Na^ref.
+  So does a threshold at the `gNa2` found that misses the target by more
+  than `rel_tol`, relative: a jump across the target, which Brent's method
+  converges onto as onto a root.
 - `scripts/coupling_plane_ref.py` (#84, JJ's 6 Dec decision): at each point
   of Goldwyn et al 2019's coupling plane, g_Na^ref (the `gNa2` at which a
   coincident pair of Goldwyn's unitary EPSGs, 26.70 nS peak each, just
