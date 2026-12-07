@@ -49,10 +49,14 @@ def _fake(monkeypatch, cal, height=90.0, window=0.2):
 
     def fake_height(model_kw, th):
         seen.append(("height", model_kw, th))
+        if isinstance(height, Exception):
+            raise height
         return height
 
     def fake_window(model, margin, **kw):
         seen.append(("window", model, margin, kw))
+        if isinstance(window, Exception):
+            raise window
         return window, kw["threshold0"]
 
     monkeypatch.setattr(coincidence, "calibrate_gna2", fake_cal)
@@ -95,6 +99,34 @@ def test_a_run_that_raises_is_failed_not_unreferenced(monkeypatch):
     _fake(monkeypatch, ValueError("f(a) and f(b) must have different signs"))
     p = script.measure_point(TASK)
     assert p["status"] == "failed" and "different signs" in p["note"]
+
+
+# msoaxon._solve and _fast raise RuntimeError("integration failed on ...")
+# when the solver fails; the point is marked failed, not the sweep aborted
+FAILED = RuntimeError("integration failed on [0.0, 5.0]: step size too small")
+
+
+@pytest.mark.parametrize(
+    "stage, kw",
+    [
+        ("calibration", {"cal": FAILED}),
+        ("spike height", {"cal": 596.0, "height": FAILED}),
+        ("window", {"cal": 596.0, "window": FAILED}),
+    ],
+)
+def test_an_integration_failure_anywhere_in_the_point_is_failed(
+    monkeypatch, stage, kw
+):
+    _fake(monkeypatch, **kw)
+    p = script.measure_point(TASK)
+    assert p["status"] == "failed", stage
+    assert p["note"] == str(FAILED)
+    assert math.isnan(p["window_us"])
+    # what was found before the failing run is kept
+    if stage != "calibration":
+        assert p["gna_ref"] == 596.0 and p["threshold"] == TARGET
+    if stage == "window":
+        assert p["spike_height"] == 90.0
 
 
 def test_a_graded_response_at_gna_ref_has_no_window(monkeypatch):

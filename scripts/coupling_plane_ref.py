@@ -27,7 +27,8 @@ A point is "fires" (a spike and a window), "graded" (the 10 mV criterion is
 cleared at g_Na^ref only by a graded depolarisation, so no window), "wide"
 (still spikes at the window search's largest delay), "unreferenced" (no gNa2
 in the bracket brings the threshold to the reference) or "failed" (a run
-inside the calibration raised; the message is kept). The bracket's upper
+raised: a ValueError inside the calibration, or the solver's RuntimeError
+from any run of the point; the message is kept). The bracket's upper
 end stays at 1e4 nS: with 2e4 nS, mode="exact" fails at 12 of the 46
 points, a run raising inside scipy's event location ("f(a) and f(b) must
 have different signs"; scipy 1.18.1, Linux, 7 Dec 2026). Node 3's point
@@ -81,8 +82,9 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
 
     Returns:
         dict(couple12, couple21, status, gna_ref, threshold, spike_height,
-        window_us, note); values not found are nan, and note is the error
-        message of an "unreferenced" or "failed" point ("" otherwise).
+        window_us, note); values not found are nan (those found before a
+        failing run are kept), and note is the error message of an
+        "unreferenced" or "failed" point ("" otherwise).
     """
     c12, c21, mode, target, bracket, rel_tol, delay_tol = task
     kw = {"couple12": c12, "couple21": c21, "mode": mode}
@@ -107,23 +109,25 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
     except ValueError as e:
         status = "unreferenced" if str(e).startswith(NO_CROSSING) else "failed"
         return {**out, "status": status, "note": str(e)}
+    except RuntimeError as e:  # the solver failed on a run
+        return {**out, "status": "failed", "note": str(e)}
     kw = {**kw, "gNa2": cal.gNa2}
-    height = plane._spike_height(kw, cal.threshold)
-    out |= {
-        "gna_ref": cal.gNa2,
-        "threshold": cal.threshold,
-        "spike_height": height,
-    }
-    if height < plane.MIN_SPIKE_MV:
-        return {**out, "status": "graded"}
-    width, _ = coincidence.window(
-        "two",
-        plane.MARGIN,
-        model_kw=kw,
-        rel_tol=rel_tol,
-        delay_tol=delay_tol,
-        threshold0=cal.threshold,
-    )
+    out |= {"gna_ref": cal.gNa2, "threshold": cal.threshold}
+    try:
+        height = plane._spike_height(kw, cal.threshold)
+        out["spike_height"] = height
+        if height < plane.MIN_SPIKE_MV:
+            return {**out, "status": "graded"}
+        width, _ = coincidence.window(
+            "two",
+            plane.MARGIN,
+            model_kw=kw,
+            rel_tol=rel_tol,
+            delay_tol=delay_tol,
+            threshold0=cal.threshold,
+        )
+    except RuntimeError as e:  # the solver failed on a run
+        return {**out, "status": "failed", "note": str(e)}
     return {
         **out,
         "status": "fires" if math.isfinite(width) else "wide",
