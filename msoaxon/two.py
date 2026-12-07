@@ -3,6 +3,8 @@
 State vector (11): V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2 — same order as the
 MATLAB code, so x[:, 0] is the soma and x[:, 1] the axon compartment. With the
 M-type K current on (gM1 or gM2 not 0, #85), the M gates u1, u2 follow: 13.
+With the axon compartment's KHT on (gKHT2 not 0, #85), u1, u2 and its gate p2
+follow: 14 (the M gates are then there whatever gM1 and gM2 are).
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 """
 
@@ -107,6 +109,8 @@ class TwoCptParams:
         gM2: Axonal M-type K conductance [nS].
         IM0_1: Somatic M current at rest, subtracted [pA].
         IM0_2: Axonal M current at rest, subtracted [pA].
+        gKHT2: Axonal KHT conductance [nS] (#85); 0 is none, as TwoCpt.m.
+        IKHT0_2: Axonal KHT current at rest, subtracted [pA].
     """
 
     couple12: float
@@ -148,11 +152,23 @@ class TwoCptParams:
     gM2: float = 0.0
     IM0_1: float = 0.0
     IM0_2: float = 0.0
+    gKHT2: float = 0.0
+    IKHT0_2: float = 0.0
 
     @property
     def has_m(self) -> bool:
         """Whether the M current is on: the state then has u1 and u2."""
         return self.gM1 != 0.0 or self.gM2 != 0.0
+
+    @property
+    def has_kht2(self) -> bool:
+        """Whether the axon's KHT is on: the state then has u1, u2, p2."""
+        return self.gKHT2 != 0.0
+
+    @property
+    def has_u(self) -> bool:
+        """Whether the state has the M gates u1 and u2 (13 or 14 states)."""
+        return self.has_m or self.has_kht2
 
 
 def _fraction(name: str, x: float) -> None:
@@ -367,6 +383,40 @@ def _somatic_kht(
     return float(C.KHT_FRAC[0] * gTot1 / C.pinf(Vr)) if gKHT is None else gKHT
 
 
+def _axonal_kht(
+    model_type: str, gKHT2: float | None, Vr: float, VK: float
+) -> dict[str, float]:
+    """Returns TwoCptParams's fields of the axon compartment's KHT (#85).
+
+    TwoCpt.m has no KHT in the axon compartment, so the default is 0. The
+    leak keeps its value, as with M: the resting KHT current is subtracted
+    instead (IKHT0_2), so rest stays at v0.
+
+    Args:
+        model_type: The channel set; only those with KHT have it.
+        gKHT2: The conductance asked for [nS]; None: 0.
+        Vr: The resting potential [mV].
+        VK: The KHT reversal potential [mV].
+
+    Returns:
+        gKHT2 [nS] and IKHT0_2, its resting current [pA].
+
+    Raises:
+        ValueError: If gKHT2 is negative or not finite, or nonzero with a
+            model type without KHT, which would otherwise run without it
+            and give no sign of it.
+    """
+    if gKHT2 is not None:
+        _finite("gKHT2", gKHT2, ">= 0")
+        if gKHT2 and model_type not in ("active-KHT", "active-full"):
+            raise ValueError(
+                'gKHT2 needs a model type with KHT ("active-KHT" or '
+                f'"active-full"), got {model_type!r}'
+            )
+    g = float(gKHT2 or 0.0)
+    return {"gKHT2": g, "IKHT0_2": g * C.pinf(Vr) * (Vr - VK)}
+
+
 def _somatic_leak(shares: float, gKHT: float, gTot1: float, Vr: float) -> float:
     """Returns what the channels leave of the soma's resting conductance.
 
@@ -520,6 +570,7 @@ def get_params(
     axon_cap_scale: float = 1.0,
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
+    gKHT2: float | None = None,
 ) -> TwoCptParams:
     """Ports getParam: the two-compartment parameters.
 
@@ -571,9 +622,10 @@ def get_params(
             become 0 and glk1 and glk2 grow by the added conductance.
             None (default) keeps KLT; "chord" or "slope".
         gM1: Somatic M-type (Kv7) K conductance [nS], >= 0 (default: 0,
-            no M current). The gate is constants.uinf / tauu (km.mod's,
-            an inference: see constants.py); its resting current is
-            subtracted as every other's, so rest stays at v0. Only the
+            no M current). The gate is constants.uinf / tauu (Jing et
+            al. 2025's: km.mod's rates, tau factor 0.36; see
+            constants.py); its resting current is subtracted as every
+            other's, so rest stays at v0. Only the
             model types with KLT have it: a nonzero gM1 or gM2, or a
             KLT -> M swap, with any other model type is an error.
         gM2: The same for the axon compartment.
@@ -593,6 +645,11 @@ def get_params(
             The leak reverses at v0 (Elk), so rest does not move.
         soma_klt_to_m: The same swap at the soma: gKLT1 becomes 0 and
             gM1, unless given, takes its maximal conductance.
+        gKHT2: The axon compartment's KHT conductance [nS], >= 0 (#85;
+            default: 0, none, as TwoCpt.m). Its gate p2 has the soma's
+            KHT kinetics at V2, its resting current is subtracted as every
+            other's and the leak keeps its value, so rest stays at v0. Only
+            the model types with KHT have it.
 
     Returns:
         A TwoCptParams with TwoCpt.m's field names.
@@ -604,8 +661,9 @@ def get_params(
             finite and > 0, for gC together with a non-default r1, for
             klt_to_leak not None, "chord" or "slope", or "slope" at a
             v0 where KLT has no positive slope conductance, a gM that is
-            negative or not finite, klt_to_m with klt_to_leak, or an
-            axon scale that is not finite and > 0.
+            negative or not finite, klt_to_m with klt_to_leak, an
+            axon scale that is not finite and > 0, or a gKHT2 that is
+            negative, not finite, or nonzero without KHT.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -729,6 +787,8 @@ def get_params(
             Vr,
             EK,
         ),
+        # the axon's KHT (#85); 0 by default
+        **_axonal_kht(model_type, gKHT2, Vr, VK),
     )
 
 
@@ -866,14 +926,19 @@ def _dv(
     else:
         Iapp = applied_current(t, V1, stim_type, s)
         Iapp1, Iapp2 = (Iapp, 0.0) if P.IappLoc == 1 else (0.0, Iapp)
-    if P.has_m:
+    if P.has_u:
         u1, u2 = x[11], x[12]
         IM1 = P.gM1 * u1 * (V1 - P.EK) - P.IM0_1
         IM2 = P.gM2 * u2 * (V2 - P.EK) - P.IM0_2
-        return [
-            (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT - IM1) / P.cap1,
-            (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2,
-        ]
+        dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT - IM1) / P.cap1
+        if P.has_kht2:
+            IKHT2 = P.gKHT2 * x[13] * (V2 - P.VK) - P.IKHT0_2
+            return [
+                dV1,
+                (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2 - IKHT2)
+                / P.cap2,
+            ]
+        return [dV1, (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2]
     return [
         (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT) / P.cap1,
         (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2) / P.cap2,
@@ -902,7 +967,7 @@ def _rhs(
     IKLT1 = P.gKLT1 * w1**4 * z * (V1 - P.EK) - P.IKLT0_1
     Ih1 = P.gh1 * a1 * (V1 - P.Vh) - P.Ih0_1
 
-    # axon compartment: no KHT
+    # axon compartment: no KHT unless gKHT2 (below)
     Ilk2 = P.glk2 * (V2 - P.Elk)
     INa2 = C.na_open(m2, h2, P.gNa2) * (V2 - P.ENa) - P.INa0_2
     IKLT2 = P.gKLT2 * w2**4 * z * (V2 - P.EK) - P.IKLT0_2
@@ -915,18 +980,28 @@ def _rhs(
         Iapp = applied_current(t, V1, stim_type, s)
         Iapp1, Iapp2 = (Iapp, 0.0) if P.IappLoc == 1 else (0.0, Iapp)
 
-    if P.has_m:
+    if P.has_u:
         # M-type K (#85): subtracted at rest as the others, and last, so a
         # run without it keeps every bit
         u1, u2 = x[11], x[12]
         IM1 = P.gM1 * u1 * (V1 - P.EK) - P.IM0_1
         IM2 = P.gM2 * u2 * (V2 - P.EK) - P.IM0_2
         dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT - IM1) / P.cap1
-        dV2 = (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2
         tail = [
             (C.uinf(V1) - u1) / C.tauu(V1),
             (C.uinf(V2) - u2) / C.tauu(V2),
         ]
+        if P.has_kht2:
+            # the axon's KHT (#85), after M, so a run with M alone keeps
+            # every bit; its gate p2 is the soma's p at V2
+            p2 = x[13]
+            IKHT2 = P.gKHT2 * p2 * (V2 - P.VK) - P.IKHT0_2
+            dV2 = (
+                -Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2 - IKHT2
+            ) / P.cap2
+            tail.append((C.pinf(V2) - p2) / C.taup(V2))
+        else:
+            dV2 = (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2
     else:
         dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT) / P.cap1
         dV2 = (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2) / P.cap2
@@ -962,10 +1037,12 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
 
     Returns:
         The 11 states in the module docstring's order (13 with the M
-        current, u1 and u2 at their steady state too).
+        current, u1 and u2 at their steady state too; 14 with the axon's
+        KHT, p2 too).
     """
     Vr = P.Vrest
-    u = [C.uinf(Vr)] * 2 if P.has_m else []
+    u = [C.uinf(Vr)] * 2 if P.has_u else []
+    p2 = [C.pinf(Vr)] if P.has_kht2 else []
     return np.array(
         [
             Vr,
@@ -980,6 +1057,7 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
             C.ainf(Vr),
             C.ainf(Vr),
             *u,
+            *p2,
         ],
         dtype=float,
     )
@@ -1080,6 +1158,7 @@ def two_cpt(
     axon_cap_scale: float = 1.0,
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
+    gKHT2: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Runs the two-compartment model.
 
@@ -1187,10 +1266,13 @@ def two_cpt(
             klt_to_m, 1.5 and 1.5 are Jing et al 2025's deprivation
             scenario (scripts/kv7_deprivation.py).
         soma_klt_to_m: Swap the soma's KLT for M too (get_params).
+        gKHT2: The axon compartment's KHT conductance [nS] (#85; default
+            0, none; see get_params).
 
     Returns:
-        (t, x) with x shaped (n_times, 11), or (n_times, 13) with the M
-        current; see the module docstring for the state layout.
+        (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
+        current, or (n_times, 14) with the axon's KHT; see the module
+        docstring for the state layout.
 
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
@@ -1244,6 +1326,7 @@ def two_cpt(
         axon_cap_scale=axon_cap_scale,
         axon_leak_scale=axon_leak_scale,
         soma_klt_to_m=soma_klt_to_m,
+        gKHT2=gKHT2,
     )
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":

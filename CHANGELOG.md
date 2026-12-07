@@ -28,9 +28,10 @@ moves and no computed result moves.
   in `PYTHON.md` (#77, #78, #79), with the pre-pulse size and the 1.1 nS
   unitary conductance marked as assumptions.
 - An M-type (Kv7) K current in both models, off by default (#85). The gate
-  is Mainen & Sejnowski 1996's `km.mod` (V-half -30 mV, slope 9 mV, Q10 2.3
-  from 23 C; tau 12.0 ms at -58 mV), an inference from Jing et al 2025 and
-  Kuba et al 2015, whose full texts were not read: `constants.uinf` and
+  is Jing et al 2025's (Appendix, after Kuba et al 2015): `km.mod`'s rates
+  (V-half -30 mV, slope 9 mV) with tau_u = 0.36 / (a + b), 11.76 ms at -58
+  mV (JJ, 6 Dec 2026: 0.36, not `km.mod`'s Q10 factor 2.3^-1.2 = 0.368):
+  `constants.uinf` and
   `constants.tauu`, its constants passed to Rust through `_fast._gating()`.
   `multi.membrane(soma_m_density=, ais_m_density=, node_m_density=)` adds an
   eighth state block, `u`, which moves with KLT's `w`; `ais_cap_scale` and
@@ -43,6 +44,44 @@ moves and no computed result moves.
   key and bit is as before.
   A nonzero `gM1`/`gM2` or a KLT -> M swap with a model type that has no
   KLT raises rather than running without M.
+- `two_cpt(gKHT2=)`: KHT in the two-compartment model's axon compartment
+  (#85, Jing et al 2025's AIS KHT), off by default (0). Its gate p2 is the
+  soma's KHT gate at V2, appended after u1 and u2 (14 states); its resting
+  current is subtracted and the leak keeps its value. Ported to the Rust
+  right-hand side and its Jacobian; without it every state and bit is as
+  before (`tests/test_kht2.py`).
+- `coincidence.calibrate_gna2(target, node, v0)` (#163, option 3): the
+  two-compartment `gNa2` whose pair threshold at delay 0 is `target`, for any
+  node and `v0`, including the nodes on `TwoCpt.m`'s placeholder 140 nS. It
+  returns `GNa2Calibration(gNa2, threshold)` and sets no default: at node 3 it
+  gives 117.64 nS for the 45-compartment model's 48.008 nS at -68 mV and
+  62.76 nS for the rebalanced 66.592 nS at -58 mV, where `gNa2` stays 119
+  (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
+  The threshold need not fall monotonically with `gNa2`, so the bracket is
+  sampled at `samples` (9) log-spaced points and the first crossing from the
+  low end is solved: the smallest `gNa2` that brings the threshold down to
+  the target. A low end whose threshold is already at or below the target
+  raises, since its first crossing would be a rising one, not g_Na^ref.
+  So does a threshold at the `gNa2` found that misses the target by more
+  than `rel_tol`, relative: a jump across the target, which Brent's method
+  converges onto as onto a root.
+- `scripts/coupling_plane_ref.py` (#84, JJ's 6 Dec decision): at each point
+  of Goldwyn et al 2019's coupling plane, g_Na^ref (the `gNa2` at which a
+  coincident pair of Goldwyn's unitary EPSGs, 26.70 nS peak each, just
+  reaches threshold; `TwoCpt.m`'s cell at -68 mV) and the 3% window there,
+  and the 45-compartment model placed by its window. `publish_tables.py`
+  runs it as `coupling_plane_ref` (`tests/test_coupling_plane_ref.py`).
+- `scripts/jing_deprivation.py` (#85, JJ's 6 Dec decision): Jing et al
+  2025's deprivation scenario in the two-compartment model at Goldwyn's
+  passive targets (KLT2 -> M of 21.9 nS, axon capacitance and leak +50%,
+  the axon's KHT 150 nS in the control and 225 or 75 nS deprived), with
+  their Fig 8 protocol: single-spike and repetitive thresholds and the
+  firing type against their 1360 -> 500 pA. `publish_tables.py` runs it as
+  `jing_deprivation` (`tests/test_jing_deprivation.py`).
+- `multi.with_axon(hillock_klt=False)` gives the hillock (`ais_start > 0`)
+  no KLT, for #81's Goethals-Brette slope; the default keeps it, and without
+  a hillock the option changes nothing, so every array and key is as before
+  (`tests/test_axon_geometry.py`).
 - `spiking.spike_indices`: the sample of each spike by BinarySearch.m's rule;
   `count_spikes` is its length.
 - `scripts/kv7_deprivation.py`: Jing et al 2025's deprivation scenario

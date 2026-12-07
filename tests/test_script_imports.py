@@ -32,6 +32,8 @@ PROBE = (
         "na_availability.py",
         "phase0_harness.py",
         "coupling_plane.py",
+        "coupling_plane_ref.py",
+        "jing_deprivation.py",
         "kv7_deprivation.py",
     ],
 )

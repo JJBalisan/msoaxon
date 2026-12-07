@@ -1430,7 +1430,8 @@ pub(crate) mod tests {
             ("taua_k", 800.0),
             ("uinf_v", 30.0),
             ("uinf_k", 9.0),
-            ("tauu_temp", 2.3f64.powf((23.0 - 35.0) / 10.0)),
+            // Jing et al 2025's factor (constants._U_TEMP; #85, 6 Dec)
+            ("tauu_temp", 0.36),
             ("tauu_r", 0.001),
             ("tauu_v", 30.0),
             ("tauu_k", 9.0),
@@ -1815,15 +1816,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tau_u_is_km_mod_at_35_c_and_finite_at_its_removable_point() {
+    fn tau_u_is_jings_at_35_c_and_finite_at_its_removable_point() {
         let c = gating();
-        // Jing et al 2025's tau_u = 12 ms at their -58 mV rest
+        // Jing et al 2025's tau_u = 0.36 / (a + b): 11.76 ms at their -58 mV
+        // rest, their "12 ms"
         assert!(
-            (tau_u(&c, -58.0) - 12.02).abs() < 0.01,
+            (tau_u(&c, -58.0) - 11.76).abs() < 0.01,
             "{}",
             tau_u(&c, -58.0)
         );
-        // 1 / (a + b) of km.mod's rates directly, away from V = -30
+        // 0.36 / (a + b) of the rates directly (km.mod's), away from V = -30
         for v in [-90.0, -58.0, -45.0, 0.0, 20.0] {
             let x: f64 = v + 30.0;
             let a = 0.001 * x / (1.0 - (-x / 9.0).exp());

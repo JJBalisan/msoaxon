@@ -35,6 +35,8 @@ IPSG) while it scales the rest. Calls without `events` are untouched.
 """
 
 import dataclasses
+import math
+import warnings
 from collections.abc import Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
@@ -333,6 +335,212 @@ def threshold(
         raise _bisect.FiresWithoutInputError(
             f"coincidence.threshold({config}): {e}"
         ) from e
+
+
+class GNa2Calibration(NamedTuple):
+    """The axonal Na conductance that gives a two-compartment threshold.
+
+    Attributes:
+        gNa2: The calibrated axonal Na conductance [nS].
+        threshold: threshold("two", ...) at gNa2 [nS], within the
+            calibration's rel_tol of the target, relative:
+            calibrate_gna2 checks this and raises rather than return a
+            threshold further off (where the threshold jumps across the
+            target, Brent's method converges onto the jump).
+    """
+
+    gNa2: float  # noqa: N815 (two_cpt's keyword)
+    threshold: float
+
+
+def calibrate_gna2(
+    target: float,
+    node: int = 3,
+    v0: float = -68.0,
+    *,
+    delay: float = 0.0,
+    model_kw: dict[str, Any] | None = None,
+    bracket: tuple[float, float] = (1.0, 1000.0),
+    rel_tol: float = 1e-4,
+    ceiling: float | None = None,
+    samples: int = 9,
+) -> GNa2Calibration:
+    """Finds the gNa2 at which the two-compartment threshold is `target`.
+
+    TwoCpt.m calibrated its axonal Na for nodes 3 (119 nS) and 5 (25.5)
+    only, apparently at -68 mV, and gives every other node 140 nS (#163).
+    This finds the value for any `node` and `v0` instead: the gNa2 at
+    which threshold("two", delay, node, v0) equals `target`, e.g. the
+    45-compartment model's threshold in the same configuration. It does
+    not change any default; pass the result as two_cpt(..., gNa2=) or in
+    model_kw.
+
+    The threshold need not fall monotonically as gNa2 grows: at weak
+    coupling it can first rise and then fall, so the target may be
+    crossed more than once, or crossed twice between two ends on the
+    same side of it. Only a falling crossing, where more gNa2 brings the
+    threshold down to the target, is g_Na^ref, so the threshold at the
+    bracket's low end must be above the target: if it is already at or
+    below it, the first crossing would be a rising one (the gNa2 above
+    which the pair stops spiking at the target) and this raises instead.
+    The bracket is then sampled at `samples` log-spaced points, from the
+    low end up, until the threshold falls through the target between two
+    neighbouring samples; that crossing is then found by Brent's method
+    on log(threshold / target) against log(gNa2), each threshold to
+    rel_tol / 100 so that its own tolerance does not move the root. The
+    result is the smallest gNa2 at which the sampled threshold falls
+    through the target, deterministically; a pair of crossings that both
+    fall between two neighbouring samples is not seen. A gNa2 too small
+    to spike below `ceiling`, or so large that the cell fires with no
+    input, counts as a threshold of twice the ceiling, or of
+    target**2 / (2 * ceiling). The threshold at the gNa2 found is run
+    again and must be within rel_tol of the target, relative: Brent's
+    method converges onto a jump across the target (say from "no spike up
+    to the ceiling" to "fires with no input") as onto a root, and a jump
+    is not a gNa2 that gives the target. rel_tol is the one tolerance the
+    calibration has, and a continuous crossing meets it: Brent's step of
+    rel_tol / 2 in log(gNa2) moves log(threshold) by rel_tol / 2 times
+    its slope against log(gNa2), well under rel_tol unless that slope is
+    steeper than about 2 (the #84 row's misses are 1.6e-5 at most, with
+    rel_tol 1e-4). Up to `samples` threshold searches, then
+    about 10. UnstableRestWarning is silenced while the
+    bracket is searched (its samples can be far from any cell worth
+    running) and raised, if it applies, by the last run, at the gNa2
+    returned.
+
+    Args:
+        target: The threshold to match [nS], > 0.
+        node: The node whose coupling the two-compartment model takes
+            (the lookup of two.get_params), 1-indexed.
+        v0: Resting potential [mV].
+        delay: The EPSG-pair delay of the threshold [ms] (0: coincident).
+        model_kw: Further two_cpt keywords (r1, tau_est, couple12, ...);
+            not gNa2, which is what is searched.
+        bracket: The (low, high) gNa2 [nS] searched between, 0 < low <
+            high.
+        rel_tol: The relative tolerance of gNa2.
+        ceiling: The largest amplitude each threshold search tries [nS];
+            default 4 * target. Only whether the threshold is above or
+            below target matters away from the root, so a low ceiling
+            saves the slow runs of a cell that barely spikes.
+        samples: The number of log-spaced points, the two ends
+            included, at which the bracket is sampled for a crossing,
+            >= 2.
+
+    Returns:
+        The gNa2 found and the threshold there.
+
+    Raises:
+        ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
+            not above target, the bracket is not 0 < low < high, samples
+            is not an int >= 2, model_kw has gNa2, the threshold at the
+            bracket's low end is already at or below the target, or the
+            threshold does not cross the target between any two
+            neighbouring samples, or the threshold at the gNa2 found
+            misses the target by more than rel_tol, relative (a jump
+            across it, not a root). Each refusal for want of a gNa2 that
+            gives the target starts "no gNa2 in".
+    """
+    _bisect.check_positive("target", target)
+    _bisect.check_positive("rel_tol", rel_tol)
+    ceiling = 4.0 * target if ceiling is None else ceiling
+    if not ceiling > target:
+        raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
+    lo, hi = bracket
+    if not 0 < lo < hi:
+        raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
+        raise ValueError(f"samples must be an int >= 2, got {samples!r}")
+    model_kw = dict(model_kw or {})
+    if "gNa2" in model_kw:
+        raise ValueError("model_kw cannot set gNa2: it is what is searched")
+    beyond = math.log(2.0 * ceiling / target)
+
+    def run(g: float) -> float:
+        return float(
+            threshold(
+                "two",
+                delay,
+                node,
+                v0,
+                model_kw={**model_kw, "gNa2": g},
+                rel_tol=rel_tol / 100,
+                # threshold()'s default 50 nS guess is above a ceiling
+                # below 50, which would read as inf at every sample
+                guess=min(50.0, ceiling / 2),
+                ceiling=ceiling,
+            )
+        )
+
+    found: dict[float, float] = {}
+
+    def residual(log_g: float) -> float:
+        if log_g not in found:
+            try:
+                th = run(math.exp(log_g))
+            except _bisect.FiresWithoutInputError:
+                th = 0.0
+            found[log_g] = th
+        th = found[log_g]
+        if th == 0.0:
+            return -beyond
+        return math.log(th / target) if math.isfinite(th) else beyond
+
+    log_lo, log_hi = math.log(lo), math.log(hi)
+    step = (log_hi - log_lo) / (samples - 1)
+    points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", _common.UnstableRestWarning)
+        if residual(log_lo) <= 0:
+            raise ValueError(
+                f"no gNa2 in {bracket!r} nS brings the threshold down to "
+                f"{target!r} nS at node {node}, v0 {v0!r}: at the low end, "
+                f"gNa2 {lo!r} nS, it is {found[log_lo]!r} nS (0: fires "
+                f"with no input), already at or below the target, so a "
+                f"crossing above it would be one where more gNa2 stops the "
+                f"pair spiking, not g_Na^ref; lower the bracket's low end"
+            )
+        # the first crossing from the low end, falling since the low end
+        # is above the target: its root is the smallest
+        crossing = next(
+            (
+                (a, b)
+                for a, b in zip(points, points[1:], strict=False)
+                if residual(a) * residual(b) <= 0
+            ),
+            None,
+        )
+        if crossing is None:
+            raise ValueError(
+                f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS "
+                f"at node {node}, v0 {v0!r}: the threshold crosses it "
+                f"between none of {samples} log-spaced samples; the "
+                f"thresholds at the ends are {found[log_lo]!r} and "
+                f"{found[log_hi]!r} (0: fires with no input; inf: none up "
+                f"to the ceiling, {ceiling!r})"
+            )
+        log_g = optimize.brentq(
+            residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
+        )
+    g = math.exp(log_g)
+    try:
+        th = run(g)
+    except _bisect.FiresWithoutInputError:
+        th = 0.0
+    # Brent's method converges onto a jump in the threshold as onto a
+    # root, so the threshold it ends at is checked against the target
+    miss = abs(th / target - 1.0) if 0.0 < th < math.inf else math.inf
+    if not miss <= rel_tol:
+        raise ValueError(
+            f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS at "
+            f"node {node}, v0 {v0!r}: the threshold jumps across it near "
+            f"gNa2 {g!r} nS (or falls there more steeply than rel_tol "
+            f"resolves), where the search converged; there it is {th!r} "
+            f"nS (0: fires with no input; inf: none up to the ceiling, "
+            f"{ceiling!r}), {miss:.3g} off relative to the target, more "
+            f"than rel_tol {rel_tol!r}"
+        )
+    return GNa2Calibration(g, th)
 
 
 def _threshold_task(task: tuple[tuple[Any, ...], dict[str, Any]]) -> float:

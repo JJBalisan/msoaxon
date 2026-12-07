@@ -9,8 +9,9 @@ soma/AIS model: the AIS's low-threshold K (KLT) is replaced by the slower
 M-type K and the AIS's capacitance and leak grow by 50%. Their single-spike
 threshold falls from about 1360 to 500 pA, and the cell turns from phasic
 (one spike at step onset) to tonic (repetitive firing). Their full text could
-not be read for this script (see constants.py on the M gate, an inference),
-so this is the scenario applied to this repository's models, not a
+not be read for this script, though the M gate is now theirs (constants.py:
+km.mod's rates with their tau factor 0.36, JJ's 6 Dec decision on #85), so
+this is the scenario applied to this repository's models, not a
 reproduction of theirs. In particular, the 0.1x "deprived+soma" rows that
 land near 500 pA are a tuning of the free gM, not a reproduction of Jing's
 threshold.

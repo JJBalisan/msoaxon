@@ -106,6 +106,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | KLT, w | 1 / (1 + exp((V + 57.34) / -11.7)) | 21.5 / (6 exp((V + 60) / 7) + 24 exp(-(V + 60) / 50.6)) + 0.35 | Mathews et al. 2010 |
 | KLT, z | 0.73 / (1 + exp((V + 67) / 6.16)) + 0.27 | 170 / (5 exp((V + 60) / 10) + exp(-(V + 70) / 8)) + 10.7 | Mathews et al. 2010 |
 | h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
+| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
 
 Currents, as `multi._rhs` writes them (`two._rhs` is the same with the Na,
 KLT and h currents' value at rest subtracted; KHT and leak are not, below):
@@ -116,6 +117,7 @@ KLT and h currents' value at rest subtracted; KHT and leak are not, below):
 | KHT | g_KHT p (V - E_K) | E_K = -90 mV (code) |
 | KLT | g_KLT w⁴ z (V - E_K) | E_K = -90 mV (code) |
 | h | g_h a (V - E_h) | E_h = -35 mV (code) |
+| M-type K (off by default) | g_M u (V - E_K), without `km.mod`'s temperature factor on g_M | E_K = -90 mV (code) |
 | Leak | g_lk (V - E_lk) | E_lk = v0 (the resting potential; code) |
 
 The 0.007 is the non-inactivating Na fraction (code). The h current is linear
@@ -169,6 +171,13 @@ to this model; the two-compartment model reads them (below).
 | `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
+| `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
+| `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
+| `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
+| `morph` | `LUMPED` | The geometry: `with_dendrites`, or the axon builder under "Axon geometry" |
 
 ### Two-compartment model (`two.two_cpt`, `TwoCpt.m`)
 
@@ -207,7 +216,18 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
 
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
-`axon_na_vhalf`). The channel sets for each `model_type` are in `two._channels`
+`axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
+add it to the soma or the axon, with the gates u1, u2 (13 states);
+`soma_klt_to_m`, `klt_to_m` swap a compartment's KLT for M of the same
+maximal conductance, and `axon_cap_scale`, `axon_leak_scale` (1.0) scale the
+axon compartment (#85). The axon compartment has no KHT unless `gKHT2` (nS,
+default 0) adds it (#85, for Jing et al. 2025's model, which has KHT in the
+AIS): its gate p2 has the soma's KHT kinetics at V2 and comes after u1, u2,
+which are then there whatever `gM1`, `gM2` are (14 states); its resting
+current is subtracted and the leak keeps its value, so rest stays at v0.
+`coincidence.calibrate_gna2` finds the g_Na2 that
+gives a target threshold at any node and v0 (see "Quirks kept on purpose").
+The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
 kept on purpose").
 
@@ -686,10 +706,70 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   and node, which also covers the nodes on the placeholder 140 nS. Keeping
   119 nS as the answer and adding a calibrated value for −58 mV only were not
   chosen. No default moves: `gNa2` stays 119 nS at node 3, 25.5 at node 5 and
-  140 elsewhere, at every `v0`. The helper is not built yet; until it is,
-  `two_cpt(..., gNa2=...)` is still how another value is set. One thing is not
-  decided: what `GOLDWYN_2019`, which also runs at −58 mV, should use (#163
-  asks for the two to be settled together).
+  140 elsewhere, at every `v0`. `GOLDWYN_2019`, which also runs at −58 mV,
+  keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
+  See the note beside `GOLDWYN_2019` under "Lineage".
+
+  The helper is `coincidence.calibrate_gna2(target, node=3, v0=-68.0)`. It
+  finds the `gNa2` at which the two-compartment pair threshold at delay 0
+  (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`. The
+  threshold need not fall monotonically as `gNa2` grows (at weak coupling it
+  first rises, then falls). Only a falling crossing, where more `gNa2`
+  brings the threshold down to the target, is g_Na^ref, so the threshold at
+  the bracket's low end must be above the target: if it is already at or
+  below, the first crossing would be a rising one (the `gNa2` above which
+  the pair stops spiking) and it raises `ValueError` instead. It then samples
+  `bracket` (default 1 to 1000 nS) at `samples` (default 9) log-spaced
+  points from the low end up, takes the first pair of neighbouring samples
+  on either side of the target (a falling crossing, since the low end is
+  above it), and finds that crossing by Brent's method on log threshold
+  against log `gNa2`, each threshold to `rel_tol / 100`. So it returns the
+  smallest `gNa2` at which the sampled threshold falls through the target,
+  and the threshold there (`GNa2Calibration(gNa2, threshold)`). That
+  threshold is checked: if it misses the target by more than `rel_tol`,
+  relative, it raises `ValueError` ("no gNa2 in ..."), since Brent's method
+  converges onto a jump across the target (from no spike up to the ceiling
+  to firing with no input, say) as onto a root. `rel_tol` is the
+  calibration's one tolerance, and a continuous crossing meets it unless
+  the threshold falls more than about twice as steeply as `gNa2` rises, in
+  log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` and
+  `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
+  nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
+  target is usually the 45-compartment model's threshold in the same
+  configuration:
+
+  ```python
+  from msoaxon import coincidence, multi
+
+  mem = multi.membrane(-58.0, rebalance_rest=True)
+  target = coincidence.threshold("multi", 0.0, 3, -58.0, model_kw={"mem": mem})
+  coincidence.calibrate_gna2(target, 3, -58.0).gNa2  # 62.76
+  ```
+
+  The table is `mode="exact"` (targets and calibration both). Native mode,
+  the default with the extension, gives the same values to the digits shown
+  except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
+  relative, larger than the default `rel_tol` of 1e-4, which bounds the
+  search within one mode, not the agreement between modes.
+
+  | Node | `v0` | Target (45-compartment) | Calibrated `gNa2` | Lookup's `gNa2` |
+  |---|---|---|---|---|
+  | 3 | −68 mV | 48.008 nS (default membrane) | 117.64 nS | 119 |
+  | 3 | −58 mV | 66.592 nS (`rebalance_rest=True`) | 62.76 nS | 119 |
+  | 4 | −68 mV | 48.008 nS (node 3's) | 78.91 nS | 140 (placeholder) |
+  | 5 | −68 mV | 48.008 nS (node 3's) | 20.93 nS | 25.5 |
+
+  At the default `rel_tol` (1e-4) the threshold at the value returned is
+  within 0.002% of the target here; `tests/test_gna2_calibration.py` checks
+  the first two rows to 0.1 nS of #163's 117.6 and 62.8 nS and the threshold
+  to 0.1% (the −58 mV row is slow-marked). Rows 4 and 5 use node 3's target
+  only to show the spread: the 45-compartment threshold is read at node 3
+  (the AIS), so matching it at another node is a choice of what to match, not
+  a calibration of that node. Each call is up to `samples` threshold searches
+  and then about ten more, a few seconds in native mode. `UnstableRestWarning`
+  is silenced while the bracket is searched (at −58 mV its 1000 nS end has an
+  unstable rest) and comes, if
+  it applies, from the last run, at the value returned.
 - `Spiking.m` doesn't clear `reset` between columns.
 - `SA(2)` uses `1.66/3` where `0.66/2` was probably meant. The stored `Area.mat`
   was built with it.
@@ -733,7 +813,7 @@ not been compared):
 | | Goldwyn 2019 | `GOLDWYN_2019` |
 |---|---|---|
 | Somatic Na | none: the axon compartment is the site of I_Na | kept, from the soma's resting fraction |
-| Axonal Na | yes | `gNa2` 119 nS, `TwoCpt.m`'s value for node 3 |
+| Axonal Na | yes | `gNa2` 119 nS, `TwoCpt.m`'s value for node 3, kept at −58 mV (below) |
 | h current | not in the model as described | kept, 37% of the soma's resting conductance |
 | KLT | frozen as a leak in the first simulations, dynamic in others | dynamic |
 | KHT | none | 0 |
@@ -744,6 +824,14 @@ Removing KHT alone barely matters (26.351 nS and 2069.6 pA at `gKHT=0` against
 26.371 nS and 2071.9 pA at the 183 nS default, −58 mV, 8.5 MΩ, 0.34 ms); the
 other differences have not been measured, and E_K and the h conductance both
 set the resting state. No number here moved for this: the rows were relabelled.
+
+`GOLDWYN_2019` keeps `gNa2` at 119 nS at −58 mV, so that it reproduces
+`TwoCpt.m` as published (JJ, 6 Dec 2026, #163). It is not calibrated there:
+`coincidence.calibrate_gna2` to the rebalanced 45-compartment threshold at
+−58 mV (66.59 nS) gives about 62.8 nS for `TwoCpt.m` at −58 mV (62.76 nS,
+"Quirks kept on purpose"), and 66.5 nS with `GOLDWYN_2019`'s own passive
+targets (`model_kw` 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
+threshold of 26.35 nS.
 
 The coupling `node` looks up (forward and backward constants, the area ratio,
 the KLT and h fractions and the axonal Na conductance) is a default, not a
@@ -759,6 +847,7 @@ same bits as before.
 | `klt1`, `klt2`, `h1`, `h2`, `na1` | fraction of the compartment's resting conductance that is KLT, h and (soma) Na; a compartment's fractions sum to at most 1, less the soma's KHT share (0.46% at the default `gKHT`) | [0, 1] |
 | `gNa2` | axonal Na conductance [nS] | ≥ 0 |
 | `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
+| `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
 | `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see "Somatic spike" | finite |
 | `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
 
@@ -799,6 +888,69 @@ pull request and not published here until it is approved. The protocol:
   figure; Goldwyn et al. do not report a window or a threshold in nS over this
   plane (their Fig 5 is a firing-rate difference at re-referenced g_Na, their
   Fig 10F a refractory period), so the row compares trends, not numbers.
+
+**Published row (#84, decided 6 Dec 2026): g_Na re-referenced.** JJ's
+decision: re-reference the axonal Na at each point the way Goldwyn et al. do,
+with their literal reference input and `TwoCpt.m`'s cell.
+`uv run scripts/coupling_plane_ref.py` (also run by `publish_tables.py`, as
+`coupling_plane_ref`) does it:
+
+- the reference input is Goldwyn et al.'s unitary EPSG, 125.25 (e^{−t/0.18} −
+  e^{−t/0.1}) nS, whose peak is 26.70 nS; only the peak is taken, the
+  kinetics are ours (`synaptic.EPSG_TAU`, the same 0.1 and 0.18 ms);
+- the cell is the one above: `TwoCpt.m` at −68 mV, node 3's area ratio and
+  channel fractions; only `couple12`, `couple21` and `gNa2` change;
+- g_Na^ref is the `gNa2` at which a coincident pair of those EPSGs (delay 0)
+  just reaches the 10 mV criterion (`coincidence.calibrate_gna2(26.70, 3,
+  -68.0, model_kw=...)`, searched from 1 to 1e4 nS to 1e-4), so every point's
+  pair threshold is the reference input; the row reports g_Na^ref and the 3%
+  window at it, with the 30 mV spike-height check above;
+- the 45-compartment model is placed by its window alone (201.1 µs).
+
+Native mode, grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
+(provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
+the 3% window [µs]:
+
+| couple12 \ couple21 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.1 | none | | | | | | | | |
+| 0.2 | 5828 / 150 | none | | | | | | | |
+| 0.3 | 2982 / 158 | 6070 / 158 | 9325 / 159 | | | | | | |
+| 0.4 | 1736 / 164 | 3559 / 164 | 5521 / 165 | 7638 / 166 | | | | | |
+| 0.5 | 1077 / 171 | 2224 / 171 | 3485 / 172 | 4879 / 173 | 6427 / 174 | | | | |
+| 0.6 | 689 / 178 | 1432 / 178 | 2269 / 178 | 3218 / 180 | 4302 / 181 | 5554 / 182 | | | |
+| 0.7 | 445 / 186 | 930 / 186 | 1490 / 186 | 2142 / 187 | 2912 / 188 | 3834 / 190 | 4957 / 192 | | |
+| 0.8 | 284 / 196 | 596 / 196 | 965 / 196 | 1409 / 197 | 1950 / 198 | 2626 / 199 | 3494 / 201 | 4648 / 203 | |
+| 0.9 | 174 / 210 | 367 / 210 | 600 / 210 | 888 / 210 | 1253 / 211 | 1730 / 212 | 2378 / 213 | 3313 / 215 | 4780 / 217 |
+
+Node 3's own point (0.976, 0.293): g_Na^ref 380.8 nS (the lookup has 119
+nS), window 224.9 µs. Every spike is 65 mV tall or more.
+
+- **The window is set by the forward coupling.** Down a column (`couple12`
+  0.2 to 0.9) it goes from 150 µs to 210 µs; along a row it changes by at
+  most 7.9 µs (row 0.9, 209.6 to 217.5 µs unrounded).
+- **g_Na^ref is set by both, and spans 174 nS to 9.3 µS.** It rises with the
+  backward coupling and falls with the forward one; of Goldwyn et al.'s three
+  configurations, forward (0.8, 0.2) needs the least, 596 nS, then strong
+  (0.8, 0.7) 3494 nS and weak (0.3, 0.2) 6070 nS, Goldwyn et al.'s order
+  ("few sodium channels needed" for forward coupling).
+- **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
+  pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
+  search stops at 1e4 nS. The row above is native mode, where no point
+  fails. `mode="exact"` fails at 8 of the 46 points with the bracket's
+  upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
+  (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
+  2e4 nS: each time a run raises inside scipy's event location
+  (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
+  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Node 3's
+  point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
+  threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
+  none in the bracket.
+- **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
+  point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
+  alone does not fix `couple21`: on a 0.025 grid (not published) the
+  201.1 µs contour runs from `couple12` 0.84 at `couple21` 0.1 to 0.79 at
+  0.775, with g_Na^ref from 237 to 4511 nS along it.
 
 ### Coincidence window
 
@@ -1033,17 +1185,14 @@ Each item has an issue (label `literature-2026-10`):
   pre-pulses, EPSC trains and a trial-based ITD sweep are built and reachable
   from the searches, and their four tables are published under "Events from
   the searches and the protocols" (#78)
-- axon geometry as parameters: internode length, diameter, node length, AIS
-  length and start and myelin capacitance are folded into the constants
-  (#81)
-- variation in cell properties along the frequency map: Ih density, V½ and
-  time constant, Na oscillation parameters (#82)
-- temperature as a parameter rather than two Q10 literals (#82)
-- a Kv7 / M-type current (#85)
 
-Dendrites, listed here until October 2026, are in (see below), and so is
-the initiation-site readout (#80, `msoaxon.initiation`, table above), and so is
-the free two-compartment coupling (#84, see "Lineage").
+Dendrites, listed here until October 2026, are in (see below), and so are
+the M-type K current, off by default (#85, "Model descriptions"), the axon
+geometry as parameters (`with_axon`, "Axon geometry"; its sweeps are #81's),
+the gate knobs for the frequency map and temperature as a parameter (#82:
+`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
+the initiation-site readout (#80, `msoaxon.initiation`, table above) and the
+free two-compartment coupling (#84, see "Lineage").
 
 ### Somatic spike
 
@@ -1644,6 +1793,59 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
 
+### Jing et al. 2025's deprivation scenario (#85)
+
+**Published table (#85, decided 6 Dec 2026).** Jing et al. 2025 (J Comput
+Neurosci, [doi](https://doi.org/10.1007/s10827-025-00902-9)) model auditory
+deprivation in a soma–AIS two-compartment cell: in the AIS, KLT is replaced
+by M-type K (21.9 nS, Table 1) and the capacitance and leak grow by 50%.
+Their AIS KHT is 150 nS in the control; for the deprived cell their Table 1
+has 225 nS (+50%) and their text a 50% cut, so both readings are run. Their
+single-spike threshold falls from about 1360 to 500 pA, and the cell turns
+from phasic to tonic (repetitive above about 1250 pA).
+`uv run scripts/jing_deprivation.py` (also run by `publish_tables.py`, as
+`jing_deprivation`) applies JJ's reading of that scenario to `two_cpt`:
+
+- the cell is `two_cpt` at Goldwyn et al.'s passive targets
+  (`GOLDWYN_2019`: −58 mV, 8.5 MΩ, 0.34 ms, no somatic KHT), node 3, with
+  the axon compartment's KHT (`gKHT2`) as the AIS's;
+- deprived: `klt_to_m=True, gM2=21.9, axon_cap_scale=1.5,
+  axon_leak_scale=1.5`, and `gKHT2` 225 or 75 nS; gM has no temperature
+  factor, and tau_u is Jing et al.'s 0.36 / (a + b);
+- Jing et al.'s Fig 8 protocol: 50 ms somatic steps, a spike being an
+  upward crossing of −20 mV by the axon compartment's V2; the single-spike
+  and repetitive thresholds bisected to 1 pA (searched up to 10 nA), and
+  the spike counts at their steps (400 to 2200 pA by 300 pA) and at 1.25,
+  1.5 and 2 times the cell's own single-spike threshold.
+
+Native mode, 0.9 s wall on 4 vCPUs (provenance below):
+
+| Cell | gKHT2 [nS] | Single spike [pA] | Repetitive [pA] | Spikes, 400 to 2200 pA | Spikes, 1.25 / 1.5 / 2 × single | Type | Jing et al.: single / repetitive / type |
+|---|---|---|---|---|---|---|---|
+| control | 150 | 5091 | none | 0 at every step | 1 / 1 / 1 | phasic | 1360 / none / phasic |
+| deprived, Table 1 (+50%) | 225 | 5226 | none | 0 at every step | 1 / 1 / 1 | phasic | 500 / 1250 / tonic |
+| deprived, text (−50%) | 75 | 4263 | none | 0 at every step | 1 / 1 / 1 | phasic | 500 / 1250 / tonic |
+
+- **The scenario does not reproduce Jing et al.'s result in this cell.** The
+  control needs 5091 pA, almost four times their 1360 pA, and no step up to
+  2200 pA spikes. Deprivation moves the threshold by +3% (Table 1's KHT) or
+  −16% (the text's), not to 500 pA, and the cell stays phasic: one spike at
+  every step up to 10 nA, never two.
+- **The axon compartment is far smaller than their AIS.** Theirs is 14.5 pF
+  against a 30.1 pF soma, coupled by 56.4 nS; this one is 0.095 pF against
+  40.0 pF, coupled by 48.3 nS (`TwoCpt.m`'s node-3 compartment). So the
+  capacitance and leak +50% move almost nothing, and the AIS's KLT, which
+  the swap removes, is a small part of the cell's KLT (most of it is in the
+  soma). What moves the threshold here is the AIS KHT, which is large for
+  this compartment: 150 nS raises the threshold from 4155 pA (no AIS KHT)
+  to 5091 pA.
+- The rest of Jing et al.'s Table 1 (the soma's KLT and h halved, g_Na2
+  +50%, their own conductances, capacitances and reversal potentials) is
+  not part of this scenario, so this table is not a reproduction of their
+  model; it is their deprivation changes applied to this repository's cell.
+- Exact mode gives the control's threshold as 5091.6 pA, the same to the
+  1 pA resolution.
+
 ### Provenance of the #77, #78 and #79 tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
@@ -1667,6 +1869,46 @@ names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
 the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
 printed the same tables, digit for digit.
 
+### Provenance of the #84 row
+
+`uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
+and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
+JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
+
+`mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
+not the published row: 8 of its 46 points fail (listed under the row).
+At the 36 points where both modes fire, its g_Na^ref is the native row's
+to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
+(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing is known of it.
+
+Rerun in native mode after `calibrate_gna2` began sampling its bracket for
+the first crossing (`samples=`, 6 Dec): every published cell, node 3's
+point, the 45-compartment placement and the end thresholds of the two
+"none" points are identical; unrounded, g_Na^ref and the window move by at
+most 1.6e-5 and 1.9e-5 relative, inside the 1e-4 tolerance.
+
+Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a low
+end already at or below the target (a rising crossing) and guessing below a
+ceiling under 50 nS: the row's text and JSON are identical to the 6 Dec
+rerun's, every published cell included: no point's low end (1 nS) is at
+or below the 26.70 nS target, and every ceiling is 106.8 nS, so the guess
+stays 50 nS.
+
+Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a
+threshold that misses the target by more than `rel_tol` (a jump, not a
+root): the row's text and JSON are identical to the run before it, every
+published cell included; every point's threshold is within 1.6e-5 of the
+26.70 nS target, under the 1e-4 tolerance, and the two "none" points are
+refused as before, between samples.
+
+### Provenance of the #85 table
+
+`uv run scripts/publish_tables.py --only jing_deprivation --out-dir
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
+and mode ran both `native`, in 0.9 s: commit `c9e4772` on the PR branch of
+JJBalisan/msoaxon#183, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.
+
 ## Axon geometry
 
 `mso_axon(..., mem=membrane(..., morph=with_axon(...)))` makes the axon's
@@ -1684,7 +1926,12 @@ channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
 (scaled with `diameter / 0.66`), so its frustum area is not exact for any
 diameter; `ais_start > 0` inserts a hillock between the soma and the AIS (the
 AIS's leak, KLT and h densities, no Na or KHT), a modelling choice rather than a
-measured one. The numbering stays physical: the hillock is compartment 2, the
+measured one; `hillock_klt=False` takes its KLT out (#81: at those densities a
+4 µm hillock adds about 36% to the AIS's KLT, which the Goethals-Brette slope
+should be run without); at `ais_start=0` there is no hillock and it changes
+nothing. KLT conducts at rest, so pair it with `membrane(...,
+rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
+from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
 `ais_start=0` and the proximal AIS beyond it, which changes threshold by 11% and

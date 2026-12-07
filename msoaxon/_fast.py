@@ -251,7 +251,7 @@ _GATING = {
     # uinf: 1 / (1 + exp(-(V + 30) / 9)) (M-type K, #85)
     "uinf_v": 30.0,
     "uinf_k": 9.0,
-    # tauu: _U_TEMP * (d / (0.001 x (2 - d))), x = |V + 30|,
+    # tauu: _U_TEMP (0.36) * (d / (0.001 x (2 - d))), x = |V + 30|,
     # d = -expm1(-x / 9); _U_TEMP / (2 0.001 9) at x = 0
     "tauu_r": 0.001,
     "tauu_v": 30.0,
