@@ -443,6 +443,9 @@ def calibrate_gna2(
                 v0,
                 model_kw={**model_kw, "gNa2": g},
                 rel_tol=rel_tol / 100,
+                # threshold()'s default 50 nS guess is above a ceiling
+                # below 50, which would read as inf at every sample
+                guess=min(50.0, ceiling / 2),
                 ceiling=ceiling,
             )
         )

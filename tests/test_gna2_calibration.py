@@ -42,6 +42,15 @@ def test_matches_the_rebalanced_45_compartment_threshold_at_minus_58():
     _check(cal, target, 62.8)
 
 
+def test_a_ceiling_below_the_default_guess_still_searches():
+    # 12 nS gives the default ceiling 48 nS, below threshold()'s default
+    # 50 nS guess, which alone would read as "no spike up to the ceiling"
+    # at every sample; with ceiling=60 the same calibration gives ~1185 nS
+    cal = coincidence.calibrate_gna2(12.0, bracket=(1, 5000), rel_tol=1e-3)
+    assert cal.threshold == pytest.approx(12.0, rel=1e-2)
+    assert cal.gNa2 == pytest.approx(1185.4, rel=1e-2)
+
+
 def test_covers_a_node_on_the_placeholder():
     # node 4 has no calibrated gNa2: the lookup gives 140 nS
     assert two.get_params(-68.0, 4, 1, "active-full").gNa2 == 140.0
