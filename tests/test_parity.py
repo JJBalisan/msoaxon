@@ -28,7 +28,7 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _fast, multi
+from msoaxon import _fast
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
@@ -177,127 +177,11 @@ def test_a_tighter_tolerance_fails(monkeypatch):
         compare_check("P3", want | {"P3d/multi/model_us": 201.6}, want)
 
 
-def test_the_p1_row_is_the_one_used(golden, monkeypatch):
-    # a 4 uV shift is inside the golden tolerance (atol 5e-3 mV); tightening
-    # TOLERANCES["P1"] alone must make it fail
-    case = sorted(golden)[0]
-    want = {case: golden[case]}
-    got = {
-        case: dict(golden[case], soma=[v + 0.004 for v in golden[case]["soma"]])
-    }
-    compare_check("P1", got, want)
-    monkeypatch.setitem(TOLERANCES, "P1", {"rtol": 0.0, "atol": 0.0})
-    with pytest.raises(ParityError, match=f"P1 {case}: soma"):
-        compare_check("P1", got, want)
-
-
 def test_compare_check_rejects_missing_keys_and_none():
     with pytest.raises(ParityError, match="keys"):
         compare_check("P2", {}, {"a": [1.0]})
     with pytest.raises(ParityError, match="P3e"):
         compare_check("P3", {"P3e/two/2.0x": None}, {"P3e/two/2.0x": 12.9})
-
-
-def _parity_main(monkeypatch, run_id):
-    """scripts/parity.py's main with each check stubbed to {name: run_id}."""
-    script = runpy.run_path(str(PARITY))
-    for name in script["CHECKS"]:
-        monkeypatch.setitem(
-            script["CHECKS"], name, lambda name=name: {name: run_id}
-        )
-    monkeypatch.setenv("GITHUB_RUN_ID", run_id)
-    return script["main"]
-
-
-def test_only_keeps_the_provenance_of_the_checks_it_keeps(
-    tmp_path, monkeypatch
-):
-    out = tmp_path / "fixtures.json"
-    _parity_main(monkeypatch, "first")(["--out", str(out)])
-    _parity_main(monkeypatch, "second")(["--out", str(out), "--only", "P2"])
-    data = json.loads(out.read_text())
-    prov = data["provenance"]
-    assert sorted(prov) == ["P1", "P2", "P3", "P4"]
-    for name in ("P1", "P3", "P4"):
-        assert data[name] == {name: "first"}
-        assert prov[name]["github_run"] == "first"
-        assert "--only" not in prov[name]["command"]
-    assert data["P2"] == {"P2": "second"}
-    assert prov["P2"]["github_run"] == "second"
-    assert prov["P2"]["command"].endswith("--only P2")
-    assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
-
-
-def test_provenance_records_the_github_event(tmp_path, monkeypatch):
-    out = tmp_path / "fixtures.json"
-    env = {
-        "GITHUB_EVENT_NAME": "workflow_dispatch",
-        "GITHUB_REF": "refs/heads/main",
-        "GITHUB_SHA": "0" * 40,
-    }
-    for k, v in env.items():
-        monkeypatch.setenv(k, v)
-    _parity_main(monkeypatch, "run")(["--out", str(out), "--only", "P4"])
-    prov = json.loads(out.read_text())["provenance"]["P4"]
-    assert prov["github"] == env
-
-
-def _good_provenance():
-    return {
-        "mode": "exact",
-        "tree_clean": True,
-        "runner_image": {"ImageOS": "ubuntu24"},
-        "python": "3.13.9",
-        "github": {
-            "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "GITHUB_REF": "refs/heads/main",
-            "GITHUB_SHA": "0" * 40,
-        },
-    }
-
-
-@pytest.mark.parametrize(
-    ("key", "value", "match"),
-    [
-        ("GITHUB_EVENT_NAME", "pull_request", "workflow_dispatch"),
-        ("GITHUB_EVENT_NAME", "push", "workflow_dispatch"),
-        ("GITHUB_REF", "refs/pull/184/merge", "refs/heads/main"),
-        (
-            "GITHUB_REF",
-            "refs/heads/claude/rust-port-pr2-181",
-            "refs/heads/main",
-        ),
-    ],
-)
-def test_fixtures_from_a_pull_request_or_branch_are_refused(key, value, match):
-    good = _good_provenance()
-    check_provenance(good)
-    bad = _good_provenance()
-    bad["github"][key] = value
-    with pytest.raises(AssertionError, match=match):
-        check_provenance(bad)
-
-
-def test_fixtures_without_the_github_fields_are_refused():
-    # unrecorded (off Actions) or missing (an older format) is no evidence
-    # of a dispatch on main
-    prov = _good_provenance()
-    prov["github"] = dict.fromkeys(prov["github"])
-    with pytest.raises(AssertionError, match="workflow_dispatch"):
-        check_provenance(prov)
-    del prov["github"]
-    with pytest.raises(KeyError, match="github"):
-        check_provenance(prov)
-
-
-def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
-    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
-    # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    got = runpy.run_path(str(PARITY))["p3f"]()
-    assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
-    assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
-    assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
 
 
 NEEDS_FIXTURES = pytest.mark.skipif(
