@@ -189,13 +189,13 @@ means the crate driving the whole run, called through the Python front end
 | ID | Check | Pass when |
 |---|---|---|
 | P1 | Golden traces, every case in `tests/golden_traces.json`, both models, dendrite trees included | `assert_allclose(rtol=1e-4, atol=5e-3)` at every sample and `t_last == t_end` exactly (`tests/test_golden.py:54,303`) on every gating platform (D7) |
-| P2 | `scripts/benchmark_search.py --check`, all 20 searches | 0 flipped spike decisions; every search value within rel 2e-4 of the reference (the budget of `tests/test_analysis.py:122`) |
+| P2 | `scripts/benchmark_search.py --check`, all 20 searches; the values with the two-compartment model at solver rtol = atol 1e-11 (JJ, 7 Dec 2026, #181): `BinarySearch.m sine` 11054.08, 11559.45 pA | 0 flipped spike decisions; every search value within rel 2e-4 of the reference (the budget of `tests/test_analysis.py:122`). At the default 1e-8 native gives 11563.11 for the second sine value, one halving step up (exact 11559.45); at 1e-10 exact itself gives 11563.11 (native 11559.45); both give 11559.45 at every tolerance from 3e-11 down to 1e-12 (a reviewer's sweep, 7 Dec) |
 | P3a | Rheobase, 100 ms somatic step, node 3, v0 -68 mV: 2-CPT 3850.9 pA, 45-CPT 3784.1 pA (`tests/test_somatic.py:82`; `PYTHON.md:920`, `:1160`) | rel 2e-4 (±0.8 pA) |
 | P3b | Rheobase at the 50% criterion: 3850, 3881, 2072 pA (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3c | Coincident thresholds: 48.01, 47.76, 26.35 nS at 10 mV; 48.81, 48.26, 26.39 nS at 50% (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3d | 3% coincidence windows: 201.2, 199.0, 167.4 µs (model EPSG); 219, 217, 182 µs (Myoga EPSG) (`PYTHON.md:806-810`, `:918-924`) | abs 0.5 µs. Native already moves windows by up to 0.3 µs (`PYTHON.md:449-454`) |
 | P3e | Somatic spike amplitude at 1.5/2/3x rheobase: 45-CPT 7.4/13.3/18.2 mV, 2-CPT 6.3/12.9/17.4 mV | abs 0.06 mV per point (`tests/test_somatic.py:83-95`) |
-| P3f | `passive_step` default: `rin_peak` 4.869 MΩ, `tau` 0.1187 ms | rel 1e-3 (only three digits are settled, `PYTHON.md:456-461`) |
+| P3f | `passive_step` default, at solver rtol = atol 1e-11 (JJ, 7 Dec 2026, #181): `rin_peak` 4.7633 MΩ, `tau` 0.1217 ms | rel 1e-3 (at the default 1e-8 the two modes give 4.7621 and 4.7567) |
 | P3g | The Scott Na / rest tables (`PYTHON.md:1157-1166`) and the #77/#78 tables, published in native mode | per column: rheobase rel 2e-4, Rin rel 1e-3, half-width abs 1 µs, window abs 0.5 µs, spike abs 0.06 mV, "no inflection" unchanged. Reference is the `publish_tables.py` native run |
 | P4 | The 28 jpg-grid halving outputs (`tests/test_coverage.py:166-201`) | equal, as exact multiples of 150/128, with 20 of 28 matching the jpgs. A flip is reported to JJ (A9) |
 | P5 | Port of the Python-only rules, each against the Python function on a table of cases: `breakpoints`, `input_end`, `pre_stimulus_is_quiet` incl. the two-CPT exclusion (`tests/test_solve.py`), `np.interp` edge rules, `matlab_round`, `axon_column`, the 0.75 x factor stop test (`msoaxon/_solve.py:31-32`) | exact equality |

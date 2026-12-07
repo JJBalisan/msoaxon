@@ -49,6 +49,15 @@ moves and no computed result moves.
   (KLT swapped for M, AIS capacitance and leak +50%) in both models, gKHT at
   0, 150 and 225 nS, and a nodal x AIS Kv7 sweep in the 45-compartment
   model. Its numbers are proposals, not published rows.
+- The #28 port's parity harness (PR 2, #181): `scripts/parity.py` and checks
+  P1-P4 in `tests/test_parity.py`. P3f measures `passive_step` at solver
+  rtol = atol 1e-11 (JJ, 7 Dec 2026), so its `rin_peak` reference moves from
+  4.7621 to 4.7633 MΩ (native: 4.7567 to 4.7633); `tau` stays 0.1217 ms.
+  `passive_step`'s own default (1e-8) and the tables that use it do not move.
+  P2 runs the two-compartment model at rtol = atol 1e-11 (JJ, 7 Dec 2026), so
+  native's `BinarySearch.m sine` value moves from 11563.11 to 11559.45 pA,
+  exact's; of the P2 references, `rheobase two` moves most, 3850.634 to
+  3850.766 pA (rel 3.4e-5). `two.RTOL` and `benchmark_search.py` do not move.
 
 ### Fixed
 
