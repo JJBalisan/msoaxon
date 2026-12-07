@@ -21,6 +21,7 @@ The port test needs the fast extra:
 
 import json
 import math
+import os
 import pathlib
 import runpy
 import types
@@ -207,6 +208,9 @@ def _parity_main(monkeypatch, run_id):
             script["CHECKS"], name, lambda name=name: {name: run_id}
         )
     monkeypatch.setenv("GITHUB_RUN_ID", run_id)
+    # main() sets MSOAXON_MODE itself; setting it here first makes
+    # monkeypatch put back what was there when the test ends
+    monkeypatch.setenv(_fast.MODE_ENV, script["MODE"])
     return script["main"]
 
 
@@ -227,6 +231,20 @@ def test_only_keeps_the_provenance_of_the_checks_it_keeps(
     assert prov["P2"]["github_run"] == "second"
     assert prov["P2"]["command"].endswith("--only P2")
     assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
+
+
+@pytest.mark.parametrize("before", [None, "native"])
+def test_main_leaves_the_mode_env_as_it_found_it(tmp_path, monkeypatch, before):
+    # main() sets MSOAXON_MODE for its pool workers; through _parity_main
+    # that must not outlive the test, or the rest of the worker runs exact
+    if before is None:
+        monkeypatch.delenv(_fast.MODE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(_fast.MODE_ENV, before)
+    out = tmp_path / "fixtures.json"
+    with pytest.MonkeyPatch.context() as mp:
+        _parity_main(mp, "run")(["--out", str(out), "--only", "P4"])
+    assert os.environ.get(_fast.MODE_ENV) == before
 
 
 def test_provenance_records_the_github_event(tmp_path, monkeypatch):
