@@ -116,4 +116,7 @@ as they come up.
 - 7 Dec 2026: JJ: P2 tightens its solver tolerance like P3f. With the
   two-compartment model at rtol = atol 1e-11, `BinarySearch.m sine` is
   11559.45 pA in both modes (native 11563.11 at 1e-8); D8's rel 2e-4
-  unchanged.
+  unchanged. Exact itself flips at 1e-10 (11563.11; native 11559.45), and
+  both modes give 11559.45 at every tolerance from 3e-11 down to 1e-12 (a
+  reviewer's sweep, 7 Dec: 3e-11, 2e-11, 1.5e-11, 1e-11, 7e-12, 5e-12,
+  3e-12, 2e-12, 1e-12), so 1e-11 is not a lone point of agreement.
