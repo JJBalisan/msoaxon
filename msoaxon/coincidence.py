@@ -343,7 +343,10 @@ class GNa2Calibration(NamedTuple):
     Attributes:
         gNa2: The calibrated axonal Na conductance [nS].
         threshold: threshold("two", ...) at gNa2 [nS], within the
-            calibration's tolerance of the target.
+            calibration's rel_tol of the target, relative:
+            calibrate_gna2 checks this and raises rather than return a
+            threshold further off (where the threshold jumps across the
+            target, Brent's method converges onto the jump).
     """
 
     gNa2: float  # noqa: N815 (two_cpt's keyword)
@@ -390,7 +393,16 @@ def calibrate_gna2(
     fall between two neighbouring samples is not seen. A gNa2 too small
     to spike below `ceiling`, or so large that the cell fires with no
     input, counts as a threshold of twice the ceiling, or of
-    target**2 / (2 * ceiling). Up to `samples` threshold searches, then
+    target**2 / (2 * ceiling). The threshold at the gNa2 found is run
+    again and must be within rel_tol of the target, relative: Brent's
+    method converges onto a jump across the target (say from "no spike up
+    to the ceiling" to "fires with no input") as onto a root, and a jump
+    is not a gNa2 that gives the target. rel_tol is the one tolerance the
+    calibration has, and a continuous crossing meets it: Brent's step of
+    rel_tol / 2 in log(gNa2) moves log(threshold) by rel_tol / 2 times
+    its slope against log(gNa2), well under rel_tol unless that slope is
+    steeper than about 2 (the #84 row's misses are 1.6e-5 at most, with
+    rel_tol 1e-4). Up to `samples` threshold searches, then
     about 10. UnstableRestWarning is silenced while the
     bracket is searched (its samples can be far from any cell worth
     running) and raised, if it applies, by the last run, at the gNa2
@@ -424,7 +436,10 @@ def calibrate_gna2(
             is not an int >= 2, model_kw has gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
             threshold does not cross the target between any two
-            neighbouring samples.
+            neighbouring samples, or the threshold at the gNa2 found
+            misses the target by more than rel_tol, relative (a jump
+            across it, not a root). Each refusal for want of a gNa2 that
+            gives the target starts "no gNa2 in".
     """
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
@@ -508,7 +523,24 @@ def calibrate_gna2(
             residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
         )
     g = math.exp(log_g)
-    return GNa2Calibration(g, run(g))
+    try:
+        th = run(g)
+    except _bisect.FiresWithoutInputError:
+        th = 0.0
+    # Brent's method converges onto a jump in the threshold as onto a
+    # root, so the threshold it ends at is checked against the target
+    miss = abs(th / target - 1.0) if 0.0 < th < math.inf else math.inf
+    if not miss <= rel_tol:
+        raise ValueError(
+            f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS at "
+            f"node {node}, v0 {v0!r}: the threshold jumps across it near "
+            f"gNa2 {g!r} nS (or falls there more steeply than rel_tol "
+            f"resolves), where the search converged; there it is {th!r} "
+            f"nS (0: fires with no input; inf: none up to the ceiling, "
+            f"{ceiling!r}), {miss:.3g} off relative to the target, more "
+            f"than rel_tol {rel_tol!r}"
+        )
+    return GNa2Calibration(g, th)
 
 
 def _threshold_task(task: tuple[tuple[Any, ...], dict[str, Any]]) -> float:

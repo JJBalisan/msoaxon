@@ -725,7 +725,14 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   above it), and finds that crossing by Brent's method on log threshold
   against log `gNa2`, each threshold to `rel_tol / 100`. So it returns the
   smallest `gNa2` at which the sampled threshold falls through the target,
-  and the threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
+  and the threshold there (`GNa2Calibration(gNa2, threshold)`). That
+  threshold is checked: if it misses the target by more than `rel_tol`,
+  relative, it raises `ValueError` ("no gNa2 in ..."), since Brent's method
+  converges onto a jump across the target (from no spike up to the ceiling
+  to firing with no input, say) as onto a root. `rel_tol` is the
+  calibration's one tolerance, and a continuous crossing meets it unless
+  the threshold falls more than about twice as steeply as `gNa2` rises, in
+  log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` and
   `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
   nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
   target is usually the 45-compartment model's threshold in the same
@@ -1881,6 +1888,13 @@ ceiling under 50 nS: the row's text and JSON are identical to the 6 Dec
 rerun's, every published cell included: no point's low end (1 nS) is at
 or below the 26.70 nS target, and every ceiling is 106.8 nS, so the guess
 stays 50 nS.
+
+Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a
+threshold that misses the target by more than `rel_tol` (a jump, not a
+root): the row's text and JSON are identical to the run before it, every
+published cell included; every point's threshold is within 1.6e-5 of the
+26.70 nS target, under the 1e-4 tolerance, and the two "none" points are
+refused as before, between samples.
 
 ### Provenance of the #85 table
 

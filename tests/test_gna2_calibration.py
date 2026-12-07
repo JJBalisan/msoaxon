@@ -5,7 +5,7 @@ import warnings
 
 import pytest
 
-from msoaxon import _common, coincidence, multi, two
+from msoaxon import _bisect, _common, coincidence, multi, two
 
 # the gNa2 values #163 reports would match the 45-compartment thresholds
 # (about 117.6 nS at -68 mV, 62.8 nS at -58 mV), to this [nS]
@@ -171,3 +171,53 @@ def test_threshold_that_rises_from_below_the_target_is_refused():
         coincidence.calibrate_gna2(
             92.5, 3, -68.0, model_kw=kw, bracket=(1, 1e4)
         )
+
+
+def _jump(below, above, at=316.0):
+    """A threshold that jumps across 100 nS at gNa2 `at`, with no root.
+
+    below and above are the thresholds on either side: a number [nS], or
+    None for "fires with no input" (FiresWithoutInputError).
+    """
+
+    def curve(g):
+        th = below if g < at else above
+        if th is None:
+            raise _bisect.FiresWithoutInputError("fires with no input")
+        return th
+
+    return curve
+
+
+@pytest.mark.parametrize(
+    "below, above",
+    [
+        # finite jumps: the search used to return the threshold on one
+        # side of the jump as the root, 80 nS here and 125 nS next
+        (200.0, 80.0),
+        (125.0, 50.0),
+        # from "no spike up to the ceiling" to "fires with no input": it
+        # used to return a threshold of inf
+        (math.inf, None),
+    ],
+)
+@pytest.mark.parametrize("at", [316.0, 31.6])
+def test_a_jump_across_the_target_is_not_a_root(below, above, at, monkeypatch):
+    # Brent's method converges onto the jump as if it were a root; the
+    # threshold there misses the target by far more than rel_tol
+    curve = _jump(below, above, at)
+    monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
+    with pytest.raises(ValueError, match=r"^no gNa2 in .*jumps across"):
+        coincidence.calibrate_gna2(100.0, bracket=(1.0, 1e4))
+
+
+def test_a_steep_crossing_within_rel_tol_is_kept(monkeypatch):
+    # continuous, falling 1.5 times faster than gNa2 rises (in log-log):
+    # Brent's xtol of rel_tol / 2 on log gNa2 still lands the threshold
+    # within rel_tol of the target, so the check does not refuse it
+    def curve(g):
+        return 100.0 * (g / 300.0) ** -1.5
+
+    monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
+    cal = coincidence.calibrate_gna2(100.0, bracket=(1.0, 1e4))
+    assert cal.threshold == pytest.approx(100.0, rel=1e-4)
