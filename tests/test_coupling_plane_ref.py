@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import pytest
+from scipy.optimize import brentq
 
 from msoaxon import coincidence, synaptic
 
@@ -127,6 +128,56 @@ def test_an_integration_failure_anywhere_in_the_point_is_failed(
         assert p["gna_ref"] == 596.0 and p["threshold"] == TARGET
     if stage == "window":
         assert p["spike_height"] == 90.0
+
+
+def _scipy_value_error():
+    # the ValueError scipy's root finding raises when solve_ivp locates an
+    # event (as mode="exact" does at 8 of the 46 points); raised by scipy
+    try:
+        brentq(lambda x: x, 1.0, 2.0)
+    except ValueError as e:
+        return e
+    raise AssertionError("brentq did not raise")
+
+
+@pytest.mark.parametrize("stage", ["spike height", "window"])
+def test_a_scipy_value_error_after_calibration_is_failed(monkeypatch, stage):
+    err = _scipy_value_error()
+    assert "different signs" in str(err)
+    kw = {"height": err} if stage == "spike height" else {"window": err}
+    _fake(monkeypatch, 596.0, **kw)
+    p = script.measure_point(TASK)
+    assert p["status"] == "failed", stage
+    assert p["note"] == str(err)
+    assert p["gna_ref"] == 596.0 and math.isnan(p["window_us"])
+
+
+@pytest.mark.parametrize("stage", ["spike height", "window"])
+@pytest.mark.parametrize(
+    "err",
+    [
+        ValueError("a bug of ours, not scipy's"),
+        RecursionError("maximum recursion depth exceeded"),
+        NotImplementedError("not written yet"),
+    ],
+    ids=["ValueError", "RecursionError", "NotImplementedError"],
+)
+def test_other_errors_after_calibration_propagate(monkeypatch, stage, err):
+    kw = {"height": err} if stage == "spike height" else {"window": err}
+    _fake(monkeypatch, 596.0, **kw)
+    with pytest.raises(type(err)):
+        script.measure_point(TASK)
+
+
+@pytest.mark.parametrize(
+    "err",
+    [RecursionError("maximum recursion depth exceeded"), NotImplementedError()],
+    ids=["RecursionError", "NotImplementedError"],
+)
+def test_runtime_error_subclasses_in_calibration_propagate(monkeypatch, err):
+    _fake(monkeypatch, err)
+    with pytest.raises(type(err)):
+        script.measure_point(TASK)
 
 
 def test_a_graded_response_at_gna_ref_has_no_window(monkeypatch):
