@@ -70,21 +70,18 @@ def tolerance(check, key):
 def check_provenance(prov):
     """Assert that one check's fixtures come from the parity-fixtures job.
 
-    A pull_request run checks out a merge ref, so where the GitHub fields
-    are recorded the event must be workflow_dispatch and the ref main's.
+    A pull_request run checks out a merge ref, so the event must be
+    workflow_dispatch and the ref main's, recorded in the `github` key.
     """
     assert prov["mode"] == "exact"
     assert prov["tree_clean"]
     assert prov["runner_image"]["ImageOS"] == "ubuntu24"
     assert prov["python"].startswith("3.13.")
-    github = prov.get("github") or {}
-    event, ref = github.get("GITHUB_EVENT_NAME"), github.get("GITHUB_REF")
-    if event is not None:
-        assert event == "workflow_dispatch", (
-            f"event {event}, not workflow_dispatch"
-        )
-    if ref is not None:
-        assert ref == "refs/heads/main", f"ref {ref}, not refs/heads/main"
+    event, ref = (
+        prov["github"][k] for k in ("GITHUB_EVENT_NAME", "GITHUB_REF")
+    )
+    assert event == "workflow_dispatch", f"event {event}, not workflow_dispatch"
+    assert ref == "refs/heads/main", f"ref {ref}, not refs/heads/main"
 
 
 def compare_check(check, got, want):
@@ -281,12 +278,16 @@ def test_fixtures_from_a_pull_request_or_branch_are_refused(key, value, match):
         check_provenance(bad)
 
 
-def test_fixtures_without_the_github_fields_are_not_refused_for_them():
+def test_fixtures_without_the_github_fields_are_refused():
+    # unrecorded (off Actions) or missing (an older format) is no evidence
+    # of a dispatch on main
     prov = _good_provenance()
     prov["github"] = dict.fromkeys(prov["github"])
-    check_provenance(prov)
+    with pytest.raises(AssertionError, match="workflow_dispatch"):
+        check_provenance(prov)
     del prov["github"]
-    check_provenance(prov)
+    with pytest.raises(KeyError, match="github"):
+        check_provenance(prov)
 
 
 def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
