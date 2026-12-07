@@ -929,8 +929,13 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   ("few sodium channels needed" for forward coupling).
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
-  search stops at 1e4 nS because in `mode="exact"` a run at 2e4 nS fails
-  inside scipy's event location at node 3's point.
+  search stops at 1e4 nS because with the bracket's upper end at 2e4 nS,
+  `mode="exact"` fails at 12 of the 46 points: a run raises inside scipy's
+  event location (`solve_ivp`'s root finding on its stop event: "f(a) and
+  f(b) must have different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026).
+  Node 3's point itself calibrates there (380.8 nS). Above 1e4 nS the
+  threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
+  none in the bracket.
 - **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
   point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
   alone does not fix `couple21`: on a 0.025 grid (not published) the

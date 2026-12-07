@@ -28,8 +28,10 @@ cleared at g_Na^ref only by a graded depolarisation, so no window), "wide"
 (still spikes at the window search's largest delay), "unreferenced" (no gNa2
 in the bracket brings the threshold to the reference) or "failed" (a run
 inside the calibration raised; the message is kept). The bracket's upper
-end stays at 1e4 nS: in mode="exact", runs at 2e4 nS fail inside scipy's
-event location at node 3's point.
+end stays at 1e4 nS: with 2e4 nS, mode="exact" fails at 12 of the 46
+points, a run raising inside scipy's event location ("f(a) and f(b) must
+have different signs"; scipy 1.18.1, Linux, 7 Dec 2026). Node 3's point
+itself calibrates with 2e4 nS.
 """
 
 import argparse
