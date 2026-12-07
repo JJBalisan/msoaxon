@@ -32,11 +32,15 @@ own "no gNa2 in" refusal; in any run of the point, the solver's
 RuntimeError, but not RecursionError or NotImplementedError, which
 propagate; in the spike-height run or the window search, a ValueError
 raised inside scipy, such as its event location's "f(a) and f(b) must have
-different signs", while any other ValueError propagates). The bracket's upper
-end stays at 1e4 nS: with 2e4 nS, mode="exact" fails at 12 of the 46
-points, a run raising inside scipy's event location ("f(a) and f(b) must
-have different signs"; scipy 1.18.1, Linux, 7 Dec 2026). Node 3's point
-itself calibrates with 2e4 nS.
+different signs", while any other ValueError propagates).
+
+The bracket's upper end is 1e4 nS. The published row is native mode, where
+no point fails. mode="exact" fails at 8 of the 46 points with that end
+((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4), (0.5, 0.5), (0.6, 0.1),
+(0.6, 0.3) and (0.6, 0.6)) and at 12 with 2e4 nS, each time a run raising
+inside scipy's event location ("f(a) and f(b) must have different signs";
+scipy 1.18.1, Linux, 7 Dec 2026). Node 3's point itself calibrates with
+2e4 nS.
 """
 
 import argparse

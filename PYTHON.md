@@ -936,11 +936,14 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   ("few sodium channels needed" for forward coupling).
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
-  search stops at 1e4 nS because with the bracket's upper end at 2e4 nS,
-  `mode="exact"` fails at 12 of the 46 points: a run raises inside scipy's
-  event location (`solve_ivp`'s root finding on its stop event: "f(a) and
-  f(b) must have different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026).
-  Node 3's point itself calibrates there (380.8 nS). Above 1e4 nS the
+  search stops at 1e4 nS. The row above is native mode, where no point
+  fails. `mode="exact"` fails at 8 of the 46 points with the bracket's
+  upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
+  (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
+  2e4 nS: each time a run raises inside scipy's event location
+  (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
+  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Node 3's
+  point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
   threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
   none in the bracket.
 - **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
@@ -1871,10 +1874,13 @@ printed the same tables, digit for digit.
 `uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
 figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
 and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
-JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`. The
-same g_Na^ref values come out of `mode="exact"` to four or more digits at
-the points checked (node 3 381.11 nS, (0.8, 0.7) 3493.99 nS, (0.3, 0.2)
-6069.84 nS).
+JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
+
+`mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
+not the published row: 8 of its 46 points fail (listed under the row).
+At the 36 points where both modes fire, its g_Na^ref is the native row's
+to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
+(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing is known of it.
 
 Rerun in native mode after `calibrate_gna2` began sampling its bracket for
 the first crossing (`samples=`, 6 Dec): every published cell, node 3's
