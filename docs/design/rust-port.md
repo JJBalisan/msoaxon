@@ -189,7 +189,7 @@ means the crate driving the whole run, called through the Python front end
 | ID | Check | Pass when |
 |---|---|---|
 | P1 | Golden traces, every case in `tests/golden_traces.json`, both models, dendrite trees included | `assert_allclose(rtol=1e-4, atol=5e-3)` at every sample and `t_last == t_end` exactly (`tests/test_golden.py:54,303`) on every gating platform (D7) |
-| P2 | `scripts/benchmark_search.py --check`, all 20 searches | 0 flipped spike decisions; every search value within rel 2e-4 of the reference (the budget of `tests/test_analysis.py:122`) |
+| P2 | `scripts/benchmark_search.py --check`, all 20 searches; the values with the two-compartment model at solver rtol = atol 1e-11 (JJ, 7 Dec 2026, #181): `BinarySearch.m sine` 11054.08, 11559.45 pA | 0 flipped spike decisions; every search value within rel 2e-4 of the reference (the budget of `tests/test_analysis.py:122`). At the default 1e-8 native gives 11563.11 for the second sine value, one halving step up |
 | P3a | Rheobase, 100 ms somatic step, node 3, v0 -68 mV: 2-CPT 3850.9 pA, 45-CPT 3784.1 pA (`tests/test_somatic.py:82`; `PYTHON.md:920`, `:1160`) | rel 2e-4 (±0.8 pA) |
 | P3b | Rheobase at the 50% criterion: 3850, 3881, 2072 pA (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3c | Coincident thresholds: 48.01, 47.76, 26.35 nS at 10 mV; 48.81, 48.26, 26.39 nS at 50% (`PYTHON.md:918-921`) | rel 2e-4 |

@@ -12,7 +12,8 @@ What it records, per check of the plan's section 3:
 
 - P1: every golden case (tests/test_golden.py's sample, both models,
   dendrite trees included);
-- P2: the 20 searches of scripts/benchmark_search.py at rel_tol 1e-4;
+- P2: the 20 searches of scripts/benchmark_search.py at rel_tol 1e-4, the
+  two-compartment model at a solver tolerance of 1e-11;
 - P3a-f: the published numbers named in the plan (rheobase, at 10 mV and
   at 50% of the spike height; coincident thresholds; 3% windows; spike
   amplitudes; the passive step, at a solver tolerance of 1e-11). P3g's
@@ -35,6 +36,7 @@ does not run.
 """
 
 import argparse
+import contextlib
 import datetime
 import importlib.metadata
 import json
@@ -45,7 +47,8 @@ import runpy
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from types import ModuleType
 from typing import Any
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -62,6 +65,10 @@ MULTIPLES = (1.5, 2.0, 3.0)  # spike amplitude at these x rheobase
 # P3f's solver tolerance: at multi.RTOL's 1e-8, rin_peak's error is 2.6e-4
 # (exact) and 1.4e-3 (native); at 1e-11 both give 4.7633 MOhm (#181)
 P3F_TOL = 1e-11
+# P2's two-compartment solver tolerance: at two.RTOL's 1e-8, native's steps
+# miss BinarySearch.m sine's grazing 30 mV crossing that exact's catch, one
+# halving step (11563.11 against 11559.45 pA); at 1e-11 both give 11559.45
+P2_TWO_TOL = 1e-11
 
 
 def git(*args: str) -> str:
@@ -89,13 +96,27 @@ def p1() -> dict[str, Any]:
     return {n: golden["sample"](n, mode=None) for n in sorted(golden["CASES"])}
 
 
+@contextlib.contextmanager
+def solver_tol(model: ModuleType, tol: float) -> Iterator[None]:
+    """Runs a model module at rtol = atol tol, restoring its own after."""
+    saved = model.RTOL, model.ATOL
+    model.RTOL = model.ATOL = tol
+    try:
+        yield
+    finally:
+        model.RTOL, model.ATOL = saved
+
+
 def p2() -> dict[str, Any]:
-    """P2: benchmark_search.py's searches at its default rel_tol."""
+    """P2: benchmark_search.py's searches, two at P2_TWO_TOL (#181)."""
+    from msoaxon import two
+
     bench = runpy.run_path(str(REPO / "scripts" / "benchmark_search.py"))
-    return {
-        name: bench["as_list"](search(1e-4))
-        for name, _, search in bench["cases"]()
-    }
+    with solver_tol(two, P2_TWO_TOL):
+        return {
+            name: bench["as_list"](search(1e-4))
+            for name, _, search in bench["cases"]()
+        }
 
 
 def p3() -> dict[str, Any]:
@@ -131,12 +152,8 @@ def p3f() -> dict[str, Any]:
     """P3f: the passive step, at rtol = atol P3F_TOL (JJ, 7 Dec, #181)."""
     from msoaxon import measure, multi
 
-    saved = multi.RTOL, multi.ATOL
-    multi.RTOL = multi.ATOL = P3F_TOL
-    try:
+    with solver_tol(multi, P3F_TOL):
         step = measure.passive_step("multi")
-    finally:
-        multi.RTOL, multi.ATOL = saved
     return {"P3f/rin_peak": step["rin_peak"], "P3f/tau": step["tau"]}
 
 
