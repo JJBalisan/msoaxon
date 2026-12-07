@@ -714,12 +714,18 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
   (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`. The
   threshold need not fall monotonically as `gNa2` grows (at weak coupling it
-  first rises, then falls), so it samples `bracket` (default 1 to 1000 nS) at
-  `samples` (default 9) log-spaced points from the low end up, takes the
-  first pair of neighbouring samples on either side of the target, and finds
-  that crossing by Brent's method on log threshold against log `gNa2`, each
-  threshold to `rel_tol / 100`. So it returns the smallest `gNa2` at which
-  the sampled threshold crosses the target, and the threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
+  first rises, then falls). Only a falling crossing, where more `gNa2`
+  brings the threshold down to the target, is g_Na^ref, so the threshold at
+  the bracket's low end must be above the target: if it is already at or
+  below, the first crossing would be a rising one (the `gNa2` above which
+  the pair stops spiking) and it raises `ValueError` instead. It then samples
+  `bracket` (default 1 to 1000 nS) at `samples` (default 9) log-spaced
+  points from the low end up, takes the first pair of neighbouring samples
+  on either side of the target (a falling crossing, since the low end is
+  above it), and finds that crossing by Brent's method on log threshold
+  against log `gNa2`, each threshold to `rel_tol / 100`. So it returns the
+  smallest `gNa2` at which the sampled threshold falls through the target,
+  and the threshold there (`GNa2Calibration(gNa2, threshold)`); `delay=` and
   `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
   nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
   target is usually the 45-compartment model's threshold in the same
@@ -1863,6 +1869,13 @@ the first crossing (`samples=`, 6 Dec): every published cell, node 3's
 point, the 45-compartment placement and the end thresholds of the two
 "none" points are identical; unrounded, g_Na^ref and the window move by at
 most 1.6e-5 and 1.9e-5 relative, inside the 1e-4 tolerance.
+
+Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a low
+end already at or below the target (a rising crossing) and guessing below a
+ceiling under 50 nS: the row's text and JSON are identical to the 6 Dec
+rerun's, every published cell included: no point's low end (1 nS) is at
+or below the 26.70 nS target, and every ceiling is 106.8 nS, so the guess
+stays 50 nS.
 
 ### Provenance of the #85 table
 

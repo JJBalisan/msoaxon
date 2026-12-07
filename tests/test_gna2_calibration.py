@@ -5,7 +5,7 @@ import warnings
 
 import pytest
 
-from msoaxon import _common, _fast, coincidence, multi, two
+from msoaxon import _common, coincidence, multi, two
 
 # the gNa2 values #163 reports would match the 45-compartment thresholds
 # (about 117.6 nS at -68 mV, 62.8 nS at -58 mV), to this [nS]
@@ -118,17 +118,36 @@ def _fake_threshold(curve):
 
 
 def test_finds_a_root_when_both_ends_are_on_one_side(monkeypatch):
-    # rises from 90 nS at gNa2 1 to 110 near 1000, then falls back to 30 at
-    # 1e4: both ends are below 100, but 100 is crossed twice in between
+    # falls from 110 nS at gNa2 1 to 90 near 1000, then rises back to 170
+    # at 1e4: both ends are above 100, but 100 is crossed twice in between
     def curve(g):
         x = math.log10(g)
-        return 90.0 + 20.0 * x / 3 if x <= 3 else 110.0 - 80.0 * (x - 3)
+        return 110.0 - 20.0 * x / 3 if x <= 3 else 90.0 + 80.0 * (x - 3)
 
     monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
     cal = coincidence.calibrate_gna2(100.0, bracket=(1.0, 1e4))
-    # the smaller crossing, at 10**1.5
+    # the falling crossing, at 10**1.5
     assert cal.gNa2 == pytest.approx(10**1.5, rel=1e-3)
     assert cal.threshold == pytest.approx(100.0, rel=1e-3)
+
+
+@pytest.mark.parametrize("low", [90.0, 100.0, 0.0])
+def test_a_low_end_at_or_below_the_target_raises(low, monkeypatch):
+    # the pair already reaches the target with the bracket's least Na
+    # (0.0: fires with no input), so the first crossing would be a rising
+    # one, where more Na stops the pair spiking: not g_Na^ref. Only the
+    # low end is run.
+    runs = []
+
+    def curve(g):
+        runs.append(g)
+        x = math.log10(g)
+        return low + 20.0 * x / 3 if x <= 3 else 110.0 - 80.0 * (x - 3)
+
+    monkeypatch.setattr(coincidence, "threshold", _fake_threshold(curve))
+    with pytest.raises(ValueError, match="already at or below"):
+        coincidence.calibrate_gna2(100.0, bracket=(1.0, 1e4))
+    assert runs == [1.0]
 
 
 def test_returns_the_smallest_of_several_roots(monkeypatch):
@@ -143,16 +162,12 @@ def test_returns_the_smallest_of_several_roots(monkeypatch):
     assert cal.gNa2 == pytest.approx(10.0, rel=1e-3)
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
-)
-def test_threshold_that_rises_then_falls_is_calibrated():
+def test_threshold_that_rises_from_below_the_target_is_refused():
     # at weak coupling the threshold rises with gNa2 (91.2 nS at 1 nS, 94.9
-    # at 3162) before it falls (37.6 at 1e4): 92.5 nS is reached twice
-    kw = {"couple12": 0.2, "couple21": 0.2, "mode": "native"}
-    cal = coincidence.calibrate_gna2(
-        92.5, 3, -68.0, model_kw=kw, bracket=(1, 1e4)
-    )
-    assert cal.threshold == pytest.approx(92.5, rel=TH_REL_TOL)
-    # the rising crossing, between 1000 and 1778 nS
-    assert 1000.0 < cal.gNa2 < 1778.3
+    # at 3162) before it falls (37.6 at 1e4): 92.5 nS is crossed rising
+    # first, which is not g_Na^ref, so the low end refuses it
+    kw = {"couple12": 0.2, "couple21": 0.2}
+    with pytest.raises(ValueError, match="already at or below"):
+        coincidence.calibrate_gna2(
+            92.5, 3, -68.0, model_kw=kw, bracket=(1, 1e4)
+        )

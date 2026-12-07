@@ -375,18 +375,23 @@ def calibrate_gna2(
     The threshold need not fall monotonically as gNa2 grows: at weak
     coupling it can first rise and then fall, so the target may be
     crossed more than once, or crossed twice between two ends on the
-    same side of it. So the bracket is first sampled at `samples`
-    log-spaced points, from the low end up, until the threshold crosses
-    the target between two neighbouring samples; that crossing is then
-    found by Brent's method on log(threshold / target) against
-    log(gNa2), each threshold to rel_tol / 100 so that its own tolerance
-    does not move the root. The result is the smallest gNa2 at which the
-    sampled threshold crosses the target, deterministically; a pair of
-    crossings that both fall between two neighbouring samples is not
-    seen. A gNa2 too small to spike below `ceiling`, or so large that the
-    cell fires with no input, counts as a threshold of twice the
-    ceiling, or of target**2 / (2 * ceiling). Up to `samples` threshold
-    searches, then about 10. UnstableRestWarning is silenced while the
+    same side of it. Only a falling crossing, where more gNa2 brings the
+    threshold down to the target, is g_Na^ref, so the threshold at the
+    bracket's low end must be above the target: if it is already at or
+    below it, the first crossing would be a rising one (the gNa2 above
+    which the pair stops spiking at the target) and this raises instead.
+    The bracket is then sampled at `samples` log-spaced points, from the
+    low end up, until the threshold falls through the target between two
+    neighbouring samples; that crossing is then found by Brent's method
+    on log(threshold / target) against log(gNa2), each threshold to
+    rel_tol / 100 so that its own tolerance does not move the root. The
+    result is the smallest gNa2 at which the sampled threshold falls
+    through the target, deterministically; a pair of crossings that both
+    fall between two neighbouring samples is not seen. A gNa2 too small
+    to spike below `ceiling`, or so large that the cell fires with no
+    input, counts as a threshold of twice the ceiling, or of
+    target**2 / (2 * ceiling). Up to `samples` threshold searches, then
+    about 10. UnstableRestWarning is silenced while the
     bracket is searched (its samples can be far from any cell worth
     running) and raised, if it applies, by the last run, at the gNa2
     returned.
@@ -416,8 +421,10 @@ def calibrate_gna2(
     Raises:
         ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
             not above target, the bracket is not 0 < low < high, samples
-            is not an int >= 2, model_kw has gNa2, or the threshold does
-            not cross the target between any two neighbouring samples.
+            is not an int >= 2, model_kw has gNa2, the threshold at the
+            bracket's low end is already at or below the target, or the
+            threshold does not cross the target between any two
+            neighbouring samples.
     """
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
@@ -469,7 +476,17 @@ def calibrate_gna2(
     points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
-        # the first crossing from the low end: its root is the smallest
+        if residual(log_lo) <= 0:
+            raise ValueError(
+                f"no gNa2 in {bracket!r} nS brings the threshold down to "
+                f"{target!r} nS at node {node}, v0 {v0!r}: at the low end, "
+                f"gNa2 {lo!r} nS, it is {found[log_lo]!r} nS (0: fires "
+                f"with no input), already at or below the target, so a "
+                f"crossing above it would be one where more gNa2 stops the "
+                f"pair spiking, not g_Na^ref; lower the bracket's low end"
+            )
+        # the first crossing from the low end, falling since the low end
+        # is above the target: its root is the smallest
         crossing = next(
             (
                 (a, b)

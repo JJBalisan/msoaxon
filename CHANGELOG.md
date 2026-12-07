@@ -59,7 +59,9 @@ moves and no computed result moves.
   (`tests/test_gna2_calibration.py`; `PYTHON.md`, "Quirks kept on purpose").
   The threshold need not fall monotonically with `gNa2`, so the bracket is
   sampled at `samples` (9) log-spaced points and the first crossing from the
-  low end is solved: the smallest `gNa2` that reaches the target.
+  low end is solved: the smallest `gNa2` that brings the threshold down to
+  the target. A low end whose threshold is already at or below the target
+  raises, since its first crossing would be a rising one, not g_Na^ref.
 - `scripts/coupling_plane_ref.py` (#84, JJ's 6 Dec decision): at each point
   of Goldwyn et al 2019's coupling plane, g_Na^ref (the `gNa2` at which a
   coincident pair of Goldwyn's unitary EPSGs, 26.70 nS peak each, just
