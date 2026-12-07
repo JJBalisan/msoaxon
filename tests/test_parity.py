@@ -23,12 +23,13 @@ import json
 import math
 import pathlib
 import runpy
+import types
 
 import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _fast, multi
+from msoaxon import _fast, multi, two
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
@@ -298,6 +299,31 @@ def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
     assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(
+    monkeypatch,
+):
+    # JJ, 7 Dec (#181): at two.RTOL's 1e-8, native's steps miss the grazing
+    # 30 mV crossing at 11561.28 pA that exact's catch, one halving step up
+    # (11563.11 pA); at 1e-11 both modes give exact's 11559.45 pA
+    monkeypatch.setenv(_fast.MODE_ENV, "native")
+    parity = runpy.run_path(str(PARITY))
+    bench = runpy.run_path(str(PARITY.parent / "benchmark_search.py"))
+    sine = [c for c in bench["cases"]() if c[0] == "BinarySearch.m sine"]
+    only_sine = {**bench, "cases": lambda: sine}
+    # run_path returns a copy of the globals p2 reads runpy from
+    monkeypatch.setitem(
+        parity["p2"].__globals__,
+        "runpy",
+        types.SimpleNamespace(run_path=lambda _: only_sine),
+    )
+    got = parity["p2"]()
+    assert got == {"BinarySearch.m sine": [11054.0771484375, 11559.4482421875]}
+    assert (two.RTOL, two.ATOL) == (1e-8, 1e-8)  # restored
 
 
 NEEDS_FIXTURES = pytest.mark.skipif(
