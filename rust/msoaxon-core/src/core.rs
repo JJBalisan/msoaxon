@@ -1295,8 +1295,8 @@ fn tree_neighbours(n: usize, parent: &[usize], child: &[usize]) -> Vec<Vec<usize
 
 /// Writes `rate(i)` into each `d[i]`, or 0 everywhere for a frozen gate.
 #[inline]
-fn fill_rate(on: bool, d: &mut [f64], rate: impl Fn(usize) -> f64) {
-    if on {
+fn fill_rate(active: bool, d: &mut [f64], rate: impl Fn(usize) -> f64) {
+    if active {
         for (i, d) in d.iter_mut().enumerate() {
             *d = rate(i);
         }
