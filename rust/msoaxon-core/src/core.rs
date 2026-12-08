@@ -97,15 +97,65 @@ gating! {
     tauu_temp, tauu_r, tauu_v, tauu_k,
 }
 
-/// The M gate's (u_inf(V) - u) / tau_u(V), in `constants.uinf` and
-/// `constants.tauu`'s float order; shared by both models.
-#[inline]
+// The gating kinetics of `msoaxon.constants`, shared by both models. Each
+// `rate_*` is a gate's (x_inf(V) - x) / tau(V) in numpy's float order (bit-
+// pinned); each `jac_*` its derivatives (d/dV, d/dx), which are not.
+
+pub(crate) fn rate_m(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + ((v + c.minf_v) / c.minf_k).exp());
+    let tau = (c.taum_a + (c.taum_b / (1.0 + ((c.taum_v - v) / c.taum_k).exp()))) / c.taum_div;
+    (inf - x) / tau
+}
+
+/// `vhalf` is the compartment's own inactivation midpoint.
+pub(crate) fn rate_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + ((v + vhalf) / c.hinf_k).exp());
+    let tau = (c.tauh_a + (c.tauh_b / (1.0 + ((c.tauh_v - v) / c.tauh_k).exp()))) / c.tauh_div;
+    (inf - x) / tau
+}
+
+pub(crate) fn rate_p(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + (-(v + c.pinf_v) / c.pinf_k).exp());
+    let tau = c.taup_temp
+        * (c.taup_num
+            / (c.taup_a * ((v + c.taup_v) / c.taup_ka).exp()
+                + c.taup_b * (-(v + c.taup_v) / c.taup_kb).exp())
+            + c.taup_c);
+    (inf - x) / tau
+}
+
+pub(crate) fn rate_w(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + ((v + c.winf_v) / c.winf_k).exp());
+    let tau = c.tauw_num
+        / (c.tauw_a * ((v + c.tauw_v) / c.tauw_ka).exp()
+            + c.tauw_b * (-(v + c.tauw_v) / c.tauw_kb).exp())
+        + c.tauw_c;
+    (inf - x) / tau
+}
+
+fn rate_z(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = (1.0 - c.zinf_floor) / (1.0 + ((v + c.zinf_v) / c.zinf_k).exp()) + c.zinf_floor;
+    let tau = c.tauz_num
+        / (c.tauz_a * ((v + c.tauz_va) / c.tauz_ka).exp() + (-(v + c.tauz_vb) / c.tauz_kb).exp())
+        + c.tauz_c;
+    (inf - x) / tau
+}
+
+/// `(V + 61.5) ** 2` on numpy's arrays is s * s; `two.rs` has the scalar
+/// (libm pow) form.
+fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
+    let s = v + c.taua_v;
+    let tau = c.taua_temp * (c.taua_c + c.taua_a * (-(s * s) / c.taua_k).exp());
+    (inf - x) / tau
+}
+
+/// The M gate (#85); it moves with KLT's w.
 pub(crate) fn rate_u(c: &Gating, v: f64, u: f64) -> f64 {
     let inf = 1.0 / (1.0 + (-(v + c.uinf_v) / c.uinf_k).exp());
     (inf - u) / tau_u(c, v)
 }
 
-#[inline]
 fn tau_u(c: &Gating, v: f64) -> f64 {
     let x = (v + c.tauu_v).abs();
     let d = -(-x / c.tauu_k).exp_m1();
@@ -116,8 +166,70 @@ fn tau_u(c: &Gating, v: f64) -> f64 {
     }
 }
 
-/// d/dV and d/du of [`rate_u`].
-///
+pub(crate) fn jac_m(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic((v + c.minf_v) / c.minf_k);
+    let (q, dq) = logistic((c.taum_v - v) / c.taum_k);
+    let tau = (c.taum_a + c.taum_b * q) / c.taum_div;
+    let d_tau = c.taum_b * (-dq / c.taum_k) / c.taum_div;
+    relax(inf, ds / c.minf_k, x, tau, d_tau)
+}
+
+pub(crate) fn jac_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic((v + vhalf) / c.hinf_k);
+    let (q, dq) = logistic((c.tauh_v - v) / c.tauh_k);
+    let tau = (c.tauh_a + c.tauh_b * q) / c.tauh_div;
+    let d_tau = c.tauh_b * (-dq / c.tauh_k) / c.tauh_div;
+    relax(inf, ds / c.hinf_k, x, tau, d_tau)
+}
+
+pub(crate) fn jac_p(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic(-(v + c.pinf_v) / c.pinf_k);
+    let s = v + c.taup_v;
+    let (e1, e2) = ((s / c.taup_ka).exp(), (-s / c.taup_kb).exp());
+    let d = c.taup_a * e1 + c.taup_b * e2;
+    let d_d = c.taup_a * e1 / c.taup_ka - c.taup_b * e2 / c.taup_kb;
+    let tau = c.taup_temp * (c.taup_num / d + c.taup_c);
+    let d_tau = finite_over(-c.taup_temp * c.taup_num * d_d, d);
+    relax(inf, -ds / c.pinf_k, x, tau, d_tau)
+}
+
+pub(crate) fn jac_w(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic((v + c.winf_v) / c.winf_k);
+    let s = v + c.tauw_v;
+    let (e1, e2) = ((s / c.tauw_ka).exp(), (-s / c.tauw_kb).exp());
+    let d = c.tauw_a * e1 + c.tauw_b * e2;
+    let d_d = c.tauw_a * e1 / c.tauw_ka - c.tauw_b * e2 / c.tauw_kb;
+    let tau = c.tauw_num / d + c.tauw_c;
+    relax(
+        inf,
+        ds / c.winf_k,
+        x,
+        tau,
+        finite_over(-c.tauw_num * d_d, d),
+    )
+}
+
+fn jac_z(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (s, ds) = logistic((v + c.zinf_v) / c.zinf_k);
+    let inf = (1.0 - c.zinf_floor) * s + c.zinf_floor;
+    let d_inf = (1.0 - c.zinf_floor) * ds / c.zinf_k;
+    let e1 = ((v + c.tauz_va) / c.tauz_ka).exp();
+    let e2 = (-(v + c.tauz_vb) / c.tauz_kb).exp();
+    let d = c.tauz_a * e1 + e2;
+    let d_d = c.tauz_a * e1 / c.tauz_ka - e2 / c.tauz_kb;
+    let tau = c.tauz_num / d + c.tauz_c;
+    relax(inf, d_inf, x, tau, finite_over(-c.tauz_num * d_d, d))
+}
+
+pub(crate) fn jac_a(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
+    let s = v + c.taua_v;
+    let bump = c.taua_a * (-(s * s) / c.taua_k).exp();
+    let tau = c.taua_temp * (c.taua_c + bump);
+    let d_tau = c.taua_temp * bump * (-2.0 * s / c.taua_k);
+    relax(inf, ds * c.ainf_k, x, tau, d_tau)
+}
+
 /// tau_u = temp / r * f(|s|) with f(x) = tanh(x / 2k) / x and s = V + v,
 /// so d tau_u / dV = temp / r * f'(|s|) sign(s), with f'(x) = (2 x e /
 /// (k (1 + e)^2) - (1 - e) / (1 + e)) / x^2; f is even and smooth, so the
@@ -959,70 +1071,15 @@ impl MultiRhs {
             let ax = -axial[i] * 1e9 / self.sa[i];
             dv[i] = -(total[i] + ax) / self.cap[i];
         }
+        // a frozen gate's rate is 0; the M gate moves with KLT's w
         let [act_m, act_h, act_p, act_w, act_z, act_a] = self.active;
-        for i in 0..n {
-            let vi = v[i];
-            dm[i] = if act_m {
-                let minf = 1.0 / (1.0 + ((vi + c.minf_v) / c.minf_k).exp());
-                let taum = (c.taum_a + (c.taum_b / (1.0 + ((c.taum_v - vi) / c.taum_k).exp())))
-                    / c.taum_div;
-                (minf - m[i]) / taum
-            } else {
-                0.0
-            };
-            dh[i] = if act_h {
-                let hinf = 1.0 / (1.0 + ((vi + self.na_vhalf[i]) / c.hinf_k).exp());
-                let tauh = (c.tauh_a + (c.tauh_b / (1.0 + ((c.tauh_v - vi) / c.tauh_k).exp())))
-                    / c.tauh_div;
-                (hinf - h[i]) / tauh
-            } else {
-                0.0
-            };
-            dp[i] = if act_p {
-                let pinf = 1.0 / (1.0 + (-(vi + c.pinf_v) / c.pinf_k).exp());
-                let taup = c.taup_temp
-                    * (c.taup_num
-                        / (c.taup_a * ((vi + c.taup_v) / c.taup_ka).exp()
-                            + c.taup_b * (-(vi + c.taup_v) / c.taup_kb).exp())
-                        + c.taup_c);
-                (pinf - p[i]) / taup
-            } else {
-                0.0
-            };
-            dw[i] = if act_w {
-                let winf = 1.0 / (1.0 + ((vi + c.winf_v) / c.winf_k).exp());
-                let tauw = c.tauw_num
-                    / (c.tauw_a * ((vi + c.tauw_v) / c.tauw_ka).exp()
-                        + c.tauw_b * (-(vi + c.tauw_v) / c.tauw_kb).exp())
-                    + c.tauw_c;
-                (winf - w[i]) / tauw
-            } else {
-                0.0
-            };
-            dz[i] = if act_z {
-                let zinf = (1.0 - c.zinf_floor) / (1.0 + ((vi + c.zinf_v) / c.zinf_k).exp())
-                    + c.zinf_floor;
-                let tauz = c.tauz_num
-                    / (c.tauz_a * ((vi + c.tauz_va) / c.tauz_ka).exp()
-                        + (-(vi + c.tauz_vb) / c.tauz_kb).exp())
-                    + c.tauz_c;
-                (zinf - z[i]) / tauz
-            } else {
-                0.0
-            };
-            da[i] = if act_a {
-                let ainf = 1.0 / (1.0 + (c.ainf_k * (vi + c.ainf_v)).exp());
-                let s = vi + c.taua_v;
-                let taua = c.taua_temp * (c.taua_c + c.taua_a * (-(s * s) / c.taua_k).exp());
-                (ainf - a[i]) / taua
-            } else {
-                0.0
-            };
-        }
-        // the M gate moves with KLT's w
-        for i in 0..du.len() {
-            du[i] = if act_w { rate_u(c, v[i], u[i]) } else { 0.0 };
-        }
+        fill_rate(act_m, dm, |i| rate_m(c, v[i], m[i]));
+        fill_rate(act_h, dh, |i| rate_h(c, v[i], self.na_vhalf[i], h[i]));
+        fill_rate(act_p, dp, |i| rate_p(c, v[i], p[i]));
+        fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
+        fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
+        fill_rate(act_a, da, |i| rate_a(c, v[i], a[i]));
+        fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
     }
 
     /// Writes the exact Jacobian of [`eval`](Self::eval) at (t, x) into
@@ -1095,64 +1152,12 @@ impl MultiRhs {
                 g_m * e_k,
             ];
             let rows = [
-                act_m.then(|| {
-                    let (inf, ds) = logistic((vi + c.minf_v) / c.minf_k);
-                    let (q, dq) = logistic((c.taum_v - vi) / c.taum_k);
-                    let tau = (c.taum_a + c.taum_b * q) / c.taum_div;
-                    let d_tau = c.taum_b * (-dq / c.taum_k) / c.taum_div;
-                    relax(inf, ds / c.minf_k, m[i], tau, d_tau)
-                }),
-                act_h.then(|| {
-                    let (inf, ds) = logistic((vi + self.na_vhalf[i]) / c.hinf_k);
-                    let (q, dq) = logistic((c.tauh_v - vi) / c.tauh_k);
-                    let tau = (c.tauh_a + c.tauh_b * q) / c.tauh_div;
-                    let d_tau = c.tauh_b * (-dq / c.tauh_k) / c.tauh_div;
-                    relax(inf, ds / c.hinf_k, h[i], tau, d_tau)
-                }),
-                act_p.then(|| {
-                    let (inf, ds) = logistic(-(vi + c.pinf_v) / c.pinf_k);
-                    let s = vi + c.taup_v;
-                    let (e1, e2) = ((s / c.taup_ka).exp(), (-s / c.taup_kb).exp());
-                    let d = c.taup_a * e1 + c.taup_b * e2;
-                    let d_d = c.taup_a * e1 / c.taup_ka - c.taup_b * e2 / c.taup_kb;
-                    let tau = c.taup_temp * (c.taup_num / d + c.taup_c);
-                    let d_tau = finite_over(-c.taup_temp * c.taup_num * d_d, d);
-                    relax(inf, -ds / c.pinf_k, p[i], tau, d_tau)
-                }),
-                act_w.then(|| {
-                    let (inf, ds) = logistic((vi + c.winf_v) / c.winf_k);
-                    let s = vi + c.tauw_v;
-                    let (e1, e2) = ((s / c.tauw_ka).exp(), (-s / c.tauw_kb).exp());
-                    let d = c.tauw_a * e1 + c.tauw_b * e2;
-                    let d_d = c.tauw_a * e1 / c.tauw_ka - c.tauw_b * e2 / c.tauw_kb;
-                    let tau = c.tauw_num / d + c.tauw_c;
-                    relax(
-                        inf,
-                        ds / c.winf_k,
-                        w[i],
-                        tau,
-                        finite_over(-c.tauw_num * d_d, d),
-                    )
-                }),
-                act_z.then(|| {
-                    let (s, ds) = logistic((vi + c.zinf_v) / c.zinf_k);
-                    let inf = (1.0 - c.zinf_floor) * s + c.zinf_floor;
-                    let d_inf = (1.0 - c.zinf_floor) * ds / c.zinf_k;
-                    let e1 = ((vi + c.tauz_va) / c.tauz_ka).exp();
-                    let e2 = (-(vi + c.tauz_vb) / c.tauz_kb).exp();
-                    let d = c.tauz_a * e1 + e2;
-                    let d_d = c.tauz_a * e1 / c.tauz_ka - e2 / c.tauz_kb;
-                    let tau = c.tauz_num / d + c.tauz_c;
-                    relax(inf, d_inf, z[i], tau, finite_over(-c.tauz_num * d_d, d))
-                }),
-                act_a.then(|| {
-                    let (inf, ds) = logistic(c.ainf_k * (vi + c.ainf_v));
-                    let s = vi + c.taua_v;
-                    let bump = c.taua_a * (-(s * s) / c.taua_k).exp();
-                    let tau = c.taua_temp * (c.taua_c + bump);
-                    let d_tau = c.taua_temp * bump * (-2.0 * s / c.taua_k);
-                    relax(inf, ds * c.ainf_k, a[i], tau, d_tau)
-                }),
+                act_m.then(|| jac_m(c, vi, m[i])),
+                act_h.then(|| jac_h(c, vi, self.na_vhalf[i], h[i])),
+                act_p.then(|| jac_p(c, vi, p[i])),
+                act_w.then(|| jac_w(c, vi, w[i])),
+                act_z.then(|| jac_z(c, vi, z[i])),
+                act_a.then(|| jac_a(c, vi, a[i])),
                 (ng == 7 && act_w).then(|| jac_u(c, vi, u[i])),
             ];
             let gate_rows = start[i] + nbrs[i].len();
@@ -1245,6 +1250,18 @@ fn tree_neighbours(n: usize, parent: &[usize], child: &[usize]) -> Vec<Vec<usize
         nb.dedup();
     }
     nbrs
+}
+
+/// Writes `rate(i)` into each `d[i]`, or 0 everywhere for a frozen gate.
+#[inline]
+fn fill_rate(on: bool, d: &mut [f64], rate: impl Fn(usize) -> f64) {
+    if on {
+        for (i, d) in d.iter_mut().enumerate() {
+            *d = rate(i);
+        }
+    } else {
+        d.fill(0.0);
+    }
 }
 
 /// A logistic 1 / (1 + exp(u)) and its derivative with respect to u.

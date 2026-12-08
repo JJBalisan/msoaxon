@@ -19,7 +19,8 @@
 use std::collections::HashMap;
 
 use crate::core::{
-    finite_over, jac_u, logistic, rate_u, relax, CoreError, Epsg, EventTable, Gating, Table,
+    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, rate_h, rate_m, rate_p, rate_u, rate_w, CoreError,
+    Epsg, EventTable, Gating, Table,
 };
 
 /// The number of states without the M current.
@@ -353,101 +354,16 @@ fn np_sum(a: &[f64]) -> f64 {
     0.0 + pairwise(a)
 }
 
-/// The gating kinetics of `constants.py`, as `core.rs` evaluates them:
-/// each gate's (x_inf(V) - x) / tau(V).
-fn rate_m(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + c.minf_v) / c.minf_k).exp());
-    let tau = (c.taum_a + (c.taum_b / (1.0 + ((c.taum_v - v) / c.taum_k).exp()))) / c.taum_div;
-    (inf - x) / tau
-}
-
-fn rate_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + vhalf) / c.hinf_k).exp());
-    let tau = (c.tauh_a + (c.tauh_b / (1.0 + ((c.tauh_v - v) / c.tauh_k).exp()))) / c.tauh_div;
-    (inf - x) / tau
-}
-
-fn rate_p(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + (-(v + c.pinf_v) / c.pinf_k).exp());
-    let tau = c.taup_temp
-        * (c.taup_num
-            / (c.taup_a * ((v + c.taup_v) / c.taup_ka).exp()
-                + c.taup_b * (-(v + c.taup_v) / c.taup_kb).exp())
-            + c.taup_c);
-    (inf - x) / tau
-}
-
-fn rate_w(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + c.winf_v) / c.winf_k).exp());
-    let tau = c.tauw_num
-        / (c.tauw_a * ((v + c.tauw_v) / c.tauw_ka).exp()
-            + c.tauw_b * (-(v + c.tauw_v) / c.tauw_kb).exp())
-        + c.tauw_c;
-    (inf - x) / tau
-}
-
+/// `constants.ainf` / `taua` as `two._rhs` evaluates them: `(V + 61.5) ** 2`
+/// on a numpy scalar is libm pow, not the s * s of numpy's arrays
+/// (`core::rate_a`); the two differ in the last bit now and then. LLVM folds
+/// powf(2.0) into s * s, so the exponent is hidden from it.
 fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
     let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
     let s = v + c.taua_v;
-    // `(V + 61.5) ** 2` on a numpy scalar is libm pow, not the s * s of
-    // numpy's arrays (core.rs): the two differ in the last bit now and then.
-    // LLVM folds powf(2.0) into s * s, so the exponent is hidden from it.
     let sq = s.powf(std::hint::black_box(2.0));
     let tau = c.taua_temp * (c.taua_c + c.taua_a * (-sq / c.taua_k).exp());
     (inf - x) / tau
-}
-
-/// d/dV and d/dx of each rate above, as `MultiRhs::jacobian` has them.
-fn jac_m(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + c.minf_v) / c.minf_k);
-    let (q, dq) = logistic((c.taum_v - v) / c.taum_k);
-    let tau = (c.taum_a + c.taum_b * q) / c.taum_div;
-    let d_tau = c.taum_b * (-dq / c.taum_k) / c.taum_div;
-    relax(inf, ds / c.minf_k, x, tau, d_tau)
-}
-
-fn jac_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + vhalf) / c.hinf_k);
-    let (q, dq) = logistic((c.tauh_v - v) / c.tauh_k);
-    let tau = (c.tauh_a + c.tauh_b * q) / c.tauh_div;
-    let d_tau = c.tauh_b * (-dq / c.tauh_k) / c.tauh_div;
-    relax(inf, ds / c.hinf_k, x, tau, d_tau)
-}
-
-fn jac_p(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(-(v + c.pinf_v) / c.pinf_k);
-    let s = v + c.taup_v;
-    let (e1, e2) = ((s / c.taup_ka).exp(), (-s / c.taup_kb).exp());
-    let d = c.taup_a * e1 + c.taup_b * e2;
-    let d_d = c.taup_a * e1 / c.taup_ka - c.taup_b * e2 / c.taup_kb;
-    let tau = c.taup_temp * (c.taup_num / d + c.taup_c);
-    let d_tau = finite_over(-c.taup_temp * c.taup_num * d_d, d);
-    relax(inf, -ds / c.pinf_k, x, tau, d_tau)
-}
-
-fn jac_w(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + c.winf_v) / c.winf_k);
-    let s = v + c.tauw_v;
-    let (e1, e2) = ((s / c.tauw_ka).exp(), (-s / c.tauw_kb).exp());
-    let d = c.tauw_a * e1 + c.tauw_b * e2;
-    let d_d = c.tauw_a * e1 / c.tauw_ka - c.tauw_b * e2 / c.tauw_kb;
-    let tau = c.tauw_num / d + c.tauw_c;
-    relax(
-        inf,
-        ds / c.winf_k,
-        x,
-        tau,
-        finite_over(-c.tauw_num * d_d, d),
-    )
-}
-
-fn jac_a(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
-    let s = v + c.taua_v;
-    let bump = c.taua_a * (-(s * s) / c.taua_k).exp();
-    let tau = c.taua_temp * (c.taua_c + bump);
-    let d_tau = c.taua_temp * bump * (-2.0 * s / c.taua_k);
-    relax(inf, ds * c.ainf_k, x, tau, d_tau)
 }
 
 /// The right-hand side of one `two_cpt` run: f(t, x) -> dx/dt.
