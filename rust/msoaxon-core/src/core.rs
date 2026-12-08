@@ -1049,6 +1049,40 @@ impl MultiRhs {
     pub fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
         let n = self.n;
         let c = &self.gating;
+        let (dv, rest) = out.split_at_mut(n);
+        self.eval_v(t, x, dv);
+
+        let (v, rest_x) = x.split_at(n);
+        let (m, rest_x) = rest_x.split_at(n);
+        let (h, rest_x) = rest_x.split_at(n);
+        let (p, rest_x) = rest_x.split_at(n);
+        let (w, rest_x) = rest_x.split_at(n);
+        let (z, rest_x) = rest_x.split_at(n);
+        let (a, u) = rest_x.split_at(n);
+        let (dm, rest) = rest.split_at_mut(n);
+        let (dh, rest) = rest.split_at_mut(n);
+        let (dp, rest) = rest.split_at_mut(n);
+        let (dw, rest) = rest.split_at_mut(n);
+        let (dz, rest) = rest.split_at_mut(n);
+        let (da, du) = rest.split_at_mut(n);
+        // a frozen gate's rate is 0; the M gate moves with KLT's w
+        let [act_m, act_h, act_p, act_w, act_z, act_a] = self.active;
+        fill_rate(act_m, dm, |i| rate_m(c, v[i], m[i]));
+        fill_rate(act_h, dh, |i| rate_h(c, v[i], self.na_vhalf[i], h[i]));
+        fill_rate(act_p, dp, |i| rate_p(c, v[i], p[i]));
+        fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
+        fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
+        fill_rate(act_a, da, |i| rate_a(c, v[i], a[i]));
+        fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
+    }
+
+    /// Writes dV/dt, the leading [`n`](Self::n) entries of
+    /// [`eval`](Self::eval), into `dv`: `eval` computes them here, so the
+    /// settled event, which reads only these, sees exactly the same values
+    /// without the gates' cost.
+    pub fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        let n = self.n;
+        let c = &self.gating;
         let (v, rest) = x.split_at(n);
         let (m, rest) = rest.split_at(n);
         let (h, rest) = rest.split_at(n);
@@ -1087,27 +1121,10 @@ impl MultiRhs {
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
             axial[ch] += self.g_ax[e] * (v[pa] - v[ch]);
         }
-
-        let (dv, rest) = out.split_at_mut(n);
-        let (dm, rest) = rest.split_at_mut(n);
-        let (dh, rest) = rest.split_at_mut(n);
-        let (dp, rest) = rest.split_at_mut(n);
-        let (dw, rest) = rest.split_at_mut(n);
-        let (dz, rest) = rest.split_at_mut(n);
-        let (da, du) = rest.split_at_mut(n);
         for i in 0..n {
             let ax = -axial[i] * 1e9 / self.sa[i];
             dv[i] = -(total[i] + ax) / self.cap[i];
         }
-        // a frozen gate's rate is 0; the M gate moves with KLT's w
-        let [act_m, act_h, act_p, act_w, act_z, act_a] = self.active;
-        fill_rate(act_m, dm, |i| rate_m(c, v[i], m[i]));
-        fill_rate(act_h, dh, |i| rate_h(c, v[i], self.na_vhalf[i], h[i]));
-        fill_rate(act_p, dp, |i| rate_p(c, v[i], p[i]));
-        fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
-        fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
-        fill_rate(act_a, da, |i| rate_a(c, v[i], a[i]));
-        fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
     }
 
     /// Writes the exact Jacobian of [`eval`](Self::eval) at (t, x) into
@@ -1791,6 +1808,21 @@ pub(crate) mod tests {
             assert!(f.iter().all(|y| y.is_finite()), "eval at V = {v}");
             model().jacobian(5.1, &x, &mut jac);
             assert!(jac.iter().all(|y| y.is_finite()), "jacobian at V = {v}");
+        }
+    }
+
+    #[test]
+    fn eval_v_is_evals_voltage_block_bit_for_bit() {
+        // P6: the settled event reads eval_v; it must be eval's dV exactly
+        for (name, rhs, t) in stim_models().into_iter().chain(m_models()) {
+            for (state, x) in jac_states_for(&rhs) {
+                let mut full = vec![0.0; rhs.nstates()];
+                let mut dv = vec![0.0; rhs.n()];
+                rhs.eval(t, &x, &mut full);
+                rhs.eval_v(t, &x, &mut dv);
+                let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&dv), bits(&full[..rhs.n()]), "{name}, {state}");
+            }
         }
     }
 
