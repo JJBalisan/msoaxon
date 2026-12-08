@@ -467,9 +467,9 @@ impl Tree {
     /// zero, not finite or under the floor.
     fn factor(&mut self) -> bool {
         let (n, ng) = (self.n, self.ng);
-        self.m.fill(0.0);
         // the values in CSC order (one batch: `set_sparsity` builds no tree
-        // otherwise), without `triplet_iter`'s two allocations
+        // otherwise), without `triplet_iter`'s two allocations; the same
+        // slots every time, so an entry the pattern lacks stays 0
         for (&s, &v) in self.slot.iter().zip(self.a.inner()[0].val()) {
             self.m[s] = v;
         }
