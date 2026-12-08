@@ -591,8 +591,8 @@ impl TwoCptRhs {
         }) = self.stim
         {
             for e in 0..onset.len() {
-                let k = k[e];
-                d[k][k] -= scale_g[e] * w[e].unitary(t - onset[e]);
+                let i = k[e];
+                d[i][i] -= scale_g[e] * w[e].unitary(t - onset[e]);
             }
         } else {
             d[if self.soma_input { 0 } else { 1 }][0] = self.stim.applied_slope(t);
