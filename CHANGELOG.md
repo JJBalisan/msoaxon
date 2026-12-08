@@ -105,10 +105,12 @@ moves and no computed result moves.
   result unchanged to the bit on that machine (#28). The settled event's
   root computes only the voltages' rates, through the same code as the
   right-hand side (`eval_v`), not the whole right-hand side; the tree
-  solver reads the Newton matrix in place and walks the gates without
-  index arithmetic. The two models share one copy of the gating kinetics
+  solver reads the Newton matrix in place and walks the gates without a
+  division per gate. The two models share one copy of the gating kinetics
   and of the Events, Synaptic and EPSG input construction in
-  `msoaxon-core`.
+  `msoaxon-core`. One message changes: when more than one `Events` table
+  column has the wrong length, the multi-compartment model now names `k`
+  first, as the two-compartment model always did.
 
 ### Fixed
 
