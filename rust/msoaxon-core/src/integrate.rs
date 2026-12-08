@@ -57,6 +57,9 @@ pub trait Model: Clone + Send + 'static {
     fn nv(&self) -> usize;
     /// Writes dx/dt at (t, x) into `out`.
     fn eval(&self, t: f64, x: &[f64], out: &mut [f64]);
+    /// Writes the leading [`nv`](Self::nv) entries of `eval`, the
+    /// voltages' rates, into `dv`.
+    fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]);
     /// Writes the Jacobian's values at (t, x), in [`pattern`](Self::pattern)
     /// order.
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]);
@@ -74,6 +77,9 @@ impl Model for MultiRhs {
     }
     fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
         MultiRhs::eval(self, t, x, out);
+    }
+    fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        MultiRhs::eval_v(self, t, x, dv);
     }
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
         MultiRhs::jacobian(self, t, x, out);
@@ -96,6 +102,9 @@ impl Model for TwoCptRhs {
     }
     fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
         TwoCptRhs::eval(self, t, x, out);
+    }
+    fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        TwoCptRhs::eval_v(self, t, x, dv);
     }
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
         TwoCptRhs::jacobian(self, t, x, out);
@@ -197,8 +206,9 @@ impl<R: Model> Eqn<R> {
         if let Some(s) = self.events.settled {
             if t >= s.t_off && x[s.axon_col] - x[0] < s.threshold {
                 let [dx, _] = &mut *self.scratch.borrow_mut();
-                self.rhs.eval(t, x, dx);
-                if dx[..self.rhs.nv()].iter().all(|d| *d < 0.0) {
+                let dv = &mut dx[..self.rhs.nv()];
+                self.rhs.eval_v(t, x, dv);
+                if dv.iter().all(|d| *d < 0.0) {
                     g[1] = 1.0;
                 }
             }

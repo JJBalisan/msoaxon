@@ -98,6 +98,20 @@ moves and no computed result moves.
   exact's; of the P2 references, `rheobase two` moves most, 3850.634 to
   3850.766 pA (rel 3.4e-5). `two.RTOL` and `benchmark_search.py` do not move.
 
+### Changed
+
+- Native mode is about 20% faster on `benchmark_search.py`'s 20 searches
+  (1.99 s to 1.60 s, median of 5, linux x86_64), with every computed
+  result unchanged to the bit on that machine (#28). The settled event's
+  root computes only the voltages' rates, through the same code as the
+  right-hand side (`eval_v`), not the whole right-hand side; the tree
+  solver reads the Newton matrix in place and walks the gates without a
+  division per gate. The two models share one copy of the gating kinetics
+  and of the Events, Synaptic and EPSG input construction in
+  `msoaxon-core`. One message changes: when more than one `Events` table
+  column has the wrong length, the multi-compartment model now names `k`
+  first, as the two-compartment model always did.
+
 ### Fixed
 
 - `_fast.self_check` samples `two._rhs` against `msoaxon_fast.TwoCptRhs` on

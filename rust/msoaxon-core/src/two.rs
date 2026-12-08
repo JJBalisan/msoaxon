@@ -19,8 +19,8 @@
 use std::collections::HashMap;
 
 use crate::core::{
-    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, rate_h, rate_m, rate_p, rate_u, rate_w, CoreError,
-    Epsg, EventInputs, EventTable, Gating, Table,
+    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, rate_h, rate_m, rate_p, rate_u, rate_w,
+    CoreError, Epsg, EventInputs, EventTable, Gating, Table,
 };
 
 /// The number of states without the M current.
@@ -219,7 +219,6 @@ enum Stim {
 impl Stim {
     /// `applied_current` at (t, V1), for every stimulus but "Events".
     fn applied(&self, t: f64, v1: f64) -> f64 {
-        let on = |c: bool| if c { 1.0 } else { 0.0 };
         match *self {
             Stim::None | Stim::Events(..) => 0.0,
             Stim::Step { start, stop, amp } => {
@@ -265,8 +264,7 @@ impl Stim {
             }
             Stim::EpsgPair { start, td, amp, w } => {
                 let te = t - start;
-                amp * (0.0 - v1)
-                    * (on(te >= 0.0) * w.unitary(te) + on(te >= td) * w.unitary(te - td))
+                amp * (0.0 - v1) * w.pair(te, td)
             }
         }
     }
@@ -289,7 +287,6 @@ impl Stim {
 
     /// d `applied` / d V1, under the same on/off conditions.
     fn applied_slope(&self, t: f64) -> f64 {
-        let on = |c: bool| if c { 1.0 } else { 0.0 };
         match *self {
             Stim::Synaptic {
                 start,
@@ -304,7 +301,7 @@ impl Stim {
             }
             Stim::EpsgPair { start, td, amp, w } => {
                 let te = t - start;
-                -amp * (on(te >= 0.0) * w.unitary(te) + on(te >= td) * w.unitary(te - td))
+                -amp * w.pair(te, td)
             }
             _ => 0.0,
         }
@@ -512,6 +509,33 @@ impl TwoCptRhs {
     /// [`nstates`](Self::nstates) long).
     pub fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
         let (p, c) = (&self.p, &self.gating);
+        self.eval_v(t, x, &mut out[..2]);
+        let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
+            <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
+        out[2] = rate_w(c, v1, w1);
+        out[3] = rate_h(c, v1, p.na_vhalf1, h1);
+        out[4] = rate_w(c, v2, w2);
+        out[5] = rate_m(c, v1, m1);
+        out[6] = rate_m(c, v2, m2);
+        out[7] = rate_h(c, v2, p.na_vhalf2, h2);
+        out[8] = rate_p(c, v1, kp);
+        out[9] = rate_a(c, v1, a1);
+        out[10] = rate_a(c, v2, a2);
+        if self.m_on {
+            out[11] = rate_u(c, v1, x[11]);
+            out[12] = rate_u(c, v2, x[12]);
+        }
+        if self.kht2_on {
+            out[13] = rate_p(c, v2, x[13]);
+        }
+    }
+
+    /// Writes dV1/dt and dV2/dt, the leading two entries of
+    /// [`eval`](Self::eval), into `dv`: `eval` computes them here, so the
+    /// settled event, which reads only these, sees exactly the same values
+    /// without the gates' cost.
+    pub fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        let (p, c) = (&self.p, &self.gating);
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
         let z = p.z_rest;
@@ -534,34 +558,20 @@ impl TwoCptRhs {
 
         if self.m_on {
             // two._rhs: the M currents last, so 11 states keep every bit
-            let (u1, u2) = (x[11], x[12]);
-            let im1 = p.g_m1 * u1 * (v1 - p.e_k) - p.im0_1;
-            let im2 = p.g_m2 * u2 * (v2 - p.e_k) - p.im0_2;
-            out[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht - im1) / p.cap1;
-            if self.kht2_on {
+            let im1 = p.g_m1 * x[11] * (v1 - p.e_k) - p.im0_1;
+            let im2 = p.g_m2 * x[12] * (v2 - p.e_k) - p.im0_2;
+            dv[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht - im1) / p.cap1;
+            dv[1] = if self.kht2_on {
                 // the axon's KHT after M, as two._rhs
-                let p2 = x[13];
-                let ikht2 = p.g_kht2 * p2 * (v2 - p.v_k) - p.ikht0_2;
-                out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2 - ikht2) / p.cap2;
-                out[13] = rate_p(c, v2, p2);
+                let ikht2 = p.g_kht2 * x[13] * (v2 - p.v_k) - p.ikht0_2;
+                (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2 - ikht2) / p.cap2
             } else {
-                out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2) / p.cap2;
-            }
-            out[11] = rate_u(c, v1, u1);
-            out[12] = rate_u(c, v2, u2);
+                (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2) / p.cap2
+            };
         } else {
-            out[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht) / p.cap1;
-            out[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2) / p.cap2;
+            dv[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht) / p.cap1;
+            dv[1] = (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2) / p.cap2;
         }
-        out[2] = rate_w(c, v1, w1);
-        out[3] = rate_h(c, v1, p.na_vhalf1, h1);
-        out[4] = rate_w(c, v2, w2);
-        out[5] = rate_m(c, v1, m1);
-        out[6] = rate_m(c, v2, m2);
-        out[7] = rate_h(c, v2, p.na_vhalf2, h2);
-        out[8] = rate_p(c, v1, kp);
-        out[9] = rate_a(c, v1, a1);
-        out[10] = rate_a(c, v2, a2);
     }
 
     /// Writes the exact Jacobian of [`eval`](Self::eval) at (t, x) into
@@ -594,8 +604,8 @@ impl TwoCptRhs {
         }) = self.stim
         {
             for e in 0..onset.len() {
-                let k = k[e];
-                d[k][k] -= scale_g[e] * w[e].unitary(t - onset[e]);
+                let i = k[e];
+                d[i][i] -= scale_g[e] * w[e].unitary(t - onset[e]);
             }
         } else {
             d[if self.soma_input { 0 } else { 1 }][0] = self.stim.applied_slope(t);
@@ -915,6 +925,21 @@ pub(crate) mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn eval_v_is_evals_voltage_block_bit_for_bit() {
+        // P6: the settled event reads eval_v; it must be eval's dV exactly
+        for (name, rhs, t) in all_models() {
+            for (state, x) in states_for(&rhs) {
+                let mut full = vec![0.0; rhs.nstates()];
+                let mut dv = [0.0; 2];
+                rhs.eval(t, &x, &mut full);
+                rhs.eval_v(t, &x, &mut dv);
+                let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&dv), bits(&full[..2]), "{name}, {state}");
+            }
+        }
     }
 
     #[test]

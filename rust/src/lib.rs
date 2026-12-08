@@ -27,6 +27,31 @@ fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {
     a.as_array().to_vec()
 }
 
+/// `f(t, x)` of either right-hand side, as a new array.
+///
+/// A contiguous x is read in place; a strided view (scipy's num_jac passes
+/// columns of a 2-D array) is copied first.
+fn call<'py, R: integrate::Model>(
+    rhs: &R,
+    py: Python<'py>,
+    t: f64,
+    x: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let len = x.len()?;
+    if len != rhs.nstates() {
+        return Err(PyValueError::new_err(format!(
+            "x has {len} entries, expected {}",
+            rhs.nstates()
+        )));
+    }
+    let mut out = vec![0.0f64; len];
+    match x.as_slice() {
+        Ok(xs) => rhs.eval(t, xs, &mut out),
+        Err(_) => rhs.eval(t, &x.as_array().to_vec(), &mut out),
+    }
+    Ok(PyArray1::from_vec(py, out))
+}
+
 /// The "Events" table from its `ev_*` arrays: all seven or none.
 fn event_table(
     ev_t: Option<PyReadonlyArray1<'_, f64>>,
@@ -163,28 +188,13 @@ impl MultiRhs {
 
     /// Returns dx/dt at time t for the state x (length 7n, 8n with the M
     /// gate) as a new array.
-    ///
-    /// A contiguous x is read in place; a strided view (scipy's num_jac
-    /// passes columns of a 2-D array) is copied first.
     fn __call__<'py>(
         &self,
         py: Python<'py>,
         t: f64,
         x: PyReadonlyArray1<'py, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let len = x.len()?;
-        if len != self.inner.nstates() {
-            return Err(PyValueError::new_err(format!(
-                "x has {len} entries, expected {}",
-                self.inner.nstates()
-            )));
-        }
-        let mut out = vec![0.0f64; len];
-        match x.as_slice() {
-            Ok(xs) => self.inner.eval(t, xs, &mut out),
-            Err(_) => self.inner.eval(t, &x.as_array().to_vec(), &mut out),
-        }
-        Ok(PyArray1::from_vec(py, out))
+        call(&self.inner, py, t, x)
     }
 
     /// The number of compartments.
@@ -286,26 +296,14 @@ impl TwoCptRhs {
     }
 
     /// Returns dx/dt at time t for the state x (length 11, 13 with the
-    /// M gates) as a new array.
+    /// M gates, 14 with the axon's KHT) as a new array.
     fn __call__<'py>(
         &self,
         py: Python<'py>,
         t: f64,
         x: PyReadonlyArray1<'py, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let len = x.len()?;
-        if len != self.inner.nstates() {
-            return Err(PyValueError::new_err(format!(
-                "x has {len} entries, expected {}",
-                self.inner.nstates()
-            )));
-        }
-        let mut out = vec![0.0f64; len];
-        match x.as_slice() {
-            Ok(xs) => self.inner.eval(t, xs, &mut out),
-            Err(_) => self.inner.eval(t, &x.as_array().to_vec(), &mut out),
-        }
-        Ok(PyArray1::from_vec(py, out))
+        call(&self.inner, py, t, x)
     }
 
     /// Returns a BDF integrator over this right-hand side (`Integrator`).
