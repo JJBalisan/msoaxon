@@ -468,7 +468,9 @@ impl Tree {
     fn factor(&mut self) -> bool {
         let (n, ng) = (self.n, self.ng);
         self.m.fill(0.0);
-        for (&s, v) in self.slot.iter().zip(self.a.triplet_iter().1) {
+        // the values in CSC order (one batch: `set_sparsity` builds no tree
+        // otherwise), without `triplet_iter`'s two allocations
+        for (&s, &v) in self.slot.iter().zip(self.a.inner()[0].val()) {
             self.m[s] = v;
         }
         let (diag, rest) = self.m.split_at(n);
@@ -478,13 +480,20 @@ impl Tree {
         let (up, down) = rest.split_at(n);
         let s = &mut self.piv;
         s.copy_from_slice(diag);
-        // each gate's row eliminates on its own, into its V's diagonal
-        for g in 0..ng * n {
-            if !(d[g] != 0.0 && d[g].is_finite()) {
-                return false;
+        // each gate's row eliminates on its own, into its V's diagonal;
+        // the gates are ng blocks of n, compartment by compartment
+        let blocks = self
+            .rd
+            .chunks_mut(n)
+            .zip(d.chunks(n).zip(e.chunks(n)).zip(f.chunks(n)));
+        for (rd, ((d, e), f)) in blocks {
+            for (((s, rd), d), (e, f)) in s.iter_mut().zip(rd).zip(d).zip(e.iter().zip(f)) {
+                if !(*d != 0.0 && d.is_finite()) {
+                    return false;
+                }
+                *rd = 1.0 / d;
+                *s -= f * e * *rd;
             }
-            self.rd[g] = 1.0 / d[g];
-            s[g % n] -= f[g] * e[g] * self.rd[g];
         }
         // then the tree, leaves first, each node into its parent
         for &i in self.order.iter().rev() {
@@ -513,8 +522,12 @@ impl Tree {
             (e, f, up, down)
         };
         let (bv, bg) = b.split_at_mut(n);
-        for g in 0..ng * n {
-            bv[g % n] -= f[g] * self.rd[g] * bg[g];
+        // the gates are ng blocks of n, compartment by compartment
+        let blocks = || self.rd.chunks(n).zip(e.chunks(n).zip(f.chunks(n)));
+        for ((rd, (_, f)), bg) in blocks().zip(bg.chunks(n)) {
+            for (((bv, rd), f), bg) in bv.iter_mut().zip(rd).zip(f).zip(bg) {
+                *bv -= f * rd * bg;
+            }
         }
         for &i in self.order.iter().rev() {
             let p = self.parent[i];
@@ -527,8 +540,10 @@ impl Tree {
             let coupled = if p == ROOT { 0.0 } else { down[i] * bv[p] };
             bv[i] = (bv[i] - coupled) / self.piv[i];
         }
-        for g in 0..ng * n {
-            bg[g] = self.rd[g] * (bg[g] - e[g] * bv[g % n]);
+        for ((rd, (e, _)), bg) in blocks().zip(bg.chunks_mut(n)) {
+            for (((bg, rd), e), bv) in bg.iter_mut().zip(rd).zip(e).zip(&*bv) {
+                *bg = rd * (*bg - e * bv);
+            }
         }
     }
 }
