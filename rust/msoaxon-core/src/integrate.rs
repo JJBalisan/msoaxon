@@ -38,7 +38,7 @@ use diffsol::{
 };
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
-use crate::core::{tree_jac_sparsity_gates, CoreError, MultiRhs};
+use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
 use crate::two::TwoCptRhs;
 
 type M = FaerSparseMat<f64>;
@@ -80,7 +80,7 @@ impl Model for MultiRhs {
     }
     fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
         let (parent, child) = self.edges();
-        tree_jac_sparsity_gates(self.n(), parent, child, self.gates())
+        tree_jac_sparsity(self.n(), parent, child, self.gates())
     }
 }
 
@@ -379,7 +379,7 @@ struct Tree {
 
 impl Tree {
     /// Reads the structure off `a`'s pattern: None unless it is exactly
-    /// msoaxon's (`core::tree_jac_sparsity_gates` of a forest with 6 or 7
+    /// msoaxon's (`core::tree_jac_sparsity` of a forest with 6 or 7
     /// gates, every diagonal stored), every stored entry accounted for
     /// once.
     fn new(a: M) -> Option<Self> {
@@ -1117,7 +1117,7 @@ mod tests {
             let h = 1e-7 * (1.0 + x.iter().fold(0.0_f64, |a, b| a.max(b.abs())));
             for (name, rhs, t) in crate::core::tests::stim_models() {
                 let (parent, child) = rhs.edges();
-                let (rows, cols) = tree_jac_sparsity(45, parent, child);
+                let (rows, cols) = tree_jac_sparsity(45, parent, child, 6);
                 // the analytic Jacobian at x + h e_c, for every column c
                 let mut moved = vec![0.0; rows.len()];
                 let mut at_end = vec![0.0; rows.len()];
@@ -1161,7 +1161,7 @@ mod tests {
         // and the analytic values reach every one of them
         let rhs = model();
         let (parent, child) = rhs.edges();
-        let (rows, cols) = tree_jac_sparsity(45, parent, child);
+        let (rows, cols) = tree_jac_sparsity(45, parent, child, 6);
         let mut values = vec![0.0; rows.len()];
         rhs.jacobian(5.1, &state(), &mut values);
         let entries = both_jacobians(rhs, &state(), 5.1);
