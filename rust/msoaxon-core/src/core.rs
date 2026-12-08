@@ -272,15 +272,32 @@ impl From<(f64, f64, f64)> for Epsg {
     }
 }
 
+/// A numpy boolean mask as a float: 1.0 where `c` holds, else 0.0.
+#[inline]
+pub(crate) fn on(c: bool) -> f64 {
+    if c {
+        1.0
+    } else {
+        0.0
+    }
+}
+
 impl Epsg {
     #[inline]
     pub(crate) fn unitary(&self, t: f64) -> f64 {
-        let pos = if t > 0.0 { 1.0 } else { 0.0 };
+        let pos = on(t > 0.0);
         // Far before onset the exponentials overflow and 0 * inf is NaN;
         // like the Python, they see t no lower than -1 (the product is
         // already 0 there, and t > -1 keeps its bits). NaN passes through.
         let te = if t < -1.0 { -1.0 } else { t };
         (self.inv_peak * pos) * ((-te / self.decay).exp() - (-te / self.rise).exp())
+    }
+
+    /// The EPSG pair's waveform `te` after the first onset: one EPSG from
+    /// 0, the second from `td`.
+    #[inline]
+    pub(crate) fn pair(&self, te: f64, td: f64) -> f64 {
+        on(te >= 0.0) * self.unitary(te) + on(te >= td) * self.unitary(te - td)
     }
 }
 
@@ -502,8 +519,7 @@ impl Stim {
                 t_top,
                 t_end_local,
             } => {
-                let on = if start <= t && t <= t_top { 1.0 } else { 0.0 };
-                let i0 = on * amp * (t - start) * slope / 1000.0;
+                let i0 = on(start <= t && t <= t_top) * amp * (t - start) * slope / 1000.0;
                 if 5.0 < t && t <= t_end_local {
                     (k, -i0 * 1e3 / sa[0])
                 } else {
@@ -516,8 +532,7 @@ impl Stim {
                 k,
                 slope,
             } => {
-                let on = if t >= start { 1.0 } else { 0.0 };
-                let a = on * amp * (t - start) * slope / 1000.0;
+                let a = on(t >= start) * amp * (t - start) * slope / 1000.0;
                 let b = amp / 1000.0;
                 let i0 = if b < a { b } else { a }; // Python's min(a, b)
                 (k, -i0 * 1e3 / sa[0])
@@ -538,8 +553,7 @@ impl Stim {
             } => {
                 let wave = (two_pi_f * (t - start) / 1000.0).sin();
                 if start < t && t <= stop {
-                    let pos = if wave > 0.0 { 1.0 } else { 0.0 };
-                    (k, -(amp * wave * pos) / sa[0])
+                    (k, -(amp * wave * on(wave > 0.0)) / sa[0])
                 } else {
                     (0, 0.0)
                 }
@@ -571,8 +585,10 @@ impl Stim {
             } => {
                 let te = t - start;
                 if start < t && t <= stop {
-                    let on = if te >= 0.0 { 1.0 } else { 0.0 };
-                    (k, amp * (0.0 - v[k]) * on * w.unitary(te) / -sa[k])
+                    (
+                        k,
+                        amp * (0.0 - v[k]) * on(te >= 0.0) * w.unitary(te) / -sa[k],
+                    )
                 } else {
                     (0, 0.0)
                 }
@@ -583,13 +599,7 @@ impl Stim {
                 amp,
                 k,
                 w,
-            } => {
-                let te = t - start;
-                let on0 = if te >= 0.0 { 1.0 } else { 0.0 };
-                let on1 = if te >= td { 1.0 } else { 0.0 };
-                let wave = on0 * w.unitary(te) + on1 * w.unitary(te - td);
-                (k, amp * (0.0 - v[k]) * wave / -sa[k])
-            }
+            } => (k, amp * (0.0 - v[k]) * w.pair(t - start, td) / -sa[k]),
             Stim::Bilateral {
                 start,
                 td,
@@ -599,10 +609,8 @@ impl Stim {
                 w,
             } => {
                 let te = t - start;
-                let on0 = if te >= 0.0 { 1.0 } else { 0.0 };
-                let on1 = if te >= td { 1.0 } else { 0.0 };
-                let ia = amp * (0.0 - v[a]) * on0 * w.unitary(te) / -sa[a];
-                let ib = amp * (0.0 - v[b]) * on1 * w.unitary(te - td) / -sa[b];
+                let ia = amp * (0.0 - v[a]) * on(te >= 0.0) * w.unitary(te) / -sa[a];
+                let ib = amp * (0.0 - v[b]) * on(te >= td) * w.unitary(te - td) / -sa[b];
                 total[a] += ia;
                 total[b] += ib;
                 return;
@@ -671,9 +679,8 @@ impl Stim {
             } => {
                 let te = t - start;
                 if start < t && t <= stop {
-                    let on = if te >= 0.0 { 1.0 } else { 0.0 };
                     // amp (0 - V) on g(te) / -sa[k]
-                    f(k, amp * on * w.unitary(te) / sa[k]);
+                    f(k, amp * on(te >= 0.0) * w.unitary(te) / sa[k]);
                 }
             }
             Stim::EpsgPair {
@@ -683,11 +690,7 @@ impl Stim {
                 k,
                 w,
             } => {
-                let te = t - start;
-                let on0 = if te >= 0.0 { 1.0 } else { 0.0 };
-                let on1 = if te >= td { 1.0 } else { 0.0 };
-                let wave = on0 * w.unitary(te) + on1 * w.unitary(te - td);
-                f(k, amp * wave / sa[k]);
+                f(k, amp * w.pair(t - start, td) / sa[k]);
             }
             Stim::Bilateral {
                 start,
@@ -698,10 +701,8 @@ impl Stim {
                 w,
             } => {
                 let te = t - start;
-                let on0 = if te >= 0.0 { 1.0 } else { 0.0 };
-                let on1 = if te >= td { 1.0 } else { 0.0 };
-                f(a, amp * on0 * w.unitary(te) / sa[a]);
-                f(b, amp * on1 * w.unitary(te - td) / sa[b]);
+                f(a, amp * on(te >= 0.0) * w.unitary(te) / sa[a]);
+                f(b, amp * on(te >= td) * w.unitary(te - td) / sa[b]);
             }
             Stim::Events(EventInputs {
                 ref onset,

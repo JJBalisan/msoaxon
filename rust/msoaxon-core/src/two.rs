@@ -19,8 +19,8 @@
 use std::collections::HashMap;
 
 use crate::core::{
-    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, rate_h, rate_m, rate_p, rate_u, rate_w, CoreError,
-    Epsg, EventInputs, EventTable, Gating, Table,
+    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, rate_h, rate_m, rate_p, rate_u, rate_w,
+    CoreError, Epsg, EventInputs, EventTable, Gating, Table,
 };
 
 /// The number of states without the M current.
@@ -219,7 +219,6 @@ enum Stim {
 impl Stim {
     /// `applied_current` at (t, V1), for every stimulus but "Events".
     fn applied(&self, t: f64, v1: f64) -> f64 {
-        let on = |c: bool| if c { 1.0 } else { 0.0 };
         match *self {
             Stim::None | Stim::Events(..) => 0.0,
             Stim::Step { start, stop, amp } => {
@@ -265,8 +264,7 @@ impl Stim {
             }
             Stim::EpsgPair { start, td, amp, w } => {
                 let te = t - start;
-                amp * (0.0 - v1)
-                    * (on(te >= 0.0) * w.unitary(te) + on(te >= td) * w.unitary(te - td))
+                amp * (0.0 - v1) * w.pair(te, td)
             }
         }
     }
@@ -289,7 +287,6 @@ impl Stim {
 
     /// d `applied` / d V1, under the same on/off conditions.
     fn applied_slope(&self, t: f64) -> f64 {
-        let on = |c: bool| if c { 1.0 } else { 0.0 };
         match *self {
             Stim::Synaptic {
                 start,
@@ -304,7 +301,7 @@ impl Stim {
             }
             Stim::EpsgPair { start, td, amp, w } => {
                 let te = t - start;
-                -amp * (on(te >= 0.0) * w.unitary(te) + on(te >= td) * w.unitary(te - td))
+                -amp * w.pair(te, td)
             }
             _ => 0.0,
         }
