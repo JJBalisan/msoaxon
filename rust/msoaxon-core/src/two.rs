@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::core::{
     jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, rate_h, rate_m, rate_p, rate_u, rate_w, CoreError,
-    Epsg, EventTable, Gating, Table,
+    Epsg, EventInputs, EventTable, Gating, Table,
 };
 
 /// The number of states without the M current.
@@ -212,15 +212,8 @@ enum Stim {
         amp: f64,
         w: Epsg,
     },
-    /// Each event at its own compartment: `soma` for node 1, else the axon.
-    Events {
-        onset: Vec<f64>,
-        soma: Vec<bool>,
-        /// `I * g`, as numpy multiplies them first.
-        scale_g: Vec<f64>,
-        e_rev: Vec<f64>,
-        w: Vec<Epsg>,
-    },
+    /// Each event at compartment `k`: 0 the soma (node 1), 1 the axon.
+    Events(EventInputs),
 }
 
 impl Stim {
@@ -228,7 +221,7 @@ impl Stim {
     fn applied(&self, t: f64, v1: f64) -> f64 {
         let on = |c: bool| if c { 1.0 } else { 0.0 };
         match *self {
-            Stim::None | Stim::Events { .. } => 0.0,
+            Stim::None | Stim::Events(..) => 0.0,
             Stim::Step { start, stop, amp } => {
                 if start <= t && t < stop {
                     amp
@@ -403,11 +396,7 @@ impl TwoCptRhs {
             diff,
             ref events,
         } = *spec;
-        let w = Epsg {
-            inv_peak: epsg.0,
-            decay: epsg.1,
-            rise: epsg.2,
-        };
+        let w = Epsg::from(epsg);
         let stim = match stim_type.as_str() {
             "none" => Stim::None,
             "step" => Stim::Step { start, stop, amp },
@@ -429,14 +418,7 @@ impl TwoCptRhs {
                 two_pi_f,
             },
             "Synaptic" | "SynapticPair" => {
-                let (Some(x), Some(y)) = (t_syn, g_syn) else {
-                    return Err(CoreError(format!("{stim_type} needs t_syn and g_syn")));
-                };
-                if x.is_empty() || x.len() != y.len() {
-                    return Err(CoreError(
-                        "t_syn and g_syn must be non-empty and the same length".to_string(),
-                    ));
-                }
+                let table = Table::from_columns(stim_type, t_syn, g_syn)?;
                 let pair = if stim_type == "SynapticPair" {
                     let d = diff.ok_or_else(|| CoreError("SynapticPair needs diff".to_string()))?;
                     Some((d, t_end))
@@ -446,10 +428,7 @@ impl TwoCptRhs {
                 Stim::Synaptic {
                     start,
                     stop,
-                    table: Table {
-                        x: x.clone(),
-                        y: y.clone(),
-                    },
+                    table,
                     vsyn,
                     pair,
                 }
@@ -461,51 +440,17 @@ impl TwoCptRhs {
                 amp,
                 w,
             },
-            "Events" => {
-                let Some(ev) = events else {
-                    return Err(CoreError("Events needs an event table".to_string()));
-                };
-                let count = ev.t.len();
-                if count == 0 {
-                    return Err(CoreError("Events needs at least one event".to_string()));
-                }
-                for (name, len) in [
-                    ("k", ev.k.len()),
-                    ("g", ev.g.len()),
-                    ("rise", ev.rise.len()),
-                    ("decay", ev.decay.len()),
-                    ("inv_peak", ev.inv_peak.len()),
-                    ("e_rev", ev.e_rev.len()),
-                ] {
-                    if len != count {
-                        return Err(CoreError(format!(
-                            "events {name} has {len} entries, expected {count}"
-                        )));
-                    }
-                }
-                if let Some(k) = ev.k.iter().find(|&&k| k < 0) {
-                    return Err(CoreError(format!("events k={k} is negative")));
-                }
-                Stim::Events {
-                    onset: ev.t.clone(),
-                    soma: ev.k.iter().map(|&k| k == 0).collect(),
-                    scale_g: ev.g.iter().map(|g| amp * g).collect(),
-                    e_rev: ev.e_rev.clone(),
-                    w: (0..count)
-                        .map(|e| Epsg {
-                            inv_peak: ev.inv_peak[e],
-                            decay: ev.decay[e],
-                            rise: ev.rise[e],
-                        })
-                        .collect(),
-                }
-            }
+            "Events" => Stim::Events(EventInputs::new(events, amp, |k| match k {
+                0 => Ok(0),
+                1.. => Ok(1),
+                _ => Err(CoreError(format!("events k={k} is negative"))),
+            })?),
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
         let soma_input = p.iapp_loc == 1.0;
         let kht2_on = p.g_kht2 != 0.0;
         let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0 || kht2_on;
-        let (rows, cols) = jac_sparsity_ext(m_on, kht2_on);
+        let (rows, cols) = jac_sparsity(m_on, kht2_on);
         Ok(TwoCptRhs {
             p,
             gating,
@@ -533,20 +478,21 @@ impl TwoCptRhs {
     /// (Iapp1, Iapp2): the input currents into the soma and the axon [pA],
     /// as `_rhs` routes them.
     fn currents(&self, t: f64, v1: f64, v2: f64) -> (f64, f64) {
-        if let Stim::Events {
+        if let Stim::Events(EventInputs {
             ref onset,
-            ref soma,
+            ref k,
             ref scale_g,
             ref e_rev,
             ref w,
-        } = self.stim
+        }) = self.stim
         {
             // synaptic.event_currents, then i[soma].sum(), i[~soma].sum()
             let (mut i1, mut i2) = (Vec::new(), Vec::new());
             for e in 0..onset.len() {
-                let v = if soma[e] { v1 } else { v2 };
+                let soma = k[e] == 0;
+                let v = if soma { v1 } else { v2 };
                 let i = scale_g[e] * (e_rev[e] - v) * w[e].unitary(t - onset[e]);
-                if soma[e] {
+                if soma {
                     i1.push(i);
                 } else {
                     i2.push(i);
@@ -639,16 +585,16 @@ impl TwoCptRhs {
         // d Iapp_c / d V_v: every stimulus but "Events" is driven by V1,
         // into the compartment it enters; an event by its own compartment
         let mut d = [[0.0f64; 2]; 2];
-        if let Stim::Events {
+        if let Stim::Events(EventInputs {
             ref onset,
-            ref soma,
+            ref k,
             ref scale_g,
             ref w,
             ..
-        } = self.stim
+        }) = self.stim
         {
             for e in 0..onset.len() {
-                let k = if soma[e] { 0 } else { 1 };
+                let k = k[e];
                 d[k][k] -= scale_g[e] * w[e].unitary(t - onset[e]);
             }
         } else {
@@ -736,23 +682,14 @@ impl TwoCptRhs {
 }
 
 /// The Jacobian pattern of the two-compartment model, `(rows, cols)` in
-/// column-major (CSC) order, rows ascending within a column.
+/// column-major (CSC) order, rows ascending within a column: with the M
+/// gates u1 and u2 when `m_on`, and the axon's KHT gate p2 too when
+/// `kht2_on` (which needs `m_on`: p2 comes after u1 and u2).
 ///
 /// Each voltage couples to both voltages (the coupling current; an input
 /// into the axon is driven by V1) and to its own compartment's gates; each
 /// gate to its own voltage and itself.
-pub fn jac_sparsity() -> (Vec<usize>, Vec<usize>) {
-    jac_sparsity_m(false)
-}
-
-/// [`jac_sparsity`], with the M gates u1 and u2 when `m_on`.
-pub fn jac_sparsity_m(m_on: bool) -> (Vec<usize>, Vec<usize>) {
-    jac_sparsity_ext(m_on, false)
-}
-
-/// [`jac_sparsity_m`], with the axon's KHT gate p2 too when `kht2_on`
-/// (which needs `m_on`: p2 comes after u1 and u2).
-pub fn jac_sparsity_ext(m_on: bool, kht2_on: bool) -> (Vec<usize>, Vec<usize>) {
+pub fn jac_sparsity(m_on: bool, kht2_on: bool) -> (Vec<usize>, Vec<usize>) {
     let m_gates: &[(usize, usize)] = if m_on { &M_GATES } else { &[] };
     let p2_gate: &[(usize, usize)] = if kht2_on { &[P2_GATE] } else { &[] };
     let gates: Vec<(usize, usize)> = GATES
@@ -1032,8 +969,7 @@ pub(crate) mod tests {
         let plain = TwoCptRhs::new(params(1.0), gating(), &s).unwrap();
         let with_m = TwoCptRhs::new(m_params(1.0), gating(), &s).unwrap();
         assert_eq!((plain.nstates(), with_m.nstates()), (NSTATES, NSTATES_M));
-        assert_eq!(jac_sparsity_m(false), jac_sparsity());
-        assert_eq!(jac_sparsity_m(true).0.len(), 4 + 11 * 3);
+        assert_eq!(jac_sparsity(true, false).0.len(), 4 + 11 * 3);
         let mut x = states()[1].1.clone();
         let (mut a, mut b) = ([0.0; NSTATES], [0.0; NSTATES_M]);
         plain.eval(6.0, &x, &mut a);
@@ -1059,8 +995,7 @@ pub(crate) mod tests {
             (both.nstates(), alone.nstates()),
             (NSTATES_KHT2, NSTATES_KHT2)
         );
-        assert_eq!(jac_sparsity_ext(true, false), jac_sparsity_m(true));
-        assert_eq!(jac_sparsity_ext(true, true).0.len(), 4 + 12 * 3);
+        assert_eq!(jac_sparsity(true, true).0.len(), 4 + 12 * 3);
         let mut x = states()[1].1.clone();
         x.extend([0.05, 0.4]);
         let (mut a, mut b) = ([0.0; NSTATES_M], [0.0; NSTATES_KHT2]);
@@ -1082,7 +1017,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_pattern_has_both_voltages_and_every_gate() {
-        let (rows, cols) = jac_sparsity();
+        let (rows, cols) = jac_sparsity(false, false);
         // 2 x 2 voltages; each of the 9 gates in its voltage's column, and
         // its voltage's row and itself in its own
         assert_eq!(rows.len(), 4 + 9 * 3);

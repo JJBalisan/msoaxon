@@ -261,6 +261,17 @@ pub struct Epsg {
     pub rise: f64,
 }
 
+impl From<(f64, f64, f64)> for Epsg {
+    /// From `(1 / peak, decay, rise)`, the binding's `epsg` tuple.
+    fn from((inv_peak, decay, rise): (f64, f64, f64)) -> Self {
+        Epsg {
+            inv_peak,
+            decay,
+            rise,
+        }
+    }
+}
+
 impl Epsg {
     #[inline]
     pub(crate) fn unitary(&self, t: f64) -> f64 {
@@ -281,6 +292,27 @@ pub struct Table {
 }
 
 impl Table {
+    /// The table of a "Synaptic" or "SynapticPair" stimulus, both columns
+    /// required, non-empty and the same length.
+    pub(crate) fn from_columns(
+        stim_type: &str,
+        x: &Option<Vec<f64>>,
+        y: &Option<Vec<f64>>,
+    ) -> Result<Self, CoreError> {
+        let (Some(x), Some(y)) = (x, y) else {
+            return Err(CoreError::new(format!("{stim_type} needs t_syn and g_syn")));
+        };
+        if x.is_empty() || x.len() != y.len() {
+            return Err(CoreError::new(
+                "t_syn and g_syn must be non-empty and the same length",
+            ));
+        }
+        Ok(Table {
+            x: x.clone(),
+            y: y.clone(),
+        })
+    }
+
     /// numpy's `arr_interp` for one point, branch for branch.
     pub fn interp(&self, t: f64) -> f64 {
         let (dx, dy) = (&self.x, &self.y);
@@ -328,6 +360,66 @@ fn line(slope: f64, dx: f64, y: f64) -> f64 {
         slope.mul_add(dx, y)
     } else {
         slope * dx + y
+    }
+}
+
+/// The "Events" stimulus as both models hold it: one EPSG-shaped
+/// conductance per event, each at its own compartment and voltage
+/// (`multi.events_current`, `synaptic.event_currents`).
+#[derive(Clone, Debug)]
+pub(crate) struct EventInputs {
+    pub(crate) onset: Vec<f64>,
+    /// Each event's compartment, as the model's constructor mapped it.
+    pub(crate) k: Vec<usize>,
+    /// `amp * g`: numpy multiplies the run's `I` into each peak first, so
+    /// folding it in once keeps the bits and saves a multiply a call.
+    pub(crate) scale_g: Vec<f64>,
+    pub(crate) e_rev: Vec<f64>,
+    pub(crate) w: Vec<Epsg>,
+}
+
+impl EventInputs {
+    /// Validates `table` (every column one entry per event, at least one
+    /// event) and maps each event's `k` through `compartment`.
+    pub(crate) fn new(
+        table: &Option<EventTable>,
+        amp: f64,
+        compartment: impl Fn(i64) -> Result<usize, CoreError>,
+    ) -> Result<Self, CoreError> {
+        let Some(ev) = table else {
+            return Err(CoreError::new("Events needs an event table"));
+        };
+        let count = ev.t.len();
+        if count == 0 {
+            return Err(CoreError::new("Events needs at least one event"));
+        }
+        for (name, len) in [
+            ("k", ev.k.len()),
+            ("g", ev.g.len()),
+            ("rise", ev.rise.len()),
+            ("decay", ev.decay.len()),
+            ("inv_peak", ev.inv_peak.len()),
+            ("e_rev", ev.e_rev.len()),
+        ] {
+            if len != count {
+                return Err(CoreError::new(format!(
+                    "events {name} has {len} entries, expected {count}"
+                )));
+            }
+        }
+        Ok(EventInputs {
+            onset: ev.t.clone(),
+            k: ev
+                .k
+                .iter()
+                .map(|&k| compartment(k))
+                .collect::<Result<_, _>>()?,
+            scale_g: ev.g.iter().map(|g| amp * g).collect(),
+            e_rev: ev.e_rev.clone(),
+            w: (0..count)
+                .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
+                .collect(),
+        })
     }
 }
 
@@ -391,17 +483,7 @@ enum Stim {
         b: usize,
         w: Epsg,
     },
-    /// The "Events" stimulus: one EPSG-shaped conductance per event, each at
-    /// its own compartment and voltage (`multi.events_current`).
-    Events {
-        onset: Vec<f64>,
-        k: Vec<usize>,
-        /// `scale * g`: numpy multiplies the run's `I` into each peak first,
-        /// so folding it in once keeps the bits and saves a multiply a call.
-        scale_g: Vec<f64>,
-        e_rev: Vec<f64>,
-        w: Vec<Epsg>,
-    },
+    Events(EventInputs),
 }
 
 impl Stim {
@@ -525,13 +607,13 @@ impl Stim {
                 total[b] += ib;
                 return;
             }
-            Stim::Events {
+            Stim::Events(EventInputs {
                 ref onset,
                 ref k,
                 ref scale_g,
                 ref e_rev,
                 ref w,
-            } => {
+            }) => {
                 // np.bincount(k, weights=-i / sa[k], minlength=n): a fresh
                 // zero per compartment, each event added in list order, then
                 // the sums added to every compartment (an exact 0.0 where no
@@ -621,13 +703,13 @@ impl Stim {
                 f(a, amp * on0 * w.unitary(te) / sa[a]);
                 f(b, amp * on1 * w.unitary(te - td) / sa[b]);
             }
-            Stim::Events {
+            Stim::Events(EventInputs {
                 ref onset,
                 ref k,
                 ref scale_g,
                 ref w,
                 ..
-            } => {
+            }) => {
                 // -(scale g (e_rev - V) g(t - onset)) / sa[k], per event
                 for e in 0..onset.len() {
                     let ke = k[e];
@@ -848,11 +930,7 @@ impl MultiRhs {
             diff,
             ref events,
         } = *spec;
-        let w = Epsg {
-            inv_peak: epsg.0,
-            decay: epsg.1,
-            rise: epsg.2,
-        };
+        let w = Epsg::from(epsg);
         let slope = 1.0 / (stop - start);
         let stim = match stim_type.as_str() {
             "none" => Stim::None,
@@ -879,18 +957,7 @@ impl MultiRhs {
                 two_pi_f: 2.0 * std::f64::consts::PI * f,
             },
             "Synaptic" | "SynapticPair" => {
-                let (Some(x), Some(y)) = (t_syn, g_syn) else {
-                    return Err(CoreError::new(format!("{stim_type} needs t_syn and g_syn")));
-                };
-                let table = Table {
-                    x: x.clone(),
-                    y: y.clone(),
-                };
-                if table.x.is_empty() || table.x.len() != table.y.len() {
-                    return Err(CoreError::new(
-                        "t_syn and g_syn must be non-empty and the same length",
-                    ));
-                }
+                let table = Table::from_columns(stim_type, t_syn, g_syn)?;
                 let diff = if stim_type == "SynapticPair" {
                     Some(diff.ok_or_else(|| CoreError::new("SynapticPair needs diff"))?)
                 } else {
@@ -927,47 +994,7 @@ impl MultiRhs {
                 b: index("k2", k2, n)?,
                 w,
             },
-            "Events" => {
-                let Some(ev) = events else {
-                    return Err(CoreError::new("Events needs an event table"));
-                };
-                let count = ev.t.len();
-                if count == 0 {
-                    return Err(CoreError::new("Events needs at least one event"));
-                }
-                for (name, v) in [
-                    ("g", &ev.g),
-                    ("rise", &ev.rise),
-                    ("decay", &ev.decay),
-                    ("inv_peak", &ev.inv_peak),
-                    ("e_rev", &ev.e_rev),
-                ] {
-                    check_len(&format!("events {name}"), v, count)?;
-                }
-                if ev.k.len() != count {
-                    return Err(CoreError::new(format!(
-                        "events k has {} entries, expected {count}",
-                        ev.k.len()
-                    )));
-                }
-                Stim::Events {
-                    onset: ev.t.clone(),
-                    k: ev
-                        .k
-                        .iter()
-                        .map(|&i| index("events k", i, n))
-                        .collect::<Result<Vec<_>, _>>()?,
-                    scale_g: ev.g.iter().map(|g| amp * g).collect(),
-                    e_rev: ev.e_rev.clone(),
-                    w: (0..count)
-                        .map(|e| Epsg {
-                            inv_peak: ev.inv_peak[e],
-                            decay: ev.decay[e],
-                            rise: ev.rise[e],
-                        })
-                        .collect(),
-                }
-            }
+            "Events" => Stim::Events(EventInputs::new(events, amp, |i| index("events k", i, n))?),
             other => return Err(CoreError::new(format!("unknown stim_type {other:?}"))),
         };
         Ok(MultiRhs {
@@ -1187,28 +1214,24 @@ impl MultiRhs {
     }
 }
 
-/// The Jacobian pattern of an unbranched chain of `n` compartments, as
-/// `multi._chain_jac_sparsity` (`n` = 45 there): see [`tree_jac_sparsity`].
+/// The Jacobian pattern of an unbranched chain of `n` compartments with six
+/// gates each, as `multi._chain_jac_sparsity` (`n` = 45 there): see
+/// [`tree_jac_sparsity`].
 pub fn chain_jac_sparsity(n: usize) -> (Vec<usize>, Vec<usize>) {
     let parent: Vec<usize> = (0..n.saturating_sub(1)).collect();
     let child: Vec<usize> = (1..n).collect();
-    tree_jac_sparsity(n, &parent, &child)
+    tree_jac_sparsity(n, &parent, &child, 6)
 }
 
-/// The Jacobian pattern of a tree, as `multi._tree_jac_sparsity`.
+/// The Jacobian pattern of a tree with `ng` gates per compartment (6, or 7
+/// with the M gate), as `multi._tree_jac_sparsity(..., gates=ng)`.
 ///
-/// The state is V then the six gates, 7n long. dV couples to its own V, to
-/// each V it shares an edge (`parent[e]`, `child[e]`) with, and to its own
-/// gates; each gate to its own V and itself. Returns `(rows, cols)` in
+/// The state is V then the gates, (1 + ng) n long. dV couples to its own V,
+/// to each V it shares an edge (`parent[e]`, `child[e]`) with, and to its
+/// own gates; each gate to its own V and itself. Returns `(rows, cols)` in
 /// column-major (CSC) order: columns ascending, rows ascending within a
 /// column, each entry once.
-pub fn tree_jac_sparsity(n: usize, parent: &[usize], child: &[usize]) -> (Vec<usize>, Vec<usize>) {
-    tree_jac_sparsity_gates(n, parent, child, 6)
-}
-
-/// [`tree_jac_sparsity`] with `ng` gates per compartment (7 with the M
-/// gate, as `multi._tree_jac_sparsity(..., gates=7)`).
-pub fn tree_jac_sparsity_gates(
+pub fn tree_jac_sparsity(
     n: usize,
     parent: &[usize],
     child: &[usize],
@@ -1781,7 +1804,7 @@ pub(crate) mod tests {
         for (name, rhs, t) in stim_models().into_iter().chain(m_models()) {
             let n = rhs.n();
             let ns = rhs.nstates();
-            let (rows, cols) = tree_jac_sparsity_gates(n, &rhs.parent, &rhs.child, rhs.gates());
+            let (rows, cols) = tree_jac_sparsity(n, &rhs.parent, &rhs.child, rhs.gates());
             let mut slot = vec![None; ns * ns];
             for (e, (&r, &c)) in rows.iter().zip(&cols).enumerate() {
                 slot[r * ns + c] = Some(e);
@@ -1868,7 +1891,7 @@ pub(crate) mod tests {
         let rhs = model();
         assert_eq!((rhs.gates(), rhs.nstates()), (6, 7 * 45));
         assert_eq!(
-            tree_jac_sparsity_gates(45, &rhs.parent, &rhs.child, 6),
+            tree_jac_sparsity(45, &rhs.parent, &rhs.child, 6),
             chain_jac_sparsity(45)
         );
         let m = MultiRhs::new(m_params(false), &StimSpec::default()).unwrap();
@@ -1918,7 +1941,7 @@ pub(crate) mod tests {
         rhs.g_ax = (0..rhs.parent.len())
             .map(|e| 1e-8 * (1.0 + 0.1 * e as f64))
             .collect();
-        let (rows, cols) = tree_jac_sparsity(45, &rhs.parent, &rhs.child);
+        let (rows, cols) = tree_jac_sparsity(45, &rhs.parent, &rhs.child, 6);
         let x = state();
         let mut jac = vec![0.0; rows.len()];
         rhs.jacobian(5.1, &x, &mut jac);
@@ -2046,9 +2069,9 @@ pub(crate) mod tests {
         let chain = chain_jac_sparsity(n);
         let parent: Vec<usize> = (0..n - 1).collect();
         let child: Vec<usize> = (1..n).collect();
-        assert_eq!(tree_jac_sparsity(n, &parent, &child), chain);
+        assert_eq!(tree_jac_sparsity(n, &parent, &child, 6), chain);
         // compartment 2 also feeds a branch compartment 44 (edge 2 -> 44)
-        let (rows, cols) = tree_jac_sparsity(n, &[0, 1, 2, 2], &[1, 2, 3, 44]);
+        let (rows, cols) = tree_jac_sparsity(n, &[0, 1, 2, 2], &[1, 2, 3, 44], 6);
         let col2: Vec<usize> = (0..rows.len())
             .filter(|&e| cols[e] == 2)
             .map(|e| rows[e])
@@ -2061,7 +2084,10 @@ pub(crate) mod tests {
         let rhs = events_model(1.0);
         let n = rhs.n();
         let (parent, child) = rhs.edges();
-        assert_eq!(tree_jac_sparsity(n, parent, child), chain_jac_sparsity(n));
+        assert_eq!(
+            tree_jac_sparsity(n, parent, child, 6),
+            chain_jac_sparsity(n)
+        );
         // and the claim behind it: an event reads and drives only its own
         // compartment, so dV of the soma and of compartment 10 does not move
         // when the voltage of a compartment that is not their neighbour does
@@ -2089,13 +2115,13 @@ pub(crate) mod tests {
         // EPSG pair whose second waveform lies beyond the horizon.
         let single = |stim| MultiRhs { stim, ..model() };
         let w = default_epsg();
-        let event = single(Stim::Events {
+        let event = single(Stim::Events(EventInputs {
             onset: vec![5.0],
             k: vec![0],
             scale_g: vec![100.0 * 1.0],
             e_rev: vec![0.0],
             w: vec![w],
-        });
+        }));
         let pair = single(Stim::EpsgPair {
             start: 5.0,
             td: 14.0,
