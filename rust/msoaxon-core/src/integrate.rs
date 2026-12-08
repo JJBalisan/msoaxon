@@ -467,8 +467,10 @@ impl Tree {
     /// zero, not finite or under the floor.
     fn factor(&mut self) -> bool {
         let (n, ng) = (self.n, self.ng);
-        self.m.fill(0.0);
-        for (&s, v) in self.slot.iter().zip(self.a.triplet_iter().1) {
+        // the values in CSC order (one batch: `set_sparsity` builds no tree
+        // otherwise), without `triplet_iter`'s two allocations; they fill
+        // every slot, since the pattern only changes through `set_sparsity`
+        for (&s, &v) in self.slot.iter().zip(self.a.inner()[0].val()) {
             self.m[s] = v;
         }
         let (diag, rest) = self.m.split_at(n);
@@ -478,13 +480,17 @@ impl Tree {
         let (up, down) = rest.split_at(n);
         let s = &mut self.piv;
         s.copy_from_slice(diag);
-        // each gate's row eliminates on its own, into its V's diagonal
-        for g in 0..ng * n {
-            if !(d[g] != 0.0 && d[g].is_finite()) {
-                return false;
+        // each gate's row eliminates on its own, into its V's diagonal;
+        // the gates are ng blocks of n: gate g = k n + i is compartment i's
+        for k in 0..ng {
+            for (i, s) in s.iter_mut().enumerate() {
+                let g = k * n + i;
+                if !(d[g] != 0.0 && d[g].is_finite()) {
+                    return false;
+                }
+                self.rd[g] = 1.0 / d[g];
+                *s -= f[g] * e[g] * self.rd[g];
             }
-            self.rd[g] = 1.0 / d[g];
-            s[g % n] -= f[g] * e[g] * self.rd[g];
         }
         // then the tree, leaves first, each node into its parent
         for &i in self.order.iter().rev() {
@@ -513,8 +519,12 @@ impl Tree {
             (e, f, up, down)
         };
         let (bv, bg) = b.split_at_mut(n);
-        for g in 0..ng * n {
-            bv[g % n] -= f[g] * self.rd[g] * bg[g];
+        // the gates are ng blocks of n: gate g = k n + i is compartment i's
+        for k in 0..ng {
+            for (i, bv) in bv.iter_mut().enumerate() {
+                let g = k * n + i;
+                *bv -= f[g] * self.rd[g] * bg[g];
+            }
         }
         for &i in self.order.iter().rev() {
             let p = self.parent[i];
@@ -527,8 +537,11 @@ impl Tree {
             let coupled = if p == ROOT { 0.0 } else { down[i] * bv[p] };
             bv[i] = (bv[i] - coupled) / self.piv[i];
         }
-        for g in 0..ng * n {
-            bg[g] = self.rd[g] * (bg[g] - e[g] * bv[g % n]);
+        for k in 0..ng {
+            for (i, bv) in bv.iter().enumerate() {
+                let g = k * n + i;
+                bg[g] = self.rd[g] * (bg[g] - e[g] * bv);
+            }
         }
     }
 }
