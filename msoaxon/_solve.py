@@ -315,6 +315,15 @@ def integrate(
         ys.append(sol_y)
         y = sol_y[:, -1]
         first = 1
+    run_segments = getattr(rhs, "run_segments", None)
+    if run_segments is not None:  # mode="native": the loop below, in Rust
+        t, sol_y, _ = run_segments(
+            edges[first:], y, rtol, atol, max_step, stop_event
+        )
+        if not first:
+            return t, sol_y
+        # drop the duplicated segment start, as below
+        return np.concatenate([ts[0], t[1:]]), np.vstack([ys[0].T, sol_y[1:]])
     for i in range(first, len(edges) - 1):
         t, sol_y, stopped = _segment(
             rhs,

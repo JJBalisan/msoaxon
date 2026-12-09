@@ -401,13 +401,15 @@ right-hand side and `mode="exact"` the numpy reference, by argument or
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints,
 keeps the pre-stimulus cache (keyed with the mode, so a native prefix never
-serves a fast run) and builds the two event closures; `_solve._segment` hands
-each segment to `_fast.Native.segment`, which calls
-`msoaxon_fast.Integrator.run` (`rust/msoaxon-core/src/integrate.rs`). Rust then does every
-step, Newton iteration, Jacobian, LU and event test of the segment and returns
-the whole trajectory at once: the segment start, every accepted step, and the
-end (`t_end` exactly) or the event. The integrator is built once per right-hand
-side and reused for every segment of the run.
+serves a fast run) and builds the two event closures; `_solve.integrate` hands
+every segment after the cached prefix to `_fast.Native.run_segments`, one call
+to `msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
+Rust then runs the segment loop: each segment from the last state of the one
+before, every step, Newton iteration, Jacobian, LU and event test, until
+`t_end` (exactly) or an event, and returns the whole trajectory at once: the
+start, every accepted step, and the end or the event. The prefix itself is one
+`_fast.Native.segment` call. The integrator is built once per right-hand side
+and reused for every segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
 bit any other mode. It is judged as the contract says: `tests/test_golden.py`

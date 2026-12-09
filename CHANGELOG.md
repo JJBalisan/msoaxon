@@ -103,9 +103,20 @@ moves and no computed result moves.
 - The #28 port's segment rules (PR 4): `msoaxon-core`'s `segments` module
   has `breakpoints`, `input_end` and `pre_stimulus_is_quiet`, equal to
   `_solve`'s on every argument `tests/test_segments.py` tries (P5). Nothing
-  calls them yet: the whole-run driver (PR 5) will. Results unchanged.
+  calls them yet: Python still computes the breakpoints the whole-run
+  driver (PR 5) runs between. Results unchanged.
 
 ### Changed
+
+- Native mode runs each model run's segment loop in Rust (#28 port, PR 5):
+  `_solve.integrate` makes one call to
+  `msoaxon_fast.Integrator.run_segments` for every segment after the cached
+  pre-stimulus prefix, not one call per segment. Every computed result is
+  unchanged to the bit (`tests/test_driver.py` holds it to the Python loop
+  for every golden case and stop). The P1 port test in
+  `tests/test_parity.py` is no longer an expected failure. A diffsol failure
+  is still `RuntimeError("integration failed on [a, b]: diffsol: ...")`, but
+  Rust raises it directly, without a chained `ValueError`.
 
 - Native mode is about 20% faster on `benchmark_search.py`'s 20 searches
   (1.99 s to 1.60 s, median of 5, linux x86_64), with every computed

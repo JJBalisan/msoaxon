@@ -3,14 +3,13 @@
 Runs the Python reference (mode="exact") on a golden case and compares it
 with the port at the golden-trace tolerance (decision A4). The port is the
 crate driving a whole run, reached through the PyO3 binding (msoaxon_fast,
-Q6): its entry point, PORT_ENTRY, arrives with the whole-run driver in PR 5.
-Until then the comparison is a strict expected failure: it turns red the
-day the port starts agreeing, and the xfail then comes off.
+Q6): since PR 5, native mode's _solve.integrate makes one call to the
+crate's whole-run driver, msoaxon_fast.Integrator.run_segments, per run.
 
 PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
 scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
-"parity fixtures" workflow on ubuntu-24.04, Q4). Until PR 5 the run checked
-against them is today's native mode; TOLERANCES is D8's table. They are
+"parity fixtures" workflow on ubuntu-24.04, Q4). The run checked against
+them is native mode, the port; TOLERANCES is D8's table. They are
 slow, need the fast extra, and skip while no fixtures are committed.
 
 The port test needs the fast extra:
@@ -52,8 +51,6 @@ TOLERANCES = {
 }
 
 CASE = "multi/EPSG"
-# msoaxon_fast's whole-run entry point, added by PR 5 (name set there)
-PORT_ENTRY = "run_case"
 
 
 class PortMismatchError(AssertionError):
@@ -121,10 +118,20 @@ def compare(got, want, tol=None):
             raise PortMismatchError(f"{key}: {e}") from None
 
 
-def port_trace(case):
-    """The port's trace for case, or None when it is not ported."""
-    entry = getattr(_fast._import_ext(), PORT_ENTRY, None)
-    return None if entry is None else entry(case)
+def port_trace(case, monkeypatch):
+    """The port's trace for case: native mode, through the whole-run driver."""
+    calls = []
+    real = _fast.Native.run_segments
+
+    def spy(self, *args):
+        calls.append(args)
+        return real(self, *args)
+
+    monkeypatch.setattr(_fast.Native, "run_segments", spy)
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    trace = test_golden.sample(case, mode="native")
+    assert len(calls) == 1, "the run did not go through run_segments once"
+    return trace
 
 
 @pytest.fixture(scope="module")
@@ -149,10 +156,7 @@ def test_compare_rejects_a_perturbed_trace(golden):
 @pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
 )
-@pytest.mark.xfail(
-    raises=PortMismatchError, strict=True, reason="no whole-run port yet (PR 5)"
-)
-def test_port_matches_python_reference(golden):
+def test_port_matches_python_reference(golden, monkeypatch):
     want = test_golden.sample(CASE, mode="exact")
     # the reference still matches the committed golden trace; a failure
     # here is a real one, not the expected PortMismatch
@@ -160,7 +164,7 @@ def test_port_matches_python_reference(golden):
         compare(want, golden[CASE])
     except PortMismatchError as e:
         pytest.fail(f"reference drifted from the golden trace: {e}")
-    compare(port_trace(CASE), want)
+    compare(port_trace(CASE, monkeypatch), want)
 
 
 def test_tolerance_table_covers_p1_to_p4():
@@ -373,7 +377,7 @@ def test_fixtures_name_their_runner(fixtures):
 )
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
 def test_native_matches_fixtures(fixtures, check, monkeypatch):
-    # until PR 5 the port is today's native mode, driven by Python
+    # the port: native mode, each run one call to the Rust driver (PR 5)
     monkeypatch.setenv(_fast.MODE_ENV, "native")
     got = runpy.run_path(str(PARITY))["CHECKS"][check]()
     compare_check(check, got, fixtures[check])
