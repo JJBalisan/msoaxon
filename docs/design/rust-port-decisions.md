@@ -122,8 +122,12 @@ inputs (A6).
 
 ## Open questions for JJ
 
-None open: D1-D9, Q1-Q6 and N1-N4 are answered (above). New ones go here
-as they come up.
+D1-D9, Q1-Q6 and N1-N4 are answered (above). Pending:
+
+- API1-API9, the new Python API (D2b, N2; plan row 15a): scope, namespace,
+  names, how the model is passed, return types, units, mode, the #88 batch
+  entry point and its seeds. Options with sample calls and a recommendation
+  each in `docs/design/api-options.md`; 15b waits on the answers.
 
 ## Log
 
@@ -154,3 +158,5 @@ as they come up.
   both modes give 11559.45 at every tolerance from 3e-11 down to 1e-12 (a
   reviewer's sweep, 7 Dec: 3e-11, 2e-11, 1.5e-11, 1e-11, 7e-12, 5e-12,
   3e-12, 2e-12, 1e-12), so 1e-11 is not a lone point of agreement.
+- 9 Dec 2026: PR 15a: the new API's options written up
+  (`docs/design/api-options.md`); API1-API9 pending with JJ.
