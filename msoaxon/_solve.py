@@ -1,7 +1,7 @@
 """ode15s stand-in: scipy BDF, split at stimulus breakpoints."""
 
 from collections.abc import Callable, Hashable
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import integrate as scipy_integrate
@@ -30,6 +30,14 @@ EPSG_TAIL = 20
 # runs as spikes.
 SETTLED_FRACTION = 0.5
 SPIKE_TEST_FRACTION = 0.75
+
+
+class Decision(NamedTuple):
+    """A run that stops on spikes, read out (spike_decision)."""
+
+    spiked: bool  # ended before t_end, axon - soma above the test
+    peak: float  # the largest axon - soma of the run [mV]
+    t_last: float  # where the run ended [ms]
 
 
 def breakpoints(
@@ -295,7 +303,8 @@ def integrate(
     jac_sparsity: Any = None,
     quiet: tuple[Hashable, Rhs] | None = None,
     stop_event: Event | list[Event] | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
+    decide: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | Decision:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
     Like ode15s without a tspan vector, the output is every accepted
@@ -319,9 +328,13 @@ def integrate(
             (spike_event and settled_event); integration ends where one
             fires, so the returned t ends before t_end. Not applied to
             the cached quiet prefix, where there is no input to drive it.
+        decide: Return spike_decision()'s Decision for the spike
+            event in stop_event, not (t, y); native mode computes it in
+            Rust, and no trajectory crosses the binding.
 
     Returns:
-        (t, y) with y shaped (n_times, n_states).
+        (t, y) with y shaped (n_times, n_states); with decide, a
+        Decision.
 
     Raises:
         RuntimeError: If the solver fails on a segment.
@@ -338,31 +351,79 @@ def integrate(
         ys.append(sol_y)
         y = sol_y[:, -1]
         first = 1
+    spike = _spike_spec(stop_event) if decide else None
+    decide_segments = getattr(rhs, "decide_segments", None)
+    if decide and decide_segments is not None:  # native: no trajectory back
+        spiked, peak, t_last = decide_segments(
+            edges[first:], y, rtol, atol, max_step, stop_event
+        )
+        if first:  # the prefix's rows count towards the peak too
+            prefix = spike_decision(ts[0], ys[0].T, *spike, t_end).peak
+            peak = float(np.max([prefix, peak]))
+        return Decision(spiked, peak, t_last)
     run_segments = getattr(rhs, "run_segments", None)
     if run_segments is not None:  # mode="native": the loop below, in Rust
         t, sol_y, _ = run_segments(
             edges[first:], y, rtol, atol, max_step, stop_event
         )
-        if not first:
-            return t, sol_y
-        # drop the duplicated segment start, as below
-        return np.concatenate([ts[0], t[1:]]), np.vstack([ys[0].T, sol_y[1:]])
-    for i in range(first, len(edges) - 1):
-        t, sol_y, stopped = _segment(
-            rhs,
-            edges[i],
-            edges[i + 1],
-            y,
-            rtol,
-            atol,
-            max_step,
-            jac_sparsity,
-            stop_event,
-        )
-        skip = 0 if i == 0 else 1  # drop the duplicated segment start
-        ts.append(t[skip:])
-        ys.append(sol_y[:, skip:])
-        y = sol_y[:, -1]
-        if stopped:
-            break
-    return np.concatenate(ts), np.concatenate(ys, axis=1).T
+        if first:  # drop the duplicated segment start, as below
+            t = np.concatenate([ts[0], t[1:]])
+            sol_y = np.vstack([ys[0].T, sol_y[1:]])
+    else:
+        for i in range(first, len(edges) - 1):
+            t, sol_y, stopped = _segment(
+                rhs,
+                edges[i],
+                edges[i + 1],
+                y,
+                rtol,
+                atol,
+                max_step,
+                jac_sparsity,
+                stop_event,
+            )
+            skip = 0 if i == 0 else 1  # drop the duplicated segment start
+            ts.append(t[skip:])
+            ys.append(sol_y[:, skip:])
+            y = sol_y[:, -1]
+            if stopped:
+                break
+        t, sol_y = np.concatenate(ts), np.concatenate(ys, axis=1).T
+    return spike_decision(t, sol_y, *spike, t_end) if decide else (t, sol_y)
+
+
+def _spike_spec(stop_event: Event | list[Event] | None) -> tuple[int, float]:
+    """The spike event's (axon_col, factor), for integrate(decide=True).
+
+    Raises:
+        ValueError: If stop_event has no spike event.
+    """
+    events = (
+        stop_event if isinstance(stop_event, list | tuple) else [stop_event]
+    )
+    for event in events:
+        spec = getattr(event, "spec", None)
+        if spec is not None and spec[0] == "spike":
+            return int(spec[1]), float(spec[2])
+    raise ValueError("decide=True needs a spike_event in stop_event")
+
+
+def spike_decision(
+    t: np.ndarray, y: np.ndarray, axon_col: int, factor: float, t_end: float
+) -> Decision:
+    """Reads a run that stops on spikes.
+
+    Spiked: the run ended before t_end with axon - soma above
+    SPIKE_TEST_FRACTION * factor (_dispatch.spikes() explains the
+    fraction).
+
+    Args:
+        t: The output times.
+        y: The states, shaped (n_times, n_states).
+        axon_col: The state column of the compared compartment.
+        factor: The spike criterion: axon - soma [mV].
+        t_end: End of the run [ms].
+    """
+    margin = y[:, axon_col] - y[:, 0]
+    spiked = bool(t[-1] < t_end and margin[-1] > SPIKE_TEST_FRACTION * factor)
+    return Decision(spiked, float(margin.max()), float(t[-1]))

@@ -411,7 +411,10 @@ comes from Rust's own cache (`msoaxon_fast.Integrator.quiet_prefix`,
 `rust/msoaxon-core/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
 compared by their bits. `_solve.quiet_cache_len()` and
-`_solve.clear_quiet_cache()` cover both caches. The integrator is built once per right-hand side
+`_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
+(`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
+`_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
+(spiked, peak, t_last), so no trajectory crosses the binding. The integrator is built once per right-hand side
 and reused for every segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for

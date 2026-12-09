@@ -116,3 +116,32 @@ def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
         assert len(_solve._QUIET_CACHE) == 1
     _solve.clear_quiet_cache()
     assert _solve.quiet_cache_len() == 0
+
+
+@pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+@pytest.mark.parametrize("amp", [100, 30])
+@pytest.mark.parametrize("stop", [SPIKE, SETTLED])
+def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop, monkeypatch):
+    # PR 7 (P5 for the stop test): Rust reads the run as spike_decision does
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    args = ("EPSGpair", 5, 5.1, amp, 3, "active-full", 20, -68.0, 1)
+    col = 2 if model is multi.mso_axon else 1
+
+    def run(**kw):
+        return model(*args, mode="native", **stop, **kw)
+
+    got = run(_decide=True)
+    assert type(got) is _solve.Decision
+    with monkeypatch.context() as m:  # the Python reading of the same run
+        m.delattr(_fast.Native, "decide_segments")
+        assert run(_decide=True) == got
+    t, x = run()
+    assert _solve.spike_decision(t, x, col, 20.0, 20) == got
+    assert got.spiked == (amp == 100)
+
+
+def test_a_decision_needs_a_spike_stop():
+    with pytest.raises(ValueError, match="needs a spike_event"):
+        multi.mso_axon(
+            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, _decide=True
+        )

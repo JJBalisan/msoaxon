@@ -1159,7 +1159,8 @@ def two_cpt(
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
     gKHT2: float | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
+    _decide: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs the two-compartment model.
 
     Arguments are as in mso_axon (see its docstring for what start, stop
@@ -1268,6 +1269,10 @@ def two_cpt(
         soma_klt_to_m: Swap the soma's KLT for M too (get_params).
         gKHT2: The axon compartment's KHT conductance [nS] (#85; default
             0, none; see get_params).
+
+        _decide: Private, for _dispatch's spike tests: return
+            _solve.spike_decision's Decision instead of (t, x),
+            computed in Rust in native mode. Needs stop_on_spike.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
@@ -1386,4 +1391,5 @@ def two_cpt(
         stop_event=_common._stops(
             dv, 1, stop_on_spike, stop_when_settled, stim_type, s
         ),
+        decide=_decide,
     )

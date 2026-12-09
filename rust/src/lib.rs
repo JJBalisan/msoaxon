@@ -439,41 +439,34 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<RunArrays<'py>> {
-        let y0 = to_vec(&y0);
-        let n = y0.len();
-        let events = integrate::Events {
-            spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
-            settled: settled.map(|(t_off, axon_col, threshold)| integrate::Settled {
-                t_off,
-                axon_col,
-                threshold,
-            }),
-        };
-        for col in [
-            events.spike.map(|s| s.axon_col),
-            events.settled.map(|s| s.axon_col),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if col >= n {
-                return Err(PyValueError::new_err(format!(
-                    "axon_col={col} is not in 0..{n}"
-                )));
-            }
-        }
-        if edges.len() < 2 {
-            return Err(PyValueError::new_err(format!(
-                "need two edges or more, got {}",
-                edges.len()
-            )));
-        }
-        let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
-        });
-        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        let n = y0.len()?;
+        let (run, _) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
         run_arrays(py, &run.t, &run.y, run.stopped, n)
+    }
+
+    /// run_segments, read out as `_solve.spike_decision` reads its (t, y):
+    /// (spiked, peak, t_last) from the run's rows, with the spike event's
+    /// axon_col and factor and edges[-1] as t_end; no trajectory crosses
+    /// the binding.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn decide_segments<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        edges: Vec<f64>,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: Option<(f64, usize, f64)>,
+    ) -> PyResult<(bool, f64, f64)> {
+        let n = y0.len()?;
+        let tols = (rtol, atol, max_step);
+        let (run, events) = self.solve(py, y0, &edges, tols, Some(spike), settled)?;
+        let spike = events.spike.expect("spike was given");
+        let (spiked, peak) = run.decision(n, &spike, edges[edges.len() - 1]);
+        Ok((spiked, peak, run.t[run.t.len() - 1]))
     }
 
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
@@ -524,6 +517,56 @@ impl Integrator {
     #[getter]
     fn nnz(&self) -> usize {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
+    }
+}
+
+impl Integrator {
+    /// run_segments' checks and solve: the events from `_solve`'s specs,
+    /// their columns checked against y0, and two edges or more.
+    fn solve(
+        &self,
+        py: Python<'_>,
+        y0: PyReadonlyArray1<'_, f64>,
+        edges: &[f64],
+        (rtol, atol, max_step): (f64, f64, f64),
+        spike: Option<(usize, f64)>,
+        settled: Option<(f64, usize, f64)>,
+    ) -> PyResult<(integrate::Run, integrate::Events)> {
+        let y0 = to_vec(&y0);
+        let n = y0.len();
+        let events = integrate::Events {
+            spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
+            settled: settled.map(|(t_off, axon_col, threshold)| integrate::Settled {
+                t_off,
+                axon_col,
+                threshold,
+            }),
+        };
+        for col in [
+            events.spike.map(|s| s.axon_col),
+            events.settled.map(|s| s.axon_col),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if col >= n {
+                return Err(PyValueError::new_err(format!(
+                    "axon_col={col} is not in 0..{n}"
+                )));
+            }
+        }
+        if edges.len() < 2 {
+            return Err(PyValueError::new_err(format!(
+                "need two edges or more, got {}",
+                edges.len()
+            )));
+        }
+        let run = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
+        });
+        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        Ok((run, events))
     }
 }
 

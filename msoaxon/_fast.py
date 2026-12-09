@@ -425,6 +425,27 @@ class Native:
         t, ys, stopped = self._run([a, b], y, rtol, atol, max_step, events)
         return t, ys.T, stopped
 
+    def decide_segments(
+        self,
+        edges: list[float],
+        y: np.ndarray,
+        rtol: float,
+        atol: float,
+        max_step: float,
+        events: object,
+    ) -> tuple[bool, float]:
+        """run_segments(), read out in Rust as _solve.spike_decision reads.
+
+        Returns (spiked, peak) for the spike event in `events`, with
+        edges[-1] as t_end; no trajectory crosses the binding.
+
+        Raises:
+            As run_segments().
+        """
+        return self._run(
+            edges, y, rtol, atol, max_step, events, "decide_segments"
+        )
+
     def quiet_prefix(
         self,
         key: Hashable,
@@ -495,10 +516,12 @@ class Native:
         atol: float,
         max_step: float,
         events: object,
-    ) -> tuple[np.ndarray, np.ndarray, bool]:
-        """run_segments(), which segment() calls too.
+        method: str = "run_segments",
+    ) -> object:
+        """run_segments(), which segment() and decide_segments() call too.
 
-        Two names for one body, so a spy on either sees only its callers.
+        Names for one body, so a spy on one sees only its callers; `method`
+        is the msoaxon_fast.Integrator method that solves.
         """
         spike = settled = None
         if events is not None and not isinstance(events, list | tuple):
@@ -514,7 +537,7 @@ class Native:
                 spike = (int(spec[1]), float(spec[2]))
             else:
                 settled = (float(spec[1]), int(spec[2]), float(spec[3]))
-        return self._integrator_for(edges[:2]).run_segments(
+        return getattr(self._integrator_for(edges[:2]), method)(
             np.ascontiguousarray(y, dtype=np.float64),
             [float(e) for e in edges],
             float(rtol),
