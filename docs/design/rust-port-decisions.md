@@ -60,8 +60,9 @@ harness reporting `XFAIL` until the port agrees, then `PASSED`.
 
 ## P9 tolerances (N3a): proposed, awaiting JJ
 
-Measured native against exact, both modes from one commit on one container
-(the cloud session's linux x86_64), each script at its defaults. Spreads are
+Measured native against exact, both modes from one commit on one linux
+x86_64 container, each script at its defaults: the `coincidence` rows on
+9 Dec (7827fef), the `initiation` and `resonance` rows on 6 Dec (#181). Spreads are
 the largest over every value the script reports. "Equal" means equal to the
 bit. Thresholds are in nS, times and windows in us.
 
@@ -70,7 +71,7 @@ bit. Thresholds are in nS, times and windows in us.
 | `coincidence`: `fibre_window_trials`, `half_width`, `itd_sweep`, `trial_spikes` | `event_protocols.py` (fibres 8 repeats x 30 trials; ITD 30 trials) | equal: 566 probabilities, 32 half-widths, both models' ITD curves and summaries | equal spike counts at fixed seeds |
 | `coincidence.probability_trials` | `coincidence_window.py` (200 trials), `inhibition_window.py` (30) | equal: every probability, peak, half-width and centre | equal spike counts at fixed seeds |
 | `coincidence.bilateral_probability` | not measured: no script with a published number calls it | - | equal spike counts, as the other trials; measured in PR 14c |
-| `coincidence.prepulse_thresholds` | `event_protocols.py` | thresholds rel 1.6e-6; rises abs 0.0015 nS (rel 7.3e-4 on a 1.9 nS rise) | thresholds rel 2e-4 (P3c's); rises abs 0.01 nS |
+| `coincidence.prepulse_thresholds` | `event_protocols.py` | thresholds rel 1.6e-6; rises abs 0.0015 nS at most; rel 7.3e-4 at most (0.0014 nS on a 1.95 nS rise) | thresholds rel 2e-4 (P3c's); rises abs 0.01 nS |
 | `coincidence` thresholds over delay (`threshold_curve`, the windows' `th0`) | `coincidence_window.py`, `inhibition_window.py` | rel 4.7e-5 | rel 2e-4 (P3c's) |
 | `coincidence` windows (`window`, `window_edges`) | `coincidence_window.py`, `inhibition_window.py` | half-widths abs 0.29 us (3%: 0.15); signed edges abs 0.68 us | abs 1 us (P3d's 0.5 us does not hold for the inhibition edges) |
 | `coincidence.best_delay` | `inhibition_window.py` | abs 3.5 us (the optimum is flat) | abs 5 us |
