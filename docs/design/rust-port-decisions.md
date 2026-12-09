@@ -145,6 +145,16 @@ deprecation release; where a quantity name equals an old name, 15b must pick
 the new name so that the two never collide (for example `coincidence.threshold`
 stays the old name and `coincidence.coincident_threshold` is new).
 
+Follow-ups (JJ, 9 Dec 2026, on PR 15b-1):
+
+- A quantity name that equals an old name takes a qualifier:
+  `somatic.rheobase_current`, `somatic.ap_amplitude`, and the same pattern
+  for later clashes (e.g. `resonance.sine_threshold_current`).
+- API1 covers the pure helpers too (`soma_on_grid`, `curve_summary`,
+  `find_spikes`, `group_fractions`, `sample_times`, `epsg_train`): each gets
+  a new quantity-style name.
+- `run` (one model run) is top level: `msoaxon.run`.
+
 ## Log
 
 - 30 Nov 2026: project started (review-loop gate 1); skeleton, CI steps and
