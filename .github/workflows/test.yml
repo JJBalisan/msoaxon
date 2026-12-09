@@ -192,10 +192,10 @@ jobs:
         env:
           MPLBACKEND: Agg
       # #28 parity harness: the Python reference against the port through
-      # the binding. Must report XFAIL (strict) until PR 5's whole-run port:
-      # a SKIP or a pass fails this step.
-      - name: Parity harness (no port yet, expected failure)
+      # the binding (PR 5's whole-run driver). Must report the port test
+      # PASSED: a SKIP fails this step.
+      - name: Parity harness (P1 against the port)
         shell: bash
         run: |
-          uv run pytest tests/test_parity.py -n 0 -rxXs | tee parity.txt
-          grep -q '^XFAIL tests/test_parity.py::test_port_matches' parity.txt
+          uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
+          grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
