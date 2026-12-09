@@ -16,6 +16,16 @@ moves and no computed result moves.
 
 ### Added
 
+- `msoaxon.batch(quantity, cells, *, seed, workers, executor, **kw)`, the
+  #88 batch entry point (plan row 15b; API8 (a), API9 (a)): one new-API
+  quantity over a list of `Multi`/`Two` cells, one task per cell through
+  `map_tasks`, a list of dict rows back in the order of the cells. A row
+  holds `model`, the cell's fields, `seed`, the result's fields (a
+  NamedTuple's, or `value`) and `error` (None, or the exception of that
+  cell's run, so one failed run does not lose the rest). Row i's seed is
+  `SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as `seed=`
+  when the quantity takes one, so rows do not depend on the workers and
+  each reruns alone (`tests/test_batch.py`).
 - The new Python API's first names (plan row 15b; options and JJ's answers
   in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
   `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
