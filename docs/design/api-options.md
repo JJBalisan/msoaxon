@@ -366,4 +366,4 @@ as the general form, unless JJ wants a stimulus type decided here too.
 
 ---
 
-Created by Claude Opus 5.5 on 9 December 2026
+Created by Claude on 9 December 2026
