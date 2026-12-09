@@ -389,6 +389,8 @@ pub(crate) struct EventInputs {
     pub(crate) onset: Vec<f64>,
     /// Each event's compartment, as the model's constructor mapped it.
     pub(crate) k: Vec<usize>,
+    /// Each event's peak conductance, as given.
+    pub(crate) g: Vec<f64>,
     /// `amp * g`: numpy multiplies the run's `I` into each peak first, so
     /// folding it in once keeps the bits and saves a multiply a call.
     pub(crate) scale_g: Vec<f64>,
@@ -432,12 +434,21 @@ impl EventInputs {
                 .iter()
                 .map(|&k| compartment(k))
                 .collect::<Result<_, _>>()?,
+            g: ev.g.clone(),
             scale_g: ev.g.iter().map(|g| amp * g).collect(),
             e_rev: ev.e_rev.clone(),
             w: (0..count)
                 .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
                 .collect(),
         })
+    }
+
+    /// The run's `I` for a search's next run: every peak rescaled from the
+    /// table, as building the stimulus with it would.
+    pub(crate) fn set_amp(&mut self, amp: f64) {
+        for (s, g) in self.scale_g.iter_mut().zip(&self.g) {
+            *s = amp * g;
+        }
     }
 }
 
@@ -507,7 +518,7 @@ enum Stim {
 impl Stim {
     /// Sets the amplitude, the run's `I`, as rebuilding the stimulus with
     /// it would; for a search, whose runs differ in nothing else. A
-    /// stimulus without one (none, Synaptic, Events) is an error.
+    /// stimulus without one (none, Synaptic) is an error.
     fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
         match self {
             Stim::Ramp { amp, .. }
@@ -517,6 +528,7 @@ impl Stim {
             | Stim::Epsg { amp, .. }
             | Stim::EpsgPair { amp, .. }
             | Stim::Bilateral { amp, .. } => *amp = to,
+            Stim::Events(e) => e.set_amp(to),
             _ => return Err(CoreError::new("this stimulus has no amplitude to set")),
         }
         Ok(())
@@ -652,6 +664,7 @@ impl Stim {
                 ref scale_g,
                 ref e_rev,
                 ref w,
+                ..
             }) => {
                 // np.bincount(k, weights=-i / sa[k], minlength=n): a fresh
                 // zero per compartment, each event added in list order, then
@@ -2207,6 +2220,7 @@ pub(crate) mod tests {
         let event = single(Stim::Events(EventInputs {
             onset: vec![5.0],
             k: vec![0],
+            g: vec![1.0],
             scale_g: vec![100.0 * 1.0],
             e_rev: vec![0.0],
             w: vec![w],

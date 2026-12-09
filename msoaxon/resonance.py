@@ -231,20 +231,46 @@ def sine_threshold(
     syn = synaptic.SynParams(t_end=t_end, f=f)
     kw = model_kw or {}
 
+    run = (model, "sine", START, stop)
+    return _threshold(run, (node, t_end, v0, syn), kw, guess, ceiling, rel_tol)
+
+
+def _threshold(
+    run: tuple[str, str, float, float],
+    where: tuple[int, float, float, synaptic.SynParams],
+    kw: dict[str, Any],
+    guess: float,
+    ceiling: float,
+    rel_tol: float,
+) -> float:
+    """The smallest amplitude of a run that makes `node` spike.
+
+    In native mode the whole search runs in Rust on one run's setup
+    (_dispatch.search); otherwise _bisect.smallest_crossing over
+    _dispatch.response, with the same values to the bit.
+
+    Args:
+        run: (model, stim, start, stop) of _dispatch.response.
+        where: (node, t_end, v0, syn) of _dispatch.response.
+        kw: Further model keywords.
+        guess: The first amplitude tried.
+        ceiling: The largest amplitude worth trying.
+        rel_tol: The relative tolerance of the threshold.
+
+    Returns:
+        The threshold, or inf if nothing up to `ceiling` spikes.
+    """
+    model, stim, start, stop = run
+    node, t_end, v0, syn = where
+    args = (model, stim, start, stop, guess, node, t_end, v0, 1, syn)
+    if not guess > ceiling:
+        search = _dispatch.search(*args, factor=FACTOR, **kw)
+        if search is not None:
+            return search(guess, ceiling, rel_tol)
+
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
-            model,
-            "sine",
-            START,
-            stop,
-            amp,
-            node,
-            t_end,
-            v0,
-            1,
-            syn,
-            factor=FACTOR,
-            **kw,
+            model, stim, start, stop, amp, *args[5:], factor=FACTOR, **kw
         )
 
     return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
@@ -314,23 +340,8 @@ def epsg_train_threshold(
     syn = synaptic.SynParams(t_end=t_end, events=events)
     kw = model_kw or {}
 
-    def respond(peak: float) -> tuple[bool, float]:
-        return _dispatch.response(
-            model,
-            "Events",
-            START,
-            t_end,
-            peak,
-            node,
-            t_end,
-            v0,
-            1,
-            syn,
-            factor=FACTOR,
-            **kw,
-        )
-
-    return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
+    run = (model, "Events", START, t_end)
+    return _threshold(run, (node, t_end, v0, syn), kw, guess, ceiling, rel_tol)
 
 
 def _call(task: tuple[Callable[..., Any], str, float, dict[str, Any]]) -> Any:

@@ -1053,7 +1053,7 @@ impl<R: Model> Integrator<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::tests::{model, pair_model, state, step_model, synaptic_model};
+    use crate::core::tests::{events_model, model, pair_model, state, step_model, synaptic_model};
     use crate::core::tree_jac_sparsity;
 
     const N: usize = 7 * 45;
@@ -1083,6 +1083,12 @@ mod tests {
         let mut built = Integrator::new(step_model(3.0)).unwrap();
         let got = run(&mut set, &state(), 5.0, 1.0, &ev);
         assert_eq!(got, run(&mut built, &state(), 5.0, 1.0, &ev));
+        // an event table's peaks are rescaled from the table (PR 14b's trains)
+        let mut set = Integrator::new(events_model(1.0)).unwrap();
+        set.problem.eqn.rhs.set_amp(3.0).unwrap();
+        let mut built = Integrator::new(events_model(3.0)).unwrap();
+        let got = run(&mut set, &state(), 7.0, 1.0, &ev);
+        assert_eq!(got, run(&mut built, &state(), 7.0, 1.0, &ev));
         assert!(synaptic_model(0).set_amp(3.0).is_err());
     }
 

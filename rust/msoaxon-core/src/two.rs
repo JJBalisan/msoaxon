@@ -218,7 +218,7 @@ enum Stim {
 impl Stim {
     /// Sets the amplitude, the run's `I`, as rebuilding the stimulus with
     /// it would; for a search, whose runs differ in nothing else. A
-    /// stimulus without one (none, Synaptic, Events) is an error.
+    /// stimulus without one (none, Synaptic) is an error.
     fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
         match self {
             Stim::Step { amp, .. }
@@ -227,6 +227,7 @@ impl Stim {
             | Stim::Sine { amp, .. }
             | Stim::Epsg { amp, .. }
             | Stim::EpsgPair { amp, .. } => *amp = to,
+            Stim::Events(e) => e.set_amp(to),
             _ => return Err(CoreError("this stimulus has no amplitude to set".into())),
         }
         Ok(())
@@ -517,6 +518,7 @@ impl TwoCptRhs {
             ref scale_g,
             ref e_rev,
             ref w,
+            ..
         }) = self.stim
         {
             // synaptic.event_currents, then i[soma].sum(), i[~soma].sum()
