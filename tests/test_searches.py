@@ -1,0 +1,177 @@
+"""P7 for the searches (#28, PR 8): Rust probes the x sequence Python does.
+
+msoaxon-core's `searches` module holds `smallest_firing`, `crossing`,
+`_predict` and `smallest_crossing`, generic over the response; the binding
+runs them over a Python callable. Each test gives Python's search and
+Rust's the same response, records every x each probes, and asserts the
+two sequences, results and errors are identical: on synthetic responses
+(smooth, flat, all-or-none, a plateau) and on the models' own searches
+(coincidence.threshold and window, through a spy on _bisect).
+"""
+
+import itertools
+
+import numpy as np
+import pytest
+
+from msoaxon import _bisect, _fast, coincidence
+
+pytestmark = pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+
+
+def ext():
+    return _fast._ext
+
+
+def recorded(respond):
+    """respond, and the list of the x it is called with."""
+    xs = []
+
+    def call(x):
+        xs.append(x)
+        return respond(x)
+
+    return call, xs
+
+
+def both(search, respond, *args, **kw):
+    """(result or exception, probes) of Python's and Rust's search."""
+    out = []
+    for impl in (getattr(_bisect, search), getattr(ext(), search)):
+        call, xs = recorded(respond)
+        try:
+            got = impl(call, *args, **kw)
+        except Exception as e:  # noqa: BLE001 (compared below)
+            got = (type(e), str(e))
+        out.append((got, xs))
+    return out
+
+
+def assert_same(search, respond, *args, **kw):
+    (py, py_xs), (rs, rs_xs) = both(search, respond, *args, **kw)
+    assert rs_xs == py_xs  # P7: the same x sequence, to the bit
+    np.testing.assert_array_equal(np.asarray(rs, dtype=object), py)
+    return py_xs
+
+
+def power(x0, level, n=6.0):
+    """A smooth response: peak level * (x / x0)^n, spiking from x0."""
+    return lambda x: (x >= x0, level * (x / x0) ** n if x > 0 else 0.0)
+
+
+def plateau(x0, level):
+    """Rises to 0.9 level well below x0, then flat: little to predict from."""
+    return lambda x: (x >= x0, 0.9 * level * min(x / (0.5 * x0), 1.0))
+
+
+def all_or_none(x0):
+    return lambda x: (x >= x0, 0.0)
+
+
+RESPONSES = [
+    *(
+        power(x0, 10.0, n)
+        for x0, n in itertools.product((3.7, 48.0, 1e3), (2, 6))
+    ),
+    plateau(48.0, 10.0),
+    all_or_none(48.0),
+    power(48.0, 19.0, 1.5),
+]
+
+
+@pytest.mark.parametrize("respond", RESPONSES)
+@pytest.mark.parametrize("guess", [1.0, 40.0, 60.0, 500.0])
+@pytest.mark.parametrize("descent", [1.25, 2.0])
+def test_smallest_crossing_probes_as_python(respond, guess, descent):
+    xs = assert_same(
+        "smallest_crossing", respond, guess, 2e3, 1e-4, 10.0, descent=descent
+    )
+    assert xs  # it ran
+
+
+@pytest.mark.parametrize("respond", RESPONSES)
+@pytest.mark.parametrize("guess", [1.0, 40.0, 500.0])
+def test_smallest_firing_probes_as_python(respond, guess):
+    assert_same("smallest_firing", lambda x: respond(x)[0], guess, 2e3, 1e-4)
+
+
+@pytest.mark.parametrize("respond", RESPONSES)
+@pytest.mark.parametrize("log", [False, True])
+def test_crossing_probes_as_python(respond, log):
+    for x_no, x_yes in ((1.0, 1500.0), (1500.0, 1.0)):
+        no, yes = (x_no, x_yes) if not respond(x_no)[0] else (x_yes, x_no)
+        assert_same(
+            "crossing",
+            respond,
+            no,
+            yes,
+            lambda a, b: 1e-3 * abs(b),
+            10.0,
+            [],
+            log,
+        )
+
+
+def test_the_errors_are_pythons():
+    fires = power(48.0, 10.0)
+    for args in [(0.0, 2e3, 1e-4), (np.nan, 2e3, 1e-4), (40.0, 2e3, -1.0)]:
+        assert_same("smallest_firing", lambda x: fires(x)[0], *args)
+        assert_same("smallest_crossing", fires, *args, 10.0)
+    assert_same("smallest_crossing", fires, 40.0, 2e3, 1e-4, 10.0, descent=1.0)
+    (got, _), _ = both(
+        "smallest_crossing", lambda x: (True, 20.0), 4.0, 2e3, 1e-4, 10.0
+    )
+    assert got[0] is _bisect.FiresWithoutInputError
+    with pytest.raises(_bisect.FiresWithoutInputError, match="rebalance_rest"):
+        ext().smallest_firing(lambda x: True, 4.0, 2e3, 1e-4)
+
+
+def test_a_failing_response_raises_its_own_error():
+    def respond(x):
+        if x > 50:
+            raise KeyError("boom")
+        return False, 1.0
+
+    with pytest.raises(KeyError, match="boom"):
+        ext().smallest_crossing(respond, 40.0, 2e3, 1e-4, 10.0)
+
+
+@pytest.fixture
+def spy(monkeypatch):
+    """Runs every model search in Rust too and checks the probes match."""
+    calls = []
+
+    def wrap(name):
+        py = getattr(_bisect, name)
+
+        def spied(respond, *args, **kw):
+            cache = {}
+
+            def once(x):  # one model run per x, shared by the two searches
+                if x not in cache:
+                    cache[x] = respond(x)
+                return cache[x]
+
+            call, py_xs = recorded(once)
+            want = py(call, *args, **kw)
+            call, rs_xs = recorded(once)
+            got = getattr(ext(), name)(call, *args, **kw)
+            assert rs_xs == py_xs
+            np.testing.assert_array_equal(got, want)
+            calls.append((name, len(py_xs)))
+            return want
+
+        monkeypatch.setattr(_bisect, name, spied)
+
+    wrap("smallest_crossing")
+    wrap("crossing")
+    return calls
+
+
+@pytest.mark.parametrize("model", ["two", "multi"])
+def test_the_models_searches_probe_as_python(spy, model):
+    coincidence.threshold(model, 0.1)
+    coincidence.window(model, 0.03)
+    assert {name for name, _ in spy} == {"smallest_crossing", "crossing"}

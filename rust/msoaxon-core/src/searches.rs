@@ -1,0 +1,299 @@
+//! The threshold searches (#28, PR 8), generic over the response: each is
+//! `msoaxon/_bisect.py`'s function of the same name, probing the same x
+//! sequence (P7: `tests/test_searches.py` runs both on the same responses).
+//!
+//! A response is a closure that may fail with the caller's error `E` (a
+//! Python exception through the binding, a solver error from the crate);
+//! the search stops and hands it back as [`SearchError::Respond`]. The
+//! arithmetic follows Python's order and its `min`/`max` tie rules, so the
+//! probes agree to the bit.
+
+use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
+
+/// Why a search stopped without a value.
+#[derive(Debug, PartialEq)]
+pub enum SearchError<E> {
+    /// An argument that would make the search run for ever (`check_positive`,
+    /// `descent`): its name and value.
+    Invalid(&'static str, f64),
+    /// The run at zero input spiked (`FiresWithoutInputError`).
+    FiresWithoutInput,
+    /// The response failed.
+    Respond(E),
+}
+
+impl<E> From<E> for SearchError<E> {
+    fn from(e: E) -> Self {
+        SearchError::Respond(e)
+    }
+}
+
+/// Python's `min(a, b)`: `a` unless `b < a`.
+fn py_min(a: f64, b: f64) -> f64 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// Python's `max(a, b)`: `a` unless `b > a`.
+fn py_max(a: f64, b: f64) -> f64 {
+    if b > a {
+        b
+    } else {
+        a
+    }
+}
+
+fn check_positive<E>(name: &'static str, value: f64) -> Result<(), SearchError<E>> {
+    // `not value > 0`, so NaN is refused too
+    if value > 0.0 {
+        Ok(())
+    } else {
+        Err(SearchError::Invalid(name, value))
+    }
+}
+
+fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
+    if spiked_at_zero {
+        Err(SearchError::FiresWithoutInput)
+    } else {
+        Ok(())
+    }
+}
+
+/// `_bisect.smallest_firing`: the smallest x with `fires(x)`, by doubling
+/// from `guess` (inf once past `ceiling`) and then bisection until
+/// `hi - lo <= rel_tol * hi`; zero is tested once if `guess` fires.
+pub fn smallest_firing<E>(
+    mut fires: impl FnMut(f64) -> Result<bool, E>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+) -> Result<f64, SearchError<E>> {
+    check_positive("guess", guess)?;
+    check_positive("rel_tol", rel_tol)?;
+    let (mut lo, mut hi) = (0.0, guess);
+    while !fires(hi)? {
+        (lo, hi) = (hi, hi * 2.0);
+        if hi > ceiling {
+            return Ok(f64::INFINITY);
+        }
+    }
+    if lo == 0.0 {
+        check_quiet(fires(0.0)?)?;
+    }
+    while hi - lo > rel_tol * hi {
+        let mid = (lo + hi) / 2.0;
+        if fires(mid)? {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Ok(hi)
+}
+
+/// `_bisect._predict`: where the peak reaches `level`, by inverse quadratic
+/// interpolation (a secant with two points; `LOG_SLOPE` with one, in log
+/// x) of x against `h = ln(peak / level)` through the three points with
+/// the smallest |h|. `log` predicts in ln(x). None with nothing to go on.
+pub fn predict(pts: &[(f64, f64)], level: f64, log: bool) -> Option<f64> {
+    let f = |x: f64| if log { x.ln() } else { x };
+    let mut near: Vec<(f64, f64, f64)> = pts
+        .iter()
+        .map(|&(x, p)| {
+            let h = (py_max(p, PEAK_FLOOR) / level).ln();
+            (h.abs(), f(x), h)
+        })
+        .collect();
+    // Python's tuple sort; the points are finite, so partial_cmp is total
+    near.sort_by(|a, b| {
+        (a.0, a.1, a.2)
+            .partial_cmp(&(b.0, b.1, b.2))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    near.truncate(3);
+    let est = match near[..] {
+        [(_, x0, h0), (_, x1, h1), (_, x2, h2)] if h0 != h1 && h0 != h2 && h1 != h2 => {
+            x0 * h1 * h2 / ((h0 - h1) * (h0 - h2))
+                + x1 * h0 * h2 / ((h1 - h0) * (h1 - h2))
+                + x2 * h0 * h1 / ((h2 - h0) * (h2 - h1))
+        }
+        [(_, x0, h0), (_, x1, h1), ..] if h0 != h1 => x0 - h0 * (x1 - x0) / (h1 - h0),
+        [(_, x0, h0)] if log => x0 - h0 / LOG_SLOPE,
+        _ => return None,
+    };
+    if !est.is_finite() {
+        return None;
+    }
+    Some(if log { est.exp() } else { est })
+}
+
+/// `_bisect.crossing`: narrows `[x_no, x_yes]` (either order) around where
+/// `respond` first spikes, probing at predictions kept `PREDICT_MARGIN`
+/// of the tolerance inside the bracket, bisecting with no usable
+/// prediction or after `STALL_PROBES` same-side probes that failed to halve
+/// it, and probing `HEDGE` of the bracket back after an overshoot. Returns
+/// the final `(x_no, x_yes)`, once `|x_yes - x_no| <= tol(x_no, x_yes)`.
+#[allow(clippy::too_many_arguments)]
+pub fn crossing<E>(
+    mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    mut x_no: f64,
+    mut x_yes: f64,
+    mut tol: impl FnMut(f64, f64) -> Result<f64, E>,
+    level: f64,
+    points: &[(f64, f64)],
+    log: bool,
+) -> Result<(f64, f64), SearchError<E>> {
+    let mut pts = points.to_vec();
+    let (mut same, mut last, mut mark) = (0usize, None, (x_yes - x_no).abs());
+    let mut overshot = false;
+    while (x_yes - x_no).abs() > tol(x_no, x_yes)? {
+        let (lo, hi) = (py_min(x_no, x_yes), py_max(x_no, x_yes));
+        let t = PREDICT_MARGIN * tol(x_no, x_yes)?;
+        let (mut split, mut predicted) = (None, false);
+        let x = match predict(&pts, level, log) {
+            Some(x) if lo < x && x < hi && !(same >= STALL_PROBES && hi - lo > mark / 2.0) => {
+                predicted = true;
+                py_min(py_max(x, lo + t), hi - t)
+            }
+            _ => {
+                (same, mark) = (0, (hi - lo) / 2.0);
+                if overshot {
+                    split = Some(hi - lo);
+                    x_yes - HEDGE * (x_yes - x_no)
+                } else {
+                    (lo + hi) / 2.0
+                }
+            }
+        };
+        let (spiked, peak) = respond(x)?;
+        overshot = predicted && spiked;
+        if spiked {
+            x_yes = x;
+        } else {
+            x_no = x;
+            pts.push((x, peak));
+        }
+        same = if last == Some(spiked) { same + 1 } else { 1 };
+        if same == 1 {
+            mark = split.unwrap_or((x_yes - x_no).abs());
+        }
+        last = Some(spiked);
+    }
+    Ok((x_no, x_yes))
+}
+
+/// `_bisect.smallest_crossing`: `smallest_firing` with the bisection
+/// replaced by prediction. Steps down from `guess` (`descent` first, then
+/// halving) while everything spikes, up (to the prediction, between
+/// `MIN_STEP_UP` and 2x) while nothing does, inf past `ceiling`, then
+/// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
+/// spikes.
+pub fn smallest_crossing<E>(
+    mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+    descent: f64,
+) -> Result<f64, SearchError<E>> {
+    check_positive("guess", guess)?;
+    check_positive("rel_tol", rel_tol)?;
+    // `not descent > 1`, so NaN is refused too
+    if descent.partial_cmp(&1.0) != Some(std::cmp::Ordering::Greater) {
+        return Err(SearchError::Invalid("descent", descent));
+    }
+    let (mut pts, mut x) = (Vec::new(), guess);
+    let (mut lo, mut hi): (Option<f64>, Option<f64>) = (None, None);
+    let (lo, hi) = loop {
+        match (lo, hi) {
+            (Some(l), Some(h)) => break (l, h),
+            _ if x > ceiling => return Ok(f64::INFINITY),
+            _ => {}
+        }
+        let (spiked, peak) = respond(x)?;
+        if spiked && lo.is_none() && hi.is_none() {
+            check_quiet(respond(0.0)?.0)?;
+        }
+        if spiked {
+            hi = Some(hi.map_or(x, |h| py_min(h, x)));
+        } else {
+            lo = Some(lo.map_or(x, |l| py_max(l, x)));
+            pts.push((x, peak));
+        }
+        match (lo, hi) {
+            // nothing spikes yet: go up (`_predict(...) or 2 * lo`: a
+            // prediction of 0.0 is falsy too)
+            (Some(l), None) => {
+                let up = predict(&pts, level, true).filter(|&p| p != 0.0);
+                x = py_min(py_max(up.unwrap_or(2.0 * l), MIN_STEP_UP * l), 2.0 * l);
+            }
+            // everything spikes: come down, `descent` first, then halving
+            (None, Some(h)) => x = if h == guess { h / descent } else { h / 2.0 },
+            _ => {}
+        }
+    };
+    let tol = |_: f64, y: f64| Ok(rel_tol * y);
+    Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type R = Result<(bool, f64), ()>;
+
+    /// A smooth response: peak = level * (x / x0)^6, spiking at x0.
+    fn smooth(x0: f64, level: f64) -> impl FnMut(f64) -> R {
+        move |x| {
+            let peak = level * (x / x0).powi(6);
+            Ok((x >= x0, peak))
+        }
+    }
+
+    #[test]
+    fn smallest_firing_brackets_the_threshold() {
+        let got = smallest_firing(|x| Ok::<_, ()>(x >= 37.0), 10.0, 1e4, 1e-4).unwrap();
+        assert!(got >= 37.0 && got - 37.0 <= 1e-4 * got);
+        let none = smallest_firing(|_| Ok::<_, ()>(false), 10.0, 100.0, 1e-4);
+        assert_eq!(none.unwrap(), f64::INFINITY);
+        let quiet = smallest_firing(|_| Ok::<_, ()>(true), 10.0, 100.0, 1e-4);
+        assert_eq!(quiet, Err(SearchError::FiresWithoutInput));
+        let bad = smallest_firing(|_| Ok::<_, ()>(true), f64::NAN, 100.0, 1e-4);
+        assert!(matches!(bad, Err(SearchError::Invalid("guess", _))));
+    }
+
+    #[test]
+    fn smallest_crossing_finds_a_smooth_threshold() {
+        let got = smallest_crossing(smooth(48.0, 10.0), 40.0, 1e4, 1e-4, 10.0, 1.25).unwrap();
+        assert!(got >= 48.0 && got - 48.0 <= 1e-4 * got);
+        let down = smallest_crossing(smooth(48.0, 10.0), 100.0, 1e4, 1e-4, 10.0, 1.25);
+        assert!(down.unwrap() >= 48.0);
+        let bad = smallest_crossing(smooth(48.0, 10.0), 40.0, 1e4, 1e-4, 10.0, 1.0);
+        assert!(matches!(bad, Err(SearchError::Invalid("descent", _))));
+    }
+
+    #[test]
+    fn a_failed_response_stops_the_search() {
+        let got = smallest_crossing(
+            |_| Err::<(bool, f64), _>("boom"),
+            1.0,
+            10.0,
+            1e-3,
+            10.0,
+            1.25,
+        );
+        assert_eq!(got, Err(SearchError::Respond("boom")));
+    }
+
+    #[test]
+    fn predict_needs_something_to_go_on() {
+        assert_eq!(predict(&[], 10.0, true), None);
+        assert_eq!(predict(&[(1.0, 5.0)], 10.0, false), None);
+        let one = predict(&[(1.0, 5.0)], 10.0, true).unwrap();
+        assert!((one.ln() - 0.5f64.ln().abs() / LOG_SLOPE).abs() < 1e-15);
+    }
+}
