@@ -72,6 +72,8 @@ pub trait Model: Clone + Send + 'static {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
     /// Sets an EPSG pair's second onset, the run's `stop`.
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError>;
+    /// Holds an event list's first `n` peaks under `set_amp`.
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -100,6 +102,9 @@ impl Model for MultiRhs {
     }
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
         MultiRhs::set_stop(self, stop)
+    }
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        MultiRhs::hold_events(self, n)
     }
 }
 
@@ -131,6 +136,9 @@ impl Model for TwoCptRhs {
     }
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_stop(self, stop)
+    }
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        TwoCptRhs::hold_events(self, n)
     }
 }
 
@@ -732,6 +740,12 @@ impl<R: Model> Integrator<R> {
             .build_from_eqn(eqn)
             .map_err(err)?;
         Ok(Self { problem })
+    }
+
+    /// Holds the run's first `n` events at their peaks for the searches'
+    /// `set_amp` (`Model::hold_events`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.problem.eqn.rhs.hold_events(n)
     }
 
     /// The number of entries in the Jacobian pattern.

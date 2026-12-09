@@ -399,3 +399,107 @@ def test_the_rust_resonance_thresholds_are_pythons_to_the_bit(
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         assert threshold(model, f, **kw) == got
+
+
+PREPULSES = [
+    ("multi", {}),
+    ("two", {}),
+    # pre-pulses after the pair's first EPSG, a smaller g_pre, a delay
+    ("multi", {"pre_dts": (-0.25, 0.3, 1.0), "g_pre": 20.0, "delay": 0.2}),
+    ("two", {"pre_dts": (-2.0, 0.5), "g_pre": 60.0, "delay": -0.3}),
+    ("two", {"pre_dts": (-0.5,), "node": 5, "epsg_tau": (0.2, 0.5)}),
+]
+
+
+def native_searches(monkeypatch):
+    """Spies on NativeSearch calls; a probe from Python fails."""
+    searches = []
+    real = _fast.NativeSearch.__call__
+
+    def spy(self, *args, **kwargs):
+        searches.append(real(self, *args, **kwargs))
+        return searches[-1]
+
+    def no_decision(*args):
+        raise AssertionError("a probe crossed the binding")
+
+    monkeypatch.setattr(_fast.NativeSearch, "__call__", spy)
+    monkeypatch.setattr(_fast.Native, "decide_segments", no_decision)
+    return searches
+
+
+@pytest.mark.parametrize(("model", "kw"), PREPULSES)
+def test_the_rust_prepulse_thresholds_are_pythons_to_the_bit(
+    model, kw, monkeypatch
+):
+    # PR 14d: each PairSource threshold's runs, in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    kw = {"workers": 1, **kw}
+    with monkeypatch.context() as m:
+        searches = native_searches(m)
+        th0, th = coincidence.prepulse_thresholds(model, **kw)
+    assert len(searches) == 1 + len(th) and np.all(np.isfinite(th))
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        want0, want = coincidence.prepulse_thresholds(model, **kw)
+    assert th0 == want0
+    np.testing.assert_array_equal(th, want, strict=True)
+
+
+PAIR_SOURCES = [
+    ("multi", 0.1, synaptic.PairSource(node2=5, pre=((-0.6, 30.0),))),
+    ("two", 0.0, synaptic.PairSource(inh=synaptic.Inhibition(dt=-0.3))),
+    ("two", -0.2, synaptic.PairSource(start=3.0, pre=((0.4, 25.0),))),
+]
+
+
+@pytest.mark.parametrize(("model", "delay", "source"), PAIR_SOURCES)
+def test_a_pair_source_threshold_is_one_rust_search(
+    model, delay, source, monkeypatch
+):
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    with monkeypatch.context() as m:
+        searches = native_searches(m)
+        got = coincidence.threshold(model, delay, events=source)
+    assert searches == [got] and np.isfinite(got)
+    with monkeypatch.context() as m:
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        assert coincidence.threshold(model, delay, events=source) == got
+
+
+def test_another_event_source_is_probed_from_python(monkeypatch):
+    # a general source is a Python callable: its runs leave Rust
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    pair = synaptic.PairSource()
+    searches, runs = [], []
+    monkeypatch.setattr(_fast.NativeSearch, "__call__", searches.append)
+    real = _fast.Native.decide_segments
+
+    def spy(self, *args):
+        runs.append(real(self, *args))
+        return runs[-1]
+
+    monkeypatch.setattr(_fast.Native, "decide_segments", spy)
+
+    def source(delay, amp):  # the pair, but not a PairSource
+        return pair(delay, amp)
+
+    got = coincidence.threshold("two", 0.0, events=source)
+    assert not searches and len(runs) > 3
+    events = pair(0.0, 1.0)
+    assert coincidence.threshold("two", 0.0, events=events) == got
+    assert not searches
+
+
+def test_a_hold_beyond_the_events_is_refused():
+    mem = multi.membrane(-68.0)
+    syn = synaptic.SynParams(t_end=8.0, events=(synaptic.Event(5.0),))
+    s = _common.stimulus("Events", 0.0, 0.0, 1.0, 8.0, syn)
+    rhs = _fast._build("Events", s, 1, (True,) * 6, mem, multi.LUMPED)
+    y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
+    spike = _solve.spike_event(2, 20.0)
+    search = _fast.Native(rhs).search(
+        [0.0, 8.0], y0, 1e-8, 1e-8, 0.8, spike, -np.inf
+    )
+    with pytest.raises(ValueError, match="cannot hold 2 of 1 events"):
+        search.hold(2)

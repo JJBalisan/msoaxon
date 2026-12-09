@@ -112,6 +112,20 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `coincidence.threshold`'s search over a
+  `synaptic.PairSource` whole in Rust (#28 port, PR 14d, first half), so
+  `coincidence.prepulse_thresholds` does too: one "Events" run's setup at
+  amplitude 1 (`_dispatch.search`), with the run's leading events, the
+  pre-pulses and the IPSG, held at their peaks
+  (`msoaxon_fast.Integrator.hold_events`) while each probe sets the pair's.
+  Every threshold is unchanged to the bit, on both models, with pre-pulses
+  before and after the pair, other g_pre, delays, nodes and EPSG kinetics,
+  and with an IPSG or a bilateral pair (`tests/test_driver.py`). A default
+  `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
+  30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
+  BLAS thread, linux x86_64). Any other event source still probes from
+  Python.
+
 - Native mode runs `resonance.sine_threshold`'s and
   `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
   14b), as the coincident threshold's and rheobase's: one run's setup
