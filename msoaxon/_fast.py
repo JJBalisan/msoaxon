@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, constants, synaptic
+from msoaxon import _common, _solve, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
