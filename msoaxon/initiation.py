@@ -46,7 +46,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _common, multi, synaptic
+from msoaxon import _common, _fast, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -168,6 +168,8 @@ def find_spikes(
     rise: float = RISE,
     labels: Sequence[str] = SITE_LABELS,
     lead: float = LEAD,
+    *,
+    mode: str | None = None,
 ) -> list[Spike]:
     """Finds the spikes of a run and the compartment each starts in.
 
@@ -184,6 +186,10 @@ def find_spikes(
         labels: The labels of the compartments eligible as the site.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
+        mode: As in mso_axon: native mode (the default with the fast
+            extension) reads the run in Rust (msoaxon_fast.find_spikes,
+            the same arithmetic, so the same spikes to the bit); the
+            other modes in numpy.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
@@ -199,6 +205,22 @@ def find_spikes(
     ref = int(eligible[-1]) if reference is None else reference - 1
     if not 0 <= ref < n:
         raise ValueError(f"reference must be 1..{n}, got {reference}")
+    soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
+    if _fast.effective(mode) == "native":
+        sites, times, every = _fast._ext.find_spikes(
+            np.asarray(t, float),
+            np.asarray(x, float),
+            n,
+            [int(c) for c in eligible],
+            ref,
+            soma[0] if soma else None,
+            float(rise),
+            float(lead),
+        )
+        return [
+            Spike(c + 1, time, row)
+            for c, time, row in zip(sites, times, every, strict=True)
+        ]
     # the solver repeats a time at a restart; a slope needs distinct times
     keep = np.concatenate([[True], np.diff(t) > 0])
     t, v = np.asarray(t)[keep], np.asarray(x)[keep, :n]
@@ -206,7 +228,6 @@ def find_spikes(
     if len(onsets) == 0:
         return []
     edges = np.concatenate([[t[0]], (onsets[:-1] + onsets[1:]) / 2, [t[-1]]])
-    soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
     spikes = []
     for onset, left, right in zip(onsets, edges[:-1], edges[1:], strict=True):
         lo, hi = max(left, onset - REACH), min(right, onset + REACH)
@@ -309,4 +330,5 @@ def sustained_input(
         morph=morph,
         **model_kw,
     )
-    return group_fractions(find_spikes(t, x, morph), morph)
+    spikes = find_spikes(t, x, morph, mode=model_kw.get("mode"))
+    return group_fractions(spikes, morph)

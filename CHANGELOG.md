@@ -112,6 +112,17 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode reads `initiation.find_spikes` in Rust (#28 port, PR 14a):
+  `msoaxon_fast.find_spikes` finds each 60 mV upstroke, its steepest
+  rise by a parabola through the dV/dt peak, and the eligible compartment
+  that led it, as numpy does. The spikes are numpy's to the bit on the runs
+  in `tests/test_initiation.py`, uneven noisy traces included. On a 100 ms
+  run with 25 spikes the readout takes 7 ms against 110 ms. The square is
+  `pow`, as numpy's `x**2` is; `x*x` differs in the last bit for about 1
+  value in 1,000, and the tests would not catch that change. The sweep in
+  `scripts/initiation_site.py` gives the same table in native and exact
+  mode (run with one BLAS thread).
+
 - Native mode runs `somatic.rheobase`'s step search whole in Rust (#28 port,
   PR 11): it sets up the step's run once (`_dispatch.search`) and
   `msoaxon_fast.Integrator.smallest_crossing` runs the search on it, with

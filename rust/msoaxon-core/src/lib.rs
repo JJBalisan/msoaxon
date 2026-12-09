@@ -7,6 +7,7 @@
 
 pub mod consts;
 pub mod core;
+pub mod initiation;
 pub mod integrate;
 pub mod quiet;
 pub mod searches;
