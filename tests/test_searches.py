@@ -70,6 +70,11 @@ def all_or_none(x0):
     return lambda x: (x >= x0, 0.0)
 
 
+def flat(level):
+    """Never spikes, and a peak that barely moves: predictions overflow."""
+    return lambda x: (False, 0.5 * level * (1 + 1e-12 * x))
+
+
 RESPONSES = [
     *(
         power(x0, 10.0, n)
@@ -178,3 +183,12 @@ def test_the_models_searches_probe_as_python(spy, model):
     coincidence.threshold(model, 0.1)
     coincidence.window(model, 0.03)
     assert {name for name, _ in spy} == {"smallest_crossing", "crossing"}
+
+
+def test_a_search_that_reaches_the_ceiling_probes_as_python():
+    for guess in (1.0, 40.0):
+        assert_same("smallest_crossing", flat(10.0), guess, 2e3, 1e-4, 10.0)
+        assert_same("smallest_firing", lambda x: False, guess, 2e3, 1e-4)
+    # a ceiling below the guess: inf, with no probe
+    got = both("smallest_crossing", power(48.0, 10.0), 500.0, 100.0, 1e-4, 10.0)
+    assert got == [(np.inf, []), (np.inf, [])]

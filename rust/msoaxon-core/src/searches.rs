@@ -119,7 +119,9 @@ pub fn predict(pts: &[(f64, f64)], level: f64, log: bool) -> Option<f64> {
             (h.abs(), f(x), h)
         })
         .collect();
-    // Python's tuple sort; the points are finite, so partial_cmp is total
+    // Python's tuple sort, for peaks that are not NaN (a NaN peak, from a
+    // run that blew up, is a precondition failure: neither sort orders it,
+    // and the two searches may then probe differently); `level` > 0
     near.sort_by(|a, b| {
         (a.0, a.1, a.2)
             .partial_cmp(&(b.0, b.1, b.2))
