@@ -1109,13 +1109,24 @@ def trial_spikes(
     """
     model_kw = model_kw or {}
     factor = resolve_criterion(criterion, model, node, v0, model_kw=model_kw)
+    lists = [tuple(ev) for ev in event_lists]
     tasks = [
-        (model, tuple(ev), node, v0, model_kw, factor) for ev in event_lists
+        (model, lists[i : i + 16], node, v0, model_kw, factor)
+        for i in range(0, len(lists), 16)
     ]
-    hits = _parallel.map_tasks(
-        _event_trial, tasks, workers, executor, chunksize=16
+    hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
+    return np.array([hit for chunk in hits for hit in chunk], bool)
+
+
+def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
+    """trial_spikes' trials of one task: in native mode one Rust call."""
+    model, lists, node, v0, model_kw, factor = args
+    run = _dispatch.event_trials(
+        model, lists[0], node, T_END, v0, factor=factor, **model_kw
     )
-    return np.array(hits, bool)
+    if run is not None:
+        return [spiked for spiked, _ in run(lists)]
+    return [_event_trial((model, ev, *args[2:])) for ev in lists]
 
 
 def _event_trial(args: tuple[Any, ...]) -> bool:

@@ -39,7 +39,7 @@ use diffsol::{
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
 use crate::consts::{SETTLED_FRACTION, SPIKE_TEST_FRACTION};
-use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
+use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs};
 use crate::searches::{self, SearchError};
 use crate::segments;
 use crate::two::TwoCptRhs;
@@ -72,6 +72,8 @@ pub trait Model: Clone + Send + 'static {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
     /// Sets an EPSG pair's second onset, the run's `stop`.
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError>;
+    /// Sets an "Events" run's event table.
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -100,6 +102,9 @@ impl Model for MultiRhs {
     }
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
         MultiRhs::set_stop(self, stop)
+    }
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        MultiRhs::set_events(self, table)
     }
 }
 
@@ -131,6 +136,9 @@ impl Model for TwoCptRhs {
     }
     fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_stop(self, stop)
+    }
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        TwoCptRhs::set_events(self, table)
     }
 }
 
@@ -1047,6 +1055,55 @@ impl<R: Model> Integrator<R> {
         let tol = |_, _| Ok(delay_tol);
         let pts = [(max_delay, peak)];
         searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
+    }
+
+    /// One `_dispatch.spikes` run of an "Events" stimulus with `table`'s
+    /// events (`Model::set_events`), with the edges and settled stop
+    /// rebuilt as the Python run builds them from its onsets: the
+    /// breakpoints, the quiet prefix up to the first when no event comes
+    /// before it (`prefix(b)`: the state at b), and `segments::input_end`
+    /// of the slowest decay (when `settled` and it ends before `t_end`).
+    /// Returns (spiked, t_last), as `decide_segments` reads the run.
+    ///
+    /// On failure, returns the failing segment's bounds with the error (a
+    /// table `set_events` rejects, over the whole run).
+    pub fn event_trial(
+        &mut self,
+        table: &EventTable,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        (spike, settled): (Spike, bool),
+        prefix: impl FnOnce(f64) -> Result<Vec<f64>, RunError>,
+    ) -> Result<(bool, f64), RunError> {
+        let whole = |e: CoreError| (0.0, t_end, e);
+        self.problem.eqn.rhs.set_events(table).map_err(whole)?;
+        // the onsets are checked finite, so min and max need no NaN rule
+        let start = table.t.iter().copied().fold(f64::INFINITY, f64::min);
+        let stop = table.t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let cuts = segments::breakpoints("Events", start, stop, t_end, &table.t);
+        let (mut edges, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+            (cuts.clone(), prefix(cuts[0])?)
+        } else {
+            ([&[0.0], &cuts[..]].concat(), y0.to_vec())
+        };
+        edges.push(t_end);
+        let t_off =
+            segments::input_end("Events", start, stop, t_end, (0.0, 0.0), Some(&table.decay))
+                .map_err(|e| whole(CoreError(e)))?;
+        let settled = (settled && t_off < t_end).then_some(Settled {
+            t_off,
+            axon_col: spike.axon_col,
+            threshold: spike.factor * SETTLED_FRACTION,
+        });
+        let events = Events {
+            spike: Some(spike),
+            settled,
+        };
+        let (rtol, atol, max_step) = tols;
+        let run = self.run_segments(&y, &edges, rtol, atol, max_step, H0, &events)?;
+        let (spiked, _) = run.decision(self.nstates(), &spike, t_end);
+        Ok((spiked, run.t[run.t.len() - 1]))
     }
 }
 

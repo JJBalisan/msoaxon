@@ -399,3 +399,98 @@ def test_the_rust_resonance_thresholds_are_pythons_to_the_bit(
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         assert threshold(model, f, **kw) == got
+
+
+E = synaptic.Event
+# compartments, overlapping and unsorted onsets, an onset at 0 (no quiet
+# prefix), one near T_END, an IPSG, kinetics, subthreshold, random fibres
+EVENT_LISTS = [
+    (E(5.0, 1, 60.0), E(5.0, 1, 60.0)),
+    (E(5.2, 1, 30.0), E(5.0, 2, 80.0), E(5.2, 5, 30.0)),  # unsorted
+    (E(0.0, 1, 90.0), E(0.3, 1, 40.0)),
+    (E(19.9, 1, 200.0),),
+    (E(4.0, 1, 30.0, e_rev=-70.0, tau=(0.4, 2.0)), E(5.0, 1, 70.0)),
+    (E(5.0, 1, 50.0), E(5.1, 3, 50.0, tau=(0.2, 0.5))),
+    (E(5.0, 1, 20.0), E(5.2, 2, 5.0, tau=(0.2, 0.4))),  # settled stops
+    (E(5.0, 1, 50.0), E(5.5, 1, 50.0)),
+    *(synaptic.bilateral_events(d, 3, g=37.0) for d in (-0.4, 0.0, 0.3)),
+]
+
+
+def no_decision(*args):
+    raise AssertionError("a trial crossed the binding")
+
+
+@pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize("settled", [True, False])
+def test_the_rust_event_trials_are_pythons_to_the_bit(
+    model, settled, monkeypatch
+):
+    # PR 14c: trial_spikes' runs, a chunk in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
+    factor = coincidence.resolve_criterion(coincidence.FACTOR, model, 3, -68.0)
+    t_end = coincidence.T_END
+    with monkeypatch.context() as m:
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        first = EVENT_LISTS[2 if settled else 1]  # with no prefix, and one
+        run = _dispatch.event_trials(
+            model, first, 3, t_end, -68.0, factor=factor
+        )
+        got = run(EVENT_LISTS)
+    want = [
+        _dispatch.run_model(
+            model, "Events", 0.0, 0.0, 1.0, 3, t_end, -68.0, 1,
+            synaptic.SynParams(t_end=t_end, events=ev),
+            stop_on_spike=factor, stop_when_settled=settled, _decide=True,
+        )[::2]  # (spiked, t_last)
+        for ev in EVENT_LISTS
+    ]  # fmt: skip
+    assert got == want and 0 < sum(s for s, _ in got) < len(got)
+
+
+TRIALS = [
+    (coincidence.bilateral_probability, ([-0.3, 0.4],), {"repeats": 2}),
+    (coincidence.bilateral_probability, ([0.0],), {"seed": 7, "jitter": 0.1}),
+    (coincidence.fibre_window_trials, ([-0.2, 0.2],), {"repeats": 2}),
+    (coincidence.itd_sweep, (), {"n_trials": 2, "n_syn": 8, "seed": 4}),
+    (
+        coincidence.probability_trials,
+        ([0.0, 0.3], 55.0),
+        {"events": synaptic.PairSource(), "jitter": 0.1},
+    ),
+]
+
+
+@pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize(("fn", "args", "kw"), TRIALS)
+def test_the_trial_protocols_run_in_rust_to_the_bit(
+    model, fn, args, kw, monkeypatch
+):
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    kw = {"n_trials": 6, "workers": 1, **kw}
+    with monkeypatch.context() as m:
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = fn(model, *args, **kw)
+    with monkeypatch.context() as m:  # every trial from Python, as before
+        m.setattr(_dispatch, "event_trials", lambda *a, **k: None)
+        assert repr(fn(model, *args, **kw)) == repr(got)
+
+
+def test_event_trials_check_every_list_and_run_only_in_native_mode():
+    args = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
+    assert _dispatch.event_trials(*args, factor=20.0, mode="exact") is None
+    run = _dispatch.event_trials(*args, factor=20.0)
+    with pytest.raises(ValueError, match="at least one Event"):
+        run([EVENT_LISTS[0], ()])
+    with pytest.raises(ValueError, match=r"events\[0\].node must be 1..45"):
+        run([(E(5.0, 46, 1.0),)])
+
+
+def test_event_trials_in_a_pool_keep_the_order():
+    lists = EVENT_LISTS * 4  # 3 tasks of up to 16 trials
+    serial = coincidence.trial_spikes("two", lists, workers=1)
+    assert (
+        coincidence.trial_spikes("two", lists, workers=2).tolist()
+        == serial.tolist()
+    )

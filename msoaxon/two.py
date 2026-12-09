@@ -1362,11 +1362,10 @@ def two_cpt(
     # t >= start), and the first segment's last step evaluates there, so sharing
     # a stimulus-free prefix would change their results slightly. They skip the
     # cache.
-    if stim_type not in (
-        "step",
-        "Synaptic",
-        "SynapticPair",
-    ) and _solve.pre_stimulus_is_quiet(cuts, start, stop):
+    if _decide == "trials" or (
+        stim_type not in ("step", "Synaptic", "SynapticPair")
+        and _solve.pre_stimulus_is_quiet(cuts, start, stop)
+    ):
         quiet = (
             (
                 "two",

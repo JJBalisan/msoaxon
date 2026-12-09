@@ -4,6 +4,7 @@ The analysis functions pick the model with model="multi" / "two".
 """
 
 import warnings
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -371,6 +372,46 @@ def spikes(
         factor,
         kw,
     )[0]
+
+
+def event_trials(
+    model: str,
+    first: Sequence[synaptic.Event],
+    node: int,
+    t_end: float,
+    v0: float,
+    *,
+    factor: float,
+    **kw: Any,
+) -> Callable[[Sequence[Sequence[synaptic.Event]]], list[tuple]] | None:
+    """spikes() of "Events" runs at I = 1, one per event list, in one call.
+
+    In native mode, f(event_lists): each list's (spiked, t_last) in Rust
+    (_fast.Native.event_trials), every list checked first. Else (before
+    running anything), or under a run_model stand-in, None.
+    """
+    if _fast.effective(kw.get("mode")) != "native":
+        return None
+    syn = synaptic.SynParams(t_end=t_end, events=tuple(first))
+    run = run_model(
+        *(model, "Events", 0.0, 0.0, 1.0, node, t_end, v0, 1, syn),
+        stop_on_spike=factor,
+        stop_when_settled=STOP_WHEN_SETTLED,
+        _decide="trials",
+        **kw,
+    )
+    if not callable(run):
+        return None
+    morph = kw.get("morph") or getattr(kw.get("mem"), "morph", multi.LUMPED)
+    n_max = morph.n if model == "multi" else two.C.N_CPT  # as each checks
+
+    def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
+        for ev in event_lists:
+            synaptic.check_events(tuple(ev), n_max, t_end)
+        arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
+        return run(STOP_WHEN_SETTLED, [tuple(a.values()) for a in arrays])
+
+    return trials
 
 
 # the fields of multi.membrane()'s cache key, in order
