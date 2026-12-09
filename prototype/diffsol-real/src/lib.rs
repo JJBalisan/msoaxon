@@ -10,6 +10,9 @@
 //! recorded. The driver is the probe's (`origin/phase0-diffsol-probe`,
 //! `prototype/diffsol-probe/src/solve.rs`), adapted.
 
+// core.rs reads the shared constants as crate::consts
+#[path = "../../../rust/msoaxon-core/src/consts.rs"]
+pub mod consts;
 // core.rs's test fixtures are for rust/'s own tests; unused here
 #[cfg_attr(test, allow(dead_code))]
 #[path = "../../../rust/msoaxon-core/src/core.rs"]
