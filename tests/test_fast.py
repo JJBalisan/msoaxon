@@ -1487,7 +1487,6 @@ def test_two_build_sends_the_fields_of_its_stimulus(stim_name, monkeypatch):
         "stop": s.stop,
         "amp": s.I,
         "t_end": s.t_end,
-        "ramp_rise": _solve.RAMP_RISE,
         "epsg": (s.inv_peak, decay, rise),
     }
     for name in ("slope", "t_top", "two_pi_f"):

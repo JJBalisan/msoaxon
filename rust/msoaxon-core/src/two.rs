@@ -18,6 +18,8 @@
 
 use std::collections::HashMap;
 
+use crate::consts::RAMP_RISE;
+
 use crate::core::{
     jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, rate_h, rate_m, rate_p, rate_u, rate_w,
     CoreError, Epsg, EventInputs, EventTable, Gating, Table,
@@ -122,9 +124,8 @@ two_params! {
 /// The stimulus, with the fields of `_common.stimulus` that
 /// `two.applied_current` reads.
 ///
-/// `epsg` is (1 / peak, decay, rise) (`s.inv_peak` and `s.epsg_tau`),
-/// `ramp_rise` is `_solve.RAMP_RISE`, where ramp2 starts. `Default` is
-/// "none".
+/// `epsg` is (1 / peak, decay, rise) (`s.inv_peak` and `s.epsg_tau`);
+/// ramp2 starts at `consts::RAMP_RISE`. `Default` is "none".
 #[derive(Clone, Debug)]
 pub struct TwoStimSpec {
     pub stim_type: String,
@@ -135,7 +136,6 @@ pub struct TwoStimSpec {
     pub slope: f64,
     pub t_top: f64,
     pub two_pi_f: f64,
-    pub ramp_rise: f64,
     pub epsg: (f64, f64, f64),
     pub t_syn: Option<Vec<f64>>,
     pub g_syn: Option<Vec<f64>>,
@@ -156,7 +156,6 @@ impl Default for TwoStimSpec {
             slope: 0.0,
             t_top: 0.0,
             two_pi_f: 0.0,
-            ramp_rise: 0.0,
             epsg: (1.0, 1.0, 1.0),
             t_syn: None,
             g_syn: None,
@@ -385,7 +384,6 @@ impl TwoCptRhs {
             slope,
             t_top,
             two_pi_f,
-            ramp_rise,
             epsg,
             ref t_syn,
             ref g_syn,
@@ -404,7 +402,7 @@ impl TwoCptRhs {
                 slope,
             },
             "ramp2" => Stim::Ramp2 {
-                rise: ramp_rise,
+                rise: RAMP_RISE,
                 amp,
                 slope,
             },
@@ -785,7 +783,6 @@ pub(crate) mod tests {
             slope: 1.0 / (stop - start),
             t_top: stop,
             two_pi_f: 2.0 * std::f64::consts::PI * 500.0,
-            ramp_rise: 5.0,
             epsg: (1.0 / 0.21317, 0.18, 0.1),
             ..TwoStimSpec::default()
         }
