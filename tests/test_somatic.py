@@ -57,7 +57,7 @@ def test_unbalanced_klt_block_fires_on_its_own():
 def test_prestimulus_cache_separates_membranes(fresh_quiet_cache):
     msoaxon.mso_axon(*ARGS)
     t1, y1 = msoaxon.mso_axon(*ARGS, mem=multi.membrane(-68.0, **DTX))
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t2, y2 = msoaxon.mso_axon(*ARGS, mem=multi.membrane(-68.0, **DTX))
     np.testing.assert_array_equal(t1, t2)
     np.testing.assert_array_equal(y1, y2)

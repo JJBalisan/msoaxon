@@ -30,9 +30,9 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture
 def fresh_quiet_cache():
     """Starts the test, and leaves it, with an empty quiet-prefix cache."""
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     yield
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
 
 
 @pytest.fixture

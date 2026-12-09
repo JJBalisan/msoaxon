@@ -260,9 +260,9 @@ def test_runs_share_the_quiet_prefix_and_the_settled_stop_works(
     assert x[-1, col] - x[-1, 0] < 10.0 * _solve.SETTLED_FRACTION
     # the stimulus-free prefix up to the first onset is cached once and
     # shared by the next run with the same settings
-    assert len(_solve._QUIET_CACHE) == 1
+    assert _solve.quiet_cache_len() == 1
     run(*args, **kw)
-    assert len(_solve._QUIET_CACHE) == 1
+    assert _solve.quiet_cache_len() == 1
 
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"

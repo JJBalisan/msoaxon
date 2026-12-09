@@ -41,7 +41,7 @@ def test_prestimulus_cache_separates_calibrations(fresh_quiet_cache):
     args = ("EPSGpair", 5, 5.2, 30, 3, "active-full", 20, -68.0, 1)
     msoaxon.two_cpt(*args)  # fills the cache for the default calibration
     t1, x1 = msoaxon.two_cpt(*args, **GOLDWYN_KW)
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t2, x2 = msoaxon.two_cpt(*args, **GOLDWYN_KW)
     np.testing.assert_array_equal(t1, t2)
     np.testing.assert_array_equal(x1, x2)

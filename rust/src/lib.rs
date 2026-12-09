@@ -9,14 +9,14 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, segments, two};
+pub use msoaxon_core::{consts, core, integrate, quiet, segments, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
 /// types live in other crates).
@@ -349,6 +349,53 @@ impl AnyIntegrator {
     }
 }
 
+/// The process's quiet-prefix cache (`Integrator.quiet_prefix`), one for
+/// every model, as `_solve._QUIET_CACHE` is.
+static QUIET: LazyLock<Mutex<quiet::QuietCache>> = LazyLock::new(Default::default);
+
+/// The number of prefixes in the native quiet-prefix cache.
+#[pyfunction]
+fn quiet_cache_len() -> usize {
+    QUIET.lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
+/// Empties the native quiet-prefix cache.
+#[pyfunction]
+fn quiet_cache_clear() {
+    QUIET.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// A diffsol failure on [a, b] as `_solve._segment` raises scipy's:
+/// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
+/// Python's float repr; any other error stays ValueError.
+fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
+    if !e.0.starts_with("diffsol:") {
+        return py_err(e);
+    }
+    let repr = |x: f64| PyFloat::new(py, x).repr().map(|r| r.to_string());
+    match (repr(a), repr(b)) {
+        (Ok(a), Ok(b)) => {
+            PyRuntimeError::new_err(format!("integration failed on [{a}, {b}]: {}", e.0))
+        }
+        (Err(err), _) | (_, Err(err)) => err,
+    }
+}
+
+/// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
+type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
+
+/// `RunArrays` of copies of a run's t and y (`n` states).
+fn run_arrays<'py>(
+    py: Python<'py>,
+    t: &[f64],
+    y: &[f64],
+    stopped: bool,
+    n: usize,
+) -> PyResult<RunArrays<'py>> {
+    let y = PyArray1::from_slice(py, y).reshape([t.len(), n])?;
+    Ok((PyArray1::from_slice(py, t), y, stopped))
+}
+
 /// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
 ///
 /// diffsol keeps scratch space in `RefCell`s, so the integrator is `Send`
@@ -357,9 +404,6 @@ impl AnyIntegrator {
 struct Integrator {
     inner: Mutex<AnyIntegrator>,
 }
-
-/// Returns a (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
-type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
 #[pymethods]
 impl Integrator {
@@ -425,21 +469,52 @@ impl Integrator {
             let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
         });
-        match run {
-            Ok(run) => {
-                let nt = run.t.len();
-                let y = PyArray1::from_vec(py, run.y).reshape([nt, n])?;
-                Ok((PyArray1::from_vec(py, run.t), y, run.stopped))
-            }
-            Err((a, b, e)) if e.0.starts_with("diffsol:") => {
-                let (a, b) = (PyFloat::new(py, a).repr()?, PyFloat::new(py, b).repr()?);
-                Err(PyRuntimeError::new_err(format!(
-                    "integration failed on [{a}, {b}]: {}",
-                    e.0
-                )))
-            }
-            Err((_, _, e)) => Err(py_err(e)),
+        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        run_arrays(py, &run.t, &run.y, run.stopped, n)
+    }
+
+    /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
+    /// ...) with no events, from the process's quiet-prefix cache
+    /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
+    /// else solved and cached. `key` encodes the model settings, as
+    /// `_quiet_prefix`'s `key` does; the floats are keyed by their bits.
+    #[allow(clippy::too_many_arguments)]
+    fn quiet_prefix<'py>(
+        &self,
+        py: Python<'py>,
+        key: &[u8],
+        y0: PyReadonlyArray1<'py, f64>,
+        b: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+    ) -> PyResult<RunArrays<'py>> {
+        let y0 = to_vec(&y0);
+        let n = y0.len();
+        let mut full = (key.len() as u64).to_le_bytes().to_vec();
+        full.extend_from_slice(key);
+        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
+            full.extend_from_slice(&v.to_le_bytes());
         }
+        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
+        let run = match held {
+            Some(run) => run,
+            None => {
+                let edges = [0.0, b];
+                let events = integrate::Events::default();
+                let run = py
+                    .allow_threads(|| {
+                        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
+                    })
+                    .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+                QUIET
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(full, run)
+            }
+        };
+        run_arrays(py, &run.t, &run.y, run.stopped, n)
     }
 
     /// The number of entries in the Jacobian pattern.
@@ -508,6 +583,8 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
+    m.add_function(wrap_pyfunction!(quiet_cache_len, m)?)?;
+    m.add_function(wrap_pyfunction!(quiet_cache_clear, m)?)?;
     m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
     m.add_function(wrap_pyfunction!(breakpoints, m)?)?;
     m.add_function(wrap_pyfunction!(input_end, m)?)?;

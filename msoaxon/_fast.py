@@ -27,8 +27,9 @@ not bit for bit.
 import dataclasses
 import importlib
 import os
+import pickle
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -424,6 +425,37 @@ class Native:
         t, ys, stopped = self._run([a, b], y, rtol, atol, max_step, events)
         return t, ys.T, stopped
 
+    def quiet_prefix(
+        self,
+        key: Hashable,
+        b: float,
+        y0: np.ndarray,
+        rtol: float,
+        atol: float,
+        max_step: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """_solve._quiet_prefix in Rust: [0, b] from y0, cached there.
+
+        The process's native cache (msoaxon_fast.Integrator.quiet_prefix)
+        is keyed as _quiet_prefix's dict, with `key` pickled: equal bytes
+        for the same settings, and never for different ones.
+
+        Returns:
+            (t, y), y shaped (n_states, len(t)) like solve_ivp's.
+
+        Raises:
+            RuntimeError: If diffsol fails, as segment() does.
+        """
+        t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
+            pickle.dumps(key, protocol=5),
+            np.ascontiguousarray(y0, dtype=np.float64),
+            float(b),
+            float(rtol),
+            float(atol),
+            float(max_step),
+        )
+        return t, ys.T
+
     def run_segments(
         self,
         edges: list[float],
@@ -482,19 +514,7 @@ class Native:
                 spike = (int(spec[1]), float(spec[2]))
             else:
                 settled = (float(spec[1]), int(spec[2]), float(spec[3]))
-        if self._integrator is None:
-            try:
-                self._integrator = self._rhs.integrator()
-            except ValueError as e:
-                # diffsol failing to build the problem is a solver failure
-                # like one during the run; a check of ours is not
-                if not str(e).startswith("diffsol:"):
-                    raise
-                a, b = (float(e) for e in edges[:2])  # as Rust prints them
-                raise RuntimeError(
-                    f"integration failed on [{a}, {b}]: {e}"
-                ) from e
-        return self._integrator.run_segments(
+        return self._integrator_for(edges[:2]).run_segments(
             np.ascontiguousarray(y, dtype=np.float64),
             [float(e) for e in edges],
             float(rtol),
@@ -503,6 +523,29 @@ class Native:
             spike,
             settled,
         )
+
+    def _integrator_for(self, first: list[float]) -> object:
+        """The Rust integrator, built on first use.
+
+        Args:
+            first: The first segment's edges, for the error message.
+
+        Raises:
+            RuntimeError: If diffsol fails to build the problem, a solver
+                failure like one during the run; a check of ours stays
+                ValueError.
+        """
+        if self._integrator is None:
+            try:
+                self._integrator = self._rhs.integrator()
+            except ValueError as e:
+                if not str(e).startswith("diffsol:"):
+                    raise
+                a, b = float(first[0]), float(first[-1])  # as Rust prints them
+                raise RuntimeError(
+                    f"integration failed on [{a}, {b}]: {e}"
+                ) from e
+        return self._integrator
 
 
 def _build(

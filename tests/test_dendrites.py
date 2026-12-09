@@ -109,7 +109,7 @@ def test_bilateral_inputs_beat_unilateral():
 def test_prestimulus_cache_separates_morphologies(fresh_quiet_cache):
     msoaxon.mso_axon(*ARGS)
     t1, y1 = msoaxon.mso_axon(*ARGS, morph=D)
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t2, y2 = msoaxon.mso_axon(*ARGS, morph=D)
     np.testing.assert_array_equal(t1, t2)
     np.testing.assert_array_equal(y1, y2)
@@ -188,7 +188,7 @@ def test_prestimulus_cache_separates_membrane_v0(fresh_quiet_cache):
     args = ("EPSG", 5, 10, 26.7, 3, "active-full", 8, -68.0, 1)
     msoaxon.mso_axon(*args, mem=multi.membrane(-60.0))
     t1, y1 = msoaxon.mso_axon(*args, mem=multi.membrane(-68.0))
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t2, y2 = msoaxon.mso_axon(*args, mem=multi.membrane(-68.0))
     np.testing.assert_array_equal(t1, t2)
     np.testing.assert_array_equal(y1, y2)
