@@ -1,6 +1,6 @@
 """The crate's not-a-knot cubic spline (#28 port, PR 12) against scipy's
 CubicSpline: to rel 1e-12 on random data and on the solver's samples (the
-plan's bound; 1e-9 for the samples' third derivative, see below; on linux
+plan's bound; 1e-8 for the samples' third derivative, see below; on linux
 x86_64 it agrees to the bit from four points up)."""
 
 import numpy as np
@@ -48,8 +48,9 @@ def test_the_spline_is_scipys_on_the_solver_samples(model):
     keep = (t > 5.0) & np.r_[True, np.diff(t) > 0]
     # the solver's first steps are ~1e-6 ms apart, and the third derivative
     # divides by their cube: on aarch64, where scipy's LAPACK rounds
-    # differently, it agrees to ~2e-10 (somatic uses only nu 0 and 2)
-    same(t[keep], x[keep, 0], np.arange(5.001, 12.0, 0.001), rtol3=1e-9)
+    # differently (as on macOS), it agrees to ~1e-9 of the largest value
+    # (somatic uses only nu 0 and 2)
+    same(t[keep], x[keep, 0], np.arange(5.001, 12.0, 0.001), rtol3=1e-8)
 
 
 def test_bad_input_is_refused():
