@@ -260,12 +260,13 @@ def rheobase(
         # native mode: the step search whole in Rust, its runs set up once
         search = None
         if events is None and not guess > ceiling:
+            (stim, start, stop), amp, _ = _run_args(guess, None)
             search = _dispatch.search(
                 model,
-                "step",
-                START,
-                STOP,
-                guess,
+                stim,
+                start,
+                stop,
+                amp,
                 node,
                 T_END,
                 v0,
