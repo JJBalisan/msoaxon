@@ -7,6 +7,7 @@ edges, and a seeded random sweep. Equality is exact (P5: Python-only rules).
 """
 
 import itertools
+import math
 
 import numpy as np
 import pytest
@@ -18,7 +19,23 @@ pytestmark = pytest.mark.skipif(
 )
 
 STIMS = (*_common.STIM_TYPES, "EPSGbilateral", "none")
-EDGES = (-3.0, -0.0, 0.0, 2.0, 4.0, 5.0, 5.3, 7.0, 9.0, 10.0, 15.0, 20.0, 50.0)
+# NaN and both zeros: the max/min tie and NaN rules must be Python's
+EDGES = (
+    -3.0,
+    -0.0,
+    0.0,
+    2.0,
+    4.0,
+    5.0,
+    5.3,
+    7.0,
+    9.0,
+    10.0,
+    15.0,
+    20.0,
+    50.0,
+    math.nan,
+)
 T_ENDS = (8.0, 9.0, 20.0, 30.0)
 ONSETS = ((), (7.0, 5.0, 12.5), (0.0, 20.0, 5.0, 5.0), (3.0, -1.0, 19.999))
 
@@ -28,8 +45,10 @@ def ext():
 
 
 def same(got, want):
-    """Exact equality, NaN equal to NaN (P5)."""
-    np.testing.assert_array_equal(np.asarray(got), np.asarray(want))
+    """Exact equality, NaN equal to NaN and -0.0 not 0.0 (P5)."""
+    got, want = np.asarray(got), np.asarray(want)
+    np.testing.assert_array_equal(got, want)
+    assert np.array_equal(np.signbit(got), np.signbit(want), equal_nan=True)
 
 
 @pytest.mark.parametrize("stim", STIMS)
@@ -43,10 +62,19 @@ def test_breakpoints_equal_python_on_the_edges(stim):
 
 
 @pytest.mark.parametrize("stim", STIMS)
-@pytest.mark.parametrize("tau", [(0.1, 0.3), (0.5, 0.2), (0.18, 0.18)])
+@pytest.mark.parametrize(
+    "tau",
+    [(0.1, 0.3), (0.5, 0.2), (0.18, 0.18), (math.nan, 0.2), (0.2, math.nan)],
+)
 def test_input_end_equals_python_on_the_edges(stim, tau):
     for start, stop in itertools.product(EDGES, EDGES):
-        for decay in (None, [0.2], [0.2, 0.5, 0.1]):
+        for decay in (
+            None,
+            [0.2],
+            [0.2, 0.5, 0.1],
+            [math.nan, 0.2],
+            [0.2, math.nan],
+        ):
             want = _solve.input_end(stim, start, stop, 50.0, tau, decay)
             got = ext().input_end(stim, start, stop, 50.0, tau, decay)
             same(got, want)
