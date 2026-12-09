@@ -86,8 +86,10 @@ the helpers (`half_width`, `curve_summary`, `trial_spikes`, ...) move to
 argument.
 
 ```python
-th = msoaxon.coincident_threshold(msoaxon.Multi(), delay=0.0)        # 48.01 nS
-cal = protocols.calibrate_gna2(26.70, msoaxon.Two(params={"couple12": c12, "couple21": c21}))
+th = msoaxon.coincident_threshold(msoaxon.Multi(), delay=0.0)  # 48.01 nS
+cal = protocols.calibrate_gna2(
+    26.70, msoaxon.Two(params={"couple12": c12, "couple21": c21})
+)
 ```
 
 Trade-off: two places to look, each with one argument convention; the core
@@ -185,9 +187,13 @@ def coincident_threshold(cell: Cell, delay: float = 0.0, *, epsg_tau=EPSG_TAU,
 ```
 
 ```python
-scott = msoaxon.Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
+scott = msoaxon.Multi(
+    v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True}
+)
 msoaxon.rheobase(scott)
-msoaxon.coincidence_window(msoaxon.Two(tol=1e-11), margin=0.03)       # at P2/P3f's 1e-11
+msoaxon.coincidence_window(
+    msoaxon.Two(tol=1e-11), margin=0.03
+)  # at P2/P3f's 1e-11
 plane = [msoaxon.Two(params={"couple12": a, "couple21": b}) for a, b in grid]
 ```
 
@@ -201,7 +207,9 @@ built. The cost is one more concept, and a sweep writes
 
 ```python
 msoaxon.rheobase("multi", v0=-58.0, soma_na_vhalf=-77.0, rebalance_rest=True)
-msoaxon.coincident_threshold("two", delay=0.0, couple12=c12, couple21=c21, tol=1e-11)
+msoaxon.coincident_threshold(
+    "two", delay=0.0, couple12=c12, couple21=c21, tol=1e-11
+)
 ```
 
 Closest to `two_cpt`'s own keywords. Model
@@ -225,13 +233,20 @@ batch row.
 
 ```python
 class Window(NamedTuple):
-    width: float        # [ms]; nan if the input still spikes at max_delay
-    th0: float          # the threshold the margin is taken from [nS]
-class Passive(NamedTuple):
-    rin_steady: float; rin_peak: float; tau: float      # MΩ, MΩ, ms
+    width: float  # [ms]; nan if the input still spikes at max_delay
+    th0: float  # the threshold the margin is taken from [nS]
 
-w = msoaxon.coincidence_window(msoaxon.Multi(), margin=0.03)  # Window(0.2012, 48.01)
-msoaxon.passive_response(msoaxon.Multi(tol=1e-11)).rin_peak   # 4.7633
+
+class Passive(NamedTuple):
+    rin_steady: float
+    rin_peak: float
+    tau: float  # MΩ, MΩ, ms
+
+
+w = msoaxon.coincidence_window(
+    msoaxon.Multi(), margin=0.03
+)  # Window(0.2012, 48.01)
+msoaxon.passive_response(msoaxon.Multi(tol=1e-11)).rin_peak  # 4.7633
 ```
 
 `SpikeAmplitude` takes the dict's keys as fields (`amplitude`, `distinct`,
@@ -268,7 +283,9 @@ read per call (`_fast.resolve`) and forwarded to pool workers
 goes and no new signature changes.
 
 ```python
-msoaxon.rheobase(msoaxon.Two())    # native; under MSOAXON_MODE=exact, the reference
+msoaxon.rheobase(
+    msoaxon.Two()
+)  # native; under MSOAXON_MODE=exact, the reference
 ```
 
 Trade-off: a script cannot mix modes inside one process without setting the
@@ -307,8 +324,14 @@ not lose the rest; `scripts/coupling_plane_ref.py` keeps a `status` and
 ```python
 cells = [msoaxon.Two(params={"couple12": a, "couple21": b}) for a, b in grid]
 rows = msoaxon.batch(msoaxon.coincidence_window, cells, margin=0.03, workers=8)
-rows = msoaxon.batch(msoaxon.spike_probability, cells, delays=d, amplitude=50.0,
-                     n_trials=200, seed=7)
+rows = msoaxon.batch(
+    msoaxon.spike_probability,
+    cells,
+    delays=d,
+    amplitude=50.0,
+    n_trials=200,
+    seed=7,
+)
 ```
 
 Trade-off: a list of dicts needs no new dependency (no pandas today) and
