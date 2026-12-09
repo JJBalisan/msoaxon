@@ -426,7 +426,9 @@ right-hand side, with the values of `_bisect.smallest_crossing` over
 `resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
 the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python. The
+search (`events=`, `window_edges`, `best_delay`) still probes from Python.
+`initiation.find_spikes`, which reads where each spike started from a run's
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit. The
 integrator is built once per right-hand side and reused for every
 segment of the run.
 
