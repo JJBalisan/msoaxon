@@ -35,11 +35,11 @@ paper's 0.3 ms alpha.
 import math
 from collections.abc import Callable
 from concurrent import futures
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect, _common, _dispatch, _parallel, synaptic
+from msoaxon import _bisect, _common, _dispatch, _parallel, models, synaptic
 
 START = _common.START  # stimulus onset [ms]
 V0 = -68.0
@@ -125,6 +125,8 @@ def impedance(
     cycles: int = CYCLES,
     v0: float = V0,
     model_kw: dict[str, Any] | None = None,
+    *,
+    node: int = NODE,
 ) -> complex:
     """Returns the soma's impedance at f from a small rectified-sine run.
 
@@ -143,6 +145,8 @@ def impedance(
         v0: Initial potential [mV].
         model_kw: Further model keywords, e.g. mem, mode, model_type,
             or r1/tau_est for "two".
+        node: The model's node (for "two", the compartment it stands
+            for); the voltage read is the soma's whatever it is.
 
     Returns:
         The impedance [MOhm]; angle() is the voltage's lead over the
@@ -171,7 +175,7 @@ def impedance(
         START,
         t_end,
         amp,
-        NODE,
+        node,
         t_end,
         v0,
         1,
@@ -616,3 +620,197 @@ def epsg_resonance(
         n_fine=n_fine,
     )
     return _dip(r)
+
+
+# The new API (plan row 15a): the functions above under new names, taking a
+# models.Multi or models.Two; each computes what its old function does.
+
+
+class Scan(NamedTuple):
+    """best_frequency's result: scan()'s dict as fields."""
+
+    f_best: float  # the extremum's frequency, a parabola's vertex [Hz]
+    value: Any  # fn's result at the best run
+    at_edge: bool  # the extremum is at an end of the coarse frequencies
+    freqs: list[float]  # every run's frequency, increasing [Hz]
+    values: list[Any]  # fn's result for each
+
+
+class SubthresholdResonance(NamedTuple):
+    """resonance_scan(kind="subthreshold")'s result: subthreshold()'s dict."""
+
+    f_res: float  # [Hz]; nan unless resonant
+    z_peak: float  # [MOhm]; nan unless resonant
+    q: float  # the peak |Z| over |Z| at f_low
+    z_low: float  # [MOhm]
+    f_low: float  # the lowest frequency [Hz]
+    resonant: bool
+    freqs: list[float]  # [Hz]
+    z: list[float]  # |Z| [MOhm]
+    phase: list[float]  # [deg]
+
+
+class ThresholdResonance(NamedTuple):
+    """resonance_scan(kind="spike" or "epsg")'s result: spike_resonance()'s."""
+
+    f_best: float  # the frequency or rate of the lowest threshold [Hz]
+    threshold: float  # there [pA for "spike", nS per event for "epsg"]
+    dip: float  # the threshold at the lowest frequency over it
+    resonant: bool
+    at_edge: bool
+    freqs: list[float]  # [Hz]
+    thresholds: list[float]
+
+
+def impedance_times(
+    f: float, *, settle: float = SETTLE, cycles: int = CYCLES
+) -> np.ndarray:
+    """The times of soma_impedance's analysed samples [ms]: sample_times()."""
+    return sample_times(f, settle, cycles)
+
+
+def soma_impedance(
+    cell: models.Cell,
+    f: float,
+    *,
+    amp: float = AMP,
+    settle: float = SETTLE,
+    cycles: int = CYCLES,
+) -> complex:
+    """The soma's impedance at f [MOhm]: impedance() on cell.
+
+    One run; see impedance() for the arguments and the errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return impedance(model, f, amp, settle, cycles, v0, kw, node=node)
+
+
+def sine_threshold_current(
+    cell: models.Cell,
+    f: float,
+    *,
+    dur: float = DUR,
+    rel_tol: float = REL_TOL,
+    guess: float = SINE_GUESS,
+    ceiling: float = SINE_CEILING,
+) -> float:
+    """The smallest rectified-sine train that fires [pA]: sine_threshold().
+
+    Searches; the spike is cell.node rising FACTOR mV above the soma. See
+    sine_threshold() for the arguments, inf and the errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return sine_threshold(model, f, dur, node, v0, kw, rel_tol, guess, ceiling)
+
+
+def epsg_train_events(
+    rate: float, *, dur: float = DUR, input_node: int = 1
+) -> tuple[synaptic.Event, ...]:
+    """An EPSG train of 1 nS events every 1/rate from START: epsg_train().
+
+    input_node is the compartment every event enters (epsg_train's node).
+    """
+    return epsg_train(rate, dur, input_node)
+
+
+def epsg_train_threshold_conductance(
+    cell: models.Cell,
+    rate: float,
+    *,
+    dur: float = DUR,
+    rel_tol: float = REL_TOL,
+    guess: float = EPSG_GUESS,
+    ceiling: float = EPSG_CEILING,
+) -> float:
+    """The smallest EPSG train at one rate that fires [nS per event].
+
+    epsg_train_threshold() on cell: searches; the spike is cell.node
+    rising FACTOR mV above the soma. See it for the arguments, inf and
+    the errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return epsg_train_threshold(
+        model, rate, dur, node, v0, kw, rel_tol, guess, ceiling
+    )
+
+
+def best_frequency(
+    fn: Callable[..., float | complex],
+    cell: models.Cell,
+    freqs: tuple[float, ...] | np.ndarray,
+    *,
+    maximum: bool,
+    kw: dict[str, Any] | None = None,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    key: Callable[[Any], float] = float,
+    n_fine: int = N_FINE,
+) -> Scan:
+    """The frequency that extremises fn(cell, f, **kw): scan() on cell.
+
+    fn is soma_impedance, sine_threshold_current or
+    epsg_train_threshold_conductance (key=abs for the impedance); see
+    scan() for the rest.
+    """
+    return Scan(
+        **scan(fn, cell, freqs, maximum, kw, workers, executor, key, n_fine)
+    )
+
+
+def resonance_scan(
+    cell: models.Cell,
+    kind: str = "subthreshold",
+    *,
+    freqs: tuple[float, ...] | np.ndarray | None = None,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    n_fine: int = N_FINE,
+    **kw: Any,
+) -> SubthresholdResonance | ThresholdResonance:
+    """The cell's resonance over frequency, of one of three kinds.
+
+    Scans (many runs or searches, in parallel). kind "subthreshold" is
+    subthreshold() (where |Z| peaks; kw: amp, settle, cycles), "spike" is
+    spike_resonance() (the sine frequency with the lowest threshold) and
+    "epsg" is epsg_resonance() (the EPSG-train rate with the lowest
+    threshold); for both, kw: dur, rel_tol, guess, ceiling.
+
+    Args:
+        cell: The model; its node is the one compared with the soma.
+        kind: "subthreshold", "spike" or "epsg".
+        freqs: The coarse frequencies or rates, increasing [Hz]; None is
+            IMPEDANCE_FREQS, SINE_FREQS or EPSG_RATES.
+        workers: Processes (see scan).
+        executor: An existing process pool.
+        n_fine: Points of the second pass (see scan).
+        **kw: The keywords above.
+
+    Returns:
+        A SubthresholdResonance for "subthreshold", else a
+        ThresholdResonance.
+
+    Raises:
+        ValueError: If kind is none of the three.
+    """
+    scans = {
+        "subthreshold": (subthreshold, SubthresholdResonance),
+        "spike": (spike_resonance, ThresholdResonance),
+        "epsg": (epsg_resonance, ThresholdResonance),
+    }
+    if kind not in scans:
+        raise ValueError(f"kind must be one of {', '.join(scans)}: {kind!r}")
+    fn, result = scans[kind]
+    model, v0, node, model_kw = models._args(cell)
+    grid = () if freqs is None else (freqs,)
+    r = fn(
+        model,
+        *grid,
+        model_kw=model_kw,
+        workers=workers,
+        executor=executor,
+        n_fine=n_fine,
+        v0=v0,
+        node=node,
+        **kw,
+    )
+    return result(**r)

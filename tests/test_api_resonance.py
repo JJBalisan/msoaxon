@@ -1,0 +1,122 @@
+"""The new API's resonance names (plan row 15b): each returns exactly what
+the old function it wraps returns, in native and exact mode."""
+
+import numpy as np
+import pytest
+
+from msoaxon import Multi, Two, _fast, multi, resonance as R
+
+SCOTT = {"soma_na_vhalf": -77.0, "rebalance_rest": True}
+# (cell, model, v0, node, the old functions' model_kw for it)
+CELLS = {
+    "multi": (Multi(), "multi", -68.0, 3, {}),
+    "two": (Two(), "two", -68.0, 3, {}),
+    "two-node5": (Two(node=5), "two", -68.0, 5, {}),
+    "multi-60": (Multi(v0=-60.0), "multi", -60.0, 3, {}),  # mem ignores v0
+    "multi-scott": (
+        Multi(v0=-58.0, membrane=SCOTT),
+        "multi",
+        -58.0,
+        3,
+        {"mem": multi.membrane(-58.0, **SCOTT)},
+    ),
+}
+COARSE = (20.0, 200.0, 350.0, 500.0)
+FAST = {"dur": 20.0, "rel_tol": 1e-2}  # short trains, coarse thresholds
+
+
+@pytest.fixture(params=["native", "exact"])
+def mode(request, monkeypatch):
+    """Sets MSOAXON_MODE; the old functions get the same mode= explicitly."""
+    if request.param == "native" and _fast.effective("native") != "native":
+        pytest.skip("no native extension")
+    monkeypatch.setenv("MSOAXON_MODE", request.param)
+    return request.param
+
+
+def same(new, old):
+    """new == old field by field (nan == nan)."""
+    assert new._fields == tuple(old)
+    for k in new._fields:
+        a, b = getattr(new, k), old[k]
+        assert np.array_equal(a, b, equal_nan=True), k
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_one_frequency(name, mode):
+    cell, model, v0, node, kw = CELLS[name]
+    kw = {**kw, "mode": mode}
+    z = R.impedance(model, 350.0, v0=v0, model_kw=kw, node=node)
+    assert R.soma_impedance(cell, 350.0) == z
+    z = R.impedance(model, 200.0, 40.0, 20.0, 5, v0, kw, node=node)
+    assert R.soma_impedance(cell, 200.0, amp=40.0, settle=20.0, cycles=5) == z
+    if mode == "exact" and model == "multi":
+        return  # a minute per search; native covers the multi searches
+    old = R.sine_threshold(model, 350.0, node=node, v0=v0, model_kw=kw, **FAST)
+    assert R.sine_threshold_current(cell, 350.0, **FAST) == old
+    old = R.epsg_train_threshold(model, 400.0, 20.0, node, v0, kw, 1e-2, 30.0)
+    new = R.epsg_train_threshold_conductance(cell, 400.0, guess=30.0, **FAST)
+    assert new == old
+
+
+def test_two_node_reaches_the_model():
+    assert R.soma_impedance(Two(node=5), 350.0) != R.soma_impedance(Two(), 350)
+    assert R.impedance("two", 350.0) == R.impedance("two", 350.0, node=R.NODE)
+
+
+def test_helpers():
+    for f in (20.0, 350.0, 799.0):
+        assert np.array_equal(R.impedance_times(f), R.sample_times(f))
+    t = R.impedance_times(350.0, settle=10.0, cycles=3)
+    assert np.array_equal(t, R.sample_times(350.0, 10.0, 3))
+    assert R.epsg_train_events(300.0) == R.epsg_train(300.0)
+    new = R.epsg_train_events(300.0, dur=10.0, input_node=4)
+    assert new == R.epsg_train(300.0, 10.0, 4)
+
+
+def test_best_frequency(mode):
+    kw = {"model_kw": {"mode": mode}}
+    old = R.scan(R.impedance, "two", COARSE, True, kw, 1, key=abs, n_fine=3)
+    new = R.best_frequency(
+        R.soma_impedance,
+        Two(),
+        COARSE,
+        maximum=True,
+        workers=1,
+        key=abs,
+        n_fine=3,
+    )
+    same(new, old)
+    assert not new.at_edge
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "kw"),
+    [
+        ("two", "subthreshold", {}),
+        ("multi-60", "subthreshold", {"amp": 10.0}),
+        ("two-node5", "subthreshold", {}),
+        ("two", "spike", FAST),
+        ("two", "epsg", FAST),
+        ("multi-scott", "epsg", FAST),
+    ],
+)
+def test_resonance_scan(name, kind, kw, mode):
+    cell, model, v0, node, model_kw = CELLS[name]
+    if mode == "exact" and model == "multi" and kind != "subthreshold":
+        pytest.skip("a minute in exact mode; native covers it")
+    old_fn = {
+        "subthreshold": R.subthreshold,
+        "spike": R.spike_resonance,
+        "epsg": R.epsg_resonance,
+    }[kind]
+    freqs = COARSE if kind == "subthreshold" else (100.0, 300.0, 500.0)
+    model_kw = {**model_kw, "mode": mode}
+    old = old_fn(model, freqs, model_kw, 1, None, 3, v0=v0, node=node, **kw)
+    new = R.resonance_scan(cell, kind, freqs=freqs, workers=1, n_fine=3, **kw)
+    same(new, old)
+
+
+def test_resonance_scan_rejects_unknown_kinds():
+    with pytest.raises(ValueError, match="kind must be one of"):
+        R.resonance_scan(Two(), "sine")

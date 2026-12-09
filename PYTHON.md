@@ -86,6 +86,13 @@ The new names sit beside the old ones in their modules: `somatic.rheobase`
 `SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
 `measure.passive_step` → `passive_response` (`Passive(rin_steady,
 rin_peak, tau)`).
+In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
+`sine_threshold_current`, `epsg_train_threshold` →
+`epsg_train_threshold_conductance`, `scan` → `best_frequency` (`Scan`),
+`subthreshold`, `spike_resonance` and `epsg_resonance` →
+`resonance_scan(cell, kind)` with kind `"subthreshold"`, `"spike"` or
+`"epsg"` (`SubthresholdResonance` or `ThresholdResonance`),
+`sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
