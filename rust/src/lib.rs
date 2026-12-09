@@ -9,7 +9,7 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, quiet, searches, segments, two};
+pub use msoaxon_core::{consts, core, integrate, quiet, searches, segments, spline, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -751,6 +751,31 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
     Ok(table.interp(x))
 }
 
+/// scipy's `CubicSpline(x, y)(at, nu)` for each `nu` in `nus`
+/// (`spline::Spline`, not-a-knot ends): one array per derivative.
+#[pyfunction]
+fn cubic_spline<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray1<'py, f64>,
+    y: PyReadonlyArray1<'py, f64>,
+    at: PyReadonlyArray1<'py, f64>,
+    nus: Vec<usize>,
+) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
+    if let Some(nu) = nus.iter().find(|&&nu| nu > 3) {
+        return Err(PyValueError::new_err(format!(
+            "a cubic has derivatives 0 to 3, not {nu}"
+        )));
+    }
+    let sp = spline::Spline::not_a_knot(&to_vec(&x), &to_vec(&y)).map_err(PyValueError::new_err)?;
+    let at = to_vec(&at);
+    let out: Vec<Vec<f64>> = py.allow_threads(|| {
+        nus.iter()
+            .map(|&nu| at.iter().map(|&a| sp.eval(a, nu)).collect())
+            .collect()
+    });
+    Ok(out.into_iter().map(|v| PyArray1::from_vec(py, v)).collect())
+}
+
 /// The crate's shared constants (`msoaxon_core::consts`) by their Python
 /// names, so tests/test_fast.py can hold them equal to Python's.
 #[pyfunction(name = "consts")]
@@ -892,5 +917,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
+    m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     Ok(())
 }

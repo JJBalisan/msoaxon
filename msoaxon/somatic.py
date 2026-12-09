@@ -21,7 +21,15 @@ from typing import Any
 import numpy as np
 from scipy import interpolate
 
-from msoaxon import _bisect, _common, _dispatch, coincidence, multi, synaptic
+from msoaxon import (
+    _bisect,
+    _common,
+    _dispatch,
+    _fast,
+    coincidence,
+    multi,
+    synaptic,
+)
 
 START, STOP, T_END = _common.START, 105.0, 110.0
 FACTOR = _common.FACTOR  # spike = axon rises this far above soma
@@ -273,6 +281,25 @@ def rheobase(
         ) from e
 
 
+def _spline(
+    t: np.ndarray, v: np.ndarray, grid: np.ndarray, mode: str | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Evaluates the not-a-knot cubic spline through (t, v) on `grid`.
+
+    scipy's CubicSpline, or in native mode the crate's port
+    (msoaxon_fast.cubic_spline: equal to it to rel 1e-12 and, on linux
+    x86_64, to the bit on the solver's samples).
+
+    Returns:
+        (V, d2V/dt2) on the grid.
+    """
+    if _fast.effective(mode) == "native":
+        V, d2 = _fast._ext.cubic_spline(t, v, grid, [0, 2])
+        return V, d2
+    spline = interpolate.CubicSpline(t, v)
+    return spline(grid), spline(grid, 2)
+
+
 def spike_amplitude(
     model: str,
     I: float,
@@ -362,9 +389,7 @@ def spike_amplitude(
     )
     grid = np.arange(START + 0.001, ts + 2.0, 0.001)
     keep = (t > START) & np.r_[True, np.diff(t) > 0]
-    spline = interpolate.CubicSpline(t[keep], x[keep, 0])
-    V = spline(grid)
-    d2 = spline(grid, 2)
+    V, d2 = _spline(t[keep], x[keep, 0], grid, kw.get("mode"))
     i_pk = int(np.argmax(np.where(grid > ts - 0.3, V, -np.inf)))
     lo = max(START + CHARGING, ts - LOOKBACK)
     win = np.flatnonzero((grid >= lo) & (np.arange(len(grid)) < i_pk))
