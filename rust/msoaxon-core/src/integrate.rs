@@ -70,8 +70,8 @@ pub trait Model: Clone + Send + 'static {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>);
     /// Sets the stimulus amplitude, the run's `I`.
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
-    /// Sets an EPSG pair's second onset, the run's `stop`.
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError>;
+    /// Sets an EPSG pair's onsets, the run's `start` and `stop`.
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -98,8 +98,8 @@ impl Model for MultiRhs {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         MultiRhs::set_amp(self, amp)
     }
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        MultiRhs::set_stop(self, stop)
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        MultiRhs::set_pair(self, start, stop)
     }
 }
 
@@ -129,8 +129,8 @@ impl Model for TwoCptRhs {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_amp(self, amp)
     }
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        TwoCptRhs::set_stop(self, stop)
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        TwoCptRhs::set_pair(self, start, stop)
     }
 }
 
@@ -989,15 +989,54 @@ impl<R: Model> Integrator<R> {
         searches::halving(fires, max_i, zoom)
     }
 
+    /// [`respond`](Self::respond) for an EPSG pair with its onsets moved to
+    /// `start` and `stop` (`Model::set_pair`), rebuilding what the Python run
+    /// builds from them: the edges (`segments::breakpoints` after `t0`, the
+    /// end of the quiet prefix `y0` comes from, or 0 without one) and the
+    /// settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the spike
+    /// factor, when `settled` and it ends before `t_end`). A stimulus that is
+    /// not a pair, or onsets with another prefix, fail over the whole run.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_respond(
+        &mut self,
+        y0: &[f64],
+        (t0, t_end): (f64, f64),
+        tols: (f64, f64, f64),
+        (spike, settled): (Spike, bool),
+        (start, stop, epsg_tau): (f64, f64, (f64, f64)),
+        prefix_peak: f64,
+    ) -> Result<(bool, f64), RunError> {
+        let whole = |e: CoreError| (t0, t_end, e);
+        self.problem.eqn.rhs.set_pair(start, stop).map_err(whole)?;
+        // "EPSGbilateral" has the pair's segment rules
+        let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+        let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
+        if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
+            return Err(whole(CoreError("the onsets move the quiet prefix".into())));
+        }
+        let mut edges = vec![t0];
+        edges.extend(cuts.iter().filter(|&&c| c > t0));
+        edges.push(t_end);
+        let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
+            .map_err(|e| whole(CoreError(e)))?;
+        let settled = (settled && t_off < t_end).then_some(Settled {
+            t_off,
+            axon_col: spike.axon_col,
+            threshold: spike.factor * SETTLED_FRACTION,
+        });
+        let events = Events {
+            spike: Some(spike),
+            settled,
+        };
+        self.respond(y0, &edges, tols, &events, prefix_peak)
+    }
+
     /// `coincidence.window`'s delay search over an EPSG pair's runs, all in
     /// Rust: the run at `max_delay`, then, if it did not spike,
     /// `searches::crossing` from (max_delay, 0) to `delay_tol` with its peak
-    /// as the first point. Each probe at delay d moves the second EPSG to
-    /// `stop = start + d` (`Model::set_stop`) and rebuilds what the Python
-    /// run builds from it: the edges (`segments::breakpoints` after `t0`,
-    /// the end of the quiet prefix `y0` comes from, or 0 without one) and
-    /// the settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the
-    /// spike factor, when `settled` and it ends before `t_end`).
+    /// as the first point. Each probe at delay d is
+    /// [`pair_respond`](Self::pair_respond) with the second EPSG at
+    /// `stop = start + d`.
     ///
     /// Returns None if the run at `max_delay` spiked, else the final
     /// (x_no, x_yes) bracket. On failure, returns the failing segment's
@@ -1014,31 +1053,9 @@ impl<R: Model> Integrator<R> {
         prefix_peak: f64,
         (max_delay, delay_tol): (f64, f64),
     ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
-        let whole = |e: CoreError| (t0, t_end, e);
         let mut respond = |d: f64| {
-            let stop = start + d;
-            self.problem.eqn.rhs.set_stop(stop).map_err(whole)?;
-            // "EPSGbilateral" has the pair's segment rules
-            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
-            let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
-            if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
-                return Err(whole(CoreError("the delay moves the quiet prefix".into())));
-            }
-            let mut edges = vec![t0];
-            edges.extend(cuts.iter().filter(|&&c| c > t0));
-            edges.push(t_end);
-            let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
-                .map_err(|e| whole(CoreError(e)))?;
-            let settled = (settled && t_off < t_end).then_some(Settled {
-                t_off,
-                axon_col: spike.axon_col,
-                threshold: spike.factor * SETTLED_FRACTION,
-            });
-            let events = Events {
-                spike: Some(spike),
-                settled,
-            };
-            self.respond(y0, &edges, tols, &events, prefix_peak)
+            let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
+            self.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak)
         };
         let (spiked, peak) = respond(max_delay)?;
         if spiked {
@@ -1047,6 +1064,45 @@ impl<R: Model> Integrator<R> {
         let tol = |_, _| Ok(delay_tol);
         let pts = [(max_delay, peak)];
         searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
+    }
+
+    /// `coincidence.probability_trials`' EPSG-pair trials, all in Rust: per
+    /// (amp, t1, t2), `Model::set_amp` and [`pair_respond`](Self::pair_respond)
+    /// at start = min(t1, t2), stop = start + (max(t1, t2) - start), as
+    /// `_trial` builds the Python run, from `y0` at 0, or from `prefix(b)`
+    /// (the stimulus-free state at b) when the onsets leave a quiet prefix
+    /// [0, b]. Returns whether each trial spiked, or the failing segment's
+    /// bounds with the error.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pair_trials(
+        &mut self,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (Spike, bool),
+        epsg_tau: (f64, f64),
+        trials: &[(f64, f64, f64)],
+        mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
+    ) -> Result<Vec<bool>, RunError> {
+        let mut out = Vec::with_capacity(trials.len());
+        for &(amp, t1, t2) in trials {
+            // Python's min and max: t1 unless t2 is strictly beyond it
+            let first = if t2 < t1 { t2 } else { t1 };
+            let second = if t2 > t1 { t2 } else { t1 };
+            let (start, stop) = (first, first + (second - first));
+            let rhs = &mut self.problem.eqn.rhs;
+            rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
+            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+            let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+                (cuts[0], prefix(cuts[0])?)
+            } else {
+                (0.0, y0.to_vec())
+            };
+            let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
+            let (spiked, _) = self.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
+            out.push(spiked);
+        }
+        Ok(out)
     }
 }
 
@@ -1098,11 +1154,11 @@ mod tests {
         let ev = Events::default();
         let stop = 5.0 + 0.7;
         let mut set = Integrator::new(pair_model(0.2)).unwrap();
-        set.problem.eqn.rhs.set_stop(stop).unwrap();
+        set.problem.eqn.rhs.set_pair(5.0, stop).unwrap();
         let mut built = Integrator::new(pair_model(stop - 5.0)).unwrap();
         let got = run(&mut set, &state(), 10.0, 1.0, &ev);
         assert_eq!(got, run(&mut built, &state(), 10.0, 1.0, &ev));
-        assert!(step_model(1.0).set_stop(stop).is_err());
+        assert!(step_model(1.0).set_pair(5.0, stop).is_err());
     }
 
     #[test]

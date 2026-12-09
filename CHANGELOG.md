@@ -162,6 +162,19 @@ moves and no computed result moves.
   `spiking.matlab_round` (`searches::matlab_round`, held to Python's on
   10,500 values); the rounding of the results stays in Python.
 
+- Native mode runs `coincidence.probability_trials`' EPSG-pair trials in
+  Rust, 16 a call (#28 port, PR 14c): the noise is still drawn in Python
+  from the seed, and `msoaxon_fast.Integrator.pair_trials` sets each trial's
+  amplitude and both onsets (`set_pair`, which replaces PR 10's `set_stop`)
+  on one run's right-hand side, solves its quiet prefix and rebuilds its
+  edges and settled stop as Python would. Every trial's yes/no is unchanged
+  to the bit (`tests/test_driver.py`: both models, other nodes, the
+  bilateral pair, with and without noise, signed delays, either onset
+  order). A two-compartment trial takes about 0.45 ms, not 0.7 ms; a multi
+  trial about 7.2 ms, not 7.7 ms (its time is in the solves; linux x86_64,
+  shared machine). Event trials (`events=`, `dt_inh`, `inh`) still run one
+  call each.
+
 - Native mode runs `coincidence.window`'s delay search whole in Rust (#28
   port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
   `delay()`, and `msoaxon_fast.Integrator.delay_crossing` moves the second

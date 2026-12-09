@@ -1153,6 +1153,17 @@ def _trial(args: tuple[Any, ...]) -> bool:
     )
 
 
+def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
+    """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
+    model, trials, *run = args
+    search = _respond(
+        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search=True
+    )
+    if search is None:  # not native, or a run_model stand-in
+        return [_trial((model, *trial, *run)) for trial in trials]
+    return search.pair_trials(run[2], trials)
+
+
 def probability_trials(
     model: str,
     delays: Sequence[float] | np.ndarray,
@@ -1256,27 +1267,18 @@ def probability_trials(
         input_node2=input_node2,
     )
     rng = np.random.default_rng(seed)
-    tasks = []
+    draws = []
     for d in delays:
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
-            tasks.append(
-                (
-                    model,
-                    amp,
-                    t1,
-                    t2,
-                    node,
-                    v0,
-                    tuple(epsg_tau),
-                    site,
-                    model_kw or {},
-                    factor,
-                )
-            )
-    hits = _parallel.map_tasks(_trial, tasks, workers, executor, chunksize=16)
+            draws.append((amp, t1, t2))
+    run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
+    # 16 trials a task: in native mode one pair run's setup, all in Rust
+    tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
+    done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
+    hits = [hit for chunk in done for hit in chunk]
     return np.array(hits, float).reshape(len(delays), n_trials).mean(axis=1)
 
 

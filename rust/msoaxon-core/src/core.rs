@@ -534,13 +534,14 @@ impl Stim {
         Ok(())
     }
 
-    /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
-    /// stimulus with it would (`td = stop - start`); for a delay search,
-    /// whose runs differ in nothing else. Any other stimulus is an error.
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+    /// Moves an EPSG pair's EPSGs to `start` and `stop`, as rebuilding the
+    /// stimulus with them would (`td = stop - start`); for a delay search or
+    /// trials, whose runs differ in nothing else. Any other stimulus is an
+    /// error.
+    fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } | Stim::Bilateral { start, td, .. } => {
-                *td = stop - *start;
+                (*start, *td) = (to, stop - to);
             }
             _ => return Err(CoreError::new("this stimulus is not an EPSG pair")),
         }
@@ -1083,10 +1084,10 @@ impl MultiRhs {
         self.stim.set_amp(amp)
     }
 
-    /// An EPSG pair's second onset for a delay search's next run
-    /// (`Stim::set_stop`).
-    pub fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        self.stim.set_stop(stop)
+    /// An EPSG pair's onsets for a delay search's or trials' next run
+    /// (`Stim::set_pair`).
+    pub fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        self.stim.set_pair(start, stop)
     }
 
     /// The number of states, (1 + gates) n.
