@@ -3,7 +3,7 @@ name = "msoaxon"
 version = "1.12.1"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "matplotlib"]
+dependencies = ["numpy", "scipy", "matplotlib", "threadpoolctl"]
 
 [project.optional-dependencies]
 # the Rust right-hand sides of both models (rust/, built with

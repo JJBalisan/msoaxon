@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+from threadpoolctl import threadpool_limits
 
 EPSG_TAU = (
     0.1,
@@ -599,14 +600,17 @@ def _table(
     gam_filter = (
         (t / 1000) ** 4 * np.exp(-2 * np.pi * t * gw / 1000) * np.cos(t * wc)
     )
-    rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
-
     # 17.57 normalises so max is G, 37 is the unitary epsg amplitude (Lehnert et
     # al)
     epsg = (
         g_e * 37 * 17.57 * ((1 - np.exp(-t / 1.0)) ** 1.3 * np.exp(-t / 0.27))
     )
-    g = np.convolve(rect_gam, epsg)[:nt]
+    # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
+    # the same however many threads the machine has, and stops pool workers
+    # each starting a BLAS thread per core (a sweep ran 50x slower that way).
+    with threadpool_limits(limits=1, user_api="blas"):
+        rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
+        g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
     return t, g
 

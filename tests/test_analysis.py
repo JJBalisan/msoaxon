@@ -6,6 +6,7 @@ from concurrent import futures
 
 import numpy as np
 import pytest
+from threadpoolctl import threadpool_limits
 
 import msoaxon
 from msoaxon import (
@@ -513,3 +514,14 @@ def test_epsg_pair_with_the_second_onset_80_ms_later_runs(model):
         t, y = msoaxon.two_cpt(*args)
     assert t[-1] == 90
     assert np.isfinite(y).all()
+
+
+def test_the_synaptic_table_ignores_the_blas_thread_count():
+    # np.convolve is BLAS dot products; with several threads OpenBLAS splits
+    # them differently and the low bits change. _table pins one thread.
+    args = (200.0, 350.0, 0.65e7, 7)
+    with threadpool_limits(limits=1, user_api="blas"):
+        _, one = synaptic._table.__wrapped__(*args)
+    with threadpool_limits(limits=4, user_api="blas"):
+        _, four = synaptic._table.__wrapped__(*args)
+    assert np.array_equal(one, four)

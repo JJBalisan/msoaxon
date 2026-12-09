@@ -114,6 +114,18 @@ moves and no computed result moves.
 
 ### Fixed
 
+- The Synaptic conductance table no longer depends on how many BLAS threads
+  the machine has. Its two `np.convolve` calls are BLAS dot products, and
+  OpenBLAS splits them differently with more threads, which changed up to
+  7,427 of a table's values by up to 8e-16 relative. `synaptic._table` now
+  runs them on one BLAS thread through `threadpoolctl`, a new dependency.
+  This also stops pool workers each starting a BLAS thread per core: one
+  200 ms run at 200 Hz took 245 s that way against about 2 s. A Synaptic
+  result computed on a multi-core machine can move in its last digits; the
+  golden traces still pass. Single-threaded OpenBLAS can still pick a
+  different kernel on a different CPU, so the bits are fixed per machine,
+  not across machines.
+
 - `_fast.self_check` samples `two._rhs` against `msoaxon_fast.TwoCptRhs` on
   three configurations (an EPSG pair into node 3's soma; a step into node 5's
   axon on Goldwyn et al 2019's calibration; two "Events" at node 4 with KLT
