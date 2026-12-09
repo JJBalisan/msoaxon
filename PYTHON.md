@@ -410,7 +410,8 @@ start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_fast.Integrator.quiet_prefix`,
 `rust/msoaxon-core/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
-compared by their bits. `_solve.quiet_cache_len()` and
+compared by their bits. The dict keeps its own 64 for fast and exact mode, so
+a process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
 `_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only

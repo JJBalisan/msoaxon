@@ -51,7 +51,7 @@ def run_model(
     input_node2: int | None = None,
     mode: str | None = None,
     **kw: Any,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two").
 
     Args:
@@ -75,7 +75,8 @@ def run_model(
             tau_est, ...), passed on unchanged.
 
     Returns:
-        The model's (t, x).
+        The model's (t, x), or with the private _decide=True in kw its
+        _solve.Decision (see mso_axon).
 
     Raises:
         ValueError: If model is neither "multi" nor "two", or if mem,

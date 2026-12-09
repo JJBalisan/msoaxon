@@ -138,7 +138,8 @@ moves and no computed result moves.
 - Native mode's pre-stimulus prefix cache is in Rust (#28 port, PR 6):
   `msoaxon-core`'s `quiet` module, 64 prefixes, oldest dropped first, keyed
   as `_solve._QUIET_CACHE` (the model settings pickled, y0, b and the
-  tolerances by their bits). Exact and fast mode keep the dict. Results
+  tolerances by their bits). Exact and fast mode keep the dict, with its
+  own 64, so a process that mixes modes holds up to 128. Results
   unchanged to the bit, and `benchmark_search.py`'s 20 searches hit it as
   often as the dict (277 lookups, 5 misses). `_solve.quiet_cache_len()` and
   `_solve.clear_quiet_cache()` cover both caches, and the tests and
@@ -152,7 +153,9 @@ moves and no computed result moves.
   for every golden case and stop). The P1 port test in
   `tests/test_parity.py` is no longer an expected failure. A diffsol failure
   is still `RuntimeError("integration failed on [a, b]: diffsol: ...")`, but
-  Rust raises it directly, without a chained `ValueError`.
+  Rust raises it directly, without a chained `ValueError`, and prints a and b
+  as floats (`[5.0, 5.1]`, where the other modes print the edges as given,
+  `[5, 5.1]`).
 
 - `_bisect`'s log-space prediction takes `math.log` and `math.exp`, not
   numpy's (JJ, 9 Dec 2026), so Python and the Rust searches (PR 8) probe the

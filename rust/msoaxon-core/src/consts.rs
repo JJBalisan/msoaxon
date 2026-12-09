@@ -47,7 +47,7 @@ pub const MIN_STEP_UP: f64 = 1.01;
 pub const QUIET_CACHE_SIZE: usize = 64;
 
 /// Every constant above as (Python's module.name, value), for the binding's
-/// equality test.
+/// equality test, which reads only this list: a new constant goes here too.
 pub const ALL: [(&str, f64); 14] = [
     ("_common.START", START),
     ("_common.T_END", T_END),

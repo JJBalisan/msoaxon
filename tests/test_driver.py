@@ -150,6 +150,19 @@ def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop, monkeypatch):
     assert got.spiked == (amp == 100)
 
 
+def test_the_decision_counts_the_quiet_prefixs_peak(monkeypatch):
+    # near threshold at -58 mV the prefix's axon - soma (about 5 mV) is
+    # above everything after it, so the peak is the prefix's
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    args = ("EPSGpair", 5, 5.1, 1.0, 3, "active-full", 20, -58.0, 1)
+    got = multi.mso_axon(*args, **SETTLED, _decide=True)
+    t, x = multi.mso_axon(*args, **SETTLED)
+    prefix = t <= 5.0
+    margin = x[:, 2] - x[:, 0]
+    assert margin[prefix].max() > margin[~prefix].max()
+    assert got.peak == margin.max()
+
+
 def test_a_decision_needs_a_spike_stop():
     with pytest.raises(ValueError, match="needs a spike_event"):
         multi.mso_axon(
