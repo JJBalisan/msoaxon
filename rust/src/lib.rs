@@ -9,9 +9,11 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, quiet, searches, segments, spline, two};
+pub use msoaxon_core::{
+    consts, core, initiation, integrate, quiet, searches, segments, spline, two,
+};
 
-use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
@@ -776,6 +778,69 @@ fn cubic_spline<'py>(
     Ok(out.into_iter().map(|v| PyArray1::from_vec(py, v)).collect())
 }
 
+/// `find_spikes`'s (sites, times, every compartment's times).
+type Spikes<'py> = (Vec<usize>, Vec<f64>, Bound<'py, PyArray2<f64>>);
+
+/// One spike per row: `initiation.find_spikes`'s (0-indexed site, time,
+/// every compartment's time), from a run's t and its first `n` columns of
+/// x (`initiation::find_spikes`; the solver's repeated times are dropped
+/// here, as Python drops them).
+#[pyfunction]
+#[pyo3(signature = (t, x, n, eligible, reference, soma, rise, lead))]
+#[allow(clippy::too_many_arguments)]
+fn find_spikes<'py>(
+    py: Python<'py>,
+    t: PyReadonlyArray1<'py, f64>,
+    x: PyReadonlyArray2<'py, f64>,
+    n: usize,
+    eligible: Vec<usize>,
+    reference: usize,
+    soma: Option<usize>,
+    rise: f64,
+    lead: f64,
+) -> PyResult<Spikes<'py>> {
+    let (t, x) = (t.as_array(), x.as_array());
+    if x.nrows() != t.len() || x.ncols() < n || t.is_empty() {
+        return Err(PyValueError::new_err(
+            "x must have a row per time and n columns or more",
+        ));
+    }
+    if eligible
+        .iter()
+        .chain([&reference])
+        .chain(&soma)
+        .any(|&c| c >= n)
+    {
+        return Err(PyValueError::new_err(format!(
+            "compartments must be below n = {n}"
+        )));
+    }
+    let keep: Vec<usize> = (0..t.len())
+        .filter(|&i| i == 0 || t[i] > t[i - 1])
+        .collect();
+    let tk: Vec<f64> = keep.iter().map(|&i| t[i]).collect();
+    let v: Vec<Vec<f64>> = (0..n)
+        .map(|c| keep.iter().map(|&i| x[[i, c]]).collect())
+        .collect();
+    let sites = initiation::Sites {
+        eligible: &eligible,
+        reference,
+        soma,
+    };
+    let spikes = py.allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead));
+    let times: Vec<Vec<f64>> = spikes.iter().map(|s| s.times.clone()).collect();
+    let times = if times.is_empty() {
+        PyArray2::zeros(py, [0, n], false)
+    } else {
+        PyArray2::from_vec2(py, &times)?
+    };
+    Ok((
+        spikes.iter().map(|s| s.compartment).collect(),
+        spikes.iter().map(|s| s.time).collect(),
+        times,
+    ))
+}
+
 /// The crate's shared constants (`msoaxon_core::consts`) by their Python
 /// names, so tests/test_fast.py can hold them equal to Python's.
 #[pyfunction(name = "consts")]
@@ -918,5 +983,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
+    m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
     Ok(())
 }

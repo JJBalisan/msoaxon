@@ -32,6 +32,7 @@ from msoaxon import (
     _solve,
     coincidence,
     constants,
+    initiation,
     multi,
     synaptic,
     two,
@@ -485,14 +486,19 @@ RUST = pathlib.Path(__file__).resolve().parents[1] / "rust"
 
 @needs_ext
 def test_rust_consts_equal_python():
-    modules = {"_common": _common, "_solve": _solve, "_bisect": _bisect}
+    modules = {
+        "_common": _common,
+        "_solve": _solve,
+        "_bisect": _bisect,
+        "initiation": initiation,
+    }
     got = _fast._ext.consts()
     want = {
         name: float(getattr(modules[name.split(".")[0]], name.split(".")[1]))
         for name in got
     }
     assert got == want
-    assert len(got) == 14
+    assert len(got) == 17
 
 
 def test_no_shared_constant_literal_outside_consts():

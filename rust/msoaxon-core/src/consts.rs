@@ -46,9 +46,19 @@ pub const MIN_STEP_UP: f64 = 1.01;
 /// prefixes, the oldest dropped first.
 pub const QUIET_CACHE_SIZE: usize = 64;
 
+/// `initiation.REACH`: a spike's wide window reaches this far either side
+/// of the reference's rise [ms].
+pub const REACH: f64 = 1.5;
+/// `initiation.LAG`: the compartments' steepest rises are sought up to this
+/// long after the reference's [ms].
+pub const LAG: f64 = 0.1;
+/// `initiation.PEAK_FRAC`: `_steepest(last=True)` takes the last slope
+/// peak at least this fraction of the highest.
+pub const PEAK_FRAC: f64 = 0.5;
+
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 14] = [
+pub const ALL: [(&str, f64); 17] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -63,4 +73,7 @@ pub const ALL: [(&str, f64); 14] = [
     ("_bisect.LOG_SLOPE", LOG_SLOPE),
     ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
+    ("initiation.REACH", REACH),
+    ("initiation.LAG", LAG),
+    ("initiation.PEAK_FRAC", PEAK_FRAC),
 ];

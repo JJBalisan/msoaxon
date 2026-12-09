@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from scipy import special
 
-from msoaxon import initiation, multi
+from msoaxon import _fast, initiation, multi, synaptic
 
 LABELS = multi.LUMPED.labels
 NODES = [i + 1 for i, name in enumerate(LABELS) if name == "node"]
@@ -215,3 +215,53 @@ def test_sustained_input_without_spikes():
     f = initiation.sustained_input(g_e=1.0e5, t_end=8.0)
     assert f.n_spikes == 0
     assert math.isnan(f.other)
+
+
+def same_spikes(t, x, **kw):
+    """Holds the Rust readout to numpy's, to the bit, and returns it."""
+    got = initiation.find_spikes(t, x, mode="native", **kw)
+    want = initiation.find_spikes(t, x, mode="exact", **kw)
+    assert [s.compartment for s in got] == [s.compartment for s in want]
+    for g, w in zip(got, want, strict=True):
+        assert g.time == w.time or math.isnan(g.time) and math.isnan(w.time)
+        assert np.array_equal(g.times, w.times, equal_nan=True)
+    return got
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+@pytest.mark.parametrize(
+    "freq, g_e, seed",
+    [(350.0, 1.3e7, 1396), (600.0, 1.04e8, 7), (200.0, 1.04e8, 42)],
+)
+def test_the_rust_readout_is_numpys_to_the_bit(freq, g_e, seed):
+    # PR 14a: sustained input, at the defaults and with every argument moved
+    syn = synaptic.SynParams(t_end=60.0, freq=freq, gE=g_e, random_in=seed)
+    t, x = multi.mso_axon(
+        "Synaptic", 5.0, 60.0, 0.0, 3, "active-full", 60.0, -68.0, 1, syn=syn
+    )
+    assert len(same_spikes(t, x)) >= 5
+    same_spikes(t, x, lead=0.3, rise=40.0)
+    same_spikes(t, x, reference=NODES[0], labels=("AIS", "node", "soma"))
+    for spikes in ([], [(1.0, 1.0)]):  # synthetic edge cases too
+        t, x = synthetic([chain(NODES[0], 5.0)]) if spikes else synthetic([])
+        same_spikes(t, x)
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+def test_the_rust_readout_is_numpys_on_noisy_uneven_traces():
+    # ~200 spikes on uneven, noisy steps: windows and slope peaks the
+    # smooth runs above do not reach
+    rng = np.random.default_rng(80)
+    for _ in range(10):
+        onsets = [
+            chain(int(rng.choice(AIS + NODES)), t0)
+            for t0 in np.arange(1.0, 19.0, 0.8) + rng.uniform(0, 0.2, 23)
+        ]
+        t, x = synthetic(onsets, width=0.03)
+        keep = np.sort(rng.choice(len(t), len(t) // 2, replace=False))
+        x = x[keep] + rng.normal(0.0, 0.05, (len(keep), x.shape[1]))
+        assert len(same_spikes(t[keep], x)) > 15
