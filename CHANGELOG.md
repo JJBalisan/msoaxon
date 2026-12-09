@@ -112,6 +112,16 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `threshold.binary_search`'s halving searches whole in
+  Rust (#28 port, PR 14): `threshold._point` sets up each sweep point's run
+  once (`_dispatch.search`) and `msoaxon_fast.Integrator.halving` runs
+  BinarySearch.m's search (`searches::halving`, `threshold._search`'s
+  loop) on it, setting each probe's amplitude. Every threshold is unchanged
+  to the bit, and the P4 jpg grid still matches; each search is about 14
+  runs, so the time barely moves. `msoaxon-core` also ports
+  `spiking.matlab_round` (`searches::matlab_round`, held to Python's on
+  10,500 values); the rounding of the results stays in Python.
+
 - Native mode runs `coincidence.window`'s delay search whole in Rust (#28
   port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
   `delay()`, and `msoaxon_fast.Integrator.delay_crossing` moves the second

@@ -421,8 +421,9 @@ further still: their runs differ only in the amplitude, so Python sets up one
 run (`_dispatch.search`) and Rust runs the whole search
 (`Integrator.smallest_crossing`), setting each probe's amplitude on the same
 right-hand side, with the values of `_bisect.smallest_crossing` over
-`response` to the bit. `coincidence.window`'s delay search is run the same
-way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
+`response` to the bit; `threshold.binary_search`'s halving searches
+(`Integrator.halving`) likewise. `coincidence.window`'s delay search is run
+the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would. An event-driven
 search (`events=`, `window_edges`, `best_delay`) still probes from Python. The
 integrator is built once per right-hand side and reused for every

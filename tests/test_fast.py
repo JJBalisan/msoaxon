@@ -498,7 +498,8 @@ def test_rust_consts_equal_python():
 def test_no_shared_constant_literal_outside_consts():
     """The plan's grep check: the crates' code (not tests, not comments)
     spells none of the shared constants' values outside consts.rs, except
-    integrate.rs's unrelated PIVOT_FLOOR (1e-3)."""
+    integrate.rs's unrelated PIVOT_FLOOR (1e-3) and searches.rs's
+    MATLAB_HALF (0.5)."""
     literal = re.compile(
         r"(?<![\w.])(5\.0|20\.0|10\.0|0\.5|0\.75|0\.25|0\.4|1\.01|6\.0|1e-3)(?![\w.])"
     )
@@ -509,7 +510,8 @@ def test_no_shared_constant_literal_outside_consts():
         code = path.read_text().split("#[cfg(test)]")[0]
         for n, line in enumerate(code.splitlines(), 1):
             text = line.split("//")[0]
-            if literal.search(text) and "PIVOT_FLOOR" not in text:
+            unrelated = ("PIVOT_FLOOR", "MATLAB_HALF")
+            if literal.search(text) and not any(u in text for u in unrelated):
                 found.append(f"{path.relative_to(RUST)}:{n}: {text.strip()}")
     assert not found, "\n".join(found)
 

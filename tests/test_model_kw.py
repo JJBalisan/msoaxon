@@ -78,6 +78,8 @@ def seen(monkeypatch):
     monkeypatch.setattr(_dispatch, "spikes", spikes)
     monkeypatch.setattr(_dispatch, "response", response)
     monkeypatch.setattr(_dispatch, "run_model", run_model)
+    # no native search: every probe goes through the fakes above
+    monkeypatch.setattr(_dispatch, "search", lambda *a, **k: None)
     return got
 
 

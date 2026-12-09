@@ -595,9 +595,10 @@ class NativeSearch:
     """A run's searches, every probe in Rust (Native.search).
 
     Called as (guess, ceiling, rel_tol), it is _bisect.smallest_crossing
-    over the run's amplitude; delay() is coincidence.window's search over
-    an EPSG pair's delay. Both raise as _bisect's searches do, and as
-    run_segments() for a failed run.
+    over the run's amplitude; halving() is threshold._search over it, and
+    delay() coincidence.window's search over an EPSG pair's delay. Each
+    raises as _bisect's searches do, and as run_segments() for a failed
+    run.
     """
 
     def __init__(
@@ -630,6 +631,25 @@ class NativeSearch:
             float(guess),
             float(ceiling),
             float(rel_tol),
+        )
+
+    def halving(self, max_i: float, zoom: float) -> float:
+        """BinarySearch.m's search over this run's amplitude.
+
+        threshold._search over the run's yes/no
+        (msoaxon_fast.Integrator.halving).
+
+        Returns:
+            The last amplitude tested.
+        """
+        return self._it.halving(
+            self._y,
+            self._edges,
+            *self._tols,
+            self._spike,
+            self._settled,
+            float(max_i),
+            float(zoom),
         )
 
     def delay(
