@@ -447,6 +447,53 @@ def spike_amplitude(
 # models.Multi or models.Two; each computes what its old function does.
 
 
+class Response(NamedTuple):
+    """step_response's result."""
+
+    spiked: bool
+    peak: float  # the run's largest axon - soma [mV]
+
+
+def step_fires(
+    cell: models.Cell,
+    amp: float,
+    *,
+    criterion: coincidence.Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+) -> bool:
+    """Whether a 100 ms somatic step of amp [pA] spikes: fires() on cell.
+
+    One run. criterion and events as in fires(); with events, amp scales
+    their peaks.
+    """
+    model, v0, node, kw = models._args(cell)
+    return fires(
+        model, amp, node, v0, criterion=criterion, model_kw=kw, events=events
+    )
+
+
+def step_response(
+    cell: models.Cell,
+    amp: float,
+    *,
+    criterion: coincidence.Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+) -> Response:
+    """step_fires(), and how close the run came: response() on cell."""
+    model, v0, node, kw = models._args(cell)
+    return Response(
+        *response(
+            model,
+            amp,
+            node,
+            v0,
+            criterion=criterion,
+            model_kw=kw,
+            events=events,
+        )
+    )
+
+
 class SpikeAmplitude(NamedTuple):
     """ap_amplitude's result: spike_amplitude's dict as fields [mV, ms]."""
 

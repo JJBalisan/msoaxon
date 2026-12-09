@@ -86,6 +86,15 @@ The new names sit beside the old ones in their modules: `somatic.rheobase`
 `SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
 `measure.passive_step` → `passive_response` (`Passive(rin_steady,
 rin_peak, tau)`).
+`msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
+the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
+`step_response` (`Response(spiked, peak)`), `measure.train_rin` →
+`train_resistance` (`TrainResistance`), `measure.soma_on_grid` →
+`soma_voltage` (`SomaGrid(t, v)`), `measure.curve_summary` →
+`tuning_summary` (`Tuning`), `initiation.sustained_input` →
+`initiation_fractions` (a `Multi` only), `find_spikes` → `spike_sites`,
+`group_fractions` → `site_fractions` (`Spike` lists and `Fractions`, as
+before).
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
