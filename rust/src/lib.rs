@@ -9,11 +9,12 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, two};
+pub use msoaxon_core::{consts, core, integrate, searches, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyFloat;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -451,6 +452,89 @@ fn shared_consts() -> HashMap<&'static str, f64> {
     consts::ALL.into_iter().collect()
 }
 
+/// A search's error as Python's: the response's own exception, the
+/// ValueError `_bisect` raises for an argument, or its
+/// FiresWithoutInputError (raised by `_bisect._check_quiet` itself, so the
+/// class and message are Python's).
+fn search_err(py: Python<'_>, e: searches::SearchError<PyErr>) -> PyErr {
+    use searches::SearchError::*;
+    let repr = |v: f64| {
+        PyFloat::new(py, v)
+            .repr()
+            .map_or_else(|_| v.to_string(), |r| r.to_string())
+    };
+    match e {
+        Respond(e) => e,
+        Invalid("descent", v) => {
+            PyValueError::new_err(format!("descent must be > 1, got {}", repr(v)))
+        }
+        Invalid(name, v) => PyValueError::new_err(format!("{name} must be > 0, got {}", repr(v))),
+        FiresWithoutInput => py
+            .import("msoaxon._bisect")
+            .and_then(|m| m.getattr("_check_quiet")?.call1((true,)).map(|_| ()))
+            .err()
+            .unwrap_or_else(|| PyValueError::new_err("the cell fires with no input")),
+    }
+}
+
+/// A Python respond(x) -> (spiked, peak) as a search's response.
+fn py_respond<'py>(
+    respond: &'py Bound<'py, PyAny>,
+) -> impl FnMut(f64) -> PyResult<(bool, f64)> + 'py {
+    move |x| {
+        let (spiked, peak): (Bound<'_, PyAny>, f64) = respond.call1((x,))?.extract()?;
+        Ok((spiked.is_truthy()?, peak))
+    }
+}
+
+/// `searches::smallest_firing` over a Python fires(x), for P7.
+#[pyfunction]
+fn smallest_firing(
+    py: Python<'_>,
+    fires: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+) -> PyResult<f64> {
+    let fires = |x: f64| fires.call1((x,))?.is_truthy();
+    searches::smallest_firing(fires, guess, ceiling, rel_tol).map_err(|e| search_err(py, e))
+}
+
+/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes), for P7.
+#[pyfunction]
+#[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Vec::new(), log=false))]
+#[allow(clippy::too_many_arguments)]
+fn crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    x_no: f64,
+    x_yes: f64,
+    tol: &Bound<'_, PyAny>,
+    level: f64,
+    points: Vec<(f64, f64)>,
+    log: bool,
+) -> PyResult<(f64, f64)> {
+    let tol = |a: f64, b: f64| tol.call1((a, b))?.extract::<f64>();
+    searches::crossing(py_respond(respond), x_no, x_yes, tol, level, &points, log)
+        .map_err(|e| search_err(py, e))
+}
+
+/// `searches::smallest_crossing` over a Python respond(x), for P7.
+#[pyfunction]
+#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=1.25))]
+fn smallest_crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+    descent: f64,
+) -> PyResult<f64> {
+    searches::smallest_crossing(py_respond(respond), guess, ceiling, rel_tol, level, descent)
+        .map_err(|e| search_err(py, e))
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -459,5 +543,8 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
     m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
+    m.add_function(wrap_pyfunction!(smallest_firing, m)?)?;
+    m.add_function(wrap_pyfunction!(crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     Ok(())
 }
