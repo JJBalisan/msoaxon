@@ -108,6 +108,15 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode's pre-stimulus prefix cache is in Rust (#28 port, PR 6):
+  `msoaxon-core`'s `quiet` module, 64 prefixes, oldest dropped first, keyed
+  as `_solve._QUIET_CACHE` (the model settings pickled, y0, b and the
+  tolerances by their bits). Exact and fast mode keep the dict. Results
+  unchanged to the bit, and `benchmark_search.py`'s 20 searches hit it as
+  often as the dict (277 lookups, 5 misses). `_solve.quiet_cache_len()` and
+  `_solve.clear_quiet_cache()` cover both caches, and the tests and
+  `scripts/phase0_harness.py` use them in place of the dict.
+
 - Native mode runs each model run's segment loop in Rust (#28 port, PR 5):
   `_solve.integrate` makes one call to
   `msoaxon_fast.Integrator.run_segments` for every segment after the cached

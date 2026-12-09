@@ -8,5 +8,6 @@
 pub mod consts;
 pub mod core;
 pub mod integrate;
+pub mod quiet;
 pub mod segments;
 pub mod two;

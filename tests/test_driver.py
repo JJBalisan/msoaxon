@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _common, _fast, multi, synaptic, two
+from msoaxon import _common, _fast, _solve, multi, synaptic, two
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -96,3 +96,23 @@ def test_run_segments_needs_two_edges():
     y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
     with pytest.raises(ValueError, match="need two edges or more, got 1"):
         _fast.Native(rhs).run_segments([0.0], y0, 1e-8, 1e-8, 0.8)
+
+
+def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
+    # PR 6: native mode's prefix is cached in Rust, keyed as the dict is
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    args = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
+    _solve.clear_quiet_cache()
+    first = multi.mso_axon(*args)
+    again = multi.mso_axon(*args[:3], 40, *args[4:])  # same prefix: a hit
+    assert _fast._ext.quiet_cache_len() == 1 and not _solve._QUIET_CACHE
+    multi.mso_axon(*args[:7], -60.0, *args[8:])  # another rest: a miss
+    assert _fast._ext.quiet_cache_len() == 2
+    with monkeypatch.context() as m:  # the dict, as before PR 6
+        m.delattr(_fast.Native, "quiet_prefix")
+        _solve.clear_quiet_cache()
+        assert_same(first, multi.mso_axon(*args))
+        assert_same(again, multi.mso_axon(*args[:3], 40, *args[4:]))
+        assert len(_solve._QUIET_CACHE) == 1
+    _solve.clear_quiet_cache()
+    assert _solve.quiet_cache_len() == 0

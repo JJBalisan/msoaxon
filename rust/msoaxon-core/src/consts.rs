@@ -42,10 +42,13 @@ pub const LOG_SLOPE: f64 = 6.0;
 /// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
 pub const MIN_STEP_UP: f64 = 1.01;
+/// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
+/// prefixes, the oldest dropped first.
+pub const QUIET_CACHE_SIZE: usize = 64;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test.
-pub const ALL: [(&str, f64); 13] = [
+pub const ALL: [(&str, f64); 14] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -59,4 +62,5 @@ pub const ALL: [(&str, f64); 13] = [
     ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
     ("_bisect.LOG_SLOPE", LOG_SLOPE),
     ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
+    ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
 ];

@@ -278,7 +278,7 @@ def test_two_cpt_does_not_share_the_quiet_prefix_for_step_and_synaptic(
     fresh_quiet_cache, stim_type
 ):
     msoaxon.two_cpt(*QUIET_ARGS[stim_type])
-    assert len(_solve._QUIET_CACHE) == 0
+    assert _solve.quiet_cache_len() == 0
 
 
 @pytest.mark.parametrize("stim_type", ["step", "Synaptic", "EPSG"])
@@ -286,7 +286,7 @@ def test_mso_axon_shares_the_quiet_prefix_when_the_stimulus_starts_late(
     fresh_quiet_cache, stim_type
 ):
     msoaxon.mso_axon(*QUIET_ARGS[stim_type], mode="exact")
-    assert len(_solve._QUIET_CACHE) == 1
+    assert _solve.quiet_cache_len() == 1
 
 
 def test_two_cpt_shares_the_quiet_prefix_for_the_other_stimuli(
@@ -294,7 +294,7 @@ def test_two_cpt_shares_the_quiet_prefix_for_the_other_stimuli(
 ):
     # the control: the asymmetry is specific to step and the synaptic inputs
     msoaxon.two_cpt(*QUIET_ARGS["EPSG"])
-    assert len(_solve._QUIET_CACHE) == 1
+    assert _solve.quiet_cache_len() == 1
 
 
 @pytest.mark.parametrize("model", ["multi", "two"])
@@ -308,4 +308,4 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
         msoaxon.mso_axon(*args, mode="exact")
     else:
         msoaxon.two_cpt(*args)
-    assert len(_solve._QUIET_CACHE) == 0
+    assert _solve.quiet_cache_len() == 0

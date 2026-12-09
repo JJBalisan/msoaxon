@@ -242,8 +242,13 @@ def _quiet_prefix(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Returns the solution on [0, b] with no stimulus.
 
-    Computed once per (model settings, y0, b) and cached.
+    Computed once per (model settings, y0, b) and cached; in native mode
+    (an rhs with a quiet_prefix method, _fast.Native) by Rust, in its own
+    cache, keyed the same way.
     """
+    quiet_prefix = getattr(rhs, "quiet_prefix", None)
+    if quiet_prefix is not None:
+        return quiet_prefix(key, b, y0, rtol, atol, max_step)
     full_key = (
         key,
         np.asarray(y0, dtype=float).tobytes(),
@@ -259,6 +264,24 @@ def _quiet_prefix(
             _QUIET_CACHE.pop(next(iter(_QUIET_CACHE)))
         _QUIET_CACHE[full_key] = hit
     return hit
+
+
+def quiet_cache_len() -> int:
+    """Returns how many prefixes are cached: here, and in Rust (native)."""
+    return len(_QUIET_CACHE) + _native_quiet("quiet_cache_len", lambda: 0)()
+
+
+def clear_quiet_cache() -> None:
+    """Empties the quiet-prefix caches: here, and native mode's in Rust."""
+    _QUIET_CACHE.clear()
+    _native_quiet("quiet_cache_clear", lambda: None)()
+
+
+def _native_quiet(name: str, default: Callable[[], Any]) -> Callable[[], Any]:
+    """msoaxon_fast's `name` function, or `default` without the extension."""
+    from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
+
+    return getattr(_fast._ext, name, default)
 
 
 def integrate(

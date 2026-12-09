@@ -492,7 +492,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 13
+    assert len(got) == 14
 
 
 def test_no_shared_constant_literal_outside_consts():
@@ -1160,8 +1160,9 @@ def test_native_quiet_cache_key_differs_from_fast(
     monkeypatch.setitem(_fast._STATE, "warned", True)
     for mode in ("fast", "native"):
         multi.mso_axon(*EPSG8, mode=mode)
-    modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
-    assert modes == ["fast", "native"]
+    # native's prefix is cached in Rust (PR 6), fast's here
+    assert [k[0][-1] for k in _solve._QUIET_CACHE] == ["fast"]
+    assert _fast._ext.quiet_cache_len() == 1
 
 
 @needs_ext
@@ -1543,4 +1544,5 @@ def test_two_quiet_cache_key_has_the_mode(
     for mode in ("exact", "fast", "native"):
         two.two_cpt(*EPSG8, mode=mode)
     modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
-    assert modes == ["exact", "fast", "native"]
+    assert modes == ["exact", "fast"]  # native's is cached in Rust
+    assert _fast._ext.quiet_cache_len() == 1

@@ -127,7 +127,7 @@ def margins(
     """Returns {case: {"margin": float, "t_last_equal": bool}} for a mode."""
     out = {}
     for name in names:
-        _solve._QUIET_CACHE.clear()
+        _solve.clear_quiet_cache()
         got, want = sample(name, mode), golden[name]
         out[name] = {
             "margin": max(
@@ -140,11 +140,11 @@ def margins(
 
 def best_of(fn: Callable[[], object], repeats: int = REPEATS) -> float:
     """Returns the best wall time [s] of fn() after one warm-up call."""
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     fn()
     best = float("inf")
     for _ in range(repeats):
-        _solve._QUIET_CACHE.clear()
+        _solve.clear_quiet_cache()
         t0 = time.perf_counter()
         fn()
         best = min(best, time.perf_counter() - t0)
@@ -167,12 +167,12 @@ def timings(mode: str) -> dict[str, float]:
 def step_counts(mode: str) -> dict[str, int]:
     """Returns len(t) of the full EPSGpair run and the somatic step run."""
     stim, start, stop, amp, t_end = EPSG_PAIR
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t_epsg, _ = msoaxon.mso_axon(
         stim, start, stop, amp, 3, "active-full", t_end, -68.0, 1,
         msoaxon.SynParams(t_end=t_end), mode=mode,
     )  # fmt: skip
-    _solve._QUIET_CACHE.clear()
+    _solve.clear_quiet_cache()
     t_som, _ = msoaxon.mso_axon(
         "step", somatic.START, somatic.STOP, SOMATIC_STEP_PA, 3,
         "active-full", somatic.T_END, -68.0, 1,

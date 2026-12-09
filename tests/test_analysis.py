@@ -213,7 +213,7 @@ def test_quiet_cache_is_bounded(fresh_quiet_cache):
         _solve.integrate(
             rhs, [1.0], 2.0, [1.0], 1e-6, 1e-6, 0.5, quiet=(("test", i), rhs)
         )
-    assert len(_solve._QUIET_CACHE) == _solve._QUIET_CACHE_SIZE
+    assert _solve.quiet_cache_len() == _solve._QUIET_CACHE_SIZE
     keys = [k[0] for k in _solve._QUIET_CACHE]
     assert ("test", 0) not in keys and (
         "test",
@@ -294,7 +294,7 @@ def test_count_rising_edges():
 
 def test_stimulus_at_time_zero_skips_the_prestimulus_cache(fresh_quiet_cache):
     t, y = msoaxon.mso_axon("step", 0, 5, 500.0, 3, "active-full", 5, -68.0, 1)
-    assert not _solve._QUIET_CACHE  # nothing stimulus-free to share
+    assert not _solve.quiet_cache_len()  # nothing stimulus-free to share
     assert y[-1, 0] > -68.0  # the step is on from the start
 
 
