@@ -508,9 +508,9 @@ def test_no_shared_constant_literal_outside_consts():
             continue
         code = path.read_text().split("#[cfg(test)]")[0]
         for n, line in enumerate(code.splitlines(), 1):
-            line = line.split("//")[0]
-            if literal.search(line) and "PIVOT_FLOOR" not in line:
-                found.append(f"{path.relative_to(RUST)}:{n}: {line.strip()}")
+            text = line.split("//")[0]
+            if literal.search(text) and "PIVOT_FLOOR" not in text:
+                found.append(f"{path.relative_to(RUST)}:{n}: {text.strip()}")
     assert not found, "\n".join(found)
 
 
