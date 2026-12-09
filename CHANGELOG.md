@@ -112,6 +112,17 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `coincidence.window`'s delay search whole in Rust (#28
+  port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
+  `delay()`, and `msoaxon_fast.Integrator.delay_crossing` moves the second
+  EPSG on the same right-hand side for each probe, rebuilds that run's edges
+  and settled stop with the crate's `segments` rules, and runs
+  `_bisect.crossing`'s search in `msoaxon-core`. Every width is unchanged to
+  the bit; one `window("two", 0.2)` delay search takes 8.4 ms, not 15.0 ms,
+  and one `window("multi", 0.2)` 77 ms, not 86 ms (its time is in the
+  solves; linux x86_64). Event sources (`window_edges`, `best_delay`) still
+  probe from Python.
+
 - Native mode runs `coincidence.threshold`'s EPSG-pair searches whole in
   Rust (#28 port, PR 9; `threshold_curve` too): the runs of a search differ
   only in the amplitude, so Python sets up one run (`_dispatch.search`, a

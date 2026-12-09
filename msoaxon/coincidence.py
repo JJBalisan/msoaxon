@@ -832,11 +832,28 @@ def window(
         return np.nan, th0  # no threshold, so no window
     amp = (1 + margin) * th0
 
-    def respond(delay: float) -> tuple[bool, float]:
+    def respond(delay: float, search: bool = False) -> Any:
         return _respond(
-            model, amp, delay, node, v0, epsg_tau, site, model_kw, factor=factor
+            model,
+            amp,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            search=search,
         )
 
+    # native mode: the whole delay search below in Rust, set up at delay 0
+    search = respond(0.0, search=True) if max_delay >= 0 else None
+    if callable(search):
+        found = search.delay(START, epsg_tau, max_delay, delay_tol)
+        if found is None:
+            return np.nan, th0
+        far, near = found
+        return far + near, th0
     spiked, peak = respond(max_delay)
     if spiked:
         return np.nan, th0

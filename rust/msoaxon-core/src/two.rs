@@ -232,6 +232,17 @@ impl Stim {
         Ok(())
     }
 
+    /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
+    /// stimulus with it would (`td = stop - start`); for a delay search.
+    /// Any other stimulus is an error.
+    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        match self {
+            Stim::EpsgPair { start, td, .. } => *td = stop - *start,
+            _ => return Err(CoreError("this stimulus is not an EPSG pair".into())),
+        }
+        Ok(())
+    }
+
     /// `applied_current` at (t, V1), for every stimulus but "Events".
     fn applied(&self, t: f64, v1: f64) -> f64 {
         match *self {
@@ -477,6 +488,12 @@ impl TwoCptRhs {
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
     pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         self.stim.set_amp(amp)
+    }
+
+    /// An EPSG pair's second onset for a delay search's next run
+    /// (`Stim::set_stop`).
+    pub fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        self.stim.set_stop(stop)
     }
 
     /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M

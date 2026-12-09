@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, _solve, constants, synaptic
+from msoaxon import _common, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -455,34 +455,28 @@ class Native:
         max_step: float,
         events: object,
         prefix_peak: float,
-    ) -> '_solve.Search':
-        """A search over this run's amplitude, every probe in Rust.
+    ) -> 'NativeSearch':
+        """This run's searches, every probe in Rust.
 
-        Each probe is decide_segments() at its amplitude, its peak folded
-        with prefix_peak (the quiet prefix's, or -inf);
-        msoaxon_fast.Integrator.smallest_crossing.
+        Each probe is decide_segments() with the amplitude (or an EPSG
+        pair's delay) changed, its peak folded with prefix_peak (the quiet
+        prefix's, or -inf).
 
         Returns:
-            (guess, ceiling, rel_tol) -> the smallest amplitude that
-            spikes, or inf; raising as _bisect.smallest_crossing does,
-            and as run_segments() for a failed run.
+            A NativeSearch.
         """
         spike, settled = _specs(events)
         it = self._integrator_for(edges[:2])
         y = np.ascontiguousarray(y, dtype=np.float64)
         edges = [float(e) for e in edges]
-        return lambda guess, ceiling, rel_tol: it.smallest_crossing(
+        return NativeSearch(
+            it,
             y,
             edges,
-            float(rtol),
-            float(atol),
-            float(max_step),
+            (float(rtol), float(atol), float(max_step)),
             spike,
             settled,
             float(prefix_peak),
-            float(guess),
-            float(ceiling),
-            float(rel_tol),
         )
 
     def quiet_prefix(
@@ -595,6 +589,80 @@ class Native:
                     f"integration failed on [{a}, {b}]: {e}"
                 ) from e
         return self._integrator
+
+
+class NativeSearch:
+    """A run's searches, every probe in Rust (Native.search).
+
+    Called as (guess, ceiling, rel_tol), it is _bisect.smallest_crossing
+    over the run's amplitude; delay() is coincidence.window's search over
+    an EPSG pair's delay. Both raise as _bisect's searches do, and as
+    run_segments() for a failed run.
+    """
+
+    def __init__(
+        self,
+        it: object,
+        y: np.ndarray,
+        edges: list[float],
+        tols: tuple[float, float, float],
+        spike: tuple,
+        settled: tuple | None,
+        prefix_peak: float,
+    ) -> None:
+        """Holds the integrator and the run (from y at edges[0]) to search."""
+        self._it, self._y, self._edges = it, y, edges
+        self._tols, self._spike, self._settled = tols, spike, settled
+        self._prefix_peak = prefix_peak
+
+    def __call__(self, guess: float, ceiling: float, rel_tol: float) -> float:
+        """The smallest amplitude that spikes, or inf.
+
+        msoaxon_fast.Integrator.smallest_crossing.
+        """
+        return self._it.smallest_crossing(
+            self._y,
+            self._edges,
+            *self._tols,
+            self._spike,
+            self._settled,
+            self._prefix_peak,
+            float(guess),
+            float(ceiling),
+            float(rel_tol),
+        )
+
+    def delay(
+        self,
+        start: float,
+        epsg_tau: tuple[float, float],
+        max_delay: float,
+        delay_tol: float,
+    ) -> tuple[float, float] | None:
+        """The delay where an EPSG pair at this amplitude stops spiking.
+
+        The run must be the pair at delay 0 (its settled stop then ends
+        soonest); each probe moves the second EPSG to start + delay and
+        rebuilds the run's edges and settled stop as _solve does
+        (msoaxon_fast.Integrator.delay_crossing).
+
+        Returns:
+            None if the run at max_delay spiked, else the final
+            (x_no, x_yes) bracket of _bisect.crossing from (max_delay, 0)
+            to delay_tol, the max_delay run's peak its first point.
+        """
+        return self._it.delay_crossing(
+            self._y,
+            (self._edges[0], self._edges[-1]),
+            *self._tols,
+            self._spike,
+            self._settled is not None,
+            float(start),
+            (float(epsg_tau[0]), float(epsg_tau[1])),
+            self._prefix_peak,
+            float(max_delay),
+            float(delay_tol),
+        )
 
 
 def _specs(events: object) -> tuple[tuple | None, tuple | None]:
