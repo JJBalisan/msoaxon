@@ -111,7 +111,8 @@ moves and no computed result moves.
 - Native mode's pre-stimulus prefix cache is in Rust (#28 port, PR 6):
   `msoaxon-core`'s `quiet` module, 64 prefixes, oldest dropped first, keyed
   as `_solve._QUIET_CACHE` (the model settings pickled, y0, b and the
-  tolerances by their bits). Exact and fast mode keep the dict. Results
+  tolerances by their bits). Exact and fast mode keep the dict, with its
+  own 64, so a process that mixes modes holds up to 128. Results
   unchanged to the bit, and `benchmark_search.py`'s 20 searches hit it as
   often as the dict (277 lookups, 5 misses). `_solve.quiet_cache_len()` and
   `_solve.clear_quiet_cache()` cover both caches, and the tests and
