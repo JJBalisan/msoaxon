@@ -125,7 +125,9 @@ moves and no computed result moves.
   for every golden case and stop). The P1 port test in
   `tests/test_parity.py` is no longer an expected failure. A diffsol failure
   is still `RuntimeError("integration failed on [a, b]: diffsol: ...")`, but
-  Rust raises it directly, without a chained `ValueError`.
+  Rust raises it directly, without a chained `ValueError`, and prints a and b
+  as floats (`[5.0, 5.1]`, where the other modes print the edges as given,
+  `[5, 5.1]`).
 
 - Native mode is about 20% faster on `benchmark_search.py`'s 20 searches
   (1.99 s to 1.60 s, median of 5, linux x86_64), with every computed

@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, _solve, constants, synaptic
+from msoaxon import _common, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -541,7 +541,7 @@ class Native:
             except ValueError as e:
                 if not str(e).startswith("diffsol:"):
                     raise
-                a, b = first[0], first[-1]
+                a, b = float(first[0]), float(first[-1])  # as Rust prints them
                 raise RuntimeError(
                     f"integration failed on [{a}, {b}]: {e}"
                 ) from e
@@ -654,7 +654,6 @@ def _build_two(
         "stop": float(s.stop),
         "amp": float(s.I),
         "t_end": float(s.t_end),
-        "ramp_rise": float(_solve.RAMP_RISE),
         "epsg": (float(s.inv_peak), float(decay), float(rise)),
     }
     if stim_type == "sine" and s.two_pi_f is None:
