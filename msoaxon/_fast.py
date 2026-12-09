@@ -433,11 +433,11 @@ class Native:
         atol: float,
         max_step: float,
         events: object,
-    ) -> tuple[bool, float]:
+    ) -> tuple[bool, float, float]:
         """run_segments(), read out in Rust as _solve.spike_decision reads.
 
-        Returns (spiked, peak) for the spike event in `events`, with
-        edges[-1] as t_end; no trajectory crosses the binding.
+        Returns (spiked, peak, t_last) for the spike event in `events`,
+        with edges[-1] as t_end; no trajectory crosses the binding.
 
         Raises:
             As run_segments().
