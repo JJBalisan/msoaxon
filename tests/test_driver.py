@@ -19,6 +19,7 @@ from msoaxon import (
     _solve,
     coincidence,
     multi,
+    resonance,
     somatic,
     spiking,
     synaptic,
@@ -362,3 +363,39 @@ def test_a_rust_search_that_fires_without_input_names_the_call(monkeypatch):
     monkeypatch.setattr(_dispatch, "search", lambda *args, **kwargs: fires)
     with pytest.raises(_bisect.FiresWithoutInputError, match="threshold\\("):
         coincidence.threshold("two", 0.0)
+
+
+RESONANCE = [
+    ("sine_threshold", "two", 300.0, {}),
+    ("sine_threshold", "multi", 600.0, {"dur": 20.0}),
+    ("epsg_train_threshold", "two", 400.0, {}),
+    ("epsg_train_threshold", "multi", 250.0, {"dur": 20.0}),
+    ("epsg_train_threshold", "two", 800.0, {"guess": 1.0}),  # steps up
+]
+
+
+@pytest.mark.parametrize(("fn", "model", "f", "kw"), RESONANCE)
+def test_the_rust_resonance_thresholds_are_pythons_to_the_bit(
+    fn, model, f, kw, monkeypatch
+):
+    # PR 14b: a sine or EPSG train threshold's runs, in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    searches = []
+    real = _fast.NativeSearch.__call__
+
+    def spy(self, *args, **kwargs):
+        searches.append(real(self, *args, **kwargs))
+        return searches[-1]
+
+    def no_decision(*args):
+        raise AssertionError("a probe crossed the binding")
+
+    threshold = getattr(resonance, fn)
+    with monkeypatch.context() as m:
+        m.setattr(_fast.NativeSearch, "__call__", spy)
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = threshold(model, f, **kw)
+    assert len(searches) == 1 and np.isfinite(got)
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        assert threshold(model, f, **kw) == got

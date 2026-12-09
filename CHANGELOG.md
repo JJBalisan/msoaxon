@@ -112,6 +112,15 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `resonance.sine_threshold`'s and
+  `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
+  14b), as the coincident threshold's and rheobase's: one run's setup
+  (`_dispatch.search`), each probe setting the amplitude. An "Events"
+  stimulus can now take its run's `I` that way too: every peak is rescaled
+  from the table, as building it would. Every threshold is unchanged to the
+  bit (`tests/test_driver.py`). `impedance` stays one run and a numpy
+  least-squares fit, and `scan` and `subthreshold` call these.
+
 - Native mode reads `initiation.find_spikes` in Rust (#28 port, PR 14a):
   `msoaxon_fast.find_spikes` finds each 60 mV upstroke, its steepest
   rise by a parabola through the dV/dt peak, and the eligible compartment
