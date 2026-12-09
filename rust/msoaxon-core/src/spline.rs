@@ -24,8 +24,8 @@ impl Spline {
     /// # Errors
     ///
     /// Fewer than two points, lengths that differ, an `x` that is not finite
-    /// and strictly increasing, or a singular system (scipy raises
-    /// `LinAlgError`).
+    /// and strictly increasing, a `y` that is not finite (scipy refuses it
+    /// too), or a singular system (scipy raises `LinAlgError`).
     pub fn not_a_knot(x: &[f64], y: &[f64]) -> Result<Self, String> {
         let n = x.len();
         if n < 2 {
@@ -36,6 +36,9 @@ impl Spline {
         }
         if x.iter().any(|v| !v.is_finite()) {
             return Err("x must contain only finite values".into());
+        }
+        if y.iter().any(|v| !v.is_finite()) {
+            return Err("y must contain only finite values".into());
         }
         let dx: Vec<f64> = x.windows(2).map(|w| w[1] - w[0]).collect();
         if dx.iter().any(|&d| d <= 0.0) {

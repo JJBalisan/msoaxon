@@ -3,6 +3,9 @@ CubicSpline: to rel 1e-12 on random data and on the solver's samples (the
 plan's bound; 1e-8 for the samples' third derivative, see below; on linux
 x86_64 it agrees to the bit from four points up)."""
 
+import platform
+import sys
+
 import numpy as np
 import pytest
 from scipy import interpolate
@@ -62,6 +65,9 @@ def test_bad_input_is_refused():
         spline([0.0, 0.0, 1.0], [1.0, 2.0, 3.0])
     with pytest.raises(ValueError, match="two points"):
         spline([0.0], [1.0])
+    for bad in (np.nan, np.inf):  # scipy refuses a non-finite y too
+        with pytest.raises(ValueError, match="y must contain only finite"):
+            spline([0.0, 1.0, 2.0], [1.0, bad, 3.0])
     with pytest.raises(ValueError, match="derivatives 0 to 3"):
         spline([0.0, 1.0], [1.0, 2.0], 4)
 
@@ -81,3 +87,22 @@ def test_native_spike_amplitude_uses_the_port(monkeypatch):
     )
     assert len(calls) == 1
     assert got["amplitude"] == pytest.approx(12.9, abs=0.06)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or platform.machine() != "x86_64",
+    reason="the port equals scipy to the bit on linux x86_64 only",
+)
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_native_spike_amplitude_is_scipys_to_the_bit(monkeypatch, model):
+    # the CHANGELOG's claim: every amplitude unchanged by the port
+    I = 2 * {"multi": 3784.1, "two": 3850.9}[model]
+    got = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
+    spline = somatic._spline
+    monkeypatch.setattr(
+        somatic, "_spline", lambda t, v, grid, mode: spline(t, v, grid, "exact")
+    )
+    want = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
+    assert got.keys() == want.keys()
+    for key in got.keys() - {"trace"}:
+        assert np.array_equal(got[key], want[key], equal_nan=True), key

@@ -140,7 +140,7 @@ moves and no computed result moves.
   to the bit, and the P4 jpg grid still matches; each search is about 14
   runs, so the time barely moves. `msoaxon-core` also ports
   `spiking.matlab_round` (`searches::matlab_round`, held to Python's on
-  20,000 values); the rounding of the results stays in Python.
+  10,500 values); the rounding of the results stays in Python.
 
 - Native mode runs `coincidence.window`'s delay search whole in Rust (#28
   port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
