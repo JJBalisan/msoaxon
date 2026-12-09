@@ -5,6 +5,7 @@
 //! runs either. The PyO3 binding is the `msoaxon-fast` crate in `rust/`;
 //! nothing here depends on pyo3 (CI checks `cargo tree -p msoaxon-core`).
 
+pub mod consts;
 pub mod core;
 pub mod integrate;
 pub mod two;

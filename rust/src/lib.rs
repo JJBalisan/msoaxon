@@ -9,7 +9,7 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{core, integrate, two};
+pub use msoaxon_core::{consts, core, integrate, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
@@ -444,6 +444,13 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
     Ok(table.interp(x))
 }
 
+/// The crate's shared constants (`msoaxon_core::consts`) by their Python
+/// names, so tests/test_fast.py can hold them equal to Python's.
+#[pyfunction(name = "consts")]
+fn shared_consts() -> HashMap<&'static str, f64> {
+    consts::ALL.into_iter().collect()
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -451,5 +458,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
+    m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
     Ok(())
 }
