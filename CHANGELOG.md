@@ -28,6 +28,16 @@ moves and no computed result moves.
   `mso_axon` and `two_cpt` take `tol=` (rtol = atol; None keeps `RTOL`),
   and `passive_step` takes `node=`, so the model objects reach them; their
   defaults are unchanged. No result moves.
+- New names in `coincidence`, thresholds and windows (15b): `threshold` →
+  `coincident_threshold`, `threshold_curve` → `coincident_threshold_curve`,
+  `half_width` → `threshold_curve_width`, `window` → `coincidence_window`
+  (returns `Window(width, th0)`), `best_delay` → `lowest_threshold`
+  (returns `LowestThreshold(delay, threshold)`), `window_edges` →
+  `coincidence_window_edges`, `spike_height` → `axon_spike_height`,
+  `resolve_criterion` → `spike_criterion`, `calibrate_gna2` →
+  `calibrated_gna2` (a `Two` only). Each returns exactly what its old
+  function returns, in native and exact mode
+  (`tests/test_api_coincidence.py`).
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets

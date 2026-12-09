@@ -85,7 +85,12 @@ The new names sit beside the old ones in their modules: `somatic.rheobase`
 → `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
 `SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
 `measure.passive_step` → `passive_response` (`Passive(rin_steady,
-rin_peak, tau)`).
+rin_peak, tau)`). In `coincidence`: `coincident_threshold`,
+`coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
+`coincidence_window` (`Window(width, th0)`), `lowest_threshold`
+(`best_delay`; `LowestThreshold(delay, threshold)`),
+`coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
+(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
