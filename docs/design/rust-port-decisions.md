@@ -65,9 +65,12 @@ harness reporting `XFAIL` until the port agrees, then `PASSED`.
 
 Measured native against exact, both modes from one commit on one linux
 x86_64 container, each script at its defaults: the `coincidence` rows on
-9 Dec (7827fef), the `initiation` and `resonance` rows on 6 Dec (#181). Spreads are
-the largest over every value the script reports. "Equal" means equal to the
-bit. Thresholds are in nS, times and windows in us.
+9 Dec (7827fef), the `initiation` and `resonance` rows on 6 Dec (#181).
+Spreads are the largest over every value the script reports. "Equal" means
+equal to the bit. Thresholds are in nS, times and windows in us. The
+measurements were script outputs compared by hand; PRs 14a-14d re-measure
+them with a checked-in comparison and hold the port to this table in
+`tests/test_parity.py`'s `TOLERANCES`, so the numbers live in one place.
 
 | Module, function | Measured by | Measured spread | Tolerance |
 | --- | --- | --- | --- |
