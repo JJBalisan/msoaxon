@@ -18,6 +18,15 @@ fn py_max(a: f64, b: f64) -> f64 {
     }
 }
 
+/// Python's `min(a, b)`: `a` unless `b < a`, so a tie or a NaN `b` keeps `a`.
+fn py_min(a: f64, b: f64) -> f64 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
 /// `_solve.breakpoints`: the times strictly inside (0, t_end) where the
 /// stimulus switches on or off, sorted, each once.
 ///
@@ -83,9 +92,7 @@ pub fn input_end(
 /// `_solve.pre_stimulus_is_quiet`: no stimulus acts before the first
 /// breakpoint, so the solution up to it can be shared between runs.
 pub fn pre_stimulus_is_quiet(cuts: &[f64], start: f64, stop: f64) -> bool {
-    // Python's min(start, stop): start unless stop < start
-    cuts.first()
-        .is_some_and(|&c| c <= if stop < start { stop } else { start })
+    cuts.first().is_some_and(|&c| c <= py_min(start, stop))
 }
 
 #[cfg(test)]
