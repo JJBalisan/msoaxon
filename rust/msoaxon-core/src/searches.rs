@@ -253,6 +253,50 @@ pub fn smallest_crossing<E>(
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
 }
 
+/// `threshold._search`: BinarySearch.m's halving search. From `max_i`,
+/// step down after a spike and up otherwise, each step half the distance
+/// from the value tested before (0 at first), while the step is above `zoom`
+/// and the value at most `max_i`. Returns the last value tested (0 if none
+/// was: `zoom >= max_i`), so every result is a multiple of `max_i / 2^k`.
+pub fn halving<E>(
+    mut fires: impl FnMut(f64) -> Result<bool, E>,
+    max_i: f64,
+    zoom: f64,
+) -> Result<f64, SearchError<E>> {
+    check_positive("zoom", zoom)?;
+    let (mut location, mut previous, mut distance, mut tested) = (max_i, 0.0, max_i, 0.0);
+    while distance > zoom && location <= max_i {
+        let spiked = fires(location)?;
+        tested = location;
+        distance = ((location - previous) / 2.0).abs();
+        location = if spiked {
+            location - distance
+        } else {
+            location + distance
+        };
+        previous = tested;
+    }
+    Ok(tested)
+}
+
+/// `matlab_round`'s half step, unrelated to the shared constants: Python
+/// rounds as floor(|x| scale + 0.5), which for |x| scale just below a half
+/// differs from `f64::round` (the addition rounds up).
+const MATLAB_HALF: f64 = 0.5;
+
+/// `spiking.matlab_round`: MATLAB's `round(x, digits)`, half away from
+/// zero, through Python's `10.0 ** digits` (libm's `pow`) and dividing for
+/// `digits > 0`. Python raises for a non-finite `x`; this returns it.
+pub fn matlab_round(x: f64, digits: i32) -> f64 {
+    let scale = 10f64.powf(f64::from(digits));
+    let n = (x.abs() * scale + MATLAB_HALF).floor().copysign(x);
+    if digits > 0 {
+        n / scale
+    } else {
+        n * 10f64.powf(f64::from(-digits))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +352,35 @@ mod tests {
         assert_eq!(predict(&[(1.0, 5.0)], 10.0, false), None);
         let one = predict(&[(1.0, 5.0)], 10.0, true).unwrap();
         assert!((one.ln() - 0.5f64.ln().abs() / LOG_SLOPE).abs() < 1e-15);
+    }
+
+    #[test]
+    fn halving_tests_as_binary_search_m() {
+        // a threshold of 300 under a 1000 ceiling: 1000, 500, 250, 375, ...
+        let mut seen = Vec::new();
+        let mut fires = |x: f64| -> Result<bool, ()> {
+            seen.push(x);
+            Ok(x >= 300.0)
+        };
+        assert_eq!(halving(&mut fires, 1000.0, 10.0), Ok(296.875));
+        assert_eq!(seen, [1000.0, 500.0, 250.0, 375.0, 312.5, 281.25, 296.875]);
+        let never = |_| -> Result<bool, ()> { Ok(false) };
+        assert_eq!(halving(never, 1000.0, 10.0), Ok(1000.0));
+        assert_eq!(halving(never, 5.0, 10.0), Ok(0.0));
+        assert!(matches!(
+            halving(never, 5.0, f64::NAN),
+            Err(SearchError::Invalid("zoom", _))
+        ));
+    }
+
+    #[test]
+    fn matlab_round_is_half_away_from_zero() {
+        assert_eq!(matlab_round(2.5, 0), 3.0);
+        assert_eq!(matlab_round(-2.5, 0), -3.0);
+        assert_eq!(matlab_round(15.0, -1), 20.0);
+        assert_eq!(matlab_round(0.25, 1), 0.3);
+        assert_eq!(matlab_round(0.3, 1), 0.3);
+        // the largest double below 0.5: the + 0.5 rounds up, as in Python
+        assert_eq!(matlab_round(0.49999999999999994, 0), 1.0);
     }
 }

@@ -361,6 +361,21 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::halving`.
+    fn halving(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &integrate::Events,
+        search: (f64, f64),
+    ) -> Result<f64, searches::SearchError<integrate::RunError>> {
+        match self {
+            AnyIntegrator::Multi(it) => it.halving(y0, edges, tols, events, search),
+            AnyIntegrator::Two(it) => it.halving(y0, edges, tols, events, search),
+        }
+    }
+
     /// `integrate::Integrator::delay_crossing`.
     #[allow(clippy::too_many_arguments)]
     fn delay_crossing(
@@ -538,6 +553,35 @@ impl Integrator {
             let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
             it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
+        });
+        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+    }
+
+    /// `threshold._search` (BinarySearch.m's halving) over
+    /// `_dispatch.spikes` with every run in Rust
+    /// (`integrate::Integrator::halving`): each probe sets the amplitude on
+    /// this run. Returns the last amplitude tested; raises as run_segments
+    /// does, or ValueError for a zoom that is not > 0.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, max_i, zoom))]
+    #[allow(clippy::too_many_arguments)]
+    fn halving<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        edges: Vec<f64>,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: Option<(f64, usize, f64)>,
+        max_i: f64,
+        zoom: f64,
+    ) -> PyResult<f64> {
+        let (y0, events) = Self::checked(y0, &edges, Some(spike), settled)?;
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let tols = (rtol, atol, max_step);
+            it.halving(&y0, &edges, tols, &events, (max_i, zoom))
         });
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
@@ -809,6 +853,12 @@ fn crossing(
         .map_err(|e| search_err(py, e))
 }
 
+/// `searches::matlab_round`, held to `spiking.matlab_round` by the tests.
+#[pyfunction]
+fn matlab_round(x: f64, digits: i32) -> f64 {
+    searches::matlab_round(x, digits)
+}
+
 /// `searches::smallest_crossing` over a Python respond(x), for P7.
 #[pyfunction]
 #[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=1.25))]
@@ -841,5 +891,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(smallest_firing, m)?)?;
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     Ok(())
 }

@@ -966,6 +966,29 @@ impl<R: Model> Integrator<R> {
         searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
     }
 
+    /// `searches::halving` over this model's runs, BinarySearch.m's search
+    /// (`threshold._search` over `_dispatch.spikes`): each probe sets the
+    /// amplitude and is [`respond`](Self::respond)'s yes/no. Leaves the
+    /// amplitude at the last probe's.
+    ///
+    /// On failure, returns the failing segment's bounds with the error.
+    pub fn halving(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &Events,
+        (max_i, zoom): (f64, f64),
+    ) -> Result<f64, SearchError<RunError>> {
+        let whole = (edges[0], edges[edges.len() - 1]);
+        let fires = |x: f64| {
+            let rhs = &mut self.problem.eqn.rhs;
+            rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
+            Ok(self.respond(y0, edges, tols, events, f64::NEG_INFINITY)?.0)
+        };
+        searches::halving(fires, max_i, zoom)
+    }
+
     /// `coincidence.window`'s delay search over an EPSG pair's runs, all in
     /// Rust: the run at `max_delay`, then, if it did not spike,
     /// `searches::crossing` from (max_delay, 0) to `delay_tol` with its peak

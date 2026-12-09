@@ -19,7 +19,9 @@ from msoaxon import (
     _solve,
     coincidence,
     multi,
+    spiking,
     synaptic,
+    threshold,
     two,
 )
 
@@ -250,6 +252,51 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
         want = coincidence.window(model, margin, threshold0=th0, **kw)
     np.testing.assert_array_equal(got, want)  # nan == nan here
     assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
+
+
+@pytest.mark.parametrize("stim", ["step", "ramp", "sine", "EPSGpair"])
+def test_the_rust_halving_is_pythons_to_the_bit(stim, monkeypatch):
+    # PR 14 (P4): BinarySearch.m's search, all in one Rust call per point
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    args = (stim, 2, 3, 10.0, 15000.0 if stim != "EPSGpair" else 150.0)
+    kw = {"workers": 1, "rounded": False}
+    halvings = []
+    real = _fast.NativeSearch.halving
+
+    def spy(self, *a):
+        halvings.append(real(self, *a))
+        return halvings[-1]
+
+    def no_decision(*a):
+        raise AssertionError("a probe crossed the binding")
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.NativeSearch, "halving", spy)
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = threshold.binary_search(*args, **kw)
+    assert len(halvings) == 4  # two points, two models
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *a, **k: None)
+        assert threshold.binary_search(*args, **kw) == got
+
+
+def test_a_halving_that_tests_nothing_runs_nothing(monkeypatch):
+    # zoom >= max_I: the loop never runs, so neither does a native setup
+    monkeypatch.setattr(_dispatch, "search", None)  # calling it would fail
+    assert threshold.binary_search("step", 1, 3, 10.0, 5.0, 5.0, workers=1) == (
+        [0.0],
+        [0.0],
+    )
+
+
+def test_matlab_round_is_pythons_in_rust():
+    # PR 14: the port of spiking.matlab_round, to the bit
+    rng = np.random.default_rng(14)
+    xs = [*rng.uniform(-1e4, 1e4, 2000), *(np.arange(-50, 50) + 0.5)]
+    for x in xs:
+        for digits in (-2, -1, 0, 1, 2):
+            want = spiking.matlab_round(float(x), digits)
+            assert _fast._ext.matlab_round(float(x), digits) == want
 
 
 def test_only_native_mode_searches_in_rust():
