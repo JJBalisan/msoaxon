@@ -13,9 +13,8 @@ cell fires anyway (otherwise they would halve towards zero: smallest_firing
 for ~1000 runs, smallest_crossing for ever).
 """
 
+import math
 from collections.abc import Callable, Iterable
-
-import numpy as np
 
 Response = Callable[[float], tuple[bool, float]]
 
@@ -34,6 +33,14 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
+
+
+def _exp(x: float) -> float:
+    """math.exp, but inf on overflow (as libm and Rust's f64::exp give)."""
+    try:
+        return math.exp(x)
+    except OverflowError:
+        return math.inf
 
 
 def smallest_firing(
@@ -71,7 +78,7 @@ def smallest_firing(
     while not fires(hi):
         lo, hi = hi, hi * 2
         if hi > ceiling:
-            return np.inf
+            return math.inf
     if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
         _check_quiet(fires(0.0))
     while hi - lo > rel_tol * hi:
@@ -130,7 +137,7 @@ def crossing(
         The final (x_no, x_yes), once |x_yes - x_no| <= tol(x_no, x_yes).
     """
     pts = list(points)
-    f, finv = (np.log, np.exp) if log else (float, float)
+    f, finv = (math.log, _exp) if log else (float, float)
     same, last, mark = 0, None, abs(x_yes - x_no)
     overshot = False  # the last probe was a prediction, and it spiked
     while abs(x_yes - x_no) > tol(x_no, x_yes):
@@ -185,7 +192,7 @@ def _predict(
     near = sorted(
         (abs(h), f(x), h)
         for x, p in pts
-        for h in [np.log(max(p, PEAK_FLOOR) / level)]
+        for h in [math.log(max(p, PEAK_FLOOR) / level)]
     )[:3]
     xs, hs = [x for _, x, _ in near], [h for _, _, h in near]
     if len(near) == 3 and len(set(hs)) == 3:
@@ -197,17 +204,15 @@ def _predict(
         )
     elif len(near) >= 2 and hs[0] != hs[1]:
         est = xs[0] - hs[0] * (xs[1] - xs[0]) / (hs[1] - hs[0])
-    elif len(near) == 1 and f is np.log:
+    elif len(near) == 1 and f is math.log:
         est = xs[0] - hs[0] / LOG_SLOPE
     else:
         return None
-    if not np.isfinite(est):
+    if not math.isfinite(est):
         return None
     # a nearly flat response extrapolates far past float range (exp of a
-    # log-amplitude beyond ~709); the inf that results is as unhelpful as
-    # no prediction and the callers clamp it, so it needs no warning
-    with np.errstate(over="ignore"):
-        return finv(est)
+    # log-amplitude beyond ~709): _exp gives inf, which the callers clamp
+    return finv(est)
 
 
 def smallest_crossing(
@@ -260,7 +265,7 @@ def smallest_crossing(
     lo = hi = None
     while lo is None or hi is None:
         if x > ceiling:
-            return np.inf
+            return math.inf
         spiked, peak = respond(x)
         if spiked and lo is None and hi is None:  # only ever the guess
             _check_quiet(respond(0.0)[0])
@@ -272,7 +277,7 @@ def smallest_crossing(
         if hi is None:  # nothing spikes yet: go up
             x = min(
                 max(
-                    _predict(pts, level, np.log, np.exp) or 2 * lo,
+                    _predict(pts, level, math.log, _exp) or 2 * lo,
                     MIN_STEP_UP * lo,
                 ),
                 2 * lo,

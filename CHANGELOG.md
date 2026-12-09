@@ -100,8 +100,18 @@ moves and no computed result moves.
 - The #28 port's shared constants (PR 3): `msoaxon-core`'s `consts` module
   holds the stimulus, spike-test and search constants Python and the crate
   share, and a test holds the 13 equal to Python's. Results unchanged.
+- The #28 port's searches (PR 8): `msoaxon-core`'s `searches` module holds
+  `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
+  response, and `msoaxon_fast` exposes them. A test holds them to probe the
+  same inputs as `_bisect`'s, in the same order (P7).
 
 ### Changed
+
+- `_bisect`'s log-space prediction takes `math.log` and `math.exp`, not
+  numpy's (JJ, 9 Dec 2026), so Python and the Rust searches (PR 8) probe the
+  same inputs: numpy's vector `exp` differs from libm's in the last bit for
+  about 3% of arguments. Of the parity references, 2 of P2's 31 values move,
+  by rel 2.3e-12 at most, and 4 of P3's 26, by rel 3.2e-13 at most.
 
 - Native mode is about 20% faster on `benchmark_search.py`'s 20 searches
   (1.99 s to 1.60 s, median of 5, linux x86_64), with every computed
