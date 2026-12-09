@@ -490,7 +490,7 @@ class Native:
                 # like one during the run; a check of ours is not
                 if not str(e).startswith("diffsol:"):
                     raise
-                a, b = edges[:2]
+                a, b = (float(e) for e in edges[:2])  # as Rust prints them
                 raise RuntimeError(
                     f"integration failed on [{a}, {b}]: {e}"
                 ) from e

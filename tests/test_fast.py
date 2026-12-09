@@ -1091,8 +1091,9 @@ def test_a_solver_failure_is_a_runtime_error_in_every_mode(mode, quiet_native):
     with pytest.raises(RuntimeError, match=r"integration failed on \[5") as e:
         multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:], mode=mode)
     if mode == "native":
-        # diffsol's own message, kept; Rust's run_segments raises it
-        assert "diffsol: " in str(e.value)
+        # diffsol's own message, kept; Rust's run_segments raises it, with
+        # the segment's ends as floats
+        assert "diffsol: " in str(e.value) and "[5.0, 5.1]" in str(e.value)
 
 
 @needs_ext
