@@ -1,6 +1,8 @@
 # New Python API: options for JJ (plan row 15a)
 
-Status: options, for JJ's decision. No code. Plan row 15a of
+Status: answered by JJ, 9 Dec 2026 (see `rust-port-decisions.md`): the
+recommended option on every card except API1 and API2, where JJ chose (c).
+No code. Plan row 15a of
 `docs/design/rust-port.md` (D2b, N2); written against `main` at v1.12.1.
 15b builds the chosen API over the crate in native mode, with the #88 batch
 entry point (N4b); 15c deprecates the old names and moves the scripts.
