@@ -51,7 +51,7 @@ def run_model(
     input_node2: int | None = None,
     mode: str | None = None,
     **kw: Any,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two").
 
     Args:
@@ -75,7 +75,8 @@ def run_model(
             tau_est, ...), passed on unchanged.
 
     Returns:
-        The model's (t, x).
+        The model's (t, x), or with the private _decide=True in kw its
+        _solve.Decision (see mso_axon).
 
     Raises:
         ValueError: If model is neither "multi" nor "two", or if mem,
@@ -177,15 +178,16 @@ def _margin_run(
     syn: synaptic.SynParams | None,
     factor: float,
     kw: dict[str, Any],
-) -> tuple[bool, np.ndarray]:
+) -> tuple[bool, float]:
     """Runs spikes()'s and response()'s model run and reads it out.
 
     Returns:
-        (spiked, margin): whether the run ended before t_end with
-        axon - soma above SPIKE_TEST_FRACTION * factor, and axon - soma
-        at every output time [mV].
+        (spiked, peak): whether the run ended before t_end with
+        axon - soma above SPIKE_TEST_FRACTION * factor, and the largest
+        axon - soma of the run [mV] (_solve.spike_decision; in native
+        mode one Rust call, with no trajectory back).
     """
-    t, x = run_model(
+    out = run_model(
         model,
         stim,
         start,
@@ -198,14 +200,14 @@ def _margin_run(
         syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
+        _decide=True,
         **kw,
     )
-    axon = axon_column(model, node)
-    margin = x[:, axon] - x[:, 0]
-    spiked = bool(
-        t[-1] < t_end and margin[-1] > _solve.SPIKE_TEST_FRACTION * factor
-    )
-    return spiked, margin
+    if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
+        out = _solve.spike_decision(
+            *out, axon_column(model, node), factor, t_end
+        )
+    return out.spiked, out.peak
 
 
 def response(
@@ -250,7 +252,7 @@ def response(
         above the soma before t_end (as in spikes()), and the largest
         axon - soma of the run [mV].
     """
-    spiked, margin = _margin_run(
+    return _margin_run(
         model,
         stim,
         start,
@@ -264,7 +266,6 @@ def response(
         factor,
         kw,
     )
-    return spiked, float(margin.max())
 
 
 def spikes(

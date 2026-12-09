@@ -38,6 +38,7 @@ use diffsol::{
 };
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
+use crate::consts::SPIKE_TEST_FRACTION;
 use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
 use crate::two::TwoCptRhs;
 
@@ -153,6 +154,32 @@ pub struct Run {
     pub y: Vec<f64>,
     /// Whether an event ended the segment.
     pub stopped: bool,
+}
+
+impl Run {
+    /// `_solve.spike_decision` on this run's rows (`n` states): (spiked,
+    /// peak), spiked when the run ended before `t_end` with axon - soma
+    /// above `SPIKE_TEST_FRACTION * factor` (`spikes()`'s test, between a
+    /// spike stop at factor and a settled stop at or below half of it),
+    /// peak the largest axon - soma, NaN if any is (numpy's max).
+    pub fn decision(&self, n: usize, spike: &Spike, t_end: f64) -> (bool, f64) {
+        let margin = |row: &[f64]| row[spike.axon_col] - row[0];
+        let peak = self
+            .y
+            .chunks_exact(n)
+            .map(margin)
+            .fold(f64::NEG_INFINITY, |m, v| {
+                if m.is_nan() || v.is_nan() {
+                    f64::NAN
+                } else {
+                    m.max(v)
+                }
+            });
+        let last = margin(&self.y[self.y.len() - n..]);
+        let t_last = self.t[self.t.len() - 1];
+        let spiked = t_last < t_end && last > SPIKE_TEST_FRACTION * spike.factor;
+        (spiked, peak)
+    }
 }
 
 fn err(e: impl Into<DiffsolError>) -> CoreError {
@@ -982,6 +1009,30 @@ mod tests {
             .unwrap();
         assert!(got.stopped && *got.t.last().unwrap() < 5.0);
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn the_decision_is_spikes_test_and_the_peak() {
+        let spike = Spike {
+            axon_col: 1,
+            factor: 20.0,
+        };
+        let run = |t_last: f64, rows: &[[f64; 2]]| Run {
+            t: (0..rows.len())
+                .map(|i| i as f64 * t_last / (rows.len() - 1) as f64)
+                .collect(),
+            y: rows.concat(),
+            stopped: false,
+        };
+        let up = [[0.0, 2.0], [-1.0, 25.0], [-2.0, 18.0]];
+        assert_eq!(run(5.0, &up).decision(2, &spike, 8.0), (true, 26.0));
+        // reaching t_end is no spike, whatever the margin
+        assert!(!run(8.0, &up).decision(2, &spike, 8.0).0);
+        // the test is strict, at 0.75 * factor
+        let at = [[0.0, 0.0], [0.0, 15.0]];
+        assert_eq!(run(5.0, &at).decision(2, &spike, 8.0), (false, 15.0));
+        let nan = [[0.0, f64::NAN], [0.0, 30.0]];
+        assert!(run(5.0, &nan).decision(2, &spike, 8.0).1.is_nan());
     }
 
     #[test]

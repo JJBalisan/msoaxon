@@ -108,6 +108,17 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode decides the searches' runs in Rust (#28 port, PR 7):
+  `_dispatch.spikes` and `response` pass a private `_decide=True` through
+  `run_model` to `mso_axon`/`two_cpt` and `_solve.integrate`, which return a
+  `_solve.Decision` (spiked, peak, t_last) instead of (t, x). In native
+  mode Rust reads the run (`msoaxon_fast.Integrator.decide_segments`), so no
+  trajectory crosses the binding; the other modes read their arrays with
+  `_solve.spike_decision`, the rule `_dispatch._margin_run` applied before.
+  Every decision and search value is unchanged to the bit
+  (`benchmark_search.py`'s 31 values; `tests/test_driver.py`). A
+  `run_model` stand-in that returns (t, x) is still read the same way.
+
 - Native mode's pre-stimulus prefix cache is in Rust (#28 port, PR 6):
   `msoaxon-core`'s `quiet` module, 64 prefixes, oldest dropped first, keyed
   as `_solve._QUIET_CACHE` (the model settings pickled, y0, b and the

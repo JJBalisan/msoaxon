@@ -21,10 +21,9 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-import numpy as np
-
 from msoaxon import (
     _dispatch,
+    _solve,
     coincidence,
     multi,
     somatic,
@@ -114,11 +113,12 @@ def instrument(stats: dict[str, float], check: bool) -> None:
     run_model, spikes = _dispatch.run_model, _dispatch.spikes
     response = _dispatch.response
 
-    def counted(*a: Any, **kw: Any) -> tuple[np.ndarray, np.ndarray]:
-        t, x = run_model(*a, **kw)
+    def counted(*a: Any, **kw: Any) -> Any:
+        out = run_model(*a, **kw)  # (t, x), or a _solve.Decision
         stats["runs"] += 1
-        stats["sim_ms"] += t[-1]
-        return t, x
+        decided = isinstance(out, _solve.Decision)
+        stats["sim_ms"] += out.t_last if decided else out[0][-1]
+        return out
 
     def checked(*a: Any, **kw: Any) -> bool:
         answer = spikes(*a, **kw)
