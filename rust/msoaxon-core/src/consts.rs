@@ -1,0 +1,62 @@
+//! The constants Python and the crate share (#28, PR 3), one place each.
+//!
+//! Each is the Python name and value it mirrors; `tests/test_fast.py` holds
+//! the two equal through the binding's `consts()`. The segment rules (PR 4),
+//! the whole-run driver and spike decision (PRs 5, 7) and the searches
+//! (PR 8) read them from here as they move into the crate.
+
+/// `_common.START`: the stimulus onset of the EPSG sweeps [ms].
+pub const START: f64 = 5.0;
+/// `_common.T_END`: the run length of the EPSG sweeps [ms].
+pub const T_END: f64 = 20.0;
+/// `_common.FACTOR`: the spike criterion, a compartment's rise above the
+/// soma [mV].
+pub const FACTOR: f64 = 10.0;
+
+/// `_solve.RAMP_RISE`: the 5 ms msoAxon.m and TwoCptODE.m hardcode in the
+/// ramp stimuli [ms].
+pub const RAMP_RISE: f64 = 5.0;
+/// `_solve.EPSG_TAIL`: `input_end` ends an EPSG this many decay constants
+/// after its last onset.
+pub const EPSG_TAIL: f64 = 20.0;
+/// `_solve.SETTLED_FRACTION`: a settled stop needs axon - soma below this
+/// fraction of the criterion.
+pub const SETTLED_FRACTION: f64 = 0.5;
+/// `_solve.SPIKE_TEST_FRACTION`: a stopped run spiked when axon - soma ends
+/// above this fraction of the criterion.
+pub const SPIKE_TEST_FRACTION: f64 = 0.75;
+
+/// `_bisect.HEDGE`: after a prediction spikes, `crossing` probes this
+/// fraction of the bracket back from it.
+pub const HEDGE: f64 = 0.25;
+/// `_bisect.PREDICT_MARGIN`: `crossing` keeps a prediction this fraction of
+/// the tolerance inside the bracket.
+pub const PREDICT_MARGIN: f64 = 0.4;
+/// `_bisect.STALL_PROBES`: `crossing` bisects after this many probes in a
+/// row land on one side without halving the bracket.
+pub const STALL_PROBES: usize = 3;
+/// `_bisect.PEAK_FLOOR`: `_predict` floors a peak here [mV] before its log.
+pub const PEAK_FLOOR: f64 = 1e-3;
+/// `_bisect.LOG_SLOPE`: `_predict`'s dh/dlog(x) with one point.
+pub const LOG_SLOPE: f64 = 6.0;
+/// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
+/// ratio while nothing spikes.
+pub const MIN_STEP_UP: f64 = 1.01;
+
+/// Every constant above as (Python's module.name, value), for the binding's
+/// equality test, which reads only this list: a new constant goes here too.
+pub const ALL: [(&str, f64); 13] = [
+    ("_common.START", START),
+    ("_common.T_END", T_END),
+    ("_common.FACTOR", FACTOR),
+    ("_solve.RAMP_RISE", RAMP_RISE),
+    ("_solve.EPSG_TAIL", EPSG_TAIL),
+    ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),
+    ("_solve.SPIKE_TEST_FRACTION", SPIKE_TEST_FRACTION),
+    ("_bisect.HEDGE", HEDGE),
+    ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
+    ("_bisect.STALL_PROBES", STALL_PROBES as f64),
+    ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
+    ("_bisect.LOG_SLOPE", LOG_SLOPE),
+    ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
+];

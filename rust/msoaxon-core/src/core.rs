@@ -23,6 +23,7 @@
 //! structure: the exponents (`m**4`), the `1.0`s and the unit conversions of
 //! `_rhs`.
 
+use crate::consts::RAMP_RISE;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -520,7 +521,7 @@ impl Stim {
                 t_end_local,
             } => {
                 let i0 = on(start <= t && t <= t_top) * amp * (t - start) * slope / 1000.0;
-                if 5.0 < t && t <= t_end_local {
+                if RAMP_RISE < t && t <= t_end_local {
                     (k, -i0 * 1e3 / sa[0])
                 } else {
                     (0, 0.0)
@@ -941,7 +942,7 @@ impl MultiRhs {
                 k: index("k", k, n)?,
                 slope,
                 t_top: start + 1.0 / slope,
-                t_end_local: stop + 5.0,
+                t_end_local: stop + RAMP_RISE,
             },
             "ramp2" => Stim::Ramp2 {
                 start,

@@ -97,6 +97,9 @@ moves and no computed result moves.
   native's `BinarySearch.m sine` value moves from 11563.11 to 11559.45 pA,
   exact's; of the P2 references, `rheobase two` moves most, 3850.634 to
   3850.766 pA (rel 3.4e-5). `two.RTOL` and `benchmark_search.py` do not move.
+- The #28 port's shared constants (PR 3): `msoaxon-core`'s `consts` module
+  holds the stimulus, spike-test and search constants Python and the crate
+  share, and a test holds the 13 equal to Python's. Results unchanged.
 
 ### Changed
 

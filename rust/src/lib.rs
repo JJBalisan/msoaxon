@@ -9,7 +9,7 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{core, integrate, two};
+pub use msoaxon_core::{consts, core, integrate, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
@@ -230,13 +230,12 @@ impl TwoCptRhs {
     /// `params` is `dataclasses.asdict` of `two.get_params`'s
     /// `TwoCptParams`, `gating` as for `MultiRhs`. The stimulus keywords
     /// are the fields of `_common.stimulus` that `two.applied_current`
-    /// reads, with `epsg` = (1 / peak, decay, rise) and `ramp_rise`
-    /// `_solve.RAMP_RISE`; "Events" takes its table as `MultiRhs` does
+    /// reads, with `epsg` = (1 / peak, decay, rise); "Events" takes its table as `MultiRhs` does
     /// (`ev_k` 0 is the soma, any other the axon compartment).
     #[new]
     #[pyo3(signature = (
         *, params, gating, stim_type, start=0.0, stop=0.0, amp=0.0,
-        t_end=0.0, slope=0.0, t_top=0.0, two_pi_f=0.0, ramp_rise=0.0,
+        t_end=0.0, slope=0.0, t_top=0.0, two_pi_f=0.0,
         epsg=(1.0, 1.0, 1.0), t_syn=None, g_syn=None, vsyn=0.0, diff=None,
         ev_t=None, ev_k=None, ev_g=None, ev_rise=None, ev_decay=None,
         ev_inv_peak=None, ev_e_rev=None
@@ -253,7 +252,6 @@ impl TwoCptRhs {
         slope: f64,
         t_top: f64,
         two_pi_f: f64,
-        ramp_rise: f64,
         epsg: (f64, f64, f64),
         t_syn: Option<PyReadonlyArray1<'_, f64>>,
         g_syn: Option<PyReadonlyArray1<'_, f64>>,
@@ -277,7 +275,6 @@ impl TwoCptRhs {
             slope,
             t_top,
             two_pi_f,
-            ramp_rise,
             epsg,
             t_syn: t_syn.as_ref().map(to_vec),
             g_syn: g_syn.as_ref().map(to_vec),
@@ -444,6 +441,13 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
     Ok(table.interp(x))
 }
 
+/// The crate's shared constants (`msoaxon_core::consts`) by their Python
+/// names, so tests/test_fast.py can hold them equal to Python's.
+#[pyfunction(name = "consts")]
+fn shared_consts() -> HashMap<&'static str, f64> {
+    consts::ALL.into_iter().collect()
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -451,5 +455,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
+    m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
     Ok(())
 }

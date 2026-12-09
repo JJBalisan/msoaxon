@@ -13,7 +13,9 @@ fake or hide the extension).
 import dataclasses
 import multiprocessing
 import os
+import pathlib
 import platform
+import re
 import sys
 import warnings
 
@@ -22,6 +24,7 @@ import pytest
 
 import msoaxon
 from msoaxon import (
+    _bisect,
     _common,
     _dispatch,
     _fast,
@@ -473,6 +476,42 @@ def test_rust_interp_rejects_empty_and_ragged_tables():
 
 def _ext_interp(xs, ys, x):
     return _fast._ext.interp(xs, ys, float(x))
+
+
+# --- the shared constants (#28, PR 3) ----------------------------------------
+
+RUST = pathlib.Path(__file__).resolve().parents[1] / "rust"
+
+
+@needs_ext
+def test_rust_consts_equal_python():
+    modules = {"_common": _common, "_solve": _solve, "_bisect": _bisect}
+    got = _fast._ext.consts()
+    want = {
+        name: float(getattr(modules[name.split(".")[0]], name.split(".")[1]))
+        for name in got
+    }
+    assert got == want
+    assert len(got) == 13
+
+
+def test_no_shared_constant_literal_outside_consts():
+    """The plan's grep check: the crates' code (not tests, not comments)
+    spells none of the shared constants' values outside consts.rs, except
+    integrate.rs's unrelated PIVOT_FLOOR (1e-3)."""
+    literal = re.compile(
+        r"(?<![\w.])(5\.0|20\.0|10\.0|0\.5|0\.75|0\.25|0\.4|1\.01|6\.0|1e-3)(?![\w.])"
+    )
+    found = []
+    for path in sorted(RUST.glob("**/src/*.rs")):
+        if path.name == "consts.rs":
+            continue
+        code = path.read_text().split("#[cfg(test)]")[0]
+        for n, line in enumerate(code.splitlines(), 1):
+            text = line.split("//")[0]
+            if literal.search(text) and "PIVOT_FLOOR" not in text:
+                found.append(f"{path.relative_to(RUST)}:{n}: {text.strip()}")
+    assert not found, "\n".join(found)
 
 
 # --- the drift warning -------------------------------------------------------
@@ -1448,7 +1487,6 @@ def test_two_build_sends_the_fields_of_its_stimulus(stim_name, monkeypatch):
         "stop": s.stop,
         "amp": s.I,
         "t_end": s.t_end,
-        "ramp_rise": _solve.RAMP_RISE,
         "epsg": (s.inv_peak, decay, rise),
     }
     for name in ("slope", "t_top", "two_pi_f"):
