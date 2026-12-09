@@ -209,6 +209,49 @@ def test_the_rust_search_is_pythons_to_the_bit(model, delay, kw, monkeypatch):
     assert 1.0 < got < 2000.0
 
 
+WINDOWS = [
+    ("multi", 0.2, {}),
+    ("two", 0.5, {"node": 5}),
+    (
+        "multi",
+        0.1,
+        {"stim": "EPSGbilateral", "input_node": 2, "input_node2": 5},
+    ),
+    ("two", 0.2, {"max_delay": 0.0}),  # spikes at max_delay: nan
+]
+
+
+@pytest.mark.parametrize(("model", "margin", "kw"), WINDOWS)
+def test_the_rust_delay_search_is_pythons_to_the_bit(
+    model, margin, kw, monkeypatch
+):
+    # PR 10 (P3d): coincidence.window's delay runs, all in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    th0 = coincidence.threshold(
+        model, 0.0, **{k: v for k, v in kw.items() if k != "max_delay"}
+    )
+    delays = []
+    real = _fast.NativeSearch.delay
+
+    def spy(self, *args):
+        delays.append(real(self, *args))
+        return delays[-1]
+
+    def no_decision(*args):
+        raise AssertionError("a probe crossed the binding")
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.NativeSearch, "delay", spy)
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = coincidence.window(model, margin, threshold0=th0, **kw)
+    assert len(delays) == 1
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        want = coincidence.window(model, margin, threshold0=th0, **kw)
+    np.testing.assert_array_equal(got, want)  # nan == nan here
+    assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
+
+
 def test_only_native_mode_searches_in_rust():
     args = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
     assert callable(_dispatch.search(*args, factor=20.0, mode="native"))

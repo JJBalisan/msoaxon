@@ -522,6 +522,19 @@ impl Stim {
         Ok(())
     }
 
+    /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
+    /// stimulus with it would (`td = stop - start`); for a delay search,
+    /// whose runs differ in nothing else. Any other stimulus is an error.
+    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        match self {
+            Stim::EpsgPair { start, td, .. } | Stim::Bilateral { start, td, .. } => {
+                *td = stop - *start;
+            }
+            _ => return Err(CoreError::new("this stimulus is not an EPSG pair")),
+        }
+        Ok(())
+    }
+
     /// Adds the input current density to `total`, as `_rhs` does.
     ///
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
@@ -1057,6 +1070,12 @@ impl MultiRhs {
         self.stim.set_amp(amp)
     }
 
+    /// An EPSG pair's second onset for a delay search's next run
+    /// (`Stim::set_stop`).
+    pub fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        self.stim.set_stop(stop)
+    }
+
     /// The number of states, (1 + gates) n.
     pub fn nstates(&self) -> usize {
         (1 + self.gates()) * self.n
@@ -1565,6 +1584,20 @@ pub(crate) mod tests {
                 k: 0,
                 w: default_epsg(),
             },
+        }
+    }
+
+    /// [`model`] with its EPSG pair `td` apart.
+    pub(crate) fn pair_model(td: f64) -> MultiRhs {
+        MultiRhs {
+            stim: Stim::EpsgPair {
+                start: 5.0,
+                td,
+                amp: 100.0,
+                k: 0,
+                w: default_epsg(),
+            },
+            ..model()
         }
     }
 

@@ -38,9 +38,10 @@ use diffsol::{
 };
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
-use crate::consts::SPIKE_TEST_FRACTION;
+use crate::consts::{SETTLED_FRACTION, SPIKE_TEST_FRACTION};
 use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
 use crate::searches::{self, SearchError};
+use crate::segments;
 use crate::two::TwoCptRhs;
 
 type M = FaerSparseMat<f64>;
@@ -69,6 +70,8 @@ pub trait Model: Clone + Send + 'static {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>);
     /// Sets the stimulus amplitude, the run's `I`.
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
+    /// Sets an EPSG pair's second onset, the run's `stop`.
+    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -94,6 +97,9 @@ impl Model for MultiRhs {
     }
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         MultiRhs::set_amp(self, amp)
+    }
+    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        MultiRhs::set_stop(self, stop)
     }
 }
 
@@ -122,6 +128,9 @@ impl Model for TwoCptRhs {
     }
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_amp(self, amp)
+    }
+    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+        TwoCptRhs::set_stop(self, stop)
     }
 }
 
@@ -193,6 +202,9 @@ pub fn nan_max(a: f64, b: f64) -> f64 {
         a.max(b)
     }
 }
+
+/// A failed run: the failing segment's bounds and the error.
+pub type RunError = (f64, f64, CoreError);
 
 fn err(e: impl Into<DiffsolError>) -> CoreError {
     CoreError(format!("diffsol: {}", e.into()))
@@ -882,7 +894,7 @@ impl<R: Model> Integrator<R> {
         max_step: f64,
         h0: f64,
         events: &Events,
-    ) -> Result<Run, (f64, f64, CoreError)> {
+    ) -> Result<Run, RunError> {
         assert!(edges.len() >= 2, "need two edges or more");
         let n = self.nstates();
         let mut out = Run {
@@ -907,44 +919,118 @@ impl<R: Model> Integrator<R> {
         Ok(out)
     }
 
-    /// `searches::smallest_crossing` over this model's runs: each probe
-    /// sets the amplitude (`Model::set_amp`) and is `run_segments` from
-    /// `y0` read out by [`Run::decision`], its peak folded with
-    /// `prefix_peak` (the cached quiet prefix's, or -inf), at the spike
-    /// event's factor as the level. A search's runs differ only in the
-    /// amplitude, so this is `_bisect.smallest_crossing` over
-    /// `_dispatch.response` with no run leaving Rust. Leaves the amplitude
-    /// at the last probe's.
-    ///
-    /// On failure, returns the failing segment's bounds with the error (a
-    /// stimulus without an amplitude, over the whole run).
-    #[allow(clippy::too_many_arguments)]
-    pub fn smallest_crossing(
+    /// One probe of a search: `run_segments` from `y0` read out by
+    /// [`Run::decision`] at the spike event, its peak folded with
+    /// `prefix_peak` (the cached quiet prefix's, or -inf), as
+    /// `_dispatch.response` reads the same run.
+    fn respond(
         &mut self,
         y0: &[f64],
         edges: &[f64],
         (rtol, atol, max_step): (f64, f64, f64),
         events: &Events,
         prefix_peak: f64,
-        (guess, ceiling, rel_tol, descent): (f64, f64, f64, f64),
-    ) -> Result<f64, SearchError<(f64, f64, CoreError)>> {
+    ) -> Result<(bool, f64), RunError> {
         let spike = events.spike.expect("a search stops on spikes");
-        let (n, t_end) = (self.nstates(), edges[edges.len() - 1]);
+        let t_end = edges[edges.len() - 1];
+        let run = self.run_segments(y0, edges, rtol, atol, max_step, H0, events)?;
+        let (spiked, peak) = run.decision(self.nstates(), &spike, t_end);
+        Ok((spiked, nan_max(prefix_peak, peak)))
+    }
+
+    /// `searches::smallest_crossing` over this model's runs: each probe
+    /// sets the amplitude (`Model::set_amp`) and is [`respond`](Self::respond),
+    /// at the spike event's factor as the level. A search's runs differ only
+    /// in the amplitude, so this is `_bisect.smallest_crossing` over
+    /// `_dispatch.response` with no run leaving Rust. Leaves the amplitude
+    /// at the last probe's.
+    ///
+    /// On failure, returns the failing segment's bounds with the error (a
+    /// stimulus without an amplitude, over the whole run).
+    pub fn smallest_crossing(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &Events,
+        prefix_peak: f64,
+        (guess, ceiling, rel_tol, descent): (f64, f64, f64, f64),
+    ) -> Result<f64, SearchError<RunError>> {
+        let factor = events.spike.expect("a search stops on spikes").factor;
+        let whole = (edges[0], edges[edges.len() - 1]);
         let respond = |x: f64| {
-            let whole = |e| (edges[0], t_end, e);
-            self.problem.eqn.rhs.set_amp(x).map_err(whole)?;
-            let run = self.run_segments(y0, edges, rtol, atol, max_step, H0, events)?;
-            let (spiked, peak) = run.decision(n, &spike, t_end);
-            Ok((spiked, nan_max(prefix_peak, peak)))
+            let rhs = &mut self.problem.eqn.rhs;
+            rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
+            self.respond(y0, edges, tols, events, prefix_peak)
         };
-        searches::smallest_crossing(respond, guess, ceiling, rel_tol, spike.factor, descent)
+        searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
+    }
+
+    /// `coincidence.window`'s delay search over an EPSG pair's runs, all in
+    /// Rust: the run at `max_delay`, then, if it did not spike,
+    /// `searches::crossing` from (max_delay, 0) to `delay_tol` with its peak
+    /// as the first point. Each probe at delay d moves the second EPSG to
+    /// `stop = start + d` (`Model::set_stop`) and rebuilds what the Python
+    /// run builds from it: the edges (`segments::breakpoints` after `t0`,
+    /// the end of the quiet prefix `y0` comes from, or 0 without one) and
+    /// the settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the
+    /// spike factor, when `settled` and it ends before `t_end`).
+    ///
+    /// Returns None if the run at `max_delay` spiked, else the final
+    /// (x_no, x_yes) bracket. On failure, returns the failing segment's
+    /// bounds with the error (a stimulus that is not a pair, or a prefix
+    /// the delay would move, over the whole run).
+    #[allow(clippy::too_many_arguments)]
+    pub fn delay_crossing(
+        &mut self,
+        y0: &[f64],
+        (t0, t_end): (f64, f64),
+        tols: (f64, f64, f64),
+        (spike, settled): (Spike, bool),
+        (start, epsg_tau): (f64, (f64, f64)),
+        prefix_peak: f64,
+        (max_delay, delay_tol): (f64, f64),
+    ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
+        let whole = |e: CoreError| (t0, t_end, e);
+        let mut respond = |d: f64| {
+            let stop = start + d;
+            self.problem.eqn.rhs.set_stop(stop).map_err(whole)?;
+            // "EPSGbilateral" has the pair's segment rules
+            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+            let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
+            if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
+                return Err(whole(CoreError("the delay moves the quiet prefix".into())));
+            }
+            let mut edges = vec![t0];
+            edges.extend(cuts.iter().filter(|&&c| c > t0));
+            edges.push(t_end);
+            let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
+                .map_err(|e| whole(CoreError(e)))?;
+            let settled = (settled && t_off < t_end).then_some(Settled {
+                t_off,
+                axon_col: spike.axon_col,
+                threshold: spike.factor * SETTLED_FRACTION,
+            });
+            let events = Events {
+                spike: Some(spike),
+                settled,
+            };
+            self.respond(y0, &edges, tols, &events, prefix_peak)
+        };
+        let (spiked, peak) = respond(max_delay)?;
+        if spiked {
+            return Ok(None);
+        }
+        let tol = |_, _| Ok(delay_tol);
+        let pts = [(max_delay, peak)];
+        searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::tests::{model, state, step_model, synaptic_model};
+    use crate::core::tests::{model, pair_model, state, step_model, synaptic_model};
     use crate::core::tree_jac_sparsity;
 
     const N: usize = 7 * 45;
@@ -975,6 +1061,19 @@ mod tests {
         let got = run(&mut set, &state(), 5.0, 1.0, &ev);
         assert_eq!(got, run(&mut built, &state(), 5.0, 1.0, &ev));
         assert!(synaptic_model(0).set_amp(3.0).is_err());
+    }
+
+    #[test]
+    fn moving_the_second_epsg_is_building_with_it() {
+        // a delay search's probes (delay_crossing) change only the pair's stop
+        let ev = Events::default();
+        let stop = 5.0 + 0.7;
+        let mut set = Integrator::new(pair_model(0.2)).unwrap();
+        set.problem.eqn.rhs.set_stop(stop).unwrap();
+        let mut built = Integrator::new(pair_model(stop - 5.0)).unwrap();
+        let got = run(&mut set, &state(), 10.0, 1.0, &ev);
+        assert_eq!(got, run(&mut built, &state(), 10.0, 1.0, &ev));
+        assert!(step_model(1.0).set_stop(stop).is_err());
     }
 
     #[test]

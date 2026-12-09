@@ -331,7 +331,7 @@ impl AnyIntegrator {
         atol: f64,
         max_step: f64,
         events: &integrate::Events,
-    ) -> Result<integrate::Run, (f64, f64, core::CoreError)> {
+    ) -> Result<integrate::Run, integrate::RunError> {
         let h0 = integrate::H0;
         match self {
             AnyIntegrator::Multi(it) => {
@@ -350,13 +350,35 @@ impl AnyIntegrator {
         events: &integrate::Events,
         prefix_peak: f64,
         search: (f64, f64, f64, f64),
-    ) -> Result<f64, searches::SearchError<(f64, f64, core::CoreError)>> {
+    ) -> Result<f64, searches::SearchError<integrate::RunError>> {
         match self {
             AnyIntegrator::Multi(it) => {
                 it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
             }
             AnyIntegrator::Two(it) => {
                 it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+            }
+        }
+    }
+
+    /// `integrate::Integrator::delay_crossing`.
+    #[allow(clippy::too_many_arguments)]
+    fn delay_crossing(
+        &mut self,
+        y0: &[f64],
+        span: (f64, f64),
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        pair: (f64, (f64, f64)),
+        prefix_peak: f64,
+        search: (f64, f64),
+    ) -> Result<Option<(f64, f64)>, searches::SearchError<integrate::RunError>> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.delay_crossing(y0, span, tols, stops, pair, prefix_peak, search)
+            }
+            AnyIntegrator::Two(it) => {
+                it.delay_crossing(y0, span, tols, stops, pair, prefix_peak, search)
             }
         }
     }
@@ -516,6 +538,42 @@ impl Integrator {
             let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
             it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
+        });
+        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+    }
+
+    /// `coincidence.window`'s delay search over an EPSG pair, every run in
+    /// Rust (`integrate::Integrator::delay_crossing`): edges are (t0,
+    /// t_end), t0 the end of the quiet prefix y0 comes from (0 without
+    /// one); settled whether the runs stop when settled; start and epsg_tau
+    /// the pair's. Returns None if the run at max_delay spiked, else the
+    /// final (x_no, x_yes) delay bracket; raises as run_segments does.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, start, epsg_tau, prefix_peak, max_delay, delay_tol))]
+    #[allow(clippy::too_many_arguments)]
+    fn delay_crossing<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        edges: (f64, f64),
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        start: f64,
+        epsg_tau: (f64, f64),
+        prefix_peak: f64,
+        max_delay: f64,
+        delay_tol: f64,
+    ) -> PyResult<Option<(f64, f64)>> {
+        let (y0, events) = Self::checked(y0, &[edges.0, edges.1], Some(spike), None)?;
+        let spike = events.spike.expect("given");
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let tols = (rtol, atol, max_step);
+            let search = (max_delay, delay_tol);
+            let (stops, pair) = ((spike, settled), (start, epsg_tau));
+            it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search)
         });
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
