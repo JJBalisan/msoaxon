@@ -105,8 +105,24 @@ moves and no computed result moves.
   `_solve`'s on every argument `tests/test_segments.py` tries (P5). Nothing
   calls them yet: Python still computes the breakpoints the whole-run
   driver (PR 5) runs between. Results unchanged.
+- The #28 port's searches (PR 8): `msoaxon-core`'s `searches` module holds
+  `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
+  response, and `msoaxon_fast` exposes them. A test holds them to probe the
+  same inputs as `_bisect`'s, in the same order (P7).
 
 ### Changed
+
+- Native mode runs `coincidence.threshold`'s EPSG-pair searches whole in
+  Rust (#28 port, PR 9; `threshold_curve` too): the runs of a search differ
+  only in the amplitude, so Python sets up one run (`_dispatch.search`, a
+  private `_decide="search"` through `run_model`) and
+  `msoaxon_fast.Integrator.smallest_crossing` sets each probe's amplitude on
+  the same right-hand side and runs `_bisect.smallest_crossing`'s search in
+  `msoaxon-core`. Every threshold is unchanged to the bit; the 13 pair
+  searches of `benchmark_search.py` take 0.82 s, not 1.14 s (median of 5,
+  linux x86_64). Event-driven searches (`events=`) still probe from Python,
+  and `benchmark_search.py` no longer counts the runs of a Rust search
+  (`--check` searches from Python).
 
 - Native mode decides the searches' runs in Rust (#28 port, PR 7):
   `_dispatch.spikes` and `response` pass a private `_decide=True` through
@@ -140,6 +156,12 @@ moves and no computed result moves.
   Rust raises it directly, without a chained `ValueError`, and prints a and b
   as floats (`[5.0, 5.1]`, where the other modes print the edges as given,
   `[5, 5.1]`).
+
+- `_bisect`'s log-space prediction takes `math.log` and `math.exp`, not
+  numpy's (JJ, 9 Dec 2026), so Python and the Rust searches (PR 8) probe the
+  same inputs: numpy's vector `exp` differs from libm's in the last bit for
+  about 3% of arguments. Of the parity references, 2 of P2's 31 values move,
+  by rel 2.3e-12 at most, and 4 of P3's 26, by rel 3.2e-13 at most.
 
 - Native mode is about 20% faster on `benchmark_search.py`'s 20 searches
   (1.99 s to 1.60 s, median of 5, linux x86_64), with every computed

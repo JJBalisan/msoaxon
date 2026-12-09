@@ -268,6 +268,48 @@ def response(
     )
 
 
+def search(
+    model: str,
+    stim: str,
+    start: float,
+    stop: float,
+    I: float,
+    node: int,
+    t_end: float,
+    v0: float,
+    input_node: int,
+    syn: synaptic.SynParams | None = None,
+    *,
+    factor: float,
+    **kw: Any,
+) -> _solve.Search | None:
+    """response()'s runs as one search over the amplitude, all in Rust.
+
+    Takes response()'s arguments (I is any amplitude: each probe sets its
+    own) and, in native mode, returns a _solve.Search, (guess, ceiling,
+    rel_tol) -> _bisect.smallest_crossing over response() at `factor`,
+    with no run leaving Rust. In the other modes, or under a run_model
+    stand-in, returns None: search with response() then.
+    """
+    out = run_model(
+        model,
+        stim,
+        start,
+        stop,
+        I,
+        node,
+        t_end,
+        v0,
+        input_node,
+        syn,
+        stop_on_spike=factor,
+        stop_when_settled=STOP_WHEN_SETTLED,
+        _decide="search",
+        **kw,
+    )
+    return out if callable(out) else None
+
+
 def spikes(
     model: str,
     stim: str,

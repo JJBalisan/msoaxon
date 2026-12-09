@@ -216,6 +216,22 @@ enum Stim {
 }
 
 impl Stim {
+    /// Sets the amplitude, the run's `I`, as rebuilding the stimulus with
+    /// it would; for a search, whose runs differ in nothing else. A
+    /// stimulus without one (none, Synaptic, Events) is an error.
+    fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
+        match self {
+            Stim::Step { amp, .. }
+            | Stim::Ramp { amp, .. }
+            | Stim::Ramp2 { amp, .. }
+            | Stim::Sine { amp, .. }
+            | Stim::Epsg { amp, .. }
+            | Stim::EpsgPair { amp, .. } => *amp = to,
+            _ => return Err(CoreError("this stimulus has no amplitude to set".into())),
+        }
+        Ok(())
+    }
+
     /// `applied_current` at (t, V1), for every stimulus but "Events".
     fn applied(&self, t: f64, v1: f64) -> f64 {
         match *self {
@@ -456,6 +472,11 @@ impl TwoCptRhs {
             rows,
             cols,
         })
+    }
+
+    /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
+    pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
+        self.stim.set_amp(amp)
     }
 
     /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M

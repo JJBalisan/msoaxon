@@ -415,8 +415,15 @@ a process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
 `_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
-(spiked, peak, t_last), so no trajectory crosses the binding. The integrator
-is built once per right-hand side and reused for every segment of the run.
+(spiked, peak, t_last), so no trajectory crosses the binding. The
+EPSG-pair searches of `coincidence.threshold` (and `threshold_curve`) go
+further still: their runs differ only in the amplitude, so Python sets up one
+run (`_dispatch.search`) and Rust runs the whole search
+(`Integrator.smallest_crossing`), setting each probe's amplitude on the same
+right-hand side, with the values of `_bisect.smallest_crossing` over
+`response` to the bit. An event-driven search (`events=`) still probes from
+Python. The integrator is built once per right-hand side and reused for every
+segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
 bit any other mode. It is judged as the contract says: `tests/test_golden.py`

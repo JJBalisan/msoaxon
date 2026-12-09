@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, constants, synaptic
+from msoaxon import _common, _solve, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -446,6 +446,45 @@ class Native:
             edges, y, rtol, atol, max_step, events, "decide_segments"
         )
 
+    def search(
+        self,
+        edges: list[float],
+        y: np.ndarray,
+        rtol: float,
+        atol: float,
+        max_step: float,
+        events: object,
+        prefix_peak: float,
+    ) -> '_solve.Search':
+        """A search over this run's amplitude, every probe in Rust.
+
+        Each probe is decide_segments() at its amplitude, its peak folded
+        with prefix_peak (the quiet prefix's, or -inf);
+        msoaxon_fast.Integrator.smallest_crossing.
+
+        Returns:
+            (guess, ceiling, rel_tol) -> the smallest amplitude that
+            spikes, or inf; raising as _bisect.smallest_crossing does,
+            and as run_segments() for a failed run.
+        """
+        spike, settled = _specs(events)
+        it = self._integrator_for(edges[:2])
+        y = np.ascontiguousarray(y, dtype=np.float64)
+        edges = [float(e) for e in edges]
+        return lambda guess, ceiling, rel_tol: it.smallest_crossing(
+            y,
+            edges,
+            float(rtol),
+            float(atol),
+            float(max_step),
+            spike,
+            settled,
+            float(prefix_peak),
+            float(guess),
+            float(ceiling),
+            float(rel_tol),
+        )
+
     def quiet_prefix(
         self,
         key: Hashable,
@@ -523,20 +562,7 @@ class Native:
         Names for one body, so a spy on one sees only its callers; `method`
         is the msoaxon_fast.Integrator method that solves.
         """
-        spike = settled = None
-        if events is not None and not isinstance(events, list | tuple):
-            events = [events]
-        for event in events or ():
-            spec = getattr(event, "spec", None)
-            if spec is None:
-                raise ValueError(
-                    'mode="native" runs only _solve.spike_event and '
-                    f"settled_event, got {event!r}"
-                )
-            if spec[0] == "spike":
-                spike = (int(spec[1]), float(spec[2]))
-            else:
-                settled = (float(spec[1]), int(spec[2]), float(spec[3]))
+        spike, settled = _specs(events)
         return getattr(self._integrator_for(edges[:2]), method)(
             np.ascontiguousarray(y, dtype=np.float64),
             [float(e) for e in edges],
@@ -569,6 +595,33 @@ class Native:
                     f"integration failed on [{a}, {b}]: {e}"
                 ) from e
         return self._integrator
+
+
+def _specs(events: object) -> tuple[tuple | None, tuple | None]:
+    """The Rust (spike, settled) specs of _solve's stop events.
+
+    Args:
+        events: None, or one or a list of _solve.spike_event /
+            settled_event closures (read through their `spec`).
+
+    Raises:
+        ValueError: For an event without a `spec`.
+    """
+    spike = settled = None
+    if events is not None and not isinstance(events, list | tuple):
+        events = [events]
+    for event in events or ():
+        spec = getattr(event, "spec", None)
+        if spec is None:
+            raise ValueError(
+                'mode="native" runs only _solve.spike_event and '
+                f"settled_event, got {event!r}"
+            )
+        if spec[0] == "spike":
+            spike = (int(spec[1]), float(spec[2]))
+        else:
+            settled = (float(spec[1]), int(spec[2]), float(spec[3]))
+    return spike, settled
 
 
 def _build(

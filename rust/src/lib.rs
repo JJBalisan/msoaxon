@@ -9,7 +9,7 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, quiet, segments, two};
+pub use msoaxon_core::{consts, core, integrate, quiet, searches, segments, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -341,6 +341,26 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::smallest_crossing`.
+    fn smallest_crossing(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &integrate::Events,
+        prefix_peak: f64,
+        search: (f64, f64, f64, f64),
+    ) -> Result<f64, searches::SearchError<(f64, f64, core::CoreError)>> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+            }
+            AnyIntegrator::Two(it) => {
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+            }
+        }
+    }
+
     fn nnz(&self) -> usize {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
@@ -466,6 +486,40 @@ impl Integrator {
         Ok((spiked, peak, run.t[run.t.len() - 1]))
     }
 
+    /// `_bisect.smallest_crossing` over `_dispatch.response` with every
+    /// run in Rust (`integrate::Integrator::smallest_crossing`): each probe
+    /// is decide_segments(y0, edges, ...) at its amplitude, its peak folded
+    /// with `prefix_peak` (the quiet prefix's, or -inf), the spike factor
+    /// the level. Returns the smallest amplitude that spikes, or inf; raises
+    /// as `smallest_crossing` and run_segments do.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=1.25))]
+    #[allow(clippy::too_many_arguments)]
+    fn smallest_crossing<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        edges: Vec<f64>,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: Option<(f64, usize, f64)>,
+        prefix_peak: f64,
+        guess: f64,
+        ceiling: f64,
+        rel_tol: f64,
+        descent: f64,
+    ) -> PyResult<f64> {
+        let (y0, events) = Self::checked(y0, &edges, Some(spike), settled)?;
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let tols = (rtol, atol, max_step);
+            let search = (guess, ceiling, rel_tol, descent);
+            it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
+        });
+        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+    }
+
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
@@ -518,8 +572,7 @@ impl Integrator {
 }
 
 impl Integrator {
-    /// run_segments' checks and solve: the events from `_solve`'s specs,
-    /// their columns checked against y0, and two edges or more.
+    /// run_segments' checks and solve: see [`checked`](Self::checked).
     fn solve(
         &self,
         py: Python<'_>,
@@ -529,6 +582,23 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events)> {
+        let (y0, events) = Self::checked(y0, edges, spike, settled)?;
+        let run = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
+        });
+        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        Ok((run, events))
+    }
+
+    /// A run's arguments checked: the events from `_solve`'s specs, their
+    /// columns checked against y0, and two edges or more.
+    fn checked(
+        y0: PyReadonlyArray1<'_, f64>,
+        edges: &[f64],
+        spike: Option<(usize, f64)>,
+        settled: Option<(f64, usize, f64)>,
+    ) -> PyResult<(Vec<f64>, integrate::Events)> {
         let y0 = to_vec(&y0);
         let n = y0.len();
         let events = integrate::Events {
@@ -558,12 +628,7 @@ impl Integrator {
                 edges.len()
             )));
         }
-        let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
-        });
-        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-        Ok((run, events))
+        Ok((y0, events))
     }
 }
 
@@ -619,6 +684,89 @@ fn pre_stimulus_is_quiet(cuts: Vec<f64>, start: f64, stop: f64) -> bool {
     segments::pre_stimulus_is_quiet(&cuts, start, stop)
 }
 
+/// A search's error as Python's: the response's own exception, the
+/// ValueError `_bisect` raises for an argument, or its
+/// FiresWithoutInputError (raised by `_bisect._check_quiet` itself, so the
+/// class and message are Python's).
+fn search_err(py: Python<'_>, e: searches::SearchError<PyErr>) -> PyErr {
+    use searches::SearchError::*;
+    let repr = |v: f64| {
+        PyFloat::new(py, v)
+            .repr()
+            .map_or_else(|_| v.to_string(), |r| r.to_string())
+    };
+    match e {
+        Respond(e) => e,
+        Invalid("descent", v) => {
+            PyValueError::new_err(format!("descent must be > 1, got {}", repr(v)))
+        }
+        Invalid(name, v) => PyValueError::new_err(format!("{name} must be > 0, got {}", repr(v))),
+        FiresWithoutInput => py
+            .import("msoaxon._bisect")
+            .and_then(|m| m.getattr("_check_quiet")?.call1((true,)).map(|_| ()))
+            .err()
+            .unwrap_or_else(|| PyValueError::new_err("the cell fires with no input")),
+    }
+}
+
+/// A Python respond(x) -> (spiked, peak) as a search's response.
+fn py_respond<'py>(
+    respond: &'py Bound<'py, PyAny>,
+) -> impl FnMut(f64) -> PyResult<(bool, f64)> + 'py {
+    move |x| {
+        let (spiked, peak): (Bound<'_, PyAny>, f64) = respond.call1((x,))?.extract()?;
+        Ok((spiked.is_truthy()?, peak))
+    }
+}
+
+/// `searches::smallest_firing` over a Python fires(x), for P7.
+#[pyfunction]
+fn smallest_firing(
+    py: Python<'_>,
+    fires: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+) -> PyResult<f64> {
+    let fires = |x: f64| fires.call1((x,))?.is_truthy();
+    searches::smallest_firing(fires, guess, ceiling, rel_tol).map_err(|e| search_err(py, e))
+}
+
+/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes), for P7.
+#[pyfunction]
+#[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Vec::new(), log=false))]
+#[allow(clippy::too_many_arguments)]
+fn crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    x_no: f64,
+    x_yes: f64,
+    tol: &Bound<'_, PyAny>,
+    level: f64,
+    points: Vec<(f64, f64)>,
+    log: bool,
+) -> PyResult<(f64, f64)> {
+    let tol = |a: f64, b: f64| tol.call1((a, b))?.extract::<f64>();
+    searches::crossing(py_respond(respond), x_no, x_yes, tol, level, &points, log)
+        .map_err(|e| search_err(py, e))
+}
+
+/// `searches::smallest_crossing` over a Python respond(x), for P7.
+#[pyfunction]
+#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=1.25))]
+fn smallest_crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+    descent: f64,
+) -> PyResult<f64> {
+    searches::smallest_crossing(py_respond(respond), guess, ceiling, rel_tol, level, descent)
+        .map_err(|e| search_err(py, e))
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -632,5 +780,8 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(breakpoints, m)?)?;
     m.add_function(wrap_pyfunction!(input_end, m)?)?;
     m.add_function(wrap_pyfunction!(pre_stimulus_is_quiet, m)?)?;
+    m.add_function(wrap_pyfunction!(smallest_firing, m)?)?;
+    m.add_function(wrap_pyfunction!(crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     Ok(())
 }

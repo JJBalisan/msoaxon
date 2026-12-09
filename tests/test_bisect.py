@@ -374,7 +374,7 @@ def test_predict_from_a_flat_response_overflows_quietly():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         got = _bisect._predict(
-            [(1.0, 5.0), (2.0, 5.0000001)], LEVEL, np.log, np.exp
+            [(1.0, 5.0), (2.0, 5.0000001)], LEVEL, math.log, _bisect._exp
         )
     assert got == np.inf
 

@@ -50,6 +50,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _parallel,
+    _solve,
     measure,
     synaptic,
 )
@@ -106,13 +107,15 @@ def _respond(
     *,
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
-) -> tuple[bool, float]:
+    search: bool = False,
+) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
     Returns (spiked, peak axon - soma); site = (stim, input_node,
     input_node2); factor is the resolved spike criterion [mV]. A source
     replaces the pair (site and start are then unused) and is run with
-    I = 1 and the amplitude passed to it.
+    I = 1 and the amplitude passed to it. With search, a pair's runs as
+    one native search (_dispatch.search), or None.
     """
     if source is not None:
         return _dispatch.response(
@@ -133,7 +136,8 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
         model_kw = {**model_kw, "input_node2": input_node2}
-    return _dispatch.response(
+    run = _dispatch.search if search else _dispatch.response
+    return run(
         model,
         stim,
         start,
@@ -300,7 +304,25 @@ def threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
+    # a pair's runs differ only in I: native mode runs the whole search in
+    # Rust, from one run's setup (_dispatch.search)
+    search = None
+    if source is None and not guess > ceiling:  # a ceiling below: no run
+        search = _respond(
+            model,
+            guess,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            search=True,
+        )
     try:
+        if callable(search):  # not a _respond stand-in's (spiked, peak)
+            return search(guess, ceiling, rel_tol)
         return _bisect.smallest_crossing(
             lambda I: _respond(
                 model,

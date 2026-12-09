@@ -11,6 +11,8 @@ rel_tol 1e-7 without the settled stop (cached in figures/benchmark/reference.jso
 methods that don't. --check makes every spikes() call run with and without the
 settled stop and counts the decisions that differ (it must be 0); response()
 calls, which the EPSG-pair searches use, are compared on the spiked flag only.
+In native mode the EPSG-pair searches run whole in Rust (_dispatch.search), so
+their runs and simulated time are not counted; --check searches from Python.
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
@@ -114,7 +116,9 @@ def instrument(stats: dict[str, float], check: bool) -> None:
     response = _dispatch.response
 
     def counted(*a: Any, **kw: Any) -> Any:
-        out = run_model(*a, **kw)  # (t, x), or a _solve.Decision
+        out = run_model(*a, **kw)  # (t, x), a _solve.Decision or a Search
+        if callable(out):  # a whole search in Rust: its runs are not seen
+            return out
         stats["runs"] += 1
         decided = isinstance(out, _solve.Decision)
         stats["sim_ms"] += out.t_last if decided else out[0][-1]
@@ -158,6 +162,8 @@ def instrument(stats: dict[str, float], check: bool) -> None:
 
     # the analysis modules call these through _dispatch, so replacing them
     # there covers every search; response() calls run_model, not spikes()
+    if check:  # every yes/no from Python, to run it both ways
+        _dispatch.search = lambda *_, **__: None
     _dispatch.run_model = counted
     _dispatch.spikes = checked
     _dispatch.response = checked_response
