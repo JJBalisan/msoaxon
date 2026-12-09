@@ -9,7 +9,7 @@
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{consts, core, integrate, two};
+pub use msoaxon_core::{consts, core, integrate, segments, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
@@ -451,6 +451,34 @@ fn shared_consts() -> HashMap<&'static str, f64> {
     consts::ALL.into_iter().collect()
 }
 
+/// `segments::breakpoints`, for the P5 test against `_solve.breakpoints`.
+#[pyfunction]
+#[pyo3(signature = (stim, start, stop, t_end, onsets=Vec::new()))]
+fn breakpoints(stim: &str, start: f64, stop: f64, t_end: f64, onsets: Vec<f64>) -> Vec<f64> {
+    segments::breakpoints(stim, start, stop, t_end, &onsets)
+}
+
+/// `segments::input_end`, for the P5 test against `_solve.input_end`.
+#[pyfunction]
+#[pyo3(signature = (stim, start, stop, t_end, epsg_tau, ev_decay=None))]
+fn input_end(
+    stim: &str,
+    start: f64,
+    stop: f64,
+    t_end: f64,
+    epsg_tau: (f64, f64),
+    ev_decay: Option<Vec<f64>>,
+) -> PyResult<f64> {
+    segments::input_end(stim, start, stop, t_end, epsg_tau, ev_decay.as_deref())
+        .map_err(PyValueError::new_err)
+}
+
+/// `segments::pre_stimulus_is_quiet`, for the P5 test.
+#[pyfunction]
+fn pre_stimulus_is_quiet(cuts: Vec<f64>, start: f64, stop: f64) -> bool {
+    segments::pre_stimulus_is_quiet(&cuts, start, stop)
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -459,5 +487,8 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
     m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
+    m.add_function(wrap_pyfunction!(breakpoints, m)?)?;
+    m.add_function(wrap_pyfunction!(input_end, m)?)?;
+    m.add_function(wrap_pyfunction!(pre_stimulus_is_quiet, m)?)?;
     Ok(())
 }

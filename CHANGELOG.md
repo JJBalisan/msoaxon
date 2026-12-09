@@ -100,6 +100,10 @@ moves and no computed result moves.
 - The #28 port's shared constants (PR 3): `msoaxon-core`'s `consts` module
   holds the stimulus, spike-test and search constants Python and the crate
   share, and a test holds the 13 equal to Python's. Results unchanged.
+- The #28 port's segment rules (PR 4): `msoaxon-core`'s `segments` module
+  has `breakpoints`, `input_end` and `pre_stimulus_is_quiet`, equal to
+  `_solve`'s on every argument `tests/test_segments.py` tries (P5). Nothing
+  calls them yet: the whole-run driver (PR 5) will. Results unchanged.
 
 ### Changed
 
