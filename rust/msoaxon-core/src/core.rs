@@ -383,7 +383,7 @@ pub(crate) fn on_segment(x: [f64; 2], y: [f64; 2], t: f64) -> f64 {
 /// darwin-arm64 with numpy 2.5.3: the fused form matched np.interp on
 /// 20,000 of 20,000 points, the unfused one differed on 14%.
 #[inline]
-fn line(slope: f64, dx: f64, y: f64) -> f64 {
+pub(crate) fn line(slope: f64, dx: f64, y: f64) -> f64 {
     if cfg!(target_arch = "aarch64") {
         slope.mul_add(dx, y)
     } else {

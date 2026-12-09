@@ -61,9 +61,11 @@ mod tests {
 
     #[test]
     fn interpolates_the_first_crossing() {
-        // level 90: crosses between 0.1 and 0.2 (80 -> 100), at 0.15
+        // level 90: crosses between 0.1 and 0.2 (80 -> 100), near 0.15,
+        // rounded as np.interp's line is on this target (fused on arm64)
         let w = half_width(&[0.0, 0.1, 0.2, 0.3], &[75.0, 80.0, 100.0, 70.0], 0.2);
-        assert_eq!(w, Ok(2.0 * (0.5 * (0.2 - 0.1) + 0.1)));
+        let slope = (0.2 - 0.1) / (100.0 - 80.0);
+        assert_eq!(w, Ok(2.0 * crate::core::line(slope, 90.0 - 80.0, 0.1)));
         // on a knot: that delay exactly
         assert_eq!(
             half_width(&[0.0, 0.1, 0.2], &[80.0, 88.0, 90.0], 0.1),
