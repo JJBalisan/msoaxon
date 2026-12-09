@@ -11,7 +11,7 @@ import warnings
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, coincidence, somatic
+from msoaxon import _bisect, _dispatch, coincidence, somatic
 
 LEVEL = 10.0  # the searches' spike criterion, axon - soma [mV]
 MAX_CALLS = 200
@@ -194,6 +194,7 @@ def test_rheobase_predicts_from_the_step_responses(monkeypatch):
         return amp >= RHEOBASE, LEVEL if amp >= RHEOBASE else peak(amp)
 
     monkeypatch.setattr(somatic._dispatch, "response", response)
+    monkeypatch.setattr(somatic._dispatch, "search", lambda *a, **k: None)
     rb = somatic.rheobase("two")
     assert RHEOBASE <= rb <= RHEOBASE * (1 + 1e-4)
     bisection = Fake(RHEOBASE)
@@ -353,7 +354,8 @@ def test_threshold_reports_a_cell_that_fires_at_rest(monkeypatch):
     assert "rebalance_rest=True" in msg
 
 
-def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch):
+@pytest.mark.parametrize("native", [False, True])
+def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
     calls = []
 
     def response(model, amp, *args, **kw):
@@ -361,7 +363,14 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch):
         assert len(calls) <= MAX_CALLS
         return True, LEVEL
 
+    def search(*args, **kw):
+        _bisect._check_quiet(True)  # what msoaxon_fast raises from Rust
+
     monkeypatch.setattr(somatic, "response", response)
+    # native mode's whole-search path raises the same error from Rust
+    monkeypatch.setattr(
+        _dispatch, "search", lambda *a, **k: search if native else None
+    )
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         somatic.rheobase("multi", v0=-60.0)
     msg = str(err.value)
