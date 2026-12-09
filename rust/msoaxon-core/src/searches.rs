@@ -22,6 +22,17 @@ pub enum SearchError<E> {
     Respond(E),
 }
 
+impl<E> SearchError<E> {
+    /// The same error with the response's error mapped by `f`.
+    pub fn map<F>(self, f: impl FnOnce(E) -> F) -> SearchError<F> {
+        match self {
+            SearchError::Respond(e) => SearchError::Respond(f(e)),
+            SearchError::Invalid(name, v) => SearchError::Invalid(name, v),
+            SearchError::FiresWithoutInput => SearchError::FiresWithoutInput,
+        }
+    }
+}
+
 impl<E> From<E> for SearchError<E> {
     fn from(e: E) -> Self {
         SearchError::Respond(e)

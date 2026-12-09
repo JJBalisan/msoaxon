@@ -40,6 +40,12 @@ class Decision(NamedTuple):
     t_last: float  # where the run ended [ms]
 
 
+# integrate(decide="search")'s native search: (guess, ceiling, rel_tol) ->
+# the smallest amplitude that spikes, or inf (_bisect.smallest_crossing's
+# contract at the spike factor, each probe this run at that amplitude)
+Search = Callable[[float, float, float], float]
+
+
 def breakpoints(
     stim_type: str,
     start: float,
@@ -303,8 +309,8 @@ def integrate(
     jac_sparsity: Any = None,
     quiet: tuple[Hashable, Rhs] | None = None,
     stop_event: Event | list[Event] | None = None,
-    decide: bool = False,
-) -> tuple[np.ndarray, np.ndarray] | Decision:
+    decide: bool | str = False,
+) -> tuple[np.ndarray, np.ndarray] | Decision | Search | None:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
     Like ode15s without a tspan vector, the output is every accepted
@@ -330,11 +336,14 @@ def integrate(
             the cached quiet prefix, where there is no input to drive it.
         decide: Return spike_decision()'s Decision for the spike
             event in stop_event, not (t, y); native mode computes it in
-            Rust, and no trajectory crosses the binding.
+            Rust, and no trajectory crosses the binding. "search": in
+            native mode, return a Search whose every probe is this run
+            with its amplitude changed, all in Rust; else None (nothing
+            is solved but the cached prefix).
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
-        Decision.
+        Decision; with decide="search", a Search or None.
 
     Raises:
         RuntimeError: If the solver fails on a segment.
@@ -352,6 +361,22 @@ def integrate(
         y = sol_y[:, -1]
         first = 1
     spike = _spike_spec(stop_event) if decide else None
+    if decide == "search":  # a search's runs differ only in the amplitude
+        search = getattr(rhs, "search", None)
+        if search is None:
+            return None
+        prefix = (
+            spike_decision(ts[0], ys[0].T, *spike, t_end) if first else None
+        )
+        return search(
+            edges[first:],
+            y,
+            rtol,
+            atol,
+            max_step,
+            stop_event,
+            -np.inf if prefix is None else prefix.peak,
+        )
     decide_segments = getattr(rhs, "decide_segments", None)
     if decide and decide_segments is not None:  # native: no trajectory back
         spiked, peak, t_last = decide_segments(

@@ -505,6 +505,23 @@ enum Stim {
 }
 
 impl Stim {
+    /// Sets the amplitude, the run's `I`, as rebuilding the stimulus with
+    /// it would; for a search, whose runs differ in nothing else. A
+    /// stimulus without one (none, Synaptic, Events) is an error.
+    fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
+        match self {
+            Stim::Ramp { amp, .. }
+            | Stim::Ramp2 { amp, .. }
+            | Stim::Step { amp, .. }
+            | Stim::Sine { amp, .. }
+            | Stim::Epsg { amp, .. }
+            | Stim::EpsgPair { amp, .. }
+            | Stim::Bilateral { amp, .. } => *amp = to,
+            _ => return Err(CoreError::new("this stimulus has no amplitude to set")),
+        }
+        Ok(())
+    }
+
     /// Adds the input current density to `total`, as `_rhs` does.
     ///
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
@@ -1033,6 +1050,11 @@ impl MultiRhs {
         } else {
             6
         }
+    }
+
+    /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
+    pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
+        self.stim.set_amp(amp)
     }
 
     /// The number of states, (1 + gates) n.

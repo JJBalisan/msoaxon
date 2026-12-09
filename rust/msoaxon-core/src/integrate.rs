@@ -40,6 +40,7 @@ use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
 use crate::consts::SPIKE_TEST_FRACTION;
 use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
+use crate::searches::{self, SearchError};
 use crate::two::TwoCptRhs;
 
 type M = FaerSparseMat<f64>;
@@ -66,6 +67,8 @@ pub trait Model: Clone + Send + 'static {
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]);
     /// The Jacobian pattern (rows, cols), column-major, each entry once.
     fn pattern(&self) -> (Vec<usize>, Vec<usize>);
+    /// Sets the stimulus amplitude, the run's `I`.
+    fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -88,6 +91,9 @@ impl Model for MultiRhs {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
         let (parent, child) = self.edges();
         tree_jac_sparsity(self.n(), parent, child, self.gates())
+    }
+    fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
+        MultiRhs::set_amp(self, amp)
     }
 }
 
@@ -113,6 +119,9 @@ impl Model for TwoCptRhs {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
         let (rows, cols) = TwoCptRhs::pattern(self);
         (rows.to_vec(), cols.to_vec())
+    }
+    fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
+        TwoCptRhs::set_amp(self, amp)
     }
 }
 
@@ -168,17 +177,20 @@ impl Run {
             .y
             .chunks_exact(n)
             .map(margin)
-            .fold(f64::NEG_INFINITY, |m, v| {
-                if m.is_nan() || v.is_nan() {
-                    f64::NAN
-                } else {
-                    m.max(v)
-                }
-            });
+            .fold(f64::NEG_INFINITY, nan_max);
         let last = margin(&self.y[self.y.len() - n..]);
         let t_last = self.t[self.t.len() - 1];
         let spiked = t_last < t_end && last > SPIKE_TEST_FRACTION * spike.factor;
         (spiked, peak)
+    }
+}
+
+/// numpy's max of two: NaN if either is.
+pub fn nan_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
     }
 }
 
@@ -894,6 +906,39 @@ impl<R: Model> Integrator<R> {
         }
         Ok(out)
     }
+
+    /// `searches::smallest_crossing` over this model's runs: each probe
+    /// sets the amplitude (`Model::set_amp`) and is `run_segments` from
+    /// `y0` read out by [`Run::decision`], its peak folded with
+    /// `prefix_peak` (the cached quiet prefix's, or -inf), at the spike
+    /// event's factor as the level. A search's runs differ only in the
+    /// amplitude, so this is `_bisect.smallest_crossing` over
+    /// `_dispatch.response` with no run leaving Rust. Leaves the amplitude
+    /// at the last probe's.
+    ///
+    /// On failure, returns the failing segment's bounds with the error (a
+    /// stimulus without an amplitude, over the whole run).
+    #[allow(clippy::too_many_arguments)]
+    pub fn smallest_crossing(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        (rtol, atol, max_step): (f64, f64, f64),
+        events: &Events,
+        prefix_peak: f64,
+        (guess, ceiling, rel_tol, descent): (f64, f64, f64, f64),
+    ) -> Result<f64, SearchError<(f64, f64, CoreError)>> {
+        let spike = events.spike.expect("a search stops on spikes");
+        let (n, t_end) = (self.nstates(), edges[edges.len() - 1]);
+        let respond = |x: f64| {
+            let whole = |e| (edges[0], t_end, e);
+            self.problem.eqn.rhs.set_amp(x).map_err(whole)?;
+            let run = self.run_segments(y0, edges, rtol, atol, max_step, H0, events)?;
+            let (spiked, peak) = run.decision(n, &spike, t_end);
+            Ok((spiked, nan_max(prefix_peak, peak)))
+        };
+        searches::smallest_crossing(respond, guess, ceiling, rel_tol, spike.factor, descent)
+    }
 }
 
 #[cfg(test)]
@@ -918,6 +963,18 @@ mod tests {
 
     fn run(it: &mut Integrator, y0: &[f64], t1: f64, max_step: f64, ev: &Events) -> Run {
         it.run(y0, 0.0, t1, TOL, TOL, max_step, H0, ev).unwrap()
+    }
+
+    #[test]
+    fn setting_the_amplitude_is_building_with_it() {
+        // a search's probes (smallest_crossing) change only the amplitude
+        let ev = Events::default();
+        let mut set = Integrator::new(step_model(1.0)).unwrap();
+        set.problem.eqn.rhs.set_amp(3.0).unwrap();
+        let mut built = Integrator::new(step_model(3.0)).unwrap();
+        let got = run(&mut set, &state(), 5.0, 1.0, &ev);
+        assert_eq!(got, run(&mut built, &state(), 5.0, 1.0, &ev));
+        assert!(synaptic_model(0).set_amp(3.0).is_err());
     }
 
     #[test]

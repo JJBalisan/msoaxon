@@ -1874,8 +1874,8 @@ def mso_axon(
     stop_when_settled: bool = False,
     mode: str | None = None,
     *,
-    _decide: bool = False,
-) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
+    _decide: bool | str = False,
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the multi-compartment model.
 
     Compartments are 1-indexed and times in ms, as in msoAxon.m.
@@ -1940,6 +1940,8 @@ def mso_axon(
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust in native mode. Needs stop_on_spike.
+            "search": in native mode, a _solve.Search over this run's
+            amplitude, for coincidence.threshold; else None.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or (n_times, 8 * n) when

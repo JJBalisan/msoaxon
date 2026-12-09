@@ -1159,8 +1159,8 @@ def two_cpt(
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
     gKHT2: float | None = None,
-    _decide: bool = False,
-) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
+    _decide: bool | str = False,
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
 
     Arguments are as in mso_axon (see its docstring for what start, stop
@@ -1273,6 +1273,8 @@ def two_cpt(
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust in native mode. Needs stop_on_spike.
+            "search": in native mode, a _solve.Search over this run's
+            amplitude, for coincidence.threshold; else None.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M

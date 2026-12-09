@@ -112,6 +112,18 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `coincidence.threshold`'s EPSG-pair searches whole in
+  Rust (#28 port, PR 9; `threshold_curve` too): the runs of a search differ
+  only in the amplitude, so Python sets up one run (`_dispatch.search`, a
+  private `_decide="search"` through `run_model`) and
+  `msoaxon_fast.Integrator.smallest_crossing` sets each probe's amplitude on
+  the same right-hand side and runs `_bisect.smallest_crossing`'s search in
+  `msoaxon-core`. Every threshold is unchanged to the bit; the 13 pair
+  searches of `benchmark_search.py` take 0.82 s, not 1.14 s (median of 5,
+  linux x86_64). Event-driven searches (`events=`) still probe from Python,
+  and `benchmark_search.py` no longer counts the runs of a Rust search
+  (`--check` searches from Python).
+
 - Native mode decides the searches' runs in Rust (#28 port, PR 7):
   `_dispatch.spikes` and `response` pass a private `_decide=True` through
   `run_model` to `mso_axon`/`two_cpt` and `_solve.integrate`, which return a

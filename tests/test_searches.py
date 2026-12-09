@@ -14,7 +14,7 @@ import itertools
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _fast, coincidence
+from msoaxon import _bisect, _dispatch, _fast, coincidence
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -167,6 +167,9 @@ def spy(monkeypatch):
 
     wrap("smallest_crossing")
     wrap("crossing")
+    # threshold's own Rust search (PR 9) would bypass _bisect: probe from
+    # Python, so both searches see the same responses
+    monkeypatch.setattr(_dispatch, "search", lambda *args, **kw: None)
     return calls
 
 

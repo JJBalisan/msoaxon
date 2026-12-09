@@ -906,6 +906,8 @@ def fake_runs(monkeypatch):
         return False, factor * min(amp / 40.0, 0.999) ** 6
 
     def run_model(*args, **kw):
+        if kw.get("_decide") == "search":  # no Rust search: probe response
+            return None
         runs.append(kw.get("mode"))
         return np.array([0.0, 20.0]), np.array([[0.0, 0.0], [0.0, 30.0]])
 

@@ -1,4 +1,4 @@
-"""PR 5 of the #28 port: native mode's whole run is one Rust call (P1, P6).
+"""PRs 5-9 of the #28 port: native mode's whole run is one Rust call (P1, P6).
 
 _solve.integrate hands every segment after the quiet prefix to
 _fast.Native.run_segments, the Rust loop (integrate.rs, run_segments);
@@ -11,7 +11,17 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _common, _fast, _solve, multi, synaptic, two
+from msoaxon import (
+    _bisect,
+    _common,
+    _dispatch,
+    _fast,
+    _solve,
+    coincidence,
+    multi,
+    synaptic,
+    two,
+)
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -145,3 +155,70 @@ def test_a_decision_needs_a_spike_stop():
         multi.mso_axon(
             "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, _decide=True
         )
+
+
+# (model, delay [ms], threshold keywords): a pair into each model, and a
+# bilateral pair
+THRESHOLDS = [
+    ("multi", 0.3, {}),
+    ("two", 0.2, {}),
+    ("two", 0.0, {"node": 5}),
+    (
+        "multi",
+        0.1,
+        {"stim": "EPSGbilateral", "input_node": 2, "input_node2": 5},
+    ),
+]
+
+
+@pytest.mark.parametrize(("model", "delay", "kw"), THRESHOLDS)
+def test_the_rust_search_is_pythons_to_the_bit(model, delay, kw, monkeypatch):
+    # PR 9 (P2, P3c): coincidence.threshold's runs, all in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    made = []
+    real = _dispatch.search
+
+    def spy(*args, **kwargs):
+        made.append(real(*args, **kwargs))
+        return made[-1]
+
+    def no_decision(*args):
+        raise AssertionError("a probe crossed the binding")
+
+    with monkeypatch.context() as m:
+        m.setattr(_dispatch, "search", spy)
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = coincidence.threshold(model, delay, **kw)
+    assert len(made) == 1 and callable(made[0])
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        assert coincidence.threshold(model, delay, **kw) == got
+    assert 1.0 < got < 2000.0
+
+
+def test_only_native_mode_searches_in_rust():
+    args = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
+    assert callable(_dispatch.search(*args, factor=20.0, mode="native"))
+    assert _dispatch.search(*args, factor=20.0, mode="exact") is None
+
+
+def test_a_search_needs_an_amplitude():
+    mem = multi.membrane(-68.0)
+    s = _common.stimulus("none", 5.0, 5.1, 30.0, 8.0, synaptic.SynParams())
+    rhs = _fast._build("none", s, 1, (True,) * 6, mem, multi.LUMPED)
+    y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
+    spike = _solve.spike_event(2, 20.0)
+    search = _fast.Native(rhs).search(
+        [0.0, 8.0], y0, 1e-8, 1e-8, 0.8, spike, -np.inf
+    )
+    with pytest.raises(ValueError, match="no amplitude"):
+        search(50.0, 2e3, 1e-4)
+
+
+def test_a_rust_search_that_fires_without_input_names_the_call(monkeypatch):
+    def fires(guess, ceiling, rel_tol):
+        raise _bisect.FiresWithoutInputError("fires with no input")
+
+    monkeypatch.setattr(_dispatch, "search", lambda *args, **kwargs: fires)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="threshold\\("):
+        coincidence.threshold("two", 0.0)

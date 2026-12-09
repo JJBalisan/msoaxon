@@ -344,6 +344,26 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::smallest_crossing`.
+    fn smallest_crossing(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &integrate::Events,
+        prefix_peak: f64,
+        search: (f64, f64, f64, f64),
+    ) -> Result<f64, searches::SearchError<(f64, f64, core::CoreError)>> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+            }
+            AnyIntegrator::Two(it) => {
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+            }
+        }
+    }
+
     fn nnz(&self) -> usize {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
@@ -469,6 +489,40 @@ impl Integrator {
         Ok((spiked, peak, run.t[run.t.len() - 1]))
     }
 
+    /// `_bisect.smallest_crossing` over `_dispatch.response` with every
+    /// run in Rust (`integrate::Integrator::smallest_crossing`): each probe
+    /// is decide_segments(y0, edges, ...) at its amplitude, its peak folded
+    /// with `prefix_peak` (the quiet prefix's, or -inf), the spike factor
+    /// the level. Returns the smallest amplitude that spikes, or inf; raises
+    /// as `smallest_crossing` and run_segments do.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=1.25))]
+    #[allow(clippy::too_many_arguments)]
+    fn smallest_crossing<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        edges: Vec<f64>,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: Option<(f64, usize, f64)>,
+        prefix_peak: f64,
+        guess: f64,
+        ceiling: f64,
+        rel_tol: f64,
+        descent: f64,
+    ) -> PyResult<f64> {
+        let (y0, events) = Self::checked(y0, &edges, Some(spike), settled)?;
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let tols = (rtol, atol, max_step);
+            let search = (guess, ceiling, rel_tol, descent);
+            it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
+        });
+        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+    }
+
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
@@ -521,8 +575,7 @@ impl Integrator {
 }
 
 impl Integrator {
-    /// run_segments' checks and solve: the events from `_solve`'s specs,
-    /// their columns checked against y0, and two edges or more.
+    /// run_segments' checks and solve: see [`checked`](Self::checked).
     fn solve(
         &self,
         py: Python<'_>,
@@ -532,6 +585,23 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events)> {
+        let (y0, events) = Self::checked(y0, edges, spike, settled)?;
+        let run = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
+        });
+        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        Ok((run, events))
+    }
+
+    /// A run's arguments checked: the events from `_solve`'s specs, their
+    /// columns checked against y0, and two edges or more.
+    fn checked(
+        y0: PyReadonlyArray1<'_, f64>,
+        edges: &[f64],
+        spike: Option<(usize, f64)>,
+        settled: Option<(f64, usize, f64)>,
+    ) -> PyResult<(Vec<f64>, integrate::Events)> {
         let y0 = to_vec(&y0);
         let n = y0.len();
         let events = integrate::Events {
@@ -561,12 +631,7 @@ impl Integrator {
                 edges.len()
             )));
         }
-        let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
-        });
-        let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-        Ok((run, events))
+        Ok((y0, events))
     }
 }
 
