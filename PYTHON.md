@@ -566,7 +566,10 @@ response is a microvolt difference of two runs, and native's steps move
 **Python-only behaviour to reproduce, or keep in Python:**
 
 - `spike_amplitude`: a not-a-knot `CubicSpline` on a float `np.arange` grid at
-  1 µs, after the `np.diff(t) > 0` filter.
+  1 µs, after the `np.diff(t) > 0` filter. Ported (`msoaxon-core`'s `spline`,
+  native mode): scipy's slopes come from LAPACK's `dgtsv`, and its `x**2` is
+  libm's `pow`, which can be an ulp from `x * x`; with both copied the port
+  agrees to the bit on linux x86_64 from four points up.
 - Events: brentq on BDF's dense output. `settled_event` jumps from -1 to +1;
   `spikes()` tells the stops apart by the final state, at `0.75 * factor`.
 - `breakpoints()`: a set, strictly inside `(0, t_end)`, plus 5.0 and

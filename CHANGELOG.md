@@ -112,6 +112,15 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode's `somatic.spike_amplitude` takes its spline from Rust (#28
+  port, PR 12): `msoaxon-core`'s `spline` module is scipy's not-a-knot
+  `CubicSpline`, built as scipy builds it (the slopes by LAPACK's `dgtsv`
+  elimination, `x**2` by libm's `pow`) and evaluated as `PPoly` evaluates;
+  `msoaxon_fast.cubic_spline` exposes it. It equals scipy to rel 1e-12 on
+  random data and on the solver's samples (`tests/test_spline.py`), and to
+  the bit on linux x86_64 from four points up, so every amplitude there is
+  unchanged. The other modes keep scipy.
+
 - Native mode runs `threshold.binary_search`'s halving searches whole in
   Rust (#28 port, PR 14): `threshold._point` sets up each sweep point's run
   once (`_dispatch.search`) and `msoaxon_fast.Integrator.halving` runs

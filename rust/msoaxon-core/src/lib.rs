@@ -11,4 +11,5 @@ pub mod integrate;
 pub mod quiet;
 pub mod searches;
 pub mod segments;
+pub mod spline;
 pub mod two;
