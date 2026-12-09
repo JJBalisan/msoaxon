@@ -228,9 +228,10 @@ Python the default reference (A3), and lists its "done" check in the body.
 | 8 | Searches in Rust, generic over a response closure: `smallest_firing`, `crossing`, `_predict`, `smallest_crossing`, `FiresWithoutInputError` mapping. | P7; `tests/test_bisect.py` and `tests/test_search_args.py` pass unchanged |
 | 9 | `coincidence.threshold` and `threshold_curve` over PRs 7-8. | P3c; P2 |
 | 10 | `coincidence.window`, `best_delay`, `window_edges`, `spike_height` / `Relative`. | P3d; P3c at 50% |
+| 10b | Skipped (JJ, 9 Dec 2026). `best_delay` and `window_edges` search over an event source, a Python callable each probe must call, so the search cannot move whole into Rust; `best_delay` would also need scipy's bounded Brent (`fminbound`) ported. Each probe's run is already native; the saving would be about 1-2 ms of Python per probe. They stay Python. | — |
 | 11 | `somatic.fires`, `response`, `rheobase`. | P3a, P3b |
 | 12 | Not-a-knot cubic spline in Rust, and `spike_amplitude`. | spline equals `scipy.interpolate.CubicSpline` to rel 1e-12 on random data and on the solver samples; P3e |
-| 13 | `measure`: `soma_on_grid`, `passive_step`, `curve_summary`, `train_rin`, with `np.interp` edge rules. | P3f; `tests/test_measure.py` passes |
+| 13 | Dropped (JJ, 9 Dec 2026). `measure` is interpolation and summaries of finished runs, which numpy already does in vectorised code; its runs go through `_dispatch.run_model` and so are native already. A port would add code and save no time. `measure` stays Python over numpy. | — |
 | 14 | `threshold.binary_search` (MATLAB halving) and `matlab_round`. | P4 |
 | 14a | `initiation`: `find_spikes`, `group_fractions`, `sustained_input` (D6b). | P9 for `initiation`; the PYTHON.md sustained-input fractions re-measured, not copied |
 | 14b | `resonance`: `impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold` (D6b). | P9 for `resonance` |

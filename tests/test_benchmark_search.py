@@ -91,6 +91,7 @@ def instrumented(monkeypatch):
     monkeypatch.setattr(_dispatch, "run_model", _dispatch.run_model)
     monkeypatch.setattr(_dispatch, "response", _dispatch.response)
     monkeypatch.setattr(_dispatch, "spikes", _dispatch.spikes)
+    monkeypatch.setattr(_dispatch, "search", _dispatch.search)
 
     def install(disagree, peak_differs=False):
         monkeypatch.setattr(

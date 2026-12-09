@@ -19,6 +19,7 @@ from msoaxon import (
     _solve,
     coincidence,
     multi,
+    somatic,
     spiking,
     synaptic,
     threshold,
@@ -297,6 +298,42 @@ def test_matlab_round_is_pythons_in_rust():
         for digits in (-2, -1, 0, 1, 2):
             want = spiking.matlab_round(float(x), digits)
             assert _fast._ext.matlab_round(float(x), digits) == want
+
+
+RHEOBASES = [
+    ("multi", {}),
+    ("two", {"node": 5}),
+    ("multi", {"mem": "dtx"}),  # all or none: bisection's runs
+    ("two", {"guess": 100.0}),  # the search steps up
+]
+
+
+@pytest.mark.parametrize(("model", "kw"), RHEOBASES)
+def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
+    # PR 11 (P3a, P3b): somatic.rheobase's runs, all in one Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    if kw.get("mem") == "dtx":
+        dtx = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
+        kw = {"mem": multi.membrane(-68.0, **dtx)}
+    searches = []
+    real = _fast.NativeSearch.__call__
+
+    def spy(self, *args, **kwargs):
+        searches.append(real(self, *args, **kwargs))
+        return searches[-1]
+
+    def no_decision(*args):
+        raise AssertionError("a probe crossed the binding")
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.NativeSearch, "__call__", spy)
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got = somatic.rheobase(model, rel_tol=1e-3, **kw)
+    assert len(searches) == 1
+    with monkeypatch.context() as m:  # every probe from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        assert somatic.rheobase(model, rel_tol=1e-3, **kw) == got
+    assert 10.0 < got < 1e5
 
 
 def test_only_native_mode_searches_in_rust():

@@ -112,6 +112,17 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `somatic.rheobase`'s step search whole in Rust (#28 port,
+  PR 11): it sets up the step's run once (`_dispatch.search`) and
+  `msoaxon_fast.Integrator.smallest_crossing` runs the search on it, with
+  `_bisect.smallest_crossing`'s `descent` (rheobase's 2.0), which
+  `_fast.NativeSearch` now passes on. Every rheobase is unchanged to the bit
+  (`tests/test_driver.py`); a two-compartment rheobase takes 13 ms in place
+  of 15. Under `events=` it stays in Python. `_dispatch.search` now returns
+  None before running anything outside native mode: in exact and fast mode
+  the searches of PRs 9 and 10 ran their quiet prefix once more than the
+  Python search, and the criterion table's run counts are exact again.
+
 - Native mode's `somatic.spike_amplitude` takes its spline from Rust (#28
   port, PR 12): `msoaxon-core`'s `spline` module is scipy's not-a-knot
   `CubicSpline`, built as scipy builds it (the slopes by LAPACK's `dgtsv`
