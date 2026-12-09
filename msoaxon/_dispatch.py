@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _solve, multi, synaptic, two
+from msoaxon import _fast, _solve, multi, synaptic, two
 
 
 def _warn_if_proximal_ais(
@@ -288,9 +288,12 @@ def search(
     Takes response()'s arguments (I is any amplitude: each probe sets its
     own) and, in native mode, returns a _solve.Search, (guess, ceiling,
     rel_tol) -> _bisect.smallest_crossing over response() at `factor`,
-    with no run leaving Rust. In the other modes, or under a run_model
-    stand-in, returns None: search with response() then.
+    with no run leaving Rust. In the other modes (before running
+    anything), or under a run_model stand-in, returns None: search with
+    response() then.
     """
+    if _fast.effective(kw.get("mode")) != "native":
+        return None
     out = run_model(
         model,
         stim,

@@ -255,13 +255,32 @@ def rheobase(
     _bisect.check_positive("guess", guess)
     kw = _merge_kw(mem, model_kw)
     factor = _factor(criterion, model, node, v0, kw)
+    ceiling = 1e6
     try:
+        # native mode: the step search whole in Rust, its runs set up once
+        search = None
+        if events is None and not guess > ceiling:
+            search = _dispatch.search(
+                model,
+                "step",
+                START,
+                STOP,
+                guess,
+                node,
+                T_END,
+                v0,
+                1,
+                factor=factor,
+                **kw,
+            )
+        if search is not None:
+            return search(guess, ceiling, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
             lambda I: response(
                 model, I, node, v0, criterion=factor, model_kw=kw, events=events
             ),
             guess,
-            1e6,
+            ceiling,
             rel_tol,
             factor,
             descent=2.0,

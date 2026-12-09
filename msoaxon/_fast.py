@@ -616,10 +616,18 @@ class NativeSearch:
         self._tols, self._spike, self._settled = tols, spike, settled
         self._prefix_peak = prefix_peak
 
-    def __call__(self, guess: float, ceiling: float, rel_tol: float) -> float:
+    def __call__(
+        self,
+        guess: float,
+        ceiling: float,
+        rel_tol: float,
+        *,
+        descent: float = 1.25,
+    ) -> float:
         """The smallest amplitude that spikes, or inf.
 
-        msoaxon_fast.Integrator.smallest_crossing.
+        msoaxon_fast.Integrator.smallest_crossing; descent as in
+        _bisect.smallest_crossing.
         """
         return self._it.smallest_crossing(
             self._y,
@@ -631,6 +639,7 @@ class NativeSearch:
             float(guess),
             float(ceiling),
             float(rel_tol),
+            descent=float(descent),
         )
 
     def halving(self, max_i: float, zoom: float) -> float:
