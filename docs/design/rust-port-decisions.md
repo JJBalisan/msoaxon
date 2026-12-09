@@ -26,6 +26,9 @@ severities are written "sev-1/2/3" to keep them apart.
 - N3 (a) P9 tolerances set from the measured native-vs-exact spread, in
   PR 2; N4 (b) the #88 batch entry point is part of PR 15b. JJ in the
   kickoff session, 30 Nov 2026: "Measure spread" and "Part of PR 15b".
+- P9's table (below): trial spike counts stay strictly equal; the
+  EPSG-train minimum is gated at abs 6 Hz. JJ in the kickoff session,
+  9 Dec 2026: "Approve, gate EPSG min".
 - PR 1 layout: the binding keeps its name, Cargo package `msoaxon-fast` at
   `rust/` (the plan's "msoaxon-py" is its role); PR 1 stacks on #179 and
   retargets to `main` once #179 merges. JJ in the kickoff session, 30 Nov
@@ -45,7 +48,7 @@ Each passes or fails on a named command. "Status" is today, on this branch.
 | P6 | settled root sees the RHS's leading entries; events never alter steps; bit-equal on one platform | `tests/test_settled.py`, step-prefix tests | Python passes; port: none |
 | P7 | searches probe the same x sequence | PR 8's test | none |
 | P8 | `benchmark_search.py` total, port <= 1.0x native, median of 3, same machine | PR 15b's parity report | the only performance target |
-| P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | measured in PR 2 (N3a); tolerances proposed below, awaiting JJ |
+| P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | measured in PR 2 (N3a); tolerances below, approved by JJ 9 Dec |
 
 Integrator acceptance (hold under any D1 answer): P1 including
 `t_last == t_end`; P6; the random sweep (`PYTHON.md:463-467`) no worse than
@@ -58,7 +61,7 @@ rows): `cargo fmt --check -p msoaxon-core`, `cargo clippy -p msoaxon-core
 --all-targets -- -D warnings`, `cargo test -p msoaxon-core`, and the parity
 harness reporting `XFAIL` until the port agrees, then `PASSED`.
 
-## P9 tolerances (N3a): proposed, awaiting JJ
+## P9 tolerances (N3a): approved by JJ, 9 Dec
 
 Measured native against exact, both modes from one commit on one linux
 x86_64 container, each script at its defaults: the `coincidence` rows on
@@ -66,7 +69,7 @@ x86_64 container, each script at its defaults: the `coincidence` rows on
 the largest over every value the script reports. "Equal" means equal to the
 bit. Thresholds are in nS, times and windows in us.
 
-| Module, function | Measured by | Measured spread | Proposed |
+| Module, function | Measured by | Measured spread | Tolerance |
 | --- | --- | --- | --- |
 | `coincidence`: `fibre_window_trials`, `half_width`, `itd_sweep`, `trial_spikes` | `event_protocols.py` (fibres 8 repeats x 30 trials; ITD 30 trials) | equal: 566 probabilities, 32 half-widths, both models' ITD curves and summaries | equal spike counts at fixed seeds |
 | `coincidence.probability_trials` | `coincidence_window.py` (200 trials), `inhibition_window.py` (30) | equal: every probability, peak, half-width and centre | equal spike counts at fixed seeds |
@@ -77,13 +80,14 @@ bit. Thresholds are in nS, times and windows in us.
 | `coincidence.best_delay` | `inhibition_window.py` | abs 3.5 us (the optimum is flat) | abs 5 us |
 | `measure.train_rin` (EPSC trains) | `event_protocols.py` | Rin rel 3.4e-5; change abs 3e-5; depolarisation abs 3.4e-5 mV | Rin rel 1e-3, mV abs 0.06 (P3g's) |
 | `initiation` | `initiation_site.py`, 2 of 20 cells (#181, 6 Dec) | counts and site fractions equal; pair threshold rel 2.8e-7 | counts and fractions equal; thresholds rel 2e-4. Partial: the full grid is re-measured in PR 14a |
-| `resonance` | `resonance.py`, all seven arms (#181, 6 Dec) | six arms equal; the rebalanced 45-compartment arm moves: Rin rel 1.1e-3, Q/dip rel 3.6e-3, resonance frequencies abs 1.2 Hz, EPSG-train minimum abs 5.1 Hz, phases rel 6e-3 | Rin and Q/dip rel 5e-3; frequencies abs 2 Hz; phases rel 1e-2; the EPSG-train minimum reported, not gated (flat: dip 1.16) |
+| `resonance` | `resonance.py`, all seven arms (#181, 6 Dec) | six arms equal; the rebalanced 45-compartment arm moves: Rin rel 1.1e-3, Q/dip rel 3.6e-3, resonance frequencies abs 1.2 Hz, EPSG-train minimum abs 5.1 Hz, phases rel 6e-3 | Rin and Q/dip rel 5e-3; frequencies abs 2 Hz; phases rel 1e-2; the EPSG-train minimum abs 6 Hz (flat: dip 1.16) |
 
-Open for JJ: (1) whether "equal spike counts" stays strict once the port's
-own steps run the trials (one near-threshold trial could flip; by A9 that
-would come to JJ, not loosen the rule); (2) the EPSG-train minimum, reported
-or gated at abs 6 Hz. The rebalanced arm's 5 Hz is the size of a published
-difference (446 against 451 Hz).
+JJ's rulings (9 Dec): (1) "equal spike counts" stays strict once the
+port's own steps run the trials; a near-threshold trial that flips comes
+to JJ under A9, and the rule is not loosened. (2) The EPSG-train minimum
+is gated at abs 6 Hz, not only reported. The rebalanced arm's 5.1 Hz is
+inside it, though 5 Hz is the size of a published difference (446 against
+451 Hz).
 
 ## Exit rule
 
