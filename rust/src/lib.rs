@@ -12,8 +12,9 @@
 pub use msoaxon_core::{consts, core, integrate, segments, two};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyFloat;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -320,22 +321,23 @@ enum AnyIntegrator {
 }
 
 impl AnyIntegrator {
-    /// `integrate::Integrator::run` from the initial step `H0`.
+    /// `integrate::Integrator::run_segments` from the initial step `H0`.
     #[allow(clippy::too_many_arguments)]
-    fn run(
+    fn run_segments(
         &mut self,
         y0: &[f64],
-        t0: f64,
-        t1: f64,
+        edges: &[f64],
         rtol: f64,
         atol: f64,
         max_step: f64,
         events: &integrate::Events,
-    ) -> Result<integrate::Run, core::CoreError> {
+    ) -> Result<integrate::Run, (f64, f64, core::CoreError)> {
         let h0 = integrate::H0;
         match self {
-            AnyIntegrator::Multi(it) => it.run(y0, t0, t1, rtol, atol, max_step, h0, events),
-            AnyIntegrator::Two(it) => it.run(y0, t0, t1, rtol, atol, max_step, h0, events),
+            AnyIntegrator::Multi(it) => {
+                it.run_segments(y0, edges, rtol, atol, max_step, h0, events)
+            }
+            AnyIntegrator::Two(it) => it.run_segments(y0, edges, rtol, atol, max_step, h0, events),
         }
     }
 
@@ -361,22 +363,29 @@ type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, boo
 
 #[pymethods]
 impl Integrator {
-    /// Solves one segment [t0, t1] from y0; see `integrate::Integrator::run`.
+    /// `_solve.integrate`'s loop in one call: solves the segments between
+    /// consecutive `edges` (two or more), the first from y0 and each later
+    /// one from the last state of the one before, until edges[-1] or an
+    /// event; see `integrate::Integrator::run_segments`. One segment,
+    /// `[a, b]`, is `_solve._segment`'s.
     ///
     /// `spike` is (axon_col, factor) of `_solve.spike_event`, `settled`
     /// (t_off, axon_col, factor * SETTLED_FRACTION) of
     /// `_solve.settled_event`; None leaves that event out. Returns
-    /// (t, y, stopped): t from t0 (y0 included) through every accepted step
-    /// to t1 or the event, y shaped (len(t), n_states), stopped whether an
-    /// event fired.
-    #[pyo3(signature = (y0, t0, t1, rtol, atol, max_step, spike=None, settled=None))]
+    /// (t, y, stopped): t from edges[0] (y0 included) through every accepted
+    /// step to edges[-1] or the event, each later segment's duplicated start
+    /// dropped; y shaped (len(t), n_states); stopped whether an event fired.
+    ///
+    /// Raises RuntimeError("integration failed on [a, b]: diffsol: ...")
+    /// for diffsol's failures, as `_solve._segment` does for scipy's;
+    /// ValueError for bad arguments.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike=None, settled=None))]
     #[allow(clippy::too_many_arguments)]
-    fn run<'py>(
+    fn run_segments<'py>(
         &self,
         py: Python<'py>,
         y0: PyReadonlyArray1<'py, f64>,
-        t0: f64,
-        t1: f64,
+        edges: Vec<f64>,
         rtol: f64,
         atol: f64,
         max_step: f64,
@@ -406,15 +415,31 @@ impl Integrator {
                 )));
             }
         }
-        let run = py
-            .allow_threads(|| {
-                let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                it.run(&y0, t0, t1, rtol, atol, max_step, &events)
-            })
-            .map_err(py_err)?;
-        let nt = run.t.len();
-        let y = PyArray1::from_vec(py, run.y).reshape([nt, n])?;
-        Ok((PyArray1::from_vec(py, run.t), y, run.stopped))
+        if edges.len() < 2 {
+            return Err(PyValueError::new_err(format!(
+                "need two edges or more, got {}",
+                edges.len()
+            )));
+        }
+        let run = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
+        });
+        match run {
+            Ok(run) => {
+                let nt = run.t.len();
+                let y = PyArray1::from_vec(py, run.y).reshape([nt, n])?;
+                Ok((PyArray1::from_vec(py, run.t), y, run.stopped))
+            }
+            Err((a, b, e)) if e.0.starts_with("diffsol:") => {
+                let (a, b) = (PyFloat::new(py, a).repr()?, PyFloat::new(py, b).repr()?);
+                Err(PyRuntimeError::new_err(format!(
+                    "integration failed on [{a}, {b}]: {}",
+                    e.0
+                )))
+            }
+            Err((_, _, e)) => Err(py_err(e)),
+        }
     }
 
     /// The number of entries in the Jacobian pattern.

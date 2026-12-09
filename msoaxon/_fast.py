@@ -371,8 +371,9 @@ def build_native(
 class Native:
     """A Rust right-hand side whose segments its Rust integrator solves.
 
-    _solve._segment hands a segment to segment() whenever the right-hand
-    side has one, instead of calling scipy; called as f(t, x) it is the
+    _solve.integrate hands its segments to run_segments() whenever the
+    right-hand side has one, and _solve._segment one segment (the quiet
+    prefix) to segment(), instead of calling scipy; called as f(t, x) it is the
     plain Rust right-hand side (the settled stop's dv, direct callers).
     The integrator (diffsol's BDF with the run's Jacobian pattern) is
     built on the first segment and reused for every later one.
@@ -420,6 +421,53 @@ class Native:
                 its problem, on the first), as _solve._segment raises
                 for scipy's BDF; the message keeps diffsol's.
         """
+        t, ys, stopped = self._run([a, b], y, rtol, atol, max_step, events)
+        return t, ys.T, stopped
+
+    def run_segments(
+        self,
+        edges: list[float],
+        y: np.ndarray,
+        rtol: float,
+        atol: float,
+        max_step: float,
+        events: object = None,
+    ) -> tuple[np.ndarray, np.ndarray, bool]:
+        """_solve.integrate's loop over the segments, in one Rust call.
+
+        Solves each segment between consecutive edges (two or more), the
+        first from y and each later one from the last state of the one
+        before, until edges[-1] or an event; see
+        msoaxon_fast.Integrator.run_segments. segment() is one of them.
+
+        Returns:
+            (t, y, stopped): t from edges[0] (y included), each later
+            segment's duplicated start dropped; y shaped (len(t),
+            n_states), unlike segment()'s.
+
+        Raises:
+            ValueError: For an event without a `spec`, or fewer than two
+                edges.
+            RuntimeError: If diffsol fails on a segment (or building its
+                problem, on the first), naming the segment, as
+                _solve._segment raises for scipy's BDF; the message keeps
+                diffsol's.
+        """
+        return self._run(edges, y, rtol, atol, max_step, events)
+
+    def _run(
+        self,
+        edges: list[float],
+        y: np.ndarray,
+        rtol: float,
+        atol: float,
+        max_step: float,
+        events: object,
+    ) -> tuple[np.ndarray, np.ndarray, bool]:
+        """run_segments(), which segment() calls too.
+
+        Two names for one body, so a spy on either sees only its callers.
+        """
         spike = settled = None
         if events is not None and not isinstance(events, list | tuple):
             events = [events]
@@ -434,27 +482,27 @@ class Native:
                 spike = (int(spec[1]), float(spec[2]))
             else:
                 settled = (float(spec[1]), int(spec[2]), float(spec[3]))
-        try:
-            if self._integrator is None:
+        if self._integrator is None:
+            try:
                 self._integrator = self._rhs.integrator()
-            t, ys, stopped = self._integrator.run(
-                np.ascontiguousarray(y, dtype=np.float64),
-                float(a),
-                float(b),
-                float(rtol),
-                float(atol),
-                float(max_step),
-                spike,
-                settled,
-            )
-        except ValueError as e:
-            # diffsol's own failures, building the problem or solving it
-            # (rust/msoaxon-core/src/integrate.rs prefixes them); the
-            # argument checks stay ValueError
-            if not str(e).startswith("diffsol:"):
-                raise
-            raise RuntimeError(f"integration failed on [{a}, {b}]: {e}") from e
-        return t, ys.T, stopped
+            except ValueError as e:
+                # diffsol failing to build the problem is a solver failure
+                # like one during the run; a check of ours is not
+                if not str(e).startswith("diffsol:"):
+                    raise
+                a, b = (float(e) for e in edges[:2])  # as Rust prints them
+                raise RuntimeError(
+                    f"integration failed on [{a}, {b}]: {e}"
+                ) from e
+        return self._integrator.run_segments(
+            np.ascontiguousarray(y, dtype=np.float64),
+            [float(e) for e in edges],
+            float(rtol),
+            float(atol),
+            float(max_step),
+            spike,
+            settled,
+        )
 
 
 def _build(

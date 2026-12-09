@@ -823,6 +823,50 @@ impl<R: Model> Integrator<R> {
             }
         }
     }
+
+    /// `_solve.integrate`'s loop: solves each segment between consecutive
+    /// `edges` with `run`, the first from y0 and each later one from the
+    /// last state of the one before, and joins them, dropping each later
+    /// segment's first row (the previous segment's last). It ends after
+    /// the last segment or the first one an event stops. Each segment is a
+    /// fresh solve from `h0`, so the steps are `run`'s, segment by segment.
+    ///
+    /// On failure, returns the failing segment's bounds with the error.
+    /// Panics if `edges` has fewer than two entries.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_segments(
+        &mut self,
+        y0: &[f64],
+        edges: &[f64],
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        h0: f64,
+        events: &Events,
+    ) -> Result<Run, (f64, f64, CoreError)> {
+        assert!(edges.len() >= 2, "need two edges or more");
+        let n = self.nstates();
+        let mut out = Run {
+            t: Vec::new(),
+            y: Vec::new(),
+            stopped: false,
+        };
+        let mut y = y0.to_vec();
+        for (i, w) in edges.windows(2).enumerate() {
+            let seg = self
+                .run(&y, w[0], w[1], rtol, atol, max_step, h0, events)
+                .map_err(|e| (w[0], w[1], e))?;
+            let skip = usize::from(i > 0);
+            out.t.extend_from_slice(&seg.t[skip..]);
+            out.y.extend_from_slice(&seg.y[skip * n..]);
+            y.copy_from_slice(&seg.y[seg.y.len() - n..]);
+            if seg.stopped {
+                out.stopped = true;
+                break;
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -890,6 +934,72 @@ mod tests {
             .run(&y0, 0.25, 7.3, TOL, TOL, 1.0, H0, &Events::default())
             .unwrap();
         assert_eq!(again, r);
+    }
+
+    /// `_solve.integrate`'s loop by hand: `run` per segment, joined.
+    fn chained(it: &mut Integrator, y0: &[f64], edges: &[f64], ev: &Events) -> Run {
+        let mut out = it
+            .run(y0, edges[0], edges[1], TOL, TOL, 0.5, H0, ev)
+            .unwrap();
+        for w in edges[1..].windows(2) {
+            if out.stopped {
+                break;
+            }
+            let y = out.y[out.y.len() - N..].to_vec();
+            let seg = it.run(&y, w[0], w[1], TOL, TOL, 0.5, H0, ev).unwrap();
+            out.t.extend_from_slice(&seg.t[1..]);
+            out.y.extend_from_slice(&seg.y[N..]);
+            out.stopped = seg.stopped;
+        }
+        out
+    }
+
+    #[test]
+    fn run_segments_is_run_per_segment_joined() {
+        let edges = [0.0, 0.3, 1.0, 2.5, 5.0];
+        let mut it = Integrator::new(step_model(-5000.0)).unwrap();
+        let y0 = state();
+        let free = Events::default();
+        let want = chained(&mut it, &y0, &edges, &free);
+        let got = it
+            .run_segments(&y0, &edges, TOL, TOL, 0.5, H0, &free)
+            .unwrap();
+        assert_eq!(got, want);
+        assert_eq!(*got.t.last().unwrap(), 5.0);
+        // a spike stops the run inside a segment, and no later one runs
+        let d = diff(&want, 10);
+        let max = d.iter().copied().fold(f64::MIN, f64::max);
+        let spike = Events {
+            spike: Some(Spike {
+                axon_col: 10,
+                factor: 0.5 * (d[0] + max),
+            }),
+            settled: None,
+        };
+        let want = chained(&mut it, &y0, &edges, &spike);
+        let got = it
+            .run_segments(&y0, &edges, TOL, TOL, 0.5, H0, &spike)
+            .unwrap();
+        assert!(got.stopped && *got.t.last().unwrap() < 5.0);
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn run_segments_names_the_segment_that_fails() {
+        let mut it = Integrator::new(model()).unwrap();
+        let (a, b, e) = it
+            .run_segments(
+                &state(),
+                &[0.0, 1.0, 1.0],
+                TOL,
+                TOL,
+                0.5,
+                H0,
+                &Events::default(),
+            )
+            .unwrap_err();
+        assert_eq!((a, b), (1.0, 1.0));
+        assert!(e.0.starts_with("need t0 < t1"), "{}", e.0);
     }
 
     #[test]
