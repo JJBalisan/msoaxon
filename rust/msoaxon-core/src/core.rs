@@ -350,19 +350,29 @@ impl Table {
         }
         // the largest j with dx[j] <= t (dx is increasing)
         let j = dx.partition_point(|&v| v <= t) - 1;
-        if j == len - 1 || dx[j] == t {
+        if j == len - 1 {
             return dy[j];
         }
-        let slope = (dy[j + 1] - dy[j]) / (dx[j + 1] - dx[j]);
-        let mut res = line(slope, t - dx[j], dy[j]);
-        if res.is_nan() {
-            res = line(slope, t - dx[j + 1], dy[j + 1]);
-            if res.is_nan() && dy[j] == dy[j + 1] {
-                res = dy[j];
-            }
-        }
-        res
+        on_segment([dx[j], dx[j + 1]], [dy[j], dy[j + 1]], t)
     }
+}
+
+/// numpy's `arr_interp` at `t` on the segment its search picked, from
+/// (x0, y0) to (x1, y1): y0 at x0, else the line, with numpy's fallbacks
+/// where the line is NaN.
+pub(crate) fn on_segment(x: [f64; 2], y: [f64; 2], t: f64) -> f64 {
+    if x[0] == t {
+        return y[0];
+    }
+    let slope = (y[1] - y[0]) / (x[1] - x[0]);
+    let mut res = line(slope, t - x[0], y[0]);
+    if res.is_nan() {
+        res = line(slope, t - x[1], y[1]);
+        if res.is_nan() && y[0] == y[1] {
+            res = y[0];
+        }
+    }
+    res
 }
 
 /// `slope * dx + y` as numpy's compiled `arr_interp` evaluates it.

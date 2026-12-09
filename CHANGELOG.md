@@ -112,6 +112,17 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
+  `msoaxon-core`'s `half_width` module finds the first threshold above
+  `(1 + margin)` times the first and interpolates with the crate's port of
+  `np.interp` (`Table::interp`'s segment step, now shared), raising what the
+  Python raises (IndexError on no thresholds, np.interp's ValueErrors on a
+  short `delays` or the `[-1:1]` slice of a negative first threshold). The
+  width is numpy's to the bit on 3,000 random curves, on `threshold_curve`
+  output of both models and on the edge cases (`tests/test_fast.py`). A
+  float32 or int margin stays in numpy. One call on a 16-point curve takes
+  0.5 us in place of 2.3 us; it was never a cost.
+
 - Native mode runs `resonance.sine_threshold`'s and
   `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
   14b), as the coincident threshold's and rheobase's: one run's setup
