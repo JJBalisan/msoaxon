@@ -102,8 +102,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # cov: this entry's coverage data goes to the coverage job
-          - {os: ubuntu-24.04, timeout: 15, lint: true, cov: true, pytest-args: ""}
+          - {os: ubuntu-24.04, timeout: 15, lint: true, pytest-args: ""}
           - {os: macos-26, timeout: 15, lint: true, pytest-args: ""}
           # the slow script tests are OS-independent (see pytest-windows)
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
@@ -192,10 +191,12 @@ jobs:
             th = {m: coincidence.threshold("multi", 0.1, model_kw={"mode": m}) for m in _fast.MODES}
             sc = {p: _fast.self_check(64, p) for p in _fast.PORTS}
             print(f"self_check {sc}; threshold(delay 0.1) {th}")
-      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.cov && '--cov --cov-report= --cov-fail-under=0' || '' }}
+      # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
+      # would rename this job's check)
+      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report= --cov-fail-under=0' || '' }}
         env:
           MPLBACKEND: Agg
-      - if: matrix.cov
+      - if: matrix.os == 'ubuntu-24.04'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-fast
