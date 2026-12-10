@@ -100,6 +100,13 @@ the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
 `initiation_fractions` (a `Multi` only), `find_spikes` → `spike_sites`,
 `group_fractions` → `site_fractions` (`Spike` lists and `Fractions`, as
 before).
+In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
+`sine_threshold_current`, `epsg_train_threshold` →
+`epsg_train_threshold_conductance`, `scan` → `best_frequency` (`Scan`),
+`subthreshold` → `subthreshold_resonance_scan` (`SubthresholdResonance`),
+`spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
+`epsg_resonance_scan` (both `ThresholdResonance`),
+`sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
