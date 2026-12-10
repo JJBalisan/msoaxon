@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from msoaxon import measure, multi, resonance as R
+from msoaxon import measure, models, multi, resonance as R
 
 REBALANCED = {"rebalance_rest": True}
 # a coarse grid: the two-compartment model peaks at ~350 Hz
@@ -328,17 +328,22 @@ def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
     seen = []
 
     def spy(name):
-        def f(model, *args, **kw):
-            seen.append((name, model, kw.get("model_kw", kw)))
-            return {"rin_steady": 1.0, "tau": 1.0}
+        def f(cell, **kw):
+            model, _, _, model_kw = models._args(cell)
+            seen.append((name, model, model_kw))
+            return measure.Passive(1.0, 1.0, 1.0)
 
         return f
 
-    monkeypatch.setattr(script.measure, "passive_step", spy("rin"))
-    for name in ("subthreshold", "spike_resonance", "epsg_resonance"):
+    monkeypatch.setattr(script.measure, "passive_response", spy("rin"))
+    for name in (
+        "subthreshold_resonance_scan",
+        "spike_resonance_scan",
+        "epsg_resonance_scan",
+    ):
         monkeypatch.setattr(script.resonance, name, spy(name))
-    script.measure_arm("two", {"klt_to_leak": "chord"}, None, True, None)
-    script.measure_arm("multi", {"klt_to_leak": "chord"}, None, True, None)
+    script.measure_arm("two", {"klt_to_leak": "chord"}, True, None)
+    script.measure_arm("multi", {"klt_to_leak": "chord"}, True, None)
     two_kw = [kw for _, model, kw in seen if model == "two"]
     multi_kw = [kw for _, model, kw in seen if model == "multi"]
     assert len(two_kw) == len(multi_kw) == 4
