@@ -431,7 +431,8 @@ except a `coincidence.threshold` over a `synaptic.PairSource` (as
 `prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
 peaks while each probe sets the pair's (`Integrator.hold_events`).
 `initiation.find_spikes`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit. The
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
+so does `coincidence.half_width` (`half_width`, numpy's width or error). The
 integrator is built once per right-hand side and reused for every
 segment of the run.
 

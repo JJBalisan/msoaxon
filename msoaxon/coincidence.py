@@ -661,6 +661,8 @@ def half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
+    *,
+    mode: str | None = None,
 ) -> float:
     """Returns the full width at half maximum of the spike-probability curve.
 
@@ -676,6 +678,10 @@ def half_width(
         thresholds: The threshold at each delay.
         margin: How far above the coincident threshold the input is, as
             a fraction.
+        mode: As in mso_axon: native mode (the default with the fast
+            extension) computes it in Rust (msoaxon_fast.half_width, the
+            same arithmetic and errors, so the same width to the bit) for
+            a float margin and 1-D inputs; the other modes in numpy.
 
     Returns:
         The width [ms], or nan if the crossing lies beyond the delays
@@ -691,6 +697,10 @@ def half_width(
         np.asarray(delays, float),
         np.asarray(thresholds, float),
     )
+    # numpy rounds 1 + margin in a float32 margin's own type: those stay here
+    native = _fast.effective(mode) == "native" and isinstance(margin, float)
+    if native and delays.ndim == thresholds.ndim == 1:
+        return _fast._ext.half_width(delays, thresholds, margin)
     level = (1 + margin) * thresholds[0]
     above = np.nonzero(thresholds > level)[0]
     if len(above) == 0:

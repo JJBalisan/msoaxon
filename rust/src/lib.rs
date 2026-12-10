@@ -10,11 +10,11 @@
 //! `mode="native"`, where Rust runs the whole integration.
 
 pub use msoaxon_core::{
-    consts, core, initiation, integrate, quiet, searches, segments, spline, two,
+    consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
 };
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::collections::HashMap;
@@ -770,6 +770,27 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
     Ok(table.interp(x))
 }
 
+/// `coincidence.half_width` (`half_width::half_width`), raising what the
+/// Python function raises.
+#[pyfunction(name = "half_width")]
+fn half_width_py(
+    py: Python<'_>,
+    delays: PyReadonlyArray1<'_, f64>,
+    thresholds: PyReadonlyArray1<'_, f64>,
+    margin: f64,
+) -> PyResult<f64> {
+    use half_width::HalfWidthError::*;
+    half_width::half_width(&to_vec(&delays), &to_vec(&thresholds), margin).map_err(|e| match e {
+        Margin(m) => match PyFloat::new(py, m).repr() {
+            Ok(r) => PyValueError::new_err(format!("margin must be >= 0, got {r}")),
+            Err(e) => e,
+        },
+        Empty => PyIndexError::new_err("index 0 is out of bounds for axis 0 with size 0"),
+        NoSamples => PyValueError::new_err("array of sample points is empty"),
+        Lengths => PyValueError::new_err("fp and xp are not of the same length."),
+    })
+}
+
 /// scipy's `CubicSpline(x, y)(at, nu)` for each `nu` in `nus`
 /// (`spline::Spline`, not-a-knot ends): one array per derivative.
 #[pyfunction]
@@ -1001,5 +1022,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
+    m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
     Ok(())
 }
