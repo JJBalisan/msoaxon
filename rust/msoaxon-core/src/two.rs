@@ -233,6 +233,15 @@ impl Stim {
         Ok(())
     }
 
+    /// Holds an event list's first `n` peaks under `set_amp`; any other
+    /// stimulus is an error.
+    fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+        match self {
+            Stim::Events(e) => e.hold(n),
+            _ => Err(CoreError("only Events can hold events".into())),
+        }
+    }
+
     /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
     /// stimulus with it would (`td = stop - start`); for a delay search.
     /// Any other stimulus is an error.
@@ -489,6 +498,11 @@ impl TwoCptRhs {
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
     pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         self.stim.set_amp(amp)
+    }
+
+    /// Holds the first `n` events' peaks under `set_amp` (`Stim::hold`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.stim.hold(n)
     }
 
     /// An EPSG pair's second onset for a delay search's next run

@@ -406,6 +406,14 @@ impl AnyIntegrator {
             AnyIntegrator::Two(it) => it.nnz(),
         }
     }
+
+    /// `integrate::Integrator::hold_events`.
+    fn hold_events(&mut self, n: usize) -> Result<(), core::CoreError> {
+        match self {
+            AnyIntegrator::Multi(it) => it.hold_events(n),
+            AnyIntegrator::Two(it) => it.hold_events(n),
+        }
+    }
 }
 
 /// The process's quiet-prefix cache (`Integrator.quiet_prefix`), one for
@@ -672,6 +680,15 @@ impl Integrator {
     #[getter]
     fn nnz(&self) -> usize {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
+    }
+
+    /// Holds the run's first `n` events ("Events" only) at their peaks
+    /// while the searches set the amplitude: an event source run with
+    /// I = 1 whose amplitude scales only the rest. ValueError for another
+    /// stimulus or more events than the run has.
+    fn hold_events(&self, n: usize) -> PyResult<()> {
+        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        it.hold_events(n).map_err(py_err)
     }
 }
 

@@ -426,7 +426,10 @@ right-hand side, with the values of `_bisect.smallest_crossing` over
 `resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
 the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python.
+search (`events=`, `window_edges`, `best_delay`) still probes from Python,
+except a `coincidence.threshold` over a `synaptic.PairSource` (as
+`prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
+peaks while each probe sets the pair's (`Integrator.hold_events`).
 `initiation.find_spikes`, which reads where each spike started from a run's
 traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
 so does `coincidence.half_width` (`half_width`, numpy's width or error). The
@@ -1177,7 +1180,7 @@ Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 | 1.3e7 (default) | 1% (111) | 8% (165) | 50% (10) | no spikes |
 | 2.6e7 | 1% (114) | 3% (191) | 11% (111) | no spikes |
 | 5.2e7 | 0% (116) | 1% (197) | 4% (223) | no spikes |
-| 1.04e8 | 0% (117) | 1% (201) | 1% (267) | 1 spike |
+| 1.04e8 | 0% (117) | 0% (201) | 1% (267) | 1 spike |
 
 Spike counts are in brackets. Distal initiation grows as the drive weakens, and
 only the weakly driven cells (350 Hz at 0.65e7, 500 Hz at 1.3e7) reach into

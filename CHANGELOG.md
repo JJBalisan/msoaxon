@@ -112,6 +112,20 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `coincidence.threshold`'s search over a
+  `synaptic.PairSource` whole in Rust (#28 port, PR 14d, first half), so
+  `coincidence.prepulse_thresholds` does too: one "Events" run's setup at
+  amplitude 1 (`_dispatch.search`), with the run's leading events, the
+  pre-pulses and the IPSG, held at their peaks
+  (`msoaxon_fast.Integrator.hold_events`) while each probe sets the pair's.
+  Every threshold is unchanged to the bit, on both models, with pre-pulses
+  before and after the pair, other g_pre, delays, nodes and EPSG kinetics,
+  and with an IPSG or a bilateral pair (`tests/test_driver.py`). A default
+  `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
+  30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
+  BLAS thread, linux x86_64). Any other event source still probes from
+  Python.
+
 - Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
   `msoaxon-core`'s `half_width` module finds the first threshold above
   `(1 + margin)` times the first and interpolates with the crate's port of
@@ -248,6 +262,11 @@ moves and no computed result moves.
   first, as the two-compartment model always did.
 
 ### Fixed
+
+- `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
+  (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
+  to 0% as the table's other cells do; it now reads 0%. Nothing computed
+  moves.
 
 - The Synaptic conductance table no longer depends on how many BLAS threads
   the machine has. Its two `np.convolve` calls are BLAS dot products, and
