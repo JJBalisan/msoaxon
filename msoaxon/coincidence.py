@@ -2076,3 +2076,232 @@ def calibrated_gna2(
         ceiling=ceiling,
         samples=samples,
     )
+
+
+def spike_probability(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    amplitude: float,
+    *,
+    n_trials: int = 200,
+    amp_cv: float = 0.03,
+    jitter: float = 0.015,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    seed: int = 0,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+    criterion: Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+    dt_inh: float | None = None,
+    inh: synaptic.Inhibition | None = None,
+    inh_jitter: float | None = None,
+) -> np.ndarray:
+    """The fraction of noisy trials that spike, per delay.
+
+    n_trials runs per delay; see probability_trials().
+    """
+    model, v0, node, kw = models._args(cell)
+    return probability_trials(
+        model,
+        delays,
+        amplitude,
+        n_trials,
+        amp_cv,
+        jitter,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        seed,
+        workers,
+        executor,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=events,
+        dt_inh=dt_inh,
+        inh=inh,
+        inh_jitter=inh_jitter,
+    )
+
+
+def spiking_trials(
+    cell: models.Cell,
+    event_lists: Sequence[Sequence[synaptic.Event]],
+    *,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+) -> np.ndarray:
+    """Which trials spike, one run per event list: trial_spikes()."""
+    model, v0, node, kw = models._args(cell)
+    return trial_spikes(
+        model,
+        event_lists,
+        node,
+        v0,
+        kw,
+        workers,
+        executor,
+        criterion=criterion,
+    )
+
+
+def bilateral_spike_probability(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    *,
+    n_trials: int = 50,
+    repeats: int = 1,
+    seed: int = 0,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+    **drive: Any,
+) -> np.ndarray:
+    """Spike probability per delay for two sides of random fibres.
+
+    bilateral_probability(); `drive` holds synaptic.bilateral_events
+    arguments (n, g, jitter, ...). Shape (repeats, len(delays)).
+    """
+    model, v0, node, kw = models._args(cell)
+    return bilateral_probability(
+        model,
+        delays,
+        n_trials,
+        repeats,
+        node,
+        v0,
+        kw,
+        seed,
+        workers,
+        executor,
+        criterion=criterion,
+        **drive,
+    )
+
+
+class FibreWindow(NamedTuple):
+    """fibre_window's result."""
+
+    probability: np.ndarray  # shape (repeats, len(delays))
+    summaries: list[dict[str, float]]  # measure.curve_summary per repeat
+
+
+def fibre_window(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    *,
+    n_fibres: int = 2,
+    jitter: float = 0.32,
+    n_trials: int = 50,
+    repeats: int = 5,
+    **kw: Any,
+) -> FibreWindow:
+    """The fibre-drive window over repeats: fibre_window_trials().
+
+    `kw` holds further bilateral_spike_probability arguments (g, seed,
+    workers, criterion, ...).
+    """
+    model, v0, node, model_kw = models._args(cell)
+    return FibreWindow(
+        *fibre_window_trials(
+            model,
+            delays,
+            n_fibres,
+            jitter,
+            n_trials,
+            repeats,
+            node=node,
+            v0=v0,
+            model_kw=model_kw,
+            **kw,
+        )
+    )
+
+
+class ItdTuning(NamedTuple):
+    """itd_tuning's result."""
+
+    probability: np.ndarray  # spike probability per ITD
+    summary: dict[str, float]  # measure.curve_summary of the curve
+
+
+def itd_tuning(
+    cell: models.Cell,
+    itds: Sequence[float] | np.ndarray | None = None,
+    *,
+    n_trials: int = 20,
+    n_syn: int = CASAREZ_N,
+    release_p: float = CASAREZ_P,
+    g: float = CASAREZ_G,
+    jitter: float = 0.1,
+    **kw: Any,
+) -> ItdTuning:
+    """A Casarez-style trial-based ITD tuning curve: itd_sweep().
+
+    `kw` holds further bilateral_spike_probability arguments (seed,
+    workers, criterion, nodes, ...).
+    """
+    model, v0, node, model_kw = models._args(cell)
+    return ItdTuning(
+        *itd_sweep(
+            model,
+            itds,
+            n_trials,
+            n_syn,
+            release_p,
+            g,
+            jitter,
+            node=node,
+            v0=v0,
+            model_kw=model_kw,
+            **kw,
+        )
+    )
+
+
+class PrepulseThresholds(NamedTuple):
+    """prepulse_coincident_thresholds' result [nS]."""
+
+    th0: float  # the pair's threshold with no pre-pulse
+    thresholds: np.ndarray  # with each pre-pulse; the rise is minus th0
+
+
+def prepulse_coincident_thresholds(
+    cell: models.Cell,
+    pre_dts: Sequence[float] = (-1.0, -0.75, -0.5),
+    *,
+    g_pre: float = 37.0,
+    delay: float = 0.0,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+) -> PrepulseThresholds:
+    """The EPSG-pair threshold after a preceding EPSG: prepulse_thresholds().
+
+    One threshold search per pre-pulse, and one without.
+    """
+    model, v0, node, kw = models._args(cell)
+    return PrepulseThresholds(
+        *prepulse_thresholds(
+            model,
+            pre_dts,
+            g_pre,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            kw,
+            rel_tol,
+            workers,
+            executor,
+            criterion=criterion,
+        )
+    )

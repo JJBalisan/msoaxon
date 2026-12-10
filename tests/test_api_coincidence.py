@@ -94,3 +94,48 @@ def test_calibrated_gna2(mode):
         co.calibrated_gna2(45.0, Multi())
     with pytest.raises(ValueError, match="cannot set gNa2"):
         co.calibrated_gna2(45.0, Two(params={"gNa2": 50.0}))
+
+
+# trials and sweeps (15b, second part)
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_spike_probability(name, mode):
+    cell, model, old = old_args(name, mode)
+    delays = [0.0, 0.2, 0.3, 0.4]
+    kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
+    p = co.probability_trials(model, delays, 75.0, **old, **kw)
+    assert np.array_equal(co.spike_probability(cell, delays, 75.0, **kw), p)
+    assert 0 < p[2] < 1 or 0 < p[1] < 1  # partly spiking: noise matters
+    if name == "two-gC":
+        kw = {**kw, "dt_inh": -0.2, "inh_jitter": 0.5}
+        p = co.probability_trials(model, delays, 75.0, **old, **kw)
+        assert np.array_equal(co.spike_probability(cell, delays, 75.0, **kw), p)
+    kw = {"pre_dts": (-0.75,), "rel_tol": 1e-2, "workers": 1}
+    th0, ths = co.prepulse_thresholds(model, **old, **kw)
+    new = co.prepulse_coincident_thresholds(cell, **kw)
+    assert isinstance(new, co.PrepulseThresholds) and new.th0 == th0
+    assert np.array_equal(new.thresholds, ths) and ths[0] != th0
+
+
+@pytest.mark.parametrize("name", ["two-gC"])
+def test_event_trials(name, mode):
+    cell, model, old = old_args(name, mode)
+    trials = [synaptic.PairSource()(0.0, g) for g in (60.0, 66.0, 70.0, 74.0)]
+    hits = co.trial_spikes(model, trials, **old, workers=1)
+    assert np.array_equal(co.spiking_trials(cell, trials, workers=1), hits)
+    assert hits.any() and not hits.all()
+    kw = {"n_trials": 3, "repeats": 2, "seed": 1, "workers": 1, "g": 45.0}
+    delays = [-0.2, 0.0, 0.2]
+    p = co.bilateral_probability(model, delays, **old, **kw)
+    assert np.array_equal(co.bilateral_spike_probability(cell, delays, **kw), p)
+    assert p.shape == (2, 3) and p.any()
+    p, sums = co.fibre_window_trials(model, delays, **old, **kw)
+    new = co.fibre_window(cell, delays, **kw)
+    assert isinstance(new, co.FibreWindow) and np.array_equal(new[0], p)
+    assert repr(new.summaries) == repr(sums)  # repr keeps every bit, nan too
+    kw = {"n_trials": 3, "seed": 1, "workers": 1}
+    p, summary = co.itd_sweep(model, delays, **old, **kw)
+    new = co.itd_tuning(cell, delays, **kw)
+    assert isinstance(new, co.ItdTuning) and np.array_equal(new[0], p)
+    assert repr(new.summary) == repr(summary)

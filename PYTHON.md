@@ -90,7 +90,10 @@ rin_peak, tau)`). In `coincidence`: `coincident_threshold`,
 `coincidence_window` (`Window(width, th0)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
 `coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
-(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`.
+(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`; for
+trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
+`fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
+`prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
 the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
 `step_response` (`Response(spiked, peak)`), `measure.train_rin` →

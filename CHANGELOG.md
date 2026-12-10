@@ -71,6 +71,14 @@ moves and no computed result moves.
   `epsg_train_events`. Each returns exactly what the old function returns,
   in native and exact mode (`tests/test_api_resonance.py`). `impedance`
   takes `node=` (default 3, as before), so `Two(node=...)` reaches it.
+- New names in `coincidence`, trials and sweeps (15b): `probability_trials`
+  → `spike_probability`, `trial_spikes` → `spiking_trials`,
+  `bilateral_probability` → `bilateral_spike_probability`,
+  `fibre_window_trials` → `fibre_window` (returns `FibreWindow(probability,
+  summaries)`), `itd_sweep` → `itd_tuning` (returns `ItdTuning(probability,
+  summary)`), `prepulse_thresholds` → `prepulse_coincident_thresholds`
+  (returns `PrepulseThresholds(th0, thresholds)`). Each returns exactly what
+  its old function returns for the same seed, in native and exact mode.
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets
