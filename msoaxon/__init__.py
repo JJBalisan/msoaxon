@@ -9,10 +9,9 @@ two_cpt issue when the rest is unstable (silence either with
 warnings.simplefilter("ignore", msoaxon.<name>)).
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout (msoaxon.initiation):
-find_spikes, group_fractions, sustained_input, their new names
-(spike_sites, site_fractions, initiation_fractions) and their result types,
-and the new API's model objects, Multi and Two (msoaxon.models), and run,
-one model run (msoaxon._dispatch.run).
+find_spikes, group_fractions, sustained_input and their result types (their
+new names stay in msoaxon.initiation), the new API's model objects, Multi
+and Two (msoaxon.models), and run, one model run (msoaxon._dispatch.run).
 """
 
 import importlib.metadata
@@ -26,9 +25,6 @@ from msoaxon.initiation import (
     Spike,
     find_spikes,
     group_fractions,
-    initiation_fractions,
-    site_fractions,
-    spike_sites,
     sustained_input,
 )
 from msoaxon.models import Multi, Two
@@ -50,13 +46,10 @@ __all__ = [
     "__version__",
     "find_spikes",
     "group_fractions",
-    "initiation_fractions",
     "map_tasks",
     "mso_axon",
     "process_pool",
     "run",
-    "site_fractions",
-    "spike_sites",
     "sustained_input",
     "two_cpt",
 ]
