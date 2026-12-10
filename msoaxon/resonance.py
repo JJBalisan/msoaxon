@@ -637,7 +637,7 @@ class Scan(NamedTuple):
 
 
 class SubthresholdResonance(NamedTuple):
-    """resonance_scan(kind="subthreshold")'s result: subthreshold()'s dict."""
+    """subthreshold_resonance_scan's result: subthreshold()'s dict."""
 
     f_res: float  # [Hz]; nan unless resonant
     z_peak: float  # [MOhm]; nan unless resonant
@@ -651,10 +651,10 @@ class SubthresholdResonance(NamedTuple):
 
 
 class ThresholdResonance(NamedTuple):
-    """resonance_scan(kind="spike" or "epsg")'s result: spike_resonance()'s."""
+    """spike_resonance_scan's and epsg_resonance_scan's result."""
 
     f_best: float  # the frequency or rate of the lowest threshold [Hz]
-    threshold: float  # there [pA for "spike", nS per event for "epsg"]
+    threshold: float  # there [pA for spike, nS per event for epsg]
     dip: float  # the threshold at the lowest frequency over it
     resonant: bool
     at_edge: bool
@@ -757,49 +757,17 @@ def best_frequency(
     )
 
 
-def resonance_scan(
+def _resonance(
+    fn: Callable[..., dict[str, Any]],
+    result: type[SubthresholdResonance] | type[ThresholdResonance],
     cell: models.Cell,
-    kind: str = "subthreshold",
-    *,
-    freqs: tuple[float, ...] | np.ndarray | None = None,
-    workers: int | None = None,
-    executor: futures.Executor | None = None,
-    n_fine: int = N_FINE,
-    **kw: Any,
-) -> SubthresholdResonance | ThresholdResonance:
-    """The cell's resonance over frequency, of one of three kinds.
-
-    Scans (many runs or searches, in parallel). kind "subthreshold" is
-    subthreshold() (where |Z| peaks; kw: amp, settle, cycles), "spike" is
-    spike_resonance() (the sine frequency with the lowest threshold) and
-    "epsg" is epsg_resonance() (the EPSG-train rate with the lowest
-    threshold); for both, kw: dur, rel_tol, guess, ceiling.
-
-    Args:
-        cell: The model; its node is the one compared with the soma.
-        kind: "subthreshold", "spike" or "epsg".
-        freqs: The coarse frequencies or rates, increasing [Hz]; None is
-            IMPEDANCE_FREQS, SINE_FREQS or EPSG_RATES.
-        workers: Processes (see scan).
-        executor: An existing process pool.
-        n_fine: Points of the second pass (see scan).
-        **kw: The keywords above.
-
-    Returns:
-        A SubthresholdResonance for "subthreshold", else a
-        ThresholdResonance.
-
-    Raises:
-        ValueError: If kind is none of the three.
-    """
-    scans = {
-        "subthreshold": (subthreshold, SubthresholdResonance),
-        "spike": (spike_resonance, ThresholdResonance),
-        "epsg": (epsg_resonance, ThresholdResonance),
-    }
-    if kind not in scans:
-        raise ValueError(f"kind must be one of {', '.join(scans)}: {kind!r}")
-    fn, result = scans[kind]
+    freqs: tuple[float, ...] | np.ndarray | None,
+    workers: int | None,
+    executor: futures.Executor | None,
+    n_fine: int,
+    kw: dict[str, Any],
+) -> Any:
+    """Runs fn (subthreshold, spike_resonance or epsg_resonance) on cell."""
     model, v0, node, model_kw = models._args(cell)
     grid = () if freqs is None else (freqs,)
     r = fn(
@@ -814,3 +782,83 @@ def resonance_scan(
         **kw,
     )
     return result(**r)
+
+
+def subthreshold_resonance_scan(
+    cell: models.Cell,
+    *,
+    freqs: tuple[float, ...] | np.ndarray | None = None,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    n_fine: int = N_FINE,
+    **kw: Any,
+) -> SubthresholdResonance:
+    """Where the soma's |Z| peaks, and how sharply: subthreshold() on cell.
+
+    Scans (many runs, in parallel). freqs None is IMPEDANCE_FREQS; kw:
+    amp, settle, cycles. See subthreshold() for the rest.
+    """
+    return _resonance(
+        subthreshold,
+        SubthresholdResonance,
+        cell,
+        freqs,
+        workers,
+        executor,
+        n_fine,
+        kw,
+    )
+
+
+def spike_resonance_scan(
+    cell: models.Cell,
+    *,
+    freqs: tuple[float, ...] | np.ndarray | None = None,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    n_fine: int = N_FINE,
+    **kw: Any,
+) -> ThresholdResonance:
+    """The sine frequency with the lowest firing threshold [pA].
+
+    spike_resonance() on cell: scans (many searches, in parallel); the
+    spike is cell.node rising FACTOR mV above the soma. freqs None is
+    SINE_FREQS; kw: dur, rel_tol, guess, ceiling.
+    """
+    return _resonance(
+        spike_resonance,
+        ThresholdResonance,
+        cell,
+        freqs,
+        workers,
+        executor,
+        n_fine,
+        kw,
+    )
+
+
+def epsg_resonance_scan(
+    cell: models.Cell,
+    *,
+    freqs: tuple[float, ...] | np.ndarray | None = None,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    n_fine: int = N_FINE,
+    **kw: Any,
+) -> ThresholdResonance:
+    """The EPSG-train rate with the lowest firing threshold [nS per event].
+
+    epsg_resonance() on cell: scans (many searches, in parallel); the
+    spike is cell.node rising FACTOR mV above the soma. freqs (the rates)
+    None is EPSG_RATES; kw: dur, rel_tol, guess, ceiling.
+    """
+    return _resonance(
+        epsg_resonance,
+        ThresholdResonance,
+        cell,
+        freqs,
+        workers,
+        executor,
+        n_fine,
+        kw,
+    )

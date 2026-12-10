@@ -101,22 +101,22 @@ def test_best_frequency(mode):
         ("multi-scott", "epsg", FAST),
     ],
 )
-def test_resonance_scan(name, kind, kw, mode):
+def test_resonance_scans(name, kind, kw, mode):
     cell, model, v0, node, model_kw = CELLS[name]
     if mode == "exact" and model == "multi" and kind != "subthreshold":
         pytest.skip("a minute in exact mode; native covers it")
-    old_fn = {
-        "subthreshold": R.subthreshold,
-        "spike": R.spike_resonance,
-        "epsg": R.epsg_resonance,
+    old_fn, new_fn = {
+        "subthreshold": (R.subthreshold, R.subthreshold_resonance_scan),
+        "spike": (R.spike_resonance, R.spike_resonance_scan),
+        "epsg": (R.epsg_resonance, R.epsg_resonance_scan),
     }[kind]
     freqs = COARSE if kind == "subthreshold" else (100.0, 300.0, 500.0)
     model_kw = {**model_kw, "mode": mode}
     old = old_fn(model, freqs, model_kw, 1, None, 3, v0=v0, node=node, **kw)
-    new = R.resonance_scan(cell, kind, freqs=freqs, workers=1, n_fine=3, **kw)
+    new = new_fn(cell, freqs=freqs, workers=1, n_fine=3, **kw)
+    assert type(new) is (
+        R.SubthresholdResonance
+        if kind == "subthreshold"
+        else R.ThresholdResonance
+    )
     same(new, old)
-
-
-def test_resonance_scan_rejects_unknown_kinds():
-    with pytest.raises(ValueError, match="kind must be one of"):
-        R.resonance_scan(Two(), "sine")

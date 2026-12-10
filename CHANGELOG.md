@@ -31,8 +31,9 @@ moves and no computed result moves.
 - The resonance module's new names (plan row 15b), beside the old ones:
   `resonance.soma_impedance`, `sine_threshold_current`,
   `epsg_train_threshold_conductance`, `best_frequency` (returns `Scan`)
-  and `resonance_scan(cell, kind)` for `subthreshold`, `spike_resonance`
-  and `epsg_resonance` (returns `SubthresholdResonance` or
+  and, for `subthreshold`, `spike_resonance` and `epsg_resonance`,
+  `subthreshold_resonance_scan` (returns `SubthresholdResonance`),
+  `spike_resonance_scan` and `epsg_resonance_scan` (both return
   `ThresholdResonance`), and the helpers `impedance_times` and
   `epsg_train_events`. Each returns exactly what the old function returns,
   in native and exact mode (`tests/test_api_resonance.py`). `impedance`
