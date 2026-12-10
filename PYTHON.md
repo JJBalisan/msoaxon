@@ -85,7 +85,12 @@ The new names sit beside the old ones in their modules: `somatic.rheobase`
 → `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
 `SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
 `measure.passive_step` → `passive_response` (`Passive(rin_steady,
-rin_peak, tau)`).
+rin_peak, tau)`). In `coincidence`: `coincident_threshold`,
+`coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
+`coincidence_window` (`Window(width, th0)`), `lowest_threshold`
+(`best_delay`; `LowestThreshold(delay, threshold)`),
+`coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
+(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`.
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
 the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
 `step_response` (`Response(spiked, peak)`), `measure.train_rin` →
@@ -98,6 +103,19 @@ before).
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
+
+`msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
+computes one of these over many cells (#88), a dict row per cell: `model`,
+the cell's fields, `seed`, the result's fields (or `value` for a float) and
+`error`, None unless that cell's run raised. Row i's seed is
+`np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
+the quantity's `seed=` when it takes one (None in the row otherwise), so
+the rows do not depend on `workers` and `quantity(cells[i],
+seed=rows[i]["seed"], **kw)` reruns row i.
+
+```python
+rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
+```
 
 ## Agreement contract
 
@@ -464,10 +482,16 @@ right-hand side, with the values of `_bisect.smallest_crossing` over
 (`Integrator.halving`), `somatic.rheobase`'s step search and
 `resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
 the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
-rebuilds the run's edges and settled stop as Python would. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python.
+rebuilds the run's edges and settled stop as Python would, and
+`probability_trials`' pair trials run 16 to a call (`Integrator.pair_trials`),
+each moving both onsets and solving its own quiet prefix. An event-driven
+search (`events=`, `window_edges`, `best_delay`) still probes from Python,
+except a `coincidence.threshold` over a `synaptic.PairSource` (as
+`prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
+peaks while each probe sets the pair's (`Integrator.hold_events`).
 `initiation.find_spikes`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit. The
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
+so does `coincidence.half_width` (`half_width`, numpy's width or error). The
 integrator is built once per right-hand side and reused for every
 segment of the run.
 
@@ -1215,7 +1239,7 @@ Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 | 1.3e7 (default) | 1% (111) | 8% (165) | 50% (10) | no spikes |
 | 2.6e7 | 1% (114) | 3% (191) | 11% (111) | no spikes |
 | 5.2e7 | 0% (116) | 1% (197) | 4% (223) | no spikes |
-| 1.04e8 | 0% (117) | 1% (201) | 1% (267) | 1 spike |
+| 1.04e8 | 0% (117) | 0% (201) | 1% (267) | 1 spike |
 
 Spike counts are in brackets. Distal initiation grows as the drive weakens, and
 only the weakly driven cells (350 Hz at 0.65e7, 500 Hz at 1.3e7) reach into

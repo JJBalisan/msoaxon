@@ -233,12 +233,21 @@ impl Stim {
         Ok(())
     }
 
-    /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
-    /// stimulus with it would (`td = stop - start`); for a delay search.
-    /// Any other stimulus is an error.
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
+    /// Holds an event list's first `n` peaks under `set_amp`; any other
+    /// stimulus is an error.
+    fn hold(&mut self, n: usize) -> Result<(), CoreError> {
         match self {
-            Stim::EpsgPair { start, td, .. } => *td = stop - *start,
+            Stim::Events(e) => e.hold(n),
+            _ => Err(CoreError("only Events can hold events".into())),
+        }
+    }
+
+    /// Moves an EPSG pair's EPSGs to `start` and `stop`, as rebuilding the
+    /// stimulus with them would (`td = stop - start`); for a delay search or
+    /// trials. Any other stimulus is an error.
+    fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
+        match self {
+            Stim::EpsgPair { start, td, .. } => (*start, *td) = (to, stop - to),
             _ => return Err(CoreError("this stimulus is not an EPSG pair".into())),
         }
         Ok(())
@@ -463,11 +472,7 @@ impl TwoCptRhs {
                 amp,
                 w,
             },
-            "Events" => Stim::Events(EventInputs::new(events, amp, |k| match k {
-                0 => Ok(0),
-                1.. => Ok(1),
-                _ => Err(CoreError(format!("events k={k} is negative"))),
-            })?),
+            "Events" => Stim::Events(EventInputs::new(events, amp, event_cpt)?),
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
         let soma_input = p.iapp_loc == 1.0;
@@ -491,10 +496,24 @@ impl TwoCptRhs {
         self.stim.set_amp(amp)
     }
 
-    /// An EPSG pair's second onset for a delay search's next run
-    /// (`Stim::set_stop`).
-    pub fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        self.stim.set_stop(stop)
+    /// Holds the first `n` events' peaks under `set_amp` (`Stim::hold`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.stim.hold(n)
+    }
+
+    /// An EPSG pair's onsets for a delay search's or trials' next run
+    /// (`Stim::set_pair`).
+    pub fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        self.stim.set_pair(start, stop)
+    }
+
+    /// The event table of an "Events" run's next trial
+    /// (`EventInputs::set_table`); any other stimulus is an error.
+    pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        match &mut self.stim {
+            Stim::Events(e) => e.set_table(table, event_cpt),
+            _ => Err(CoreError("this stimulus is not \"Events\"".into())),
+        }
     }
 
     /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M
@@ -726,6 +745,15 @@ impl TwoCptRhs {
     /// The Jacobian pattern, [`jac_sparsity`].
     pub fn pattern(&self) -> (&[usize], &[usize]) {
         (&self.rows, &self.cols)
+    }
+}
+
+/// An event's compartment: the soma (k = 0) or the axon (any later k).
+fn event_cpt(k: i64) -> Result<usize, CoreError> {
+    match k {
+        0 => Ok(0),
+        1.. => Ok(1),
+        _ => Err(CoreError(format!("events k={k} is negative"))),
     }
 }
 

@@ -11,12 +11,14 @@ It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout (msoaxon.initiation):
 find_spikes, group_fractions, sustained_input and their result types (their
 new names stay in msoaxon.initiation), the new API's model objects, Multi
-and Two (msoaxon.models), and run, one model run (msoaxon._dispatch.run).
+and Two (msoaxon.models), run, one model run (msoaxon._dispatch.run), and
+batch, which computes one quantity over many cells.
 """
 
 import importlib.metadata
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
+from msoaxon._batch import batch
 from msoaxon._dispatch import run
 from msoaxon._fast import DriftWarning
 from msoaxon._parallel import map_tasks, process_pool
@@ -44,6 +46,7 @@ __all__ = [
     "Two",
     "UnstableRestWarning",
     "__version__",
+    "batch",
     "find_spikes",
     "group_fractions",
     "map_tasks",

@@ -39,7 +39,7 @@ use diffsol::{
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
 use crate::consts::{SETTLED_FRACTION, SPIKE_TEST_FRACTION};
-use crate::core::{tree_jac_sparsity, CoreError, MultiRhs};
+use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs};
 use crate::searches::{self, SearchError};
 use crate::segments;
 use crate::two::TwoCptRhs;
@@ -70,8 +70,12 @@ pub trait Model: Clone + Send + 'static {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>);
     /// Sets the stimulus amplitude, the run's `I`.
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
-    /// Sets an EPSG pair's second onset, the run's `stop`.
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError>;
+    /// Sets an EPSG pair's onsets, the run's `start` and `stop`.
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError>;
+    /// Holds an event list's first `n` peaks under `set_amp`.
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError>;
+    /// Sets an "Events" run's event table.
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError>;
 }
 
 impl Model for MultiRhs {
@@ -98,8 +102,14 @@ impl Model for MultiRhs {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         MultiRhs::set_amp(self, amp)
     }
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        MultiRhs::set_stop(self, stop)
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        MultiRhs::set_pair(self, start, stop)
+    }
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        MultiRhs::hold_events(self, n)
+    }
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        MultiRhs::set_events(self, table)
     }
 }
 
@@ -129,8 +139,14 @@ impl Model for TwoCptRhs {
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_amp(self, amp)
     }
-    fn set_stop(&mut self, stop: f64) -> Result<(), CoreError> {
-        TwoCptRhs::set_stop(self, stop)
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        TwoCptRhs::set_pair(self, start, stop)
+    }
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        TwoCptRhs::hold_events(self, n)
+    }
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        TwoCptRhs::set_events(self, table)
     }
 }
 
@@ -734,6 +750,12 @@ impl<R: Model> Integrator<R> {
         Ok(Self { problem })
     }
 
+    /// Holds the run's first `n` events at their peaks for the searches'
+    /// `set_amp` (`Model::hold_events`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.problem.eqn.rhs.hold_events(n)
+    }
+
     /// The number of entries in the Jacobian pattern.
     pub fn nnz(&self) -> usize {
         self.problem.eqn.sparsity.compute_nnz()
@@ -989,15 +1011,58 @@ impl<R: Model> Integrator<R> {
         searches::halving(fires, max_i, zoom)
     }
 
+    /// [`respond`](Self::respond) for an EPSG pair with its onsets moved to
+    /// `start` and `stop` (`Model::set_pair`), rebuilding what the Python run
+    /// builds from them: the edges (`segments::breakpoints` after `t0`, the
+    /// end of the quiet prefix `y0` comes from, or 0 without one) and the
+    /// settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the spike
+    /// factor, when `settled` and it ends before `t_end`). A stimulus that is
+    /// not a pair, or onsets with another prefix, fail over the whole run.
+    /// Returns (spiked, peak, t_last), as `respond` with the run's end.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_respond(
+        &mut self,
+        y0: &[f64],
+        (t0, t_end): (f64, f64),
+        tols: (f64, f64, f64),
+        (spike, settled): (Spike, bool),
+        (start, stop, epsg_tau): (f64, f64, (f64, f64)),
+        prefix_peak: f64,
+    ) -> Result<(bool, f64, f64), RunError> {
+        let whole = |e: CoreError| (t0, t_end, e);
+        self.problem.eqn.rhs.set_pair(start, stop).map_err(whole)?;
+        // "EPSGbilateral" has the pair's segment rules
+        let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+        let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
+        if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
+            return Err(whole(CoreError("the onsets move the quiet prefix".into())));
+        }
+        let mut edges = vec![t0];
+        edges.extend(cuts.iter().filter(|&&c| c > t0));
+        edges.push(t_end);
+        let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
+            .map_err(|e| whole(CoreError(e)))?;
+        let settled = (settled && t_off < t_end).then_some(Settled {
+            t_off,
+            axon_col: spike.axon_col,
+            threshold: spike.factor * SETTLED_FRACTION,
+        });
+        let events = Events {
+            spike: Some(spike),
+            settled,
+        };
+        let (rtol, atol, max_step) = tols;
+        let run = self.run_segments(y0, &edges, rtol, atol, max_step, H0, &events)?;
+        let (spiked, peak) = run.decision(self.nstates(), &spike, t_end);
+        Ok((spiked, nan_max(prefix_peak, peak), run.t[run.t.len() - 1]))
+    }
+
     /// `coincidence.window`'s delay search over an EPSG pair's runs, all in
     /// Rust: the run at `max_delay`, then, if it did not spike,
     /// `searches::crossing` from (max_delay, 0) to `delay_tol` with its peak
-    /// as the first point. Each probe at delay d moves the second EPSG to
-    /// `stop = start + d` (`Model::set_stop`) and rebuilds what the Python
-    /// run builds from it: the edges (`segments::breakpoints` after `t0`,
-    /// the end of the quiet prefix `y0` comes from, or 0 without one) and
-    /// the settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the
-    /// spike factor, when `settled` and it ends before `t_end`).
+    /// as the first point. Each probe at delay d is
+    /// [`pair_respond`](Self::pair_respond) with the second EPSG at
+    /// `stop = start + d`.
     ///
     /// Returns None if the run at `max_delay` spiked, else the final
     /// (x_no, x_yes) bracket. On failure, returns the failing segment's
@@ -1014,31 +1079,10 @@ impl<R: Model> Integrator<R> {
         prefix_peak: f64,
         (max_delay, delay_tol): (f64, f64),
     ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
-        let whole = |e: CoreError| (t0, t_end, e);
         let mut respond = |d: f64| {
-            let stop = start + d;
-            self.problem.eqn.rhs.set_stop(stop).map_err(whole)?;
-            // "EPSGbilateral" has the pair's segment rules
-            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
-            let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
-            if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
-                return Err(whole(CoreError("the delay moves the quiet prefix".into())));
-            }
-            let mut edges = vec![t0];
-            edges.extend(cuts.iter().filter(|&&c| c > t0));
-            edges.push(t_end);
-            let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
-                .map_err(|e| whole(CoreError(e)))?;
-            let settled = (settled && t_off < t_end).then_some(Settled {
-                t_off,
-                axon_col: spike.axon_col,
-                threshold: spike.factor * SETTLED_FRACTION,
-            });
-            let events = Events {
-                spike: Some(spike),
-                settled,
-            };
-            self.respond(y0, &edges, tols, &events, prefix_peak)
+            let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
+            let found = self.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak);
+            found.map(|(spiked, peak, _)| (spiked, peak))
         };
         let (spiked, peak) = respond(max_delay)?;
         if spiked {
@@ -1048,12 +1092,105 @@ impl<R: Model> Integrator<R> {
         let pts = [(max_delay, peak)];
         searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
     }
+
+    /// One `_dispatch.spikes` run of an "Events" stimulus with `table`'s
+    /// events (`Model::set_events`), with the edges and settled stop
+    /// rebuilt as the Python run builds them from its onsets: the
+    /// breakpoints, the quiet prefix up to the first when no event comes
+    /// before it (`prefix(b)`: the state at b), and `segments::input_end`
+    /// of the slowest decay (when `settled` and it ends before `t_end`).
+    /// Returns (spiked, t_last), as `decide_segments` reads the run.
+    ///
+    /// On failure, returns the failing segment's bounds with the error (a
+    /// table `set_events` rejects, over the whole run).
+    pub fn event_trial(
+        &mut self,
+        table: &EventTable,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        (spike, settled): (Spike, bool),
+        prefix: impl FnOnce(f64) -> Result<Vec<f64>, RunError>,
+    ) -> Result<(bool, f64), RunError> {
+        let whole = |e: CoreError| (0.0, t_end, e);
+        self.problem.eqn.rhs.set_events(table).map_err(whole)?;
+        // the onsets are checked finite, so min and max need no NaN rule
+        let start = table.t.iter().copied().fold(f64::INFINITY, f64::min);
+        let stop = table.t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let cuts = segments::breakpoints("Events", start, stop, t_end, &table.t);
+        let (mut edges, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+            (cuts.clone(), prefix(cuts[0])?)
+        } else {
+            ([&[0.0], &cuts[..]].concat(), y0.to_vec())
+        };
+        edges.push(t_end);
+        let t_off =
+            segments::input_end("Events", start, stop, t_end, (0.0, 0.0), Some(&table.decay))
+                .map_err(|e| whole(CoreError(e)))?;
+        let settled = (settled && t_off < t_end).then_some(Settled {
+            t_off,
+            axon_col: spike.axon_col,
+            threshold: spike.factor * SETTLED_FRACTION,
+        });
+        let events = Events {
+            spike: Some(spike),
+            settled,
+        };
+        let (rtol, atol, max_step) = tols;
+        let run = self.run_segments(&y, &edges, rtol, atol, max_step, H0, &events)?;
+        let (spiked, _) = run.decision(self.nstates(), &spike, t_end);
+        Ok((spiked, run.t[run.t.len() - 1]))
+    }
+
+    /// `coincidence.probability_trials`' EPSG-pair trials, all in Rust: per
+    /// (amp, t1, t2), `Model::set_amp` and [`pair_respond`](Self::pair_respond)
+    /// at start = min(t1, t2), stop = start + (max(t1, t2) - start), as
+    /// `_trial` builds the Python run, from `y0` at 0, or from `prefix(b)`
+    /// (the stimulus-free state at b) when the onsets leave a quiet prefix
+    /// [0, b]. Returns each trial's (spiked, t_last), or the failing
+    /// segment's bounds with the error. `stops.1` is whether the caller
+    /// stops settled runs (`STOP_WHEN_SETTLED`); each trial then has a
+    /// settled stop when its own input ends before `t_end`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pair_trials(
+        &mut self,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (Spike, bool),
+        epsg_tau: (f64, f64),
+        trials: &[(f64, f64, f64)],
+        mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
+    ) -> Result<Vec<(bool, f64)>, RunError> {
+        let mut out = Vec::with_capacity(trials.len());
+        for &(amp, t1, t2) in trials {
+            // Python's min and max: t1 unless t2 is strictly beyond it
+            let first = if t2 < t1 { t2 } else { t1 };
+            let second = if t2 > t1 { t2 } else { t1 };
+            let (start, stop) = (first, first + (second - first));
+            let rhs = &mut self.problem.eqn.rhs;
+            rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
+            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+            let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+                (cuts[0], prefix(cuts[0])?)
+            } else {
+                (0.0, y0.to_vec())
+            };
+            let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
+            let (spiked, _, t_last) =
+                self.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
+            out.push((spiked, t_last));
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::tests::{events_model, model, pair_model, state, step_model, synaptic_model};
+    use crate::core::tests::{
+        events_model, events_table, model, pair_model, state, step_model, synaptic_model,
+    };
     use crate::core::tree_jac_sparsity;
 
     const N: usize = 7 * 45;
@@ -1098,11 +1235,52 @@ mod tests {
         let ev = Events::default();
         let stop = 5.0 + 0.7;
         let mut set = Integrator::new(pair_model(0.2)).unwrap();
-        set.problem.eqn.rhs.set_stop(stop).unwrap();
+        set.problem.eqn.rhs.set_pair(5.0, stop).unwrap();
         let mut built = Integrator::new(pair_model(stop - 5.0)).unwrap();
         let got = run(&mut set, &state(), 10.0, 1.0, &ev);
         assert_eq!(got, run(&mut built, &state(), 10.0, 1.0, &ev));
-        assert!(step_model(1.0).set_stop(stop).is_err());
+        assert!(step_model(1.0).set_pair(5.0, stop).is_err());
+    }
+
+    #[test]
+    fn setting_the_events_is_building_with_them() {
+        // trial_spikes' trials (event_trial) change only the event table
+        let ev = Events::default();
+        let mut other = events_table();
+        (other.t, other.k) = (vec![6.0, 5.1, 0.0], vec![2, 0, 30]);
+        let mut set = Integrator::new(events_model(3.0)).unwrap();
+        set.problem.eqn.rhs.set_events(&other).unwrap();
+        let mut built = Integrator::new(events_model(3.0)).unwrap();
+        let want = run(&mut built, &state(), 7.0, 1.0, &ev);
+        assert_ne!(run(&mut set, &state(), 7.0, 1.0, &ev), want);
+        set.problem.eqn.rhs.set_events(&events_table()).unwrap();
+        assert_eq!(run(&mut set, &state(), 7.0, 1.0, &ev), want);
+        // a trial reads the same after another trial's table
+        let stops = (
+            Spike {
+                axon_col: 2,
+                factor: 20.0,
+            },
+            true,
+        );
+        let tols = (TOL, TOL, 1.0);
+        let trial = |it: &mut Integrator| {
+            it.event_trial(
+                &events_table(),
+                &state(),
+                10.0,
+                tols,
+                stops,
+                |_| Ok(state()),
+            )
+            .unwrap()
+        };
+        let want = trial(&mut built);
+        set.problem.eqn.rhs.set_events(&other).unwrap();
+        assert_eq!(trial(&mut set), want);
+        other.k[0] = 45;
+        assert!(set.problem.eqn.rhs.set_events(&other).is_err());
+        assert!(step_model(1.0).set_events(&other).is_err());
     }
 
     #[test]
