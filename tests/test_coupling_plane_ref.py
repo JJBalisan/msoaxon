@@ -7,6 +7,7 @@ grid run for real, in mode="exact".
 import importlib.util
 import json
 import math
+import os
 import pathlib
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import pytest
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq, minimize_scalar
 
-from msoaxon import coincidence, synaptic
+from msoaxon import _fast, coincidence, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "coupling_plane_ref.py"
@@ -41,30 +42,37 @@ def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
     assert round(TARGET, 2) == 26.70
 
 
+def _model_kw(cell):
+    """The cell's two_cpt keywords and the mode in force (MSOAXON_MODE)."""
+    return {**dict(cell.params), "mode": os.environ.get(_fast.MODE_ENV)}
+
+
 def _fake(monkeypatch, cal, height=90.0, window=0.2):
     seen = []
 
-    def fake_cal(target, node, v0, **kw):
-        seen.append(("cal", target, node, v0, kw))
+    def fake_cal(target, cell, **kw):
+        kw = {**kw, "model_kw": _model_kw(cell)}
+        seen.append(("cal", target, cell.node, cell.v0, kw))
         if isinstance(cal, Exception):
             raise cal
         return coincidence.GNa2Calibration(cal, target)
 
-    def fake_height(model_kw, th):
-        seen.append(("height", model_kw, th))
+    def fake_height(cell, th):
+        seen.append(("height", _model_kw(cell), th))
         if isinstance(height, Exception):
             raise height
         return height
 
-    def fake_window(model, margin, **kw):
-        seen.append(("window", model, margin, kw))
+    def fake_window(cell, margin, **kw):
+        kw = {**kw, "model_kw": _model_kw(cell)}
+        seen.append(("window", models._args(cell)[0], margin, kw))
         if isinstance(window, Exception):
             raise window
-        return window, kw["threshold0"]
+        return coincidence.Window(window, kw["threshold0"])
 
-    monkeypatch.setattr(coincidence, "calibrate_gna2", fake_cal)
+    monkeypatch.setattr(coincidence, "calibrated_gna2", fake_cal)
     monkeypatch.setattr(script.plane, "_spike_height", fake_height)
-    monkeypatch.setattr(coincidence, "window", fake_window)
+    monkeypatch.setattr(coincidence, "coincidence_window", fake_window)
     return seen
 
 

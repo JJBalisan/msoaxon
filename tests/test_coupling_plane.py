@@ -8,12 +8,13 @@ test_scripts.py's --quick test and in test_two_knobs.py).
 import importlib.util
 import json
 import math
+import os
 import pathlib
 
 import matplotlib.pyplot as plt
 import pytest
 
-from msoaxon import _bisect, coincidence, constants, plotting
+from msoaxon import _bisect, _fast, coincidence, constants, models, plotting
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -212,27 +213,38 @@ def test_extremes_ignore_points_without_a_value():
 # --- the statuses of measure_point -------------------------------------------
 
 
+def _model_kw(cell):
+    """The cell's two_cpt keywords and the mode in force (MSOAXON_MODE)."""
+    return {**dict(cell.params), "mode": os.environ.get(_fast.MODE_ENV)}
+
+
+def _model(cell):
+    return models._args(cell)[0]
+
+
 def _fake(monkeypatch, threshold, window=None, height=38.0):
     """Replaces the searches and the spike height; returns what they saw."""
     seen = []
 
-    def fake_threshold(model, delay, model_kw=None, **kw):
-        seen.append((model, delay, model_kw, kw))
+    def fake_threshold(cell, delay, **kw):
+        seen.append((_model(cell), delay, _model_kw(cell), kw))
         if isinstance(threshold, Exception):
             raise threshold
         return threshold
 
-    def fake_window(model, margin, model_kw=None, **kw):
-        seen.append((model, margin, model_kw, kw))
-        return window, kw["threshold0"]
+    def fake_window(cell, margin, **kw):
+        seen.append((_model(cell), margin, _model_kw(cell), kw))
+        return coincidence.Window(window, kw["threshold0"])
 
-    def fake_height(model_kw, th):
-        seen.append(("two", "height", model_kw, {"threshold": th}))
+    def fake_height(cell, th):
+        seen.append(
+            (_model(cell), "height", _model_kw(cell), {"threshold": th})
+        )
         return height
 
     monkeypatch.setattr(script, "_spike_height", fake_height)
-    monkeypatch.setattr(coincidence, "threshold", fake_threshold)
-    monkeypatch.setattr(coincidence, "window", fake_window)
+    monkeypatch.setattr(coincidence, "coincident_threshold", fake_threshold)
+    monkeypatch.setattr(coincidence, "coincidence_window", fake_window)
     return seen
 
 
