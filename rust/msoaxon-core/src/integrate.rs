@@ -996,6 +996,7 @@ impl<R: Model> Integrator<R> {
     /// settled stop (`segments::input_end`, at `SETTLED_FRACTION` of the spike
     /// factor, when `settled` and it ends before `t_end`). A stimulus that is
     /// not a pair, or onsets with another prefix, fail over the whole run.
+    /// Returns (spiked, peak, t_last), as `respond` with the run's end.
     #[allow(clippy::too_many_arguments)]
     fn pair_respond(
         &mut self,
@@ -1005,7 +1006,7 @@ impl<R: Model> Integrator<R> {
         (spike, settled): (Spike, bool),
         (start, stop, epsg_tau): (f64, f64, (f64, f64)),
         prefix_peak: f64,
-    ) -> Result<(bool, f64), RunError> {
+    ) -> Result<(bool, f64, f64), RunError> {
         let whole = |e: CoreError| (t0, t_end, e);
         self.problem.eqn.rhs.set_pair(start, stop).map_err(whole)?;
         // "EPSGbilateral" has the pair's segment rules
@@ -1028,7 +1029,10 @@ impl<R: Model> Integrator<R> {
             spike: Some(spike),
             settled,
         };
-        self.respond(y0, &edges, tols, &events, prefix_peak)
+        let (rtol, atol, max_step) = tols;
+        let run = self.run_segments(y0, &edges, rtol, atol, max_step, H0, &events)?;
+        let (spiked, peak) = run.decision(self.nstates(), &spike, t_end);
+        Ok((spiked, nan_max(prefix_peak, peak), run.t[run.t.len() - 1]))
     }
 
     /// `coincidence.window`'s delay search over an EPSG pair's runs, all in
@@ -1055,7 +1059,8 @@ impl<R: Model> Integrator<R> {
     ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
         let mut respond = |d: f64| {
             let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
-            self.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak)
+            let found = self.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak);
+            found.map(|(spiked, peak, _)| (spiked, peak))
         };
         let (spiked, peak) = respond(max_delay)?;
         if spiked {
@@ -1071,8 +1076,10 @@ impl<R: Model> Integrator<R> {
     /// at start = min(t1, t2), stop = start + (max(t1, t2) - start), as
     /// `_trial` builds the Python run, from `y0` at 0, or from `prefix(b)`
     /// (the stimulus-free state at b) when the onsets leave a quiet prefix
-    /// [0, b]. Returns whether each trial spiked, or the failing segment's
-    /// bounds with the error.
+    /// [0, b]. Returns each trial's (spiked, t_last), or the failing
+    /// segment's bounds with the error. `stops.1` is whether the caller
+    /// stops settled runs (`STOP_WHEN_SETTLED`); each trial then has a
+    /// settled stop when its own input ends before `t_end`.
     #[allow(clippy::too_many_arguments)]
     pub fn pair_trials(
         &mut self,
@@ -1083,7 +1090,7 @@ impl<R: Model> Integrator<R> {
         epsg_tau: (f64, f64),
         trials: &[(f64, f64, f64)],
         mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
-    ) -> Result<Vec<bool>, RunError> {
+    ) -> Result<Vec<(bool, f64)>, RunError> {
         let mut out = Vec::with_capacity(trials.len());
         for &(amp, t1, t2) in trials {
             // Python's min and max: t1 unless t2 is strictly beyond it
@@ -1099,8 +1106,9 @@ impl<R: Model> Integrator<R> {
                 (0.0, y0.to_vec())
             };
             let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
-            let (spiked, _) = self.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
-            out.push(spiked);
+            let (spiked, _, t_last) =
+                self.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
+            out.push((spiked, t_last));
         }
         Ok(out)
     }

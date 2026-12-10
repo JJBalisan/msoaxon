@@ -167,10 +167,10 @@ moves and no computed result moves.
   from the seed, and `msoaxon_fast.Integrator.pair_trials` sets each trial's
   amplitude and both onsets (`set_pair`, which replaces PR 10's `set_stop`)
   on one run's right-hand side, solves its quiet prefix and rebuilds its
-  edges and settled stop as Python would. Every trial's yes/no is unchanged
-  to the bit (`tests/test_driver.py`: both models, other nodes, the
-  bilateral pair, with and without noise, signed delays, either onset
-  order). A two-compartment trial takes about 0.45 ms, not 0.7 ms; a multi
+  edges and settled stop as Python would. Every trial's yes/no and end time
+  are unchanged to the bit (`tests/test_driver.py`: both models, other nodes,
+  the bilateral pair, with and without noise, signed delays, either onset
+  order, an amplitude at a 1e-9 threshold, settled stops on and off). A two-compartment trial takes about 0.45 ms, not 0.7 ms; a multi
   trial about 7.2 ms, not 7.7 ms (its time is in the solves; linux x86_64,
   shared machine). Event trials (`events=`, `dt_inh`, `inh`) still run one
   call each.

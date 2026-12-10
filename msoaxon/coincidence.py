@@ -1161,7 +1161,8 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     )
     if search is None:  # not native, or a run_model stand-in
         return [_trial((model, *trial, *run)) for trial in trials]
-    return search.pair_trials(run[2], trials)
+    done = search.pair_trials(run[2], trials, _dispatch.STOP_WHEN_SETTLED)
+    return [spiked for spiked, _ in done]
 
 
 def probability_trials(

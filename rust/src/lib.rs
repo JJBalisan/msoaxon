@@ -411,7 +411,7 @@ impl AnyIntegrator {
         epsg_tau: (f64, f64),
         trials: &[(f64, f64, f64)],
         prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
-    ) -> Result<Vec<bool>, integrate::RunError> {
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
             AnyIntegrator::Multi(it) => {
                 it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
@@ -650,8 +650,9 @@ impl Integrator {
     /// (`integrate::Integrator::pair_trials`): per (amp, t1, t2) this run
     /// with its amplitude and onsets set, from y0 at 0, or from `quiet`'s
     /// run_segments(y0, [0, b], ...) when the onsets leave a quiet prefix
-    /// [0, b]; spike and settled as in delay_crossing. Returns whether each
-    /// trial spiked; raises as run_segments does.
+    /// [0, b]; spike and settled as in delay_crossing (settled: whether the
+    /// caller stops settled runs). Returns each trial's (spiked, t_last);
+    /// raises as run_segments does.
     #[pyo3(signature = (y0, t_end, rtol, atol, max_step, spike, settled, epsg_tau, trials, quiet))]
     #[allow(clippy::too_many_arguments)]
     fn pair_trials<'py>(
@@ -667,7 +668,7 @@ impl Integrator {
         epsg_tau: (f64, f64),
         trials: Vec<(f64, f64, f64)>,
         quiet: Bound<'py, Integrator>,
-    ) -> PyResult<Vec<bool>> {
+    ) -> PyResult<Vec<(bool, f64)>> {
         let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (tols, quiet) = ((rtol, atol, max_step), quiet.get());

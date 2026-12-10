@@ -709,14 +709,17 @@ class NativeSearch:
         self,
         epsg_tau: tuple[float, float],
         trials: list[tuple[float, float, float]],
-    ) -> list[bool]:
-        """Whether an EPSG pair spikes, per (amp, t1, t2) trial.
+        settled: bool,
+    ) -> list[tuple[bool, float]]:
+        """(spiked, t_last) of an EPSG pair, per (amp, t1, t2) trial.
 
         The run must be an EPSG pair with a quiet prefix. Each trial sets
         the amplitude and the onsets (min and max of t1, t2, as
         coincidence._trial passes them) and rebuilds the run's edges,
         quiet prefix (solved, not cached) and settled stop as _solve does
-        (msoaxon_fast.Integrator.pair_trials).
+        (msoaxon_fast.Integrator.pair_trials): settled is the caller's
+        stop_when_settled, which each trial applies when its own input
+        ends before t_end (this run's settled stop is not used).
         """
         if self.quiet is None:
             raise ValueError("pair_trials needs a run with a quiet prefix")
@@ -726,7 +729,7 @@ class NativeSearch:
             self._edges[-1],
             *self._tols,
             self._spike,
-            self._settled is not None,
+            bool(settled),
             (float(epsg_tau[0]), float(epsg_tau[1])),
             [(float(a), float(t1), float(t2)) for a, t1, t2 in trials],
             quiet,
