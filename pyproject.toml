@@ -40,8 +40,10 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["msoaxon"]
 branch = true
+# CI combines the data of the pure-Python and the Rust-extension jobs
+relative_files = true
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-fail_under = 95  # line + branch; 95.62 on Python 3.14 without the extension
+fail_under = 95  # line + branch, on the combined data of CI's coverage job
