@@ -16,6 +16,18 @@ moves and no computed result moves.
 
 ### Added
 
+- The new Python API's first names (plan row 15b; options and JJ's answers
+  in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
+  `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
+  node, model type, morphology and membrane (`Multi`) or `two.get_params`
+  keywords (`Two`), and the solver tolerance; and, beside the old names,
+  `somatic.rheobase_current`, `somatic.ap_amplitude` (returns
+  `SpikeAmplitude`) and `measure.passive_response` (returns `Passive`). They take no `mode`; `MSOAXON_MODE`
+  selects it. Each returns exactly what the old function returns for the
+  same arguments, in native and exact mode (`tests/test_api.py`).
+  `mso_axon` and `two_cpt` take `tol=` (rtol = atol; None keeps `RTOL`),
+  and `passive_step` takes `node=`, so the model objects reach them; their
+  defaults are unchanged. No result moves.
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets
@@ -111,6 +123,31 @@ moves and no computed result moves.
   same inputs as `_bisect`'s, in the same order (P7).
 
 ### Changed
+
+- Native mode runs `coincidence.threshold`'s search over a
+  `synaptic.PairSource` whole in Rust (#28 port, PR 14d, first half), so
+  `coincidence.prepulse_thresholds` does too: one "Events" run's setup at
+  amplitude 1 (`_dispatch.search`), with the run's leading events, the
+  pre-pulses and the IPSG, held at their peaks
+  (`msoaxon_fast.Integrator.hold_events`) while each probe sets the pair's.
+  Every threshold is unchanged to the bit, on both models, with pre-pulses
+  before and after the pair, other g_pre, delays, nodes and EPSG kinetics,
+  and with an IPSG or a bilateral pair (`tests/test_driver.py`). A default
+  `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
+  30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
+  BLAS thread, linux x86_64). Any other event source still probes from
+  Python.
+
+- Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
+  `msoaxon-core`'s `half_width` module finds the first threshold above
+  `(1 + margin)` times the first and interpolates with the crate's port of
+  `np.interp` (`Table::interp`'s segment step, now shared), raising what the
+  Python raises (IndexError on no thresholds, np.interp's ValueErrors on a
+  short `delays` or the `[-1:1]` slice of a negative first threshold). The
+  width is numpy's to the bit on 3,000 random curves, on `threshold_curve`
+  output of both models and on the edge cases (`tests/test_fast.py`). A
+  float32 or int margin stays in numpy. One call on a 16-point curve takes
+  0.5 us in place of 2.3 us; it was never a cost.
 
 - Native mode runs `resonance.sine_threshold`'s and
   `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
@@ -250,6 +287,11 @@ moves and no computed result moves.
   first, as the two-compartment model always did.
 
 ### Fixed
+
+- `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
+  (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
+  to 0% as the table's other cells do; it now reads 0%. Nothing computed
+  moves.
 
 - The Synaptic conductance table no longer depends on how many BLAS threads
   the machine has. Its two `np.convolve` calls are BLAS dot products, and

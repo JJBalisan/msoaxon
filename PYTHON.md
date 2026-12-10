@@ -60,6 +60,36 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
 | `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
 
+## The new API (in progress)
+
+Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
+`model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
+morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
+Both are frozen and hashable; their defaults are today's (-68 mV, node 3,
+`"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+`multi.membrane`, which is built at the object's `v0`; `Two.params` holds
+`two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
+solver's rtol = atol for that call, in place of patching `multi.RTOL`.
+
+```python
+from msoaxon import Multi, Two, measure, somatic
+
+somatic.rheobase_current(Two())  # 3851 pA
+somatic.rheobase_current(
+    Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
+)
+measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
+```
+
+The new names sit beside the old ones in their modules: `somatic.rheobase`
+→ `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
+`SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
+`measure.passive_step` → `passive_response` (`Passive(rin_steady,
+rin_peak, tau)`).
+They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
+the reference. Each returns exactly what its old function returns. The old
+names are unchanged; the remaining modules follow.
+
 ## Agreement contract
 
 Two runs of these models agree when they match the golden traces
@@ -428,9 +458,13 @@ the same way (`Integrator.delay_crossing`): each probe moves the pair's second E
 rebuilds the run's edges and settled stop as Python would, and
 `probability_trials`' pair trials run 16 to a call (`Integrator.pair_trials`),
 each moving both onsets and solving its own quiet prefix. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python.
+search (`events=`, `window_edges`, `best_delay`) still probes from Python,
+except a `coincidence.threshold` over a `synaptic.PairSource` (as
+`prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
+peaks while each probe sets the pair's (`Integrator.hold_events`).
 `initiation.find_spikes`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit. The
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
+so does `coincidence.half_width` (`half_width`, numpy's width or error). The
 integrator is built once per right-hand side and reused for every
 segment of the run.
 
@@ -1178,7 +1212,7 @@ Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 | 1.3e7 (default) | 1% (111) | 8% (165) | 50% (10) | no spikes |
 | 2.6e7 | 1% (114) | 3% (191) | 11% (111) | no spikes |
 | 5.2e7 | 0% (116) | 1% (197) | 4% (223) | no spikes |
-| 1.04e8 | 0% (117) | 1% (201) | 1% (267) | 1 spike |
+| 1.04e8 | 0% (117) | 0% (201) | 1% (267) | 1 spike |
 
 Spike counts are in brackets. Distal initiation grows as the drive weakens, and
 only the weakly driven cells (350 Hz at 0.65e7, 500 Hz at 1.3e7) reach into

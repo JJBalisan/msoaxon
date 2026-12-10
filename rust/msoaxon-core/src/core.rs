@@ -350,19 +350,29 @@ impl Table {
         }
         // the largest j with dx[j] <= t (dx is increasing)
         let j = dx.partition_point(|&v| v <= t) - 1;
-        if j == len - 1 || dx[j] == t {
+        if j == len - 1 {
             return dy[j];
         }
-        let slope = (dy[j + 1] - dy[j]) / (dx[j + 1] - dx[j]);
-        let mut res = line(slope, t - dx[j], dy[j]);
-        if res.is_nan() {
-            res = line(slope, t - dx[j + 1], dy[j + 1]);
-            if res.is_nan() && dy[j] == dy[j + 1] {
-                res = dy[j];
-            }
-        }
-        res
+        on_segment([dx[j], dx[j + 1]], [dy[j], dy[j + 1]], t)
     }
+}
+
+/// numpy's `arr_interp` at `t` on the segment its search picked, from
+/// (x0, y0) to (x1, y1): y0 at x0, else the line, with numpy's fallbacks
+/// where the line is NaN.
+pub(crate) fn on_segment(x: [f64; 2], y: [f64; 2], t: f64) -> f64 {
+    if x[0] == t {
+        return y[0];
+    }
+    let slope = (y[1] - y[0]) / (x[1] - x[0]);
+    let mut res = line(slope, t - x[0], y[0]);
+    if res.is_nan() {
+        res = line(slope, t - x[1], y[1]);
+        if res.is_nan() && y[0] == y[1] {
+            res = y[0];
+        }
+    }
+    res
 }
 
 /// `slope * dx + y` as numpy's compiled `arr_interp` evaluates it.
@@ -373,7 +383,7 @@ impl Table {
 /// darwin-arm64 with numpy 2.5.3: the fused form matched np.interp on
 /// 20,000 of 20,000 points, the unfused one differed on 14%.
 #[inline]
-fn line(slope: f64, dx: f64, y: f64) -> f64 {
+pub(crate) fn line(slope: f64, dx: f64, y: f64) -> f64 {
     if cfg!(target_arch = "aarch64") {
         slope.mul_add(dx, y)
     } else {
@@ -396,6 +406,9 @@ pub(crate) struct EventInputs {
     pub(crate) scale_g: Vec<f64>,
     pub(crate) e_rev: Vec<f64>,
     pub(crate) w: Vec<Epsg>,
+    /// How many leading events `set_amp` leaves at their built peaks (a
+    /// pre-pulse or an IPSG that a search holds fixed); 0 scales them all.
+    pub(crate) held: usize,
 }
 
 impl EventInputs {
@@ -440,15 +453,29 @@ impl EventInputs {
             w: (0..count)
                 .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
                 .collect(),
+            held: 0,
         })
     }
 
     /// The run's `I` for a search's next run: every peak rescaled from the
     /// table, as building the stimulus with it would.
     pub(crate) fn set_amp(&mut self, amp: f64) {
-        for (s, g) in self.scale_g.iter_mut().zip(&self.g) {
+        for (s, g) in self.scale_g.iter_mut().zip(&self.g).skip(self.held) {
             *s = amp * g;
         }
+    }
+
+    /// Holds the first `n` events at their built peaks under `set_amp`, as
+    /// an event source run with I = 1 keeps the events it does not scale.
+    pub(crate) fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+        if n > self.g.len() {
+            return Err(CoreError::new(format!(
+                "cannot hold {n} of {} events",
+                self.g.len()
+            )));
+        }
+        self.held = n;
+        Ok(())
     }
 }
 
@@ -532,6 +559,15 @@ impl Stim {
             _ => return Err(CoreError::new("this stimulus has no amplitude to set")),
         }
         Ok(())
+    }
+
+    /// Holds an event list's first `n` peaks under `set_amp`; any other
+    /// stimulus is an error.
+    fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+        match self {
+            Stim::Events(e) => e.hold(n),
+            _ => Err(CoreError::new("only Events can hold events")),
+        }
     }
 
     /// Moves an EPSG pair's EPSGs to `start` and `stop`, as rebuilding the
@@ -1082,6 +1118,11 @@ impl MultiRhs {
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
     pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         self.stim.set_amp(amp)
+    }
+
+    /// Holds the first `n` events' peaks under `set_amp` (`Stim::hold`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.stim.hold(n)
     }
 
     /// An EPSG pair's onsets for a delay search's or trials' next run
@@ -2225,6 +2266,7 @@ pub(crate) mod tests {
             scale_g: vec![100.0 * 1.0],
             e_rev: vec![0.0],
             w: vec![w],
+            held: 0,
         }));
         let pair = single(Stim::EpsgPair {
             start: 5.0,
@@ -2270,6 +2312,24 @@ pub(crate) mod tests {
         }
         .eval(4.0, &x, &mut quiet);
         assert_eq!(early, quiet);
+    }
+
+    #[test]
+    fn held_events_keep_their_peaks_under_set_amp() {
+        // a PairSource search: its pre-pulses and IPSG do not scale
+        let mut rhs = events_model(1.0);
+        rhs.hold_events(2).unwrap();
+        rhs.set_amp(3.0).unwrap();
+        let Stim::Events(ref e) = rhs.stim else {
+            unreachable!()
+        };
+        assert_eq!(e.scale_g, vec![60.0, 30.0, 3.0 * 40.0]);
+        assert!(rhs.hold_events(4).is_err());
+        let none = MultiRhs {
+            stim: Stim::None,
+            ..events_model(1.0)
+        };
+        assert!(none.clone().hold_events(0).is_err());
     }
 
     #[test]
