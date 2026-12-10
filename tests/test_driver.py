@@ -408,7 +408,9 @@ EVENT_LISTS = [
     (E(5.0, 1, 60.0), E(5.0, 1, 60.0)),
     (E(5.2, 1, 30.0), E(5.0, 2, 80.0), E(5.2, 5, 30.0)),  # unsorted
     (E(0.0, 1, 90.0), E(0.3, 1, 40.0)),
+    (E(0.3, 1, 40.0), E(0.0, 1, 90.0)),  # the onset at 0 not first
     (E(19.9, 1, 200.0),),
+    (E(19.9, 1, 1250.0),),  # rises to T_END, not over the criterion
     (E(4.0, 1, 30.0, e_rev=-70.0, tau=(0.4, 2.0)), E(5.0, 1, 70.0)),
     (E(5.0, 1, 50.0), E(5.1, 3, 50.0, tau=(0.2, 0.5))),
     (E(5.0, 1, 20.0), E(5.2, 2, 5.0, tau=(0.2, 0.4))),  # settled stops
@@ -485,6 +487,11 @@ def test_event_trials_check_every_list_and_run_only_in_native_mode():
         run([EVENT_LISTS[0], ()])
     with pytest.raises(ValueError, match=r"events\[0\].node must be 1..45"):
         run([(E(5.0, 46, 1.0),)])
+    # node 55 is in range with dendrites (n = 55), as Python checks
+    lists = [(E(5.0, 1, 60.0),), (E(5.0, 55, 300.0), E(5.0, 1, 40.0))]
+    kw = {"mem": multi.membrane(-68.0, morph=multi.with_dendrites())}
+    got = coincidence.trial_spikes("multi", lists, model_kw=kw, workers=1)
+    assert got.tolist() == [False, True]
 
 
 def test_event_trials_in_a_pool_keep_the_order():
