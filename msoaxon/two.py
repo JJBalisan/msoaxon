@@ -1159,6 +1159,7 @@ def two_cpt(
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
     gKHT2: float | None = None,
+    tol: float | None = None,
     _decide: bool | str = False,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
@@ -1269,6 +1270,7 @@ def two_cpt(
         soma_klt_to_m: Swap the soma's KLT for M too (get_params).
         gKHT2: The axon compartment's KHT conductance [nS] (#85; default
             0, none; see get_params).
+        tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
@@ -1386,8 +1388,8 @@ def two_cpt(
         x0,
         t_end,
         cuts,
-        rtol=RTOL,
-        atol=ATOL,
+        rtol=RTOL if tol is None else tol,
+        atol=ATOL if tol is None else tol,
         max_step=max_step,
         quiet=quiet,
         stop_event=_common._stops(

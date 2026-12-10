@@ -3,11 +3,11 @@
 Shared by the scripts and the tests.
 """
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _dispatch, synaptic
+from msoaxon import _dispatch, models, synaptic
 
 
 def soma_on_grid(
@@ -41,6 +41,8 @@ def passive_step(
     model_type: str = "active-full",
     I: float = -2.0,
     n_grid: int = 200001,
+    *,
+    node: int = 3,
     **model_kw: Any,
 ) -> dict[str, float]:
     """Measures soma input resistance and time constant from a current step.
@@ -69,6 +71,7 @@ def passive_step(
         model_type: Which channels are active.
         I: Step amplitude [pA], nonzero.
         n_grid: Points of the analysis grid.
+        node: The model's node (for "two", the compartment it stands for).
         **model_kw: Further run_model keywords (mem, morph, r1, ...).
 
     Returns:
@@ -89,7 +92,7 @@ def passive_step(
             start,
             45,
             current,
-            3,
+            node,
             50,
             v0,
             1,
@@ -269,3 +272,28 @@ def train_rin(
         "change": rin_train / rin_rest - 1,
         "depolarisation": float(np.mean(v_train - v_rest)),
     }
+
+
+# The new API (plan row 15a): the functions above under new names, taking a
+# models.Multi or models.Two; each computes what its old function does.
+
+
+class Passive(NamedTuple):
+    """passive_response's result."""
+
+    rin_steady: float  # [MOhm]
+    rin_peak: float  # [MOhm]
+    tau: float  # time to 63% of the steady response [ms]
+
+
+def passive_response(
+    cell: models.Cell, *, amp: float = -2.0, n_grid: int = 200001
+) -> Passive:
+    """Soma input resistance and time constant: passive_step() on cell.
+
+    amp is the 40 ms step [pA], nonzero; see passive_step().
+    """
+    model, v0, node, kw = models._args(cell)
+    return Passive(
+        **passive_step(model, v0, I=amp, n_grid=n_grid, node=node, **kw)
+    )

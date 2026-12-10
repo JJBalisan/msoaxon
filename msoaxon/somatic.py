@@ -16,7 +16,7 @@ default, or coincidence.Relative(f), a fraction f of the model's spike height
 membrane).
 """
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import interpolate
@@ -27,6 +27,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     coincidence,
+    models,
     multi,
     synaptic,
 )
@@ -440,3 +441,72 @@ def spike_amplitude(
         v_inflection=V[i_inf],
     )
     return result
+
+
+# The new API (plan row 15a): the functions above under new names, taking a
+# models.Multi or models.Two; each computes what its old function does.
+
+
+class SpikeAmplitude(NamedTuple):
+    """ap_amplitude's result: spike_amplitude's dict as fields [mV, ms]."""
+
+    amplitude: float | None
+    distinct: bool
+    peak_above_rest: float
+    t_spike: float
+    t_inflection: float | None
+    v_inflection: float | None
+    trace: tuple[np.ndarray, np.ndarray] | None  # with_trace=True only
+
+
+def rheobase_current(
+    cell: models.Cell,
+    *,
+    criterion: coincidence.Criterion = FACTOR,
+    rel_tol: float = 1e-4,
+    guess: float = 2000.0,
+    events: synaptic.EventsLike | None = None,
+) -> float:
+    """The smallest 100 ms somatic step that fires [pA]: rheobase() on cell.
+
+    Searches (seconds, not one run); see rheobase() for the arguments,
+    inf and the errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return rheobase(
+        model,
+        node,
+        v0,
+        None,
+        rel_tol,
+        guess,
+        criterion=criterion,
+        model_kw=kw,
+        events=events,
+    )
+
+
+def ap_amplitude(
+    cell: models.Cell,
+    amp: float,
+    *,
+    criterion: coincidence.Criterion = FACTOR,
+    with_trace: bool = False,
+) -> SpikeAmplitude | None:
+    """The somatic spike's amplitude from its inflection: spike_amplitude().
+
+    Args:
+        cell: The model.
+        amp: Step amplitude [pA].
+        criterion: The spike criterion (see fires()).
+        with_trace: Keep the finely sampled run (t, x) in `trace`.
+
+    Returns:
+        spike_amplitude()'s fields, trace None unless with_trace; None if
+        the step does not fire.
+    """
+    model, v0, node, kw = models._args(cell)
+    r = spike_amplitude(model, amp, node, v0, criterion=criterion, model_kw=kw)
+    if r is None:
+        return None
+    return SpikeAmplitude(**{**r, "trace": r["trace"] if with_trace else None})
