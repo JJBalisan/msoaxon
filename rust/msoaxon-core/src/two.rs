@@ -472,11 +472,7 @@ impl TwoCptRhs {
                 amp,
                 w,
             },
-            "Events" => Stim::Events(EventInputs::new(events, amp, |k| match k {
-                0 => Ok(0),
-                1.. => Ok(1),
-                _ => Err(CoreError(format!("events k={k} is negative"))),
-            })?),
+            "Events" => Stim::Events(EventInputs::new(events, amp, event_cpt)?),
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
         let soma_input = p.iapp_loc == 1.0;
@@ -509,6 +505,15 @@ impl TwoCptRhs {
     /// (`Stim::set_pair`).
     pub fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
         self.stim.set_pair(start, stop)
+    }
+
+    /// The event table of an "Events" run's next trial
+    /// (`EventInputs::set_table`); any other stimulus is an error.
+    pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        match &mut self.stim {
+            Stim::Events(e) => e.set_table(table, event_cpt),
+            _ => Err(CoreError("this stimulus is not \"Events\"".into())),
+        }
     }
 
     /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M
@@ -740,6 +745,15 @@ impl TwoCptRhs {
     /// The Jacobian pattern, [`jac_sparsity`].
     pub fn pattern(&self) -> (&[usize], &[usize]) {
         (&self.rows, &self.cols)
+    }
+}
+
+/// An event's compartment: the soma (k = 0) or the axon (any later k).
+fn event_cpt(k: i64) -> Result<usize, CoreError> {
+    match k {
+        0 => Ok(0),
+        1.. => Ok(1),
+        _ => Err(CoreError(format!("events k={k} is negative"))),
     }
 }
 

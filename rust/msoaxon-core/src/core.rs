@@ -396,6 +396,8 @@ pub(crate) fn line(slope: f64, dx: f64, y: f64) -> f64 {
 /// (`multi.events_current`, `synaptic.event_currents`).
 #[derive(Clone, Debug)]
 pub(crate) struct EventInputs {
+    /// The run's `I`.
+    amp: f64,
     pub(crate) onset: Vec<f64>,
     /// Each event's compartment, as the model's constructor mapped it.
     pub(crate) k: Vec<usize>,
@@ -441,6 +443,7 @@ impl EventInputs {
             }
         }
         Ok(EventInputs {
+            amp,
             onset: ev.t.clone(),
             k: ev
                 .k
@@ -460,9 +463,21 @@ impl EventInputs {
     /// The run's `I` for a search's next run: every peak rescaled from the
     /// table, as building the stimulus with it would.
     pub(crate) fn set_amp(&mut self, amp: f64) {
+        self.amp = amp;
         for (s, g) in self.scale_g.iter_mut().zip(&self.g).skip(self.held) {
             *s = amp * g;
         }
+    }
+
+    /// Another trial's events at the same `I`, as building the stimulus
+    /// with `table` would (checked and mapped as [`new`](Self::new)).
+    pub(crate) fn set_table(
+        &mut self,
+        table: &EventTable,
+        compartment: impl Fn(i64) -> Result<usize, CoreError>,
+    ) -> Result<(), CoreError> {
+        *self = EventInputs::new(&Some(table.clone()), self.amp, compartment)?;
+        Ok(())
     }
 
     /// Holds the first `n` events at their built peaks under `set_amp`, as
@@ -1131,6 +1146,16 @@ impl MultiRhs {
         self.stim.set_pair(start, stop)
     }
 
+    /// The event table of an "Events" run's next trial
+    /// (`EventInputs::set_table`); any other stimulus is an error.
+    pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        let n = self.n;
+        match &mut self.stim {
+            Stim::Events(e) => e.set_table(table, |i| index("events k", i, n)),
+            _ => Err(CoreError::new("this stimulus is not \"Events\"")),
+        }
+    }
+
     /// The number of states, (1 + gates) n.
     pub fn nstates(&self) -> usize {
         (1 + self.gates()) * self.n
@@ -1708,7 +1733,7 @@ pub(crate) mod tests {
 
     /// An EPSG at the soma, a slower IPSG-like event at compartment 10 that
     /// starts first, and a second soma event.
-    fn events_table() -> EventTable {
+    pub(crate) fn events_table() -> EventTable {
         EventTable {
             t: vec![5.0, 4.8, 5.2],
             k: vec![0, 10, 0],
@@ -2260,6 +2285,7 @@ pub(crate) mod tests {
         let single = |stim| MultiRhs { stim, ..model() };
         let w = default_epsg();
         let event = single(Stim::Events(EventInputs {
+            amp: 100.0,
             onset: vec![5.0],
             k: vec![0],
             g: vec![1.0],

@@ -18,7 +18,7 @@ use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
 /// types live in other crates).
@@ -422,6 +422,22 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::event_trial`.
+    fn event_trial(
+        &mut self,
+        table: &core::EventTable,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        prefix: impl FnOnce(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<(bool, f64), integrate::RunError> {
+        match self {
+            AnyIntegrator::Multi(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Two(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+        }
+    }
+
     fn nnz(&self) -> usize {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
@@ -484,6 +500,17 @@ fn run_arrays<'py>(
     let y = PyArray1::from_slice(py, y).reshape([t.len(), n])?;
     Ok((PyArray1::from_slice(py, t), y, stopped))
 }
+
+/// An "Events" table's columns: t, k, g, rise, decay, inv_peak, e_rev.
+type Columns = (
+    Vec<f64>,
+    Vec<i64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+);
 
 /// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
 ///
@@ -714,30 +741,62 @@ impl Integrator {
     ) -> PyResult<RunArrays<'py>> {
         let y0 = to_vec(&y0);
         let n = y0.len();
-        let mut full = (key.len() as u64).to_le_bytes().to_vec();
-        full.extend_from_slice(key);
-        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
-            full.extend_from_slice(&v.to_le_bytes());
-        }
-        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
-        let run = match held {
-            Some(run) => run,
-            None => {
-                let edges = [0.0, b];
-                let events = integrate::Events::default();
-                let run = py
-                    .allow_threads(|| {
-                        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
-                    })
-                    .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-                QUIET
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(full, run)
-            }
-        };
+        let run = py
+            .allow_threads(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
+            .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
         run_arrays(py, &run.t, &run.y, run.stopped, n)
+    }
+
+    /// `coincidence.trial_spikes`' runs in one call: for each table (the
+    /// columns of `synaptic.event_arrays`), this "Events" run with its
+    /// events, read out as decide_segments' (spiked, t_last)
+    /// (`integrate::Integrator::event_trial`).
+    /// A trial's quiet prefix is `quiet.quiet_prefix(key, y0, b, ...)`:
+    /// `quiet` is the stimulus-free run's integrator (not this one), `key`
+    /// its key. `settled` is whether the runs stop when settled. Raises as
+    /// run_segments does, for the first trial that fails.
+    #[pyo3(signature = (quiet, key, y0, t_end, rtol, atol, max_step, spike, settled, tables))]
+    #[allow(clippy::too_many_arguments)]
+    fn event_trials<'py>(
+        &self,
+        py: Python<'py>,
+        quiet: Py<Integrator>,
+        key: &[u8],
+        y0: PyReadonlyArray1<'py, f64>,
+        t_end: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        tables: Vec<Columns>,
+    ) -> PyResult<Vec<(bool, f64)>> {
+        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let stops = (events.spike.expect("given"), settled);
+        let (n, tols) = (y0.len(), (rtol, atol, max_step));
+        let hits = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let prefix = |b| {
+                let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
+                Ok(run.y[run.y.len() - n..].to_vec())
+            };
+            tables
+                .into_iter()
+                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| {
+                    let table = core::EventTable {
+                        t,
+                        k,
+                        g,
+                        rise,
+                        decay,
+                        inv_peak,
+                        e_rev,
+                    };
+                    it.event_trial(&table, &y0, t_end, tols, stops, prefix)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        });
+        hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
     /// The number of entries in the Jacobian pattern.
@@ -757,6 +816,34 @@ impl Integrator {
 }
 
 impl Integrator {
+    /// quiet_prefix's run, from `QUIET` or solved and cached.
+    fn cached_prefix(
+        &self,
+        key: &[u8],
+        y0: &[f64],
+        b: f64,
+        (rtol, atol, max_step): (f64, f64, f64),
+    ) -> Result<Arc<integrate::Run>, integrate::RunError> {
+        let mut full = (key.len() as u64).to_le_bytes().to_vec();
+        full.extend_from_slice(key);
+        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
+            full.extend_from_slice(&v.to_le_bytes());
+        }
+        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
+        if let Some(run) = held {
+            return Ok(run);
+        }
+        let events = integrate::Events::default();
+        let run = {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
+        };
+        Ok(QUIET
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(full, run))
+    }
+
     /// run_segments' checks and solve: see [`checked`](Self::checked).
     fn solve(
         &self,
