@@ -479,6 +479,97 @@ def _ext_interp(xs, ys, x):
     return _fast._ext.interp(xs, ys, float(x))
 
 
+# --- coincidence.half_width (#28, PR 14d) -----------------------------------
+
+# numpy's linux-aarch64 build may not fuse np.interp's line (see above)
+FUSES_ALIKE = not (sys.platform == "linux" and platform.machine() == "aarch64")
+
+
+def same_half_width(delays, thresholds, margin):
+    """Runs native and numpy: the same width to the bit, or the same error."""
+    try:
+        want = coincidence.half_width(delays, thresholds, margin, mode="exact")
+    except (IndexError, ValueError) as e:
+        with pytest.raises(type(e), match=f"^{re.escape(str(e))}$"):
+            coincidence.half_width(delays, thresholds, margin, mode="native")
+        return None
+    got = coincidence.half_width(delays, thresholds, margin, mode="native")
+    if FUSES_ALIKE or np.isnan(want):
+        assert np.float64(got).tobytes() == np.float64(want).tobytes()
+    else:
+        assert_interp_same(got, want)
+    return got
+
+
+@needs_ext
+def test_rust_half_width_matches_numpy_on_random_curves():
+    rng = np.random.default_rng(1414)
+    for _ in range(3000):
+        n = int(rng.integers(1, 12))
+        delays = np.cumsum(rng.choice([0.0, 0.02, rng.uniform(0, 0.1)], n))
+        thresholds = 50 + np.round(rng.normal(0, 3, n).cumsum(), 1)
+        bad = rng.random(n) < 0.05
+        thresholds[bad] = rng.choice([np.nan, np.inf, -np.inf, -1.0])
+        delays[rng.random(n) < 0.03] = np.nan
+        margin = float(rng.choice([0.0, 0.03, rng.uniform(0, 0.3), 5.0]))
+        k = int(rng.integers(-1, 2))  # sometimes too few or extra delays
+        same_half_width(delays[: max(n + k, 0)], thresholds, margin)
+
+
+MARGINS = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+
+
+@needs_ext
+@pytest.mark.parametrize("model", ["two", "multi"])
+def test_rust_half_width_matches_numpy_on_threshold_curves(model):
+    delays = np.round(np.arange(0, 0.3001, 0.05), 4)
+    for curve in (
+        coincidence.threshold_curve(model, delays),
+        coincidence.threshold_curve(model, delays, epsg_tau=(0.2, 0.5)),
+    ):
+        widths = [same_half_width(delays, curve, m) for m in MARGINS]
+        assert 0.1 < widths[2] < 0.4  # the 3% width, ~200 us
+
+
+@needs_ext
+@pytest.mark.parametrize(
+    "delays, thresholds",
+    [
+        ([], []),  # IndexError on thresholds[0]
+        ([0.0], [80.0]),
+        ([0.0, 0.1, 0.2], [80.0, 90.0, 120.0]),
+        ([0.0, 0.1, 0.2], [np.nan, 90.0, 120.0]),
+        ([0.0, 0.1, 0.1], [80.0, np.nan, 120.0]),  # NaN at j - 1
+        ([0.0, 0.1, 0.2], [80.0, np.nan, 120.0]),
+        ([0.0, 0.1, 0.2], [80.0, 80.0, 120.0]),  # equal thresholds
+        ([0.0, 0.1, 0.1], [80.0, 82.0, 120.0]),  # equal delays
+        ([0.0, 0.1, 0.2, 0.3], [80.0, 79.0, 81.0, 120.0]),  # a dip first
+        ([0.0, 0.1, 0.2], [80.0, 82.4, 120.0]),  # 1.03 * 80 on a knot
+        ([0.25], [-1.0]),  # a negative start: j = 0, slice [-1:1]
+        ([0.0, 0.1], [-1.0, 5.0]),
+        ([0.0, 0.1], [-1.0]),
+        ([0.0, 0.1], [80.0, 90.0, 120.0]),  # too few delays
+        ([0.0], [80.0, 90.0]),
+        ([0.0, 0.1, 0.2, 0.3], [80.0, 120.0]),  # extra delays
+        ([0.0, 0.1], [80.0, np.inf]),
+        ([0.0, 0.1], [-np.inf, 5.0]),
+    ],
+)
+@pytest.mark.parametrize("margin", [0.0, 0.03, 0.5, np.inf])
+def test_rust_half_width_edge_cases(delays, thresholds, margin):
+    same_half_width(np.array(delays), np.array(thresholds), margin)
+
+
+@needs_ext
+@pytest.mark.parametrize("margin", [-0.1, -0.0, np.nan])
+def test_rust_half_width_margin_check(margin):
+    same_half_width([0.0, 0.1], [80.0, 90.0], margin)
+    if not margin >= 0:  # the Rust check, past the Python one
+        msg = f"^margin must be >= 0, got {re.escape(repr(margin))}$"
+        with pytest.raises(ValueError, match=msg):
+            _fast._ext.half_width(np.zeros(2), np.ones(2), margin)
+
+
 # --- the shared constants (#28, PR 3) ----------------------------------------
 
 RUST = pathlib.Path(__file__).resolve().parents[1] / "rust"

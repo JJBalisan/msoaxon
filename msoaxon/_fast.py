@@ -455,12 +455,15 @@ class Native:
         max_step: float,
         events: object,
         prefix_peak: float,
+        quiet: tuple['Native', np.ndarray] | None = None,
     ) -> 'NativeSearch':
         """This run's searches, every probe in Rust.
 
         Each probe is decide_segments() with the amplitude (or an EPSG
-        pair's delay) changed, its peak folded with prefix_peak (the quiet
-        prefix's, or -inf).
+        pair's delay or onsets) changed, its peak folded with prefix_peak
+        (the quiet prefix's, or -inf). quiet is the run's stimulus-free
+        right-hand side and initial state, for probes that move the quiet
+        prefix (NativeSearch.pair_trials), or None.
 
         Returns:
             A NativeSearch.
@@ -469,7 +472,7 @@ class Native:
         it = self._integrator_for(edges[:2])
         y = np.ascontiguousarray(y, dtype=np.float64)
         edges = [float(e) for e in edges]
-        return NativeSearch(
+        search = NativeSearch(
             it,
             y,
             edges,
@@ -478,6 +481,13 @@ class Native:
             settled,
             float(prefix_peak),
         )
+        if quiet is not None:
+            rhs, y0 = quiet
+            search.quiet = (
+                rhs._integrator_for([0.0, edges[0]]),
+                np.ascontiguousarray(y0, dtype=np.float64),
+            )
+        return search
 
     def quiet_prefix(
         self,
@@ -615,6 +625,8 @@ class NativeSearch:
         self._it, self._y, self._edges = it, y, edges
         self._tols, self._spike, self._settled = tols, spike, settled
         self._prefix_peak = prefix_peak
+        # (stimulus-free integrator, initial state), for pair_trials
+        self.quiet: tuple[object, np.ndarray] | None = None
 
     def __call__(
         self,
@@ -641,6 +653,16 @@ class NativeSearch:
             float(rel_tol),
             descent=float(descent),
         )
+
+    def hold(self, n: int) -> 'NativeSearch':
+        """Keeps the run's first n events at their peaks; returns self.
+
+        The amplitude then scales only the later events, as an event
+        source run with I = 1 scales only some (an "Events" run;
+        msoaxon_fast.Integrator.hold_events).
+        """
+        self._it.hold_events(int(n))
+        return self
 
     def halving(self, max_i: float, zoom: float) -> float:
         """BinarySearch.m's search over this run's amplitude.
@@ -691,6 +713,36 @@ class NativeSearch:
             self._prefix_peak,
             float(max_delay),
             float(delay_tol),
+        )
+
+    def pair_trials(
+        self,
+        epsg_tau: tuple[float, float],
+        trials: list[tuple[float, float, float]],
+        settled: bool,
+    ) -> list[tuple[bool, float]]:
+        """(spiked, t_last) of an EPSG pair, per (amp, t1, t2) trial.
+
+        The run must be an EPSG pair with a quiet prefix. Each trial sets
+        the amplitude and the onsets (min and max of t1, t2, as
+        coincidence._trial passes them) and rebuilds the run's edges,
+        quiet prefix (solved, not cached) and settled stop as _solve does
+        (msoaxon_fast.Integrator.pair_trials): settled is the caller's
+        stop_when_settled, which each trial applies when its own input
+        ends before t_end (this run's settled stop is not used).
+        """
+        if self.quiet is None:
+            raise ValueError("pair_trials needs a run with a quiet prefix")
+        quiet, y0 = self.quiet
+        return self._it.pair_trials(
+            y0,
+            self._edges[-1],
+            *self._tols,
+            self._spike,
+            bool(settled),
+            (float(epsg_tau[0]), float(epsg_tau[1])),
+            [(float(a), float(t1), float(t2)) for a, t1, t2 in trials],
+            quiet,
         )
 
 
