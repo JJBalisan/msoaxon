@@ -112,7 +112,9 @@ In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 `sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
-names are unchanged; the remaining modules follow.
+names still work until 2.0.0, and a call from outside msoaxon warns
+`DeprecationWarning` naming the new one; `_dispatch.run_model` is
+`msoaxon.run`'s old name.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,

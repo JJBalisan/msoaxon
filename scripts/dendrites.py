@@ -30,9 +30,10 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import coincidence, measure, multi, somatic, synaptic
+from msoaxon import coincidence, measure, models, multi, somatic, synaptic
 
 V0 = -68.0
+LUMPED = models.Multi(V0)
 UNITARY = 26.7  # "unitary EPSG" of the MATLAB code
 MYOGA_US = 221
 
@@ -77,7 +78,7 @@ def epsp(
             input_node2=site2,
             max_step=0.01,
         )
-    return measure.soma_on_grid(t, y, V0, 4.9, t_end)
+    return measure.soma_voltage(t, y, V0, 4.9, t_end)
 
 
 def shape(g: np.ndarray, v: np.ndarray) -> dict[str, float]:
@@ -100,23 +101,20 @@ def shape(g: np.ndarray, v: np.ndarray) -> dict[str, float]:
     }
 
 
-def rin_tau(
-    morph: multi.Morphology, mem: multi.Membrane | None
-) -> dict[str, float]:
-    """Measures input resistance and time constant (see passive_step).
+def rin_tau(cell: models.Multi) -> dict[str, float]:
+    """Measures input resistance and time constant (see passive_response).
 
     Args:
-        morph: The morphology.
-        mem: The membrane overrides.
+        cell: The model, its morphology and membrane.
 
     Returns:
         dict(rin_steady, rin_peak [MOhm], t63_us).
     """
-    r = measure.passive_step("multi", V0, morph=morph, mem=mem)
+    r = measure.passive_response(cell)
     return {
-        "rin_steady": float(r["rin_steady"]),
-        "rin_peak": float(r["rin_peak"]),
-        "t63_us": float(r["tau"] * 1e3),
+        "rin_steady": float(r.rin_steady),
+        "rin_peak": float(r.rin_peak),
+        "t63_us": float(r.tau * 1e3),
     }
 
 
@@ -356,11 +354,12 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     def th_job(
         delay: float,
         tau: tuple[float, float] = synaptic.EPSG_TAU,
+        cell: models.Multi = LUMPED,
         **kw: Any,
     ) -> futures.Future:
         return pool.submit(
-            coincidence.threshold,
-            "multi",
+            coincidence.coincident_threshold,
+            cell,
             float(delay),
             epsg_tau=tuple(tau),
             rel_tol=tol,
@@ -370,13 +369,13 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     def collect(jobs: Iterable[futures.Future]) -> np.ndarray:
         return np.array([j.result() for j in jobs])
 
-    dend = {"model_kw": {"morph": D}}
+    dend = {"cell": models.Multi(V0, morph=D)}
     bil = dict(
         stim="EPSGbilateral", input_node=mid_l, input_node2=mid_m, **dend
     )
-    mem_d = multi.membrane(V0, morph=D)
+    cell_d = models.Multi(V0, morph=D, membrane={})  # the membrane at V0
     rb_job = pool.submit(
-        somatic.rheobase, "multi", mem=mem_d, rel_tol=tol
+        somatic.rheobase_current, cell_d, rel_tol=tol
     )  # the longest single job
     kinetics = (
         ("model EPSG (0.18 ms)", synaptic.EPSG_TAU),
@@ -402,14 +401,14 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     th0_vals = {kname: j.result() for kname, j in th0_E.items()}
     W_jobs = {
         (kname, m): pool.submit(
-            coincidence.window,
-            "multi",
+            coincidence.coincidence_window,
+            bil["cell"],
             m,
             epsg_tau=tau,
             rel_tol=tol,
             delay_tol=1e-3 if a.quick else 1e-4,
             threshold0=th0_vals[kname],
-            **bil,
+            **{k: v for k, v in bil.items() if k != "cell"},
         )
         for kname, tau in kinetics
         for m in (0.005, 0.03)
@@ -428,20 +427,23 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     }
 
     # A. passive
-    reb = {
-        "lumped": multi.membrane(V0, rebalance_rest=True),
-        "dendritic": multi.membrane(V0, rebalance_rest=True, morph=D),
-        "dendritic, no dendritic KLT": multi.membrane(
-            V0, rebalance_rest=True, morph=D, dendrite_klt_scale=0
-        ),
+    knobs = {
+        "lumped": {"rebalance_rest": True},
+        "dendritic": {"rebalance_rest": True},
+        "dendritic, no dendritic KLT": {
+            "rebalance_rest": True,
+            "dendrite_klt_scale": 0,
+        },
     }
     morphs = {
         "lumped": multi.LUMPED,
         "dendritic": D,
         "dendritic, no dendritic KLT": D,
     }
+    reb = {k: multi.membrane(V0, morph=morphs[k], **knobs[k]) for k in knobs}
     res["A_rin_tau"] = {
-        k: rin_tau(morphs[k], reb[k]) for k in ("lumped", "dendritic")
+        k: rin_tau(models.Multi(V0, morph=morphs[k], membrane=knobs[k]))
+        for k in ("lumped", "dendritic")
     }
     print("A", res["A_rin_tau"], flush=True)
 
@@ -512,13 +514,12 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     rb = rb_job.result()
     mults = (1.5, 3.0) if a.quick else (1.5, 2.0, 3.0)
     amp_jobs = {
-        k: pool.submit(somatic.spike_amplitude, "multi", rb * k, mem=mem_d)
-        for k in mults
+        k: pool.submit(somatic.ap_amplitude, cell_d, rb * k) for k in mults
     }
 
-    def amp_or_none(r: dict[str, Any]) -> float | None:
+    def amp_or_none(r: somatic.SpikeAmplitude) -> float | None:
         # None when the soma has no distinct inflection at that step
-        return None if r["amplitude"] is None else float(r["amplitude"])
+        return None if r.amplitude is None else float(r.amplitude)
 
     res["G_somatic_spike"] = {
         "rheobase_pA": float(rb),

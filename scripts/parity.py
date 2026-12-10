@@ -51,13 +51,17 @@ from collections.abc import Callable, Iterator
 from types import ModuleType
 from typing import Any
 
+import msoaxon
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 MODE = "exact"
-# the cells of the published tables: (model, v0, model_kw)
+# the cells of the published tables
 CELLS = {
-    "multi": ("multi", -68.0, {}),
-    "two": ("two", -68.0, {}),
-    "goldwyn": ("two", -58.0, {"r1": 8.5, "tau_est": 0.34, "gKHT": 0.0}),
+    "multi": msoaxon.Multi(),
+    "two": msoaxon.Two(),
+    "goldwyn": msoaxon.Two(
+        -58.0, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0.0}
+    ),
 }
 MYOGA_TAU = (0.1, 0.3)  # [ms]; the model EPSG is synaptic.EPSG_TAU
 MARGIN = 0.03  # the 3% window
@@ -125,36 +129,31 @@ def p3() -> dict[str, Any]:
 
     half = coincidence.Relative(0.5)
     out: dict[str, Any] = {}
-    for cell, (model, v0, kw) in CELLS.items():
+    for name, cell in CELLS.items():
         for crit, c in (("10mV", coincidence.FACTOR), ("50pc", half)):
-            out[f"P3c/{cell}/{crit}"] = coincidence.threshold(
-                model, 0.0, v0=v0, model_kw=kw, criterion=c
+            out[f"P3c/{name}/{crit}"] = coincidence.coincident_threshold(
+                cell, 0.0, criterion=c
             )
             # P3a at 10 mV, P3b at 50% of the spike height
             key = "P3a" if crit == "10mV" else "P3b"
-            out[f"{key}/{cell}"] = somatic.rheobase(
-                model, v0=v0, model_kw=kw, criterion=c
-            )
+            out[f"{key}/{name}"] = somatic.rheobase_current(cell, criterion=c)
         for ep, tau in (("model", synaptic.EPSG_TAU), ("myoga", MYOGA_TAU)):
-            width, _ = coincidence.window(
-                model, MARGIN, v0=v0, epsg_tau=tau, model_kw=kw
-            )
-            out[f"P3d/{cell}/{ep}_us"] = 1000.0 * width
-    for model in ("multi", "two"):
-        rb = out[f"P3a/{model}"]
+            window = coincidence.coincidence_window(cell, MARGIN, epsg_tau=tau)
+            out[f"P3d/{name}/{ep}_us"] = 1000.0 * window.width
+    for name in ("multi", "two"):
+        rb = out[f"P3a/{name}"]
         for k in MULTIPLES:
-            amp = somatic.spike_amplitude(model, k * rb)
-            out[f"P3e/{model}/{k}x"] = None if amp is None else amp["amplitude"]
+            amp = somatic.ap_amplitude(CELLS[name], k * rb)
+            out[f"P3e/{name}/{k}x"] = None if amp is None else amp.amplitude
     return out | p3f()
 
 
 def p3f() -> dict[str, Any]:
     """P3f: the passive step, at rtol = atol P3F_TOL (JJ, 7 Dec, #181)."""
-    from msoaxon import measure, multi
+    from msoaxon import measure
 
-    with solver_tol(multi, P3F_TOL):
-        step = measure.passive_step("multi")
-    return {"P3f/rin_peak": step["rin_peak"], "P3f/tau": step["tau"]}
+    step = measure.passive_response(msoaxon.Multi(tol=P3F_TOL))
+    return {"P3f/rin_peak": step.rin_peak, "P3f/tau": step.tau}
 
 
 def p4() -> dict[str, Any]:

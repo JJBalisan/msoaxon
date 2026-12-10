@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import multi, somatic
+from msoaxon import models, somatic
 
 # the somatic trace has a distinct inflection only from ~1.35x to ~4.5x rheobase
 # (spike_amplitude's `distinct` flag)
@@ -23,12 +23,15 @@ MULTS = (1.5, 2.0, 3.0)
 SCOTT_MATURE = (15.0, 19.0)
 SCOTT_DTX = (15.0, 37.0)
 CASES = {
-    "45-compartment (msoAxon.m)": ("multi", {}),
-    "45-compartment, KLT blocked at soma + AIS (dendrotoxin)": (
-        "multi",
-        {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True},
+    "45-compartment (msoAxon.m)": models.Multi(),
+    "45-compartment, KLT blocked at soma + AIS (dendrotoxin)": models.Multi(
+        membrane={
+            "soma_klt_scale": 0,
+            "ais_klt_scale": 0,
+            "rebalance_rest": True,
+        }
     ),
-    "2-compartment (TwoCpt.m)": ("two", {}),
+    "2-compartment (TwoCpt.m)": models.Two(),
 }
 
 
@@ -65,12 +68,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     results = {}
-    for name, (model, knobs) in CASES.items():
-        mem = multi.membrane(-68.0, **knobs) if knobs else None
-        rb = somatic.rheobase(model, mem=mem, rel_tol=1e-2 if a.quick else 1e-4)
+    for name, cell in CASES.items():
+        rb = somatic.rheobase_current(cell, rel_tol=1e-2 if a.quick else 1e-4)
         rows = []
         for k in (1.5, 3.0) if a.quick else MULTS:
-            r = somatic.spike_amplitude(model, rb * k, mem=mem)
+            r = somatic.ap_amplitude(cell, rb * k, with_trace=True)._asdict()
             if not r["distinct"]:
                 raise SystemExit(
                     f"{name}: no distinct inflection at {k}x rheobase"

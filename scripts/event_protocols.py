@@ -24,6 +24,7 @@ numpy reference, and the tables say which ran.
 
 import argparse
 import json
+import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -34,6 +35,7 @@ import msoaxon
 from msoaxon import _fast, coincidence, measure
 
 MODELS = {"45-compartment": "multi", "2-cpt, TwoCpt.m": "two"}
+CELLS = {"multi": msoaxon.Multi(), "two": msoaxon.Two()}
 PRE_DTS = (-1.0, -0.75, -0.5)
 FRANKEN_NS = {-1.0: 7.2, -0.75: 6.6}  # Franken et al 2015: the rise [nS]
 
@@ -60,13 +62,10 @@ def main() -> None:
         "test, not results",
     )
     a = ap.parse_args()
+    if a.mode:  # the new names read it; the pool's workers inherit it
+        os.environ[_fast.MODE_ENV] = a.mode
     with msoaxon.process_pool() as pool:
         run(a, pool)
-
-
-def _kw(a: argparse.Namespace) -> dict[str, Any]:
-    """Returns the model keywords: the mode."""
-    return {"mode": a.mode} if a.mode else {}
 
 
 def fibre_window(
@@ -87,15 +86,14 @@ def fibre_window(
     )
     for name, model in MODELS.items():
         for n in (2,) if a.quick else (2, 3):
-            prob, summ = coincidence.fibre_window_trials(
-                model,
+            prob, summ = coincidence.fibre_window(
+                CELLS[model],
                 delays,
                 n_fibres=n,
                 jitter=0.32,
                 n_trials=n_trials,
                 repeats=repeats,
                 executor=pool,
-                model_kw=_kw(a),
             )
             width = np.array([s["width"] for s in summ]) * 1e3
             ok = np.isfinite(width)
@@ -134,13 +132,8 @@ def prepulse(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name, model in MODELS.items():
         for g in gs:
-            th0, th = coincidence.prepulse_thresholds(
-                model,
-                PRE_DTS,
-                g,
-                rel_tol=tol,
-                executor=pool,
-                model_kw=_kw(a),
+            th0, th = coincidence.prepulse_coincident_thresholds(
+                CELLS[model], PRE_DTS, g_pre=g, rel_tol=tol, executor=pool
             )
             print(
                 f"{name} | {g:g} | {th0:.2f} | "
@@ -165,18 +158,17 @@ def trains(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
     out: dict[str, Any] = {}
     jobs = {
         (name, rate): pool.submit(
-            measure.train_rin,
-            model,
-            rate,
-            n,
-            3000.0,
-            **_kw(a),
+            measure.train_resistance,
+            CELLS[model],
+            rate=rate,
+            n=n,
+            amp=3000.0,
         )
         for name, model in MODELS.items()
         for rate in rates
     }
     for (name, rate), job in jobs.items():
-        r = job.result()
+        r = job.result()._asdict()
         print(
             f"{name} | {rate:g} | {r['rin_rest']:.2f} | {r['rin_train']:.2f} | "
             f"{r['change']:+.0%} | {r['depolarisation']:+.2f}",
@@ -198,12 +190,8 @@ def itd(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
     print("model | peak | half-width [us] | centre [us] | centroid [us]")
     out: dict[str, Any] = {"itds_ms": itds.tolist()}
     for name, model in MODELS.items():
-        prob, s = coincidence.itd_sweep(
-            model,
-            itds,
-            n_trials=n_trials,
-            executor=pool,
-            model_kw=_kw(a),
+        prob, s = coincidence.itd_tuning(
+            CELLS[model], itds, n_trials=n_trials, executor=pool
         )
         print(
             f"{name} | {s['peak']:.2f} | {s['width'] * 1e3:.0f} | "

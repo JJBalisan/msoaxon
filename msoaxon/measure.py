@@ -7,9 +7,10 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _dispatch, models, synaptic
+from msoaxon import _deprecate, _dispatch, models, synaptic
 
 
+@_deprecate.renamed("measure.soma_voltage")
 def soma_on_grid(
     t: np.ndarray,
     x: np.ndarray,
@@ -35,6 +36,7 @@ def soma_on_grid(
     return g, np.interp(g, t, x[:, 0]) - v0
 
 
+@_deprecate.renamed("measure.passive_response")
 def passive_step(
     model: str,
     v0: float = -68.0,
@@ -112,6 +114,7 @@ def passive_step(
     }
 
 
+@_deprecate.renamed("measure.tuning_summary")
 def curve_summary(
     x: np.ndarray | list[float], p: np.ndarray | list[float]
 ) -> dict[str, float]:
@@ -171,6 +174,7 @@ def curve_summary(
     }
 
 
+@_deprecate.renamed("measure.train_resistance")
 def train_rin(
     model: str,
     rate: float = 300.0,

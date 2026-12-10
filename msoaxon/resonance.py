@@ -39,7 +39,15 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect, _common, _dispatch, _parallel, models, synaptic
+from msoaxon import (
+    _bisect,
+    _common,
+    _deprecate,
+    _dispatch,
+    _parallel,
+    models,
+    synaptic,
+)
 
 START = _common.START  # stimulus onset [ms]
 V0 = -68.0
@@ -96,6 +104,7 @@ def _fundamental(phase: np.ndarray, y: np.ndarray, detrend: int = 2) -> complex:
     return complex(a, b)
 
 
+@_deprecate.renamed("resonance.impedance_times")
 def sample_times(
     f: float, settle: float = SETTLE, cycles: int = CYCLES
 ) -> np.ndarray:
@@ -117,6 +126,7 @@ def sample_times(
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
+@_deprecate.renamed("resonance.soma_impedance")
 def impedance(
     model: str,
     f: float,
@@ -193,6 +203,7 @@ def impedance(
     )
 
 
+@_deprecate.renamed("resonance.sine_threshold_current")
 def sine_threshold(
     model: str,
     f: float,
@@ -280,6 +291,7 @@ def _threshold(
     return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
 
 
+@_deprecate.renamed("resonance.epsg_train_events")
 def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
     """Returns an EPSG train: events every 1/rate from START for dur ms.
 
@@ -301,6 +313,7 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
     )
 
 
+@_deprecate.renamed("resonance.epsg_train_threshold_conductance")
 def epsg_train_threshold(
     model: str,
     rate: float,
@@ -377,6 +390,7 @@ def _vertex(f: np.ndarray, y: np.ndarray, i: int) -> float:
     return float(v) if f[lo] <= v <= f[hi - 1] else float(f[i])
 
 
+@_deprecate.renamed("resonance.best_frequency")
 def scan(
     fn: Callable[..., float | complex],
     model: str,
@@ -482,6 +496,7 @@ def _dip(r: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@_deprecate.renamed("resonance.subthreshold_resonance_scan")
 def subthreshold(
     model: str,
     freqs: tuple[float, ...] | np.ndarray = IMPEDANCE_FREQS,
@@ -542,6 +557,7 @@ def subthreshold(
     }
 
 
+@_deprecate.renamed("resonance.spike_resonance_scan")
 def spike_resonance(
     model: str,
     freqs: tuple[float, ...] | np.ndarray = SINE_FREQS,
@@ -582,6 +598,7 @@ def spike_resonance(
     return _dip(r)
 
 
+@_deprecate.renamed("resonance.epsg_resonance_scan")
 def epsg_resonance(
     model: str,
     rates: tuple[float, ...] | np.ndarray = EPSG_RATES,

@@ -47,6 +47,7 @@ from scipy import optimize
 from msoaxon import (
     _bisect,
     _common,
+    _deprecate,
     _dispatch,
     _fast,
     _parallel,
@@ -238,6 +239,7 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
         )
 
 
+@_deprecate.renamed("coincidence.coincident_threshold")
 def threshold(
     model: str,
     delay: float,
@@ -386,6 +388,7 @@ class GNa2Calibration(NamedTuple):
     threshold: float
 
 
+@_deprecate.renamed("coincidence.calibrated_gna2")
 def calibrate_gna2(
     target: float,
     node: int = 3,
@@ -581,6 +584,7 @@ def _threshold_task(task: tuple[tuple[Any, ...], dict[str, Any]]) -> float:
     return threshold(*args, **kw)
 
 
+@_deprecate.renamed("coincidence.coincident_threshold_curve")
 def threshold_curve(
     model: str,
     delays: Sequence[float] | np.ndarray,
@@ -658,6 +662,7 @@ def threshold_curve(
     )
 
 
+@_deprecate.renamed("coincidence.threshold_curve_width")
 def half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
@@ -711,6 +716,7 @@ def half_width(
     return 2 * d
 
 
+@_deprecate.renamed("coincidence.coincidence_window")
 def window(
     model: str,
     margin: float,
@@ -918,6 +924,7 @@ class WindowEdges(NamedTuple):
         return (self.hi + self.lo) / 2
 
 
+@_deprecate.renamed("coincidence.lowest_threshold")
 def best_delay(
     model: str,
     node: int = 3,
@@ -979,6 +986,7 @@ def best_delay(
     return float(res.x), float(res.fun)
 
 
+@_deprecate.renamed("coincidence.coincidence_window_edges")
 def window_edges(
     model: str,
     margin: float,
@@ -1092,6 +1100,7 @@ def window_edges(
     return WindowEdges(edge(-1.0), edge(1.0), best, th0)
 
 
+@_deprecate.renamed("coincidence.spiking_trials")
 def trial_spikes(
     model: str,
     event_lists: Sequence[Sequence[synaptic.Event]],
@@ -1197,6 +1206,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     return [spiked for spiked, _ in done]
 
 
+@_deprecate.renamed("coincidence.spike_probability")
 def probability_trials(
     model: str,
     delays: Sequence[float] | np.ndarray,
@@ -1424,6 +1434,7 @@ def _height_key(
     )
 
 
+@_deprecate.renamed("coincidence.axon_spike_height")
 def spike_height(
     model: str,
     node: int = 3,
@@ -1518,6 +1529,7 @@ def spike_height(
     return _HEIGHTS[key]
 
 
+@_deprecate.renamed("coincidence.spike_criterion")
 def resolve_criterion(
     criterion: Criterion,
     model: str,
@@ -1582,6 +1594,7 @@ CASAREZ_P = 0.45
 CASAREZ_G = 1.1  # [nS]
 
 
+@_deprecate.renamed("coincidence.bilateral_spike_probability")
 def bilateral_probability(
     model: str,
     delays: Sequence[float] | np.ndarray,
@@ -1649,6 +1662,7 @@ def bilateral_probability(
     return hits.reshape(repeats, len(delays), n_trials).mean(axis=2)
 
 
+@_deprecate.renamed("coincidence.fibre_window")
 def fibre_window_trials(
     model: str,
     delays: Sequence[float] | np.ndarray,
@@ -1695,6 +1709,7 @@ def fibre_window_trials(
     return prob, [measure.curve_summary(delays, row) for row in prob]
 
 
+@_deprecate.renamed("coincidence.itd_tuning")
 def itd_sweep(
     model: str,
     itds: Sequence[float] | np.ndarray | None = None,
@@ -1749,6 +1764,7 @@ def itd_sweep(
     return prob, measure.curve_summary(itds, prob)
 
 
+@_deprecate.renamed("coincidence.prepulse_coincident_thresholds")
 def prepulse_thresholds(
     model: str,
     pre_dts: Sequence[float] = (-1.0, -0.75, -0.5),

@@ -16,23 +16,26 @@ proposal for the PYTHON.md "Somatic spike" section.
 """
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import pathlib
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
 
 import msoaxon
 from msoaxon import (
-    _dispatch,
+    _fast,
     coincidence,
     constants,
     measure,
     multi,
     somatic,
     synaptic,
+    two,
 )
 
 RESTS = (-68.0, -58.0)
@@ -63,6 +66,45 @@ def inactivated(rest: float, vhalf: float) -> float:
     return 1.0 - float(constants.hinf(rest, -vhalf))
 
 
+def cell(model: str, rest: float, vhalf: float) -> msoaxon.Multi | msoaxon.Two:
+    """Returns one cell of the table as a model object.
+
+    Args:
+        model: "multi" or "two".
+        rest: The resting potential [mV].
+        vhalf: The somatic Na inactivation midpoint [mV].
+
+    Returns:
+        The cell: model_kw's keywords as a msoaxon.Multi or msoaxon.Two.
+    """
+    if model == "two":
+        return msoaxon.Two(v0=rest, params={"soma_na_vhalf": vhalf})
+    knobs = {"soma_na_vhalf": vhalf, "rebalance_rest": True}
+    return msoaxon.Multi(v0=rest, membrane=knobs)
+
+
+@contextlib.contextmanager
+def solver_mode(mode: str | None) -> Iterator[None]:
+    """Sets MSOAXON_MODE to mode inside the block; None leaves it as it is.
+
+    Args:
+        mode: The solver mode, or None.
+
+    Yields:
+        Nothing.
+    """
+    old = os.environ.get(_fast.MODE_ENV)
+    if mode is not None:
+        os.environ[_fast.MODE_ENV] = mode
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop(_fast.MODE_ENV, None)
+        else:
+            os.environ[_fast.MODE_ENV] = old
+
+
 def model_kw(
     model: str, rest: float, vhalf: float, mode: str | None
 ) -> dict[str, Any]:
@@ -75,7 +117,7 @@ def model_kw(
         mode: The solver mode; None for MSOAXON_MODE or the default.
 
     Returns:
-        The keywords for run_model.
+        The keywords for multi.mso_axon or two.two_cpt.
     """
     if model == "two":
         return {"soma_na_vhalf": vhalf, "mode": mode}
@@ -102,13 +144,14 @@ def ripple(model: str, rest: float, kw: dict[str, Any]) -> float:
         The largest |V - rest| of any compartment between 100 and 200 ms
         [mV].
     """
-    t, x = _dispatch.run_model(
-        model,
+    run = multi.mso_axon if model == "multi" else two.two_cpt
+    t, x = run(
         "step",
         5,
         10,
         2.0,
         3,
+        "active-full",
         200,
         rest,
         1,
@@ -124,14 +167,12 @@ def ripple(model: str, rest: float, kw: dict[str, Any]) -> float:
 
 
 def epsp(
-    model: str, rest: float, kw: dict[str, Any], amplitude: float
+    cell: msoaxon.Multi | msoaxon.Two, amplitude: float
 ) -> dict[str, float]:
     """Measures a single somatic EPSG's soma depolarization.
 
     Args:
-        model: "multi" or "two".
-        rest: The resting potential [mV].
-        kw: The model keywords (model_kw).
+        cell: The model and its rest.
         amplitude: The EPSG amplitude, in the units of the "EPSG"
             stimulus.
 
@@ -140,18 +181,15 @@ def epsp(
     """
     start = coincidence.START
     syn = synaptic.SynParams(t_end=coincidence.T_END)
-    t, x = _dispatch.run_model(
-        model,
+    t, x = msoaxon.run(
+        cell,
         "EPSG",
         start,
         coincidence.T_END,  # mso_axon cuts EPSG off at stop
         amplitude,
-        3,
         coincidence.T_END,
-        rest,
-        1,
-        syn,
-        **{**kw, "max_step": 0.005},
+        syn=syn,
+        max_step=0.005,
     )
     grid = np.arange(start - 0.05, start + 10.0, 1e-3)
     v = np.interp(grid, t, x[:, 0])
@@ -187,6 +225,19 @@ def measure_cell(
     """
     model, rest, vhalf, mode, quick = task
     kw = model_kw(model, rest, vhalf, mode)
+    with solver_mode(mode):
+        return _measure(cell(model, rest, vhalf), kw, vhalf, quick)
+
+
+def _measure(
+    c: msoaxon.Multi | msoaxon.Two,
+    kw: dict[str, Any],
+    vhalf: float,
+    quick: bool,
+) -> dict[str, Any]:
+    """measure_cell's runs, for cell c with model keywords kw."""
+    model = "multi" if isinstance(c, msoaxon.Multi) else "two"
+    rest = c.v0
     rip = ripple(model, rest, kw)
     if quick and rip >= RIPPLE_MAX:
         return {
@@ -198,22 +249,18 @@ def measure_cell(
             "rin_steady_MOhm": None,
         }
     tol = 1e-2 if quick else 1e-4
-    rb = somatic.rheobase(model, v0=rest, rel_tol=tol, model_kw=kw)
+    rb = somatic.rheobase_current(c, rel_tol=tol)
     amps, peaks = {}, {}
     for k in (1.5, 3.0) if quick else MULTS:
-        r = somatic.spike_amplitude(model, rb * k, v0=rest, model_kw=kw)
+        r = somatic.ap_amplitude(c, rb * k)
         # None: no spike, or no distinct inflection (peak is still valid)
-        amps[str(k)] = (
-            r["amplitude"] if r is not None and r["distinct"] else None
-        )
-        peaks[str(k)] = None if r is None else float(r["peak_above_rest"])
-    rin = (
-        measure.passive_step(model, v0=rest, **kw) if rip < RIPPLE_MAX else None
+        amps[str(k)] = r.amplitude if r is not None and r.distinct else None
+        peaks[str(k)] = None if r is None else float(r.peak_above_rest)
+    rin = measure.passive_response(c) if rip < RIPPLE_MAX else None
+    width, th0 = coincidence.coincidence_window(
+        c, 0.03, rel_tol=tol, delay_tol=tol
     )
-    width, th0 = coincidence.window(
-        model, 0.03, v0=rest, model_kw=kw, rel_tol=tol, delay_tol=tol
-    )
-    e = epsp(model, rest, kw, EPSP_FRACTION * th0)
+    e = epsp(c, EPSP_FRACTION * th0)
     return {
         "rest_mV": rest,
         "vhalf_mV": vhalf,
@@ -222,8 +269,8 @@ def measure_cell(
         "spike_amplitude_mV": amps,
         "spike_peak_above_rest_mV": peaks,
         "rest_ripple_mV": rip,
-        "rin_steady_MOhm": None if rin is None else float(rin["rin_steady"]),
-        "tau_ms": None if rin is None else float(rin["tau"]),
+        "rin_steady_MOhm": None if rin is None else float(rin.rin_steady),
+        "tau_ms": None if rin is None else float(rin.tau),
         "epsp_peak_mV": e["peak"],
         "epsp_half_width_us": e["half_width"],
         "window_3pct_us": float(width) * 1e3,
@@ -316,6 +363,8 @@ def main() -> None:
     a = ap.parse_args()
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if a.mode is not None:  # the new names read it; pool workers inherit it
+        os.environ[_fast.MODE_ENV] = a.mode
 
     tasks = [
         (model, rest, vhalf, a.mode, a.quick)

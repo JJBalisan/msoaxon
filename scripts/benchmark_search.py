@@ -27,13 +27,27 @@ from msoaxon import (
     _dispatch,
     _solve,
     coincidence,
+    models,
     multi,
     somatic,
     threshold as threshold_mod,
+    two,
 )
 
 D = multi.with_dendrites()
 MID_L, MID_M = int(D.lateral[2]), int(D.medial[2])
+
+
+def cell(model: str, **kw: Any) -> models.Multi | models.Two:
+    """A model object at its module's RTOL as it is now.
+
+    Built per search, not once, so that a caller who tightens multi.RTOL or
+    two.RTOL (scripts/parity.py's P2) reaches these searches as it does
+    binary_search's.
+    """
+    if model == "two":
+        return models.Two(tol=two.RTOL, **kw)
+    return models.Multi(tol=multi.RTOL, **kw)
 
 
 def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
@@ -51,8 +65,8 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
                 (
                     f"EPSG pair {model}, delay {d}",
                     "EPSGpair",
-                    lambda tol, m=model, d=d: coincidence.threshold(
-                        m, d, rel_tol=tol
+                    lambda tol, m=model, d=d: coincidence.coincident_threshold(
+                        cell(m), d, rel_tol=tol
                     ),
                 )
             )
@@ -61,31 +75,28 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
             (
                 f"EPSG bilateral dendrites, delay {d}",
                 "EPSGbilateral",
-                lambda tol, d=d: coincidence.threshold(
-                    "multi",
+                lambda tol, d=d: coincidence.coincident_threshold(
+                    cell("multi", morph=D),
                     d,
                     rel_tol=tol,
-                    model_kw={"morph": D},
                     stim="EPSGbilateral",
                     input_node=MID_L,
                     input_node2=MID_M,
                 ),
             )
         )
-    dtx = multi.membrane(
-        -68.0, soma_klt_scale=0, ais_klt_scale=0, rebalance_rest=True
-    )
-    for label, model, mem in (
-        ("multi", "multi", None),
-        ("two", "two", None),
-        ("multi, KLT blocked", "multi", dtx),
+    dtx = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
+    for label, model, kw in (
+        ("multi", "multi", {}),
+        ("two", "two", {}),
+        ("multi, KLT blocked", "multi", {"membrane": dtx}),
     ):
         out.append(
             (
                 f"rheobase {label}",
                 "step (100 ms)",
-                lambda tol, m=model, mem=mem: somatic.rheobase(
-                    m, mem=mem, rel_tol=tol
+                lambda tol, m=model, kw=kw: somatic.rheobase_current(
+                    cell(m, **kw), rel_tol=tol
                 ),
             )
         )

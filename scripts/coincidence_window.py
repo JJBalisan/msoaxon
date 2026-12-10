@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import coincidence, synaptic, two
+from msoaxon import coincidence, models, synaptic, two
 
 MYOGA_US = (
     221  # AP-probability half-width without inhibition (Myoga et al 2014)
@@ -45,6 +45,22 @@ CONFIGS = {
         _goldwyn,
     ),
 }
+
+
+def make_cell(cname: str, node: int) -> models.Multi | models.Two:
+    """Returns the model object of one of CONFIGS, read out at node.
+
+    Args:
+        cname: A key of CONFIGS.
+        node: The compared compartment.
+
+    Returns:
+        A Multi or a Two with the configuration's v0 and parameters.
+    """
+    model, v0, kw = CONFIGS[cname]
+    if model == "multi":
+        return models.Multi(v0, node)
+    return models.Two(v0, node, params=kw)
 
 
 def noisy_half_width(delays: np.ndarray, prob: np.ndarray) -> float:
@@ -273,16 +289,12 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     # 0, then the bisection over delay) starts early; the pool is never left
     # waiting on one combination at a time.
     def th_job(cname: str, kname: str, delay: float) -> futures.Future:
-        model, v0, kw = CONFIGS[cname]
         return pool.submit(
-            coincidence.threshold,
-            model,
+            coincidence.coincident_threshold,
+            make_cell(cname, a.node),
             float(delay),
-            a.node,
-            v0,
-            KINETICS[kname],
-            kw,
-            tol,
+            epsg_tau=KINETICS[kname],
+            rel_tol=tol,
         )
 
     th0_jobs = {(c, k): th_job(c, k, 0.0) for c, k in combos}
@@ -290,17 +302,13 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     win_jobs = {}
     for th0_job in futures.as_completed(by_job):
         cname, kname = by_job[th0_job]
-        model, v0, kw = CONFIGS[cname]
         th0 = th0_job.result()
         for m in MARGINS:
             win_jobs[cname, kname, m] = pool.submit(
-                coincidence.window,
-                model,
+                coincidence.coincidence_window,
+                make_cell(cname, a.node),
                 m,
-                node=a.node,
-                v0=v0,
                 epsg_tau=KINETICS[kname],
-                model_kw=kw,
                 rel_tol=tol,
                 delay_tol=delay_tol,
                 threshold0=th0,
@@ -335,23 +343,19 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     # 100% as in Myoga's protocol, and probability_trials' default, which
     # keeps the peak well below 100% (PYTHON.md "Coincidence window")
     cname, kname = list(CONFIGS)[1], list(KINETICS)[0]
-    model, v0, kw = CONFIGS[cname]
     amp = (1 + 0.03) * rows[combos.index((cname, kname))][2]
     mc_delays = np.round(np.arange(0, 0.3001, 0.1 if a.quick else 0.02), 4)
     direct_us = direct[cname, kname][0.03]
     noisy_checks = {}
     for key, (amp_cv, jitter) in NOISE.items():
-        prob = coincidence.probability_trials(
-            model,
+        prob = coincidence.spike_probability(
+            make_cell(cname, a.node),
             mc_delays,
             amp,
             n_trials=a.trials,
             amp_cv=amp_cv,
             jitter=jitter,
-            node=a.node,
-            v0=v0,
             epsg_tau=KINETICS[kname],
-            model_kw=kw,
             executor=pool,
         )
         mc_width = noisy_half_width(mc_delays, prob)

@@ -24,6 +24,7 @@ from scipy import interpolate
 from msoaxon import (
     _bisect,
     _common,
+    _deprecate,
     _dispatch,
     _fast,
     coincidence,
@@ -100,6 +101,7 @@ def _run_args(
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
+@_deprecate.renamed("somatic.step_fires")
 def fires(
     model: str,
     I: float,
@@ -155,6 +157,7 @@ def fires(
     )
 
 
+@_deprecate.renamed("somatic.step_response")
 def response(
     model: str,
     I: float,
@@ -204,6 +207,7 @@ def response(
     )
 
 
+@_deprecate.renamed("somatic.rheobase_current")
 def rheobase(
     model: str,
     node: int = 3,
@@ -321,6 +325,7 @@ def _spline(
     return spline(grid), spline(grid, 2)
 
 
+@_deprecate.renamed("somatic.ap_amplitude")
 def spike_amplitude(
     model: str,
     I: float,
