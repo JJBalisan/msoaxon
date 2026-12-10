@@ -48,6 +48,29 @@ moves and no computed result moves.
   `calibrated_gna2` (a `Two` only). Each returns exactly what its old
   function returns, in native and exact mode
   (`tests/test_api_coincidence.py`).
+- More of the new API's names, beside the old ones: `msoaxon.run(cell,
+  stim, start, stop, amp, t_end, ...)`, one run (`_dispatch.run_model`;
+  returns the model's `(t, x)`); `somatic.step_fires` and
+  `somatic.step_response` (returns `Response(spiked, peak)`);
+  `measure.train_resistance` (`TrainResistance`), `measure.soma_voltage`
+  (`SomaGrid`) and `measure.tuning_summary` (`Tuning`), for `train_rin`,
+  `soma_on_grid` and `curve_summary`; `initiation.initiation_fractions`
+  (a `Multi`), `initiation.spike_sites` and `initiation.site_fractions`,
+  for `sustained_input`, `find_spikes` and `group_fractions`, returning
+  `Fractions` and `Spike` as before. Each returns exactly what its old
+  function returns, in native and exact mode (`tests/test_api_cell.py`).
+  `train_rin` takes `node=`, and `sustained_input` takes `v0=`, `node=`
+  and `model_type=`, defaults unchanged. No result moves.
+- The resonance module's new names (plan row 15b), beside the old ones:
+  `resonance.soma_impedance`, `sine_threshold_current`,
+  `epsg_train_threshold_conductance`, `best_frequency` (returns `Scan`)
+  and, for `subthreshold`, `spike_resonance` and `epsg_resonance`,
+  `subthreshold_resonance_scan` (returns `SubthresholdResonance`),
+  `spike_resonance_scan` and `epsg_resonance_scan` (both return
+  `ThresholdResonance`), and the helpers `impedance_times` and
+  `epsg_train_events`. Each returns exactly what the old function returns,
+  in native and exact mode (`tests/test_api_resonance.py`). `impedance`
+  takes `node=` (default 3, as before), so `Two(node=...)` reaches it.
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets
