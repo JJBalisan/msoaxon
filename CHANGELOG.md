@@ -16,6 +16,16 @@ moves and no computed result moves.
 
 ### Added
 
+- `msoaxon.batch(quantity, cells, *, seed, workers, executor, **kw)`, the
+  #88 batch entry point (plan row 15b; API8 (a), API9 (a)): one new-API
+  quantity over a list of `Multi`/`Two` cells, one task per cell through
+  `map_tasks`, a list of dict rows back in the order of the cells. A row
+  holds `model`, the cell's fields, `seed`, the result's fields (a
+  NamedTuple's, or `value`) and `error` (None, or the exception of that
+  cell's run, so one failed run does not lose the rest). Row i's seed is
+  `SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as `seed=`
+  when the quantity takes one, so rows do not depend on the workers and
+  each reruns alone (`tests/test_batch.py`).
 - The new Python API's first names (plan row 15b; options and JJ's answers
   in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
   `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
@@ -28,6 +38,29 @@ moves and no computed result moves.
   `mso_axon` and `two_cpt` take `tol=` (rtol = atol; None keeps `RTOL`),
   and `passive_step` takes `node=`, so the model objects reach them; their
   defaults are unchanged. No result moves.
+- New names in `coincidence`, thresholds and windows (15b): `threshold` →
+  `coincident_threshold`, `threshold_curve` → `coincident_threshold_curve`,
+  `half_width` → `threshold_curve_width`, `window` → `coincidence_window`
+  (returns `Window(width, th0)`), `best_delay` → `lowest_threshold`
+  (returns `LowestThreshold(delay, threshold)`), `window_edges` →
+  `coincidence_window_edges`, `spike_height` → `axon_spike_height`,
+  `resolve_criterion` → `spike_criterion`, `calibrate_gna2` →
+  `calibrated_gna2` (a `Two` only). Each returns exactly what its old
+  function returns, in native and exact mode
+  (`tests/test_api_coincidence.py`).
+- More of the new API's names, beside the old ones: `msoaxon.run(cell,
+  stim, start, stop, amp, t_end, ...)`, one run (`_dispatch.run_model`;
+  returns the model's `(t, x)`); `somatic.step_fires` and
+  `somatic.step_response` (returns `Response(spiked, peak)`);
+  `measure.train_resistance` (`TrainResistance`), `measure.soma_voltage`
+  (`SomaGrid`) and `measure.tuning_summary` (`Tuning`), for `train_rin`,
+  `soma_on_grid` and `curve_summary`; `initiation.initiation_fractions`
+  (a `Multi`), `initiation.spike_sites` and `initiation.site_fractions`,
+  for `sustained_input`, `find_spikes` and `group_fractions`, returning
+  `Fractions` and `Spike` as before. Each returns exactly what its old
+  function returns, in native and exact mode (`tests/test_api_cell.py`).
+  `train_rin` takes `node=`, and `sustained_input` takes `v0=`, `node=`
+  and `model_type=`, defaults unchanged. No result moves.
 - The resonance module's new names (plan row 15b), beside the old ones:
   `resonance.soma_impedance`, `sine_threshold_current`,
   `epsg_train_threshold_conductance`, `best_frequency` (returns `Scan`)
@@ -134,6 +167,31 @@ moves and no computed result moves.
 
 ### Changed
 
+- Native mode runs `coincidence.threshold`'s search over a
+  `synaptic.PairSource` whole in Rust (#28 port, PR 14d, first half), so
+  `coincidence.prepulse_thresholds` does too: one "Events" run's setup at
+  amplitude 1 (`_dispatch.search`), with the run's leading events, the
+  pre-pulses and the IPSG, held at their peaks
+  (`msoaxon_fast.Integrator.hold_events`) while each probe sets the pair's.
+  Every threshold is unchanged to the bit, on both models, with pre-pulses
+  before and after the pair, other g_pre, delays, nodes and EPSG kinetics,
+  and with an IPSG or a bilateral pair (`tests/test_driver.py`). A default
+  `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
+  30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
+  BLAS thread, linux x86_64). Any other event source still probes from
+  Python.
+
+- Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
+  `msoaxon-core`'s `half_width` module finds the first threshold above
+  `(1 + margin)` times the first and interpolates with the crate's port of
+  `np.interp` (`Table::interp`'s segment step, now shared), raising what the
+  Python raises (IndexError on no thresholds, np.interp's ValueErrors on a
+  short `delays` or the `[-1:1]` slice of a negative first threshold). The
+  width is numpy's to the bit on 3,000 random curves, on `threshold_curve`
+  output of both models and on the edge cases (`tests/test_fast.py`). A
+  float32 or int margin stays in numpy. One call on a 16-point curve takes
+  0.5 us in place of 2.3 us; it was never a cost.
+
 - Native mode runs `resonance.sine_threshold`'s and
   `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
   14b), as the coincident threshold's and rheobase's: one run's setup
@@ -183,6 +241,19 @@ moves and no computed result moves.
   runs, so the time barely moves. `msoaxon-core` also ports
   `spiking.matlab_round` (`searches::matlab_round`, held to Python's on
   10,500 values); the rounding of the results stays in Python.
+
+- Native mode runs `coincidence.probability_trials`' EPSG-pair trials in
+  Rust, 16 a call (#28 port, PR 14c): the noise is still drawn in Python
+  from the seed, and `msoaxon_fast.Integrator.pair_trials` sets each trial's
+  amplitude and both onsets (`set_pair`, which replaces PR 10's `set_stop`)
+  on one run's right-hand side, solves its quiet prefix and rebuilds its
+  edges and settled stop as Python would. Every trial's yes/no and end time
+  are unchanged to the bit (`tests/test_driver.py`: both models, other nodes,
+  the bilateral pair, with and without noise, signed delays, either onset
+  order, an amplitude at a 1e-9 threshold, settled stops on and off). A two-compartment trial takes about 0.45 ms, not 0.7 ms; a multi
+  trial about 7.2 ms, not 7.7 ms (its time is in the solves; linux x86_64,
+  shared machine). Event trials (`events=`, `dt_inh`, `inh`) still run one
+  call each.
 
 - Native mode runs `coincidence.window`'s delay search whole in Rust (#28
   port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
@@ -259,6 +330,11 @@ moves and no computed result moves.
   first, as the two-compartment model always did.
 
 ### Fixed
+
+- `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
+  (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
+  to 0% as the table's other cells do; it now reads 0%. Nothing computed
+  moves.
 
 - The Synaptic conductance table no longer depends on how many BLAS threads
   the machine has. Its two `np.convolve` calls are BLAS dot products, and

@@ -10,15 +10,15 @@
 //! `mode="native"`, where Rust runs the whole integration.
 
 pub use msoaxon_core::{
-    consts, core, initiation, integrate, quiet, searches, segments, spline, two,
+    consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
 };
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
 /// types live in other crates).
@@ -400,10 +400,56 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::pair_trials`.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials(
+        &mut self,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        epsg_tau: (f64, f64),
+        trials: &[(f64, f64, f64)],
+        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+            AnyIntegrator::Two(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+        }
+    }
+
+    /// `integrate::Integrator::event_trial`.
+    fn event_trial(
+        &mut self,
+        table: &core::EventTable,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        prefix: impl FnOnce(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<(bool, f64), integrate::RunError> {
+        match self {
+            AnyIntegrator::Multi(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Two(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+        }
+    }
+
     fn nnz(&self) -> usize {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
             AnyIntegrator::Two(it) => it.nnz(),
+        }
+    }
+
+    /// `integrate::Integrator::hold_events`.
+    fn hold_events(&mut self, n: usize) -> Result<(), core::CoreError> {
+        match self {
+            AnyIntegrator::Multi(it) => it.hold_events(n),
+            AnyIntegrator::Two(it) => it.hold_events(n),
         }
     }
 }
@@ -454,6 +500,17 @@ fn run_arrays<'py>(
     let y = PyArray1::from_slice(py, y).reshape([t.len(), n])?;
     Ok((PyArray1::from_slice(py, t), y, stopped))
 }
+
+/// An "Events" table's columns: t, k, g, rise, decay, inv_peak, e_rev.
+type Columns = (
+    Vec<f64>,
+    Vec<i64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+    Vec<f64>,
+);
 
 /// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
 ///
@@ -624,6 +681,48 @@ impl Integrator {
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
+    /// `probability_trials`' EPSG-pair trials, every run in Rust
+    /// (`integrate::Integrator::pair_trials`): per (amp, t1, t2) this run
+    /// with its amplitude and onsets set, from y0 at 0, or from `quiet`'s
+    /// run_segments(y0, [0, b], ...) when the onsets leave a quiet prefix
+    /// [0, b]; spike and settled as in delay_crossing (settled: whether the
+    /// caller stops settled runs). Returns each trial's (spiked, t_last);
+    /// raises as run_segments does.
+    #[pyo3(signature = (y0, t_end, rtol, atol, max_step, spike, settled, epsg_tau, trials, quiet))]
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        t_end: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        epsg_tau: (f64, f64),
+        trials: Vec<(f64, f64, f64)>,
+        quiet: Bound<'py, Integrator>,
+    ) -> PyResult<Vec<(bool, f64)>> {
+        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let stops = (events.spike.expect("given"), settled);
+        let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
+        if std::ptr::eq(quiet, self) {
+            return Err(PyValueError::new_err("quiet must be another integrator"));
+        }
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut q = quiet.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let none = integrate::Events::default();
+            let prefix = |b: f64| {
+                let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
+                Ok(run.y[run.y.len() - y0.len()..].to_vec())
+            };
+            it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix)
+        });
+        found.map_err(|(a, b, e)| segment_err(py, a, b, e))
+    }
+
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
@@ -642,30 +741,62 @@ impl Integrator {
     ) -> PyResult<RunArrays<'py>> {
         let y0 = to_vec(&y0);
         let n = y0.len();
-        let mut full = (key.len() as u64).to_le_bytes().to_vec();
-        full.extend_from_slice(key);
-        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
-            full.extend_from_slice(&v.to_le_bytes());
-        }
-        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
-        let run = match held {
-            Some(run) => run,
-            None => {
-                let edges = [0.0, b];
-                let events = integrate::Events::default();
-                let run = py
-                    .allow_threads(|| {
-                        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        it.run_segments(&y0, &edges, rtol, atol, max_step, &events)
-                    })
-                    .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-                QUIET
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(full, run)
-            }
-        };
+        let run = py
+            .allow_threads(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
+            .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
         run_arrays(py, &run.t, &run.y, run.stopped, n)
+    }
+
+    /// `coincidence.trial_spikes`' runs in one call: for each table (the
+    /// columns of `synaptic.event_arrays`), this "Events" run with its
+    /// events, read out as decide_segments' (spiked, t_last)
+    /// (`integrate::Integrator::event_trial`).
+    /// A trial's quiet prefix is `quiet.quiet_prefix(key, y0, b, ...)`:
+    /// `quiet` is the stimulus-free run's integrator (not this one), `key`
+    /// its key. `settled` is whether the runs stop when settled. Raises as
+    /// run_segments does, for the first trial that fails.
+    #[pyo3(signature = (quiet, key, y0, t_end, rtol, atol, max_step, spike, settled, tables))]
+    #[allow(clippy::too_many_arguments)]
+    fn event_trials<'py>(
+        &self,
+        py: Python<'py>,
+        quiet: Py<Integrator>,
+        key: &[u8],
+        y0: PyReadonlyArray1<'py, f64>,
+        t_end: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        tables: Vec<Columns>,
+    ) -> PyResult<Vec<(bool, f64)>> {
+        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let stops = (events.spike.expect("given"), settled);
+        let (n, tols) = (y0.len(), (rtol, atol, max_step));
+        let hits = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let prefix = |b| {
+                let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
+                Ok(run.y[run.y.len() - n..].to_vec())
+            };
+            tables
+                .into_iter()
+                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| {
+                    let table = core::EventTable {
+                        t,
+                        k,
+                        g,
+                        rise,
+                        decay,
+                        inv_peak,
+                        e_rev,
+                    };
+                    it.event_trial(&table, &y0, t_end, tols, stops, prefix)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        });
+        hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
     /// The number of entries in the Jacobian pattern.
@@ -673,9 +804,46 @@ impl Integrator {
     fn nnz(&self) -> usize {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
     }
+
+    /// Holds the run's first `n` events ("Events" only) at their peaks
+    /// while the searches set the amplitude: an event source run with
+    /// I = 1 whose amplitude scales only the rest. ValueError for another
+    /// stimulus or more events than the run has.
+    fn hold_events(&self, n: usize) -> PyResult<()> {
+        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        it.hold_events(n).map_err(py_err)
+    }
 }
 
 impl Integrator {
+    /// quiet_prefix's run, from `QUIET` or solved and cached.
+    fn cached_prefix(
+        &self,
+        key: &[u8],
+        y0: &[f64],
+        b: f64,
+        (rtol, atol, max_step): (f64, f64, f64),
+    ) -> Result<Arc<integrate::Run>, integrate::RunError> {
+        let mut full = (key.len() as u64).to_le_bytes().to_vec();
+        full.extend_from_slice(key);
+        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
+            full.extend_from_slice(&v.to_le_bytes());
+        }
+        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
+        if let Some(run) = held {
+            return Ok(run);
+        }
+        let events = integrate::Events::default();
+        let run = {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
+        };
+        Ok(QUIET
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(full, run))
+    }
+
     /// run_segments' checks and solve: see [`checked`](Self::checked).
     fn solve(
         &self,
@@ -751,6 +919,27 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
         ));
     }
     Ok(table.interp(x))
+}
+
+/// `coincidence.half_width` (`half_width::half_width`), raising what the
+/// Python function raises.
+#[pyfunction(name = "half_width")]
+fn half_width_py(
+    py: Python<'_>,
+    delays: PyReadonlyArray1<'_, f64>,
+    thresholds: PyReadonlyArray1<'_, f64>,
+    margin: f64,
+) -> PyResult<f64> {
+    use half_width::HalfWidthError::*;
+    half_width::half_width(&to_vec(&delays), &to_vec(&thresholds), margin).map_err(|e| match e {
+        Margin(m) => match PyFloat::new(py, m).repr() {
+            Ok(r) => PyValueError::new_err(format!("margin must be >= 0, got {r}")),
+            Err(e) => e,
+        },
+        Empty => PyIndexError::new_err("index 0 is out of bounds for axis 0 with size 0"),
+        NoSamples => PyValueError::new_err("array of sample points is empty"),
+        Lengths => PyValueError::new_err("fp and xp are not of the same length."),
+    })
 }
 
 /// scipy's `CubicSpline(x, y)(at, nu)` for each `nu` in `nus`
@@ -984,5 +1173,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
+    m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
     Ok(())
 }
