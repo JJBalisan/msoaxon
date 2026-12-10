@@ -8,10 +8,11 @@ constants. Their Fig 3 plane has forward coupling no weaker than backward
 ("the upper left half of the parameter space is empty") and, in Methods, a
 ratio couple12 / couple21 of at most ten. This sweeps that region on a regular
 grid and, at each point, finds the EPSG-pair threshold (coincident inputs) and
-the 3% coincidence window (coincidence.threshold and coincidence.window, as in
-scripts/coincidence_window.py), and says whether the cell fires at all. A
-point counts as spiking only if its spike height (as coincidence.spike_height
-measures it, at the threshold found with this script's ceiling) is
+the 3% coincidence window (coincidence.coincident_threshold and
+coincidence.coincidence_window, as in scripts/coincidence_window.py), and says
+whether the cell fires at all. A point counts as spiking only if its spike
+height (as coincidence.axon_spike_height measures it, at the threshold found
+with this script's ceiling) is
 at least MIN_SPIKE_MV: the 10 mV criterion alone is also cleared by a graded
 depolarisation in a cell that never spikes (status "graded"). The area ratio,
 the channel fractions and the axonal Na conductance stay at node 3's values,
@@ -25,9 +26,12 @@ lie closest to the 45-compartment values (relative distance).
 """
 
 import argparse
+import contextlib
 import json
 import math
+import os
 import pathlib
+from collections.abc import Iterator
 from typing import Any
 
 import msoaxon
@@ -195,15 +199,56 @@ def locate(
     return best, best_d
 
 
-def _spike_height(model_kw: dict[str, Any], threshold: float) -> float:
-    """Measures the spike height of a configuration at its threshold.
+@contextlib.contextmanager
+def solver_mode(mode: str | None) -> Iterator[None]:
+    """Sets MSOAXON_MODE to mode inside the block; None leaves it as it is.
 
-    As coincidence.spike_height does (the peak axon - soma of one coincident
-    EPSG pair at HEIGHT_AT times the threshold), but from the threshold the
-    caller already found, so that both use one amplitude ceiling.
+    The new API takes no mode, so a task carries its own and runs its
+    searches under it.
 
     Args:
-        model_kw: The two-compartment model's keywords.
+        mode: The solver mode, or None.
+
+    Yields:
+        Nothing.
+    """
+    old = os.environ.get(_fast.MODE_ENV)
+    if mode is not None:
+        os.environ[_fast.MODE_ENV] = mode
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop(_fast.MODE_ENV, None)
+        else:
+            os.environ[_fast.MODE_ENV] = old
+
+
+def make_cell(c12: float, c21: float, **params: Any) -> msoaxon.Two:
+    """Returns the TwoCpt.m cell (node NODE, -68 mV) at one coupling.
+
+    Args:
+        c12: The forward coupling constant, couple12.
+        c21: The backward coupling constant, couple21.
+        **params: Further two.get_params keywords (gNa2, ...).
+
+    Returns:
+        The two-compartment model with those constants.
+    """
+    params |= {"couple12": c12, "couple21": c21}
+    return msoaxon.Two(-68.0, NODE, params=params)
+
+
+def _spike_height(cell: msoaxon.Two, threshold: float) -> float:
+    """Measures the spike height of a configuration at its threshold.
+
+    As coincidence.axon_spike_height does (the peak axon - soma of one
+    coincident EPSG pair at HEIGHT_AT times the threshold), but from the
+    threshold the caller already found, so that both use one amplitude
+    ceiling.
+
+    Args:
+        cell: The two-compartment model.
         threshold: The coincident threshold [nS], finite.
 
     Returns:
@@ -212,20 +257,16 @@ def _spike_height(model_kw: dict[str, Any], threshold: float) -> float:
     syn = synaptic.SynParams(
         t_end=coincidence.T_END, epsg_tau=synaptic.EPSG_TAU
     )
-    _, x = _dispatch.run_model(
-        "two",
+    _, x = msoaxon.run(
+        cell,
         "EPSGpair",
         coincidence.START,
         coincidence.START,
         coincidence.HEIGHT_AT * threshold,
-        NODE,
         coincidence.T_END,
-        -68.0,
-        1,
-        syn,
-        **model_kw,
+        syn=syn,
     )
-    axon = _dispatch.axon_column("two", NODE)
+    axon = _dispatch.axon_column("two", cell.node)
     return float((x[:, axon] - x[:, 0]).max())
 
 
@@ -247,7 +288,15 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         Values that were not found are nan (threshold: inf for "silent").
     """
     c12, c21, mode, ceiling, rel_tol, delay_tol = task
-    kw = {"couple12": c12, "couple21": c21, "mode": mode}
+    with solver_mode(mode):
+        return _measure(c12, c21, ceiling, rel_tol, delay_tol)
+
+
+def _measure(
+    c12: float, c21: float, ceiling: float, rel_tol: float, delay_tol: float
+) -> dict[str, Any]:
+    """measure_point's searches, in the mode already set."""
+    cell = make_cell(c12, c21)
     out = {
         "couple12": c12,
         "couple21": c21,
@@ -256,21 +305,20 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         "spike_height": math.nan,
     }
     try:
-        th = coincidence.threshold(
-            "two", 0.0, model_kw=kw, rel_tol=rel_tol, ceiling=ceiling
+        th = coincidence.coincident_threshold(
+            cell, 0.0, rel_tol=rel_tol, ceiling=ceiling
         )
     except _bisect.FiresWithoutInputError:
         return {**out, "status": "spontaneous"}
     if not math.isfinite(th):
         return {**out, "status": "silent", "threshold": th}
-    height = _spike_height(kw, th)
+    height = _spike_height(cell, th)
     out |= {"threshold": th, "spike_height": height}
     if height < MIN_SPIKE_MV:
         return {**out, "status": "graded"}
-    width, _ = coincidence.window(
-        "two",
+    width, _ = coincidence.coincidence_window(
+        cell,
         MARGIN,
-        model_kw=kw,
         rel_tol=rel_tol,
         delay_tol=delay_tol,
         threshold0=th,

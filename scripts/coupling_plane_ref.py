@@ -14,9 +14,9 @@ literal reference input and TwoCpt.m's cell:
   change;
 - at each (couple12, couple21), g_Na^ref is the gNa2 at which a coincident
   pair of those EPSGs (delay 0) just reaches threshold
-  (coincidence.calibrate_gna2 with that target), and the row reports it and
-  the 3% coincidence window there (coincidence.window, as in
-  scripts/coupling_plane.py), the threshold being the reference input by
+  (coincidence.calibrated_gna2 with that target), and the row reports it
+  and the 3% coincidence window there (coincidence.coincidence_window, as
+  in scripts/coupling_plane.py), the threshold being the reference input by
   construction;
 - the 45-compartment model is placed on the plane by its window alone
   (MULTI_WINDOW_US): the spiking grid point whose window is closest.
@@ -121,7 +121,19 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         "unreferenced" or "failed" point ("" otherwise).
     """
     c12, c21, mode, target, bracket, rel_tol, delay_tol = task
-    kw = {"couple12": c12, "couple21": c21, "mode": mode}
+    with plane.solver_mode(mode):
+        return _measure(c12, c21, target, bracket, rel_tol, delay_tol)
+
+
+def _measure(
+    c12: float,
+    c21: float,
+    target: float,
+    bracket: tuple[float, float],
+    rel_tol: float,
+    delay_tol: float,
+) -> dict[str, Any]:
+    """measure_point's searches, in the mode already set."""
     out = {
         "couple12": c12,
         "couple21": c21,
@@ -132,11 +144,9 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         "note": "",
     }
     try:
-        cal = coincidence.calibrate_gna2(
+        cal = coincidence.calibrated_gna2(
             target,
-            plane.NODE,
-            -68.0,
-            model_kw=kw,
+            plane.make_cell(c12, c21),
             bracket=bracket,
             rel_tol=rel_tol,
         )
@@ -147,17 +157,16 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         if not _run_failed(e):
             raise
         return {**out, "status": "failed", "note": str(e)}
-    kw = {**kw, "gNa2": cal.gNa2}
+    cell = plane.make_cell(c12, c21, gNa2=cal.gNa2)
     out |= {"gna_ref": cal.gNa2, "threshold": cal.threshold}
     try:
-        height = plane._spike_height(kw, cal.threshold)
+        height = plane._spike_height(cell, cal.threshold)
         out["spike_height"] = height
         if height < plane.MIN_SPIKE_MV:
             return {**out, "status": "graded"}
-        width, _ = coincidence.window(
-            "two",
+        width, _ = coincidence.coincidence_window(
+            cell,
             plane.MARGIN,
-            model_kw=kw,
             rel_tol=rel_tol,
             delay_tol=delay_tol,
             threshold0=cal.threshold,

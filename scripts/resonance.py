@@ -14,11 +14,12 @@ msoaxon/resonance.py for the protocols and how they differ from the paper's.
 import argparse
 import json
 import math
+import os
 import pathlib
 from typing import Any
 
 import msoaxon
-from msoaxon import measure, multi, resonance
+from msoaxon import _fast, measure, resonance
 
 TARGETS = {"subthreshold": 242.0, "spike": 285.0, "epsg": 317.0}  # [Hz]
 REBALANCED = {"rebalance_rest": True}
@@ -63,7 +64,7 @@ QUICK_ARMS = (
 QUICK: dict[str, dict[str, Any]] = {
     "zap": {"freqs": (20.0, 200.0, 350.0, 500.0), "n_fine": 3},
     "sine": {"freqs": (250.0, 450.0, 650.0), "n_fine": 1},
-    "epsg": {"rates": (300.0, 400.0, 500.0), "n_fine": 1},
+    "epsg": {"freqs": (300.0, 400.0, 500.0), "n_fine": 1},
     "thresholds": {"dur": 20.0, "rel_tol": 3e-2},
 }
 
@@ -99,48 +100,47 @@ def _best(d: dict[str, Any], dip: bool = False) -> str:
 def measure_arm(
     model: str,
     knobs: dict[str, Any] | None,
-    mode: str | None,
     quick: bool,
     pool: Any,
 ) -> dict[str, Any]:
     """Measures the three resonances, and the input resistance, of one arm.
 
+    In the mode MSOAXON_MODE selects, as the pool's workers do.
+
     Args:
         model: "multi" or "two".
         knobs: multi.membrane keywords ("multi") or two_cpt keywords
             ("two"), or None for the default membrane.
-        mode: The model mode (None: the default).
         quick: Use QUICK's grids and tolerances.
         pool: A process pool.
 
     Returns:
-        dict(rin, subthreshold, spike, epsg): passive_step's input
+        dict(rin, subthreshold, spike, epsg): passive_response's input
         resistance and time constant, and the three measurements of
         msoaxon.resonance.
     """
-    kw: dict[str, Any] = {"mode": mode}
-    if knobs and model == "multi":
-        kw["mem"] = multi.membrane(-68.0, **knobs)
-    elif knobs:
-        kw.update(knobs)
+    cell = (
+        msoaxon.Multi(membrane=knobs)
+        if model == "multi"
+        else msoaxon.Two(params=knobs)
+    )
     q: dict[str, dict[str, Any]] = (
         QUICK
         if quick
         else {"zap": {}, "sine": {}, "epsg": {}, "thresholds": {}}
     )
+    rin = measure.passive_response(cell)._asdict()
     return {
-        "rin": {
-            k: float(v) for k, v in measure.passive_step(model, **kw).items()
-        },
-        "subthreshold": resonance.subthreshold(
-            model, model_kw=kw, executor=pool, **q["zap"]
-        ),
-        "spike": resonance.spike_resonance(
-            model, model_kw=kw, executor=pool, **q["sine"], **q["thresholds"]
-        ),
-        "epsg": resonance.epsg_resonance(
-            model, model_kw=kw, executor=pool, **q["epsg"], **q["thresholds"]
-        ),
+        "rin": {k: float(v) for k, v in rin.items()},
+        "subthreshold": resonance.subthreshold_resonance_scan(
+            cell, executor=pool, **q["zap"]
+        )._asdict(),
+        "spike": resonance.spike_resonance_scan(
+            cell, executor=pool, **q["sine"], **q["thresholds"]
+        )._asdict(),
+        "epsg": resonance.epsg_resonance_scan(
+            cell, executor=pool, **q["epsg"], **q["thresholds"]
+        )._asdict(),
     }
 
 
@@ -324,12 +324,14 @@ def main() -> None:
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
+    if a.mode is not None:  # the new API takes no mode: MSOAXON_MODE does
+        os.environ[_fast.MODE_ENV] = a.mode
     results = {}
     with msoaxon.process_pool(a.workers) as pool:
         for name, (model, knobs) in ARMS.items():
             if a.quick and name not in QUICK_ARMS:
                 continue
-            results[name] = measure_arm(model, knobs, a.mode, a.quick, pool)
+            results[name] = measure_arm(model, knobs, a.quick, pool)
             print(summary(name, results[name]), flush=True)
     print()
     print(markdown(results))
