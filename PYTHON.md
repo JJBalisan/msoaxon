@@ -1176,7 +1176,7 @@ Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 | 1.3e7 (default) | 1% (111) | 8% (165) | 50% (10) | no spikes |
 | 2.6e7 | 1% (114) | 3% (191) | 11% (111) | no spikes |
 | 5.2e7 | 0% (116) | 1% (197) | 4% (223) | no spikes |
-| 1.04e8 | 0% (117) | 1% (201) | 1% (267) | 1 spike |
+| 1.04e8 | 0% (117) | 0% (201) | 1% (267) | 1 spike |
 
 Spike counts are in brackets. Distal initiation grows as the drive weakens, and
 only the weakly driven cells (350 Hz at 0.65e7, 500 Hz at 1.3e7) reach into

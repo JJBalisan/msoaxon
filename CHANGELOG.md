@@ -238,6 +238,11 @@ moves and no computed result moves.
 
 ### Fixed
 
+- `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
+  (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
+  to 0% as the table's other cells do; it now reads 0%. Nothing computed
+  moves.
+
 - The Synaptic conductance table no longer depends on how many BLAS threads
   the machine has. Its two `np.convolve` calls are BLAS dot products, and
   OpenBLAS splits them differently with more threads, which changed up to
