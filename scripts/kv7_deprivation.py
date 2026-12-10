@@ -60,13 +60,14 @@ spike. Nothing here changes a default; the tables are proposals for the PR.
 import argparse
 import json
 import math
+import os
 import pathlib
 from typing import Any
 
 import numpy as np
 
 import msoaxon
-from msoaxon import _dispatch, constants, multi, somatic, spiking, two
+from msoaxon import _dispatch, _fast, constants, multi, somatic, spiking, two
 
 MULTS = (1.2, 2.0, 3.0)
 NODE = 3
@@ -96,11 +97,11 @@ def spike_times(t: np.ndarray, soma: np.ndarray, axon: np.ndarray) -> list:
     return [float(t[i]) for i in idx]
 
 
-def h_column(model: str, kw: dict[str, Any]) -> int:
+def h_column(cell: msoaxon.Multi | msoaxon.Two) -> int:
     """Returns the state column of the compared compartment's Na h."""
-    if model == "two":
+    if isinstance(cell, msoaxon.Two):
         return 7  # h2, two.py's state order
-    return 2 * kw["mem"].morph.n + NODE - 1  # multi's third block
+    return 2 * (cell.morph or multi.LUMPED).n + NODE - 1  # multi's third block
 
 
 def firing_type(counts: list[int], blocked: list[bool]) -> str:
@@ -113,14 +114,12 @@ def firing_type(counts: list[int], blocked: list[bool]) -> str:
 
 
 def measure(
-    model: str, v0: float, kw: dict[str, Any], rel_tol: float
+    cell: msoaxon.Multi | msoaxon.Two, rel_tol: float
 ) -> dict[str, Any]:
     """Returns the threshold and the step responses of one configuration.
 
     Args:
-        model: "multi" or "two".
-        v0: The resting potential [mV].
-        kw: The model keywords (mem for "multi"; two_cpt's for "two").
+        cell: The configuration, read out at NODE.
         rel_tol: The threshold's relative tolerance.
 
     Returns:
@@ -128,25 +127,17 @@ def measure(
         the soma's V at the step's end, the compared compartment's Na h at
         the end and its minimum over the step, and whether it is in block.
     """
-    th = somatic.rheobase(model, NODE, v0, rel_tol=rel_tol, model_kw=kw)
+    th = somatic.rheobase_current(cell, rel_tol=rel_tol)
     row: dict[str, Any] = {"threshold_pA": th, "steps": []}
     if not math.isfinite(th):
         row["type"] = "no spike up to 1e6 pA"
         return row
+    model = "two" if isinstance(cell, msoaxon.Two) else "multi"
     col = _dispatch.axon_column(model, NODE)
-    hcol = h_column(model, kw)
+    hcol = h_column(cell)
     for k in MULTS:
-        t, x = _dispatch.run_model(
-            model,
-            "step",
-            somatic.START,
-            somatic.STOP,
-            k * th,
-            NODE,
-            somatic.T_END,
-            v0,
-            1,
-            **kw,
+        t, x = msoaxon.run(
+            cell, "step", somatic.START, somatic.STOP, k * th, somatic.T_END
         )
         times = spike_times(t, x[:, 0], x[:, col])
         on = (t >= somatic.START) & (t <= somatic.STOP)
@@ -170,7 +161,7 @@ def measure(
     return row
 
 
-def two_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
+def two_rows(rel_tol: float) -> list[dict[str, Any]]:
     """The two-compartment scenario: control and deprived, per calibration."""
     calibrations = [
         (
@@ -198,15 +189,9 @@ def two_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
                 ("deprived+soma", {**soma, "gM2": frac * P0.gKLT2}, frac)
             )
         for state, extra, frac in cases:
-            kw = {**base, **extra, "mode": mode}
-            P = two.get_params(
-                v0,
-                NODE,
-                1,
-                "active-full",
-                **{k: v for k, v in kw.items() if k != "mode"},
-            )
-            row = measure("two", v0, kw, rel_tol)
+            kw = {**base, **extra}
+            P = two.get_params(v0, NODE, 1, "active-full", **kw)
+            row = measure(msoaxon.Two(v0, NODE, params=kw), rel_tol)
             row.update(
                 model="two",
                 config=label,
@@ -228,7 +213,7 @@ def two_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
     return rows
 
 
-def multi_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
+def multi_rows(rel_tol: float) -> list[dict[str, Any]]:
     """The 45-compartment scenario: rebalanced control and deprived."""
     cases = [("control", {}, None)]
     for frac in M_FRACTIONS:
@@ -246,8 +231,8 @@ def multi_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
         cases += [("deprived", deprived, frac), ("deprived+soma", soma, frac)]
     rows = []
     for state, mkw, frac in cases:
-        mem = multi.membrane(-68.0, rebalance_rest=True, **mkw)
-        row = measure("multi", -68.0, {"mem": mem, "mode": mode}, rel_tol)
+        mem = {"rebalance_rest": True, **mkw}
+        row = measure(msoaxon.Multi(-68.0, NODE, membrane=mem), rel_tol)
         row.update(
             model="multi",
             config="LUMPED, rebalanced",
@@ -260,19 +245,18 @@ def multi_rows(rel_tol: float, mode: str | None) -> list[dict[str, Any]]:
 
 
 def sweep_rows(
-    densities: tuple[float, ...], rel_tol: float, mode: str | None
+    densities: tuple[float, ...], rel_tol: float
 ) -> list[dict[str, Any]]:
     """The 45-compartment nodal x AIS Kv7 sweep, KLT kept."""
     rows = []
     for ais in densities:
         for node in densities:
-            mem = multi.membrane(
-                -68.0,
-                rebalance_rest=True,
-                ais_m_density=ais,
-                node_m_density=node,
-            )
-            row = measure("multi", -68.0, {"mem": mem, "mode": mode}, rel_tol)
+            mem = {
+                "rebalance_rest": True,
+                "ais_m_density": ais,
+                "node_m_density": node,
+            }
+            row = measure(msoaxon.Multi(-68.0, NODE, membrane=mem), rel_tol)
             row.update(
                 model="multi",
                 config=f"Kv7 AIS {ais:g}, nodes {node:g} nS/um^2",
@@ -317,14 +301,16 @@ def main() -> None:
         help="the right-hand side (default: MSOAXON_MODE, else native)",
     )
     a = ap.parse_args()
+    if a.mode is not None:  # the new API takes no mode: MSOAXON_MODE does
+        os.environ[_fast.MODE_ENV] = a.mode
     rel_tol = 1e-2 if a.quick else 1e-4
     print(
         f"spike counts at {', '.join(f'{k:g}' for k in MULTS)} x threshold, "
         f"100 ms somatic steps; target (Jing et al 2025, two-compartment): "
         f"{TARGET['control']:g} -> {TARGET['deprived']:g} pA, phasic -> tonic"
     )
-    rows = two_rows(rel_tol, a.mode) + multi_rows(rel_tol, a.mode)
-    rows += sweep_rows(SWEEP_QUICK if a.quick else SWEEP, rel_tol, a.mode)
+    rows = two_rows(rel_tol) + multi_rows(rel_tol)
+    rows += sweep_rows(SWEEP_QUICK if a.quick else SWEEP, rel_tol)
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     result = {

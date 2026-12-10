@@ -21,15 +21,17 @@ Per mode it reports three things, as a markdown table and optionally JSON:
 """
 
 import argparse
+import contextlib
 import importlib
 import json
+import os
 import pathlib
 import platform
 import sys
 import time
 import types
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -151,17 +153,32 @@ def best_of(fn: Callable[[], object], repeats: int = REPEATS) -> float:
     return best
 
 
+@contextlib.contextmanager
+def solver_mode(mode: str) -> Iterator[None]:
+    """Runs the new API's searches in mode (MSOAXON_MODE), restoring it."""
+    saved = os.environ.get(_fast.MODE_ENV)
+    os.environ[_fast.MODE_ENV] = mode
+    try:
+        yield
+    finally:
+        if saved is None:
+            del os.environ[_fast.MODE_ENV]
+        else:
+            os.environ[_fast.MODE_ENV] = saved
+
+
 def timings(mode: str) -> dict[str, float]:
     """Returns the best-of-3 seconds of one threshold and one window search."""
-    kw = {"mode": mode}
-    return {
-        "threshold_s": best_of(
-            lambda: coincidence.threshold("multi", 0.1, model_kw=kw)
-        ),
-        "window_s": best_of(
-            lambda: coincidence.window("multi", 0.03, model_kw=kw)
-        ),
-    }
+    cell = msoaxon.Multi()
+    with solver_mode(mode):
+        return {
+            "threshold_s": best_of(
+                lambda: coincidence.coincident_threshold(cell, 0.1)
+            ),
+            "window_s": best_of(
+                lambda: coincidence.coincidence_window(cell, 0.03)
+            ),
+        }
 
 
 def step_counts(mode: str) -> dict[str, int]:

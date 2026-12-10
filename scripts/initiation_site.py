@@ -35,7 +35,9 @@ def sustained(task: tuple[float, float, int, float]) -> dict[str, Any]:
         initiation.Fractions as a dict.
     """
     freq, g_e, seed, t_end = task
-    f = initiation.sustained_input(freq, g_e, t_end, seed)
+    f = initiation.initiation_fractions(
+        msoaxon.Multi(), freq=freq, g_e=g_e, t_end=t_end, random_in=seed
+    )
     return {
         "n_spikes": f.n_spikes,
         "ais": f.ais,
@@ -69,13 +71,13 @@ def pair_sites() -> list[dict[str, Any]]:
         One dict per multiple: the threshold, the multiple, the site and
         its 1-indexed compartment.
     """
-    th = coincidence.threshold("multi", 0.0)
+    th = coincidence.coincident_threshold(msoaxon.Multi(), 0.0)
     rows = []
     for mult in MULTS:
         t, x = multi.mso_axon(
             "EPSGpair", 5.0, 5.0, mult * th, 3, "active-full", 9.0, -68.0, 1
         )
-        (spike,) = initiation.find_spikes(t, x)
+        (spike,) = initiation.spike_sites(t, x)
         rows.append(
             {
                 "threshold_nS": th,

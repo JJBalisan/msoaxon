@@ -36,6 +36,7 @@ kinetics here are slice values.
 
 import argparse
 import json
+import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -55,44 +56,62 @@ QUICK_CONFIGS = (
 SIGNED = "the second EPSG's delay after the first"
 
 
-def configs(v0: float) -> dict[str, tuple[str, float, dict[str, Any]]]:
-    """Returns the model configurations.
+# name -> (model, multi.membrane keywords or two.get_params keywords)
+KNOBS: dict[str, tuple[str, dict[str, Any]]] = {
+    "45-compartment, KLT present": ("multi", {}),
+    "45-compartment, KLT present, rest balanced": (
+        "multi",
+        {"rebalance_rest": True},
+    ),
+    "45-compartment, KLT replaced by equal leak": (
+        "multi",
+        {"rebalance_rest": True, "klt_to_leak": "chord"},
+    ),
+    "2-cpt, TwoCpt.m, KLT present": ("two", {}),
+    "2-cpt, KLT replaced by equal leak": ("two", {"klt_to_leak": "chord"}),
+}
+
+
+def cells(v0: float) -> dict[str, msoaxon.Multi | msoaxon.Two]:
+    """Returns the five model configurations as model objects.
 
     Args:
         v0: The resting potential [mV].
 
     Returns:
-        name -> (model, v0, model_kw) for the five configurations.
+        name -> msoaxon.Multi or msoaxon.Two, the run's cells.
     """
     return {
-        "45-compartment, KLT present": ("multi", v0, {}),
-        "45-compartment, KLT present, rest balanced": (
-            "multi",
+        name: msoaxon.Multi(v0, membrane=knobs or None)
+        if model == "multi"
+        else msoaxon.Two(v0, params=knobs or None)
+        for name, (model, knobs) in KNOBS.items()
+    }
+
+
+def configs(v0: float) -> dict[str, tuple[str, float, dict[str, Any]]]:
+    """Returns cells(v0) in the old functions' arguments.
+
+    Args:
+        v0: The resting potential [mV].
+
+    Returns:
+        name -> (model, v0, model_kw), a membrane built at v0 as "mem".
+    """
+    return {
+        name: (
+            model,
             v0,
-            {"mem": multi.membrane(v0, rebalance_rest=True)},
-        ),
-        "45-compartment, KLT replaced by equal leak": (
-            "multi",
-            v0,
-            {
-                "mem": multi.membrane(
-                    v0, rebalance_rest=True, klt_to_leak="chord"
-                )
-            },
-        ),
-        "2-cpt, TwoCpt.m, KLT present": ("two", v0, {}),
-        "2-cpt, KLT replaced by equal leak": (
-            "two",
-            v0,
-            {"klt_to_leak": "chord"},
-        ),
+            {"mem": multi.membrane(v0, **knobs)}
+            if model == "multi" and knobs
+            else dict(knobs),
+        )
+        for name, (model, knobs) in KNOBS.items()
     }
 
 
 def edges(
-    model: str,
-    v0: float,
-    model_kw: dict[str, Any],
+    cell: msoaxon.Multi | msoaxon.Two,
     dt: float | None,
     g_inh: float,
     tol: float,
@@ -102,9 +121,7 @@ def edges(
     """Runs window_edges for one configuration and dt_inh (a pool job).
 
     Args:
-        model: "multi" or "two".
-        v0: Initial potential [mV].
-        model_kw: The model keywords of the configuration.
+        cell: The configuration.
         dt: The IPSG onset relative to the first EPSG [ms], or None for
             no inhibition.
         g_inh: The IPSG's peak conductance [nS].
@@ -119,12 +136,10 @@ def edges(
     inh = None if dt is None else synaptic.Inhibition(dt, g_inh)
     src = synaptic.PairSource(tau=EPSG, inh=inh)
     return tuple(
-        coincidence.window_edges(
-            model,
+        coincidence.coincidence_window_edges(
+            cell,
             MARGIN,
-            v0=v0,
             epsg_tau=EPSG,
-            model_kw=model_kw,
             rel_tol=tol,
             delay_tol=delay_tol,
             reference=reference,
@@ -136,7 +151,7 @@ def edges(
 def noisy_check(
     a: argparse.Namespace,
     pool: futures.Executor,
-    cfgs: dict[str, tuple[str, float, dict[str, Any]]],
+    cfgs: dict[str, msoaxon.Multi | msoaxon.Two],
     jobs: dict[tuple[str, float | None], futures.Future],
     dts: tuple[float, ...],
 ) -> dict[str, float]:
@@ -160,32 +175,34 @@ def noisy_check(
     """
     name = "2-cpt, TwoCpt.m, KLT present"
     dt = -0.2 if -0.2 in dts else dts[0]
-    model, v0, kw = cfgs[name]
     lo, hi, best, th0 = jobs[name, dt].result()
     delays = np.round(np.arange(-0.4, 0.4001, 0.04 if not a.quick else 0.1), 3)
-    prob = coincidence.probability_trials(
-        model,
+    prob = coincidence.spike_probability(
+        cfgs[name],
         delays,
         (1 + MARGIN) * th0,
         n_trials=a.trials if not a.quick else 4,
         amp_cv=0.01,
         jitter=0.005,
         inh_jitter=0.0,
-        v0=v0,
         epsg_tau=EPSG,
-        model_kw=kw,
         executor=pool,
         dt_inh=dt,
         inh=synaptic.Inhibition(dt, a.g_inh),
     )
-    s = measure.curve_summary(delays, prob)
+    s = measure.tuning_summary(delays, prob)
     print(
         f"\nnoisy-trial check ({name}, dt_inh {dt:+g} ms): peak probability "
-        f"{s['peak']:.2f}, half-width {s['width'] * 1e3:.0f} us, centre "
-        f"{s['centre'] * 1e3:+.0f} us; window_edges: "
+        f"{s.peak:.2f}, half-width {s.width * 1e3:.0f} us, centre "
+        f"{s.centre * 1e3:+.0f} us; window_edges: "
         f"{(hi - lo) * 1e3:.0f} us, {(hi + lo) / 2 * 1e3:+.0f} us"
     )
-    return {"dt_inh": dt, **s, "window_width": hi - lo, "window_lo": lo}
+    return {
+        "dt_inh": dt,
+        **s._asdict(),
+        "window_width": hi - lo,
+        "window_lo": lo,
+    }
 
 
 def main() -> None:
@@ -209,6 +226,8 @@ def main() -> None:
         "excitation block: a smoke test, not results",
     )
     a = ap.parse_args()
+    if a.mode:  # the new names read it; the pool's workers inherit it
+        os.environ[_fast.MODE_ENV] = a.mode
     with msoaxon.process_pool() as pool:
         run(a, pool)
 
@@ -226,22 +245,17 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
     delay_tol = 2e-3 if a.quick else 1e-3  # [ms]
     dts = (0.2,) if a.quick else DT_INH
     mode = _fast.effective(a.mode)
-    cfgs = configs(-68.0)
+    cfgs = cells(-68.0)
     if a.quick:  # the 45-compartment windows cost minutes without the extension
         cfgs = {k: v for k, v in cfgs.items() if k in QUICK_CONFIGS}
-    if a.mode:
-        for _, _, kw in cfgs.values():
-            kw["mode"] = a.mode
     print(
         f"IPSG {a.g_inh:g} nS, rise/decay {synaptic.IPSG_TAU}, reversal "
         f"{synaptic.IPSG_E_REV:g} mV; EPSG {EPSG}, margin {MARGIN:.0%}; "
         f"mode {mode!r}; delay = {SIGNED}"
     )
     jobs = {
-        (name, dt): pool.submit(
-            edges, model, v0, kw, dt, a.g_inh, tol, delay_tol
-        )
-        for name, (model, v0, kw) in cfgs.items()
+        (name, dt): pool.submit(edges, cell, dt, a.g_inh, tol, delay_tol)
+        for name, cell in cfgs.items()
         for dt in (None, *dts)
     }
     res: dict[str, Any] = {"mode": mode, "g_inh": a.g_inh, "margin": MARGIN}
@@ -253,16 +267,14 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
         else {
             (name, dt): pool.submit(
                 edges,
-                model,
-                v0,
-                kw,
+                cell,
                 dt,
                 a.g_inh,
                 tol,
                 delay_tol,
                 (jobs[name, dt].result()[2], first[name][3]),
             )
-            for name, (model, v0, kw) in cfgs.items()
+            for name, cell in cfgs.items()
             for dt in dts
         }
     )

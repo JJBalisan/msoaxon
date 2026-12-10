@@ -46,7 +46,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _common, _fast, models, multi, synaptic
+from msoaxon import _common, _deprecate, _fast, models, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -160,6 +160,7 @@ def _steepest(
     return float(np.clip(x1 - num / (2 * den), x0, x2)), float(y1)
 
 
+@_deprecate.renamed("initiation.spike_sites")
 def find_spikes(
     t: np.ndarray,
     x: np.ndarray,
@@ -253,6 +254,7 @@ def find_spikes(
     return spikes
 
 
+@_deprecate.renamed("initiation.site_fractions")
 def group_fractions(
     spikes: Sequence[Spike], morph: multi.Morphology = multi.LUMPED
 ) -> Fractions:
@@ -286,6 +288,7 @@ def group_fractions(
     )
 
 
+@_deprecate.renamed("initiation.initiation_fractions")
 def sustained_input(
     freq: float = 350.0,
     g_e: float = 1.3e7,
