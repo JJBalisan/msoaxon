@@ -60,6 +60,36 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
 | `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
 
+## The new API (in progress)
+
+Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
+`model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
+morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
+Both are frozen and hashable; their defaults are today's (-68 mV, node 3,
+`"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+`multi.membrane`, which is built at the object's `v0`; `Two.params` holds
+`two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
+solver's rtol = atol for that call, in place of patching `multi.RTOL`.
+
+```python
+from msoaxon import Multi, Two, measure, somatic
+
+somatic.rheobase_current(Two())  # 3851 pA
+somatic.rheobase_current(
+    Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
+)
+measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
+```
+
+The new names sit beside the old ones in their modules: `somatic.rheobase`
+→ `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
+`SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
+`measure.passive_step` → `passive_response` (`Passive(rin_steady,
+rin_peak, tau)`).
+They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
+the reference. Each returns exactly what its old function returns. The old
+names are unchanged; the remaining modules follow.
+
 ## Agreement contract
 
 Two runs of these models agree when they match the golden traces

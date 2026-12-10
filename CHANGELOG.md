@@ -16,6 +16,18 @@ moves and no computed result moves.
 
 ### Added
 
+- The new Python API's first names (plan row 15b; options and JJ's answers
+  in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
+  `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
+  node, model type, morphology and membrane (`Multi`) or `two.get_params`
+  keywords (`Two`), and the solver tolerance; and, beside the old names,
+  `somatic.rheobase_current`, `somatic.ap_amplitude` (returns
+  `SpikeAmplitude`) and `measure.passive_response` (returns `Passive`). They take no `mode`; `MSOAXON_MODE`
+  selects it. Each returns exactly what the old function returns for the
+  same arguments, in native and exact mode (`tests/test_api.py`).
+  `mso_axon` and `two_cpt` take `tol=` (rtol = atol; None keeps `RTOL`),
+  and `passive_step` takes `node=`, so the model objects reach them; their
+  defaults are unchanged. No result moves.
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets

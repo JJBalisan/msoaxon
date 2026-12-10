@@ -1874,6 +1874,7 @@ def mso_axon(
     stop_when_settled: bool = False,
     mode: str | None = None,
     *,
+    tol: float | None = None,
     _decide: bool | str = False,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the multi-compartment model.
@@ -1936,6 +1937,7 @@ def mso_axon(
             None (default): the MSOAXON_MODE environment variable if
             set, else "native" when the extension is installed, else
             "exact". See _fast.
+        tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
@@ -2034,8 +2036,8 @@ def mso_axon(
         y0,
         t_end,
         cuts,
-        rtol=RTOL,
-        atol=ATOL,
+        rtol=RTOL if tol is None else tol,
+        atol=ATOL if tol is None else tol,
         max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
         jac_sparsity=jac_sparsity(morph, mem),
         quiet=quiet,
