@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _fast, _solve, multi, synaptic, two
+from msoaxon import _fast, _solve, models, multi, synaptic, two
 
 
 def _warn_if_proximal_ais(
@@ -131,6 +131,62 @@ def run_model(
         input_node,
         syn,
         mode=mode,
+        **kw,
+    )
+
+
+def run(
+    cell: models.Cell,
+    stim: str,
+    start: float,
+    stop: float,
+    amp: float,
+    t_end: float,
+    *,
+    input_node: int = 1,
+    syn: synaptic.SynParams | None = None,
+    input_node2: int | None = None,
+    **kw: Any,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One run of cell: run_model() with the cell's v0, node and options.
+
+    The new API's msoaxon.run. No mode: MSOAXON_MODE selects it.
+
+    Args:
+        cell: The model (models.Multi or models.Two).
+        stim: The stimulus name (see mso_axon).
+        start: Stimulus start [ms].
+        stop: Stimulus stop [ms].
+        amp: Stimulus amplitude (pA for a step).
+        t_end: End of the run [ms].
+        input_node: Where the stimulus enters, 1-indexed.
+        syn: Synaptic waveform settings (SynParams), or None.
+        input_node2: Second input site for "EPSGbilateral"; Multi only.
+        **kw: Further model keywords (max_step, stop_on_spike, ...).
+
+    Returns:
+        The model's (t, x): times [ms] and the state, compartment
+        voltages [mV] in the first columns.
+
+    Raises:
+        TypeError: If kw holds mode.
+    """
+    if "mode" in kw:
+        raise TypeError("run takes no mode; MSOAXON_MODE selects it")
+    model, v0, node, model_kw = models._args(cell)
+    return run_model(
+        model,
+        stim,
+        start,
+        stop,
+        amp,
+        node,
+        t_end,
+        v0,
+        input_node,
+        syn,
+        input_node2=input_node2,
+        **model_kw,
         **kw,
     )
 

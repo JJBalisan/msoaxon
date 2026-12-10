@@ -52,6 +52,7 @@ from msoaxon import (
     _parallel,
     _solve,
     measure,
+    models,
     synaptic,
 )
 
@@ -1808,3 +1809,510 @@ def prepulse_thresholds(
     ]
     th = _parallel.map_tasks(_threshold_task, tasks, workers, executor)
     return th[0], np.array(th[1:])
+
+
+# The new API (plan row 15a): the functions above under new names, taking a
+# models.Multi or models.Two; each computes what its old function does.
+
+
+def coincident_threshold(
+    cell: models.Cell,
+    delay: float = 0.0,
+    *,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    guess: float = 50.0,
+    ceiling: float = 2000.0,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+    criterion: Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+) -> float:
+    """The smallest EPSG-pair peak that spikes at `delay` [nS]: threshold().
+
+    A search of about 10 runs; see threshold() for arguments and errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return threshold(
+        model,
+        delay,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        rel_tol,
+        guess,
+        ceiling,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=events,
+    )
+
+
+def coincident_threshold_curve(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    *,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+    criterion: Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+) -> np.ndarray:
+    """coincident_threshold at each delay, in parallel: threshold_curve()."""
+    model, v0, node, kw = models._args(cell)
+    return threshold_curve(
+        model,
+        delays,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        rel_tol,
+        workers,
+        executor,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=events,
+    )
+
+
+def threshold_curve_width(
+    delays: Sequence[float] | np.ndarray,
+    thresholds: Sequence[float] | np.ndarray,
+    margin: float,
+) -> float:
+    """The window width [ms] read off a threshold curve: half_width()."""
+    return half_width(delays, thresholds, margin)
+
+
+class Window(NamedTuple):
+    """coincidence_window's result."""
+
+    width: float  # [ms]; nan if the input still spikes at max_delay
+    th0: float  # the threshold the margin is taken from [nS]
+
+
+def coincidence_window(
+    cell: models.Cell,
+    margin: float,
+    *,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    delay_tol: float = 1e-4,
+    max_delay: float = 1.0,
+    threshold0: float | None = None,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+    criterion: Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+    dt_inh: float | None = None,
+    inh: synaptic.Inhibition | None = None,
+) -> Window:
+    """The coincidence-window width at `margin` (about 20 runs): window()."""
+    model, v0, node, kw = models._args(cell)
+    return Window(
+        *window(
+            model,
+            margin,
+            node,
+            v0,
+            epsg_tau,
+            kw,
+            rel_tol,
+            delay_tol,
+            max_delay,
+            threshold0,
+            stim=stim,
+            input_node=input_node,
+            input_node2=input_node2,
+            criterion=criterion,
+            events=events,
+            dt_inh=dt_inh,
+            inh=inh,
+        )
+    )
+
+
+class LowestThreshold(NamedTuple):
+    """lowest_threshold's result."""
+
+    delay: float  # where the threshold is lowest [ms]; nan if none
+    threshold: float  # the threshold there [nS]; inf if none
+
+
+def lowest_threshold(
+    cell: models.Cell,
+    *,
+    events: synaptic.EventsLike | None = None,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    span: float = 0.5,
+    delay_tol: float = 2e-3,
+    criterion: Criterion = FACTOR,
+) -> LowestThreshold:
+    """The delay of an event source's lowest threshold: best_delay()."""
+    model, v0, node, kw = models._args(cell)
+    return LowestThreshold(
+        *best_delay(
+            model,
+            node,
+            v0,
+            epsg_tau,
+            kw,
+            rel_tol,
+            span,
+            delay_tol,
+            events=events,
+            criterion=criterion,
+        )
+    )
+
+
+def coincidence_window_edges(
+    cell: models.Cell,
+    margin: float,
+    *,
+    events: synaptic.EventsLike,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    delay_tol: float = 1e-4,
+    max_delay: float = 1.0,
+    reference: tuple[float, float] | None = None,
+    criterion: Criterion = FACTOR,
+) -> WindowEdges:
+    """Both edges of an event source's window on a signed delay: window_edges().
+
+    A LowestThreshold serves as `reference`.
+    """
+    model, v0, node, kw = models._args(cell)
+    return window_edges(
+        model,
+        margin,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        rel_tol,
+        delay_tol,
+        max_delay,
+        reference,
+        events=events,
+        criterion=criterion,
+    )
+
+
+def axon_spike_height(
+    cell: models.Cell,
+    *,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+) -> float:
+    """The spike's peak axon - soma [mV], cached: spike_height()."""
+    model, v0, node, kw = models._args(cell)
+    return spike_height(
+        model,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+    )
+
+
+def spike_criterion(
+    criterion: Criterion,
+    cell: models.Cell,
+    *,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+) -> float:
+    """A spike criterion in mV for cell: resolve_criterion()."""
+    model, v0, node, kw = models._args(cell)
+    return resolve_criterion(
+        criterion,
+        model,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+    )
+
+
+def calibrated_gna2(
+    target: float,
+    cell: models.Two,
+    *,
+    delay: float = 0.0,
+    bracket: tuple[float, float] = (1.0, 1000.0),
+    rel_tol: float = 1e-4,
+    ceiling: float | None = None,
+    samples: int = 9,
+) -> GNa2Calibration:
+    """The gNa2 [nS] at which cell's threshold is `target`: calibrate_gna2().
+
+    cell.params may not hold gNa2; see calibrate_gna2() for the arguments
+    and errors, and a TypeError if cell is not a Two.
+    """
+    if not isinstance(cell, models.Two):
+        raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+    _, v0, node, kw = models._args(cell)
+    return calibrate_gna2(
+        target,
+        node,
+        v0,
+        delay=delay,
+        model_kw=kw,
+        bracket=bracket,
+        rel_tol=rel_tol,
+        ceiling=ceiling,
+        samples=samples,
+    )
+
+
+def spike_probability(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    amplitude: float,
+    *,
+    n_trials: int = 200,
+    amp_cv: float = 0.03,
+    jitter: float = 0.015,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    seed: int = 0,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+    criterion: Criterion = FACTOR,
+    events: synaptic.EventsLike | None = None,
+    dt_inh: float | None = None,
+    inh: synaptic.Inhibition | None = None,
+    inh_jitter: float | None = None,
+) -> np.ndarray:
+    """The fraction of noisy trials that spike, per delay.
+
+    n_trials runs per delay; see probability_trials().
+    """
+    model, v0, node, kw = models._args(cell)
+    return probability_trials(
+        model,
+        delays,
+        amplitude,
+        n_trials,
+        amp_cv,
+        jitter,
+        node,
+        v0,
+        epsg_tau,
+        kw,
+        seed,
+        workers,
+        executor,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=events,
+        dt_inh=dt_inh,
+        inh=inh,
+        inh_jitter=inh_jitter,
+    )
+
+
+def spiking_trials(
+    cell: models.Cell,
+    event_lists: Sequence[Sequence[synaptic.Event]],
+    *,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+) -> np.ndarray:
+    """Which trials spike, one run per event list: trial_spikes()."""
+    model, v0, node, kw = models._args(cell)
+    return trial_spikes(
+        model,
+        event_lists,
+        node,
+        v0,
+        kw,
+        workers,
+        executor,
+        criterion=criterion,
+    )
+
+
+def bilateral_spike_probability(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    *,
+    n_trials: int = 50,
+    repeats: int = 1,
+    seed: int = 0,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+    **drive: Any,
+) -> np.ndarray:
+    """Spike probability per delay for two sides of random fibres.
+
+    bilateral_probability(); `drive` holds synaptic.bilateral_events
+    arguments (n, g, jitter, ...). Shape (repeats, len(delays)).
+    """
+    model, v0, node, kw = models._args(cell)
+    return bilateral_probability(
+        model,
+        delays,
+        n_trials,
+        repeats,
+        node,
+        v0,
+        kw,
+        seed,
+        workers,
+        executor,
+        criterion=criterion,
+        **drive,
+    )
+
+
+class FibreWindow(NamedTuple):
+    """fibre_window's result."""
+
+    probability: np.ndarray  # shape (repeats, len(delays))
+    summaries: list[dict[str, float]]  # measure.curve_summary per repeat
+
+
+def fibre_window(
+    cell: models.Cell,
+    delays: Sequence[float] | np.ndarray,
+    *,
+    n_fibres: int = 2,
+    jitter: float = 0.32,
+    n_trials: int = 50,
+    repeats: int = 5,
+    **kw: Any,
+) -> FibreWindow:
+    """The fibre-drive window over repeats: fibre_window_trials().
+
+    `kw` holds further bilateral_spike_probability arguments (g, seed,
+    workers, criterion, ...).
+    """
+    model, v0, node, model_kw = models._args(cell)
+    return FibreWindow(
+        *fibre_window_trials(
+            model,
+            delays,
+            n_fibres,
+            jitter,
+            n_trials,
+            repeats,
+            node=node,
+            v0=v0,
+            model_kw=model_kw,
+            **kw,
+        )
+    )
+
+
+class ItdTuning(NamedTuple):
+    """itd_tuning's result."""
+
+    probability: np.ndarray  # spike probability per ITD
+    summary: dict[str, float]  # measure.curve_summary of the curve
+
+
+def itd_tuning(
+    cell: models.Cell,
+    itds: Sequence[float] | np.ndarray | None = None,
+    *,
+    n_trials: int = 20,
+    n_syn: int = CASAREZ_N,
+    release_p: float = CASAREZ_P,
+    g: float = CASAREZ_G,
+    jitter: float = 0.1,
+    **kw: Any,
+) -> ItdTuning:
+    """A Casarez-style trial-based ITD tuning curve: itd_sweep().
+
+    `kw` holds further bilateral_spike_probability arguments (seed,
+    workers, criterion, nodes, ...).
+    """
+    model, v0, node, model_kw = models._args(cell)
+    return ItdTuning(
+        *itd_sweep(
+            model,
+            itds,
+            n_trials,
+            n_syn,
+            release_p,
+            g,
+            jitter,
+            node=node,
+            v0=v0,
+            model_kw=model_kw,
+            **kw,
+        )
+    )
+
+
+class PrepulseThresholds(NamedTuple):
+    """prepulse_coincident_thresholds' result [nS]."""
+
+    th0: float  # the pair's threshold with no pre-pulse
+    thresholds: np.ndarray  # with each pre-pulse; the rise is minus th0
+
+
+def prepulse_coincident_thresholds(
+    cell: models.Cell,
+    pre_dts: Sequence[float] = (-1.0, -0.75, -0.5),
+    *,
+    g_pre: float = 37.0,
+    delay: float = 0.0,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    rel_tol: float = 1e-4,
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    criterion: Criterion = FACTOR,
+) -> PrepulseThresholds:
+    """The EPSG-pair threshold after a preceding EPSG: prepulse_thresholds().
+
+    One threshold search per pre-pulse, and one without.
+    """
+    model, v0, node, kw = models._args(cell)
+    return PrepulseThresholds(
+        *prepulse_thresholds(
+            model,
+            pre_dts,
+            g_pre,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            kw,
+            rel_tol,
+            workers,
+            executor,
+            criterion=criterion,
+        )
+    )

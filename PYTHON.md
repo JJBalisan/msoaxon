@@ -85,10 +85,47 @@ The new names sit beside the old ones in their modules: `somatic.rheobase`
 → `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
 `SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
 `measure.passive_step` → `passive_response` (`Passive(rin_steady,
-rin_peak, tau)`).
+rin_peak, tau)`). In `coincidence`: `coincident_threshold`,
+`coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
+`coincidence_window` (`Window(width, th0)`), `lowest_threshold`
+(`best_delay`; `LowestThreshold(delay, threshold)`),
+`coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
+(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`; for
+trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
+`fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
+`prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
+`msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
+the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
+`step_response` (`Response(spiked, peak)`), `measure.train_rin` →
+`train_resistance` (`TrainResistance`), `measure.soma_on_grid` →
+`soma_voltage` (`SomaGrid(t, v)`), `measure.curve_summary` →
+`tuning_summary` (`Tuning`), `initiation.sustained_input` →
+`initiation_fractions` (a `Multi` only), `find_spikes` → `spike_sites`,
+`group_fractions` → `site_fractions` (`Spike` lists and `Fractions`, as
+before).
+In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
+`sine_threshold_current`, `epsg_train_threshold` →
+`epsg_train_threshold_conductance`, `scan` → `best_frequency` (`Scan`),
+`subthreshold` → `subthreshold_resonance_scan` (`SubthresholdResonance`),
+`spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
+`epsg_resonance_scan` (both `ThresholdResonance`),
+`sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
 the reference. Each returns exactly what its old function returns. The old
 names are unchanged; the remaining modules follow.
+
+`msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
+computes one of these over many cells (#88), a dict row per cell: `model`,
+the cell's fields, `seed`, the result's fields (or `value` for a float) and
+`error`, None unless that cell's run raised. Row i's seed is
+`np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
+the quantity's `seed=` when it takes one (None in the row otherwise), so
+the rows do not depend on `workers` and `quantity(cells[i],
+seed=rows[i]["seed"], **kw)` reruns row i.
+
+```python
+rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
+```
 
 ## Agreement contract
 

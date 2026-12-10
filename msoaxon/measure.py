@@ -180,6 +180,8 @@ def train_rin(
     probe_tau: tuple[float, float] = (2.0, 4.0),
     v0: float = -68.0,
     model_type: str = "active-full",
+    *,
+    node: int = 3,
     **model_kw: Any,
 ) -> dict[str, float]:
     """Measures the soma input resistance during an EPSC train.
@@ -207,6 +209,7 @@ def train_rin(
         probe_tau: The probe's (rise, decay) time constants [ms].
         v0: Initial potential [mV].
         model_type: Which channels are active.
+        node: The model's node (for "two", the compartment it stands for).
         **model_kw: Further run_model keywords (mem, morph, r1, ...).
 
     Returns:
@@ -249,7 +252,7 @@ def train_rin(
             0.0,
             0.0,
             1.0,
-            3,
+            node,
             t_end,
             v0,
             1,
@@ -296,4 +299,69 @@ def passive_response(
     model, v0, node, kw = models._args(cell)
     return Passive(
         **passive_step(model, v0, I=amp, n_grid=n_grid, node=node, **kw)
+    )
+
+
+class SomaGrid(NamedTuple):
+    """soma_voltage's result."""
+
+    t: np.ndarray  # the grid [ms]
+    v: np.ndarray  # soma voltage relative to rest on it [mV]
+
+
+def soma_voltage(
+    t: np.ndarray,
+    x: np.ndarray,
+    v0: float,
+    t0: float,
+    t1: float,
+    dt: float = 0.001,
+) -> SomaGrid:
+    """A run's soma voltage minus v0 on a uniform grid: soma_on_grid()."""
+    return SomaGrid(*soma_on_grid(t, x, v0, t0, t1, dt))
+
+
+class Tuning(NamedTuple):
+    """tuning_summary's result; see curve_summary()."""
+
+    peak: float
+    width: float  # full width at half maximum [x's unit]
+    centre: float  # midpoint of lo and hi
+    centroid: float  # probability-weighted mean of x
+    lo: float  # the half-maximum points
+    hi: float
+
+
+def tuning_summary(
+    x: np.ndarray | list[float], p: np.ndarray | list[float]
+) -> Tuning:
+    """A tuning curve's peak, half-width and centre: curve_summary()."""
+    return Tuning(**curve_summary(x, p))
+
+
+class TrainResistance(NamedTuple):
+    """train_resistance's result."""
+
+    rin_rest: float  # [MOhm]
+    rin_train: float  # [MOhm]
+    change: float  # rin_train / rin_rest - 1
+    depolarisation: float  # the train's own, at the probe's peak [mV]
+
+
+def train_resistance(
+    cell: models.Cell,
+    *,
+    rate: float = 300.0,
+    n: int = 10,
+    amp: float = 30.0,
+    probe: float = -100.0,
+    probe_tau: tuple[float, float] = (2.0, 4.0),
+) -> TrainResistance:
+    """Soma input resistance during an EPSC train: train_rin() on cell.
+
+    Four runs; see train_rin() for the protocol, arguments and errors.
+    """
+    model, v0, node, kw = models._args(cell)
+    return TrainResistance(
+        **train_rin(model, rate, n, amp, probe, probe_tau, v0, node=node, **kw)
     )

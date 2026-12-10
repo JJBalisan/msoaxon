@@ -16,6 +16,16 @@ moves and no computed result moves.
 
 ### Added
 
+- `msoaxon.batch(quantity, cells, *, seed, workers, executor, **kw)`, the
+  #88 batch entry point (plan row 15b; API8 (a), API9 (a)): one new-API
+  quantity over a list of `Multi`/`Two` cells, one task per cell through
+  `map_tasks`, a list of dict rows back in the order of the cells. A row
+  holds `model`, the cell's fields, `seed`, the result's fields (a
+  NamedTuple's, or `value`) and `error` (None, or the exception of that
+  cell's run, so one failed run does not lose the rest). Row i's seed is
+  `SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as `seed=`
+  when the quantity takes one, so rows do not depend on the workers and
+  each reruns alone (`tests/test_batch.py`).
 - The new Python API's first names (plan row 15b; options and JJ's answers
   in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
   `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
@@ -28,6 +38,47 @@ moves and no computed result moves.
   `mso_axon` and `two_cpt` take `tol=` (rtol = atol; None keeps `RTOL`),
   and `passive_step` takes `node=`, so the model objects reach them; their
   defaults are unchanged. No result moves.
+- New names in `coincidence`, thresholds and windows (15b): `threshold` →
+  `coincident_threshold`, `threshold_curve` → `coincident_threshold_curve`,
+  `half_width` → `threshold_curve_width`, `window` → `coincidence_window`
+  (returns `Window(width, th0)`), `best_delay` → `lowest_threshold`
+  (returns `LowestThreshold(delay, threshold)`), `window_edges` →
+  `coincidence_window_edges`, `spike_height` → `axon_spike_height`,
+  `resolve_criterion` → `spike_criterion`, `calibrate_gna2` →
+  `calibrated_gna2` (a `Two` only). Each returns exactly what its old
+  function returns, in native and exact mode
+  (`tests/test_api_coincidence.py`).
+- More of the new API's names, beside the old ones: `msoaxon.run(cell,
+  stim, start, stop, amp, t_end, ...)`, one run (`_dispatch.run_model`;
+  returns the model's `(t, x)`); `somatic.step_fires` and
+  `somatic.step_response` (returns `Response(spiked, peak)`);
+  `measure.train_resistance` (`TrainResistance`), `measure.soma_voltage`
+  (`SomaGrid`) and `measure.tuning_summary` (`Tuning`), for `train_rin`,
+  `soma_on_grid` and `curve_summary`; `initiation.initiation_fractions`
+  (a `Multi`), `initiation.spike_sites` and `initiation.site_fractions`,
+  for `sustained_input`, `find_spikes` and `group_fractions`, returning
+  `Fractions` and `Spike` as before. Each returns exactly what its old
+  function returns, in native and exact mode (`tests/test_api_cell.py`).
+  `train_rin` takes `node=`, and `sustained_input` takes `v0=`, `node=`
+  and `model_type=`, defaults unchanged. No result moves.
+- The resonance module's new names (plan row 15b), beside the old ones:
+  `resonance.soma_impedance`, `sine_threshold_current`,
+  `epsg_train_threshold_conductance`, `best_frequency` (returns `Scan`)
+  and, for `subthreshold`, `spike_resonance` and `epsg_resonance`,
+  `subthreshold_resonance_scan` (returns `SubthresholdResonance`),
+  `spike_resonance_scan` and `epsg_resonance_scan` (both return
+  `ThresholdResonance`), and the helpers `impedance_times` and
+  `epsg_train_events`. Each returns exactly what the old function returns,
+  in native and exact mode (`tests/test_api_resonance.py`). `impedance`
+  takes `node=` (default 3, as before), so `Two(node=...)` reaches it.
+- New names in `coincidence`, trials and sweeps (15b): `probability_trials`
+  → `spike_probability`, `trial_spikes` → `spiking_trials`,
+  `bilateral_probability` → `bilateral_spike_probability`,
+  `fibre_window_trials` → `fibre_window` (returns `FibreWindow(probability,
+  summaries)`), `itd_sweep` → `itd_tuning` (returns `ItdTuning(probability,
+  summary)`), `prepulse_thresholds` → `prepulse_coincident_thresholds`
+  (returns `PrepulseThresholds(th0, thresholds)`). Each returns exactly what
+  its old function returns for the same seed, in native and exact mode.
 - A Scott et al 2010 Na inactivation setting for both models (#79):
   `constants.NA_VHALF_SCOTT_2010` (-77 mV), `constants.NA_H_SLOPE` (7.77
   mV), `constants.NA_VHALF_DEFAULT` (-62.5 mV), and the presets
