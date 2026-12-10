@@ -115,10 +115,15 @@ def _respond(
     input_node2); factor is the resolved spike criterion [mV]. A source
     replaces the pair (site and start are then unused) and is run with
     I = 1 and the amplitude passed to it. With search, a pair's runs as
-    one native search (_dispatch.search), or None.
+    one native search (_dispatch.search), or None; a PairSource's too,
+    its pre-pulses and IPSG held at their peaks.
     """
     if source is not None:
-        return _dispatch.response(
+        if search and not isinstance(source, synaptic.PairSource):
+            return None  # a general source is a Python callable: no search
+        syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
+        run = _dispatch.search if search else _dispatch.response
+        out = run(
             model,
             "Events",
             0.0,
@@ -128,10 +133,14 @@ def _respond(
             T_END,
             v0,
             1,
-            synaptic.event_syn(source, delay, I, T_END),
+            syn,
             factor=factor,
             **model_kw,
         )
+        if search and out is not None:
+            # the probes scale the pair, the last two events, alone
+            out = out.hold(len(syn.events) - 2)
+        return out
     stim, input_node, input_node2 = site
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
@@ -304,10 +313,10 @@ def threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
-    # a pair's runs differ only in I: native mode runs the whole search in
-    # Rust, from one run's setup (_dispatch.search)
+    # a pair's (or a PairSource's) runs differ only in I: native mode runs
+    # the whole search in Rust, from one run's setup (_dispatch.search)
     search = None
-    if source is None and not guess > ceiling:  # a ceiling below: no run
+    if not guess > ceiling:  # a ceiling below: no run
         search = _respond(
             model,
             guess,
@@ -318,6 +327,7 @@ def threshold(
             site,
             model_kw,
             factor=factor,
+            source=source,
             search=True,
         )
     try:

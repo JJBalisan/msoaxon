@@ -396,6 +396,9 @@ pub(crate) struct EventInputs {
     pub(crate) scale_g: Vec<f64>,
     pub(crate) e_rev: Vec<f64>,
     pub(crate) w: Vec<Epsg>,
+    /// How many leading events `set_amp` leaves at their built peaks (a
+    /// pre-pulse or an IPSG that a search holds fixed); 0 scales them all.
+    pub(crate) held: usize,
 }
 
 impl EventInputs {
@@ -440,15 +443,29 @@ impl EventInputs {
             w: (0..count)
                 .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
                 .collect(),
+            held: 0,
         })
     }
 
     /// The run's `I` for a search's next run: every peak rescaled from the
     /// table, as building the stimulus with it would.
     pub(crate) fn set_amp(&mut self, amp: f64) {
-        for (s, g) in self.scale_g.iter_mut().zip(&self.g) {
+        for (s, g) in self.scale_g.iter_mut().zip(&self.g).skip(self.held) {
             *s = amp * g;
         }
+    }
+
+    /// Holds the first `n` events at their built peaks under `set_amp`, as
+    /// an event source run with I = 1 keeps the events it does not scale.
+    pub(crate) fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+        if n > self.g.len() {
+            return Err(CoreError::new(format!(
+                "cannot hold {n} of {} events",
+                self.g.len()
+            )));
+        }
+        self.held = n;
+        Ok(())
     }
 }
 
@@ -532,6 +549,15 @@ impl Stim {
             _ => return Err(CoreError::new("this stimulus has no amplitude to set")),
         }
         Ok(())
+    }
+
+    /// Holds an event list's first `n` peaks under `set_amp`; any other
+    /// stimulus is an error.
+    fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+        match self {
+            Stim::Events(e) => e.hold(n),
+            _ => Err(CoreError::new("only Events can hold events")),
+        }
     }
 
     /// Moves an EPSG pair's second EPSG to `stop`, as rebuilding the
@@ -1081,6 +1107,11 @@ impl MultiRhs {
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
     pub fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         self.stim.set_amp(amp)
+    }
+
+    /// Holds the first `n` events' peaks under `set_amp` (`Stim::hold`).
+    pub fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.stim.hold(n)
     }
 
     /// An EPSG pair's second onset for a delay search's next run
@@ -2224,6 +2255,7 @@ pub(crate) mod tests {
             scale_g: vec![100.0 * 1.0],
             e_rev: vec![0.0],
             w: vec![w],
+            held: 0,
         }));
         let pair = single(Stim::EpsgPair {
             start: 5.0,
@@ -2269,6 +2301,24 @@ pub(crate) mod tests {
         }
         .eval(4.0, &x, &mut quiet);
         assert_eq!(early, quiet);
+    }
+
+    #[test]
+    fn held_events_keep_their_peaks_under_set_amp() {
+        // a PairSource search: its pre-pulses and IPSG do not scale
+        let mut rhs = events_model(1.0);
+        rhs.hold_events(2).unwrap();
+        rhs.set_amp(3.0).unwrap();
+        let Stim::Events(ref e) = rhs.stim else {
+            unreachable!()
+        };
+        assert_eq!(e.scale_g, vec![60.0, 30.0, 3.0 * 40.0]);
+        assert!(rhs.hold_events(4).is_err());
+        let none = MultiRhs {
+            stim: Stim::None,
+            ..events_model(1.0)
+        };
+        assert!(none.clone().hold_events(0).is_err());
     }
 
     #[test]

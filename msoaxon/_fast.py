@@ -642,6 +642,16 @@ class NativeSearch:
             descent=float(descent),
         )
 
+    def hold(self, n: int) -> 'NativeSearch':
+        """Keeps the run's first n events at their peaks; returns self.
+
+        The amplitude then scales only the later events, as an event
+        source run with I = 1 scales only some (an "Events" run;
+        msoaxon_fast.Integrator.hold_events).
+        """
+        self._it.hold_events(int(n))
+        return self
+
     def halving(self, max_i: float, zoom: float) -> float:
         """BinarySearch.m's search over this run's amplitude.
 
