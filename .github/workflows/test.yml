@@ -39,15 +39,18 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       # the slow script tests don't depend on the Python version: run them on 3.12 only
-      - run: uv run pytest -q --cov --cov-report=term ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
+      # the 95% gate (pyproject.toml) is the coverage job's, on this job's
+      # 3.12 data combined with pytest-fast's: native-only lines run there
+      - run: uv run pytest -q --cov --cov-report=term --cov-fail-under=0 ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
         env:
           MPLBACKEND: Agg
-      # one table per run is enough; the matrix entries cover the same code
-      - name: Coverage summary
-        if: matrix.python-version == '3.12'
-        run: |
-          echo "## Coverage (Python ${{ matrix.python-version }})" >> "$GITHUB_STEP_SUMMARY"
-          uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
+      - if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-pure
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
 
   # the goldens hold on any hardware: prove it on arm64 too. One job only:
   # macOS minutes bill at 10x on private repos
@@ -99,7 +102,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, timeout: 15, lint: true, pytest-args: ""}
+          # cov: this entry's coverage data goes to the coverage job
+          - {os: ubuntu-24.04, timeout: 15, lint: true, cov: true, pytest-args: ""}
           - {os: macos-26, timeout: 15, lint: true, pytest-args: ""}
           # the slow script tests are OS-independent (see pytest-windows)
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
@@ -188,9 +192,16 @@ jobs:
             th = {m: coincidence.threshold("multi", 0.1, model_kw={"mode": m}) for m in _fast.MODES}
             sc = {p: _fast.self_check(64, p) for p in _fast.PORTS}
             print(f"self_check {sc}; threshold(delay 0.1) {th}")
-      - run: uv run pytest -q ${{ matrix.pytest-args }}
+      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.cov && '--cov --cov-report= --cov-fail-under=0' || '' }}
         env:
           MPLBACKEND: Agg
+      - if: matrix.cov
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-fast
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
       # #28 parity harness: the Python reference against the port through
       # the binding (PR 5's whole-run driver). Must report the port test
       # PASSED: a SKIP fails this step.
@@ -199,3 +210,32 @@ jobs:
         run: |
           uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
           grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
+
+  # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
+  # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
+  # fail_under applies to their combined data. Runs even when another
+  # matrix entry failed, so a red macOS or Windows job does not skip it;
+  # a missing data file fails it.
+  coverage:
+    needs: [pytest, pytest-fast]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: coverage-data
+      - run: uv run coverage combine coverage-data/coverage-pure/.coverage coverage-data/coverage-fast/.coverage
+      - name: Coverage summary
+        run: |
+          echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --no-skip-covered --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
+      - run: uv run coverage report
