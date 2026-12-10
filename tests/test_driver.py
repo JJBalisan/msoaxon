@@ -7,6 +7,8 @@ agree to the bit, for every golden case and every stop, so moving the loop
 changes no step, and the Rust loop is the one that runs.
 """
 
+import functools
+
 import numpy as np
 import pytest
 import test_golden
@@ -254,6 +256,115 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
         want = coincidence.window(model, margin, threshold0=th0, **kw)
     np.testing.assert_array_equal(got, want)  # nan == nan here
     assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
+
+
+# (model, threshold keywords, amp_cv, jitter, seed): pairs into each model at
+# other nodes, a bilateral pair, trials without noise, and off rest
+TRIALS = [
+    ("multi", {}, 0.03, 0.015, 0),
+    ("two", {}, 0.03, 0.015, 1),
+    ("two", {"node": 5}, 0.0, 0.0, 0),
+    ("multi", {"input_node": 2}, 0.0, 0.0, 3),
+    ("two", {"v0": -60.0}, 0.03, 0.015, 4),
+    ("multi", THRESHOLDS[-1][-1], 0.05, 0.02, 2),
+]
+
+
+def _trial_hits(fn, monkeypatch):
+    """fn() with every trial's yes/no, chunk by chunk, recorded."""
+    hits, real = [], coincidence._trial_chunk
+
+    def spy(args):
+        hits.extend(real(args))
+        return hits[len(hits) - len(args[1]) :]
+
+    monkeypatch.setattr(coincidence, "_trial_chunk", spy)
+    return fn(), hits
+
+
+@pytest.mark.parametrize(("model", "kw", "cv", "jitter", "seed"), TRIALS)
+def test_the_rust_pair_trials_are_pythons_to_the_bit(
+    model, kw, cv, jitter, seed, monkeypatch
+):
+    # PR 14c: probability_trials' pair trials, a chunk per Rust call
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    th0 = coincidence.threshold(model, 0.0, rel_tol=1e-3, **kw)
+    delays = [-0.1, 0.0, 0.05, 0.2]
+    kw = {"seed": seed, "workers": 1, **kw}
+
+    def trials():
+        return coincidence.probability_trials(
+            model, delays, th0, 6, cv, jitter, **kw
+        )
+
+    def no_decision(*args):
+        raise AssertionError("a trial crossed the binding")
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.Native, "decide_segments", no_decision)
+        got, hits = _trial_hits(trials, m)
+    with monkeypatch.context() as m:  # every trial from Python, as before
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        want, want_hits = _trial_hits(trials, m)
+    assert len(hits) == 24 and hits == want_hits
+    np.testing.assert_array_equal(got, want)
+    assert 0 < sum(hits) < 24
+
+
+@pytest.mark.parametrize("settled", [True, False])
+@pytest.mark.parametrize(
+    ("model", "v0", "tau", "kw"),
+    [
+        ("multi", -68.0, synaptic.EPSG_TAU, {}),
+        ("two", -68.0, synaptic.EPSG_TAU, {}),
+        ("multi", -60.0, (0.2, 0.76), {"model_type": "active-sodium"}),
+    ],
+)
+def test_a_trial_chunk_is_each_trials_run(
+    settled, model, v0, tau, kw, monkeypatch
+):
+    # hand-picked (amp, t1, t2): either order, coincident, an onset at 0
+    # (no quiet prefix), one after the window, a threshold to 1e-9 (a knife
+    # edge), and, with tau (0.2, 0.76), runs that stop settled before T_END
+    # though the chunk's first run (at START) has no settled stop
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
+    th = functools.partial(
+        coincidence.threshold, model, v0=v0, epsg_tau=tau, model_kw=kw
+    )
+    th0, edge = th(0.0, rel_tol=1e-3), th(0.25, rel_tol=1e-9)
+    trials = [
+        (1.05 * th0, 5.0, 5.0),
+        (1.05 * th0, 5.3, 5.01),
+        (1.05 * th0, 5.01, 5.3),
+        (1.2 * th0, 0.0, 0.1),
+        (0.98 * th0, 4.98, 5.0),
+        (1.05 * th0, 6.0, 7.5),
+        (3.0 * th0, 7.5, 6.0),
+        (edge, 5.0, 5.25),
+        (0.9 * th0, 2.0, 2.1),
+        (0.5 * th0, 1.2, 1.0),
+    ]
+    run = (3, v0, tau, ("EPSGpair", 1, None), kw, 10.0)
+    search = coincidence._respond(model, 1.0, 0.0, *run[:-1], search=True)
+    got = search.pair_trials(tau, trials, settled)
+    want = [
+        _dispatch.run_model(
+            model, "EPSGpair", min(t1, t2), max(t1, t2), amp, 3,
+            coincidence.T_END, v0, 1,
+            synaptic.SynParams(t_end=coincidence.T_END, epsg_tau=tau),
+            stop_on_spike=10.0, stop_when_settled=settled, _decide=True, **kw,
+        )[::2]  # (spiked, t_last)
+        for amp, t1, t2 in trials
+    ]  # fmt: skip
+    assert got == want and 0 < sum(s for s, _ in got) < len(got)
+    assert any(t < coincidence.T_END for s, t in got if not s) == settled
+    assert coincidence._trial_chunk((model, trials, *run)) == [
+        coincidence._trial((model, *t, *run)) for t in trials
+    ]
+    search.quiet = None
+    with pytest.raises(ValueError, match="needs a run with a quiet prefix"):
+        search.pair_trials(tau, trials, settled)
 
 
 @pytest.mark.parametrize("stim", ["step", "ramp", "sine", "EPSGpair"])

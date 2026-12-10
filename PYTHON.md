@@ -455,7 +455,9 @@ right-hand side, with the values of `_bisect.smallest_crossing` over
 (`Integrator.halving`), `somatic.rheobase`'s step search and
 `resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
 the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
-rebuilds the run's edges and settled stop as Python would. An event-driven
+rebuilds the run's edges and settled stop as Python would, and
+`probability_trials`' pair trials run 16 to a call (`Integrator.pair_trials`),
+each moving both onsets and solving its own quiet prefix. An event-driven
 search (`events=`, `window_edges`, `best_delay`) still probes from Python,
 except a `coincidence.threshold` over a `synaptic.PairSource` (as
 `prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their

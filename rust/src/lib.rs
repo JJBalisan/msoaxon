@@ -400,6 +400,28 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::pair_trials`.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials(
+        &mut self,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        epsg_tau: (f64, f64),
+        trials: &[(f64, f64, f64)],
+        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+            AnyIntegrator::Two(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+        }
+    }
+
     fn nnz(&self) -> usize {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
@@ -630,6 +652,48 @@ impl Integrator {
             it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search)
         });
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+    }
+
+    /// `probability_trials`' EPSG-pair trials, every run in Rust
+    /// (`integrate::Integrator::pair_trials`): per (amp, t1, t2) this run
+    /// with its amplitude and onsets set, from y0 at 0, or from `quiet`'s
+    /// run_segments(y0, [0, b], ...) when the onsets leave a quiet prefix
+    /// [0, b]; spike and settled as in delay_crossing (settled: whether the
+    /// caller stops settled runs). Returns each trial's (spiked, t_last);
+    /// raises as run_segments does.
+    #[pyo3(signature = (y0, t_end, rtol, atol, max_step, spike, settled, epsg_tau, trials, quiet))]
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        t_end: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        epsg_tau: (f64, f64),
+        trials: Vec<(f64, f64, f64)>,
+        quiet: Bound<'py, Integrator>,
+    ) -> PyResult<Vec<(bool, f64)>> {
+        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let stops = (events.spike.expect("given"), settled);
+        let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
+        if std::ptr::eq(quiet, self) {
+            return Err(PyValueError::new_err("quiet must be another integrator"));
+        }
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut q = quiet.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let none = integrate::Events::default();
+            let prefix = |b: f64| {
+                let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
+                Ok(run.y[run.y.len() - y0.len()..].to_vec())
+            };
+            it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix)
+        });
+        found.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
