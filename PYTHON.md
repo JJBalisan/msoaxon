@@ -60,7 +60,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
 | `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
 
-## The new API (in progress)
+## The new API
 
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
@@ -381,12 +381,14 @@ index). To enable it:
 The first upload of a version is final: PyPI never accepts the same file
 name twice, so a re-run of a published tag fails at the upload.
 
-`mso_axon(..., mode=...)` picks the right-hand side; `_dispatch.run_model`
-passes `mode` on, so it also works in `model_kw`
-(`coincidence.threshold("multi", 0.1, model_kw={"mode": "exact"})`) and
-`measure.passive_step(..., mode=...)`. `two_cpt(..., mode=...)` takes the same
-modes (#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and the table below
-holds for it with `two._rhs` in place of `multi._rhs`.
+`MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
+(API7 (a)): `MSOAXON_MODE=exact` runs
+`coincidence.coincident_threshold(msoaxon.Multi(), 0.1)` on the reference.
+`mso_axon(..., mode=...)` and `two_cpt(..., mode=...)` keep the argument, and
+so do the deprecated old names until 2.0.0 (`coincidence.threshold("multi",
+0.1, model_kw={"mode": "exact"})`). Both models take the same modes
+(#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and
+the table below holds for it with `two._rhs` in place of `multi._rhs`.
 
 | `mode` | Right-hand side |
 |---|---|
@@ -469,9 +471,9 @@ right-hand side and `mode="exact"` the numpy reference, by argument or
 [a, b]: diffsol: ...")`, as scipy's does.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
-and builds the two event closures; `_solve.integrate` hands
-every segment after the cached prefix to `_fast.Native.run_segments`, one call
-to `msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
+and builds the two event closures; `_solve.integrate` hands every segment after
+the cached prefix to `_fast.Native.run_segments`, one call to
+`msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
 Rust then runs the segment loop: each segment from the last state of the one
 before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
@@ -479,35 +481,36 @@ start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_fast.Integrator.quiet_prefix`,
 `rust/msoaxon-core/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
-compared by their bits. The dict keeps its own 64 for fast and exact mode, so
-a process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
+compared by their bits. The dict keeps its own 64 for fast and exact mode, so a
+process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
 `_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
-(spiked, peak, t_last), so no trajectory crosses the binding. The
-EPSG-pair searches of `coincidence.threshold` (and `threshold_curve`) go
-further still: their runs differ only in the amplitude, so Python sets up one
-run (`_dispatch.search`) and Rust runs the whole search
-(`Integrator.smallest_crossing`), setting each probe's amplitude on the same
-right-hand side, with the values of `_bisect.smallest_crossing` over
-`response` to the bit; `threshold.binary_search`'s halving searches
-(`Integrator.halving`), `somatic.rheobase`'s step search and
-`resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
-the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
+(spiked, peak, t_last), so no trajectory crosses the binding. The EPSG-pair
+searches of `coincidence.coincident_threshold` (and
+`coincident_threshold_curve`) go further still: their runs differ only in the
+amplitude, so Python sets up one run (`_dispatch.search`) and Rust runs the
+whole search (`Integrator.smallest_crossing`), setting each probe's amplitude
+on the same right-hand side, with the values of `_bisect.smallest_crossing`
+over `response` to the bit; `threshold.binary_search`'s halving searches
+(`Integrator.halving`), `somatic.rheobase_current`'s step search and
+`resonance`'s sine and EPSG-train thresholds likewise.
+`coincidence.coincidence_window`'s delay search is run the same way
+(`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would, and
-`probability_trials`' pair trials run 16 to a call (`Integrator.pair_trials`),
+`spike_probability`'s pair trials run 16 to a call (`Integrator.pair_trials`),
 each moving both onsets and solving its own quiet prefix. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python,
-except a `coincidence.threshold` over a `synaptic.PairSource` (as
-`prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
-peaks while each probe sets the pair's (`Integrator.hold_events`).
-`coincidence.trial_spikes`' trials run in Rust a task at a time
-(`Integrator.event_trials`): each sets its event list on one run and
-rebuilds the edges, quiet prefix and settled stop as Python would.
-`initiation.find_spikes`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
-so does `coincidence.half_width` (`half_width`, numpy's width or error). The
-integrator is built once per right-hand side and reused for every
+search (`events=`, `coincidence_window_edges`, `lowest_threshold`) still probes
+from Python, except a `coincident_threshold` over a `synaptic.PairSource` (as
+`prepulse_coincident_thresholds` runs): Rust holds its pre-pulses and IPSG at
+their peaks while each probe sets the pair's (`Integrator.hold_events`).
+`coincidence.spiking_trials`' trials run in Rust a task at a time
+(`Integrator.event_trials`): each sets its event list on one run and rebuilds
+the edges, quiet prefix and settled stop as Python would.
+`initiation.spike_sites`, which reads where each spike started from a run's
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and so
+does `coincidence.threshold_curve_width` (`half_width`, numpy's width or
+error). The integrator is built once per right-hand side and reused for every
 segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
@@ -621,54 +624,78 @@ search decision that the settled stop changes.
 
 ## Port contract
 
-[Issue #28](https://github.com/JJBalisan/msoaxon/issues/28)
-plans a Rust port with its own integrator; Python stays the reference. What the
-tests hold a new integrator to:
+[Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
+a Rust crate (plan: `docs/design/rust-port.md`; decisions:
+`docs/design/rust-port-decisions.md`). The crate is the primary interface
+and Python is a front end over it (A2); `mode="exact"`, the numpy and scipy
+code, stays the reference until 2.0.0 removes it with the old API names
+(A3, D3a, N1a).
+
+**Layout.** `rust/msoaxon-core` holds the models and everything that runs
+them, with no pyo3 (`cargo tree -p msoaxon-core` shows none): both
+right-hand sides and their analytic Jacobians (`core.rs`, `two.rs`), the
+BDF integrator and the whole-run driver (`integrate.rs`), the segment rules
+(`segments.rs`: breakpoints, input end, the quiet-prefix test), the
+quiet-prefix cache (`quiet.rs`), the searches (`searches.rs`: the
+predictive and halving searches behind `coincident_threshold`,
+`rheobase_current`, `binary_search` and the resonance thresholds), the
+not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
+(`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
+and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
+`msoaxon_fast`, built by maturin as the `fast` extra. What stays in Python
+by decision: plotting, the builders (`multi.membrane`, `two.get_params`,
+`synaptic`), the scripts (A7, D5); the Synaptic tables and every seed,
+drawn in Python and passed to the crate as inputs (A6); `measure`, which
+only reads finished runs (row 13, dropped); and the event-source searches
+`lowest_threshold` and `coincidence_window_edges`, whose probes call a
+Python callable (row 10b, skipped).
+
+**Parity.** Native mode, the crate, is held to the reference by the checks
+P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
+approved (D8). `scripts/parity.py` writes the reference fixtures with their
+provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
+the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
+checks native against them (`uv sync --extra fast`, then `uv run pytest
+tests/test_parity.py -n 0 -rxXs`). P2 and P3f run at solver tolerance
+1e-11 (`Multi(tol=1e-11)`), where both modes agree (JJ, 7 Dec 2026). P3g's
+reference is `scripts/publish_tables.py`'s native run.
 
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
 (`_dv` against `_rhs`, bit for bit), the step-time prefix checks in
-`tests/test_analysis.py` and `tests/test_coverage.py` (events must never alter
-the steps, as scipy's do not), the default-membrane check in
-`tests/test_somatic.py`, and `tests/test_solve.py`.
+`tests/test_analysis.py` and `tests/test_coverage.py` (events must never
+alter the steps), the default-membrane check in `tests/test_somatic.py`,
+and `tests/test_solve.py`.
 
-**Retire or move:** the bitwise tests in `tests/test_fast.py` compare the Rust
-RHS with the numpy one through scipy, so they become an RHS-only comparison.
-`tests/test_golden.py`'s exact `t_last ==` needs the port to land on `t_end`.
+**Can flip with another step sequence** (JJ decides, nobody loosens; A9):
+the 28 jpg-grid halvings in `tests/test_coverage.py`, the one-flip budget
+at rel 2e-4 in `tests/test_analysis.py` and `tests/test_scripts.py`, and
+the somatic table in `tests/test_somatic.py`. The four-digit
+`passive_step` pins in `tests/test_measure.py` and `tests/test_analysis.py`
+run `mode="exact"`: their response is a microvolt difference of two runs,
+and native's steps move `rin_peak` by about 1e-3, past those digits but not
+the published ones.
 
-**Can flip with another step sequence** (JJ decides, nobody loosens): the 28
-jpg-grid halvings in `tests/test_coverage.py`, the one-flip budget at rel 2e-4
-in `tests/test_analysis.py` and `tests/test_scripts.py`, and the somatic table
-in `tests/test_somatic.py` (per-point tolerances from the `max_step` spread, see
-"How stable the numbers are"). The four-digit `measure.passive_step` pins in
-`tests/test_measure.py` and `tests/test_analysis.py` run `mode="exact"`: their
-response is a microvolt difference of two runs, and native's steps move
-`rin_peak` by about 1e-3, past those digits but not the published ones.
+**Retire or move** with the exact paths (D3a): the bitwise tests in
+`tests/test_fast.py` compare the Rust right-hand sides with the numpy ones
+through scipy, so they become a right-hand-side-only comparison;
+`tests/test_golden.py`'s exact `t_last ==` holds because native lands on
+`t_end`.
 
-**Python-only behaviour to reproduce, or keep in Python:**
+**Reproduced from Python, to the bit where it is tested:** the not-a-knot
+`CubicSpline` of `spike_amplitude` (scipy's `dgtsv` slopes and libm `pow`
+copied; bit-equal on linux x86_64 from four points up); `breakpoints()`,
+`input_end()` and `pre_stimulus_is_quiet()` per stimulus
+(`tests/test_segments.py`, P5); `interp_g` as `np.interp` with left = right = 0
+and `epsg_unitary`'s `-0.0` before onset; `matlab_round`; the probe sequences
+of `_bisect`'s searches (P7). Events stop on a rising root inside the last
+accepted step, as solve_ivp's do; `settled_event` jumps from -1 to +1, and the
+spike decision tells the stops apart by the final state, at `0.75 * factor`.
 
-- `spike_amplitude`: a not-a-knot `CubicSpline` on a float `np.arange` grid at
-  1 µs, after the `np.diff(t) > 0` filter. Ported (`msoaxon-core`'s `spline`,
-  native mode): scipy's slopes come from LAPACK's `dgtsv`, and its `x**2` is
-  libm's `pow`, which can be an ulp from `x * x`; with both copied the port
-  agrees to the bit on linux x86_64 from four points up.
-- Events: brentq on BDF's dense output. `settled_event` jumps from -1 to +1;
-  `spikes()` tells the stops apart by the final state, at `0.75 * factor`.
-- `breakpoints()`: a set, strictly inside `(0, t_end)`, plus 5.0 and
-  `stop + 5.0` for ramps. `input_end()`: one rule per stimulus.
-  `pre_stimulus_is_quiet()`: `cuts[0] <= min(start, stop)`, and `two_cpt` keeps
-  step, Synaptic and SynapticPair out of the shared prefix (`mso_axon` does
-  not). All pinned in `tests/test_solve.py`.
-- `interp_g` is `np.interp` with left = right = 0. `epsg_unitary` gives `-0.0`
-  for -70 ms < t < 0, which the bitwise tests rely on.
-- `matlab_round`, `half_width`, `passive_step`, `soma_on_grid`, the golden
-  sampler; no `first_step`, `jac_sparsity` with column grouping, every accepted
-  step as output.
-
-**Scope:** the Synaptic tables come from numpy's PCG64 and `np.convolve`, whose
-streams are not stable across releases, so the port takes the table as an input.
-`two._rhs` has no Rust counterpart: whether `two_cpt` is in scope is open.
-`uv.lock` pins two dependency sets (numpy 2.4.6 / scipy 1.17.1 below Python
-3.12, 2.5.3 / 1.18.1 above), so "the Python reference" is itself two.
+**Scope:** the Synaptic tables come from numpy's PCG64 and `np.convolve`,
+whose streams are not stable across releases, so the crate takes the table
+as an input. `uv.lock` pins two dependency sets (numpy 2.4.6 / scipy 1.17.1
+below Python 3.12, 2.5.3 / 1.18.1 above), so "the Python reference" is
+itself two.
 
 ## Validation
 
