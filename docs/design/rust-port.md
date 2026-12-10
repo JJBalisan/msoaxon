@@ -6,6 +6,29 @@ kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6
 and Q4 went against this plan's first recommendation, and sections 3-6
 follow the answers.
 
+## Progress (10 Dec 2026)
+
+Rows of the PR table in section 4 and the PRs that carried them:
+
+| Row | Merged | Row | Merged |
+|---|---|---|---|
+| 1 | #180 | 11 | #202 |
+| 2 | #184, #185, #191 | 12 | #201 |
+| 3 | #192 | 13 | dropped |
+| 4 | #193 | 14 | #200 |
+| 5 | #195 | 14a | #204 |
+| 6 | #196 | 14b | #205 |
+| 7 | #197 | 14c | #210, #218, #215 |
+| 8 | #194 | 14d | #208, #211 |
+| 9 | #198 | 15a | #207 |
+| 10 | #199 | 15b | #209, #212, #213, #214, #216, #217 |
+| 10b | skipped | 15c, 16 | not started |
+
+Open follow-ups: #219 (test gaps), #220 (`PairSource` subclass
+assumption), #222 (macOS CI runners), and #224 (the pure-Python macOS
+and Windows jobs' 10-minute limit, which the 15b tests now exceed). The
+coverage gate counts the pure-Python and native jobs together since #223.
+
 ## 0. Where the port stands today
 
 The issue body (12 Oct 2026) describes a Python package with only the
