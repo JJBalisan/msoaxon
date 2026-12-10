@@ -1110,7 +1110,9 @@ impl<R: Model> Integrator<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::tests::{events_model, model, pair_model, state, step_model, synaptic_model};
+    use crate::core::tests::{
+        events_model, events_table, model, pair_model, state, step_model, synaptic_model,
+    };
     use crate::core::tree_jac_sparsity;
 
     const N: usize = 7 * 45;
@@ -1160,6 +1162,47 @@ mod tests {
         let got = run(&mut set, &state(), 10.0, 1.0, &ev);
         assert_eq!(got, run(&mut built, &state(), 10.0, 1.0, &ev));
         assert!(step_model(1.0).set_stop(stop).is_err());
+    }
+
+    #[test]
+    fn setting_the_events_is_building_with_them() {
+        // trial_spikes' trials (event_trial) change only the event table
+        let ev = Events::default();
+        let mut other = events_table();
+        (other.t, other.k) = (vec![6.0, 5.1, 0.0], vec![2, 0, 30]);
+        let mut set = Integrator::new(events_model(3.0)).unwrap();
+        set.problem.eqn.rhs.set_events(&other).unwrap();
+        let mut built = Integrator::new(events_model(3.0)).unwrap();
+        let want = run(&mut built, &state(), 7.0, 1.0, &ev);
+        assert_ne!(run(&mut set, &state(), 7.0, 1.0, &ev), want);
+        set.problem.eqn.rhs.set_events(&events_table()).unwrap();
+        assert_eq!(run(&mut set, &state(), 7.0, 1.0, &ev), want);
+        // a trial reads the same after another trial's table
+        let stops = (
+            Spike {
+                axon_col: 2,
+                factor: 20.0,
+            },
+            true,
+        );
+        let tols = (TOL, TOL, 1.0);
+        let trial = |it: &mut Integrator| {
+            it.event_trial(
+                &events_table(),
+                &state(),
+                10.0,
+                tols,
+                stops,
+                |_| Ok(state()),
+            )
+            .unwrap()
+        };
+        let want = trial(&mut built);
+        set.problem.eqn.rhs.set_events(&other).unwrap();
+        assert_eq!(trial(&mut set), want);
+        other.k[0] = 45;
+        assert!(set.problem.eqn.rhs.set_events(&other).is_err());
+        assert!(step_model(1.0).set_events(&other).is_err());
     }
 
     #[test]

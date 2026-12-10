@@ -1691,7 +1691,7 @@ pub(crate) mod tests {
 
     /// An EPSG at the soma, a slower IPSG-like event at compartment 10 that
     /// starts first, and a second soma event.
-    fn events_table() -> EventTable {
+    pub(crate) fn events_table() -> EventTable {
         EventTable {
             t: vec![5.0, 4.8, 5.2],
             k: vec![0, 10, 0],
