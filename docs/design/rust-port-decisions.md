@@ -122,8 +122,38 @@ inputs (A6).
 
 ## Open questions for JJ
 
-None open: D1-D9, Q1-Q6 and N1-N4 are answered (above). New ones go here
-as they come up.
+D1-D9, Q1-Q6 and N1-N4 are answered (above). None pending.
+
+## The new Python API (plan row 15a): answered by JJ, 9 Dec 2026
+
+Options in `docs/design/api-options.md`. 15b and 15c follow these.
+
+| # | Decision | JJ's answer |
+|---|---|---|
+| API1 | Scope | (c) a new name for every public function (about 40), not only a core |
+| API2 | Where the names live | (c) inside today's topic modules (`coincidence`, `somatic`, ...) |
+| API3 | Naming | (a) name the quantity (`rheobase`, `coincident_threshold`, `coincidence_window`, ...) |
+| API4 | Model and options | (a) frozen model objects `Multi(...)`, `Two(...)` |
+| API5 | Returns | (a) a float, or a NamedTuple when there are several numbers |
+| API6 | Units in names | (a) bare names, units in docstrings |
+| API7 | Mode | (a) no `mode` argument; `MSOAXON_MODE` selects exact until 2.0 |
+| API8 | Batch (#88) | (a) `batch(quantity, cells, *, seed, workers, executor, **kw) -> list[dict]` |
+| API9 | Batch seeds | (a) one base seed, `SeedSequence(seed).spawn(n)[i]` per row |
+
+API1 (c) with API2 (c) puts old and new names in the same modules during the
+deprecation release; where a quantity name equals an old name, 15b must pick
+the new name so that the two never collide (for example `coincidence.threshold`
+stays the old name and `coincidence.coincident_threshold` is new).
+
+Follow-ups (JJ, 9 Dec 2026, on PR 15b-1):
+
+- A quantity name that equals an old name takes a qualifier:
+  `somatic.rheobase_current`, `somatic.ap_amplitude`, and the same pattern
+  for later clashes (e.g. `resonance.sine_threshold_current`).
+- API1 covers the pure helpers too (`soma_on_grid`, `curve_summary`,
+  `find_spikes`, `group_fractions`, `sample_times`, `epsg_train`): each gets
+  a new quantity-style name.
+- `run` (one model run) is top level: `msoaxon.run`.
 
 ## Log
 
@@ -154,3 +184,6 @@ as they come up.
   both modes give 11559.45 at every tolerance from 3e-11 down to 1e-12 (a
   reviewer's sweep, 7 Dec: 3e-11, 2e-11, 1.5e-11, 1e-11, 7e-12, 5e-12,
   3e-12, 2e-12, 1e-12), so 1e-11 is not a lone point of agreement.
+- 9 Dec 2026: PR 15a: the new API's options written up
+  (`docs/design/api-options.md`); API1-API9 answered by JJ the same day
+  (all recommended options except API1 (c) and API2 (c)).

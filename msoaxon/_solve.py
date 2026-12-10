@@ -383,6 +383,7 @@ def integrate(
             max_step,
             stop_event,
             -np.inf if prefix is None else prefix.peak,
+            quiet=(quiet[1], np.asarray(y0, dtype=float)) if first else None,
         )
     decide_segments = getattr(rhs, "decide_segments", None)
     if decide and decide_segments is not None:  # native: no trajectory back

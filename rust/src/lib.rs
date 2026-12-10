@@ -10,11 +10,11 @@
 //! `mode="native"`, where Rust runs the whole integration.
 
 pub use msoaxon_core::{
-    consts, core, initiation, integrate, quiet, searches, segments, spline, two,
+    consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
 };
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::collections::HashMap;
@@ -400,6 +400,28 @@ impl AnyIntegrator {
         }
     }
 
+    /// `integrate::Integrator::pair_trials`.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials(
+        &mut self,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (integrate::Spike, bool),
+        epsg_tau: (f64, f64),
+        trials: &[(f64, f64, f64)],
+        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
+        match self {
+            AnyIntegrator::Multi(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+            AnyIntegrator::Two(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
+        }
+    }
+
     /// `integrate::Integrator::event_trial`.
     fn event_trial(
         &mut self,
@@ -420,6 +442,14 @@ impl AnyIntegrator {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
             AnyIntegrator::Two(it) => it.nnz(),
+        }
+    }
+
+    /// `integrate::Integrator::hold_events`.
+    fn hold_events(&mut self, n: usize) -> Result<(), core::CoreError> {
+        match self {
+            AnyIntegrator::Multi(it) => it.hold_events(n),
+            AnyIntegrator::Two(it) => it.hold_events(n),
         }
     }
 }
@@ -651,6 +681,48 @@ impl Integrator {
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
+    /// `probability_trials`' EPSG-pair trials, every run in Rust
+    /// (`integrate::Integrator::pair_trials`): per (amp, t1, t2) this run
+    /// with its amplitude and onsets set, from y0 at 0, or from `quiet`'s
+    /// run_segments(y0, [0, b], ...) when the onsets leave a quiet prefix
+    /// [0, b]; spike and settled as in delay_crossing (settled: whether the
+    /// caller stops settled runs). Returns each trial's (spiked, t_last);
+    /// raises as run_segments does.
+    #[pyo3(signature = (y0, t_end, rtol, atol, max_step, spike, settled, epsg_tau, trials, quiet))]
+    #[allow(clippy::too_many_arguments)]
+    fn pair_trials<'py>(
+        &self,
+        py: Python<'py>,
+        y0: PyReadonlyArray1<'py, f64>,
+        t_end: f64,
+        rtol: f64,
+        atol: f64,
+        max_step: f64,
+        spike: (usize, f64),
+        settled: bool,
+        epsg_tau: (f64, f64),
+        trials: Vec<(f64, f64, f64)>,
+        quiet: Bound<'py, Integrator>,
+    ) -> PyResult<Vec<(bool, f64)>> {
+        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let stops = (events.spike.expect("given"), settled);
+        let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
+        if std::ptr::eq(quiet, self) {
+            return Err(PyValueError::new_err("quiet must be another integrator"));
+        }
+        let found = py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut q = quiet.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let none = integrate::Events::default();
+            let prefix = |b: f64| {
+                let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
+                Ok(run.y[run.y.len() - y0.len()..].to_vec())
+            };
+            it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix)
+        });
+        found.map_err(|(a, b, e)| segment_err(py, a, b, e))
+    }
+
     /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
@@ -731,6 +803,15 @@ impl Integrator {
     #[getter]
     fn nnz(&self) -> usize {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
+    }
+
+    /// Holds the run's first `n` events ("Events" only) at their peaks
+    /// while the searches set the amplitude: an event source run with
+    /// I = 1 whose amplitude scales only the rest. ValueError for another
+    /// stimulus or more events than the run has.
+    fn hold_events(&self, n: usize) -> PyResult<()> {
+        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        it.hold_events(n).map_err(py_err)
     }
 }
 
@@ -838,6 +919,27 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
         ));
     }
     Ok(table.interp(x))
+}
+
+/// `coincidence.half_width` (`half_width::half_width`), raising what the
+/// Python function raises.
+#[pyfunction(name = "half_width")]
+fn half_width_py(
+    py: Python<'_>,
+    delays: PyReadonlyArray1<'_, f64>,
+    thresholds: PyReadonlyArray1<'_, f64>,
+    margin: f64,
+) -> PyResult<f64> {
+    use half_width::HalfWidthError::*;
+    half_width::half_width(&to_vec(&delays), &to_vec(&thresholds), margin).map_err(|e| match e {
+        Margin(m) => match PyFloat::new(py, m).repr() {
+            Ok(r) => PyValueError::new_err(format!("margin must be >= 0, got {r}")),
+            Err(e) => e,
+        },
+        Empty => PyIndexError::new_err("index 0 is out of bounds for axis 0 with size 0"),
+        NoSamples => PyValueError::new_err("array of sample points is empty"),
+        Lengths => PyValueError::new_err("fp and xp are not of the same length."),
+    })
 }
 
 /// scipy's `CubicSpline(x, y)(at, nu)` for each `nu` in `nus`
@@ -1071,5 +1173,6 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
+    m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
     Ok(())
 }
