@@ -25,6 +25,7 @@ not bit for bit.
 """
 
 import dataclasses
+import functools
 import importlib
 import os
 import pickle
@@ -488,6 +489,34 @@ class Native:
                 np.ascontiguousarray(y0, dtype=np.float64),
             )
         return search
+
+    def event_trials(
+        self,
+        y0: np.ndarray,
+        t_end: float,
+        rtol: float,
+        atol: float,
+        max_step: float,
+        events: object,
+        quiet: tuple[Hashable, 'Native'],
+    ) -> Callable[[bool, list[tuple]], list[tuple[bool, float]]]:
+        """This "Events" run's trials, each in Rust with its own events.
+
+        Returns:
+            f(settled, tables): for each table (synaptic.event_arrays'
+            values), decide_segments()'s (spiked, t_last) on this run with
+            those events, and its edges, quiet prefix (quiet's, keyed as
+            quiet_prefix() keys it) and settled stop (if settled) rebuilt
+            as _solve does (msoaxon_fast.Integrator.event_trials).
+        """
+        return functools.partial(
+            self._integrator_for([0.0, t_end]).event_trials,
+            quiet[1]._integrator_for([0.0, t_end]),
+            pickle.dumps(quiet[0], protocol=5),
+            np.ascontiguousarray(y0, dtype=np.float64),
+            *(float(x) for x in (t_end, rtol, atol, max_step)),
+            _specs(events)[0],
+        )
 
     def quiet_prefix(
         self,

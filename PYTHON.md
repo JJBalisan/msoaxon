@@ -499,6 +499,9 @@ search (`events=`, `window_edges`, `best_delay`) still probes from Python,
 except a `coincidence.threshold` over a `synaptic.PairSource` (as
 `prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
 peaks while each probe sets the pair's (`Integrator.hold_events`).
+`coincidence.trial_spikes`' trials run in Rust a task at a time
+(`Integrator.event_trials`): each sets its event list on one run and
+rebuilds the edges, quiet prefix and settled stop as Python would.
 `initiation.find_spikes`, which reads where each spike started from a run's
 traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
 so does `coincidence.half_width` (`half_width`, numpy's width or error). The

@@ -339,7 +339,9 @@ def integrate(
             Rust, and no trajectory crosses the binding. "search": in
             native mode, return a Search whose every probe is this run
             with its amplitude changed, all in Rust; else None (nothing
-            is solved but the cached prefix).
+            is solved but the cached prefix). "trials": in native mode,
+            return Native.event_trials over this "Events" run (quiet
+            given), solving nothing here; else None.
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
@@ -348,6 +350,11 @@ def integrate(
     Raises:
         RuntimeError: If the solver fails on a segment.
     """
+    if decide == "trials":  # each trial finds its own edges and prefix
+        trials = getattr(rhs, "event_trials", None)
+        if trials is None:
+            return None
+        return trials(y0, t_end, rtol, atol, max_step, stop_event, quiet)
     edges = [0.0, *cuts, t_end]
     y = np.asarray(y0, dtype=float)
     ts, ys = [], []

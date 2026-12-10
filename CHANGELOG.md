@@ -200,6 +200,16 @@ moves and no computed result moves.
   float32 or int margin stays in numpy. One call on a 16-point curve takes
   0.5 us in place of 2.3 us; it was never a cost.
 
+- Native mode runs `coincidence.trial_spikes`' trials in Rust (#28 port, PR
+  14c, first half), and with it `bilateral_probability`,
+  `fibre_window_trials`, `itd_sweep` and `probability_trials` with events:
+  each task of up to 16 event lists is one call (`_dispatch.event_trials`),
+  which sets each list's events on one run and rebuilds its edges, quiet
+  prefix and settled stop as Python would. Every trial's spike and end
+  time are the per-trial runs' to the bit, and every protocol's result is
+  unchanged (`tests/test_driver.py`). On a loaded 4-core machine, one
+  worker: 6.4 to 6.0 ms a trial (multi), 1.04 to 0.76 ms (two).
+
 - Native mode runs `resonance.sine_threshold`'s and
   `resonance.epsg_train_threshold`'s searches whole in Rust (#28 port, PR
   14b), as the coincident threshold's and rheobase's: one run's setup

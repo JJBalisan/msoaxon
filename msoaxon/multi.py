@@ -2026,7 +2026,8 @@ def mso_axon(
     # t > start (the EPSG waveforms are zero at onset), so the equations at
     # t == start are still stimulus-free. The mode is part of the key: the two
     # right-hand sides need not agree in the last bits.
-    if _solve.pre_stimulus_is_quiet(cuts, start, stop):
+    # (each of _decide="trials"'s runs decides for itself)
+    if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
             ("mso", model_type, float(v0), mem.key, morph.key, mode),
             quiet_rhs,
