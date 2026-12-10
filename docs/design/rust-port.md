@@ -22,7 +22,8 @@ Rows of the PR table in section 4 and the PRs that carried them:
 | 8 | #194 | 14d | #208, #211 |
 | 9 | #198 | 15a | #207 |
 | 10 | #199 | 15b | #209, #212, #213, #214, #216, #217 |
-| 10b | skipped | 15c, 16 | not started |
+| 10b | skipped | 15c | #231, #234 |
+|  |  | 16 | #233 (open) |
 
 Open follow-ups: #219 (test gaps), #220 (`PairSource` subclass
 assumption), #222 (macOS CI runners). The coverage gate counts the
