@@ -284,27 +284,12 @@ def deprecated_calls(path):
     return found
 
 
-# these stay on their old names until JJ decides (#28): their tests fake the
-# old functions in shapes the new names cannot pass through
-# (tests/test_resonance.py's partial dicts; tests/test_coupling_plane.py's and
-# tests/test_coupling_plane_ref.py's keyword-only fakes and asserts on model_kw)
-BLOCKED = {"coupling_plane.py", "coupling_plane_ref.py", "resonance.py"}
 # replaced, not called: the benchmark counts every run through this hook
 HOOKS = {"benchmark_search.py": {"msoaxon._dispatch.run_model"}}
 
 
 @pytest.mark.parametrize(
-    "path",
-    [
-        pytest.param(
-            p,
-            marks=pytest.mark.xfail(
-                p.name in BLOCKED, reason="waits for JJ (#28)", strict=True
-            ),
-        )
-        for p in sorted(SCRIPTS.glob("*.py"))
-    ],
-    ids=lambda p: p.name,
+    "path", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.name
 )
 def test_no_script_calls_an_old_name(path):
     hooks = HOOKS.get(path.name, set())
