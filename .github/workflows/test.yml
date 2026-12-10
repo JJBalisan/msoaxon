@@ -56,7 +56,9 @@ jobs:
   # macOS minutes bill at 10x on private repos
   pytest-macos:
     runs-on: macos-26
-    timeout-minutes: 10
+    # 20 as for pytest (3.x): the exact-mode tests of the new API names
+    # (15b) took the Windows run past 10 minutes
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
@@ -74,7 +76,9 @@ jobs:
   # The slow script tests are Python-version- and OS-independent, so skip them
   pytest-windows:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 10
+    # 20 as for pytest (3.x): the exact-mode tests of the new API names
+    # (15b) took the Windows run past 10 minutes
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
