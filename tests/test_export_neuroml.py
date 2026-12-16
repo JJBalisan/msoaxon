@@ -231,19 +231,25 @@ def neuron_coupling(cell):
 
     A section of one compartment has a node at its centre and a node without
     membrane at either end, half the section's resistance away. A child
-    starts at the node it is connected to, 0, 0.5 or 1 on its parent. The
-    nodes without membrane carry no net current, which eliminates them.
+    starts at the node it is connected to, 0, 0.5 or 1 on its parent, so its
+    own start is that node and not a new one. The nodes without membrane carry no net current, which eliminates them.
     """
     segments = read_segments(cell)
     n = len(segments.area)
-    node = {}  # (segment, 0 or 0.5 or 1) -> row
+    node = {}  # (segment, 0 or 1) -> row
+    start = {}  # segment -> the row of its 0 end
 
     def row(k, at):
-        return k if at == 0.5 else node.setdefault((k, at), n + len(node))
+        if at == 0.5:
+            return k
+        if at == 0 and k in start:
+            return start[k]
+        return node.setdefault((k, at), n + len(node))
 
     resistors = []
     for p, at, k in segments.joined:
-        resistors.append((row(p, at), k, segments.half[k]))
+        start[k] = row(p, at)
+        resistors.append((start[k], k, segments.half[k]))
     for (k, _), end in node.items():
         resistors.append((k, end, segments.half[k]))
     full = np.zeros((n + len(node),) * 2)

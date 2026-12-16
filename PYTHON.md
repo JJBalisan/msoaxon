@@ -341,8 +341,8 @@ and above threshold. The dendritic variant also has one EPSG in each dendrite.
 
 `GOLDWYN_2019` is a setting of the two-compartment model only. The M variants
 do not reproduce `scripts/kv7_deprivation.py`, which also raises the
-capacitance and leak. The channel
-shifts, temperatures and a rest that is not uniform are refused.
+capacitance and leak. Channel shifts, temperatures and a rest that is not
+uniform are refused.
 
 Each compartment is one segment, and every number and every time constant's
 formula is read from the package. The rewrites, all exact in real arithmetic,
@@ -362,16 +362,17 @@ ComponentTypes:
   end of the soma share the soma's half, and EDEN 0.2.3 never does, whatever
   `fractionAlong` says. So the soma gets a millionth of its resistivity, and
   along each branch the compartments alternately hold the soma's half more
-  (102.2 Ω·cm in the dendrites) and less (97.8). Both simulators then have the
-  model's conductances, to 1e-8.
+  (102.2 Ω·cm in the dendrites) and less (97.8). By both simulators'
+  rules every pair then has the model's conductance, to 1e-8.
 
 `tests/test_export_neuroml.py` reads the files back and finds each model's
 `_rhs` at random states (voltages to a relative 1e-10, gates to 1e-9), and the
-axial conductances under both simulators' rules. With the `neuroml` dependency group
-(`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also checks
-the schema and runs every file in EDEN 0.2.3, an independent simulator with a
-fixed time step, a first-order method and single precision. Largest difference
-from `mode="exact"` over all variants and recorded compartments [mV]:
+axial conductances under both simulators' rules. With the `neuroml` dependency
+group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
+checks the schema and runs every file in EDEN 0.2.3, an independent simulator
+with a fixed time step, a first-order method and single precision. Largest
+difference from `mode="exact"` over all variants and recorded compartments
+[mV]:
 
 | Protocol | 1 µs | 0.5 µs |
 |---|---|---|
