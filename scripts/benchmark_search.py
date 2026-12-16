@@ -17,6 +17,7 @@ their runs and simulated time are not counted; --check searches from Python.
 
 import argparse
 import collections
+import inspect
 import json
 import pathlib
 import time
@@ -43,7 +44,7 @@ def cell(model: str, **kw: Any) -> models.Multi | models.Two:
 
     Built per search, not once, so that a caller who tightens multi.RTOL or
     two.RTOL (scripts/parity.py's P2) reaches these searches as it does
-    binary_search's.
+    halving_threshold's.
     """
     if model == "two":
         return models.Two(tol=two.RTOL, **kw)
@@ -112,7 +113,7 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
                 f"BinarySearch.m {stim}",
                 stim,
                 lambda _tol, s=stim, n=n, f=factor, M=max_I, kw=kw: (
-                    threshold_mod.binary_search(
+                    threshold_mod.halving_threshold(
                         s, n, 3, f, M, workers=1, rounded=False, **kw
                     )
                 ),
@@ -123,7 +124,10 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
 
 def instrument(stats: dict[str, float], check: bool) -> None:
     """Count runs and simulated time; with check, compare both stop settings."""
-    run_model, spikes = _dispatch.run_model, _dispatch.spikes
+    # the body under run_model's deprecation: msoaxon makes these calls, but
+    # counted() makes them from here, and they would warn
+    run_model = inspect.unwrap(_dispatch.run_model)
+    spikes = _dispatch.spikes
     response = _dispatch.response
 
     def counted(*a: Any, **kw: Any) -> Any:

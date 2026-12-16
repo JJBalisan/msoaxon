@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _dispatch, coincidence, multi
+from msoaxon import coincidence, multi
 
 ARRAYS = (
     "sa",
@@ -284,13 +284,13 @@ def test_fast_mode_matches_exact_on_a_hillock_chain():
 
 def test_the_default_site_on_a_hillock_chain_warns():
     m = multi.with_axon(ais_start=4.0)
-    args = ("step", 2, 4, 0.0)
+    args = ("step", 2, 4, 0.0, 3)
     with pytest.warns(UserWarning, match="proximal AIS"):
-        _dispatch.run_model("multi", *args, 3, 3, -68.0, 1, morph=m)
+        msoaxon.run(msoaxon.Multi(morph=m), *args)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        _dispatch.run_model("multi", *args, 4, 3, -68.0, 1, morph=m)
-        _dispatch.run_model("multi", *args, 3, 3, -68.0, 1)
+        msoaxon.run(msoaxon.Multi(node=4, morph=m), *args)
+        msoaxon.run(msoaxon.Multi(), *args)
 
 
 def test_dendrite_knobs_and_temperature_on_a_hillock_chain():
