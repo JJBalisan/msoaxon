@@ -6,6 +6,8 @@ and a change that moves them beyond the golden-trace tolerance is a new
 minor version at least. The `msoaxon-fast` crate in `rust/` carries the
 same version as the package, bumped in the same release PR.
 
+## Unreleased
+
 ## 1.13.0 (16 Dec 2026)
 
 The Rust port (#28): native mode now runs most searches, the trials and the
@@ -205,6 +207,12 @@ linux x86_64, the spline behind a native spike amplitude.
   values, and `_dispatch.run_model` gives way to `msoaxon.run` (#238).
 
 ### Changed
+
+- The 95% coverage gate is in CI's coverage job only
+  (`coverage report --fail-under=95`), no longer in `pyproject.toml`, so a
+  local `pytest --cov` without the Rust extension reports and does not fail.
+  It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
+  (#227).
 
 - No script calls a deprecated name (#231, #234), which
   `tests/test_deprecated.py` checks. The new names take no `mode`, so a
