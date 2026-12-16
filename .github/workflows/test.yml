@@ -25,8 +25,8 @@ jobs:
 
   pytest:
     runs-on: ubuntu-24.04
-    # 3.12 also runs the slow script tests, with coverage: it passed 20 on
-    # several PRs (#228). Back to 20 once those tests have their own job (#230)
+    # 3.12 also runs the slow script tests: it was cancelled at 20 minutes on
+    # two PRs (#228). Back to 20 once those tests have their own job (#230)
     timeout-minutes: ${{ matrix.python-version == '3.12' && 30 || 20 }}
     strategy:
       fail-fast: false
