@@ -53,7 +53,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_dispatch.py` | `run_model` / `spikes`: one entry point for `model="multi"` or `"two"` |
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
 | `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
-| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites, `model_kw` passes model options such as `morph` |
+| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites; the cell carries the model's options, such as `Multi(morph=...)` |
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
@@ -871,11 +871,11 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   calibration's one tolerance, and a continuous crossing meets it unless
   the threshold falls more than about twice as steeply as `gNa2` rises, in
   log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` passes
-  through, and the cell's `params` may hold any `two.get_params` keyword but
-  `gNa2`. It sets nothing: pass the result as `Two(params={"gNa2": ...})` or
-  `two_cpt(..., gNa2=)`. The
-  target is usually the 45-compartment model's threshold in the same
-  configuration:
+  through. The cell's `v0`, `node` and `model_type` are fields of `Two`; its
+  `params` may hold any other option of `two.get_params` (`r1`, `tau_est`,
+  `gC`, ...) but `gNa2`. It sets nothing: pass the result as
+  `Two(params={"gNa2": ...})` or `two_cpt(..., gNa2=)`. The target is usually
+  the 45-compartment model's threshold in the same configuration:
 
   ```python
   from msoaxon import Multi, Two, coincidence
@@ -969,7 +969,7 @@ set the resting state. No number here moved for this: the rows were relabelled.
 `coincidence.calibrated_gna2` to the rebalanced 45-compartment threshold at
 −58 mV (66.59 nS) gives about 62.8 nS for `TwoCpt.m` at −58 mV (62.76 nS,
 "Quirks kept on purpose"), and 66.5 nS with `GOLDWYN_2019`'s own passive
-targets (`model_kw` 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
+targets (`Two.params`: 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
 threshold of 26.35 nS.
 
 The coupling `node` looks up (forward and backward constants, the area ratio,
@@ -1360,8 +1360,8 @@ than the spike.
 - **Valid range: about 1.35× to 4.5× rheobase** (multi and two models, 10 mV
   criterion). `ap_amplitude` returns `distinct=True` there. Outside it the
   step still fires but `distinct` is `False`, and `amplitude`, `t_inflection`
-  and `v_inflection` are `None` (`peak_above_rest`, `t_spike` and `trace` stay
-  valid). The inflection is distinct when the d²V/dt² peak in the search window
+  and `v_inflection` are `None` (`peak_above_rest` and `t_spike` stay valid, and
+  so does `trace`, which is kept only with `with_trace=True`). The inflection is distinct when the d²V/dt² peak in the search window
   is the largest before the spike peak (so the takeoff was not left in the
   skipped charging window), is not at either end of the window, and is at least
   `somatic.D2_MIN` = 100 mV/ms². Below the range the soma is a smooth hump with
