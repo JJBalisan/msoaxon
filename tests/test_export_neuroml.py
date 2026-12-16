@@ -153,13 +153,22 @@ def read_gates(folder):
         assert ch.get("conductance") == "1 nS"  # one channel's; LEMS needs it
         ions[ch.get("id")] = ch.get("species", "non_specific")
         mine = gates[ch.get("id")] = {}
+        assert {e.tag for e in ch} <= {
+            f"{NS}{kind}" for kind in ("notes", "gateHHtauInf", "gateHHrates")
+        }
         for g in ch.iter(f"{NS}gateHHtauInf"):
+            # nothing else, such as a Q10, changes the gate
+            assert {e.tag for e in g} == {f"{NS}timeCourse", f"{NS}steadyState"}
             mine[g.get("id")] = (
                 int(g.get("instances")),
                 boltzmann(g.find(f"{NS}steadyState")),
                 taus[g.find(f"{NS}timeCourse").get("type")],
             )
         for g in ch.iter(f"{NS}gateHHrates"):
+            assert {e.tag for e in g} == {
+                f"{NS}{kind}"
+                for kind in ("q10Settings", "forwardRate", "reverseRate")
+            }
             setting = g.find(f"{NS}q10Settings")
             assert setting.get("type") == "q10Fixed"
             q10 = float(setting.get("fixedQ10"))

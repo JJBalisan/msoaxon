@@ -373,12 +373,14 @@ ComponentTypes:
   end of the soma share the soma's half, and EDEN 0.2.3 never does, whatever
   `fractionAlong` says. So the soma gets a millionth of its resistivity, and
   along each branch the compartments alternately hold the soma's half more
-  (102.2 Ω·cm in the dendrites) and less (97.8). By both simulators'
-  rules every pair then has the model's conductance, to 1e-8.
+  (102.2 Ω·cm in the dendrites) and less (97.8). By either simulator's
+  rule every pair then has the model's conductance, to about 2e-8 relative;
+  NEURON's own rounding of the geometry adds about 1e-6.
 
 `tests/test_export_neuroml.py` reads the files back and finds each model's
-`_rhs` at random states (voltages to a relative 1e-10, gates to 1e-9), and the
-axial conductances under both simulators' rules. With the `neuroml` dependency
+`_rhs` at random states (dV/dt to a relative 1e-10 plus 1e-6 mV/ms, the gates'
+rates to 1e-9 plus 1e-9 /ms), and the axial conductances under both simulators'
+rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
 checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
