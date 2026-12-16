@@ -24,8 +24,8 @@ Rows of the PR table in section 4 and the PRs that carried them:
 | 10 | #199 | 15b | #209, #212, #213, #214, #216, #217 |
 | 10b | skipped | 15c, 16 | not started |
 
-Open follow-ups: #219 (test gaps), #220 (`PairSource` subclass
-assumption), #222 (macOS CI runners). The coverage gate counts the
+Open follow-ups: #220 (`PairSource` subclass assumption), #222 (macOS CI
+runners). The coverage gate counts the
 pure-Python and native jobs together since #223, and the pure-Python
 macOS and Windows jobs have 20 minutes since #224.
 

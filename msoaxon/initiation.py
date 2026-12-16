@@ -383,10 +383,13 @@ def initiation_fractions(
 ) -> Fractions:
     """Where spikes start under sustained input: sustained_input() on cell.
 
-    One run of the 45-compartment model; see sustained_input().
+    One run of the 45-compartment model; see sustained_input(). cell.node
+    is only range-checked: mso_axon reads node to stop on a spike, which
+    this run never does, so no valid node changes the result.
 
     Raises:
         TypeError: If cell is not a Multi.
+        ValueError: If cell.node is out of range.
     """
     if not isinstance(cell, models.Multi):
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
