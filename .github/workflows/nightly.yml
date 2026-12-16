@@ -1,9 +1,10 @@
 name: nightly
 
-# The whole of test.yml every night, and by hand on any branch. A red run
-# opens an issue, or comments on the one already open for that branch. While
-# main's is open, no release is tagged (#230, D-5): close it by hand once a
-# run is green again. A test may leave the pull requests only if it runs here.
+# The whole of test.yml every night, and by hand on any branch. A run that is
+# not green opens an issue (nightly-report.yml). While main's is open, no
+# release is tagged (#230, D-5), also when GitHub only dropped a runner: rerun
+# the failed jobs, and close it by hand once a run is green. A test may leave
+# the pull requests only if it runs here.
 on:
   schedule:
     - cron: "17 1 * * *"  # UTC; off the hour, and before the wheels (3:17)
@@ -16,47 +17,4 @@ jobs:
   tests:
     uses: ./.github/workflows/test.yml
 
-  # Nightly-only jobs go here (#86's NeuroML export is the first), each
-  # listed in report's `needs`.
-
-  report:
-    needs: [tests]
-    # a job that lost its runner or hit its time limit counts as cancelled;
-    # a run cancelled by hand reports nothing
-    if: >-
-      ${{ !cancelled() && (contains(needs.*.result, 'failure')
-      || contains(needs.*.result, 'cancelled')
-      || contains(needs.*.result, 'skipped')) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      issues: write
-    steps:
-      - name: Open or update the issue
-        run: |
-          jobs=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq "$FAILED") \
-            || jobs="(the jobs could not be listed)"
-          {
-            echo "Nightly run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT, on \`$GITHUB_REF_NAME\` at $GITHUB_SHA: <$RUN_URL>"
-            echo
-            echo "$jobs"
-            echo
-            echo "A cancelled job lost its runner or hit its time limit: rerun it with \`gh run rerun $GITHUB_RUN_ID --failed\`."
-          } > body.md
-          # only an issue this workflow opened, not one that borrows the title
-          number=$(gh issue list --state open --app github-actions --limit 200 \
-            --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body-file body.md
-          else
-            gh issue create --title "$TITLE" --body-file body.md
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TITLE: Nightly CI is red on ${{ github.ref_name }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          FAILED: >-
-            .jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")
-            | "- [\(.name)](\(.html_url)): \(.conclusion)"
+  # Nightly-only jobs go here (#86's NeuroML export is the first).

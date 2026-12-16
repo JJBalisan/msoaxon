@@ -1,0 +1,80 @@
+name: nightly report
+
+# A red night opens an issue: one per workflow and branch, and a comment on it
+# while it is open. Covers nightly.yml (a run started by hand too) and the
+# scheduled runs of wheels.yml and wheels-macos.yml, never a pull request, a
+# push or a tag (#230).
+#
+# A workflow of its own, not a job in those three: wheels.yml calls
+# wheels-macos.yml with a read-only token, and GitHub refuses a called
+# workflow whose jobs ask for more, so a job with `issues: write` there would
+# stop the release run of a tag. It also sees a run that never started a job.
+# GitHub runs main's copy of this file, whatever branch the red run was on.
+on:
+  workflow_run:
+    # names, not files: renaming one of the three drops it from here
+    workflows: [nightly, wheels, "wheels (macOS)"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    # Anything but success: a job that hits its time limit makes the whole run
+    # `cancelled`, the same as a run cancelled by hand, so both are reported.
+    if: >-
+      ${{ github.event.workflow_run.conclusion != 'success'
+      && (github.event.workflow_run.event == 'schedule'
+      || (github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.name == 'nightly')) }}
+    # One report at a time per issue, so that two red runs cannot each find no
+    # issue and open one. GitHub keeps only the newest waiting report of a
+    # group: with three at once the middle one's comment is lost, never the
+    # issue. (`queue: max` would keep it; actionlint 1.7.12 rejects the key.)
+    concurrency:
+      group: nightly-report-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open or update the issue
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" --jq "$FAILED") \
+            || jobs="(the jobs could not be listed)"
+          {
+            echo "$MARKER"
+            echo "Run $RUN_ID of \`$WORKFLOW\`, attempt $RUN_ATTEMPT, on \`$BRANCH\` at $SHA: $CONCLUSION. <$RUN_URL>"
+            echo
+            echo "${jobs:-(no failed job: see the run)}"
+            echo
+            echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. Rerun with \`gh run rerun $RUN_ID --failed\`, and close this issue by hand once a run is green."
+          } > body.md
+          # every open issue, not the first page only; this workflow's own is
+          # known by its author and by the marker, not by its title
+          numbers=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq "$OWN")
+          number=${numbers%%$'\n'*}
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "Red nightly run: $WORKFLOW on $BRANCH" --body-file body.md
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          MARKER: "<!-- nightly-report: ${{ github.event.workflow_run.name }} on ${{ github.event.workflow_run.head_branch }} -->"
+          FAILED: >-
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            | "- [\(.name)](\(.html_url)): \(.conclusion)"
+          OWN: >-
+            .[] | select(.pull_request == null and .user.login == "github-actions[bot]"
+            and ((.body // "") | contains(env.MARKER))) | .number
