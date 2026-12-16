@@ -9,7 +9,15 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _fast, _solve, models, multi, synaptic, two
+from msoaxon import (
+    _deprecate,
+    _fast,
+    _solve,
+    models,
+    multi,
+    synaptic,
+    two,
+)
 
 
 def _warn_if_proximal_ais(
@@ -31,10 +39,11 @@ def _warn_if_proximal_ais(
         warnings.warn(
             "node 3 is the proximal AIS on a morphology with a hillock; the "
             "distal AIS, the analyses' default site, is node 4 there",
-            stacklevel=3,
+            stacklevel=4,  # run_model's caller, past its deprecation wrapper
         )
 
 
+@_deprecate.renamed("msoaxon.run")
 def run_model(
     model: str,
     stim: str,

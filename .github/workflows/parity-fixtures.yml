@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# See test.yml: only a pull request's replaced runs are cancelled.
+concurrency:
+  group: parity-fixtures-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fixtures:
     runs-on: ubuntu-24.04
