@@ -25,6 +25,14 @@ instead of minutes; the numbers are for smoke tests, not results.
 `slow` (`uv run pytest -m "not slow"` skips them), and CI runs them on Python
 3.12 only.
 
+The tests that compare the new API's names with the old ones run every model
+twice. Their exact-mode half, marked `exact_equivalence`, takes minutes, so on
+a pull request or a push CI leaves it out (`--skip-exact-equivalence`) and
+`nightly.yml` runs it (#228). `uv run pytest` still runs it. On a pull request
+`tests/test_forwarding.py` checks, without running a model, that each new name
+hands every argument and default on to its old function and the result back; a
+new public function in those modules needs a row in its table.
+
 | MATLAB | Python |
 |---|---|
 | `Constants.m` → `Area.mat`, `Fractions.mat` | `msoaxon/constants.py` (computed on import) |
