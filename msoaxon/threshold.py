@@ -275,7 +275,8 @@ def halving_threshold(
 
     Returns:
         (thresholds_multi, thresholds_two), one value per sweep point;
-        max_I where nothing fires below it.
+        max_I where nothing fires below it, rounded like the other values
+        unless rounded is False.
     """
     return binary_search(
         stim_type,
