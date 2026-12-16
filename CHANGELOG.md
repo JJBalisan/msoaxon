@@ -357,6 +357,14 @@ moves and no computed result moves.
   also run on pushes to main and nightly. A `v*` tag still builds all five
   wheels in one run of `wheels.yml` and attaches them to its release.
 
+### Deprecated
+
+- `threshold.binary_search` (`BinarySearch.m`'s halving search) is now
+  `threshold.halving_threshold`, with the same arguments and the same
+  values; and `_dispatch.run_model` is deprecated for `msoaxon.run` (#28,
+  plan row 15c). Each old name still works until 2.0.0; a call from outside
+  msoaxon warns `DeprecationWarning` naming the new one. No result moves.
+
 ### Fixed
 
 - Native mode no longer fails when two breakpoints nearly coincide. Onsets
