@@ -114,8 +114,10 @@ def _document(doc_id: str, body: str, notes: str) -> str:
 def channels() -> str:
     """Returns the channel file: the ion channels and their time constants."""
     out, taus = [], {}
-    for name, (_, _, gates) in CHANNELS.items():
-        out.append(f'<ionChannelHH id="{name}" conductance="1 nS">')
+    for name, (_, ion, gates) in CHANNELS.items():
+        # NEURON needs the ion here as well as on the densities
+        species = "" if ion == "non_specific" else f' species="{ion}"'
+        out.append(f'<ionChannelHH id="{name}"{species} conductance="1 nS">')
         for gate, power, inf, tau in gates:
             mid, scale = sigmoid(inf)
             taus[tau.__name__] = tau
@@ -184,6 +186,12 @@ def cell(P: two.TwoCptParams, node: int) -> str:
             '<property tag="numberInternalDivisions" value="1"/>'
             f'<member segment="{k}"/></segmentGroup>'
         )
+        # the densities name this group: jNeuroML's NEURON code cannot set
+        # them on a group that is itself a section
+        groups.append(
+            f'<segmentGroup id="{part}_group">'
+            f'<include segmentGroup="{part}"/></segmentGroup>'
+        )
         # leak: glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk))
         rows = [("leak", glk, P.Elk + i0 / glk, "non_specific")]
         for (name, (e, ion, _)), g in zip(
@@ -194,12 +202,12 @@ def cell(P: two.TwoCptParams, node: int) -> str:
         dens += [
             f'<channelDensity id="{name}_{part}" ionChannel="{name}" '
             f'condDensity="{float(g / area * 1e3)!r} S_per_m2" '
-            f'erev="{float(e)!r} mV" segmentGroup="{part}" ion="{ion}"/>'
+            f'erev="{float(e)!r} mV" segmentGroup="{part}_group" ion="{ion}"/>'
             for name, g, e, ion in rows
         ]
         caps.append(
             f'<specificCapacitance value="{float(cap / area)!r} F_per_m2" '
-            f'segmentGroup="{part}"/>'
+            f'segmentGroup="{part}_group"/>'
         )
     # 1 / (gC [nS] half [1/um]) is in GOhm um = 1e5 Ohm cm
     ra = float(1e5 / (P.gC * half))
@@ -254,12 +262,14 @@ def epsg_input(onsets: tuple[float, ...], amp: float) -> list[str]:
     # by MATLAB's rounded EPSG_NORM, so its peak is 1.8 ppm above 1
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     gbase = float(amp * synaptic.epsg_unitary(t_peak))
+    # an id of its own: jNeuroML names NEURON's mod file after it
+    syn = f"epsg_{amp:g}nS".replace(".", "_")
     return [
-        f'<expTwoSynapse id="epsg" gbase="{gbase!r} nS" erev="0 mV" '
+        f'<expTwoSynapse id="{syn}" gbase="{gbase!r} nS" erev="0 mV" '
         f'tauRise="{rise!r} ms" tauDecay="{decay!r} ms"/>',
         *(
-            f'<timedSynapticInput id="input{i}" synapse="epsg" '
-            f'spikeTarget="./epsg"><spike id="0" time="{t!r} ms"/>'
+            f'<timedSynapticInput id="input{i}" synapse="{syn}" '
+            f'spikeTarget="./{syn}"><spike id="0" time="{t!r} ms"/>'
             "</timedSynapticInput>"
             for i, t in enumerate(onsets)
         ),

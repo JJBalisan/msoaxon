@@ -67,6 +67,10 @@ def read_rhs(folder):
                 value(inf.get("scale"), "mV"),
                 taus[g.find(f"{NS}timeCourse").get("type")],
             )
+    ions = {
+        ch.get("id"): ch.get("species", "non_specific")
+        for ch in doc.iter(f"{NS}ionChannelHH")
+    }
     area, ohm = [], 0.0
     ra = value(
         cell.find(f".//{NS}resistivity").get("value"), "ohm_cm"
@@ -91,8 +95,9 @@ def read_rhs(folder):
         coupling = 1e9 / ohm * (x[0] - x[1])  # [pA]
         current = [coupling, -coupling]
         for d in cell.iter(f"{NS}channelDensity"):
-            k = ("soma", "axon").index(d.get("segmentGroup"))
+            k = ("soma_group", "axon_group").index(d.get("segmentGroup"))
             ch = d.get("ionChannel")
+            assert d.get("ion") == ions[ch]  # NEURON refuses a mismatch
             g = value(d.get("condDensity"), "S_per_m2") * area[k] * 1e-3  # [nS]
             for gate, (n, *_) in gates[ch].items():
                 g *= held[k, ch, gate] ** n
