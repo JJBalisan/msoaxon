@@ -78,6 +78,8 @@ gating! {
     tauh_a, tauh_b, tauh_v, tauh_k, tauh_div,
     /// `pinf`: 1 / (1 + exp(-(V + v) / k)).
     pinf_v, pinf_k,
+    /// `p_open`: the KHT open fraction is p^power, 1 or 2 (#246).
+    kht_power,
     /// `taup`: temp * (num / (a exp((V + v) / ka) + b exp(-(V + v) / kb)) + c).
     taup_temp, taup_num, taup_a, taup_ka, taup_b, taup_kb, taup_v, taup_c,
     /// `winf`: (V + v) / k.
@@ -124,6 +126,26 @@ pub(crate) fn rate_p(c: &Gating, v: f64, x: f64) -> f64 {
                 + c.taup_b * (-(v + c.taup_v) / c.taup_kb).exp())
             + c.taup_c);
     (inf - x) / tau
+}
+
+/// `constants.p_open`: the KHT open fraction, p or p * p.
+#[inline]
+pub(crate) fn open_p(c: &Gating, p: f64) -> f64 {
+    if c.kht_power == 2.0 {
+        p * p
+    } else {
+        p
+    }
+}
+
+/// The derivative of [`open_p`] with respect to p.
+#[inline]
+pub(crate) fn d_open_p(c: &Gating, p: f64) -> f64 {
+    if c.kht_power == 2.0 {
+        2.0 * p
+    } else {
+        1.0
+    }
 }
 
 pub(crate) fn rate_w(c: &Gating, v: f64, x: f64) -> f64 {
@@ -1239,7 +1261,7 @@ impl MultiRhs {
                 * m[i].powf(4.0)
                 * (c.na_open_h * h[i] + c.na_open_floor)
                 * (vi - c.v_na);
-            let ikht = self.g_kht[i] * p[i] * (vi - c.v_k);
+            let ikht = self.g_kht[i] * open_p(c, p[i]) * (vi - c.v_k);
             let iklt = self.g_klt[i] * w[i].powf(4.0) * z[i] * (vi - c.v_k);
             let a_open = match &self.two_gate_h {
                 Some(h) => h.open(a[i], b[i]),
@@ -1333,7 +1355,7 @@ impl MultiRhs {
                 None => (a[i], 1.0, 0.0),
             };
             let g = g_na
-                + self.g_kht[i] * p[i]
+                + self.g_kht[i] * open_p(c, p[i])
                 + g_klt
                 + self.g_h[i] * a_open
                 + self.g_lk[i]
@@ -1346,7 +1368,7 @@ impl MultiRhs {
             let di = [
                 self.g_na[i] * 4.0 * m3 * na_h * e_na,
                 self.g_na[i] * m3 * m[i] * c.na_open_h * e_na,
-                self.g_kht[i] * e_k,
+                self.g_kht[i] * d_open_p(c, p[i]) * e_k,
                 self.g_klt[i] * 4.0 * w3 * z[i] * e_k,
                 self.g_klt[i] * w3 * w[i] * e_k,
                 self.g_h[i] * e_h * fast,
@@ -1618,6 +1640,7 @@ pub(crate) mod tests {
             ("tauh_div", 3.0),
             ("pinf_v", 23.0),
             ("pinf_k", 6.0),
+            ("kht_power", 1.0),
             ("taup_temp", q10(22.0, 35.0)),
             ("taup_num", 100.0),
             ("taup_a", 4.0),
@@ -1801,6 +1824,28 @@ pub(crate) mod tests {
         MultiRhs::new(model_params(), &spec).unwrap()
     }
 
+    /// [`gating`] with the KHT gate of `multi.NABEL_2019_KHT` (#246).
+    pub(crate) fn nabel_gating() -> Gating {
+        Gating {
+            pinf_v: 44.9,
+            pinf_k: 30.0,
+            kht_power: 2.0,
+            taup_temp: 0.8,
+            taup_num: 0.0,
+            taup_c: 1.0,
+            ..gating()
+        }
+    }
+
+    #[test]
+    fn the_kht_gate_is_squared_at_power_2_only() {
+        let (one, two) = (gating(), nabel_gating());
+        assert_eq!((open_p(&one, 0.3), d_open_p(&one, 0.3)), (0.3, 1.0));
+        assert_eq!((open_p(&two, 0.3), d_open_p(&two, 0.3)), (0.3 * 0.3, 0.6));
+        // the constant time constant: half way to p_inf(-44.9) = 0.5
+        assert_eq!(rate_p(&two, -44.9, 0.1), 0.4 / 0.8);
+    }
+
     /// V from -75 mV in 0.7 mV steps, the six gates a fixed pattern in
     /// 0.05..0.95.
     pub(crate) fn state() -> Vec<f64> {
@@ -1837,6 +1882,8 @@ pub(crate) mod tests {
         let build = |s: StimSpec| MultiRhs::new(model_params(), &s).unwrap();
         let mut frozen = model_params();
         frozen.active = [true, false, true, false, true, false];
+        let mut nabel = model_params();
+        nabel.gating = nabel_gating();
         vec![
             ("none", build(spec("none", 0.0, 0.0, 0.0, 0, 0)), 1.0),
             ("ramp", build(spec("ramp", 1.0, 20.0, 500.0, 0, 0)), 10.0),
@@ -1873,6 +1920,11 @@ pub(crate) mod tests {
             (
                 "frozen gates",
                 MultiRhs::new(frozen, &spec("EPSGpair", 5.0, 5.2, 100.0, 0, 0)).unwrap(),
+                5.27,
+            ),
+            (
+                "squared KHT gate",
+                MultiRhs::new(nabel, &spec("EPSGpair", 5.0, 5.2, 100.0, 0, 0)).unwrap(),
                 5.27,
             ),
         ]

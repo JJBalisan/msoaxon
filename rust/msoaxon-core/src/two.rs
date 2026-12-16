@@ -22,8 +22,8 @@ use std::collections::HashMap;
 use crate::consts::RAMP_RISE;
 
 use crate::core::{
-    jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, rate_h, rate_m, rate_p, rate_u, rate_w,
-    CoreError, Epsg, EventInputs, EventTable, Gating, Table,
+    d_open_p, jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, open_p, rate_h, rate_m, rate_p, rate_u,
+    rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, Table,
 };
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 
@@ -96,10 +96,25 @@ macro_rules! two_params {
 }
 
 /// The fields of `TwoCptParams` that only set the others in `get_params`,
-/// and the h fit (#246), which arrives in [`Gating`].
+/// and the h and KHT fits (#246), which arrive in [`Gating`].
 const UNREAD: &[&str] = &[
-    "couple12", "couple21", "Vrest", "gTot1", "gTot2", "tau1", "tau2", "ih_vhalf", "ih_k",
-    "ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w",
+    "couple12",
+    "couple21",
+    "Vrest",
+    "gTot1",
+    "gTot2",
+    "tau1",
+    "tau2",
+    "ih_vhalf",
+    "ih_k",
+    "ih_tau_c",
+    "ih_tau_a",
+    "ih_tau_v",
+    "ih_tau_w",
+    "kht_vhalf",
+    "kht_k",
+    "kht_power",
+    "kht_tau",
 ];
 
 two_params! {
@@ -646,7 +661,7 @@ impl TwoCptRhs {
 
         let (a1, a2) = self.h_open(x, a1, a2);
 
-        let ikht = p.g_kht * kp * (v1 - p.v_k) - p.ikht0;
+        let ikht = p.g_kht * open_p(c, kp) * (v1 - p.v_k) - p.ikht0;
         let ina1 = p.g_na1 * m1.powf(4.0) * (c.na_open_h * h1 + c.na_open_floor) * (v1 - p.e_na)
             - p.ina0_1;
         let ilk1 = p.g_lk1 * (v1 - p.e_lk);
@@ -669,7 +684,7 @@ impl TwoCptRhs {
             dv[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht - im1) / p.cap1;
             dv[1] = if self.kht2_on {
                 // the axon's KHT after M, as two._rhs
-                let ikht2 = p.g_kht2 * x[13] * (v2 - p.v_k) - p.ikht0_2;
+                let ikht2 = p.g_kht2 * open_p(c, x[13]) * (v2 - p.v_k) - p.ikht0_2;
                 (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2 - ikht2) / p.cap2
             } else {
                 (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2) / p.cap2
@@ -732,14 +747,14 @@ impl TwoCptRhs {
             + p.g_c
             + p.g_na1 * m1_3 * m1 * nah1
             + p.g_h1 * a1_open
-            + p.g_kht * kp
+            + p.g_kht * open_p(c, kp)
             + p.g_m1 * u1;
         j[0][0] = (d[0][0] - g1) / p.cap1;
         j[0][1] = (p.g_c + d[0][1]) / p.cap1;
         j[0][2] = -(p.g_klt1 * 4.0 * w1_3 * z * e_k1) / p.cap1;
         j[0][3] = -(p.g_na1 * m1_3 * m1 * c.na_open_h * e_na1) / p.cap1;
         j[0][5] = -(p.g_na1 * 4.0 * m1_3 * nah1 * e_na1) / p.cap1;
-        j[0][8] = -(p.g_kht * (v1 - p.v_k)) / p.cap1;
+        j[0][8] = -(p.g_kht * d_open_p(c, kp) * (v1 - p.v_k)) / p.cap1;
         j[0][9] = -(p.g_h1 * (v1 - p.v_h)) / p.cap1;
         let g2 = p.g_lk2
             + p.g_klt2 * w2_3 * w2 * z
@@ -747,7 +762,7 @@ impl TwoCptRhs {
             + p.g_na2 * m2_3 * m2 * nah2
             + p.g_h2 * a2_open
             + p.g_m2 * u2
-            + p.g_kht2 * p2;
+            + p.g_kht2 * open_p(c, p2);
         j[1][1] = (d[1][1] - g2) / p.cap2;
         j[1][0] = (p.g_c + d[1][0]) / p.cap2;
         j[1][4] = -(p.g_klt2 * 4.0 * w2_3 * z * e_k2) / p.cap2;
@@ -781,7 +796,7 @@ impl TwoCptRhs {
             }
         }
         if self.kht2_on {
-            j[1][13] = -(p.g_kht2 * (v2 - p.v_k)) / p.cap2;
+            j[1][13] = -(p.g_kht2 * d_open_p(c, p2) * (v2 - p.v_k)) / p.cap2;
             let (g, k) = P2_GATE;
             let (dv, dx) = jac_p(c, v2, p2);
             j[g][k] = dv;
@@ -860,7 +875,7 @@ fn pattern_of(m_on: bool, kht2_on: bool, last: &[(usize, usize)]) -> (Vec<usize>
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::core::tests::gating;
+    use crate::core::tests::{gating, nabel_gating};
 
     /// The parameters of `two.get_params(-68, 3, 1, "active-full")`,
     /// rounded: a fixed model, not the exact one.
@@ -1033,6 +1048,9 @@ pub(crate) mod tests {
                     let name = format!("{label}, {} into {loc}", s.stim_type);
                     out.push((name, TwoCptRhs::new(p, gating(), &s).unwrap(), t));
                 }
+                let name = format!("squared KHT gate, {} into {loc}", s.stim_type);
+                let p = kht2_params(loc, true);
+                out.push((name, TwoCptRhs::new(p, nabel_gating(), &s).unwrap(), t));
             }
         }
         out
