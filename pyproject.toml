@@ -47,6 +47,7 @@ branch = true
 relative_files = true
 
 [tool.coverage.report]
+precision = 1  # or the gate rounds 94.5 up to 95
 show_missing = true
 skip_covered = true
 # no fail_under: CI's coverage job applies the 95% gate to the combined data,
