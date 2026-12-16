@@ -121,8 +121,10 @@ def _respond(
     its pre-pulses and IPSG held at their peaks.
     """
     if source is not None:
-        if search and not isinstance(source, synaptic.PairSource):
-            return None  # a general source is a Python callable: no search
+        # a general source is a Python callable: no search. Nor for a
+        # PairSource subclass, which may not put the pair last (see hold)
+        if search and type(source) is not synaptic.PairSource:
+            return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
         run = _dispatch.search if search else _dispatch.response
         out = run(

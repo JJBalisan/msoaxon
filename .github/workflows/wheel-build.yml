@@ -1,0 +1,119 @@
+name: wheel build
+
+# The build and smoke test of the msoaxon-fast wheels, one job per platform.
+# Only called: wheels.yml (Linux and Windows) and wheels-macos.yml (macOS)
+# pass their own platforms, so the steps exist once. Each wheel is left as an
+# artifact `wheel-<name>` of the calling run.
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: "JSON list of {name, os, target}: wheel name, runner, maturin target"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    steps:
+      - uses: actions/checkout@v7
+      # diffsol makes a clean build ~100 s (#109). rust-cache hashes
+      # rust/Cargo.lock into its key; the explicit key repeats it so a lock
+      # bump visibly misses, and the wheel name keeps the five targets apart.
+      # On Linux maturin builds in a manylinux container: only rust/target
+      # (mounted from the checkout) is reused there.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: rust
+          key: ${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}
+          cache-on-failure: true
+      # rust/Cargo.toml builds pyo3 with abi3-py311 (a stable-ABI wheel,
+      # tagged cp311-abi3), so one wheel per platform covers Python 3.11
+      # and later (3.14 too): the smoke test below installs it on 3.11 and 3.13.
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          working-directory: rust
+          rust-toolchain: 1.99.1  # see rust/rust-toolchain.toml
+          args: --release --out dist
+          # manylinux on Linux (the default), ignored elsewhere
+          manylinux: auto
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      # A fresh venv per Python: msoaxon from this checkout plus the wheel
+      # that was just built (not the path source, which would rebuild it),
+      # then import, the self-check and a fast run. The script lives outside
+      # the checkout so `import msoaxon` can only find the installed copy,
+      # and has a __main__ guard because Windows spawns the pool workers.
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheels=(rust/dist/*.whl)
+          [ "${#wheels[@]}" -eq 1 ] || { echo "expected one wheel: ${wheels[*]}" >&2; exit 1; }
+          wheel="${wheels[0]}"
+          case "$wheel" in *-cp311-abi3-*) ;; *) echo "not an abi3 wheel: $wheel" >&2; exit 1;; esac
+          printf '%s\n' "$SCRIPT" > "$RUNNER_TEMP/smoke.py"
+          : > summary.txt
+          for py in 3.11 3.13; do
+            venv="$RUNNER_TEMP/venv-$py"
+            uv venv --python "$py" "$venv"
+            if [ -d "$venv/Scripts" ]; then python="$venv/Scripts/python.exe"; else python="$venv/bin/python"; fi
+            uv pip install --python "$python" . "$wheel"
+            "$python" -c "import msoaxon_fast"
+            (cd "$RUNNER_TEMP" && "$python" -W ignore smoke.py) | tee line.txt
+            echo "- ${{ matrix.name }}, Python $py: $(cat line.txt)" >> summary.txt
+          done
+          {
+            echo "## msoaxon-fast wheel on ${{ matrix.name }}"
+            basename "$wheel"
+            echo
+            cat summary.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SCRIPT: |
+            import sys
+
+            import msoaxon
+            from msoaxon import _fast, coincidence
+
+
+            def main():
+                assert _fast.available(), "msoaxon_fast did not import"
+                # one threshold search per mode, as test.yml's pytest-fast
+                th = {
+                    m: coincidence.threshold(
+                        "multi", 0.1, model_kw={"mode": m}
+                    )
+                    for m in _fast.MODES
+                }
+                # the pool: process_pool() spawns workers on Windows and
+                # macOS, so this also proves the extension loads in a worker
+                curve = coincidence.threshold_curve(
+                    "multi", [0.1, 0.2], workers=2, model_kw={"mode": "fast"}
+                )
+                assert curve[0] == th["fast"], (curve, th)
+                print(
+                    f"self_check {_fast.self_check(64)}; "
+                    f"threshold(delay 0.1) {th}; pool ok"
+                )
+                print(msoaxon.__file__, file=sys.stderr)
+
+
+            if __name__ == "__main__":
+                main()
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.name }}
+          path: rust/dist/*.whl
+          if-no-files-found: error

@@ -7,7 +7,7 @@ returns, in native and exact mode, the mode coming from MSOAXON_MODE.
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _fast, coincidence as co, synaptic
+from msoaxon import Multi, Two, _fast, coincidence as co, multi, synaptic
 
 # (cell, model, v0, the old functions' model_kw for it)
 CELLS = {
@@ -83,6 +83,25 @@ def test_spike_height_and_criterion(name, mode, fresh_quiet_cache):
     th = co.threshold(model, 0.0, **old, criterion=co.Relative(0.5), **FAST)
     new = co.coincident_threshold(cell, criterion=co.Relative(0.5), **FAST)
     assert new == th
+
+
+@pytest.mark.skipif(
+    _fast.effective("native") != "native", reason="exact multi is slow"
+)
+def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
+    # #219: the second EPSG's site, which only "EPSGbilateral" reads
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    morph = multi.with_dendrites()
+    k, k2 = int(morph.lateral[2]), int(morph.medial[2])
+    sites = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
+    cell = Multi(morph=morph)
+    co._HEIGHTS.clear()
+    height = co.axon_spike_height(cell, **sites)
+    half = co.spike_criterion(co.Relative(0.5), cell, **sites)
+    co._HEIGHTS.clear()  # the old name measures it again
+    old = co.spike_height("multi", model_kw={"morph": morph}, **sites)
+    assert height == old and half == old / 2
+    assert co.axon_spike_height(cell, **{**sites, "input_node2": k}) != old
 
 
 def test_calibrated_gna2(mode):

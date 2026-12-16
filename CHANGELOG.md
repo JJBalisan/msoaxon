@@ -11,7 +11,7 @@ same version as the package, bumped in the same release PR.
 The Rust port (#28): native mode now runs most searches, the trials and the
 spike readouts whole in Rust, and a new API takes model objects
 (`msoaxon.Multi`, `msoaxon.Two`) in place of `model="multi"` and its keywords;
-35 old names are deprecated and go in 2.0.0. Both models gain an M-type K
+37 old names are deprecated and go in 2.0.0. Both models gain an M-type K
 current and a Scott et al 2010 Na setting, off by default (#79, #85). The
 fast-mode self-check covers the two-compartment port, `two_cpt` rejects a
 calibration or conductance it cannot run with before it runs, and `PYTHON.md`'s
@@ -182,19 +182,27 @@ linux x86_64, the spline behind a native spike amplitude.
   `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
   response, and `msoaxon_fast` exposes them. A test holds them to probe the
   same inputs as `_bisect`'s, in the same order (P7).
+- Tests for the gaps the #28 port's mutation checks left (#219): a bilateral
+  `axon_spike_height`, `initiation_fractions`' node, the 0.5 settled-stop
+  fraction in native trials, settled "two" pair trials, and `batch` over
+  `spike_probability`. Results unchanged.
 
 ### Deprecated
 
-- The 35 old names the new API replaces (plan row 15c, #231): 15 in
+- The 37 old names the new API replaces (plan row 15c, #231, #238): 15 in
   `coincidence`, 9 in `resonance`, 4 each in `measure` and `somatic` and 3 in
   `initiation` (`coincidence.threshold`, `resonance.scan`,
-  `measure.passive_step`, `somatic.rheobase`, `initiation.find_spikes`, ...).
+  `measure.passive_step`, `somatic.rheobase`, `initiation.find_spikes`, ...),
+  and `threshold.binary_search` and `_dispatch.run_model`.
   Each still works and returns what it returned; a call from outside msoaxon
   warns `DeprecationWarning`, at the caller's line, naming the new name. So
   do the re-exports `msoaxon.find_spikes`, `msoaxon.group_fractions` and
   `msoaxon.sustained_input`. They go in 2.0.0. `calibrate_gna2`, added above,
-  is one of the 35: call `calibrated_gna2`. No result moves
+  is one of the 37: call `calibrated_gna2`. No result moves
   (`tests/test_deprecated.py`).
+- Of those, `threshold.binary_search` (`BinarySearch.m`'s halving search) is
+  now `threshold.halving_threshold`, with the same arguments and the same
+  values, and `_dispatch.run_model` gives way to `msoaxon.run` (#238).
 
 ### Changed
 
@@ -226,7 +234,8 @@ linux x86_64, the spline behind a native spike amplitude.
   `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
   30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
   BLAS thread, linux x86_64). Any other event source still probes from
-  Python.
+  Python, a subclass of `PairSource` included: Rust scales the last two
+  events, and a subclass may put the pair elsewhere (#220).
 
 - Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
   `msoaxon-core`'s `half_width` module finds the first threshold above
@@ -386,8 +395,27 @@ linux x86_64, the spline behind a native spike amplitude.
   `msoaxon-core`. One message changes: when more than one `Events` table
   column has the wrong length, the multi-compartment model now names `k`
   first, as the two-compartment model always did.
+- CI: the macOS `msoaxon-fast` wheels build in a workflow of their own,
+  `wheels-macos.yml`, so a lost or queued macOS runner no longer holds up the
+  Linux and Windows wheels on a pull request (#222). Both wheel workflows now
+  also run on pushes to main and nightly. A `v*` tag still builds all five
+  wheels in one run of `wheels.yml` and attaches them to its release.
+- CI: pytest spreads the tests with `--dist worksteal` (#243, the first step
+  of #230), and the Python 3.12 `pytest` job, which also runs the slow script
+  tests, has 30 minutes, not 20 (#244). The same tests run.
 
 ### Fixed
+
+- Native mode no longer fails when two breakpoints nearly coincide. Onsets
+  more than 0 but less than about 1e-13 ms apart at t = 5 raised
+  `RuntimeError: integration failed on [...]: ... Stop time is at the
+  current state time`, because diffsol cannot step to a stop time within
+  100 eps (|t| + |h|) of the current one. The minimiser behind
+  `coincidence.lowest_threshold` can try such delays, which stopped the full
+  `scripts/inhibition_window.py`. The Rust integrator now crosses a segment
+  that short with one Euler step, events included. The breakpoints are
+  still Python's, and every run that worked keeps its steps bit for bit
+  (#239).
 
 - `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
   (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds

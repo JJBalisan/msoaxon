@@ -6,7 +6,7 @@ kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6
 and Q4 went against this plan's first recommendation, and sections 3-6
 follow the answers.
 
-## Progress (10 Dec 2026)
+## Progress (16 Dec 2026)
 
 Rows of the PR table in section 4 and the PRs that carried them:
 
@@ -22,11 +22,14 @@ Rows of the PR table in section 4 and the PRs that carried them:
 | 8 | #194 | 14d | #208, #211 |
 | 9 | #198 | 15a | #207 |
 | 10 | #199 | 15b | #209, #212, #213, #214, #216, #217 |
-| 10b | skipped | 15c | #231, #234 |
+| 10b | skipped | 15c | #231, #234, #238 |
 |  |  | 16 | #233 |
 
-Open follow-ups: #219 (test gaps), #220 (`PairSource` subclass
-assumption), #222 (macOS CI runners). The coverage gate counts the
+Follow-ups closed before 1.13.0: #219 (test gaps, #237), #220 (`PairSource`
+subclass assumption, #236), #222 (macOS CI runners, #235), and native
+mode's failure on nearly coincident breakpoints (#239). Open: #240 (tests
+for `input_node2`), #241 (`batch` starting a pool in each worker) and #242
+(spike events at the edge of a step). The coverage gate counts the
 pure-Python and native jobs together since #223, and the pure-Python
 macOS and Windows jobs have 20 minutes since #224.
 
@@ -180,11 +183,11 @@ speed from the crate already. Port them later if profiling says so.
 
 **D7. Platforms that gate the exit rule.** Recommendation: Linux x86_64,
 Linux aarch64 and macOS arm64 gate it; Windows x86_64 and macOS x86_64 must
-build wheels and pass `-m "not slow"`. Today only Windows does that in
-`test.yml` (`.github/workflows/test.yml:101-105`: ubuntu, macos-26,
-windows, ubuntu-arm); macOS x86_64 is only built and smoke-tested in
-`wheels.yml`, so PR 1 adds a macOS x86_64 row to `test.yml`. The macOS x86_64 runner
-(`macos-15-intel`, `.github/workflows/wheels.yml:38`) is the one most likely
+build wheels and pass `-m "not slow"`. When this was written (30 Nov 2026)
+only Windows did that in `test.yml` (`.github/workflows/test.yml:101-105`: ubuntu, macos-26,
+windows, ubuntu-arm); macOS x86_64 was only built and smoke-tested in
+`wheels.yml`, so PR 1 added a macOS x86_64 row to `test.yml`. The macOS x86_64 runner
+(`macos-15-intel`, `.github/workflows/wheels-macos.yml`) is the one most likely
 to disappear.
 
 **D8. Tolerances for the published numbers (section 3, P3).** The values
@@ -285,7 +288,7 @@ of 15 sit inside it. If a PR would exceed 400 lines (likely candidates: 5,
 | Numerical drift | Moving the loop into Rust changes nothing about steps if done right, but any reordering (segment start, cache reuse, event position) moves results within tolerance, and near threshold a decision can flip. | P1, P2 and P6 on every PR from 5 on; step-time prefix tests ported first; any published number moving past P3 is a minor version (`CHANGELOG.md:3-7`) and needs JJ |
 | BDF step control | diffsol has no `max_step` (emulated, `PYTHON.md:416-422`); its initial step differs from scipy's; "Step size is too small" where exact finishes (1 of 423); unstable rests diverge (`PYTHON.md:469-486`). A diffsol upgrade changes all of these. | keep `diffsol = "=0.18.0"`; any upgrade is its own PR gated on P1-P2; keep the random sweep as a tracked report; keep `UnstableRestWarning` in every mode |
 | Events and root finding | The settled event is a -1/+1 step function; a root solver can place it differently from scipy's brentq; the stop test at 0.75 x factor exists because 0.5 misread three ramp runs. | P5, P6; keep the stop test value in `consts` (PR 3); keep the spike/settled cases from `tests/test_events.py` |
-| Build and CI on Linux and macOS | maturin/manylinux on Linux, two macOS archs, the intel runner aging out, a toolchain bump moving bits on darwin-arm64 (`rust/rust-toolchain.toml` comment). | pin the toolchain (A8); one parity job per gating platform; wheel smoke test per row (already in `wheels.yml`); macOS x86_64 non-gating (D7) |
+| Build and CI on Linux and macOS | maturin/manylinux on Linux, two macOS archs, the intel runner aging out, a toolchain bump moving bits on darwin-arm64 (`rust/rust-toolchain.toml` comment). | pin the toolchain (A8); one parity job per gating platform; wheel smoke test per row (already in `wheels.yml` and `wheels-macos.yml`); macOS x86_64 non-gating (D7) |
 | Two references | `uv.lock` resolves two numpy/scipy sets by Python version, so "the reference" is two. | fixtures generated only by the ubuntu x86_64 CI job (Q4), one set, with provenance |
 | Work done twice | New features (#77-#88) land in Python during the port and each needs a Rust twin. | from PR 15b on, new model features land in the crate first; until then, a feature PR that touches the RHS must touch both (the self-check already fails otherwise); the twin ends at retirement (D3a) |
 | Scope creep | The port drifts into redesign (new API, new breakpoint policy, fixed-step). | D9: parity first, changes after, each as its own PR; the new API (D2b) is confined to 15a-15c and lands after P1-P9 pass on the old names |

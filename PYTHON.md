@@ -33,7 +33,7 @@ instead of minutes; the numbers are for smoke tests, not results.
 | `msoAxon.m` | `msoaxon/multi.py` → `mso_axon(...)` |
 | `Synaptic.m` | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
 | `Spiking.m` | `msoaxon/spiking.py` |
-| `BinarySearch.m` | `msoaxon/threshold.py` → `binary_search(...)` |
+| `BinarySearch.m` | `msoaxon/threshold.py` → `halving_threshold(...)` |
 | `Graphing.m` | `msoaxon/plotting.py` → `graphing(graph, ...)` |
 | `Combine_all.m`, `Making_Threshold_graphs.m` | `scripts/` |
 
@@ -111,9 +111,12 @@ In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 `epsg_resonance_scan` (both `ThresholdResonance`),
 `sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
-the reference. Each returns exactly what its old function returns. The old
+the reference. `threshold.binary_search` (`BinarySearch.m`) →
+`halving_threshold` keeps its old arguments, `model_kw` included: it runs
+both models, so it takes no cell.
+Each returns exactly what its old function returns. The old
 names still work until 2.0.0, and a call from outside msoaxon warns
-`DeprecationWarning` naming the new one; `_dispatch.run_model` is
+`DeprecationWarning` naming the new one; so does `_dispatch.run_model`,
 `msoaxon.run`'s old name.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
@@ -492,7 +495,7 @@ searches of `coincidence.coincident_threshold` (and
 amplitude, so Python sets up one run (`_dispatch.search`) and Rust runs the
 whole search (`Integrator.smallest_crossing`), setting each probe's amplitude
 on the same right-hand side, with the values of `_bisect.smallest_crossing`
-over `response` to the bit; `threshold.binary_search`'s halving searches
+over `response` to the bit; `threshold.halving_threshold`'s halving searches
 (`Integrator.halving`), `somatic.rheobase_current`'s step search and
 `resonance`'s sine and EPSG-train thresholds likewise.
 `coincidence.coincidence_window`'s delay search is run the same way
@@ -639,7 +642,7 @@ BDF integrator and the whole-run driver (`integrate.rs`), the segment rules
 (`segments.rs`: breakpoints, input end, the quiet-prefix test), the
 quiet-prefix cache (`quiet.rs`), the searches (`searches.rs`: the
 predictive and halving searches behind `coincident_threshold`,
-`rheobase_current`, `binary_search` and the resonance thresholds), the
+`rheobase_current`, `halving_threshold` and the resonance thresholds), the
 not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
 (`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
 and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
@@ -1204,7 +1207,7 @@ configuration: model, node, `v0`, EPSG kinetics, stimulus sites and every model
 keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
-The MATLAB ports (`threshold.binary_search`, `spiking`,
+The MATLAB ports (`threshold.halving_threshold`, `spiking`,
 `combine_all.py --factor`) keep their absolute 10 and 30 mV: those values are
 part of what they reproduce.
 

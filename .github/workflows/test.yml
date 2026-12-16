@@ -25,7 +25,9 @@ jobs:
 
   pytest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 3.12 also runs the slow script tests: it was cancelled at 20 minutes on
+    # two PRs (#228). Back to 20 once those tests have their own job (#230)
+    timeout-minutes: ${{ matrix.python-version == '3.12' && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,7 +114,7 @@ jobs:
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
           - {os: ubuntu-24.04-arm, timeout: 15, lint: false, pytest-args: ""}
           # the runner most likely to disappear; built and smoke-tested in
-          # wheels.yml too
+          # wheels-macos.yml too
           - {os: macos-15-intel, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
     steps:
       - uses: actions/checkout@v7

@@ -11,7 +11,15 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, _fast, _parallel, measure, somatic
+from msoaxon import (
+    Multi,
+    Two,
+    _fast,
+    _parallel,
+    coincidence,
+    measure,
+    somatic,
+)
 
 CELLS = [
     Multi(),
@@ -39,7 +47,7 @@ class Draws(NamedTuple):
 
 
 def noisy(cell, *, seed, scale=1.0):
-    """A seeded stand-in quantity: #209's entry points take no seed yet."""
+    """A cheap seeded stand-in quantity."""
     rng = np.random.default_rng(seed)
     x = cell.v0 + scale * rng.standard_normal(4)
     return Draws(float(x[0]), float(x.mean()))
@@ -121,6 +129,31 @@ def test_seeds_spawned_and_rerunnable():
     assert all(a["seed"] != b["seed"] for a, b in zip(rows, other, strict=True))
     same = msoaxon.batch(noisy, [Two(), Two()], workers=1)  # repeats differ
     assert same[0]["mean"] != same[1]["mean"]
+
+
+def test_spike_probability_rows_rerun_alone_whatever_the_workers():
+    # #219: a real seeded quantity. Under 17 trials a row is one task, so
+    # spike_probability opens no pool of its own inside a row
+    cells = [Two(), Two()]
+    kw = {"delays": [0.2, 0.3], "amplitude": 75.0, "n_trials": 5}
+    kw["amp_cv"] = 0.1
+    rows, pooled = (
+        msoaxon.batch(
+            coincidence.spike_probability, cells, seed=5, workers=n, **kw
+        )
+        for n in (1, 2)
+    )
+    alone = [
+        coincidence.spike_probability(c, seed=r["seed"], **kw)
+        for r, c in zip(rows, cells, strict=True)
+    ]
+    for row, other, p in zip(rows, pooled, alone, strict=True):
+        assert row["error"] is None and other["error"] is None
+        assert row["seed"] == other["seed"]
+        assert np.array_equal(row["value"], p)
+        assert np.array_equal(other["value"], p)
+    # the seed matters here: the same cell twice, under two seeds
+    assert not np.array_equal(rows[0]["value"], rows[1]["value"])
 
 
 def test_workers_and_pools_do_not_change_rows(mode):
