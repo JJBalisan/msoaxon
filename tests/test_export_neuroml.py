@@ -743,6 +743,24 @@ def test_a_cell_without_a_leak(ex, tmp_path, part):
         ex.two_cell(rounding, 3)
 
 
+def test_the_leak_carries_the_resting_current(load_script):
+    """The reversal gives the current back, or the leak is refused."""
+    leak = load_script("export_neuroml").leak_reversal
+    for glk in (1e-13, 1e-3, 20.0, 1e6):
+        assert glk * (leak("axon", glk, -68.0, -1.8) + 68.0) == pytest.approx(
+            -1.8, rel=1e-6
+        )
+    assert leak("axon", 20.0, -68.0, 1e-13) == pytest.approx(-68.0)  # rounding
+    # lost next to Elk, past what NeuroML can write, negative by rounding
+    for glk, Elk, i0 in (
+        (1.9e16, -68.0, -1.8),
+        (1.0, -68.0, -1e15 + 30),
+        (-5.6e-17, -64.25, 0.01),
+    ):
+        with pytest.raises(ValueError, match="the axon's leak of"):
+            leak("axon", glk, Elk, i0)
+
+
 def nudged(x):
     """A field, changed; None where a change alone would make no sense."""
     if isinstance(x, tuple):

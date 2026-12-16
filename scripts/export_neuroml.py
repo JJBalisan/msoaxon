@@ -14,6 +14,7 @@ import argparse
 import dataclasses
 import functools
 import importlib.util
+import math
 import pathlib
 from collections.abc import Callable
 from typing import Any, NamedTuple
@@ -99,8 +100,8 @@ EXPORTED = {
     },
 }
 IRRELEVANT = {
-    # No code reads them: get_params records what it built gC, the leaks and
-    # the capacitances from, and the model runs on those.
+    # The model's equations do not use them: get_params records what it built
+    # gC, the leaks and the capacitances from, and the model runs on those.
     "TwoCptParams": {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
     },
