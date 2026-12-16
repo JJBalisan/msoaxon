@@ -342,9 +342,10 @@ the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
 M current, the axonal KHT, shifted Na midpoints and axonal input are not
 exported. The exporter raises `ValueError` for any field of `TwoCptParams` that
 it does not export and that is not at its default, including one it does not
-know. The exception is the six fields that no code reads (`couple12`,
-`couple21`, `gTot1`, `gTot2`, `tau1`, `tau2`), which it ignores. It also raises
-where a compartment has no leak to carry its resting currents. A test fails
+know. The exception is the six fields that the model's equations do not use
+(`couple12`, `couple21`, `gTot1`, `gTot2`, `tau1`, `tau2`), which it ignores. It
+also raises where a compartment's leak cannot carry its resting currents, as
+when it has none. A test fails
 when the model gains a field or a setting until the exporter is told about it.
 
 `tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to

@@ -11,6 +11,7 @@ PYTHON.md, "NeuroML export", says how the model maps onto NeuroML's types.
 
 import argparse
 import dataclasses
+import math
 import pathlib
 from collections.abc import Callable, Set
 from xml.sax import saxutils
@@ -49,8 +50,8 @@ EXPORTED = {
     *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
     "IappLoc",  # only checked: every exported input enters the soma
 }
-# No code reads them: get_params records what it built gC, the leaks and the
-# capacitances from, and the model runs on those.
+# The model's equations do not use them: get_params records what it built gC,
+# the leaks and the capacitances from, and the model runs on those.
 IRRELEVANT = {"couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"}
 REFUSED = {  # not mapped
     *("na_vhalf1", "na_vhalf2", "gM1", "gM2", "IM0_1", "IM0_2"),
@@ -81,7 +82,8 @@ def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
 
     glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk)). A small leak puts it far
     from any ion's, which costs nothing: glk times it is i0 again, to the
-    rounding of i0.
+    rounding of i0. A huge one moves it by less than a float resolves next to
+    Elk, so the current is checked.
 
     Args:
         part: The compartment, for the message.
@@ -90,18 +92,23 @@ def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
         i0: The resting currents that get_params subtracts [pA].
 
     Raises:
-        ValueError: If there is a current to carry and no leak, or so small a
-            leak that NeuroML cannot write the reversal. One of 1e-17 nS is
-            what rounding leaves of channel shares that add up to 1.
+        ValueError: If there is a current to carry and no leak, or one that
+            cannot: so small that NeuroML cannot write the reversal, so large
+            that the reversal loses the current, or negative, which rounding
+            can leave (-1e-17 nS) of channel shares that add up to 1.
     """
     if i0 == 0:
         return Elk
-    if not abs(i0) < MAX_REVERSAL * abs(glk):
+    e_leak = Elk + i0 / glk if glk > 0 else math.inf
+    if not (
+        abs(e_leak) < MAX_REVERSAL
+        and abs(glk * (e_leak - Elk) - i0) <= max(1e-6 * abs(i0), 1e-9)
+    ):
         raise ValueError(
             f"the {part}'s leak of {glk} nS cannot carry the {i0} pA that "
             "its channels pass at rest"
         )
-    return Elk + i0 / glk
+    return e_leak
 
 
 def _text(x: object) -> str:
