@@ -217,6 +217,14 @@ def test_a_peak_is_read_between_the_samples():
     assert (at, height) == (pytest.approx(0.034), pytest.approx(20.0))
 
 
+@pytest.mark.parametrize("top, kept", [(-49.95, 1), (-50.05, 0)])
+def test_the_floor_is_on_the_peak_between_the_samples(top, kept):
+    t = np.arange(5) * 0.01
+    v = top - 4000 * (t - 0.015) ** 2  # the samples are 0.1 mV below it
+    assert v.max() < script.PEAK_FLOOR
+    assert len(script._peaks(t, v)[0]) == kept
+
+
 def test_no_spike_at_node_7_is_no_spike():
     peaks = _spreading("cAIS")
     t, x = _spike_run({**peaks, "R7": (R7_AT, -9.0)})  # 59 mV above rest

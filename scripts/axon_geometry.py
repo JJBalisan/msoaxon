@@ -214,13 +214,14 @@ def _peaks(t: Any, v: Any) -> tuple[Any, Any]:
     solver's steps. t must increase strictly.
     """
     k = np.flatnonzero((v[1:-1] > v[:-2]) & (v[1:-1] >= v[2:])) + 1
-    k = k[v[k] > PEAK_FLOOR]
     before, after = t[k] - t[k - 1], t[k + 1] - t[k]
     up, down = v[k] - v[k - 1], v[k] - v[k + 1]
     bend = up * after + down * before
     shift = (up * after**2 - down * before**2) / bend / 2
     rise = bend / (before * after * (before + after)) * shift**2
-    return t[k] + shift, v[k] + rise
+    times, heights = t[k] + shift, v[k] + rise
+    keep = heights > PEAK_FLOOR
+    return times[keep], heights[keep]
 
 
 def node_step_ms(cell: msoaxon.Multi, rheobase: float) -> float:
@@ -260,8 +261,10 @@ def peak_sites(
     stays around the last peak found; the same window between the AIS's
     compartments as between nodes; in the last rule, "falls and grows again"
     is a node whose peak is lower than both the site's and R7's, and the
-    lowest such node is the site. Their other rule for the AIS, a shoulder in
-    place of a peak, is for raised input resistances and is not used.
+    lowest such node is the site. Ties go to the earliest peak in a window and
+    to the compartment nearest the soma. Their other rule for the AIS, a
+    shoulder in place of a peak, is for raised input resistances and is not
+    used.
 
     Args:
         t: The run's times [ms].
