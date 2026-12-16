@@ -318,6 +318,7 @@ def test_the_rust_pair_trials_are_pythons_to_the_bit(
         ("multi", -68.0, synaptic.EPSG_TAU, {}),
         ("two", -68.0, synaptic.EPSG_TAU, {}),
         ("multi", -60.0, (0.2, 0.76), {"model_type": "active-sodium"}),
+        ("two", -55.0, (0.2, 0.76), {"gNa2": 300.0}),
     ],
 )
 def test_a_trial_chunk_is_each_trials_run(
@@ -692,6 +693,36 @@ def test_the_trial_protocols_run_in_rust_to_the_bit(
     with monkeypatch.context() as m:  # every trial from Python, as before
         m.setattr(_dispatch, "event_trials", lambda *a, **k: None)
         assert repr(fn(model, *args, **kw)) == repr(got)
+
+
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_trials_settle_below_half_the_criterion(model, monkeypatch):
+    # #219: one fast EPSG read at node 5. When its input ends every voltage
+    # falls with axon - soma between 0.5 and 0.6 of the criterion, so the
+    # trial must run on past t_off: a fraction of 0.6 stops it there
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
+    tau, factor, t_end = (0.02, 0.05), 1.1, coincidence.T_END
+    t_off = 5.0 + _solve.EPSG_TAIL * tau[1]
+    stops = {"stop_on_spike": factor, "stop_when_settled": True}
+    ev = (E(5.0, 1, 200.0, tau=tau),)
+    run = _dispatch.event_trials(model, ev, 5, t_end, -68.0, factor=factor)
+    got = run([ev])
+    site = ("EPSGpair", 1, None)
+    search = coincidence._respond(
+        model, 1.0, 0.0, 5, -68.0, tau, site, {}, factor=factor, search=True
+    )
+    got += search.pair_trials(tau, [(100.0, 5.0, 5.0)], True)
+    want = [
+        _dispatch.run_model(
+            model, stim, 5.0, 5.0, amp, 5, t_end, -68.0, 1,
+            synaptic.SynParams(t_end=t_end, epsg_tau=tau, events=ev),
+            **stops, _decide=True,
+        )[::2]  # (spiked, t_last)
+        for stim, amp in (("Events", 1.0), ("EPSGpair", 100.0))
+    ]  # fmt: skip
+    assert got == want
+    assert all(not s and t_off + 1.0 < t < t_end for s, t in got)
 
 
 def test_event_trials_check_every_list_and_run_only_in_native_mode():

@@ -172,6 +172,10 @@ moves and no computed result moves.
   `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
   response, and `msoaxon_fast` exposes them. A test holds them to probe the
   same inputs as `_bisect`'s, in the same order (P7).
+- Tests for the gaps the #28 port's mutation checks left (#219): a bilateral
+  `axon_spike_height`, `initiation_fractions`' node, the 0.5 settled-stop
+  fraction in native trials, settled "two" pair trials, and `batch` over
+  `spike_probability`. Results unchanged.
 
 ### Changed
 
