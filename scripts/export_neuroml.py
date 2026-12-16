@@ -71,6 +71,56 @@ CHANNELS = {
     "kv7": ("k", (Gate("u", 1, constants.uinf, constants.tauu),)),
 }
 
+# What the exporter does with the fields of the model's own classes. It
+# raises for a field that is in neither of the first two and is not at its
+# default: a setting that the package gains later is then refused, not left
+# out of the files. A test fails until a new field is in one of the three.
+EXPORTED = {
+    "TwoCptParams": {
+        *("gNa1", "gNa2", "gKLT1", "gKLT2", "gKHT", "gKHT2", "gM1", "gM2"),
+        *("gh1", "gh2", "glk1", "glk2", "gC", "cap1", "cap2"),
+        *("INa0_1", "INa0_2", "IKLT0_1", "IKLT0_2", "IKHT0", "IKHT0_2"),
+        *("Ih0_1", "Ih0_2", "IM0_1", "IM0_2"),
+        *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
+        *("z_rest", "na_vhalf1", "na_vhalf2"),
+    },
+}
+IRRELEVANT = {
+    # the right-hand side does not use them: gC and the rest hold what they
+    # set, and IappLoc is where an input enters, which is no part of the cell
+    "TwoCptParams": {
+        *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
+        "IappLoc",
+    },
+}
+REFUSED = {"TwoCptParams": {}}  # field: what it is, for the message
+
+
+def refuse_changed(x: object) -> None:
+    """Raises ValueError for a changed field of x that is not exported.
+
+    Args:
+        x: A TwoCptParams. A field that declares no default value counts as
+            changed.
+    """
+    kind = type(x).__name__
+    changed = []
+    for f in dataclasses.fields(x):
+        value = getattr(x, f.name)
+        same = (
+            value is f.default
+            if isinstance(value, np.ndarray)
+            else bool(value == f.default)
+        )
+        if f.name not in EXPORTED[kind] | IRRELEVANT[kind] and not same:
+            why = REFUSED[kind].get(f.name, "unknown to the exporter")
+            changed.append(f"{f.name} ({why})")
+    if changed:
+        raise ValueError(
+            f"not exported, and not at the default of {kind}: "
+            + ", ".join(changed)
+        )
+
 
 class Protocol(NamedTuple):
     """A run, as the models take it: stimulus, times [ms] and amplitude."""
@@ -296,7 +346,11 @@ def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
     leak's reversal: glk (V - Elk) - I0 = glk (V - (Elk + I0 / glk)). And the
     coupling conductance is the axial resistance between the centres of the
     two cylinders, which sets the resistivity.
+
+    Raises:
+        ValueError: For a setting that is not exported.
     """
+    refuse_changed(P)
     soma = {
         _na_channel(P.na_vhalf1): (P.gNa1 * NA_REST, P.ENa),
         "na_persistent": (P.gNa1 * NA_FLOOR, P.ENa),

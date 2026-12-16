@@ -10,6 +10,7 @@ uv run --group neuroml pytest tests/test_export_neuroml.py
 import dataclasses
 import functools
 import importlib.util
+import inspect
 import math
 import os
 import pathlib
@@ -336,9 +337,18 @@ def read_rhs(folder):
 def package_rhs(name):
     """The model's right-hand side in read_rhs's terms, its start and rest."""
     model = MODELS[name]()
+    v0 = -68.0
     if name.startswith("two"):
         v0, node = model.pop("v0"), model.pop("node")
-        P = two.get_params(v0, node, 1, "active-full", **model)
+        model = two.get_params(v0, node, 1, "active-full", **model)
+        return rhs_of(model), np.array(two.initial_state(model)), v0
+    return rhs_of(model), multi.initial_state(model.morph, model, v0), v0
+
+
+def rhs_of(model):
+    """The right-hand side of a TwoCptParams or a Membrane, likewise."""
+    if isinstance(model, two.TwoCptParams):
+        P = model
         # the state: V1 V2 w1 h1 w2 m1 m2 h2 p1 a1 a2, then u1 u2
         where = {"w": (2, 4), "h": (3, 7), "m": (5, 6), "a": (9, 10)}
         if P.has_u:
@@ -352,7 +362,7 @@ def package_rhs(name):
             held["p"], rates["p"] = x[p], np.take(d, p)
             return x[:2], held, d[:2], rates
 
-        return rhs, np.array(two.initial_state(P)), v0
+        return rhs
     n, names = model.morph.n, "mhpwzau"[: model.blocks - 1]
 
     def rhs(x):
@@ -366,7 +376,7 @@ def package_rhs(name):
         rates["s"] = rates.pop("z") / 0.73
         return v, held, dv, rates
 
-    return rhs, multi.initial_state(model.morph, model, -68.0), -68.0
+    return rhs
 
 
 @pytest.fixture
@@ -544,6 +554,133 @@ def test_what_has_no_mapping_is_refused(ex):
     for f in (C.zinf, C.tauw):  # zinf has a floor, given to Gate apart
         with pytest.raises(ValueError, match="not a Boltzmann"):
             ex.sigmoid(f)
+
+
+# Every argument of get_params, with a value that is not its default.
+SETTINGS = {
+    "v0": -60.0,
+    "node": 5,
+    "input_node": 2,
+    "model_type": "passive",
+    "r1": 8.5,
+    "tau_est": 0.34,
+    "gC": 30.0,
+    "couple12": 0.8,
+    "couple21": 0.3,
+    "area_ratio": 0.01,
+    "klt1": 0.4,
+    "klt2": 0.4,
+    "h1": 0.2,
+    "h2": 0.2,
+    "na1": 0.01,
+    "gNa2": 500.0,
+    "gKHT": 100.0,
+    "soma_na_vhalf": -70.0,
+    "axon_na_vhalf": -77.0,
+    "klt_to_leak": "slope",
+    "gM1": 3.0,
+    "gM2": 3.0,
+    "klt_to_m": True,
+    "axon_cap_scale": 1.5,
+    "axon_leak_scale": 1.5,
+    "soma_klt_to_m": True,
+    "gKHT2": 150.0,
+}
+
+
+def test_the_exporter_knows_every_field_and_setting(ex):
+    """Fails when the model gains one, until the exporter deals with it.
+
+    Map a new field in the exporter and add it to EXPORTED, or add it to
+    REFUSED (or IRRELEVANT); give a new setting a value in SETTINGS. The next
+    two tests check what is then written.
+    """
+    kind = "TwoCptParams"
+    told = {
+        "fields": {*ex.EXPORTED[kind], *ex.IRRELEVANT[kind], *ex.REFUSED[kind]},
+        "settings": set(SETTINGS),
+    }
+    has = {
+        "fields": {f.name for f in dataclasses.fields(two.TwoCptParams)},
+        "settings": set(inspect.signature(two.get_params).parameters),
+    }
+    untold = {k: told[k] ^ has[k] for k in has if told[k] != has[k]}
+    assert untold == {}
+
+
+def is_refused(ex, folder, model, node=3):
+    """Whether the cell is refused; if not, its files must give the _rhs."""
+    try:
+        cells = ex.two_cell(model, node)
+    except ValueError:
+        return True
+    (folder / "x.cell.nml").write_text(
+        ex.cell(ex.VARIANTS["two_node3"], cells), encoding="utf-8"
+    )
+    used = {n for c in cells for n, (g, _) in c.channels.items() if g}
+    (folder / "msoaxon.channels.nml").write_text(
+        ex.channels([n for n in ex.CHANNELS if n in used]), encoding="utf-8"
+    )
+    written, _ = read_rhs(folder)
+    of_the_model = rhs_of(model)
+    n, size = 2, len(two.initial_state(model))
+    rng = np.random.default_rng(86)
+    for _ in range(3):
+        v, held, dv, drift = of_the_model(
+            np.r_[rng.uniform(-95, 40, n), rng.uniform(0, 1, size - n)]
+        )
+        got, rates = written(v, held)
+        np.testing.assert_allclose(got, dv, rtol=1e-10, atol=1e-6)
+        for gate, r in rates.items():
+            has = np.isfinite(r)
+            np.testing.assert_allclose(
+                r[has], drift[gate][has], rtol=1e-9, atol=1e-9
+            )
+    return False
+
+
+def test_no_field_of_two_is_left_out_in_silence(ex, tmp_path):
+    """Change one field at a time: the files follow, or it is refused."""
+    P = two.get_params(-68.0, 3, 1, "active-full", **EXTRA)
+    refused = {
+        f.name
+        for f in dataclasses.fields(P)
+        if is_refused(
+            ex,
+            tmp_path,
+            dataclasses.replace(P, **{f.name: getattr(P, f.name) * 1.01 + 0.1}),
+        )
+    }
+    # only two midpoints have a channel
+    assert refused == {"na_vhalf1", "na_vhalf2", *ex.REFUSED["TwoCptParams"]}
+
+
+def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
+    plain = {"v0": -68.0, "node": 3, "input_node": 1}
+    plain |= {"model_type": "active-full"}
+    refused = set()
+    for name, changed in SETTINGS.items():
+        kw = plain | {name: changed}
+        if is_refused(ex, tmp_path, two.get_params(**kw), kw["node"]):
+            refused.add(name)
+    assert refused == {"soma_na_vhalf"}
+
+
+def test_a_field_the_exporter_does_not_know_is_refused(ex):
+    """As #246's h curve would be: at its default it is let through."""
+    # the name of a class is how the exporter finds its fields
+    Later = dataclasses.make_dataclass(
+        "TwoCptParams",
+        [("new_k", float, 0.1), ("new_fit", tuple, (79.0, 417.0))],
+        bases=(two.TwoCptParams,),
+        frozen=True,
+        eq=False,
+    )
+    P = Later(**vars(two.get_params(-68.0, 3, 1, "active-full")))
+    ex.two_cell(P, 3)
+    for name, changed in (("new_k", 0.095), ("new_fit", (65.0, 292.0))):
+        with pytest.raises(ValueError, match=f"{name} .unknown to the exp"):
+            ex.two_cell(dataclasses.replace(P, **{name: changed}), 3)
 
 
 def installed(name):
