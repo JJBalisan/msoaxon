@@ -13,25 +13,35 @@ multi.with_axon's; the rows (--rows):
   0.1 um, plus the 1.5 um of their Fig. 5. They measured the first
   internode only, so it is varied alone and with all 21;
 - ld: the same readouts at internode L/d 60 and 120, reached by the length
-  at the default diameter and by the diameter at the default length;
+  at the default diameter and by the diameter at the default length. The
+  diameter is the whole axon's: it also sets the nodes' and the distal AIS's
+  and the end of the proximal AIS's taper;
 - goethals: the slope of the somatic voltage threshold per e-fold of AIS
   length and of AIS position (its middle, start + length / 2), with the
-  hillock's KLT on and off, as Goethals & Brette 2020 (eLife 9:e53432)
-  measure it: the soma's highest potential during the largest 100 ms step
-  that does not spike. Rest is rebalanced to -68 mV throughout;
+  hillock's KLT on and off. Goethals & Brette 2020 (eLife 9:e53432) take the
+  soma's highest potential in a trial that does not spike; here it is that of
+  a 100 ms step two search tolerances below rheobase, an approximation to the
+  largest step that does not spike. The step below the AIS's rheobase can
+  still send a spike down the axon, so "conducted" is the comparable one.
+  Rest is rebalanced to -68 mV throughout;
 - myelin: thresholds and spikes reaching the last node against the myelin
   capacitance, and the capacitance at which a pair's spike stops reaching it.
 
 Definitions. The readout compartment is the distal AIS, the last one
 labelled "AIS": compartment 3, or 4 behind a hillock. "Threshold" is the
 coincident EPSG pair at which it rises 10 mV above the soma, as everywhere
-in the repo; "conducted" is the same with the last node as the readout,
-which is all or none. A spike reaches the last node if that rises
-initiation.RISE (60 mV) above rest. Conduction time is the steepest rise of
-the last node minus that of the first, for a pair at PAIR_AT times
-threshold; lead = initiation.LEAD * (it / the default geometry's). Sites
-under sustained input are pooled over the noise seeds at a fixed gE, whereas
-Lehnert et al fixed the spike probability (15%).
+in the repo. A spike arrives if the last node rises initiation.RISE (60 mV)
+above rest, and "conducted" is the smallest pair whose spike arrives: 10 mV
+above the soma will not do at the last node of a short or wide axon, where
+the soma's undershoot and a few passive mV meet it. Conduction time is the
+steepest rise of the last node minus that of the first, for a pair at
+PAIR_AT times threshold; lead = initiation.LEAD * (it / the default geometry's).
+
+Sites under sustained input are pooled over the noise seeds at a fixed gE,
+whereas Lehnert et al fixed the spike probability (15%). They also detect a
+spike at their seventh node and follow its voltage peaks back towards the
+AIS, taking the earliest; initiation.spike_sites detects it at the last node
+and compares the steepest rises.
 
 The share starting at a node depends on lead, above all on long axons: past
 about 0.7 ms an EPSP's own peak in the AIS starts to pass for its upstroke
@@ -39,8 +49,12 @@ about 0.7 ms an EPSP's own peak in the AIS starts to pass for its upstroke
 the default geometry's value, and so every other, to show it.
 
 The chain always has 21 internode/node pairs, so a shorter internode is a
-shorter axon: compare speeds, not conduction times. A sustained run the
-native solver fails on is repeated at a tenth of the tolerance and counted.
+shorter axon: compare speeds, not conduction times. A sustained run on
+which diffsol gives up (SOLVER_GAVE_UP) is repeated at a tenth of the
+tolerance and listed with the solver's message. Where native mode cannot run
+the library warns and runs mode="exact"; the first line printed is the mode
+that ran, and PYTHONWARNINGS='error:mode="native" asked for:UserWarning'
+makes that an error (as scripts/publish_tables.py does).
 """
 
 import argparse
@@ -50,6 +64,7 @@ import json
 import math
 import pathlib
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -130,6 +145,7 @@ MYELIN = (0.01, 0.0111, 0.02, 0.0333, 0.05, 0.07, 0.1, 0.15, 0.2)
 EDGE_AT = (1.05, 1.5, 2.0, 4.0)  # pair amplitudes of the edge, x threshold
 EDGE_BRACKET = (0.01, 1.0)
 ROWS = ("lehnert", "ld", "goethals", "myelin")
+SOLVER_GAVE_UP = "Exceeded maximum number of nonlinear solver failures"
 
 
 def site(morph: multi.Morphology, label: str, which: int) -> int:
@@ -151,11 +167,6 @@ def make_cell(
         morph=morph,
         membrane={"rebalance_rest": True} if rebalance else None,
     )
-
-
-def conducted(cell: msoaxon.Multi) -> msoaxon.Multi:
-    """The same cell read at the last node: a spike is one that gets there."""
-    return dataclasses.replace(cell, node=site(cell.morph, "node", -1))
 
 
 def pair_run(cell: msoaxon.Multi, amp: float) -> tuple[Any, Any]:
@@ -182,6 +193,45 @@ def reaches_end(x: Any, morph: multi.Morphology) -> bool:
     return bool(v.max() >= v[0] + initiation.RISE)
 
 
+def bisect_edge(
+    holds: Callable[[float], bool], bracket: tuple[float, float], tol: float
+) -> tuple[float, float]:
+    """The edge below which holds() is true and above which it is false.
+
+    Returns:
+        (the largest value tried that holds, the smallest that does not),
+        within relative tol; both nan if it fails at the bracket's low end,
+        both inf if it still holds at the high end. One edge is assumed.
+    """
+    lo, hi = bracket
+    if not holds(lo):
+        return math.nan, math.nan
+    if holds(hi):
+        return math.inf, math.inf
+    while hi > lo * (1 + tol):
+        mid = math.sqrt(lo * hi)
+        lo, hi = (mid, hi) if holds(mid) else (lo, mid)
+    return lo, hi
+
+
+def conducted_threshold(
+    cell: msoaxon.Multi, threshold: float, tol: float
+) -> float:
+    """The smallest pair [nS] whose spike arrives; a run at it does.
+
+    Args:
+        cell: The model.
+        threshold: Its coincident threshold [nS]; 0.5 to 2 times it is
+            searched.
+        tol: The relative tolerance.
+    """
+    return bisect_edge(
+        lambda amp: not reaches_end(pair_run(cell, amp)[1], cell.morph),
+        (threshold / 2, 2 * threshold),
+        tol,
+    )[1]
+
+
 def node_span_mm(morph: multi.Morphology, geometry: dict[str, Any]) -> float:
     """Distance from the first node's centre to the last one's [mm]."""
     diameter = geometry.get("diameter", DIAM)
@@ -192,16 +242,28 @@ def node_span_mm(morph: multi.Morphology, geometry: dict[str, Any]) -> float:
 
 
 def sustained_run(
-    cell: msoaxon.Multi, g_e: float, seed: int, t_end: float
-) -> tuple[Any, Any, int]:
-    """initiation_fractions' input; returns (t, x, 1 if it was repeated)."""
+    geometry: dict[str, Any], g_e: float, seed: int, t_end: float
+) -> tuple[Any, Any, list[str]]:
+    """initiation_fractions' input on one geometry.
+
+    Returns:
+        (t, x, notes): notes says which run was repeated at a tenth of the
+        tolerance, and why; empty if none was.
+
+    Raises:
+        RuntimeError: Any other failure, or the same one in the repeat.
+    """
+    cell = make_cell(geometry)
     args = ("Synaptic", coincidence.START, t_end, 0.0, t_end)
     syn = synaptic.SynParams(t_end=t_end, freq=FREQ, gE=g_e, random_in=seed)
     try:
-        return (*msoaxon.run(cell, *args, syn=syn), 0)
-    except RuntimeError:  # diffsol gives up on a few of these runs
-        finer = dataclasses.replace(cell, tol=cell.tol / 10)
-        return (*msoaxon.run(finer, *args, syn=syn), 1)
+        return (*msoaxon.run(cell, *args, syn=syn), [])
+    except RuntimeError as e:
+        if SOLVER_GAVE_UP not in str(e):
+            raise
+        note = f"{geometry or DEFAULT}, gE {g_e:.3g}, seed {seed}: {e}"
+    finer = dataclasses.replace(cell, tol=cell.tol / 10)
+    return (*msoaxon.run(finer, *args, syn=syn), [note])
 
 
 def measure(task: tuple[Any, ...]) -> dict[str, Any]:
@@ -213,7 +275,7 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
     Returns:
         Thresholds [nS], rheobase [pA], somatic spikes [mV] (None without a
         distinct inflection), window [us], conduction time [ms] and speed
-        [m/s], and threshold-scaled pair runs' results.
+        [m/s].
     """
     geometry, tol = task
     cell = make_cell(geometry)
@@ -226,9 +288,7 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
     ms = conduction_ms(*pair_run(cell, PAIR_AT * th), cell.morph)
     return {
         "threshold": th,
-        "conducted": coincidence.coincident_threshold(
-            conducted(cell), rel_tol=tol
-        ),
+        "conducted": conducted_threshold(cell, th, tol),
         "spike_height": coincidence.axon_spike_height(cell),
         "rheobase": rheobase,
         "somatic_spike": [None if s is None else s.amplitude for s in spikes],
@@ -239,36 +299,39 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
 
 
 def sites(task: tuple[Any, ...]) -> dict[str, Any]:
-    """Where spikes start, pair and sustained (a pool worker).
+    """Where one geometry's spikes start (a pool worker).
 
     Args:
-        task: (geometry, threshold, lead, g_e, seeds, t_end).
+        task: (geometry, threshold, lead, seeds, t_end).
 
     Returns:
-        pair: the label of the pair's site at SITE_AT times threshold; the
-        sustained spikes' number, the number starting at node 1 or 2 and
-        elsewhere beyond the AIS, and the runs repeated.
+        pair_site: the label of the pair's site at SITE_AT times threshold;
+        sites: per drive, the number of sustained spikes and the shares
+        starting at node 1 or 2 (distal) and beyond them (other); repeats:
+        sustained_run()'s notes.
     """
-    geometry, th, lead, g_e, seeds, t_end = task
+    geometry, th, lead, seeds, t_end = task
     cell = make_cell(geometry)
     morph = cell.morph
     pair = initiation.spike_sites(
         *pair_run(cell, SITE_AT * th), morph, lead=lead
     )
-    spikes, repeats = [], 0
-    for seed in seeds:
-        t, x, again = sustained_run(cell, g_e, seed, t_end)
-        spikes += initiation.spike_sites(t, x, morph, lead=lead)
-        repeats += again
-    f = initiation.site_fractions(spikes, morph)
-    return {
-        "g_e": g_e,
-        "pair": morph.labels[pair[0].compartment - 1] if pair else "none",
-        "n_spikes": f.n_spikes,
-        "distal": f.distal,
-        "other": f.other,
-        "repeats": repeats,
+    out: dict[str, Any] = {
+        "pair_site": morph.labels[pair[0].compartment - 1] if pair else "none",
+        "sites": [],
+        "repeats": [],
     }
+    for g_e in DRIVES:
+        spikes = []
+        for seed in seeds:
+            t, x, notes = sustained_run(geometry, g_e, seed, t_end)
+            spikes += initiation.spike_sites(t, x, morph, lead=lead)
+            out["repeats"] += notes
+        f = initiation.site_fractions(spikes, morph)
+        out["sites"].append(
+            {"g_e": g_e, "n": f.n_spikes, "distal": f.distal, "other": f.other}
+        )
+    return out
 
 
 def geometry_rows(
@@ -287,28 +350,40 @@ def geometry_rows(
         base: The default geometry's lead [ms].
 
     Returns:
-        One dict per point: measure()'s, label, lead [ms] and sites (one
-        per drive).
+        One dict per point: measure()'s, label, lead [ms] and sites()'s.
     """
     tol = 1e-3 if quick else 1e-4
     seeds, t_end = (SEEDS[:1], 50.0) if quick else (SEEDS, T_END)
     rows = msoaxon.map_tasks(
         measure, [(g, tol) for g in points.values()], executor=pool
     )
-    tasks = []
-    for geometry, row in zip(points.values(), rows, strict=True):
+    for row in rows:
         ratio = row["conduction_ms"] / rows[0]["conduction_ms"]
         row["lead"] = base * ratio
-        tasks += [
-            (geometry, row["threshold"], row["lead"], g_e, seeds, t_end)
-            for g_e in DRIVES
-        ]
-    found = msoaxon.map_tasks(sites, tasks, executor=pool)
-    n = len(DRIVES)
-    return [
-        {"label": label, **row, "sites": found[n * i : n * (i + 1)]}
-        for i, (label, row) in enumerate(zip(points, rows, strict=True))
+    tasks = [
+        (geometry, row["threshold"], row["lead"], seeds, t_end)
+        for geometry, row in zip(points.values(), rows, strict=True)
     ]
+    found = msoaxon.map_tasks(sites, tasks, executor=pool)
+    return [
+        {"label": label, **row, **where}
+        for label, row, where in zip(points, rows, found, strict=True)
+    ]
+
+
+def axial_mohm(morph: multi.Morphology, ais_length: float) -> float:
+    """Axial resistance from the soma's centre to the AIS's middle [MOhm].
+
+    The middle is the boundary between the AIS's two compartments of equal
+    length, so this is the resistance to the first one's centre plus half of
+    its own, as the model has it: a cylinder of its length and area, though
+    it stands for a taper.
+    """
+    k = site(morph, "AIS", 0) - 1
+    half = ais_length / 4  # [um], of a compartment half the AIS long
+    area = np.pi * (morph.sa[k] / (2 * np.pi * 2 * half)) ** 2  # [um^2]
+    own = multi.R_AXIAL * (half * 1e-4) / (area * 1e-8)
+    return float(1e-6 * (np.sum(1 / morph.g_ax[:k]) + own))
 
 
 def voltage_threshold(task: tuple[Any, ...]) -> dict[str, Any]:
@@ -322,6 +397,10 @@ def voltage_threshold(task: tuple[Any, ...]) -> dict[str, Any]:
         the AIS's middle [MOhm] and the AIS's Na conductance [nS], and
         under "AIS" and "conducted" the somatic threshold [mV]: the soma's
         peak in a step just below the rheobase of either readout.
+
+    Raises:
+        ValueError: If the spike arrives just below the conducted rheobase,
+            or does not at it.
     """
     length, middle, klt, tol = task
     start = middle - length / 2
@@ -330,23 +409,28 @@ def voltage_threshold(task: tuple[Any, ...]) -> dict[str, Any]:
         rebalance=True,
     )
     m = cell.morph
-    ais = [site(m, "AIS", 0) - 1, site(m, "AIS", -1) - 1]
-    to = [np.sum(1e-6 / m.g_ax[:k]) for k in ais]  # each compartment's centre
+    ais = [i for i, label in enumerate(m.labels) if label == "AIS"]
     out = {
         "length": length,
         "middle": middle,
         "hillock_klt": klt,
-        "axial_MOhm": float(np.mean(to)),
+        "axial_MOhm": axial_mohm(m, length),
         "g_na_nS": float(np.sum(m.g_na[ais] * m.sa[ais])),
     }
-    for name, read in (("AIS", cell), ("conducted", conducted(cell))):
-        amp = somatic.rheobase_current(read, rel_tol=tol) * (1 - 2 * tol)
-        if somatic.step_fires(read, amp):
-            raise RuntimeError(f"a step below rheobase fires: {task}")
-        _, x = msoaxon.run(
-            read, "step", somatic.START, somatic.STOP, amp, somatic.T_END
+    # 10 mV above the soma at the last node is searched for, as at the AIS,
+    # and the runs on either side of the answer checked for a spike's arrival
+    far = dataclasses.replace(cell, node=site(m, "node", -1))
+    for name, read in (("AIS", cell), ("conducted", far)):
+        rheobase = somatic.rheobase_current(read, rel_tol=tol)
+        below, at = (
+            msoaxon.run(
+                read, "step", somatic.START, somatic.STOP, amp, somatic.T_END
+            )[1]
+            for amp in (rheobase * (1 - 2 * tol), rheobase)
         )
-        out[name] = float(x[:, 0].max())
+        if read is far and (reaches_end(below, m) or not reaches_end(at, m)):
+            raise ValueError(f"the rheobase is not where spikes arrive: {task}")
+        out[name] = float(below[:, 0].max())
     return out
 
 
@@ -355,34 +439,30 @@ def efold_slope(x: Any, v: Any) -> float:
     return float(-np.polyfit(np.log(x), v, 1)[0])
 
 
-def slopes(points: list[dict[str, Any]], klt: bool) -> list[dict[str, Any]]:
-    """Fits the two sweeps of voltage_threshold() points with klt.
+def slopes(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fits the two sweeps of voltage_threshold() points.
 
     Returns:
-        One dict per readout: the fall per e-fold of AIS length (middle
-        fixed), of AIS position (length fixed), and of the axial resistance
-        to the AIS's middle in the position sweep.
+        One dict per hillock KLT setting and readout: the fall per e-fold of
+        AIS length (middle fixed), of AIS position (length fixed), and of
+        the axial resistance to the AIS's middle in the position sweep.
     """
-    at = {
-        (p["length"], p["middle"]): p for p in points if p["hillock_klt"] == klt
-    }
-    by_length = [at[k] for k in BY_LENGTH if k in at]
-    by_position = [at[k] for k in BY_POSITION if k in at]
+    at = {(p["length"], p["middle"], p["hillock_klt"]): p for p in points}
     out = []
-    for name in ("AIS", "conducted"):
-        v = [p[name] for p in by_position]
-        out.append(
-            {
-                "hillock_klt": klt,
-                "readout": name,
-                "length": efold_slope(
-                    [p["length"] for p in by_length],
-                    [p[name] for p in by_length],
-                ),
-                "position": efold_slope([p["middle"] for p in by_position], v),
-                "axial": efold_slope([p["axial_MOhm"] for p in by_position], v),
-            }
-        )
+    for klt in (True, False):
+        sweeps = {
+            "length": ("length", BY_LENGTH),
+            "position": ("middle", BY_POSITION),
+            "axial": ("axial_MOhm", BY_POSITION),
+        }
+        for name in ("AIS", "conducted"):
+            fit = {"hillock_klt": klt, "readout": name}
+            for key, (x, sweep) in sweeps.items():
+                use = [at[(*k, klt)] for k in sweep if (*k, klt) in at]
+                fit[key] = efold_slope(
+                    [p[x] for p in use], [p[name] for p in use]
+                )
+            out.append(fit)
     return out
 
 
@@ -398,47 +478,26 @@ def myelin_point(task: tuple[Any, ...]) -> dict[str, Any]:
         the default drive.
     """
     cap, tol, seeds, t_end = task
-    cell = make_cell({"myelin_cap": cap})
+    geometry = {"myelin_cap": cap}
+    cell = make_cell(geometry)
     last = site(cell.morph, "node", -1) - 1
     th = coincidence.coincident_threshold(cell, rel_tol=tol)
     t, x = pair_run(cell, PAIR_AT * th)
-    count = repeats = 0
+    count, repeats = 0, []
     for seed in seeds:
-        ts, xs, again = sustained_run(cell, DRIVES[-1], seed, t_end)
+        ts, xs, notes = sustained_run(geometry, DRIVES[-1], seed, t_end)
         v = xs[:, last]
         count += len(initiation._crossings(ts, v, v[0] + initiation.RISE))
-        repeats += again
+        repeats += notes
     return {
         "myelin_cap": cap,
         "threshold": th,
-        "conducted": coincidence.coincident_threshold(
-            conducted(cell), rel_tol=tol
-        ),
+        "conducted": conducted_threshold(cell, th, tol),
         "last_peak": float(x[:, last].max()),
         "conduction_ms": conduction_ms(t, x, cell.morph),
         "sustained": count,
         "repeats": repeats,
     }
-
-
-def bisect_edge(conducts: Any, bracket: tuple[float, float], tol: float) -> Any:
-    """The largest value at which conducts() holds, to relative tol.
-
-    One edge is assumed: conducts() true below it and false above.
-
-    Returns:
-        The edge; nan if it fails at the bracket's low end, inf if it still
-        holds at the high end.
-    """
-    lo, hi = bracket
-    if not conducts(lo):
-        return math.nan
-    if conducts(hi):
-        return math.inf
-    while hi > lo * (1 + tol):
-        mid = math.sqrt(lo * hi)
-        lo, hi = (mid, hi) if conducts(mid) else (lo, mid)
-    return lo
 
 
 def myelin_edge(task: tuple[float, float]) -> dict[str, Any]:
@@ -458,120 +517,97 @@ def myelin_edge(task: tuple[float, float]) -> dict[str, Any]:
         th = coincidence.coincident_threshold(cell, rel_tol=1e-4)
         return reaches_end(pair_run(cell, mult * th)[1], cell.morph)
 
-    return {"mult": mult, "edge": bisect_edge(conducts, EDGE_BRACKET, tol)}
+    return {"mult": mult, "edge": bisect_edge(conducts, EDGE_BRACKET, tol)[0]}
 
 
-def table(header: list[str], rows: list[list[str]]) -> str:
-    """A Markdown table."""
-    lines = [header, ["---"] * len(header), *rows]
+def table(columns: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    """A Markdown table.
+
+    Args:
+        columns: Header -> (key, format spec), or a function of the row that
+            returns the cell's text.
+        rows: The data.
+    """
+
+    def cell(how: Any, row: dict[str, Any]) -> str:
+        return how(row) if callable(how) else plane._fmt(row[how[0]], how[1])
+
+    lines = [list(columns), ["---"] * len(columns)]
+    lines += [[cell(how, row) for how in columns.values()] for row in rows]
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
 
 
-def geometry_table(rows: list[dict[str, Any]]) -> str:
-    """The lehnert and ld rows as Markdown."""
-    fmt = plane._fmt
-    body = []
-    for r in rows:
-        spikes = " / ".join(fmt(v, ".1f") for v in r["somatic_spike"])
-        cells = [
-            r["label"],
-            fmt(r["threshold"], ".2f"),
-            fmt(r["conducted"], ".2f"),
-            fmt(r["spike_height"], ".1f"),
-            fmt(r["rheobase"], ".0f"),
-            spikes,
-            fmt(r["window_us"], ".1f"),
-            fmt(r["conduction_ms"], ".3f"),
-            fmt(r["speed_m_s"], ".2f"),
-            fmt(r["lead"], ".2f"),
-            r["sites"][0]["pair"],
-        ]
-        for s in r["sites"]:
-            near, far = (fmt(100 * s[k], ".0f") for k in ("distal", "other"))
-            cells.append(f"{near}% + {far}% ({s['n_spikes']})")
-        body.append(cells)
-    header = [
-        "Geometry",
-        "Threshold (nS)",
-        "Conducted (nS)",
-        "Spike height (mV)",
-        "Rheobase (pA)",
-        "Somatic spike " + " / ".join(f"{k:g}x" for k in STEPS) + " (mV)",
-        "3% window (us)",
-        "Conduction (ms)",
-        "Speed (m/s)",
-        "lead (ms)",
-        f"Pair site, {SITE_AT:g}x",
-        *(f"Node 1-2 + beyond, gE {g:.3g} (spikes)" for g in DRIVES),
-    ]
-    return table(header, body)
+def _shares(i: int, key: str) -> Callable[[dict[str, Any]], str]:
+    """A column of the sites under drive i, in percent."""
+    return lambda r: plane._fmt(100 * r["sites"][i][key], ".0f") + "%"
 
 
-def goethals_tables(points: list[dict[str, Any]]) -> str:
-    """The voltage thresholds and their slopes as Markdown."""
-    body = [
-        [
-            f"{p['length']:g}",
-            f"{p['middle']:g}",
-            "on" if p["hillock_klt"] else "off",
-            f"{p['axial_MOhm']:.2f}",
-            f"{p['g_na_nS']:.0f}",
-            f"{p['AIS']:.2f}",
-            f"{p['conducted']:.2f}",
-        ]
-        for p in points
-    ]
-    fits = [f for klt in (True, False) for f in slopes(points, klt)]
-    header = ["AIS length (um)", "AIS middle (um)", "Hillock KLT"]
-    header += ["Axial R (MOhm)", "AIS Na (nS)"]
-    header += ["V threshold, AIS (mV)", "V threshold, conducted (mV)"]
-    per = "Fall per e-fold of "
-    fit_header = ["Hillock KLT", "Readout", per + "length (mV)"]
-    fit_header += [per + "position (mV)", per + "axial R (mV)"]
-    fit_body = [
-        [
-            "on" if f["hillock_klt"] else "off",
-            f["readout"],
-            *(f"{f[k]:.2f}" for k in ("length", "position", "axial")),
-        ]
-        for f in fits
-    ]
-    return table(header, body) + "\n\n" + table(fit_header, fit_body)
+def _on(row: dict[str, Any]) -> str:
+    return "on" if row["hillock_klt"] else "off"
 
 
-def myelin_tables(
-    points: list[dict[str, Any]], edges: list[dict[str, Any]]
-) -> str:
-    """The capacitance sweep and the failure edges as Markdown."""
-    fmt = plane._fmt
-    body = [
-        [
-            f"{p['myelin_cap']:g}",
-            f"{p['myelin_cap'] / MYELIN[0]:.3g}x",
-            fmt(p["threshold"], ".2f"),
-            fmt(p["conducted"], ".2f"),
-            fmt(p["last_peak"], ".1f"),
-            fmt(p["conduction_ms"], ".3f"),
-            str(p["sustained"]),
-        ]
-        for p in points
-    ]
-    header = ["Myelin (uF/cm^2)", "x default", "Threshold (nS)"]
-    header += ["Conducted (nS)", f"Last node peak, {PAIR_AT:g}x (mV)"]
-    header += ["Conduction (ms)", "Sustained spikes at the last node"]
-    edge_header = ["Pair, x threshold", "Failure edge (uF/cm^2)", "x default"]
-    edge_body = [
-        [f"{e['mult']:g}", f"{e['edge']:.4g}", f"{e['edge'] / MYELIN[0]:.3g}x"]
-        for e in edges
-    ]
-    return table(header, body) + "\n\n" + table(edge_header, edge_body)
+GEOMETRY_COLUMNS: dict[str, Any] = {
+    "Geometry": lambda r: r["label"],
+    "Threshold (nS)": ("threshold", ".2f"),
+    "Conducted (nS)": ("conducted", ".2f"),
+    "Spike height (mV)": ("spike_height", ".1f"),
+    "Rheobase (pA)": ("rheobase", ".0f"),
+    "Somatic spike " + " / ".join(f"{k:g}x" for k in STEPS) + " (mV)": (
+        lambda r: " / ".join(plane._fmt(v, ".1f") for v in r["somatic_spike"])
+    ),
+    "3% window (us)": ("window_us", ".1f"),
+    "Conduction (ms)": ("conduction_ms", ".3f"),
+    "Speed (m/s)": ("speed_m_s", ".2f"),
+}
+SITE_COLUMNS: dict[str, Any] = {
+    "Geometry": lambda r: r["label"],
+    "lead (ms)": ("lead", ".2f"),
+    f"Pair site, {SITE_AT:g}x": lambda r: r["pair_site"],
+}
+for _i, _g in enumerate(DRIVES):
+    SITE_COLUMNS |= {
+        f"Spikes, gE {_g:.3g}": lambda r, i=_i: str(r["sites"][i]["n"]),
+        f"Node 1 or 2, {_g:.3g}": _shares(_i, "distal"),
+        f"Beyond node 2, {_g:.3g}": _shares(_i, "other"),
+    }
+VOLTAGE_COLUMNS: dict[str, Any] = {
+    "AIS length (um)": ("length", "g"),
+    "AIS middle (um)": ("middle", "g"),
+    "Hillock KLT": _on,
+    "Axial R (MOhm)": ("axial_MOhm", ".2f"),
+    "AIS Na (nS)": ("g_na_nS", ".0f"),
+    "V threshold, AIS (mV)": ("AIS", ".2f"),
+    "V threshold, conducted (mV)": ("conducted", ".2f"),
+}
+SLOPE_COLUMNS: dict[str, Any] = {
+    "Hillock KLT": _on,
+    "Readout": lambda r: r["readout"],
+    "Fall per e-fold of length (mV)": ("length", ".2f"),
+    "of position (mV)": ("position", ".2f"),
+    "of axial R (mV)": ("axial", ".2f"),
+}
+MYELIN_COLUMNS: dict[str, Any] = {
+    "Myelin (uF/cm^2)": ("myelin_cap", "g"),
+    "x default": lambda r: f"{r['myelin_cap'] / MYELIN[0]:.3g}x",
+    "Threshold (nS)": ("threshold", ".2f"),
+    "Conducted (nS)": ("conducted", ".2f"),
+    f"Last node peak, {PAIR_AT:g}x (mV)": ("last_peak", ".1f"),
+    "Conduction (ms)": ("conduction_ms", ".3f"),
+    "Sustained spikes at the last node": lambda r: str(r["sustained"]),
+}
+EDGE_COLUMNS: dict[str, Any] = {
+    "Pair, x threshold": ("mult", "g"),
+    "Failure edge (uF/cm^2)": ("edge", ".4g"),
+    "x default": lambda r: f"{r['edge'] / MYELIN[0]:.3g}x",
+}
 
 
-def repeated(x: Any) -> int:
-    """The total of every "repeats" in a record."""
+def repeated(x: Any) -> list[str]:
+    """Every note under a "repeats" in a record."""
     if isinstance(x, dict):
-        return x.get("repeats", 0) + sum(map(repeated, x.values()))
-    return sum(map(repeated, x)) if isinstance(x, list) else 0
+        found = [repeated(v) for k, v in x.items() if k != "repeats"]
+        return sum(found, list(x.get("repeats", [])))
+    return sum(map(repeated, x), []) if isinstance(x, list) else []
 
 
 def run_row(
@@ -584,15 +620,18 @@ def run_row(
         if quick:
             points = dict(list(points.items())[:2])
         rows = geometry_rows(points, pool, quick, base)
-        return rows, geometry_table(rows)
+        both = (GEOMETRY_COLUMNS, SITE_COLUMNS)
+        return rows, "\n\n".join(table(c, rows) for c in both)
     if row == "goethals":
         both = list(dict.fromkeys(BY_LENGTH + BY_POSITION))
         if quick:
             both = [*BY_LENGTH[1:3], BY_POSITION[-1]]
         tasks = [(*p, klt, tol) for klt in (True, False) for p in both]
         points = msoaxon.map_tasks(voltage_threshold, tasks, executor=pool)
-        fits = [f for klt in (True, False) for f in slopes(points, klt)]
-        return {"points": points, "slopes": fits}, goethals_tables(points)
+        fits = slopes(points)
+        text = table(VOLTAGE_COLUMNS, points) + "\n\n"
+        text += table(SLOPE_COLUMNS, fits)
+        return {"points": points, "slopes": fits}, text
     seeds, t_end = (SEEDS[:1], 50.0) if quick else (SEEDS, T_END)
     caps = (MYELIN[0], MYELIN[-1]) if quick else MYELIN
     points = msoaxon.map_tasks(
@@ -602,7 +641,8 @@ def run_row(
     edges = msoaxon.map_tasks(
         myelin_edge, [(m, edge_tol) for m in mults], executor=pool
     )
-    return {"points": points, "edges": edges}, myelin_tables(points, edges)
+    text = table(MYELIN_COLUMNS, points) + "\n\n" + table(EDGE_COLUMNS, edges)
+    return {"points": points, "edges": edges}, text
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -654,7 +694,9 @@ def main(argv: list[str] | None = None) -> None:
         "wall_s": time.perf_counter() - t0,
         "args": vars(a),
     }
-    print(f"\nruns repeated at a tenth of the tolerance: {repeated(record)}")
+    notes = repeated(record)
+    print(f"\nruns repeated at a tenth of the tolerance: {len(notes)}")
+    print("".join(f"- {note}\n" for note in notes), end="")
     path = out / "axon_geometry.json"
     path.write_text(json.dumps(plane._clean(record), indent=1))
     print(f"{record['meta']['wall_s']:.1f} s wall; saved {path}")
