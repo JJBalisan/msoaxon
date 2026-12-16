@@ -21,7 +21,8 @@
 //! `max_step` is not a diffsol option: it is emulated by narrowing the
 //! controller's growth bounds before every step, so that no step is
 //! proposed past it, with a stop-time hop as the fallback when a step
-//! still would be longer.
+//! still would be longer. diffsol's limit on Newton failures counts over a
+//! whole solve; here it is per step.
 //!
 //! `prototype/diffsol-probe` is the design record (why diffsol, the
 //! pitfalls, the costs); this file is the source of truth.
@@ -882,9 +883,13 @@ impl<R: Model> Integrator<R> {
         // hop shortens the step the controller chose after the Newton
         // matrix was already refactorised for it, so every hop cost two LU
         // set-ups; a step that is never proposed past the cap costs none.
-        let (grow_max, grow_min) = {
+        let (grow_max, grow_min, newton_fails) = {
             let c = solver.config();
-            (c.maximum_timestep_growth, c.minimum_timestep_growth)
+            (
+                c.maximum_timestep_growth,
+                c.minimum_timestep_growth,
+                c.maximum_newton_fails,
+            )
         };
         let next_stop = |h: f64, t: f64| match cap {
             Some(c) if h > c => (t + c).min(t1),
@@ -915,6 +920,11 @@ impl<R: Model> Integrator<R> {
                 cfg.maximum_timestep_growth = g;
                 cfg.minimum_timestep_growth = grow_min.min(g);
             }
+            // diffsol holds its limit against every Newton failure since the
+            // solver was built, which a long segment reaches although each
+            // step recovers (#245): make it a limit per step
+            let failed = solver.get_statistics().number_of_nonlinear_solver_fails;
+            solver.config_mut().maximum_newton_fails = failed.saturating_add(newton_fails);
             let reason = solver.step().map_err(err)?;
             let tt = solver.state().t;
             let root = matches!(reason, OdeSolverStopReason::RootFound(..));
@@ -1490,6 +1500,31 @@ mod tests {
         assert!(r.t.len() > 100);
         assert!(r.t.windows(2).all(|w| w[1] - w[0] <= 0.005 + 1e-12));
         assert_eq!(*r.t.last().unwrap(), 0.5);
+    }
+
+    #[test]
+    fn the_newton_failure_limit_is_per_step() {
+        // an IPSG on the axon every 3 ms, with no breakpoint at the onsets:
+        // most cost a Newton failure the step recovers from, 7 in the run
+        let mut table = events_table();
+        let each = |v: f64| vec![v; 10];
+        table.t = (1..=10).map(|i| 3.0 * f64::from(i)).collect();
+        table.k = vec![10; 10];
+        (table.g, table.e_rev) = (each(30.0), each(-80.0));
+        (table.rise, table.decay) = (each(0.28), each(1.5));
+        table.inv_peak = each(2.5);
+        let mut it = Integrator::new(events_model(3.0)).unwrap();
+        it.problem.eqn.rhs.set_events(&table).unwrap();
+        let mut solve = |limit: usize| {
+            it.problem.ode_options.max_nonlinear_solver_failures = limit;
+            let ev = Events::default();
+            it.run(&state(), 0.0, 33.0, TOL, TOL, 1.0, H0, &ev)
+        };
+        let free = solve(usize::MAX).unwrap();
+        assert_eq!(solve(2).unwrap(), free);
+        // one step still cannot pass it
+        let e = solve(0).map(|r| r.t.len()).unwrap_err();
+        assert!(e.0.contains("nonlinear solver failures (1)"), "{}", e.0);
     }
 
     #[test]
