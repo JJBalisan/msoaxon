@@ -225,12 +225,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// The multi cells: the slow gate alone, after the M gate, and frozen.
+    /// The multi cells: the slow gate alone, after the M gate, frozen, and
+    /// with the KHT preset's squared gate (#246).
     pub(crate) fn multi_cells() -> Vec<(&'static str, Params, usize)> {
         let mut frozen = model_params();
         frozen.active = [true, true, true, true, true, false];
+        let mut squared = model_params();
+        squared.gating.kht_power = 2.0;
         vec![
             ("b", model_params(), 7),
+            ("b and p^2", squared, 7),
             ("M and b", m_params(false), 8),
             ("b frozen", frozen, 7),
         ]
@@ -283,20 +287,25 @@ pub(crate) mod tests {
 
     #[test]
     fn twos_slow_gates_come_last_and_their_jacobian_is_exact() {
-        for (name, p) in [
-            ("b", params(1.0)),
-            ("M and b", two_m_params(2.0)),
-            ("KHT2 and b", kht2_params(1.0, false)),
+        let squared = Gating {
+            kht_power: 2.0,
+            ..gating()
+        };
+        for (name, p, c) in [
+            ("b", params(1.0), gating()),
+            ("M and b", two_m_params(2.0), gating()),
+            ("KHT2 and b", kht2_params(1.0, false), gating()),
+            ("KHT2, p^2 and b", kht2_params(1.0, false), squared),
         ] {
             let s = spec("EPSGpair", 5.0, 5.2, 50.0);
-            let one = TwoCptRhs::new(p, gating(), &s).unwrap();
+            let one = TwoCptRhs::new(p, c.clone(), &s).unwrap();
             let rhs = one.clone().with_two_gate_h(Some(khurana()));
             let ns = rhs.nstates();
             assert_eq!(ns, one.nstates() + 2);
             for (v1, v2) in [(-68.0, -68.0), (-60.0, -59.0), (-95.0, -20.0)] {
                 let mut x = vec![v1, v2];
                 x.extend((2..ns).map(|j| 0.05 + 0.055 * j as f64));
-                let (c, h, t) = (gating(), khurana(), 5.3);
+                let (h, t) = (khurana(), 5.3);
                 let mut dx = vec![0.0; ns];
                 rhs.eval(t, &x, &mut dx);
                 let mut mixed = x[..ns - 2].to_vec();
