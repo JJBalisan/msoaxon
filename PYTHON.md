@@ -326,6 +326,34 @@ for compartments 1 to 45 except as listed here. Arguments and defaults:
 | `dendrite_klt_scale` | 1.0 | Multiplies dendritic g_KLT (`membrane`) |
 | New stimulus `EPSGbilateral` | EPSG at `input_node` at `start`, at `input_node2` at `stop`; also runs on the lumped 45-compartment model, but `two_cpt` rejects it | code |
 
+### NeuroML export (`scripts/export_neuroml.py`)
+
+`uv run scripts/export_neuroml.py --out-dir neuroml` writes the
+two-compartment model at its defaults (`"active-full"`, -68 mV, node 3, or
+`--node 5`) as NeuroML 2.3.1, with LEMS files for rest, a 1000 pA step and
+coincident EPSG pairs of 45 and 50 nS (#86). Every number and every time
+constant's formula is read from `constants.py` and `two.get_params`. The soma
+and the axon compartment are the two segments of one cell. Four rewrites, all
+exact in real arithmetic, fit the model to NeuroML's own types, so that only
+the five time constants need ComponentTypes: Na is two channels (m⁴h and m⁴);
+the frozen z is a factor of the KLT density; the resting currents move into
+the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
+(166.5 Ω·cm at node 3; 22,900 at node 5, where it is no real cytoplasm's). The
+M current, the axonal KHT, shifted Na midpoints and axonal input are not
+exported.
+
+`tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
+1e-10 at random states. With the `neuroml` dependency group (`uv run --group
+neuroml pytest tests/test_export_neuroml.py`) it also checks the schema and
+runs the files in EDEN 0.2.3, an independent simulator, against
+`mode="exact"`. EDEN steps at a fixed time step, first order, in single
+precision: the differences halve with the step, and extrapolated to step 0
+they are 0.01 mV or less, but for the spike's steep rise (0.46 mV in the
+axon). At 0.5 µs, the largest at node 3 are 0.006 mV for the step, 0.05 mV
+(soma) and 0.13 mV (axon) for the pair below threshold, and 0.12 mV and 2.9 mV
+above it, where EDEN has the spike's rise 2 to 8 µs late. The pair's threshold
+is 47.82 nS per EPSG there, against the exact 47.76.
+
 ### Stimuli
 
 | Stimulus | Parameters | Source |
