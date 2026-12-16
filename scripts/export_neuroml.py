@@ -35,6 +35,11 @@ NA_REST = constants.na_open(1.0, 1.0) - NA_FLOOR
 Z_FLOOR = constants.zinf(1000.0)
 
 
+# the soma's axial resistivity with dendrites, as a share of multi.R_AXIAL:
+# zero but for the simulators, which divide by it
+SOMA_RA_SCALE = 1e-6
+
+
 class Gate(NamedTuple):
     """A gate: its steady state (a Boltzmann above `floor`) and its tau."""
 
@@ -90,6 +95,7 @@ class Variant:
         node: The axon compartment of "two".
         v0: The resting potential [mV].
         bilateral: As pair, for one EPSG in each dendrite.
+        setting: What the notes say about the setting, with a space ahead.
     """
 
     family: str
@@ -98,6 +104,7 @@ class Variant:
     node: int = 3
     v0: float = V0
     bilateral: tuple[float, float] = ()
+    setting: str = ""
 
     @property
     def cell(self) -> str:
@@ -148,6 +155,15 @@ _MULTI_M = {
     "ais_m_density": float(constants.G_KLT[1]),
     "rebalance_rest": True,
 }
+_NOT_KV7 = (
+    " It does not reproduce the deprivation scenario of msoaxon's "
+    "scripts/kv7_deprivation.py, which also raises the capacitance and leak "
+    "there."
+)
+_TWO_M_NOTE = " Setting: axonal KLT-to-M substitution." + _NOT_KV7
+_MULTI_M_NOTE = (
+    " Setting: AIS KLT-to-M substitution, rebalanced rest." + _NOT_KV7
+)
 _SCOTT_TWO, _SCOTT_MULTI = two.SCOTT_2010_NA, multi.SCOTT_2010_NA
 VARIANTS = {
     "two_node3": Variant("two", (45.0, 50.0)),
@@ -156,17 +172,27 @@ VARIANTS = {
     "two_node5_goldwyn": Variant("two", (13.5, 15.0), _GOLDWYN, 5, _GOLDWYN_V0),
     "two_node3_scott_na": Variant("two", (50.0, 56.0), _SCOTT_TWO),
     "two_node5_scott_na": Variant("two", (45.0, 50.0), _SCOTT_TWO, 5),
-    "two_node3_m": Variant("two", (44.0, 50.0), _TWO_M),
-    "two_node5_m": Variant("two", (41.0, 46.0), _TWO_M, 5),
+    "two_node3_klt_to_m": Variant(
+        "two", (44.0, 50.0), _TWO_M, setting=_TWO_M_NOTE
+    ),
+    "two_node5_klt_to_m": Variant(
+        "two", (41.0, 46.0), _TWO_M, 5, setting=_TWO_M_NOTE
+    ),
     "multi": Variant("multi", (43.0, 51.0)),
     "multi_scott_na": Variant("multi", (48.0, 58.0), _SCOTT_MULTI),
-    "multi_m": Variant("multi", (43.0, 51.0), _MULTI_M),
+    "multi_ais_klt_to_m": Variant(
+        "multi", (43.0, 51.0), _MULTI_M, setting=_MULTI_M_NOTE
+    ),
     "dendrites": Variant("dendrites", (38.0, 45.0), bilateral=(53.0, 62.0)),
     "dendrites_scott_na": Variant(
         "dendrites", (44.0, 53.0), _SCOTT_MULTI, bilateral=(63.0, 77.0)
     ),
-    "dendrites_m": Variant(
-        "dendrites", (38.0, 45.0), _MULTI_M, bilateral=(53.0, 62.0)
+    "dendrites_ais_klt_to_m": Variant(
+        "dendrites",
+        (38.0, 45.0),
+        _MULTI_M,
+        bilateral=(53.0, 62.0),
+        setting=_MULTI_M_NOTE,
     ),
 }
 
@@ -182,6 +208,7 @@ class Compartment:
         length: [um].
         diameter: [um].
         cap: Specific capacitance [F/m^2], which is pF/um^2.
+        ra: Axial resistivity [Ohm cm].
         channels: Channel name -> (density [nS/um^2], reversal [mV]).
     """
 
@@ -191,6 +218,7 @@ class Compartment:
     length: float
     diameter: float
     cap: float
+    ra: float
     channels: dict[str, tuple[float, float]]
 
 
@@ -202,8 +230,8 @@ def _na_channel(vhalf: float) -> str:
     raise ValueError(f"no channel with a Na inactivation midpoint of {-vhalf}")
 
 
-def two_cell(P: two.TwoCptParams, node: int) -> tuple[list[Compartment], float]:
-    """Returns the two-compartment cell and its resistivity [Ohm cm].
+def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
+    """Returns the two-compartment cell.
 
     Two rewrites, exact in real arithmetic. get_params subtracts each
     current's value at rest; their sum is constant, so it moves into the
@@ -234,7 +262,7 @@ def two_cell(P: two.TwoCptParams, node: int) -> tuple[list[Compartment], float]:
     half = [constants.L[i] / 2 / constants.XA[i] for i in (0, node - 1)]
     # 1 / (gC [nS] half [1/um]) is in GOhm um = 1e5 Ohm cm
     ra = 1e5 / (P.gC * sum(half))
-    cells = [
+    return [
         Compartment(
             region,
             parent,
@@ -242,6 +270,7 @@ def two_cell(P: two.TwoCptParams, node: int) -> tuple[list[Compartment], float]:
             constants.L[i],
             2 * constants.R_CYL[i],
             cap / constants.SA[i],
+            float(ra),
             {c: (g / constants.SA[i], e) for c, (g, e) in channels.items()},
         )
         for region, parent, i, cap, channels in (
@@ -249,11 +278,20 @@ def two_cell(P: two.TwoCptParams, node: int) -> tuple[list[Compartment], float]:
             ("axon", 0, node - 1, P.cap2, axon),
         )
     ]
-    return cells, float(ra)
 
 
-def multi_cell(mem: multi.Membrane) -> tuple[list[Compartment], float]:
-    """Returns the 45-compartment cell, or the dendritic one, as two_cell.
+def multi_cell(mem: multi.Membrane) -> list[Compartment]:
+    """Returns the 45-compartment cell, or the dendritic one.
+
+    The model couples each pair of neighbours by a conductance of its own,
+    half a cylinder of each in series. Simulators do that too, but not where
+    two branches leave one end of the soma, as the axon and the medial
+    dendrite do: NEURON makes them share the soma's half. So with dendrites
+    the soma has next to no resistance, and its children hold it instead.
+    Their own next neighbours make up for that, and so on along each branch:
+    every other compartment has the soma's half more than its own, the ones
+    between that much less. Every pair then has the model's conductance,
+    however a simulator joins the branches.
 
     Raises:
         ValueError: For a membrane or geometry that is not exported: a
@@ -276,12 +314,20 @@ def multi_cell(mem: multi.Membrane) -> tuple[list[Compartment], float]:
     ]
     diameter = morph.sa / (np.pi * length)
     half = length / 2 / (np.pi * diameter**2 / 4)  # [1/um]
-    ra = multi.R_AXIAL
+    parent = dict(zip(morph.child.tolist(), morph.parent.tolist(), strict=True))
+    ra = np.full(morph.n, multi.R_AXIAL)
+    if n_d:
+        ra[0] *= SOMA_RA_SCALE
+        moved = (multi.R_AXIAL - ra[0]) * half[0]
+        sign = {0: -1}
+        for k in morph.child.tolist():  # parents come first
+            sign[k] = -sign[parent[k]]
+            ra[k] += sign[k] * moved / half[k]
+    r = ra * half
     # the model's axial conductances are the cylinders' [S]
-    axial = 1e-4 / (ra * (half[morph.parent] + half[morph.child]))
+    axial = 1e-4 / (r[morph.parent] + r[morph.child])
     if not np.allclose(axial, morph.g_ax, rtol=1e-12, atol=0):
         raise ValueError("these lengths do not give the axial conductances")
-    parent = dict(zip(morph.child.tolist(), morph.parent.tolist(), strict=True))
     g_m = np.zeros(morph.n) if mem.g_m is None else mem.g_m
     cells = []
     for k, region in enumerate(morph.labels):
@@ -303,10 +349,11 @@ def multi_cell(mem: multi.Membrane) -> tuple[list[Compartment], float]:
                 length[k],
                 diameter[k],
                 morph.cap[k],
+                float(ra[k]),
                 channels,
             )
         )
-    return cells, ra
+    return cells
 
 
 def _text(x: object) -> str:
@@ -445,7 +492,7 @@ def channels(used: list[str]) -> str:
     )
 
 
-def cell(variant: Variant, cells: list[Compartment], ra: float) -> str:
+def cell(variant: Variant, cells: list[Compartment]) -> str:
     """Returns the cell file.
 
     Densities are given by region where every compartment of a region has
@@ -483,12 +530,12 @@ def cell(variant: Variant, cells: list[Compartment], ra: float) -> str:
             f'<member segment="{k}"/></segmentGroup>'
         )
         alike = all(
-            (o.cap, o.channels) == (c.cap, c.channels)
+            (o.cap, o.ra, o.channels) == (c.cap, c.ra, c.channels)
             for o in cells
             if o.region == c.region
         )
         members.setdefault(c.region if alike else names[k], []).append(k)
-    groups, dens, caps = [], [], []
+    groups, dens, caps, axial = [], [], [], []
     for group, ks in members.items():
         # not the section's own group: jNeuroML's NEURON code cannot set
         # densities on a group that is itself a section
@@ -510,6 +557,12 @@ def cell(variant: Variant, cells: list[Compartment], ra: float) -> str:
             f'<specificCapacitance value="{float(c.cap)!r} F_per_m2" '
             f'segmentGroup="{group}_group"/>'
         )
+        axial.append(
+            f'<resistivity value="{c.ra!r} ohm_cm" '
+            f'segmentGroup="{group}_group"/>'
+        )
+    if len({c.ra for c in cells}) == 1:
+        axial = [f'<resistivity value="{cells[0].ra!r} ohm_cm"/>']
     everything = "".join(f'<include segmentGroup="{n}"/>' for n in names)
     nl = "\n    "
     cell_id = variant.cell
@@ -527,11 +580,11 @@ def cell(variant: Variant, cells: list[Compartment], ra: float) -> str:
     <initMembPotential value="{float(variant.v0)!r} mV"/>
   </membraneProperties>
   <intracellularProperties>
-    <resistivity value="{ra!r} ohm_cm"/>
+    {nl.join(axial)}
   </intracellularProperties>
   </biophysicalProperties>
 </cell>"""
-    return _document(cell_id, body, _notes(variant, ra))
+    return _document(cell_id, body, _notes(variant, cells[-1].ra))
 
 
 def _notes(variant: Variant, ra: float) -> str:
@@ -560,11 +613,15 @@ def _notes(variant: Variant, ra: float) -> str:
         )
         if variant.family == "dendrites":
             what += (
-                " The model couples each neighbour to the soma's centre "
-                "through half the soma's axial resistance of its own. NEURON "
-                "joins the axon and the medial dendrite at one end of the "
-                "soma, so they share that half, which moves a spike there by "
-                "a few microseconds; EDEN follows the model."
+                " The axial resistivities carry the model's coupling between "
+                "neighbours and are not measured values; the model itself "
+                f"has {multi.R_AXIAL:g} ohm cm everywhere. Simulators differ "
+                "in how branches that leave one end of the soma share its "
+                "axial resistance, so here the soma has almost none, the "
+                "compartments next to it hold it instead, and along each "
+                "branch the resistivities are alternately above and below "
+                "the model's, so that every pair of neighbours keeps the "
+                "model's axial conductance."
             )
         if "rebalance_rest" in variant.knobs:
             what += (
@@ -582,7 +639,7 @@ def _notes(variant: Variant, ra: float) -> str:
     changed = variant.knobs | ({"v0": variant.v0} if variant.v0 != V0 else {})
     knobs = ", ".join(f"{k}={v}" for k, v in changed.items())
     return (
-        f"{what} Settings changed from the model's defaults: "
+        f"{what}{variant.setting} Settings changed from the model's defaults: "
         f"{knobs or 'none'}. spikeThresh is a placeholder that NeuroML "
         "requires, not a way to detect spikes: the axon's spike need not "
         "reach it. The model reads a spike from the axon's voltage minus the "
@@ -678,13 +735,13 @@ def export(
         dt: The time step the LEMS files ask for [ms].
     """
     if variant.family == "two":
-        cells, ra = two_cell(variant.params(), variant.node)
+        cells = two_cell(variant.params(), variant.node)
     else:
-        cells, ra = multi_cell(variant.membrane())
+        cells = multi_cell(variant.membrane())
     used = {n for c in cells for n, (g, _) in c.channels.items() if g}
     files = {
         CHANNEL_FILE: channels([n for n in CHANNELS if n in used]),
-        f"{variant.cell}.cell.nml": cell(variant, cells, ra),
+        f"{variant.cell}.cell.nml": cell(variant, cells),
     }
     for name, protocol in variant.protocols().items():
         files[f"{variant.cell}_{name}.net.nml"] = network(

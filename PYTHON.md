@@ -335,11 +335,13 @@ and above threshold. The dendritic variant also has one EPSG in each dendrite.
 
 | Model | Variants |
 |---|---|
-| Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; M for KLT in the axon (`klt_to_m`) |
-| 45 compartments | default; `SCOTT_2010_NA`; M for KLT in the AIS at the same maximal conductance, rest rebalanced |
+| Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; axonal KLT-to-M substitution (`klt_to_m`) |
+| 45 compartments | default; `SCOTT_2010_NA`; AIS KLT-to-M substitution, rebalanced rest: M at the maximal conductance KLT had |
 | 45 compartments with `with_dendrites()` | the same three |
 
-`GOLDWYN_2019` is a setting of the two-compartment model only. The channel
+`GOLDWYN_2019` is a setting of the two-compartment model only. The M variants
+do not reproduce `scripts/kv7_deprivation.py`, which also raises the
+capacitance and leak. The channel
 shifts, temperatures and a rest that is not uniform are refused.
 
 Each compartment is one segment, and every number and every time constant's
@@ -354,9 +356,18 @@ ComponentTypes:
 - The two-compartment model's resting currents move into the leak's reversal
   (-62.73 and -89.57 mV at node 3), and its g_C is a resistivity (166.5 Ω·cm at
   node 3; 22,900 at node 5, where it is no real cytoplasm's).
+- The dendritic cell's axial resistivities carry the model's coupling and are
+  not measured. The model gives each pair of neighbours a conductance of its
+  own, half of each cylinder at 100 Ω·cm. NEURON makes branches that leave one
+  end of the soma share the soma's half, and EDEN 0.2.3 never does, whatever
+  `fractionAlong` says. So the soma gets a millionth of its resistivity, and
+  along each branch the compartments alternately hold the soma's half more
+  (102.2 Ω·cm in the dendrites) and less (97.8). Both simulators then have the
+  model's conductances, to 1e-8.
 
 `tests/test_export_neuroml.py` reads the files back and finds each model's
-`_rhs` to 1e-10 at random states. With the `neuroml` dependency group
+`_rhs` at random states (voltages to a relative 1e-10, gates to 1e-9), and the
+axial conductances under both simulators' rules. With the `neuroml` dependency group
 (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also checks
 the schema and runs every file in EDEN 0.2.3, an independent simulator with a
 fixed time step, a first-order method and single precision. Largest difference
@@ -373,19 +384,14 @@ from `mode="exact"` over all variants and recorded compartments [mV]:
 
 With EPSGs the differences halve with the time step, as a first-order method's
 do; the large ones sit on the spike's steep rise, which comes late by more at
-each node down the axon. At rest and in the step they need not shrink: single
-precision rounds the small increments away, and the more so the shorter the
-step. Forward Euler on the model's own right-hand side does the same in single
-precision and not in double.
+each node down the axon. At rest and in the step they need not shrink, which is
+consistent with single-precision rounding. In single precision forward Euler on
+the model's own right-hand side shows the same in the step and, with 45
+compartments, at rest; but not at rest with two compartments, where EDEN is up
+to 0.01 mV off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9),
-run by hand for every variant, is within 0.02 mV of `mode="exact"` wherever the
-axon has no branches. On the dendritic variant it is up to 4.2 mV off on a
-spike's rise, by at most 4 µs, for a known reason: the model joins each
-neighbour to the soma through half the soma's axial resistance of its own, and
-NEURON makes the axon and the medial dendrite, at one end of the soma, share
-it. Exact mode with the shared resistance is within 0.02 mV of NEURON, and the
-somatic pair's threshold moves from 42.34 to 42.41 nS.
+run by hand for every variant, is within 0.02 mV of `mode="exact"`.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The

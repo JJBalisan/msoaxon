@@ -8,6 +8,7 @@ uv run --group neuroml pytest tests/test_export_neuroml.py
 """
 
 import dataclasses
+import functools
 import importlib.util
 import math
 import os
@@ -16,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -49,14 +51,14 @@ MODELS = {
     "two_node5_goldwyn": lambda: two_model(5, **two.GOLDWYN_2019),
     "two_node3_scott_na": lambda: two_model(3, soma_na_vhalf=-77.0),
     "two_node5_scott_na": lambda: two_model(5, soma_na_vhalf=-77.0),
-    "two_node3_m": lambda: two_model(3, klt_to_m=True),
-    "two_node5_m": lambda: two_model(5, klt_to_m=True),
+    "two_node3_klt_to_m": lambda: two_model(3, klt_to_m=True),
+    "two_node5_klt_to_m": lambda: two_model(5, klt_to_m=True),
     "multi": multi_model,
     "multi_scott_na": lambda: multi_model(**multi.SCOTT_2010_NA),
-    "multi_m": lambda: multi_model(**M_AIS),
+    "multi_ais_klt_to_m": lambda: multi_model(**M_AIS),
     "dendrites": lambda: multi_model(DENDRITES),
     "dendrites_scott_na": lambda: multi_model(DENDRITES, **multi.SCOTT_2010_NA),
-    "dendrites_m": lambda: multi_model(DENDRITES, **M_AIS),
+    "dendrites_ais_klt_to_m": lambda: multi_model(DENDRITES, **M_AIS),
 }
 # not in the deposit: every optional current of the two-compartment model
 EXTRA = {
@@ -76,13 +78,45 @@ def value(text, unit):
     return float(number)
 
 
+def time_constants(doc):
+    """The files' own ComponentTypes as functions, V [mV] to tau [ms].
+
+    Nothing in them is taken for granted: their constants and their own
+    conversion of the voltage are evaluated.
+    """
+
+    def tau(constants, variables, v):
+        names = {"exp": math.exp, "v": v} | constants
+        for name, text in variables:
+            names[name] = eval(text, names)  # noqa: S307
+        return names["t"]
+
+    units = {"time": "ms", "voltage": "mV"}
+    taus = {}
+    for c in doc.iter(f"{NS}ComponentType"):
+        assert c.get("extends") == "baseVoltageDepTime"
+        constants = {
+            k.get("name"): value(k.get("value"), units[k.get("dimension")])
+            for k in c.iter(f"{NS}Constant")
+        }
+        variables = list(c.iter(f"{NS}DerivedVariable"))
+        assert [
+            (d.get("name"), d.get("dimension"), d.get("exposure"))
+            for d in variables
+        ] == [("V", "none", None), ("t", "time", "t")]
+        # LEMS checks dimensions: a pure number in V, a time in t
+        assert variables[0].get("value") == "v / MVOLT"
+        assert variables[1].get("value").endswith(" * MSEC")
+        taus[c.get("name")] = functools.partial(
+            tau, constants, [(d.get("name"), d.get("value")) for d in variables]
+        )
+    return taus
+
+
 def read_gates(folder):
     """Channel -> gate -> (power, inf(v), tau(v)), and channel -> ion."""
     doc = ET.parse(folder / "msoaxon.channels.nml").getroot()  # noqa: S314
-    taus = {
-        c.get("name"): c.find(f".//{NS}DerivedVariable[@name='t']").get("value")
-        for c in doc.iter(f"{NS}ComponentType")
-    }
+    taus = time_constants(doc)
 
     def boltzmann(e):
         assert e.get("type") == "HHSigmoidVariable"
@@ -101,10 +135,6 @@ def read_gates(folder):
 
         return f
 
-    def tabled(expr):
-        names = {"exp": math.exp, "MSEC": 1.0}
-        return lambda v: eval(expr, names | {"V": v})  # noqa: S307
-
     gates, ions = {}, {}
     for ch in doc.iter(f"{NS}ionChannelHH"):
         ions[ch.get("id")] = ch.get("species", "non_specific")
@@ -113,10 +143,12 @@ def read_gates(folder):
             mine[g.get("id")] = (
                 int(g.get("instances")),
                 boltzmann(g.find(f"{NS}steadyState")),
-                tabled(taus[g.find(f"{NS}timeCourse").get("type")]),
+                taus[g.find(f"{NS}timeCourse").get("type")],
             )
         for g in ch.iter(f"{NS}gateHHrates"):
-            q10 = float(g.find(f"{NS}q10Settings").get("fixedQ10"))
+            setting = g.find(f"{NS}q10Settings")
+            assert setting.get("type") == "q10Fixed"
+            q10 = float(setting.get("fixedQ10"))
             a = explinear(g.find(f"{NS}forwardRate"))
             b = explinear(g.find(f"{NS}reverseRate"))
             mine[g.get("id")] = (
@@ -125,6 +157,101 @@ def read_gates(folder):
                 lambda v, a=a, b=b, q10=q10: 1 / (a(v) + b(v)) / q10,
             )
     return gates, ions
+
+
+class Segments(NamedTuple):
+    """A cell file's segments, in order: index -> value."""
+
+    groups: dict  # segment group -> its segments
+    area: list  # [um^2]
+    half: list  # axial resistance from the centre to either end [Ohm]
+    joined: list  # (parent, where on it, segment)
+
+
+def read_segments(cell):
+    """Reads the segments, each a section of one cylinder."""
+    groups = {}
+    for g in cell.iter(f"{NS}segmentGroup"):
+        groups[g.get("id")] = [
+            int(m.get("segment")) for m in g.iter(f"{NS}member")
+        ] + [
+            k
+            for i in g.iter(f"{NS}include")
+            for k in groups[i.get("segmentGroup")]
+        ]
+    segments = list(cell.iter(f"{NS}segment"))
+    assert [int(s.get("id")) for s in segments] == list(range(len(segments)))
+    assert sorted(groups["all"]) == list(range(len(segments)))
+    ra = np.full(len(segments), np.nan)
+    for e in cell.iter(f"{NS}resistivity"):
+        for k in groups[e.get("segmentGroup", "all")]:
+            assert math.isnan(ra[k])  # each segment gets one
+            ra[k] = value(e.get("value"), "ohm_cm")
+    area, half, ends, joined = [], [], [], []
+    for k, seg in enumerate(segments):
+        near, far = (
+            [float(seg.find(NS + e).get(c)) for c in "xyz"]
+            for e in ("proximal", "distal")
+        )
+        (d,) = {
+            float(seg.find(NS + e).get("diameter"))
+            for e in ("proximal", "distal")
+        }
+        length = math.dist(near, far)
+        area.append(math.pi * d * length)
+        # 1 Ohm cm = 1e4 Ohm um
+        half.append(ra[k] * 1e4 * (length / 2) / (math.pi * d**2 / 4))
+        ends.append((near, far))
+        parent = seg.find(f"{NS}parent")
+        assert (parent is None) == (k == 0)
+        if parent is not None:
+            p, at = int(parent.get("segment")), parent.get("fractionAlong")
+            assert near == ends[p][int(float(at))]
+            joined.append((p, float(at), k))
+    return Segments(groups, area, half, joined)
+
+
+def eden_coupling(cell):
+    """The conductances [nS] between segments under EDEN 0.2.3's rule.
+
+    Eden.cpp sets inter_compartment_axial_resistance to the child's proximal
+    half plus the parent's distal half, wherever the child is attached.
+    Returned as a matrix G: the axial current out of segment i is G[i] @ V.
+    """
+    segments = read_segments(cell)
+    out = np.zeros((len(segments.area),) * 2)
+    for p, _, k in segments.joined:
+        g = 1e9 / (segments.half[p] + segments.half[k])
+        out[np.ix_([p, k], [p, k])] += [[g, -g], [-g, g]]
+    return out
+
+
+def neuron_coupling(cell):
+    """As eden_coupling, under NEURON's rule.
+
+    A section of one compartment has a node at its centre and a node without
+    membrane at either end, half the section's resistance away. A child
+    starts at the node it is connected to, 0, 0.5 or 1 on its parent. The
+    nodes without membrane carry no net current, which eliminates them.
+    """
+    segments = read_segments(cell)
+    n = len(segments.area)
+    node = {}  # (segment, 0 or 0.5 or 1) -> row
+
+    def row(k, at):
+        return k if at == 0.5 else node.setdefault((k, at), n + len(node))
+
+    resistors = []
+    for p, at, k in segments.joined:
+        resistors.append((row(p, at), k, segments.half[k]))
+    for (k, _), end in node.items():
+        resistors.append((k, end, segments.half[k]))
+    full = np.zeros((n + len(node),) * 2)
+    for i, j, ohm in resistors:
+        g = 1e9 / ohm
+        full[np.ix_([i, j], [i, j])] += [[g, -g], [-g, g]]
+    a, b, c = full[:n, :n], full[:n, n:], full[n:, n:]
+    return a - b @ np.linalg.solve(c, b.T)
 
 
 def read_rhs(folder):
@@ -137,40 +264,8 @@ def read_rhs(folder):
     (path,) = folder.glob("*.cell.nml")
     cell = ET.parse(path).getroot()  # noqa: S314
     gates, ions = read_gates(folder)
-    groups = {}
-    for g in cell.iter(f"{NS}segmentGroup"):
-        groups[g.get("id")] = [
-            int(m.get("segment")) for m in g.iter(f"{NS}member")
-        ] + [
-            k
-            for i in g.iter(f"{NS}include")
-            for k in groups[i.get("segmentGroup")]
-        ]
-    ra = value(cell.find(f".//{NS}resistivity").get("value"), "ohm_cm")
-    segments = list(cell.iter(f"{NS}segment"))
-    assert [int(s.get("id")) for s in segments] == list(range(len(segments)))
-    assert sorted(groups["all"]) == list(range(len(segments)))
-    area, half, ends, edges = [], [], [], []
-    for k, seg in enumerate(segments):
-        near, far = (
-            [float(seg.find(NS + e).get(c)) for c in "xyz"]
-            for e in ("proximal", "distal")
-        )
-        (d,) = {
-            float(seg.find(NS + e).get("diameter"))
-            for e in ("proximal", "distal")
-        }
-        length = math.dist(near, far)
-        area.append(math.pi * d * length)  # [um^2]
-        # centre to end [Ohm]; 1 Ohm cm = 1e4 Ohm um
-        half.append(ra * 1e4 * (length / 2) / (math.pi * d**2 / 4))
-        ends.append((near, far))
-        parent = seg.find(f"{NS}parent")
-        assert (parent is None) == (k == 0)
-        if parent is not None:
-            p = int(parent.get("segment"))
-            assert near == ends[p][int(float(parent.get("fractionAlong")))]
-            edges.append((p, k, 1e9 / (half[p] + half[k])))  # [nS]
+    groups, area, *_ = read_segments(cell)
+    axial = eden_coupling(cell)  # test_the_axial_coupling has NEURON's
     cap = np.full(len(area), np.nan)
     for c in cell.iter(f"{NS}specificCapacitance"):
         for k in groups[c.get("segmentGroup")]:
@@ -192,11 +287,8 @@ def read_rhs(folder):
     assert start.get("segmentGroup") is None
 
     def rhs(v, held):
-        current = np.zeros(len(v))  # [pA]
+        current = axial @ v  # [pA]
         rates = {name: np.full(len(v), np.nan) for name in held}
-        for p, k, g in edges:
-            current[p] += g * (v[p] - v[k])
-            current[k] += g * (v[k] - v[p])
         for k, channel, g, erev in densities:
             for name, (power, inf, tau) in gates[channel].items():
                 g *= held[name][k] ** power  # noqa: PLW2901
@@ -331,25 +423,29 @@ def test_the_inputs_are_the_models(ex):
     assert value(pulse.get("amplitude"), "pA") == 1000.0
 
 
-def test_the_dendrites_leave_the_soma_at_opposite_ends(ex, tmp_path):
-    """NEURON lets children at one end share half the soma's resistance.
-
-    The model has no such sharing, so the file keeps it to the axon and the
-    medial dendrite. read_rhs, which couples pairs as the model, cannot tell.
-    """
-    ex.export(tmp_path, ex.VARIANTS["dendrites"])
-    cell = ET.parse(tmp_path / "MSO_45Cpt_dendrites.cell.nml")  # noqa: S314
-    ends = {
-        s.get("name"): float(s.find(f"{NS}parent").get("fractionAlong"))
-        for s in cell.iter(f"{NS}segment")
-        if s.find(f"{NS}parent") is not None
-        and s.find(f"{NS}parent").get("segment") == "0"
-    }
-    assert ends == {
-        "AIS_2": 1.0,
-        "lateral_dendrite_46": 0.0,
-        "medial_dendrite_51": 1.0,
-    }
+@pytest.mark.parametrize("rule", [eden_coupling, neuron_coupling])
+@pytest.mark.parametrize("name", MODELS)
+def test_the_axial_coupling_is_the_models(ex, tmp_path, name, rule):
+    """Every pair of segments, neighbours or not, in either simulator."""
+    ex.export(tmp_path, ex.VARIANTS[name])
+    (path,) = tmp_path.glob("*.cell.nml")
+    got = rule(ET.parse(path).getroot())  # noqa: S314
+    model = MODELS[name]()
+    if name.startswith("two"):
+        v0, node = model.pop("v0"), model.pop("node")
+        P = two.get_params(v0, node, 1, "active-full", **model)
+        edges, g_ax = [(0, 1)], [P.gC]
+    else:
+        morph = model.morph
+        edges = zip(morph.parent, morph.child, strict=True)
+        g_ax = morph.g_ax * 1e9  # [S] to [nS]
+    want = np.zeros_like(got)
+    for (p, k), g in zip(edges, g_ax, strict=True):
+        want[np.ix_([p, k], [p, k])] += [[g, -g], [-g, g]]
+    # the soma of the dendritic cell keeps a millionth of its resistivity, so
+    # in NEURON its axon and medial dendrite still share that much
+    scale = np.sqrt(np.outer(np.diag(want), np.diag(want)))
+    np.testing.assert_allclose(got / scale, want / scale, rtol=0, atol=1e-7)
 
 
 def test_what_has_no_mapping_is_refused(ex):
