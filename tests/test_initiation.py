@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from scipy import special
 
-from msoaxon import _fast, initiation, multi, synaptic
+from msoaxon import Multi, _fast, initiation, multi, synaptic
 
 LABELS = multi.LUMPED.labels
 NODES = [i + 1 for i, name in enumerate(LABELS) if name == "node"]
@@ -215,6 +215,13 @@ def test_sustained_input_without_spikes():
     f = initiation.sustained_input(g_e=1.0e5, t_end=8.0)
     assert f.n_spikes == 0
     assert math.isnan(f.other)
+
+
+def test_the_cells_node_reaches_the_sustained_run():
+    # #219: node moves no step of this run (nothing stops on a spike), but
+    # mso_axon still checks its range
+    with pytest.raises(ValueError, match=r"node must be 1\.\.45 .*got 99"):
+        initiation.initiation_fractions(Multi(node=99), t_end=8.0)
 
 
 def same_spikes(t, x, **kw):

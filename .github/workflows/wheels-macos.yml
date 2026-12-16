@@ -1,0 +1,37 @@
+name: wheels (macOS)
+
+# The macOS msoaxon-fast wheels, apart from wheels.yml so that a lost runner,
+# a DNS failure or a long queue on a macOS wheel job does not turn the other
+# wheels red or block a merge (#222). Do not make it a required check.
+#
+# It never runs on a tag by itself and never writes to a release: on a v* tag
+# wheels.yml calls it, so all five wheels are built in the one run that
+# attaches them.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 3 * * *"  # nightly, UTC; off the hour, when the queue is long
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/wheels-macos.yml"
+      - ".github/workflows/wheel-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/wheel-build.yml
+    with:
+      # Each wheel is built and smoke-tested on a native runner of its own
+      # platform. macOS minutes bill at 10x on private repos; the repo is
+      # public, so they are free.
+      platforms: |
+        [
+          {"name": "macos-arm64", "os": "macos-26", "target": "aarch64-apple-darwin"},
+          {"name": "macos-x86_64", "os": "macos-15-intel", "target": "x86_64-apple-darwin"}
+        ]
