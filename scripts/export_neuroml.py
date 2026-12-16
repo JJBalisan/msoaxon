@@ -26,6 +26,8 @@ from msoaxon import constants, multi, synaptic, two
 V0 = constants.V_REST_REF  # rest of the analyses and the golden traces [mV]
 CHANNEL_FILE = "msoaxon.channels.nml"
 TIME_STEP = 0.0005  # [ms]; the axon compartment's time constant is 4 us
+# [mV]; from 1e16 on repr writes "e+16", and NeuroML's schema allows no "+"
+MAX_REVERSAL = 1e15
 
 # The parts of Na and of KLT's z that never inactivate: g m^4 (0.993 h +
 # 0.007) and g w^4 (0.73 s + 0.27) are each two channels, with s = (z - 0.27)
@@ -83,6 +85,7 @@ EXPORTED = {
         *("Ih0_1", "Ih0_2", "IM0_1", "IM0_2"),
         *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
         *("z_rest", "na_vhalf1", "na_vhalf2"),
+        "IappLoc",  # only checked: every exported input enters the soma
     },
     "Membrane": {"morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"},
     "Morphology": {
@@ -91,11 +94,10 @@ EXPORTED = {
     },
 }
 IRRELEVANT = {
-    # the right-hand side does not use them: gC and the rest hold what they
-    # set, and IappLoc is where an input enters, which is no part of the cell
+    # No code reads them: get_params records what it built gC, the leaks and
+    # the capacitances from, and the model runs on those.
     "TwoCptParams": {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
-        "IappLoc",
     },
     # the keys name the settings; NeuroML starts every gate at steady state
     "Membrane": {"key", "morph_key", "y0_gates"},
@@ -359,6 +361,34 @@ def _na_channel(vhalf: float) -> str:
     raise ValueError(f"no channel with a Na inactivation midpoint of {-vhalf}")
 
 
+def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
+    """Returns the reversal with which the leak also carries -i0 [mV].
+
+    glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk)). A small leak puts it far
+    from any ion's, which costs nothing: glk times it is i0 again, to the
+    rounding of i0.
+
+    Args:
+        part: The compartment, for the message.
+        glk: The leak conductance [nS].
+        Elk: The model's leak reversal [mV].
+        i0: The resting currents that get_params subtracts [pA].
+
+    Raises:
+        ValueError: If there is a current to carry and no leak, or so small a
+            leak that NeuroML cannot write the reversal. One of 1e-17 nS is
+            what rounding leaves of channel shares that add up to 1.
+    """
+    if i0 == 0:
+        return Elk
+    if not abs(i0) < MAX_REVERSAL * abs(glk):
+        raise ValueError(
+            f"the {part}'s leak of {glk} nS cannot carry the {i0} pA that "
+            "its channels pass at rest"
+        )
+    return Elk + i0 / glk
+
+
 def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
     """Returns the two-compartment cell.
 
@@ -369,9 +399,12 @@ def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
     two cylinders, which sets the resistivity.
 
     Raises:
-        ValueError: For a setting that is not exported.
+        ValueError: For a setting that is not exported, input to the axon,
+            or a leak that cannot carry the resting currents.
     """
     refuse_changed(P)
+    if P.IappLoc != 1:
+        raise ValueError("only input to the soma is exported")
     soma = {
         _na_channel(P.na_vhalf1): (P.gNa1 * NA_REST, P.ENa),
         "na_persistent": (P.gNa1 * NA_FLOOR, P.ENa),
@@ -390,8 +423,8 @@ def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
     }
     rest1 = P.INa0_1 + P.IKLT0_1 + P.IKHT0 + P.Ih0_1 + P.IM0_1
     rest2 = P.INa0_2 + P.IKLT0_2 + P.IKHT0_2 + P.Ih0_2 + P.IM0_2
-    soma["leak"] = (P.glk1, P.Elk + rest1 / P.glk1)
-    axon["leak"] = (P.glk2, P.Elk + rest2 / P.glk2)
+    soma["leak"] = (P.glk1, leak_reversal("soma", P.glk1, P.Elk, rest1))
+    axon["leak"] = (P.glk2, leak_reversal("axon", P.glk2, P.Elk, rest2))
     half = [constants.L[i] / 2 / constants.XA[i] for i in (0, node - 1)]
     # 1 / (gC [nS] half [1/um]) is in GOhm um = 1e5 Ohm cm
     ra = 1e5 / (P.gC * sum(half))
@@ -625,11 +658,16 @@ def channels(used: list[str]) -> str:
     )
 
 
-def cell(variant: Variant, cells: list[Compartment]) -> str:
+def cell(variant: Variant, cells: list[Compartment], v0: float) -> str:
     """Returns the cell file.
 
     Densities are given by region where every compartment of a region has
     the same membrane, else by compartment.
+
+    Args:
+        variant: What it is, for its name and notes.
+        cells: From two_cell or multi_cell.
+        v0: The voltage it starts from, the model's own rest [mV].
     """
     regions = [c.region for c in cells]
     names = [
@@ -710,17 +748,17 @@ def cell(variant: Variant, cells: list[Compartment]) -> str:
     {nl.join(dens)}
     <spikeThresh value="0 mV"/>
     {nl.join(caps)}
-    <initMembPotential value="{float(variant.v0)!r} mV"/>
+    <initMembPotential value="{float(v0)!r} mV"/>
   </membraneProperties>
   <intracellularProperties>
     {nl.join(axial)}
   </intracellularProperties>
   </biophysicalProperties>
 </cell>"""
-    return _document(cell_id, body, _notes(variant, cells[-1].ra))
+    return _document(cell_id, body, _notes(variant, cells[-1].ra, v0))
 
 
-def _notes(variant: Variant, ra: float) -> str:
+def _notes(variant: Variant, ra: float, v0: float) -> str:
     """Returns what a reader of the cell file has to know."""
     if variant.family == "two":
         what = (
@@ -729,7 +767,7 @@ def _notes(variant: Variant, ra: float) -> str:
             f"resistivity, {ra:.4g} ohm cm, stands for the model's coupling "
             "conductance between the two segments. It is not a measured "
             "value of cytoplasm. The leak reversal potentials hold the "
-            f"currents that flow at {variant.v0} mV, so they are not "
+            f"currents that flow at {v0} mV, so they are not "
             "measured values either."
         )
     else:
@@ -759,7 +797,7 @@ def _notes(variant: Variant, ra: float) -> str:
         if "rebalance_rest" in variant.knobs:
             what += (
                 " The leak reversal potentials are set, compartment by "
-                f"compartment, so that the cell rests at {variant.v0} mV. "
+                f"compartment, so that the cell rests at {v0} mV. "
                 "Where the leak is small they lie far outside any ion's "
                 "range, and they are not measured values."
             )
@@ -769,7 +807,7 @@ def _notes(variant: Variant, ra: float) -> str:
                 "starts this variant from rounded gates, so the two differ "
                 "by up to 0.3 mV while they settle."
             )
-    changed = variant.knobs | ({"v0": variant.v0} if variant.v0 != V0 else {})
+    changed = variant.knobs | ({"v0": v0} if v0 != V0 else {})
     knobs = ", ".join(f"{k}={v}" for k, v in changed.items())
     return (
         f"{what}{variant.setting} Settings changed from the model's defaults: "
@@ -857,6 +895,26 @@ def simulation(variant: Variant, name: str, dt: float) -> str:
 """
 
 
+def cell_files(
+    variant: Variant, model: two.TwoCptParams | multi.Membrane
+) -> dict[str, str]:
+    """Returns the cell's and the channels' files, name -> text.
+
+    Args:
+        variant: What the model is, for names and notes.
+        model: Its parameters or membrane, which every number comes from.
+    """
+    if isinstance(model, two.TwoCptParams):
+        cells, v0 = two_cell(model, variant.node), model.Vrest
+    else:
+        cells, v0 = multi_cell(model), model.key[0]  # membrane()'s v0
+    used = {n for c in cells for n, (g, _) in c.channels.items() if g}
+    return {
+        CHANNEL_FILE: channels([n for n in CHANNELS if n in used]),
+        f"{variant.cell}.cell.nml": cell(variant, cells, v0),
+    }
+
+
 def export(
     out_dir: pathlib.Path, variant: Variant, dt: float = TIME_STEP
 ) -> None:
@@ -867,15 +925,10 @@ def export(
         variant: One of VARIANTS, or another with the same knobs.
         dt: The time step the LEMS files ask for [ms].
     """
-    if variant.family == "two":
-        cells = two_cell(variant.params(), variant.node)
-    else:
-        cells = multi_cell(variant.membrane())
-    used = {n for c in cells for n, (g, _) in c.channels.items() if g}
-    files = {
-        CHANNEL_FILE: channels([n for n in CHANNELS if n in used]),
-        f"{variant.cell}.cell.nml": cell(variant, cells),
-    }
+    two_compartments = variant.family == "two"
+    files = cell_files(
+        variant, variant.params() if two_compartments else variant.membrane()
+    )
     for name, protocol in variant.protocols().items():
         files[f"{variant.cell}_{name}.net.nml"] = network(
             variant.cell, name, protocol

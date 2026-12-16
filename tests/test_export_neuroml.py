@@ -642,30 +642,31 @@ def test_the_exporter_knows_every_field_and_setting(ex):
 
 
 def is_refused(ex, folder, model, node=3):
-    """Whether the cell is refused; if not, its files must give the _rhs."""
+    """Whether the cell is refused; if not, its files must give the _rhs.
+
+    And the model's initial voltage, which is not in the _rhs.
+    """
+    if isinstance(model, two.TwoCptParams):
+        family, n, start = "two", 2, two.initial_state(model)
+    else:
+        n = model.morph.n
+        family = "dendrites" if n > 45 else "multi"
+        start = multi.initial_state(model.morph, model, model.key[0])
     try:
-        if isinstance(model, two.TwoCptParams):
-            n, size = 2, len(two.initial_state(model))
-            cells = ex.two_cell(model, node)
-        else:
-            n = model.morph.n
-            size = model.blocks * n
-            cells = ex.multi_cell(model)
+        files = ex.cell_files(ex.Variant(family, (), node=node), model)
     except ValueError:
         return True
-    (folder / "x.cell.nml").write_text(
-        ex.cell(ex.VARIANTS["two_node3"], cells), encoding="utf-8"
-    )
-    used = {n for c in cells for n, (g, _) in c.channels.items() if g}
-    (folder / "msoaxon.channels.nml").write_text(
-        ex.channels([n for n in ex.CHANNELS if n in used]), encoding="utf-8"
-    )
-    written, _ = read_rhs(folder)
+    for old in folder.iterdir():
+        old.unlink()
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    written, v_init = read_rhs(folder)
+    assert (start[:n] == v_init).all()
     of_the_model = rhs_of(model)
     rng = np.random.default_rng(86)
     for _ in range(3):
         v, held, dv, drift = of_the_model(
-            np.r_[rng.uniform(-95, 40, n), rng.uniform(0, 1, size - n)]
+            np.r_[rng.uniform(-95, 40, n), rng.uniform(0, 1, len(start) - n)]
         )
         got, rates = written(v, held)
         np.testing.assert_allclose(got, dv, rtol=1e-10, atol=1e-6)
@@ -690,7 +691,10 @@ def test_no_field_of_two_is_left_out_in_silence(ex, tmp_path):
         )
     }
     # only two midpoints have a channel
-    assert refused == {"na_vhalf1", "na_vhalf2", *ex.REFUSED["TwoCptParams"]}
+    assert refused == {
+        *("na_vhalf1", "na_vhalf2", "IappLoc"),
+        *ex.REFUSED["TwoCptParams"],
+    }
 
 
 def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
@@ -701,7 +705,41 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
         kw = plain | {name: changed}
         if is_refused(ex, tmp_path, two.get_params(**kw), kw["node"]):
             refused.add(name)
-    assert refused == {"soma_na_vhalf"}
+    assert refused == {"soma_na_vhalf", "input_node"}  # input to the soma only
+
+
+NO_LEAK = {
+    "soma": {"h1": 1.0, "klt1": 0.0, "na1": 0.0, "gKHT": 0.0},
+    "axon": {"klt2": 1.0, "h2": 0.0, "gNa2": 0.0},
+}
+
+
+@pytest.mark.parametrize("part", NO_LEAK)
+def test_a_cell_without_a_leak(ex, tmp_path, part):
+    """The leak carries the resting currents: without one, only if they are 0.
+
+    They are at h's reversal in the soma, and at K's in the axon.
+    """
+
+    def params(v0, **kw):
+        return two.get_params(v0, 3, 1, "active-full", **NO_LEAK[part] | kw)
+
+    P = params(-68.0)
+    assert {"soma": P.glk1, "axon": P.glk2}[part] == 0.0
+    with pytest.raises(ValueError, match=f"the {part}'s leak of 0.0 nS"):
+        ex.two_cell(P, 3)
+    balanced = params({"soma": -35.0, "axon": -90.0}[part])
+    assert not is_refused(ex, tmp_path, balanced)
+    cell = ET.parse(tmp_path / "MSO_TwoCpt.cell.nml")  # noqa: S314
+    names = {d.get("id") for d in cell.iter(f"{NS}channelDensity")}
+    assert {"leak_soma", "leak_axon"} - names == {f"leak_{part}"}
+    # a small leak is exact, but not one that only rounding leaves
+    h, klt = ("h1", "klt1") if part == "soma" else ("h2", "klt2")
+    small = params(-68.0, **{h: 0.3, klt: 0.699999})
+    assert not is_refused(ex, tmp_path, small)
+    rounding = params(-68.0, **{h: 0.3, klt: 0.6999999999999998})
+    with pytest.raises(ValueError, match=f"the {part}'s leak of .*e-1"):
+        ex.two_cell(rounding, 3)
 
 
 def nudged(x):

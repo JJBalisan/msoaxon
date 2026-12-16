@@ -357,8 +357,12 @@ Channel shifts, temperatures and a rest that is not uniform are refused.
 
 The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane` or
 `Morphology` that it does not export and that is not at its default, including
-one it does not know. A test fails when the models gain a field or a setting
-until the exporter is told about it.
+one it does not know. The exception is a list of fields that it ignores, with
+the reason for each in the script: `couple12`, `couple21`, `gTot1`, `gTot2`,
+`tau1` and `tau2`, which no code reads, and a few of `Membrane`'s and
+`Morphology`'s, such as the solver's Jacobian pattern. It also raises where a
+two-compartment cell has no leak to carry its resting currents. A test fails
+when the models gain a field or a setting until the exporter is told about it.
 
 Each compartment is one segment, and every number and every time constant's
 formula is read from the package. The rewrites, all exact in real arithmetic,
