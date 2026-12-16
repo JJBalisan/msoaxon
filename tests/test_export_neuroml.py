@@ -260,12 +260,17 @@ def test_the_exporter_knows_every_field_and_setting(load_script):
 
 
 def is_refused(ex, folder, params, node=3):
-    """Whether the cell is refused; if not, its files must give two._rhs."""
+    """Whether the cell is refused; if not, its files must give two._rhs.
+
+    And the model's initial voltage, which is not in two._rhs.
+    """
     try:
         text = ex.cell(params, node)
-    except ValueError as e:
-        assert "default currents" in str(e)  # noqa: PT017
+    except ValueError:
         return True
+    (start,) = ET.fromstring(text).iter(f"{NS}initMembPotential")  # noqa: S314
+    v1, v2 = two.initial_state(params)[:2]
+    assert value(start.get("value"), "mV") == v1 == v2
     (folder / "MSO_TwoCpt.cell.nml").write_text(text, encoding="utf-8")
     (folder / "msoaxon.channels.nml").write_text(
         ex.channels(), encoding="utf-8"
@@ -296,7 +301,7 @@ def test_no_field_is_left_out_in_silence(load_script, tmp_path):
             dataclasses.replace(P, **{f.name: getattr(P, f.name) * 1.01 + 0.1}),
         )
     }
-    assert refused == ex.REFUSED
+    assert refused == ex.REFUSED | {"IappLoc"}
 
 
 def test_no_setting_is_left_out_in_silence(load_script, tmp_path):
@@ -311,7 +316,43 @@ def test_no_setting_is_left_out_in_silence(load_script, tmp_path):
     assert refused == {
         *("soma_na_vhalf", "axon_na_vhalf", "gM1", "gM2"),
         *("klt_to_m", "soma_klt_to_m", "gKHT2"),
+        "input_node",  # the exported inputs enter the soma
     }
+
+
+NO_LEAK = {
+    "soma": {"h1": 1.0, "klt1": 0.0, "na1": 0.0, "gKHT": 0.0},
+    "axon": {"klt2": 1.0, "h2": 0.0, "gNa2": 0.0},
+}
+
+
+@pytest.mark.parametrize("part", NO_LEAK)
+def test_a_cell_without_a_leak(load_script, tmp_path, part):
+    """The leak carries the resting currents: without one, only if they are 0.
+
+    They are at h's reversal in the soma, and at K's in the axon.
+    """
+    ex = load_script("export_neuroml")
+
+    def params(v0, **kw):
+        return two.get_params(v0, 3, 1, "active-full", **NO_LEAK[part] | kw)
+
+    P = params(-68.0)
+    assert {"soma": P.glk1, "axon": P.glk2}[part] == 0.0
+    with pytest.raises(ValueError, match=f"the {part}'s leak of 0.0 nS"):
+        ex.cell(P, 3)
+    balanced = params({"soma": -35.0, "axon": -90.0}[part])
+    assert not is_refused(ex, tmp_path, balanced)
+    cell = ET.parse(tmp_path / "MSO_TwoCpt.cell.nml")  # noqa: S314
+    names = {d.get("id") for d in cell.iter(f"{NS}channelDensity")}
+    assert {"leak_soma", "leak_axon"} - names == {f"leak_{part}"}
+    # a small leak is exact, but not one that only rounding leaves
+    h, klt = ("h1", "klt1") if part == "soma" else ("h2", "klt2")
+    small = params(-68.0, **{h: 0.3, klt: 0.699999})
+    assert not is_refused(ex, tmp_path, small)
+    rounding = params(-68.0, **{h: 0.3, klt: 0.6999999999999998})
+    with pytest.raises(ValueError, match=f"the {part}'s leak of .*e-1"):
+        ex.cell(rounding, 3)
 
 
 def test_a_field_the_exporter_does_not_know_is_refused(load_script):

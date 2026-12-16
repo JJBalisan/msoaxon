@@ -23,6 +23,8 @@ V0 = constants.V_REST_REF  # rest of the analyses and the golden traces [mV]
 CELL = "MSO_TwoCpt"
 CHANNEL_FILE = "msoaxon.channels.nml"
 TIME_STEP = 0.0005  # [ms]; the axon compartment's time constant is 4 us
+# [mV]; from 1e16 on repr writes "e+16", and NeuroML's schema allows no "+"
+MAX_REVERSAL = 1e15
 
 # channel: (reversal attribute of TwoCptParams, ion, gates), and a gate is
 # (id, power, steady state, time constant)
@@ -45,12 +47,11 @@ EXPORTED = {
     *("INa0_1", "INa0_2", "IKLT0_1", "IKLT0_2", "IKHT0", "Ih0_1", "Ih0_2"),
     *("gC", "cap1", "cap2", "z_rest"),
     *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
+    "IappLoc",  # only checked: every exported input enters the soma
 }
-# the right-hand side does not use them: gC and the rest hold what they set,
-# and IappLoc is where an input enters, which is no part of the cell
-IRRELEVANT = {
-    *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2", "IappLoc"),
-}
+# No code reads them: get_params records what it built gC, the leaks and the
+# capacitances from, and the model runs on those.
+IRRELEVANT = {"couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"}
 REFUSED = {  # not mapped
     *("na_vhalf1", "na_vhalf2", "gM1", "gM2", "IM0_1", "IM0_2"),
     *("gKHT2", "IKHT0_2"),
@@ -73,6 +74,34 @@ def changed_fields(x: object, known: Set) -> list[str]:
         if f.name not in known and not same:
             out.append(f.name)
     return out
+
+
+def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
+    """Returns the reversal with which the leak also carries -i0 [mV].
+
+    glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk)). A small leak puts it far
+    from any ion's, which costs nothing: glk times it is i0 again, to the
+    rounding of i0.
+
+    Args:
+        part: The compartment, for the message.
+        glk: The leak conductance [nS].
+        Elk: The model's leak reversal [mV].
+        i0: The resting currents that get_params subtracts [pA].
+
+    Raises:
+        ValueError: If there is a current to carry and no leak, or so small a
+            leak that NeuroML cannot write the reversal. One of 1e-17 nS is
+            what rounding leaves of channel shares that add up to 1.
+    """
+    if i0 == 0:
+        return Elk
+    if not abs(i0) < MAX_REVERSAL * abs(glk):
+        raise ValueError(
+            f"the {part}'s leak of {glk} nS cannot carry the {i0} pA that "
+            "its channels pass at rest"
+        )
+    return Elk + i0 / glk
 
 
 def _text(x: object) -> str:
@@ -194,13 +223,17 @@ def cell(P: two.TwoCptParams, node: int) -> str:
     """Returns the cell file for get_params's default currents at a node.
 
     Raises:
-        ValueError: If a field that is not exported is not at its default.
+        ValueError: If a field that is not exported is not at its default,
+            the input enters the axon, or a leak cannot carry the resting
+            currents.
     """
     if changed := changed_fields(P, EXPORTED | IRRELEVANT):
         raise ValueError(
             "only get_params's default currents are exported, and these "
             f"fields are not at their defaults: {', '.join(changed)}"
         )
+    if P.IappLoc != 1:
+        raise ValueError("only input to the soma is exported")
     na0 = constants.na_open(1.0, 0.0)  # the non-inactivating fraction
     na = (constants.na_open(1.0, 1.0) - na0, na0)
     # per segment: the conductances in CHANNELS' order [nS], the leak's, the
@@ -238,8 +271,8 @@ def cell(P: two.TwoCptParams, node: int) -> str:
             f'<segmentGroup id="{part}_group">'
             f'<include segmentGroup="{part}"/></segmentGroup>'
         )
-        # leak: glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk))
-        rows = [("leak", glk, P.Elk + i0 / glk, "non_specific")]
+        e_leak = leak_reversal(part, glk, P.Elk, i0)
+        rows = [("leak", glk, e_leak, "non_specific")] if glk else []
         for (name, (e, ion, _)), g in zip(
             CHANNELS.items(), g_gated, strict=True
         ):
