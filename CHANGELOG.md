@@ -25,6 +25,11 @@ same version as the package, bumped in the same release PR.
   It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
   (#227).
 
+### Added
+
+- A nightly run of the full test matrix. A red nightly run, of the tests or of
+  the wheels, opens an issue (#230).
+
 ## 1.13.0 (16 Dec 2026)
 
 The Rust port (#28): native mode now runs most searches, the trials and the
