@@ -1,11 +1,13 @@
-"""The NeuroML export of the two-compartment model (#86).
+"""The NeuroML export of the models (#86).
 
-A reader of the written files against two._rhs needs nothing beyond the repo.
-The schema check, and the voltage traces of EDEN (a simulator that shares no
-code with msoaxon) against mode="exact", need the `neuroml` dependency group:
+A reader of the written files against the models' own right-hand sides needs
+nothing beyond the repo. The schema check, and the voltage traces of EDEN (a
+simulator that shares no code with msoaxon) against mode="exact", need the
+`neuroml` dependency group:
 uv run --group neuroml pytest tests/test_export_neuroml.py
 """
 
+import dataclasses
 import importlib.util
 import math
 import os
@@ -18,17 +20,52 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
-from msoaxon import constants as C, synaptic, two
+from msoaxon import constants as C, multi, synaptic, two
 
 NS = "{http://www.neuroml.org/schema/neuroml2}"
-# The exported protocols as two_cpt's arguments. The coincident pair's exact
-# threshold is 47.76 nS per EPSG, between the two amplitudes.
-BELOW, ABOVE = "epsg_pair_45nS", "epsg_pair_50nS"
-EXACT = {
-    "rest": ("step", 5, 15, 0.0),
-    "step": ("step", 5, 15, 1000.0),
-    BELOW: ("EPSGpair", 5, 5, 45.0),
-    ABOVE: ("EPSGpair", 5, 5, 50.0),
+NA = "na_inactivating"
+DENDRITES = multi.with_dendrites()
+M_AIS = {
+    "ais_klt_scale": 0.0,
+    "ais_m_density": C.G_KLT[1],
+    "rebalance_rest": True,
+}
+
+
+def two_model(node, v0=-68.0, **kw):
+    """two_cpt's arguments for a variant, written apart from the exporter."""
+    return {"node": node, "v0": v0, **kw}
+
+
+def multi_model(morph=multi.LUMPED, **kw):
+    """The membrane of a variant, likewise."""
+    return multi.membrane(-68.0, morph=morph, **kw)
+
+
+MODELS = {
+    "two_node3": lambda: two_model(3),
+    "two_node5": lambda: two_model(5),
+    "two_node3_goldwyn": lambda: two_model(3, **two.GOLDWYN_2019),
+    "two_node5_goldwyn": lambda: two_model(5, **two.GOLDWYN_2019),
+    "two_node3_scott_na": lambda: two_model(3, soma_na_vhalf=-77.0),
+    "two_node5_scott_na": lambda: two_model(5, soma_na_vhalf=-77.0),
+    "two_node3_m": lambda: two_model(3, klt_to_m=True),
+    "two_node5_m": lambda: two_model(5, klt_to_m=True),
+    "multi": multi_model,
+    "multi_scott_na": lambda: multi_model(**multi.SCOTT_2010_NA),
+    "multi_m": lambda: multi_model(**M_AIS),
+    "dendrites": lambda: multi_model(DENDRITES),
+    "dendrites_scott_na": lambda: multi_model(DENDRITES, **multi.SCOTT_2010_NA),
+    "dendrites_m": lambda: multi_model(DENDRITES, **M_AIS),
+}
+# not in the deposit: every optional current of the two-compartment model
+EXTRA = {
+    "gM1": 3.0,
+    "gM2": 21.9,
+    "gKHT2": 150.0,
+    "axon_cap_scale": 1.5,
+    "axon_leak_scale": 1.5,
+    "axon_na_vhalf": -77.0,
 }
 
 
@@ -39,107 +76,228 @@ def value(text, unit):
     return float(number)
 
 
-# two_cpt's gates in its state's order, from the third entry on: the segment,
-# the channel and the gate. The axon has no KHT, so nothing asks for its p.
-NA = "na_inactivating"
-GATES = [
-    *((0, "klt", "w"), (0, NA, "h"), (1, "klt", "w")),
-    *((0, NA, "m"), (1, NA, "m"), (1, NA, "h")),
-    *((0, "kht", "p"), (0, "ih", "a"), (1, "ih", "a")),
-]
-
-
-def read_rhs(folder):
-    """Returns the quiet right-hand side, two_cpt's states, from the files."""
+def read_gates(folder):
+    """Channel -> gate -> (power, inf(v), tau(v)), and channel -> ion."""
     doc = ET.parse(folder / "msoaxon.channels.nml").getroot()  # noqa: S314
-    cell = ET.parse(folder / "MSO_TwoCpt.cell.nml").getroot()  # noqa: S314
     taus = {
         c.get("name"): c.find(f".//{NS}DerivedVariable[@name='t']").get("value")
         for c in doc.iter(f"{NS}ComponentType")
     }
-    gates = {ch.get("id"): {} for ch in doc.iter(f"{NS}ionChannelHH")}
+
+    def boltzmann(e):
+        assert e.get("type") == "HHSigmoidVariable"
+        assert e.get("rate") == "1"
+        mid, scale = (value(e.get(k), "mV") for k in ("midpoint", "scale"))
+        return lambda v: 1 / (1 + math.exp(-(v - mid) / scale))
+
+    def explinear(e):
+        assert e.get("type") == "HHExpLinearRate"
+        rate = value(e.get("rate"), "per_ms")
+        mid, scale = (value(e.get(k), "mV") for k in ("midpoint", "scale"))
+
+        def f(v):
+            x = (v - mid) / scale
+            return rate * x / (1 - math.exp(-x)) if x else rate
+
+        return f
+
+    def tabled(expr):
+        names = {"exp": math.exp, "MSEC": 1.0}
+        return lambda v: eval(expr, names | {"V": v})  # noqa: S307
+
+    gates, ions = {}, {}
     for ch in doc.iter(f"{NS}ionChannelHH"):
+        ions[ch.get("id")] = ch.get("species", "non_specific")
+        mine = gates[ch.get("id")] = {}
         for g in ch.iter(f"{NS}gateHHtauInf"):
-            inf = g.find(f"{NS}steadyState")
-            gates[ch.get("id")][g.get("id")] = (
+            mine[g.get("id")] = (
                 int(g.get("instances")),
-                value(inf.get("midpoint"), "mV"),
-                value(inf.get("scale"), "mV"),
-                taus[g.find(f"{NS}timeCourse").get("type")],
+                boltzmann(g.find(f"{NS}steadyState")),
+                tabled(taus[g.find(f"{NS}timeCourse").get("type")]),
             )
-    ions = {
-        ch.get("id"): ch.get("species", "non_specific")
-        for ch in doc.iter(f"{NS}ionChannelHH")
-    }
-    area, ohm = [], 0.0
-    ra = value(
-        cell.find(f".//{NS}resistivity").get("value"), "ohm_cm"
-    )  # [Ohm cm]
-    for seg in cell.iter(f"{NS}segment"):
-        near, far = (seg.find(NS + e) for e in ("proximal", "distal"))
-        d = float(near.get("diameter"))
-        length = float(far.get("y")) - float(near.get("y"))
-        area.append(math.pi * d * length)  # [um^2]
-        ohm += ra * 1e4 * (length / 2) / (math.pi * d**2 / 4)
-    caps = [
-        value(c.get("value"), "F_per_m2") * a  # [pF]
-        for c, a in zip(
-            cell.iter(f"{NS}specificCapacitance"), area, strict=True
+        for g in ch.iter(f"{NS}gateHHrates"):
+            q10 = float(g.find(f"{NS}q10Settings").get("fixedQ10"))
+            a = explinear(g.find(f"{NS}forwardRate"))
+            b = explinear(g.find(f"{NS}reverseRate"))
+            mine[g.get("id")] = (
+                int(g.get("instances")),
+                lambda v, a=a, b=b: a(v) / (a(v) + b(v)),
+                lambda v, a=a, b=b, q10=q10: 1 / (a(v) + b(v)) / q10,
+            )
+    return gates, ions
+
+
+def read_rhs(folder):
+    """Returns the files' quiet right-hand side and their resting potential.
+
+    The function takes V [mV] and gates (name -> one value per segment), and
+    returns dV/dt and gate derivatives likewise, nan where a segment has no
+    channel with that gate.
+    """
+    (path,) = folder.glob("*.cell.nml")
+    cell = ET.parse(path).getroot()  # noqa: S314
+    gates, ions = read_gates(folder)
+    groups = {}
+    for g in cell.iter(f"{NS}segmentGroup"):
+        groups[g.get("id")] = [
+            int(m.get("segment")) for m in g.iter(f"{NS}member")
+        ] + [
+            k
+            for i in g.iter(f"{NS}include")
+            for k in groups[i.get("segmentGroup")]
+        ]
+    ra = value(cell.find(f".//{NS}resistivity").get("value"), "ohm_cm")
+    segments = list(cell.iter(f"{NS}segment"))
+    assert [int(s.get("id")) for s in segments] == list(range(len(segments)))
+    assert sorted(groups["all"]) == list(range(len(segments)))
+    area, half, ends, edges = [], [], [], []
+    for k, seg in enumerate(segments):
+        near, far = (
+            [float(seg.find(NS + e).get(c)) for c in "xyz"]
+            for e in ("proximal", "distal")
         )
+        (d,) = {
+            float(seg.find(NS + e).get("diameter"))
+            for e in ("proximal", "distal")
+        }
+        length = math.dist(near, far)
+        area.append(math.pi * d * length)  # [um^2]
+        # centre to end [Ohm]; 1 Ohm cm = 1e4 Ohm um
+        half.append(ra * 1e4 * (length / 2) / (math.pi * d**2 / 4))
+        ends.append((near, far))
+        parent = seg.find(f"{NS}parent")
+        assert (parent is None) == (k == 0)
+        if parent is not None:
+            p = int(parent.get("segment"))
+            assert near == ends[p][int(float(parent.get("fractionAlong")))]
+            edges.append((p, k, 1e9 / (half[p] + half[k])))  # [nS]
+    cap = np.full(len(area), np.nan)
+    for c in cell.iter(f"{NS}specificCapacitance"):
+        for k in groups[c.get("segmentGroup")]:
+            assert math.isnan(cap[k])  # each segment gets one
+            cap[k] = value(c.get("value"), "F_per_m2") * area[k]  # [pF]
+    densities = [
+        (
+            k,
+            d.get("ionChannel"),
+            value(d.get("condDensity"), "S_per_m2") * area[k] * 1e-3,  # [nS]
+            value(d.get("erev"), "mV"),
+        )
+        for d in cell.iter(f"{NS}channelDensity")
+        for k in groups[d.get("segmentGroup")]
     ]
-
-    def rhs(x):
-        held = dict(zip(GATES, x[2:], strict=True))
-        for k in (0, 1):  # both Na channels have the one m
-            held[k, "na_persistent", "m"] = held[k, NA, "m"]
-        coupling = 1e9 / ohm * (x[0] - x[1])  # [pA]
-        current = [coupling, -coupling]
-        for d in cell.iter(f"{NS}channelDensity"):
-            k = ("soma_group", "axon_group").index(d.get("segmentGroup"))
-            ch = d.get("ionChannel")
-            assert d.get("ion") == ions[ch]  # NEURON refuses a mismatch
-            g = value(d.get("condDensity"), "S_per_m2") * area[k] * 1e-3  # [nS]
-            for gate, (n, *_) in gates[ch].items():
-                g *= held[k, ch, gate] ** n
-            current[k] += g * (x[k] - value(d.get("erev"), "mV"))
-        out = [-i / c for i, c in zip(current, caps, strict=True)]
-        for k, ch, gate in GATES:
-            _, mid, scale, tau = gates[ch][gate]
-            inf = 1 / (1 + math.exp(-(x[k] - mid) / scale))
-            names = {"exp": math.exp, "V": x[k], "MSEC": 1.0}
-            out.append((inf - held[k, ch, gate]) / eval(tau, names))  # noqa: S307
-        return out
-
-    return rhs
-
-
-@pytest.mark.parametrize("node", [3, 5])
-def test_the_files_hold_the_right_hand_side(load_script, tmp_path, node):
-    """Read back, the files give two._rhs at any state, not only at rest."""
-    load_script("export_neuroml").run(
-        ["--out-dir", str(tmp_path), "--node", str(node)]
-    )
-    rhs = read_rhs(tmp_path)
-    P = two.get_params(-68.0, node, 1, "active-full")
-    cell = ET.parse(tmp_path / "MSO_TwoCpt.cell.nml")  # noqa: S314
+    for d in cell.iter(f"{NS}channelDensity"):  # NEURON refuses a mismatch
+        assert d.get("ion") == ions[d.get("ionChannel")]
     (start,) = cell.iter(f"{NS}initMembPotential")  # of every segment
     assert start.get("segmentGroup") is None
-    assert value(start.get("value"), "mV") == P.Vrest == -68.0
+
+    def rhs(v, held):
+        current = np.zeros(len(v))  # [pA]
+        rates = {name: np.full(len(v), np.nan) for name in held}
+        for p, k, g in edges:
+            current[p] += g * (v[p] - v[k])
+            current[k] += g * (v[k] - v[p])
+        for k, channel, g, erev in densities:
+            for name, (power, inf, tau) in gates[channel].items():
+                g *= held[name][k] ** power  # noqa: PLW2901
+                rates[name][k] = (inf(v[k]) - held[name][k]) / tau(v[k])
+            current[k] += g * (v[k] - erev)
+        return -current / cap, rates
+
+    return rhs, value(start.get("value"), "mV")
+
+
+def package_rhs(name):
+    """The model's right-hand side in read_rhs's terms, its start and rest."""
+    model = MODELS[name]()
+    if name.startswith("two"):
+        v0, node = model.pop("v0"), model.pop("node")
+        P = two.get_params(v0, node, 1, "active-full", **model)
+        # the state: V1 V2 w1 h1 w2 m1 m2 h2 p1 a1 a2, then u1 u2
+        where = {"w": (2, 4), "h": (3, 7), "m": (5, 6), "a": (9, 10)}
+        if P.has_u:
+            where["u"] = (11, 12)
+
+        def rhs(x):
+            d = two._rhs(0.0, x, P, "none", None)
+            held = {g: x[list(i)] for g, i in where.items()}
+            rates = {g: np.take(d, i) for g, i in where.items()}
+            p = [8, 13 if P.has_kht2 else 8]  # else the axon has no KHT
+            held["p"], rates["p"] = x[p], np.take(d, p)
+            return x[:2], held, d[:2], rates
+
+        return rhs, np.array(two.initial_state(P)), v0
+    n, names = model.morph.n, "mhpwzau"[: model.blocks - 1]
+
+    def rhs(x):
+        d = multi._rhs(0.0, x, "none", None, 1, (True,) * 6, model, model.morph)
+        v, *held = x.reshape(-1, n)
+        dv, *rates = d.reshape(-1, n)
+        held = dict(zip(names, held, strict=True))
+        rates = dict(zip(names, rates, strict=True))
+        # z = 0.27 + 0.73 s, constants.zinf
+        held["s"] = (held.pop("z") - 0.27) / 0.73
+        rates["s"] = rates.pop("z") / 0.73
+        return v, held, dv, rates
+
+    return rhs, multi.initial_state(model.morph, model, -68.0), -68.0
+
+
+@pytest.fixture
+def ex(load_script):
+    return load_script("export_neuroml")
+
+
+def test_every_variant_is_tested(ex):
+    assert list(ex.VARIANTS) == list(MODELS)
+
+
+@pytest.mark.parametrize("name", [*MODELS, "two_extra"])
+def test_the_files_hold_the_right_hand_side(ex, tmp_path, monkeypatch, name):
+    """Read back, the files give the model's _rhs at any state."""
+    if name == "two_extra":
+        monkeypatch.setitem(MODELS, name, lambda: two_model(3, **EXTRA))
+        ex.export(tmp_path, ex.Variant("two", (), EXTRA))
+    else:
+        ex.run(["--out-dir", str(tmp_path), "--variant", name])
+        tmp_path /= name
+    written, v_init = read_rhs(tmp_path)
+    model, start, v0 = package_rhs(name)
+    assert v_init == v0
+    v, held, _, _ = model(start)
+    assert (v == v0).all()
+    n = len(v)
+    # a simulator starts every gate at its steady state, as the model does,
+    # except multi's default, which starts at msoAxon.m's rounded values
+    rounded = name in ("multi", "dendrites")
+    _, rates = written(v, held)
+    for r in rates.values():
+        assert np.nanmax(np.abs(r), initial=0) < (np.inf if rounded else 1e-9)
     rng = np.random.default_rng(86)
     states = [
-        np.r_[rng.uniform(-95, 40, 2), rng.uniform(0, 1, 9)] for _ in range(50)
+        np.r_[rng.uniform(-95, 40, n), rng.uniform(0, 1, len(start) - n)]
+        for _ in range(20)
     ]
-    for x in [two.initial_state(P), *states]:
+    for x in [start, *states]:
+        v, held, dv, drift = model(x)
+        got, rates = written(v, held)
         # atol: the sums cancel from ~1e6 mV/ms at the axon's 0.17 pF
-        np.testing.assert_allclose(
-            rhs(x), two._rhs(0.0, x, P, "none", None), rtol=1e-10, atol=1e-7
-        )
+        np.testing.assert_allclose(got, dv, rtol=1e-10, atol=1e-6)
+        for gate, r in rates.items():
+            has = np.isfinite(r)  # segments with a channel with the gate
+            np.testing.assert_allclose(
+                r[has], drift[gate][has], rtol=1e-9, atol=1e-9
+            )
 
 
-def test_the_epsg_is_the_models(load_script):
-    """NeuroML scales an expTwoSynapse by its own peak, not by EPSG_NORM."""
-    text = load_script("export_neuroml").epsg_input((5.0,), 50.0)[0]
-    syn = ET.fromstring(text)  # noqa: S314
+def test_the_inputs_are_the_models(ex):
+    """Where, when and how much: the two EPSGs of a pair, and the step.
+
+    NeuroML scales an expTwoSynapse by its own peak, not by EPSG_NORM.
+    """
+    p = ex.Protocol("EPSGbilateral", 5.0, 5.5, 50.0, (48, 53), 15.0)
+    net = ET.fromstring(ex.network("cell", "x", p))  # noqa: S314
+    (syn,) = net.iter(f"{NS}expTwoSynapse")
     assert value(syn.get("erev"), "mV") == 0.0
     rise, decay = (value(syn.get(k), "ms") for k in ("tauRise", "tauDecay"))
 
@@ -152,15 +310,39 @@ def test_the_epsg_is_the_models(load_script):
     got = value(syn.get("gbase"), "nS") * wave(t) / wave(peak)
     np.testing.assert_allclose(got, 50 * synaptic.epsg_unitary(t), rtol=1e-13)
 
+    def placed(net):
+        return {
+            e.get("component"): int(e.find(f"{NS}input").get("segmentId"))
+            for e in net.iter(f"{NS}inputList")
+        }
 
-def test_only_the_default_currents_are_exported(load_script):
-    ex = load_script("export_neuroml")
-    for kw in ({"gM1": 1.0}, {"gKHT2": 1.0}, two.SCOTT_2010_NA):
-        P = two.get_params(-68.0, 3, 1, "active-full", **kw)
-        with pytest.raises(ValueError, match="default currents"):
-            ex.cell(P, 3)
-    with pytest.raises(ValueError, match="not a Boltzmann"):
-        ex.sigmoid(C.zinf)  # its floor needs a type of its own
+    assert placed(net) == {"x_0": 47, "x_1": 52}
+    times = {
+        e.get("id"): value(e.find(f"{NS}spike").get("time"), "ms")
+        for e in net.iter(f"{NS}timedSynapticInput")
+    }
+    assert times == {"x_0": 5.0, "x_1": 5.5}
+    p = ex.Protocol("step", 5.0, 15.0, 1000.0, (1, 1), 20.0)
+    net = ET.fromstring(ex.network("cell", "x", p))  # noqa: S314
+    (pulse,) = net.iter(f"{NS}pulseGenerator")
+    assert placed(net) == {"x_0": 0}
+    assert value(pulse.get("delay"), "ms") == 5.0
+    assert value(pulse.get("duration"), "ms") == 10.0
+    assert value(pulse.get("amplitude"), "pA") == 1000.0
+
+
+def test_what_has_no_mapping_is_refused(ex):
+    for kw, why in (
+        ({"temperature": 25.0}, "temperatures"),
+        ({"na_act_vhalf": -50.0}, "shifted gates"),
+        ({"soma_na_vhalf": -70.0}, "no channel"),
+        ({"rebalance_rest": True, "axon_rest": -66.0}, "not uniform"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            ex.multi_cell(multi.membrane(-68.0, **kw))
+    for f in (C.zinf, C.tauw):  # zinf has a floor, given to Gate apart
+        with pytest.raises(ValueError, match="not a Boltzmann"):
+            ex.sigmoid(f)
 
 
 def installed(name):
@@ -172,20 +354,20 @@ def installed(name):
     return pathlib.Path(spec.submodule_search_locations[0])
 
 
-@pytest.mark.parametrize("node", [3, 5])
-def test_the_files_are_valid_neuroml(load_script, tmp_path, node):
+@pytest.mark.parametrize("name", MODELS)
+def test_the_files_are_valid_neuroml(ex, tmp_path, name):
     schema = installed("neuroml") / "nml" / "NeuroML_v2.3.1.xsd"
     etree = pytest.importorskip("lxml.etree")
     xsd = etree.XMLSchema(etree.parse(schema))
-    load_script("export_neuroml").export(tmp_path, node=node)
+    ex.export(tmp_path, ex.VARIANTS[name])
     files = sorted(tmp_path.glob("*.nml"))
-    assert len(files) == 6
+    assert len(files) == 2 + len(ex.VARIANTS[name].protocols())
     for f in files:
         xsd.assertValid(etree.parse(f))
 
 
 def eden(folder, name):
-    """Runs LEMS_<name>.xml in EDEN; returns t [ms], soma and axon [mV]."""
+    """Runs LEMS_<name>.xml in EDEN; returns t [ms] and the voltages [mV]."""
     program = installed("eden_simulator") / "data/bin/eden"
     env = dict(os.environ, OMP_NUM_THREADS="1")
     if shutil.which("gcc") is None:  # EDEN compiles the model with gcc
@@ -196,7 +378,7 @@ def eden(folder, name):
             f'@"{sys.executable}" -m ziglang cc %*\n'
         )
         env["PATH"] = f"{folder}{os.pathsep}{env['PATH']}"
-        env["ZIG_GLOBAL_CACHE_DIR"] = str(folder / "zig")
+        env["ZIG_GLOBAL_CACHE_DIR"] = str(folder.parent / "zig")
     r = subprocess.run(
         [program, "nml", f"LEMS_{name}.xml", "gcc"],
         cwd=folder,
@@ -209,47 +391,84 @@ def eden(folder, name):
     return np.loadtxt(folder / f"{name}.dat", unpack=True) * 1e3  # [s], [V]
 
 
-# EDEN steps at a fixed dt with a first-order method, in single precision. The
-# spike's difference from exact mode about halves from 1 to 0.5 us, so it is
-# consistent with the step's error, and 2 v(dt/2) - v(dt) estimates the rest.
-# Below about 0.01 mV nothing halves: at 0.25 us rest and the step are further
-# off than at 0.5 us. The bounds [mV] are (soma, axon) at 0.5 us and then for
-# that estimate, about twice what was measured and at least 0.01. The axon's
-# are wide for spikes only, whose steep rise EDEN has a few us late.
-BOUNDS = {
-    (3, "rest"): ((0.01, 0.01), (0.01, 0.01)),
-    (3, "step"): ((0.015, 0.015), (0.02, 0.02)),
-    (3, BELOW): ((0.1, 0.3), (0.02, 0.03)),
-    (3, ABOVE): ((0.25, 6.0), (0.04, 1.0)),
-    (5, "rest"): ((0.01, 0.01), (0.01, 0.01)),
-    (5, "step"): ((0.015, 0.015), (0.02, 0.02)),
-    (5, BELOW): ((0.1, 18.0), (0.02, 5.0)),  # a spike: 43.41 nS is node 5's
-}
-
-
-@pytest.mark.parametrize(("node", "name"), list(BOUNDS))
-def test_eden_agrees_with_exact_mode(load_script, tmp_path, node, name):
-    ex = load_script("export_neuroml")
-    t_end = ex.protocols()[name][1]
-    t, x = two.two_cpt(
-        *EXACT[name], node, "active-full", t_end, -68.0, 1, mode="exact"
+def exact(name, p):
+    """The model's own run of a protocol: t and V of every compartment."""
+    model = MODELS[name]()
+    drive = (p.stim, p.start, p.stop, p.amp)
+    if name.startswith("two"):
+        node, v0 = model.pop("node"), model.pop("v0")
+        t, x = two.two_cpt(
+            *(*drive, node, "active-full", p.t_end, v0, 1),
+            mode="exact",
+            **model,
+        )
+        return t, x[:, :2]
+    n = model.morph.n
+    if model.y0_gates is None:
+        # NeuroML starts the gates at their steady state, not rounded
+        gates = multi._gates_at(np.full(n, -68.0), model.na_vhalf)
+        model = dataclasses.replace(
+            model, y0_gates=gates, key=("steady", *model.key)
+        )
+    first, second = p.nodes
+    t, x = multi.mso_axon(
+        *(*drive, 3, "active-full", p.t_end, -68.0, first),
+        mem=model,
+        input_node2=second if p.stim == "EPSGbilateral" else None,
+        mode="exact",
     )
+    return t, x[:, :n]
+
+
+# EDEN steps at a fixed dt with a first-order method, in single precision. The
+# difference of every run with EPSGs halves from 1 to 0.5 us, as the method's
+# error does, and 2 v(dt/2) - v(dt) estimates the rest. Rest and the step are
+# off by rounding too, which grows as the step shrinks: forward Euler on the
+# model's own right-hand side does the same in single precision and not in
+# double. The bounds [mV] are (soma and dendrites, axon) at 0.5 us and then
+# for that estimate, about twice the largest that was measured over the
+# variants. The axon's are wide for spikes only, whose steep rise EDEN has
+# late, by the more the further down the axon.
+BOUNDS = {
+    "rest": ((0.01, 0.01), (0.02, 0.02)),
+    "step": ((0.05, 0.06), (0.05, 0.02)),
+    "below": ((0.15, 0.26), (0.025, 0.03)),
+    "above": ((0.28, 37.0), (0.06, 10.0)),
+}
+RUNS = [
+    (name, protocol)
+    for name in MODELS
+    for protocol in ("rest", "step", "pair_below", "pair_above")
+    + ("bilateral_below", "bilateral_above") * name.startswith("dendrites")
+]
+
+
+@pytest.mark.parametrize(("name", "protocol"), RUNS)
+def test_eden_agrees_with_exact_mode(ex, tmp_path, name, protocol):
+    variant = ex.VARIANTS[name]
+    t, x = exact(name, variant.protocols()[protocol])
+    axon = np.arange(1, 2 if name.startswith("two") else 45)
+    kept = np.array(ex.recorded(variant)) - 1
+    x, on_axon = x[:, kept], np.isin(kept, axon)
     runs = []
     for dt in (0.001, 0.0005):
-        ex.export(tmp_path, node=node, dt=dt)
-        te, *v = eden(tmp_path, name)
+        ex.export(tmp_path, variant, dt)
+        te, *v = eden(tmp_path, protocol)
         # at the exact run's own times: its few points are not interpolated
         runs.append(np.transpose([np.interp(t, te, y) for y in v]))
     coarse, fine = runs
 
     def far(v):
-        return np.abs(v - x[:, :2]).max(axis=0)
+        return np.abs(v - x).max(axis=0)
 
-    plain, extrapolated = BOUNDS[node, name]
-    assert (far(fine) < plain).all()
-    assert (far(2 * fine - coarse) < extrapolated).all()
-    if name in (BELOW, ABOVE):
-        spikes = node == 5 or name == ABOVE
+    kind = protocol.rpartition("_")[2]
+    for v, (soma, along) in zip(
+        (fine, 2 * fine - coarse), BOUNDS[kind], strict=True
+    ):
+        assert (far(v) < np.where(on_axon, along, soma)).all()
+    if kind in ("below", "above"):
         for v in (x, coarse, fine):
-            assert ((v[:, 1] - v[:, 0]).max() > 10.0) == spikes
+            assert ((v[:, 1] - v[:, 0]).max() > 10.0) == (kind == "above")
+            assert kind == "above" or v[:, on_axon].max() < -30.0
+    if kind == "above":
         np.testing.assert_allclose(far(coarse) / far(fine), 2.0, atol=0.2)

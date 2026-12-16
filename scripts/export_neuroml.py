@@ -1,39 +1,312 @@
-"""Writes the two-compartment model as NeuroML 2 (#86).
+"""Writes the models as NeuroML 2 (#86).
 
-The soma and the axon compartment become the two segments of one NeuroML
-cell, at get_params's defaults ("active-full"). Every number is read from the
-repo: the conductances from two.get_params, the geometry and the gates from
+Each variant in VARIANTS becomes a folder of its own: one cell with a segment
+per compartment, its channels, and the networks and LEMS files of a few
+protocols. Every number is read from the repo: the conductances and geometry
+from two.get_params, multi.membrane and the Morphology, the gates from
 msoaxon.constants, whose own functions are traced into LEMS expressions.
-PYTHON.md, "NeuroML export", says how the model maps onto NeuroML's types.
+PYTHON.md, "NeuroML export", says how the models map onto NeuroML's types.
 
     uv run scripts/export_neuroml.py --out-dir neuroml
 """
 
 import argparse
+import dataclasses
+import functools
 import pathlib
 from collections.abc import Callable
+from typing import Any, NamedTuple
 from xml.sax import saxutils
 
 import numpy as np
 
-from msoaxon import constants, synaptic, two
+from msoaxon import constants, multi, synaptic, two
 
 V0 = constants.V_REST_REF  # rest of the analyses and the golden traces [mV]
-CELL = "MSO_TwoCpt"
 CHANNEL_FILE = "msoaxon.channels.nml"
 TIME_STEP = 0.0005  # [ms]; the axon compartment's time constant is 4 us
 
-# channel: (reversal attribute of TwoCptParams, ion, gates), and a gate is
-# (id, power, steady state, time constant)
-_M = ("m", 4, constants.minf, constants.taum)
-_H = ("h", 1, constants.hinf, constants.tauh)
+# The parts of Na and of KLT's z that never inactivate: g m^4 (0.993 h +
+# 0.007) and g w^4 (0.73 s + 0.27) are each two channels, with s = (z - 0.27)
+# / 0.73, a Boltzmann with z's own time constant. At +1000 mV every
+# Boltzmann is 0 to the last bit.
+NA_FLOOR = constants.na_open(1.0, 0.0)
+NA_REST = constants.na_open(1.0, 1.0) - NA_FLOOR
+Z_FLOOR = constants.zinf(1000.0)
+
+
+class Gate(NamedTuple):
+    """A gate: its steady state (a Boltzmann above `floor`) and its tau."""
+
+    name: str
+    power: int
+    inf: Callable
+    tau: Callable
+    floor: float = 0.0
+
+
+_M = Gate("m", 4, constants.minf, constants.taum)
+_H = Gate("h", 1, constants.hinf, constants.tauh)
+_H_SCOTT = _H._replace(
+    inf=functools.partial(constants.hinf, vhalf=-constants.NA_VHALF_SCOTT_2010)
+)
+_W = Gate("w", 4, constants.winf, constants.tauw)
+_S = Gate("s", 1, constants.zinf, constants.tauz, Z_FLOOR)
+# channel: (ion, gates)
 CHANNELS = {
-    "na_inactivating": ("ENa", "na", (_M, _H)),
-    "na_persistent": ("ENa", "na", (_M,)),
-    "klt": ("EK", "k", (("w", 4, constants.winf, constants.tauw),)),
-    "kht": ("VK", "k", (("p", 1, constants.pinf, constants.taup),)),
-    "ih": ("Vh", "non_specific", (("a", 1, constants.ainf, constants.taua),)),
+    "leak": ("non_specific", ()),
+    "na_inactivating": ("na", (_M, _H)),
+    "na_inactivating_scott": ("na", (_M, _H_SCOTT)),
+    "na_persistent": ("na", (_M,)),
+    "klt": ("k", (_W,)),
+    "klt_inactivating": ("k", (_W, _S)),
+    "kht": ("k", (Gate("p", 1, constants.pinf, constants.taup),)),
+    "ih": ("non_specific", (Gate("a", 1, constants.ainf, constants.taua),)),
+    "kv7": ("k", (Gate("u", 1, constants.uinf, constants.tauu),)),
 }
+
+
+class Protocol(NamedTuple):
+    """A run, as the models take it: stimulus, times [ms] and amplitude."""
+
+    stim: str
+    start: float
+    stop: float
+    amp: float  # [pA] for "step", [nS] per EPSG otherwise
+    nodes: tuple[int, int]  # where the two inputs enter, 1-indexed
+    t_end: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Variant:
+    """One exported model: which one, its settings and its EPSG pairs.
+
+    Attributes:
+        family: "two", "multi" or "dendrites".
+        pair: Amplitudes [nS per EPSG] of two coincident somatic pairs. The
+            lower leaves the whole axon without a spike; the higher passes
+            the models' criterion, 10 mV between axon and soma.
+        knobs: Keywords of two.get_params or multi.membrane.
+        node: The axon compartment of "two".
+        v0: The resting potential [mV].
+        bilateral: As pair, for one EPSG in each dendrite.
+    """
+
+    family: str
+    pair: tuple[float, float]
+    knobs: dict[str, Any] = dataclasses.field(default_factory=dict)
+    node: int = 3
+    v0: float = V0
+    bilateral: tuple[float, float] = ()
+
+    @property
+    def cell(self) -> str:
+        """The cell's NeuroML id."""
+        return {
+            "two": "MSO_TwoCpt",
+            "multi": "MSO_45Cpt",
+            "dendrites": "MSO_45Cpt_dendrites",
+        }[self.family]
+
+    def membrane(self) -> multi.Membrane:
+        """Returns multi's membrane (and, as its .morph, the morphology)."""
+        morph = DENDRITES if self.family == "dendrites" else multi.LUMPED
+        return multi.membrane(self.v0, morph=morph, **self.knobs)
+
+    def params(self) -> two.TwoCptParams:
+        """Returns two's parameters."""
+        return two.get_params(
+            self.v0, self.node, 1, "active-full", **self.knobs
+        )
+
+    def protocols(self) -> dict[str, Protocol]:
+        """Returns the exported runs by name."""
+        out = {
+            "rest": Protocol("step", 5.0, 15.0, 0.0, (1, 1), 20.0),
+            "step": Protocol("step", 5.0, 15.0, 1000.0, (1, 1), 20.0),
+        }
+        sites = (int(DENDRITES.lateral[2]), int(DENDRITES.medial[2]))
+        for name, stim, nodes, amps in (
+            ("pair", "EPSGpair", (1, 1), self.pair),
+            ("bilateral", "EPSGbilateral", sites, self.bilateral),
+        ):
+            for side, amp in zip(("below", "above"), amps, strict=False):
+                out[f"{name}_{side}"] = Protocol(
+                    stim, 5.0, 5.0, amp, nodes, 15.0
+                )
+        return out
+
+
+DENDRITES = multi.with_dendrites()
+_GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
+_GOLDWYN_V0 = two.GOLDWYN_2019["v0"]
+# KLT of the axon compartment (two) or of the AIS (multi) swapped for M of the
+# same maximal conductance, as both models' Kv7 studies do (#85)
+_TWO_M = {"klt_to_m": True}
+_MULTI_M = {
+    "ais_klt_scale": 0.0,
+    "ais_m_density": float(constants.G_KLT[1]),
+    "rebalance_rest": True,
+}
+_SCOTT_TWO, _SCOTT_MULTI = two.SCOTT_2010_NA, multi.SCOTT_2010_NA
+VARIANTS = {
+    "two_node3": Variant("two", (45.0, 50.0)),
+    "two_node5": Variant("two", (41.0, 46.0), node=5),
+    "two_node3_goldwyn": Variant("two", (25.0, 28.0), _GOLDWYN, 3, _GOLDWYN_V0),
+    "two_node5_goldwyn": Variant("two", (13.5, 15.0), _GOLDWYN, 5, _GOLDWYN_V0),
+    "two_node3_scott_na": Variant("two", (50.0, 56.0), _SCOTT_TWO),
+    "two_node5_scott_na": Variant("two", (45.0, 50.0), _SCOTT_TWO, 5),
+    "two_node3_m": Variant("two", (44.0, 50.0), _TWO_M),
+    "two_node5_m": Variant("two", (41.0, 46.0), _TWO_M, 5),
+    "multi": Variant("multi", (43.0, 51.0)),
+    "multi_scott_na": Variant("multi", (48.0, 58.0), _SCOTT_MULTI),
+    "multi_m": Variant("multi", (43.0, 51.0), _MULTI_M),
+    "dendrites": Variant("dendrites", (38.0, 45.0), bilateral=(53.0, 62.0)),
+    "dendrites_scott_na": Variant(
+        "dendrites", (44.0, 53.0), _SCOTT_MULTI, bilateral=(63.0, 77.0)
+    ),
+    "dendrites_m": Variant(
+        "dendrites", (38.0, 45.0), _MULTI_M, bilateral=(53.0, 62.0)
+    ),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class Compartment:
+    """One segment of the cell: a cylinder and its membrane.
+
+    Attributes:
+        region: The kind of compartment, "soma" or "node", say.
+        parent: The segment it is attached to, 0-based; None for the soma.
+        at: Where on the parent, from 0 to 1.
+        length: [um].
+        diameter: [um].
+        cap: Specific capacitance [F/m^2], which is pF/um^2.
+        channels: Channel name -> (density [nS/um^2], reversal [mV]).
+    """
+
+    region: str
+    parent: int | None
+    at: float
+    length: float
+    diameter: float
+    cap: float
+    channels: dict[str, tuple[float, float]]
+
+
+def _na_channel(vhalf: float) -> str:
+    """Returns the inactivating Na channel of a (negated) midpoint [mV]."""
+    for name in ("na_inactivating", "na_inactivating_scott"):
+        if CHANNELS[name][1][1].inf(-vhalf) == 0.5:
+            return name
+    raise ValueError(f"no channel with a Na inactivation midpoint of {-vhalf}")
+
+
+def two_cell(P: two.TwoCptParams, node: int) -> tuple[list[Compartment], float]:
+    """Returns the two-compartment cell and its resistivity [Ohm cm].
+
+    Two rewrites, exact in real arithmetic. get_params subtracts each
+    current's value at rest; their sum is constant, so it moves into the
+    leak's reversal: glk (V - Elk) - I0 = glk (V - (Elk + I0 / glk)). And the
+    coupling conductance is the axial resistance between the centres of the
+    two cylinders, which sets the resistivity.
+    """
+    soma = {
+        _na_channel(P.na_vhalf1): (P.gNa1 * NA_REST, P.ENa),
+        "na_persistent": (P.gNa1 * NA_FLOOR, P.ENa),
+        "klt": (P.gKLT1 * P.z_rest, P.EK),  # z is frozen at rest
+        "kht": (P.gKHT, P.VK),
+        "ih": (P.gh1, P.Vh),
+        "kv7": (P.gM1, P.EK),
+    }
+    axon = {
+        _na_channel(P.na_vhalf2): (P.gNa2 * NA_REST, P.ENa),
+        "na_persistent": (P.gNa2 * NA_FLOOR, P.ENa),
+        "klt": (P.gKLT2 * P.z_rest, P.EK),
+        "kht": (P.gKHT2, P.VK),
+        "ih": (P.gh2, P.Vh),
+        "kv7": (P.gM2, P.EK),
+    }
+    rest1 = P.INa0_1 + P.IKLT0_1 + P.IKHT0 + P.Ih0_1 + P.IM0_1
+    rest2 = P.INa0_2 + P.IKLT0_2 + P.IKHT0_2 + P.Ih0_2 + P.IM0_2
+    soma["leak"] = (P.glk1, P.Elk + rest1 / P.glk1)
+    axon["leak"] = (P.glk2, P.Elk + rest2 / P.glk2)
+    half = [constants.L[i] / 2 / constants.XA[i] for i in (0, node - 1)]
+    # 1 / (gC [nS] half [1/um]) is in GOhm um = 1e5 Ohm cm
+    ra = 1e5 / (P.gC * sum(half))
+    cells = [
+        Compartment(
+            region,
+            parent,
+            1.0,
+            constants.L[i],
+            2 * constants.R_CYL[i],
+            cap / constants.SA[i],
+            {c: (g / constants.SA[i], e) for c, (g, e) in channels.items()},
+        )
+        for region, parent, i, cap, channels in (
+            ("soma", None, 0, P.cap1, soma),
+            ("axon", 0, node - 1, P.cap2, axon),
+        )
+    ]
+    return cells, float(ra)
+
+
+def multi_cell(mem: multi.Membrane) -> tuple[list[Compartment], float]:
+    """Returns the 45-compartment cell, or the dendritic one, as two_cell.
+
+    Raises:
+        ValueError: For a membrane or geometry that is not exported: a
+            temperature, shifted Na activation or h gates, a rest that is
+            not uniform, or lengths that do not give the axial conductances.
+    """
+    gates = (mem.na_act_vhalf, mem.na_act_k, mem.ih_vhalf)
+    plain = multi.membrane(V0)
+    same = gates == (plain.na_act_vhalf, plain.na_act_k, plain.ih_vhalf)
+    if not same or (mem.rate, mem.ih_rate) != (1.0, 1.0):
+        raise ValueError("shifted gates and temperatures are not exported")
+    if mem.v_rest is not None:
+        raise ValueError("a rest that is not uniform is not exported")
+    morph = mem.morph
+    n_d = morph.n - constants.N_CPT
+    length = np.r_[
+        np.sqrt(morph.sa[0] / np.pi),  # as Constants.m and with_dendrites
+        constants.L[1:],
+        np.full(n_d, morph.key[1] / morph.key[3]) if n_d else [],
+    ]
+    diameter = morph.sa / (np.pi * length)
+    half = length / 2 / (np.pi * diameter**2 / 4)  # [1/um]
+    ra = multi.R_AXIAL
+    # the model's axial conductances are the cylinders' [S]
+    axial = 1e-4 / (ra * (half[morph.parent] + half[morph.child]))
+    if not np.allclose(axial, morph.g_ax, rtol=1e-12, atol=0):
+        raise ValueError("these lengths do not give the axial conductances")
+    parent = dict(zip(morph.child.tolist(), morph.parent.tolist(), strict=True))
+    g_m = np.zeros(morph.n) if mem.g_m is None else mem.g_m
+    cells = []
+    for k, region in enumerate(morph.labels):
+        channels = {
+            "leak": (morph.g_lk[k], mem.vlk[k]),
+            _na_channel(mem.na_vhalf[k]): (mem.g_na[k] * NA_REST, multi.V_NA),
+            "na_persistent": (mem.g_na[k] * NA_FLOOR, multi.V_NA),
+            "klt": (mem.g_klt[k] * Z_FLOOR, multi.V_K),
+            "klt_inactivating": (mem.g_klt[k] * (1 - Z_FLOOR), multi.V_K),
+            "kht": (morph.g_kht[k], multi.V_K),
+            "ih": (morph.g_h[k], multi.V_H),
+            "kv7": (g_m[k], multi.V_K),
+        }
+        cells.append(
+            Compartment(
+                region.replace(" ", "_"),
+                parent.get(k),
+                0.0 if region == "lateral dendrite" and parent[k] == 0 else 1.0,
+                length[k],
+                diameter[k],
+                morph.cap[k],
+                channels,
+            )
+        )
+    return cells, ra
 
 
 def _text(x: object) -> str:
@@ -80,17 +353,18 @@ class _Traced:
         return _Traced(f"exp({self.text})")
 
 
-def sigmoid(f: Callable) -> tuple[float, float]:
-    """Reads a Boltzmann's midpoint and scale [mV] off the function."""
-    a, b = (-np.log(1.0 / f(v) - 1.0) for v in (-80.0, -40.0))
+def sigmoid(f: Callable, floor: float = 0.0) -> tuple[float, float]:
+    """Reads the midpoint and scale [mV] of floor + (1 - floor) * Boltzmann."""
+    a, b = (
+        -np.log((1.0 - floor) / (f(v) - floor) - 1.0) for v in (-80.0, -40.0)
+    )
     scale = 40.0 / (b - a)
     # the source has at most 4 significant decimals; drop the rounding error
     mid, scale = round(-80.0 - a * scale, 9), round(scale, 9)
     v = np.linspace(-120.0, 60.0, 181)
-    if not np.allclose(
-        f(v), 1 / (1 + np.exp(-(v - mid) / scale)), rtol=1e-12, atol=0
-    ):
-        raise ValueError(f"{f.__name__} is not a Boltzmann")
+    fit = floor + (1 - floor) / (1 + np.exp(-(v - mid) / scale))
+    if not np.allclose(f(v), fit, rtol=1e-12, atol=0):
+        raise ValueError(f"{f} is not a Boltzmann")
     return float(mid), float(scale)
 
 
@@ -111,25 +385,45 @@ def _document(doc_id: str, body: str, notes: str) -> str:
 """
 
 
-def channels() -> str:
-    """Returns the channel file: the ion channels and their time constants."""
+def _gate(gate: Gate) -> str:
+    """Returns a gate's NeuroML element."""
+    mid, scale = sigmoid(gate.inf, gate.floor)
+    where = f'midpoint="{mid!r} mV"'
+    if gate.tau is not constants.tauu:
+        return (
+            f'  <gateHHtauInf id="{gate.name}" instances="{gate.power}">\n'
+            f'    <timeCourse type="msoaxon_{gate.tau.__name__}"/>\n'
+            f'    <steadyState type="HHSigmoidVariable" rate="1" {where} '
+            f'scale="{scale!r} mV"/>\n  </gateHHtauInf>'
+        )
+    # M: the rates a and b behind uinf = a / (a + b) and tauu = 0.36 / (a +
+    # b), which NeuroML has as a type, limit at the midpoint included
+    rate = gate.inf(mid) / gate.tau(mid) * constants._U_TEMP
+    return (
+        f'  <gateHHrates id="{gate.name}" instances="{gate.power}">\n'
+        f'    <q10Settings type="q10Fixed" '
+        f'fixedQ10="{1 / constants._U_TEMP!r}"/>\n'
+        + "".join(
+            f'    <{way}Rate type="HHExpLinearRate" rate="{float(rate)!r} '
+            f'per_ms" {where} scale="{k!r} mV"/>\n'
+            for way, k in (("forward", scale), ("reverse", -scale))
+        )
+        + "  </gateHHrates>"
+    )
+
+
+def channels(used: list[str]) -> str:
+    """Returns the channel file: ion channels and their time constants."""
     out, taus = [], {}
-    for name, (_, ion, gates) in CHANNELS.items():
+    for name in used:
+        ion, gates = CHANNELS[name]
         # NEURON needs the ion here as well as on the densities
         species = "" if ion == "non_specific" else f' species="{ion}"'
         out.append(f'<ionChannelHH id="{name}"{species} conductance="1 nS">')
-        for gate, power, inf, tau in gates:
-            mid, scale = sigmoid(inf)
-            taus[tau.__name__] = tau
-            out.append(
-                f'  <gateHHtauInf id="{gate}" instances="{power}">\n'
-                f'    <timeCourse type="msoaxon_{tau.__name__}"/>\n'
-                f'    <steadyState type="HHSigmoidVariable" rate="1" '
-                f'midpoint="{mid!r} mV" scale="{scale!r} mV"/>\n'
-                "  </gateHHtauInf>"
-            )
+        out += [_gate(g) for g in gates]
         out.append("</ionChannelHH>")
-    out.insert(0, '<ionChannelHH id="leak" conductance="1 nS"/>')
+        taus |= {g.tau.__name__: g.tau for g in gates}
+    taus.pop("tauu", None)  # in its gate's rates
     for name, tau in taus.items():
         doc = tau.__doc__.splitlines()[0].rstrip(".")
         out.append(f"""<ComponentType name="msoaxon_{name}"
@@ -146,199 +440,250 @@ def channels() -> str:
     return _document(
         "msoaxon_channels",
         "\n".join(out),
-        "Channels of the msoaxon two-compartment model. The time constants "
+        "Channels of the msoaxon models. The time constants "
         "are at 35 C and have no temperature dependence.",
     )
 
 
-def cell(P: two.TwoCptParams, node: int) -> str:
-    """Returns the cell file for get_params's default result at a node."""
-    if P.has_u or {P.na_vhalf1, P.na_vhalf2} != {two.NA_VHALF_NEG}:
-        raise ValueError("only get_params's default currents are exported")
-    na0 = constants.na_open(1.0, 0.0)  # the non-inactivating fraction
-    na = (constants.na_open(1.0, 1.0) - na0, na0)
-    # per segment: the conductances in CHANNELS' order [nS], the leak's, the
-    # resting currents get_params subtracts [pA] and the capacitance [pF]
-    soma = (P.gNa1 * na[0], P.gNa1 * na[1], P.gKLT1 * P.z_rest, P.gKHT, P.gh1)
-    axon = (P.gNa2 * na[0], P.gNa2 * na[1], P.gKLT2 * P.z_rest, 0.0, P.gh2)
-    i0_1 = P.INa0_1 + P.IKLT0_1 + P.IKHT0 + P.Ih0_1
-    i0_2 = P.INa0_2 + P.IKLT0_2 + P.Ih0_2
-    parts = (
-        ("soma", 0, soma, P.glk1, i0_1, P.cap1),
-        ("axon", node - 1, axon, P.glk2, i0_2, P.cap2),
-    )
-    segments, groups, dens, caps = [], [], [], []
-    y = half = 0.0
-    for k, (part, i, g_gated, glk, i0, cap) in enumerate(parts):
-        area, diam = constants.SA[i], float(2 * constants.R_CYL[i])
-        end = float(y + constants.L[i])
-        half += constants.L[i] / 2 / constants.XA[i]  # [1/um]
-        parent = '<parent segment="0"/>' if k else ""
-        segments.append(
-            f'<segment id="{k}" name="{part}">{parent}'
-            f'<proximal x="0" y="{y!r}" z="0" diameter="{diam!r}"/>'
-            f'<distal x="0" y="{end!r}" z="0" diameter="{diam!r}"/></segment>'
+def cell(variant: Variant, cells: list[Compartment], ra: float) -> str:
+    """Returns the cell file.
+
+    Densities are given by region where every compartment of a region has
+    the same membrane, else by compartment.
+    """
+    regions = [c.region for c in cells]
+    names = [
+        r if regions.count(r) == 1 else f"{r}_{k + 1}"
+        for k, r in enumerate(regions)
+    ]
+    ends, segments, sections, members = [], [], [], {}
+    for k, c in enumerate(cells):
+        direction = {"lateral_dendrite": (-1, 0), "medial_dendrite": (1, 0)}
+        x, y = (0.0, 0.0) if c.parent is None else ends[c.parent][int(c.at)]
+        dx, dy = direction.get(c.region, (0, 1))
+        far = (float(x + dx * c.length), float(y + dy * c.length))
+        ends.append(((x, y), far))
+        parent = (
+            ""
+            if c.parent is None
+            else f'<parent segment="{c.parent}" fractionAlong="{c.at!r}"/>'
         )
-        y = end
+        points = "".join(
+            f'<{end} x="{px!r}" y="{py!r}" z="0" '
+            f'diameter="{float(c.diameter)!r}"/>'
+            for end, (px, py) in (("proximal", (x, y)), ("distal", far))
+        )
+        segments.append(
+            f'<segment id="{k}" name="{names[k]}">{parent}{points}</segment>'
+        )
         # sao864921383: a section, here of one compartment
-        groups.append(
-            f'<segmentGroup id="{part}" neuroLexId="sao864921383">'
+        sections.append(
+            f'<segmentGroup id="{names[k]}" neuroLexId="sao864921383">'
             '<property tag="numberInternalDivisions" value="1"/>'
             f'<member segment="{k}"/></segmentGroup>'
         )
-        # the densities name this group: jNeuroML's NEURON code cannot set
-        # them on a group that is itself a section
-        groups.append(
-            f'<segmentGroup id="{part}_group">'
-            f'<include segmentGroup="{part}"/></segmentGroup>'
+        alike = all(
+            (o.cap, o.channels) == (c.cap, c.channels)
+            for o in cells
+            if o.region == c.region
         )
-        # leak: glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk))
-        rows = [("leak", glk, P.Elk + i0 / glk, "non_specific")]
-        for (name, (e, ion, _)), g in zip(
-            CHANNELS.items(), g_gated, strict=True
-        ):
-            if g:
-                rows.append((name, g, getattr(P, e), ion))
+        members.setdefault(c.region if alike else names[k], []).append(k)
+    groups, dens, caps = [], [], []
+    for group, ks in members.items():
+        # not the section's own group: jNeuroML's NEURON code cannot set
+        # densities on a group that is itself a section
+        groups.append(
+            f'<segmentGroup id="{group}_group">'
+            + "".join(f'<include segmentGroup="{names[k]}"/>' for k in ks)
+            + "</segmentGroup>"
+        )
+        c = cells[ks[0]]
         dens += [
-            f'<channelDensity id="{name}_{part}" ionChannel="{name}" '
-            f'condDensity="{float(g / area * 1e3)!r} S_per_m2" '
-            f'erev="{float(e)!r} mV" segmentGroup="{part}_group" ion="{ion}"/>'
-            for name, g, e, ion in rows
+            f'<channelDensity id="{name}_{group}" ionChannel="{name}" '
+            f'condDensity="{float(g * 1e3)!r} S_per_m2" '
+            f'erev="{float(e)!r} mV" segmentGroup="{group}_group" '
+            f'ion="{CHANNELS[name][0]}"/>'
+            for name, (g, e) in c.channels.items()
+            if g
         ]
         caps.append(
-            f'<specificCapacitance value="{float(cap / area)!r} F_per_m2" '
-            f'segmentGroup="{part}_group"/>'
+            f'<specificCapacitance value="{float(c.cap)!r} F_per_m2" '
+            f'segmentGroup="{group}_group"/>'
         )
-    # 1 / (gC [nS] half [1/um]) is in GOhm um = 1e5 Ohm cm
-    ra = float(1e5 / (P.gC * half))
+    everything = "".join(f'<include segmentGroup="{n}"/>' for n in names)
     nl = "\n    "
+    cell_id = variant.cell
     body = f"""<include href="{CHANNEL_FILE}"/>
-<cell id="{CELL}">
-  <morphology id="morphology_{CELL}">
-    {nl.join(segments)}
-    {nl.join(groups)}
-    <segmentGroup id="all"><include segmentGroup="soma"/>
-      <include segmentGroup="axon"/></segmentGroup>
+<cell id="{cell_id}">
+  <morphology id="morphology_{cell_id}">
+    {nl.join(segments + sections + groups)}
+    <segmentGroup id="all">{everything}</segmentGroup>
   </morphology>
-  <biophysicalProperties id="biophysics_{CELL}">
+  <biophysicalProperties id="biophysics_{cell_id}">
   <membraneProperties>
     {nl.join(dens)}
     <spikeThresh value="0 mV"/>
     {nl.join(caps)}
-    <initMembPotential value="{float(P.Vrest)!r} mV"/>
+    <initMembPotential value="{float(variant.v0)!r} mV"/>
   </membraneProperties>
   <intracellularProperties>
     <resistivity value="{ra!r} ohm_cm"/>
   </intracellularProperties>
   </biophysicalProperties>
 </cell>"""
-    return _document(
-        CELL,
-        body,
-        f"Two-compartment MSO neuron: a soma and one axon compartment (node "
-        f"{node} of the 45-compartment model). The resistivity, {ra:.4g} "
-        "ohm cm, stands for the model's coupling conductance between the two "
-        "segments. It is not a measured value of cytoplasm. The leak "
-        f"reversal potentials hold the currents that flow at {P.Vrest} mV, so "
-        "they are not measured values either. spikeThresh is a placeholder "
-        "that NeuroML requires, not a way to detect spikes: at node 3 the "
-        "axon's spike peaks near -19 mV. The model reads a spike from the "
-        "axon's voltage minus the soma's.",
+    return _document(cell_id, body, _notes(variant, ra))
+
+
+def _notes(variant: Variant, ra: float) -> str:
+    """Returns what a reader of the cell file has to know."""
+    if variant.family == "two":
+        what = (
+            "Two-compartment MSO neuron: a soma and one axon compartment "
+            f"(node {variant.node} of the 45-compartment model). The "
+            f"resistivity, {ra:.4g} ohm cm, stands for the model's coupling "
+            "conductance between the two segments. It is not a measured "
+            "value of cytoplasm. The leak reversal potentials hold the "
+            f"currents that flow at {variant.v0} mV, so they are not "
+            "measured values either."
+        )
+    else:
+        what = (
+            "45-compartment MSO neuron: a soma, two axon initial segment "
+            "compartments and 21 internode and node pairs"
+            + (
+                ", with two dendrites of 5 compartments."
+                if variant.family == "dendrites"
+                else "."
+            )
+            + " Every compartment is a cylinder with the model's membrane "
+            "area and length."
+        )
+        if variant.family == "dendrites":
+            what += (
+                " The model couples each neighbour to the soma's centre "
+                "through half the soma's axial resistance of its own. NEURON "
+                "joins the axon and the medial dendrite at one end of the "
+                "soma, so they share that half, which moves a spike there by "
+                "a few microseconds; EDEN follows the model."
+            )
+        if "rebalance_rest" not in variant.knobs:
+            what += (
+                " NeuroML starts each gate at its steady state; the package "
+                "starts this variant from rounded gates, so their first "
+                "milliseconds differ a little."
+            )
+    knobs = ", ".join(f"{k}={v}" for k, v in variant.knobs.items())
+    return (
+        f"{what} Settings changed from the model's defaults: "
+        f"{knobs or 'none'}. spikeThresh is a placeholder that NeuroML "
+        "requires, not a way to detect spikes: the axon's spike need not "
+        "reach it. The model reads a spike from the axon's voltage minus the "
+        "soma's."
     )
 
 
-def step_input(start: float, stop: float, amp: float) -> list[str]:
-    """Returns two_cpt's "step" of amp [pA] as NeuroML inputs."""
-    return [
-        f'<pulseGenerator id="input0" delay="{start!r} ms" '
-        f'duration="{stop - start!r} ms" amplitude="{amp!r} pA"/>'
-    ]
-
-
-def epsg_input(onsets: tuple[float, ...], amp: float) -> list[str]:
-    """Returns one EPSG of amp [nS] per onset [ms]: two_cpt's "EPSGpair"."""
-    rise, decay = synaptic.EPSG_TAU
-    # NeuroML normalises the waveform to a peak of 1 itself; the model divides
-    # by MATLAB's rounded EPSG_NORM, so its peak is 1.8 ppm above 1
-    t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
-    gbase = float(amp * synaptic.epsg_unitary(t_peak))
-    # an id of its own: jNeuroML names NEURON's mod file after it
-    syn = f"epsg_{amp:g}nS".replace(".", "_")
-    return [
-        f'<expTwoSynapse id="{syn}" gbase="{gbase!r} nS" erev="0 mV" '
-        f'tauRise="{rise!r} ms" tauDecay="{decay!r} ms"/>',
-        *(
-            f'<timedSynapticInput id="input{i}" synapse="{syn}" '
-            f'spikeTarget="./{syn}"><spike id="0" time="{t!r} ms"/>'
-            "</timedSynapticInput>"
-            for i, t in enumerate(onsets)
-        ),
-    ]
-
-
-def network(name: str, inputs: list[str]) -> str:
-    """Returns a network file: one cell, every input at its soma."""
-    n = sum('id="input' in x for x in inputs)
+def network(cell_id: str, name: str, p: Protocol) -> str:
+    """Returns a network file: one cell and a protocol's inputs."""
+    if p.amp == 0:
+        inputs, sites = [], []
+    elif p.stim == "step":
+        sites = p.nodes[:1]
+        inputs = [
+            f'<pulseGenerator id="{name}_0" delay="{p.start!r} ms" '
+            f'duration="{p.stop - p.start!r} ms" amplitude="{p.amp!r} pA"/>'
+        ]
+    else:
+        sites = p.nodes
+        rise, decay = synaptic.EPSG_TAU
+        # NeuroML normalises the waveform to a peak of 1 itself; the model
+        # divides by MATLAB's rounded EPSG_NORM, so its peak is 1.8 ppm above
+        t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
+        gbase = float(p.amp * synaptic.epsg_unitary(t_peak))
+        # an id of its own: jNeuroML names NEURON's mod file after it
+        syn = f"epsg_{name}"
+        inputs = [
+            f'<expTwoSynapse id="{syn}" gbase="{gbase!r} nS" erev="0 mV" '
+            f'tauRise="{rise!r} ms" tauDecay="{decay!r} ms"/>',
+            *(
+                f'<timedSynapticInput id="{name}_{i}" synapse="{syn}" '
+                f'spikeTarget="./{syn}"><spike id="0" time="{t!r} ms"/>'
+                "</timedSynapticInput>"
+                for i, t in enumerate((p.start, p.stop))
+            ),
+        ]
     lists = "\n".join(
-        f'  <inputList id="list{i}" population="pop" component="input{i}">'
-        f'<input id="0" target="../pop/0/{CELL}" destination="synapses"/>'
-        "</inputList>"
-        for i in range(n)
+        f'  <inputList id="list{i}" population="pop" component="{name}_{i}">'
+        f'<input id="0" target="../pop/0/{cell_id}" segmentId="{node - 1}" '
+        'fractionAlong="0.5" destination="synapses"/></inputList>'
+        for i, node in enumerate(sites)
     )
-    body = f"""<include href="{CELL}.cell.nml"/>
+    body = f"""<include href="{cell_id}.cell.nml"/>
 {chr(10).join(inputs)}
 <network id="net_{name}">
-  <population id="pop" component="{CELL}" type="populationList" size="1">
+  <population id="pop" component="{cell_id}" type="populationList" size="1">
     <instance id="0"><location x="0" y="0" z="0"/></instance>
   </population>
 {lists}
 </network>"""
-    return _document(f"{CELL}_{name}", body, f"Protocol: {name}.")
+    return _document(f"{cell_id}_{name}", body, f"Protocol: {name}, {p}.")
 
 
-def simulation(name: str, t_end: float, dt: float) -> str:
-    """Returns the LEMS file that runs a network and saves both voltages."""
-    path = f"pop/0/{CELL}"
+def recorded(variant: Variant) -> list[int]:
+    """Returns the compartments whose voltage the LEMS files save."""
+    if variant.family == "two":
+        return [1, 2]
+    ends = [int(DENDRITES.lateral[-1]), int(DENDRITES.medial[-1])]
+    return [1, 3, 5, 45] + (ends if variant.family == "dendrites" else [])
+
+
+def simulation(variant: Variant, name: str, dt: float) -> str:
+    """Returns the LEMS file that runs a network and saves the voltages."""
+    cell_id = variant.cell
+    columns = "\n".join(
+        f'      <OutputColumn id="v{k}" quantity="pop/0/{cell_id}/{k - 1}/v"/>'
+        for k in recorded(variant)
+    )
     return f"""<Lems>
   <Target component="sim"/>
   <Include file="Cells.xml"/>
   <Include file="Networks.xml"/>
   <Include file="Simulation.xml"/>
-  <Include file="{CELL}_{name}.net.nml"/>
-  <Simulation id="sim" length="{t_end!r} ms" step="{dt!r} ms"
-      target="net_{name}">
+  <Include file="{cell_id}_{name}.net.nml"/>
+  <Simulation id="sim" length="{variant.protocols()[name].t_end!r} ms"
+      step="{dt!r} ms" target="net_{name}">
     <OutputFile id="voltages" fileName="{name}.dat">
-      <OutputColumn id="soma" quantity="{path}/0/v"/>
-      <OutputColumn id="axon" quantity="{path}/1/v"/>
+{columns}
     </OutputFile>
   </Simulation>
 </Lems>
 """
 
 
-def protocols() -> dict[str, tuple[list[str], float]]:
-    """Returns the exported protocols: name -> (inputs, length [ms])."""
-    # the pair's threshold: 47.76 nS per EPSG at node 3, 43.41 at node 5
-    return {
-        "rest": ([], 20.0),
-        "step": (step_input(5.0, 15.0, 1000.0), 20.0),
-        "epsg_pair_45nS": (epsg_input((5.0, 5.0), 45.0), 15.0),
-        "epsg_pair_50nS": (epsg_input((5.0, 5.0), 50.0), 15.0),
-    }
+def export(
+    out_dir: pathlib.Path, variant: Variant, dt: float = TIME_STEP
+) -> None:
+    """Writes one variant: its cell, channels and protocols.
 
-
-def export(out_dir: pathlib.Path, node: int = 3, dt: float = TIME_STEP) -> None:
-    """Writes the model and its protocols.
-
-    node 3 and 5 have a calibrated axonal Na density; dt is the time step
-    [ms] the simulation files ask for.
+    Args:
+        out_dir: The variant's own folder; made if missing.
+        variant: One of VARIANTS, or another with the same knobs.
+        dt: The time step the LEMS files ask for [ms].
     """
+    if variant.family == "two":
+        cells, ra = two_cell(variant.params(), variant.node)
+    else:
+        cells, ra = multi_cell(variant.membrane())
+    used = {n for c in cells for n, (g, _) in c.channels.items() if g}
+    files = {
+        CHANNEL_FILE: channels([n for n in CHANNELS if n in used]),
+        f"{variant.cell}.cell.nml": cell(variant, cells, ra),
+    }
+    for name, protocol in variant.protocols().items():
+        files[f"{variant.cell}_{name}.net.nml"] = network(
+            variant.cell, name, protocol
+        )
+        files[f"LEMS_{name}.xml"] = simulation(variant, name, dt)
     out_dir.mkdir(parents=True, exist_ok=True)
-    P = two.get_params(V0, node, 1, "active-full")
-    files = {CHANNEL_FILE: channels(), f"{CELL}.cell.nml": cell(P, node)}
-    for name, (inputs, t_end) in protocols().items():
-        files[f"{CELL}_{name}.net.nml"] = network(name, inputs)
-        files[f"LEMS_{name}.xml"] = simulation(name, t_end, dt)
     for name, text in files.items():
         (out_dir / name).write_text(text, encoding="utf-8", newline="\n")
 
@@ -347,9 +692,12 @@ def run(argv: list[str] | None = None) -> None:
     """Runs the command line."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out-dir", type=pathlib.Path, default="neuroml")
-    ap.add_argument("--node", type=int, default=3, choices=(3, 5))
+    ap.add_argument(
+        "--variant", nargs="+", choices=VARIANTS, default=list(VARIANTS)
+    )
     args = ap.parse_args(argv)
-    export(args.out_dir, node=args.node)
+    for name in args.variant:
+        export(args.out_dir / name, VARIANTS[name])
 
 
 if __name__ == "__main__":
