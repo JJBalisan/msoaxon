@@ -1,7 +1,7 @@
 //! The two-gate h current (#248): a fast and a slow gate with one steady
 //! state, shared by both models, as `constants.TwoGateH`.
 
-use crate::core::{finite_over, logistic, relax, Gating};
+use crate::core::{logistic, relax, Gating};
 
 /// One time constant of the two-gate h current (`constants.HTau`, #248):
 /// num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a)) + b exp(-(V - v_b) / k_b)),
@@ -59,16 +59,13 @@ fn linoid(x: f64) -> f64 {
     }
 }
 
-/// d `linoid` / dx: (1 - e - x e) / (1 - e)^2 with e = exp(-x), its series
-/// 1/2 + x/6 - x^3/180 near 0, where that cancels, and 1 - `d_linoid(-x)` below 0.
-fn d_linoid(x: f64) -> f64 {
+/// d log(`linoid`) / dx, 1/x - 1/(exp(x) - 1): 1 far below 0, 1/x far above,
+/// and its series 1/2 - x/12 + x^3/720 near 0, where the two terms cancel.
+fn dlog_linoid(x: f64) -> f64 {
     if x.abs() < 1e-2 {
-        (1.0 + x / 3.0 * (1.0 - x * x / 30.0)) / 2.0
-    } else if x < 0.0 {
-        1.0 - d_linoid(-x)
+        (1.0 - x / 12.0 * (2.0 - x * x / 30.0)) / 2.0
     } else {
-        let d = -(-x).exp_m1();
-        (d - x * (-x).exp()) / (d * d)
+        1.0 / x - 1.0 / x.exp_m1()
     }
 }
 
@@ -83,16 +80,14 @@ pub(crate) fn rate_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> f64 {
 pub(crate) fn jac_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> (f64, f64) {
     let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
     let s = (v - tau.v_a) / tau.k_a;
-    let e = tau.b * (-(v - tau.v_b) / tau.k_b).exp();
-    let d = tau.a * tau.k_a * linoid(s) + e;
-    let d_d = tau.a * d_linoid(s) - e / tau.k_b;
-    relax(
-        inf,
-        ds * c.ainf_k,
-        x,
-        tau.num / d,
-        finite_over(-tau.num * d_d, d),
-    )
+    let a = tau.a * tau.k_a * linoid(s);
+    let b = tau.b * (-(v - tau.v_b) / tau.k_b).exp();
+    let d = a + b;
+    // d log(d) / dV from the terms' shares of d, which hold whatever the
+    // scale of num, a and b; d^2 and a difference of slopes would not
+    let dlog = a / d * dlog_linoid(s) / tau.k_a - b / d / tau.k_b;
+    let t = tau.num / d;
+    relax(inf, ds * c.ainf_k, x, t, -t * dlog)
 }
 
 #[cfg(test)]
@@ -145,16 +140,52 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_linoids_slope_is_exact_through_its_series() {
-        // the closed form, exact to about 1e-16 / x^2, and the symmetry
+    fn the_linoids_log_slope_is_exact_through_its_series() {
+        // the closed form, exact to about 1e-16 / x, and the symmetry
         for x in [2e-3, 5e-3, 9.9e-3, 1.1e-2, 0.3, 2.0, 40.0_f64] {
-            let e = (-x).exp();
-            let want = (1.0 - e - x * e) / (1.0 - e).powi(2);
-            let tol = 1e-12 + 1e-15 / (x * x);
-            assert!((d_linoid(x) - want).abs() < tol, "{x}");
-            assert!((d_linoid(-x) - 1.0 + want).abs() < tol, "{x}");
+            let want = 1.0 / x - (-x).exp() / (1.0 - (-x).exp());
+            let tol = 1e-13 + 1e-15 / (x * x);
+            assert!((dlog_linoid(x) - want).abs() < tol, "{x}");
+            assert!((dlog_linoid(-x) - 1.0 + want).abs() < tol, "{x}");
         }
-        assert_eq!(2.0 * d_linoid(0.0), 1.0);
+        assert_eq!(2.0 * dlog_linoid(0.0), 1.0);
+        assert_eq!((dlog_linoid(-1e300), dlog_linoid(1e300)), (1.0, 1e-300));
+    }
+
+    /// Both reported in #248's review, where the rate itself is ordinary:
+    /// the first term's slope, taken as 1 - 1, was lost far below v_a, and
+    /// the square of scaled coefficients overflowed.
+    #[test]
+    fn the_jacobian_does_not_depend_on_the_coefficients_scale() {
+        let c = gating();
+        let h = khurana().fast;
+        let slope = |t: &HTau, v: f64| {
+            let d = 1e-4;
+            (rate_b(&c, t, v + d, 0.3) - rate_b(&c, t, v - d, 0.3)) / (2.0 * d)
+        };
+        let steep = HTau {
+            a: 7.4e22,
+            b: 0.0,
+            ..h
+        };
+        for v in [-100.0, -61.0, -59.9] {
+            let (dv, want) = (jac_b(&c, &steep, v, 0.3).0, slope(&steep, v));
+            assert!((dv - want).abs() < 1e-6 * want.abs(), "{v}: {dv} vs {want}");
+        }
+        for scale in [1e-160, 1e160] {
+            let scaled = HTau {
+                num: h.num * scale,
+                a: h.a * scale,
+                b: h.b * scale,
+                ..h
+            };
+            for v in [-100.0, -68.0, -60.0, 20.0] {
+                let (got, want) = (jac_b(&c, &scaled, v, 0.3), jac_b(&c, &h, v, 0.3));
+                assert!((got.0 - want.0).abs() < 1e-12 * want.0.abs(), "{v}");
+                assert!((got.1 - want.1).abs() < 1e-12 * want.1.abs(), "{v}");
+                assert!((want.0 - slope(&h, v)).abs() < 1e-7 * want.0.abs(), "{v}");
+            }
+        }
     }
 
     /// Central differences of `eval` against `jacobian` on `pattern`, and no
