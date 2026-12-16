@@ -347,6 +347,14 @@ moves and no computed result moves.
   column has the wrong length, the multi-compartment model now names `k`
   first, as the two-compartment model always did.
 
+### Deprecated
+
+- `threshold.binary_search` (`BinarySearch.m`'s halving search) is now
+  `threshold.halving_threshold`, with the same arguments and the same
+  values; and `_dispatch.run_model` is deprecated for `msoaxon.run` (#28,
+  plan row 15c). Each old name still works until 2.0.0; a call from outside
+  msoaxon warns `DeprecationWarning` naming the new one. No result moves.
+
 ### Fixed
 
 - `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%

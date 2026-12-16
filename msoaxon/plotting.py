@@ -423,8 +423,8 @@ def ceiling_mask(
 ) -> np.ndarray:
     """Marks the thresholds that are a search's ceiling, not a measurement.
 
-    threshold.binary_search returns its ceiling (max_I) when nothing fires
-    below it, as BinarySearch.m does: such a point means "no threshold
+    threshold.halving_threshold returns its ceiling (max_I) when nothing
+    fires below it, as BinarySearch.m does: such a point means "no threshold
     found", not "threshold = ceiling".
 
     Args:

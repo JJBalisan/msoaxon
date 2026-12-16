@@ -2,13 +2,13 @@
 
 Each old name still works, warns DeprecationWarning naming its new name,
 and returns exactly what the new name returns; msoaxon's own calls (the new
-names run the old bodies) do not warn, and no script calls an old name, nor
-_dispatch.run_model, the private run msoaxon.run replaces (not deprecated:
-msoaxon's tests call it).
+names run the old bodies) do not warn, and no script calls an old name.
+_dispatch.run_model, the private run msoaxon.run replaces, is one of them.
 """
 
 import ast
 import dataclasses
+import inspect
 import pathlib
 import re
 import warnings
@@ -21,8 +21,10 @@ from msoaxon import (
     Multi,
     Two,
     _deprecate,
+    _dispatch,
     coincidence as co,
     initiation as ini,
+    multi,
     resonance as R,
     synaptic,
 )
@@ -38,6 +40,7 @@ DELAYS = [-0.2, 0.0, 0.2]
 X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
 T = np.linspace(0.0, 2.0, 21)
 STATE = np.column_stack([np.sin(T), np.cos(T)])
+SWEEP = ("EPSGpair", 2, 3, 10.0, 150.0)
 PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
 SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
 
@@ -191,6 +194,14 @@ CASES = {
         lambda f: f(t_end=20.0, g_e=1.04e8),
         lambda f: f(Multi(), t_end=20.0, g_e=1.04e8),
     ),
+    "threshold.binary_search": (
+        lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
+        lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
+    ),
+    "_dispatch.run_model": (
+        lambda f: f("two", "step", 5.0, 10.0, 3000.0, 3, 15.0, -68.0, 1),
+        lambda f: f(TWO, "step", 5.0, 10.0, 3000.0, 15.0),
+    ),
 }
 
 
@@ -252,7 +263,7 @@ def test_old_names_keep_their_signature_and_docstring():
 
 
 def deprecated_calls(path):
-    """Returns the old names (and run_model) a script reaches in msoaxon."""
+    """Returns the old names a script reaches in msoaxon."""
     tree = ast.parse(path.read_text())
     aliases, found = {}, []
     for node in ast.walk(tree):
@@ -263,7 +274,7 @@ def deprecated_calls(path):
             for a in node.names:
                 aliases[a.asname or a.name] = f"{node.module}.{a.name}"
     aliases = {k: v for k, v in aliases.items() if v.startswith("msoaxon")}
-    old = {id(resolve(n)) for n in (*CASES, "_dispatch.run_model")}
+    old = {id(resolve(n)) for n in CASES}
 
     def target(dotted):
         module, _, attr = dotted.rpartition(".")
@@ -300,13 +311,15 @@ def test_the_script_check_sees_old_names(tmp_path):
     script = tmp_path / "s.py"
     script.write_text(
         "import msoaxon\n"
-        "from msoaxon import coincidence as co, measure\n"
+        "from msoaxon import coincidence as co, measure, threshold\n"
         "from msoaxon.initiation import find_spikes\n"
         "from msoaxon import _dispatch\n"
         "_dispatch.run_model('two', 'step', 5, 10, 1, 3, 15, -68, 1)\n"
         "co.threshold('multi', 0.0)\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
         "measure.passive_step('two')\n"
+        "threshold.binary_search('step', 1, 3, 30, 15000)\n"
+        "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
         "msoaxon.sustained_input()\n"
     )
     assert sorted(deprecated_calls(script)) == [
@@ -315,4 +328,47 @@ def test_the_script_check_sees_old_names(tmp_path):
         "msoaxon.initiation.find_spikes",
         "msoaxon.measure.passive_step",
         "msoaxon.sustained_input",
+        "msoaxon.threshold.binary_search",
     ]
+
+
+def test_halving_threshold_keeps_binary_searchs_signature():
+    old, new = (
+        resolve("threshold.binary_search"),
+        resolve("threshold.halving_threshold"),
+    )
+    assert inspect.signature(new) == inspect.signature(old)
+
+
+def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
+    # msoaxon calls the stand-in, which calls the body, as
+    # scripts/benchmark_search.py's counter does; native mode's whole
+    # searches see it has no search to give and run from Python
+    body, runs = inspect.unwrap(_dispatch.run_model), []
+
+    def stand_in(*args, _decide=False, **kw):
+        runs.append(args[0])
+        return body(*args, **kw)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
+        monkeypatch.setattr(_dispatch, "run_model", stand_in)
+        counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    assert len(runs) > 1
+    assert counted == pytest.approx(whole, rel=2e-2)
+
+
+def test_pool_workers_calls_do_not_warn():
+    new = resolve("threshold.halving_threshold")
+    with msoaxon.process_pool(1) as pool:  # one worker, so it has the filter
+        pool.submit(warnings.simplefilter, "error", DeprecationWarning).result()
+        assert new(*SWEEP, executor=pool) == new(*SWEEP, workers=1)
+
+
+def test_the_proximal_ais_warning_names_run_models_caller():
+    args = ("step", 2.0, 4.0, 0.0)
+    m = multi.with_axon(ais_start=4.0)
+    with pytest.warns(UserWarning, match="proximal AIS") as record:
+        _dispatch.run_model("multi", *args, 3, 3.0, -68.0, 1, morph=m)
+    assert {w.filename for w in record} == {__file__}
