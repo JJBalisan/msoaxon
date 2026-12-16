@@ -294,10 +294,10 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     }
     if mem is None:
         return gating
+    _set_fits(gating, mem)
     q, qa = float(mem.rate), float(mem.ih_rate)
     gating["minf_v"] = float(mem.na_act_vhalf)
     gating["minf_k"] = float(mem.na_act_k)
-    gating["ainf_v"] = float(mem.ih_vhalf)
     # taum and tauh divide by 3 q, taup and taua multiply by temp / q
     # (a name missing from _GATING is left for the Rust constructor to name)
     for name in ("taum_div", "tauh_div"):
@@ -310,6 +310,23 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
         if name in gating:
             gating[name] /= q
     return gating
+
+
+def _set_fits(
+    gating: dict[str, float], cell: 'multi.Membrane | two.TwoCptParams'
+) -> None:
+    """Writes cell's h curve over the defaults in gating (#246).
+
+    The fit's numbers only where they are not the default, so _GATING stays
+    what a default run sends.
+    """
+    gating["ainf_v"] = float(cell.ih_vhalf)
+    fits, default = cell.fits, constants.GATE_FITS
+    if fits.ih_k != default.ih_k:
+        gating["ainf_k"] = fits.ih_k
+    if fits.ih_tau != default.ih_tau:
+        names = ("taua_c", "taua_a", "taua_v", "taua_k")
+        gating.update(zip(names, fits.ih_tau, strict=True))
 
 
 def build(
@@ -931,9 +948,11 @@ def _build_two(
                 for name, a in s.events.items()
             }
         )
+    gating = _gating()
+    _set_fits(gating, params)
     return _ext.TwoCptRhs(
         params={k: float(v) for k, v in dataclasses.asdict(params).items()},
-        gating=_gating(),
+        gating=gating,
         **stim,
     )
 

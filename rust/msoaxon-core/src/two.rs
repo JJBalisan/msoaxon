@@ -90,9 +90,11 @@ macro_rules! two_params {
     };
 }
 
-/// The fields of `TwoCptParams` that only set the others in `get_params`.
+/// The fields of `TwoCptParams` that only set the others in `get_params`,
+/// and the h fit (#246), which arrives in [`Gating`].
 const UNREAD: &[&str] = &[
-    "couple12", "couple21", "Vrest", "gTot1", "gTot2", "tau1", "tau2",
+    "couple12", "couple21", "Vrest", "gTot1", "gTot2", "tau1", "tau2", "ih_vhalf", "ih_k",
+    "ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w",
 ];
 
 two_params! {

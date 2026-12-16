@@ -244,6 +244,7 @@ to this model; the two-compartment model reads them (below).
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
 | `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h presets" set them) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
@@ -287,6 +288,8 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | g_KHT1 (soma only) [nS] | 822.6 | 825.3 | derived: KHT fraction · g_tot1 / p∞ at v0; not `TwoCpt.m`'s, see "Deliberate differences" |
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
 
+`ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
+as `membrane()`'s do (#246).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -302,6 +305,53 @@ gives a target threshold at any node and v0 (see "Quirks kept on purpose").
 The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
 kept on purpose").
+
+### Whole-cell h presets
+
+Off by default (#246). The default h curve is Baumann et al. 2013's fit for
+dorsal MSO cells. Each preset is a dict of keywords in both `multi` and `two`,
+for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
+**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`. Every
+midpoint is corrected for the liquid junction potential by its authors (10 mV;
+Baumann 10.5 mV), and every curve has power 1. The numbers were checked in the
+papers' full text (PubMed Central).
+
+| Preset | V½, slope [mV] | τ_a at 32 °C [ms] | Cells | Where in the paper |
+|---|---|---|---|---|
+| default | -80.4, 10 | 79 + 417 exp(-(V + 61.5)² / 800) | Gerbil P22, dorsal, 32 °C | Baumann et al. 2013 ([doi](https://doi.org/10.3389/fncir.2013.00117)), Methods, "Modeling" |
+| `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
+| `KHURANA_2012_H` | -60, 7.5 | the default's | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
+| `KO_2016_H` | -65.7, 8.7 | the default's | Gerbil P18-23, soma, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2e |
+
+What each preset sets in `mso_axon`, and the leak reversal the soma needs to
+rest at -68 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest there
+too):
+
+| Preset | Sets | g_h over the soma | Leak reversal |
+|---|---|---|---|
+| default, `rebalance_rest=True` | nothing | 175 nS | -63 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175 nS | -201 mV |
+| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -159 mV |
+| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -65 mV |
+
+- **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
+  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, so it
+  includes the dendrites. The shipped density gives 175 nS over the soma, and
+  the same over the soma and dendrites of `with_dendrites()`, so one scale
+  serves both. Ko et al. 2016's preset borrows it: it is not their number.
+- **A leak reversal of -159 or -201 mV is not physical.** It stands for an
+  outward current the model lacks: these curves open more h at rest than the
+  other currents balance. Khurana's curve needs it even at 70 nS.
+- **The time constant of `KHURANA_2012_H` and `KO_2016_H` does not match their
+  cells.** Neither paper gives a τ(V), so the presets keep the default. At
+  -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
+  components, 26 ms (74%) and 190 ms (their Fig. 5C).
+- No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
+  and no midpoint is corrected for temperature.
+- **In `two_cpt` all three are gating only.** That model shares a fixed
+  resting conductance out between the currents, so the h fractions stay and
+  g_h1 and g_h2 fall by the ratio of the open fractions at v0: at node 3 and
+  -68 mV, g_h1 is 50 nS with Khurana's curve and 65 nS with Ko's, not 70.
 
 ### Dendritic variant (`multi.with_dendrites`)
 
@@ -1516,7 +1566,9 @@ than the spike.
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.
   2019), all defaulting to `msoAxon.m`'s literals so nothing moves:
   - `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
-    `ih_tau_scale` (× the h activation time constant).
+    `ih_tau_scale` (× the h activation time constant). `ih_slope` and
+    `ih_tau_fit` (#246) reach the measured whole-cell curves ("Whole-cell h
+    presets").
   - `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
     Na activation curve, the same in every compartment; the inactivation
     midpoint stays `soma_na_vhalf`.
