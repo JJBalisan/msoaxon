@@ -10,6 +10,10 @@ same version as the package, bumped in the same release PR.
 
 ### Changed
 
+- A push to a pull request cancels the CI runs of the commit it replaces;
+  runs on main, tags and schedules are never cancelled. The `coverage` check
+  now fails when any test job did not succeed (#230).
+
 - The 95% coverage gate is in CI's coverage job only
   (`coverage report --fail-under=95`), no longer in `pyproject.toml`, so a
   local `pytest --cov` without the Rust extension reports and does not fail.
