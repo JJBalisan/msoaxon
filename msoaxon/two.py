@@ -262,10 +262,12 @@ def _check_knobs(
     gNa2: float | None,
     na_vhalf: tuple[float, float],
     m: tuple | None = None,
+    h: tuple | None = None,
 ) -> None:
     """Rejects free-coupling arguments no cell could have.
 
-    m, if given, is _check_m's arguments, checked with the rest.
+    m and h, if given, are _check_m's and _check_gh's arguments, checked
+    with the rest.
 
     The fractions are checked where get_params has applied model_type,
     since only the active channels share the resting conductance.
@@ -292,6 +294,8 @@ def _check_knobs(
             raise ValueError(f"{name} must be finite, got {v}")
     if m is not None:
         _check_m(*m)
+    if h is not None:
+        _check_gh(*h)
 
 
 def _klt_to_leak(
@@ -867,13 +871,13 @@ def get_params(
             klt_to_m or soma_klt_to_m,
             klt_to_leak,
         ),
+        h=(gh, h1, h2, model_type),
     )
     # every conductance and capacitance below is a multiple of 1 / r1 and
     # tau_est, so a zero or an infinity in either leaves nothing to run
     _finite("v0", v0)
     _finite("r1", r1, "> 0")
     _finite("tau_est", tau_est, "> 0")
-    _check_gh(gh, h1, h2, model_type)
     if gC is not None and r1 != R1_DEFAULT:
         raise ValueError(
             "pass gC or r1, not both: gC fixes the input resistance"
