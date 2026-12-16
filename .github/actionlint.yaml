@@ -1,0 +1,8 @@
+# actionlint reads this file by itself in this repository.
+paths:
+  .github/workflows/nightly-report.yml:
+    ignore:
+      # `queue` is documented (docs.github.com, "Control workflow
+      # concurrency"), but actionlint 1.7.12 does not know it. Drop this once
+      # a newer one does (rhysd/actionlint#654).
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
