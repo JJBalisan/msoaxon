@@ -377,7 +377,8 @@ def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
 
     glk (V - Elk) - i0 = glk (V - (Elk + i0 / glk)). A small leak puts it far
     from any ion's, which costs nothing: glk times it is i0 again, to the
-    rounding of i0.
+    rounding of i0. A huge one moves it by less than a float resolves next to
+    Elk, so the current is checked.
 
     Args:
         part: The compartment, for the message.
@@ -386,18 +387,23 @@ def leak_reversal(part: str, glk: float, Elk: float, i0: float) -> float:
         i0: The resting currents that get_params subtracts [pA].
 
     Raises:
-        ValueError: If there is a current to carry and no leak, or so small a
-            leak that NeuroML cannot write the reversal. One of 1e-17 nS is
-            what rounding leaves of channel shares that add up to 1.
+        ValueError: If there is a current to carry and no leak, or one that
+            cannot: so small that NeuroML cannot write the reversal, so large
+            that the reversal loses the current, or negative, which rounding
+            can leave (-1e-17 nS) of channel shares that add up to 1.
     """
     if i0 == 0:
         return Elk
-    if not abs(i0) < MAX_REVERSAL * abs(glk):
+    e_leak = Elk + i0 / glk if glk > 0 else math.inf
+    if not (
+        abs(e_leak) < MAX_REVERSAL
+        and abs(glk * (e_leak - Elk) - i0) <= max(1e-6 * abs(i0), 1e-9)
+    ):
         raise ValueError(
             f"the {part}'s leak of {glk} nS cannot carry the {i0} pA that "
             "its channels pass at rest"
         )
-    return Elk + i0 / glk
+    return e_leak
 
 
 def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
