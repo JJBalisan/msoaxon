@@ -6,6 +6,7 @@ code with msoaxon) against mode="exact", need the `neuroml` dependency group:
 uv run --group neuroml pytest tests/test_export_neuroml.py
 """
 
+import functools
 import importlib.util
 import math
 import os
@@ -39,6 +40,41 @@ def value(text, unit):
     return float(number)
 
 
+def time_constants(doc):
+    """The files' own ComponentTypes as functions, V [mV] to tau [ms].
+
+    Nothing in them is taken for granted: their constants and their own
+    conversion of the voltage are evaluated.
+    """
+
+    def tau(constants, variables, v):
+        names = {"exp": math.exp, "v": v} | constants
+        for name, text in variables:
+            names[name] = eval(text, names)  # noqa: S307
+        return names["t"]
+
+    units = {"time": "ms", "voltage": "mV"}
+    taus = {}
+    for c in doc.iter(f"{NS}ComponentType"):
+        assert c.get("extends") == "baseVoltageDepTime"
+        constants = {
+            k.get("name"): value(k.get("value"), units[k.get("dimension")])
+            for k in c.iter(f"{NS}Constant")
+        }
+        variables = list(c.iter(f"{NS}DerivedVariable"))
+        assert [
+            (d.get("name"), d.get("dimension"), d.get("exposure"))
+            for d in variables
+        ] == [("V", "none", None), ("t", "time", "t")]
+        # LEMS checks dimensions: a pure number in V, a time in t
+        assert variables[0].get("value") == "v / MVOLT"
+        assert variables[1].get("value").endswith(" * MSEC")
+        taus[c.get("name")] = functools.partial(
+            tau, constants, [(d.get("name"), d.get("value")) for d in variables]
+        )
+    return taus
+
+
 # two_cpt's gates in its state's order, from the third entry on: the segment,
 # the channel and the gate. The axon has no KHT, so nothing asks for its p.
 NA = "na_inactivating"
@@ -53,14 +89,13 @@ def read_rhs(folder):
     """Returns the quiet right-hand side, two_cpt's states, from the files."""
     doc = ET.parse(folder / "msoaxon.channels.nml").getroot()  # noqa: S314
     cell = ET.parse(folder / "MSO_TwoCpt.cell.nml").getroot()  # noqa: S314
-    taus = {
-        c.get("name"): c.find(f".//{NS}DerivedVariable[@name='t']").get("value")
-        for c in doc.iter(f"{NS}ComponentType")
-    }
+    taus = time_constants(doc)
     gates = {ch.get("id"): {} for ch in doc.iter(f"{NS}ionChannelHH")}
     for ch in doc.iter(f"{NS}ionChannelHH"):
         for g in ch.iter(f"{NS}gateHHtauInf"):
             inf = g.find(f"{NS}steadyState")
+            assert inf.get("type") == "HHSigmoidVariable"
+            assert inf.get("rate") == "1"
             gates[ch.get("id")][g.get("id")] = (
                 int(g.get("instances")),
                 value(inf.get("midpoint"), "mV"),
@@ -106,8 +141,7 @@ def read_rhs(folder):
         for k, ch, gate in GATES:
             _, mid, scale, tau = gates[ch][gate]
             inf = 1 / (1 + math.exp(-(x[k] - mid) / scale))
-            names = {"exp": math.exp, "V": x[k], "MSEC": 1.0}
-            out.append((inf - held[k, ch, gate]) / eval(tau, names))  # noqa: S307
+            out.append((inf - held[k, ch, gate]) / tau(x[k]))
         return out
 
     return rhs
