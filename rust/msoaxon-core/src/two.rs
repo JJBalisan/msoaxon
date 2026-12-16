@@ -14,7 +14,8 @@
 //!
 //! The state is `two.py`'s: V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2, and,
 //! with the M-type K current on (gM1 or gM2 not 0, #85), u1, u2; with the
-//! axon compartment's KHT on (gKHT2 not 0, #85), u1, u2 and p2.
+//! axon compartment's KHT on (gKHT2 not 0, #85), u1, u2 and p2. The
+//! two-gate h current (#248) adds its slow gates b1 and b2 after all of them.
 
 use std::collections::HashMap;
 
@@ -24,6 +25,7 @@ use crate::core::{
     jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, rate_h, rate_m, rate_p, rate_u, rate_w,
     CoreError, Epsg, EventInputs, EventTable, Gating, Table,
 };
+use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 
 /// The number of states without the M current.
 pub const NSTATES: usize = 11;
@@ -33,6 +35,9 @@ pub const NSTATES_M: usize = 13;
 
 /// The number of states with the axon's KHT: u1, u2 and p2 appended.
 pub const NSTATES_KHT2: usize = 14;
+
+/// The most states there can be: b1 and b2 after those.
+const NSTATES_MAX: usize = NSTATES_KHT2 + 2;
 
 /// The M gates' state indices and compartments.
 const M_GATES: [(usize, usize); 2] = [(11, 0), (12, 1)];
@@ -406,7 +411,9 @@ pub struct TwoCptRhs {
     m_on: bool,
     /// Whether the axon's KHT is on (`TwoCptParams.has_kht2`).
     kht2_on: bool,
-    /// [`jac_sparsity`], built once.
+    /// The two-gate h current, or None: one gate (#248).
+    two_gate_h: Option<TwoGateH>,
+    /// [`jac_sparsity`] (with the slow h gates, if any), built once.
     rows: Vec<usize>,
     cols: Vec<usize>,
 }
@@ -488,9 +495,23 @@ impl TwoCptRhs {
             soma_input,
             m_on,
             kht2_on,
+            two_gate_h: None,
             rows,
             cols,
         })
+    }
+
+    /// The same run with the two-gate h current (#248), or without for None.
+    pub fn with_two_gate_h(mut self, h: Option<TwoGateH>) -> Self {
+        self.two_gate_h = h;
+        (self.rows, self.cols) = match h {
+            None => jac_sparsity(self.m_on, self.kht2_on),
+            Some(_) => {
+                let b1 = self.one_gate_nstates();
+                pattern_of(self.m_on, self.kht2_on, &[(b1, 0), (b1 + 1, 1)])
+            }
+        };
+        self
     }
 
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
@@ -519,8 +540,14 @@ impl TwoCptRhs {
     }
 
     /// The number of states: [`NSTATES`], [`NSTATES_M`] with the M
-    /// current, or [`NSTATES_KHT2`] with the axon's KHT.
+    /// current, or [`NSTATES_KHT2`] with the axon's KHT; 2 more with the
+    /// two-gate h current.
     pub fn nstates(&self) -> usize {
+        self.one_gate_nstates() + if self.two_gate_h.is_some() { 2 } else { 0 }
+    }
+
+    /// [`nstates`](Self::nstates) without the slow h gates, so b1's index.
+    fn one_gate_nstates(&self) -> usize {
         if self.kht2_on {
             NSTATES_KHT2
         } else if self.m_on {
@@ -578,8 +605,16 @@ impl TwoCptRhs {
         out[6] = rate_m(c, v2, m2);
         out[7] = rate_h(c, v2, p.na_vhalf2, h2);
         out[8] = rate_p(c, v1, kp);
-        out[9] = rate_a(c, v1, a1);
-        out[10] = rate_a(c, v2, a2);
+        if let Some(h) = &self.two_gate_h {
+            let b1 = self.one_gate_nstates();
+            out[9] = rate_b(c, &h.fast, v1, a1);
+            out[10] = rate_b(c, &h.fast, v2, a2);
+            out[b1] = rate_b(c, &h.slow, v1, x[b1]);
+            out[b1 + 1] = rate_b(c, &h.slow, v2, x[b1 + 1]);
+        } else {
+            out[9] = rate_a(c, v1, a1);
+            out[10] = rate_a(c, v2, a2);
+        }
         if self.m_on {
             out[11] = rate_u(c, v1, x[11]);
             out[12] = rate_u(c, v2, x[12]);
@@ -587,6 +622,16 @@ impl TwoCptRhs {
         if self.kht2_on {
             out[13] = rate_p(c, v2, x[13]);
         }
+    }
+
+    /// The h open fractions of both compartments: the gates a1 and a2, or
+    /// with the two-gate h current their mix with b1 and b2.
+    fn h_open(&self, x: &[f64], a1: f64, a2: f64) -> (f64, f64) {
+        let Some(h) = &self.two_gate_h else {
+            return (a1, a2);
+        };
+        let b1 = self.one_gate_nstates();
+        (h.open(a1, x[b1]), h.open(a2, x[b1 + 1]))
     }
 
     /// Writes dV1/dt and dV2/dt, the leading two entries of
@@ -598,6 +643,8 @@ impl TwoCptRhs {
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
         let z = p.z_rest;
+
+        let (a1, a2) = self.h_open(x, a1, a2);
 
         let ikht = p.g_kht * kp * (v1 - p.v_k) - p.ikht0;
         let ina1 = p.g_na1 * m1.powf(4.0) * (c.na_open_h * h1 + c.na_open_floor) * (v1 - p.e_na)
@@ -643,7 +690,8 @@ impl TwoCptRhs {
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
         let z = p.z_rest;
-        let mut j = [[0.0f64; NSTATES_KHT2]; NSTATES_KHT2];
+        let (a1_open, a2_open) = self.h_open(x, a1, a2);
+        let mut j = [[0.0f64; NSTATES_MAX]; NSTATES_MAX];
         let (u1, u2) = if self.m_on {
             (x[11], x[12])
         } else {
@@ -683,7 +731,7 @@ impl TwoCptRhs {
             + p.g_klt1 * w1_3 * w1 * z
             + p.g_c
             + p.g_na1 * m1_3 * m1 * nah1
-            + p.g_h1 * a1
+            + p.g_h1 * a1_open
             + p.g_kht * kp
             + p.g_m1 * u1;
         j[0][0] = (d[0][0] - g1) / p.cap1;
@@ -697,7 +745,7 @@ impl TwoCptRhs {
             + p.g_klt2 * w2_3 * w2 * z
             + p.g_c
             + p.g_na2 * m2_3 * m2 * nah2
-            + p.g_h2 * a2
+            + p.g_h2 * a2_open
             + p.g_m2 * u2
             + p.g_kht2 * p2;
         j[1][1] = (d[1][1] - g2) / p.cap2;
@@ -739,6 +787,17 @@ impl TwoCptRhs {
             j[g][k] = dv;
             j[g][g] = dx;
         }
+        if let Some(h) = &self.two_gate_h {
+            // each h gate carries its share of dI/da above, at its own rate
+            let b1 = self.one_gate_nstates();
+            for (k, v, fast) in [(0, v1, 9), (1, v2, 10)] {
+                let slow = b1 + k;
+                j[k][slow] = (1.0 - h.fast_share) * j[k][fast];
+                j[k][fast] *= h.fast_share;
+                (j[fast][k], j[fast][fast]) = jac_b(c, &h.fast, v, x[fast]);
+                (j[slow][k], j[slow][slow]) = jac_b(c, &h.slow, v, x[slow]);
+            }
+        }
         for (e, (&r, &col)) in self.rows.iter().zip(&self.cols).enumerate() {
             out[e] = j[r][col];
         }
@@ -768,12 +827,18 @@ fn event_cpt(k: i64) -> Result<usize, CoreError> {
 /// into the axon is driven by V1) and to its own compartment's gates; each
 /// gate to its own voltage and itself.
 pub fn jac_sparsity(m_on: bool, kht2_on: bool) -> (Vec<usize>, Vec<usize>) {
+    pattern_of(m_on, kht2_on, &[])
+}
+
+/// [`jac_sparsity`] with the gates `last` (index, compartment) at the end.
+fn pattern_of(m_on: bool, kht2_on: bool, last: &[(usize, usize)]) -> (Vec<usize>, Vec<usize>) {
     let m_gates: &[(usize, usize)] = if m_on { &M_GATES } else { &[] };
     let p2_gate: &[(usize, usize)] = if kht2_on { &[P2_GATE] } else { &[] };
     let gates: Vec<(usize, usize)> = GATES
         .iter()
         .chain(m_gates)
         .chain(p2_gate)
+        .chain(last)
         .copied()
         .collect();
     let (mut rows, mut cols) = (Vec::new(), Vec::new());
