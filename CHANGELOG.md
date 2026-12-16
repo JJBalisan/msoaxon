@@ -419,6 +419,15 @@ linux x86_64, the spline behind a native spike amplitude.
   still Python's, and every run that worked keeps its steps bit for bit
   (#239).
 
+- Native mode no longer gives up on long runs whose Newton failures add up.
+  diffsol counts them over a whole solve and stopped at the 51st, although
+  every step had recovered: some 200 ms `Synaptic` runs with doubled myelin
+  capacitance raised `RuntimeError: integration failed on [...]: ...
+  Exceeded maximum number of nonlinear solver failures (51)` (#245), and so
+  did the default two-compartment cell at 876 ms of a 1500 ms run. The
+  limit of 50 now applies to each step. Every run that worked keeps its
+  steps bit for bit.
+
 - `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
   (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
   to 0% as the table's other cells do; it now reads 0%. Nothing computed
