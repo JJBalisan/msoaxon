@@ -10,6 +10,18 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the run of the commit it replaces (#230).
+# Every other run has a group of its own, so it is never cancelled, nor
+# dropped while it waits: GitHub keeps one waiting run per group, so a shared
+# key (a branch, a commit) would lose runs. A pull request's key is its ref
+# (refs/pull/N/merge), not github.event.pull_request.number: GitHub documents
+# that payload as empty for a pull request from a fork. The name is spelled
+# out because github.workflow is the caller's name in a called workflow. Keep
+# the four workflows with such a block in step.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -221,10 +233,12 @@ jobs:
   # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
   # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
   # the 95% gate applies to their combined data. Runs even when another
-  # matrix entry failed, so a red macOS or Windows job does not skip it;
-  # a missing data file fails it.
+  # matrix entry failed, so a red macOS or Windows job does not hide the
+  # number. It is main's only required check, so it then fails: on a needed
+  # job that failed, was cancelled (a lost runner too) or was skipped, or on a
+  # missing data file. Every test job is in `needs`; lint is not.
   coverage:
-    needs: [pytest, pytest-fast]
+    needs: [pytest, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -246,3 +260,9 @@ jobs:
           echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
       - run: uv run coverage report --fail-under=95
+      - name: Every needed job succeeded
+        run: |
+          echo "pytest, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ]; done
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
