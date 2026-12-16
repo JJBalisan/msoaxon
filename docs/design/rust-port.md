@@ -179,10 +179,10 @@ speed from the crate already. Port them later if profiling says so.
 
 **D7. Platforms that gate the exit rule.** Recommendation: Linux x86_64,
 Linux aarch64 and macOS arm64 gate it; Windows x86_64 and macOS x86_64 must
-build wheels and pass `-m "not slow"`. Today only Windows does that in
-`test.yml` (`.github/workflows/test.yml:101-105`: ubuntu, macos-26,
-windows, ubuntu-arm); macOS x86_64 is only built and smoke-tested in
-`wheels.yml`, so PR 1 adds a macOS x86_64 row to `test.yml`. The macOS x86_64 runner
+build wheels and pass `-m "not slow"`. When this was written (30 Nov 2026)
+only Windows did that in `test.yml` (`.github/workflows/test.yml:101-105`: ubuntu, macos-26,
+windows, ubuntu-arm); macOS x86_64 was only built and smoke-tested in
+`wheels.yml`, so PR 1 added a macOS x86_64 row to `test.yml`. The macOS x86_64 runner
 (`macos-15-intel`, `.github/workflows/wheels-macos.yml`) is the one most likely
 to disappear.
 

@@ -3,10 +3,11 @@ name: wheels
 # Prebuilt msoaxon-fast wheels, so fast mode needs no cargo (#39).
 #
 # On a v* tag: build and smoke-test all five wheels and attach them to that
-# tag's GitHub release. By hand (workflow_dispatch): the same five, kept as
-# workflow artifacts only. On a pull request, a push to main and nightly: the
-# Linux and Windows wheels only, also kept as artifacts; wheels-macos.yml
-# builds the macOS ones there, in a run of its own (#222).
+# tag's GitHub release. By hand (workflow_dispatch) on a branch: the same
+# five, kept as workflow artifacts only (by hand on a v* tag releases them, as
+# the tag push does). On a pull request, a push to main and nightly: the Linux
+# and Windows wheels only, also kept as artifacts; wheels-macos.yml builds the
+# macOS ones there, in a run of its own (#222).
 on:
   push:
     branches: [main]
