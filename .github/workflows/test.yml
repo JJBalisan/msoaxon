@@ -112,7 +112,7 @@ jobs:
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
           - {os: ubuntu-24.04-arm, timeout: 15, lint: false, pytest-args: ""}
           # the runner most likely to disappear; built and smoke-tested in
-          # wheels.yml too
+          # wheels-macos.yml too
           - {os: macos-15-intel, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
     steps:
       - uses: actions/checkout@v7
