@@ -87,10 +87,15 @@ EXPORTED = {
         *("z_rest", "na_vhalf1", "na_vhalf2"),
         "IappLoc",  # only checked: every exported input enters the soma
     },
-    "Membrane": {"morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"},
+    "Membrane": {
+        *("morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"),
+        "key",  # its first entry is the resting potential, the files' start
+        "y0_gates",  # only checked: NeuroML starts gates at steady state
+    },
     "Morphology": {
         *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
         *("parent", "child", "g_ax", "labels"),
+        "chain",  # only checked: axial_current then ignores the edges
     },
 }
 IRRELEVANT = {
@@ -99,11 +104,17 @@ IRRELEVANT = {
     "TwoCptParams": {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
     },
-    # the keys name the settings; NeuroML starts every gate at steady state
-    "Membrane": {"key", "morph_key", "y0_gates"},
-    # the membrane has its own g_na and g_klt; the rest serve the solver and
-    # the caller
-    "Morphology": {"g_na", "g_klt", "chain", "jac", "lateral", "medial"},
+    # mso_axon compares it with morph.key, and caches use it
+    "Membrane": {"morph_key"},
+    "Morphology": {
+        # membrane() copies them into its own, which the model runs on
+        *("g_na", "g_klt"),
+        # the sparsity that the implicit solver takes its Jacobian to have
+        "jac",
+        # compartment numbers for callers; membrane() asks only whether there
+        # are any, and protocols() takes its sites from DENDRITES
+        *("lateral", "medial"),
+    },
 }
 REFUSED = {  # field: why, for the message
     "TwoCptParams": {},
@@ -446,6 +457,29 @@ def two_cell(P: two.TwoCptParams, node: int) -> list[Compartment]:
     ]
 
 
+def _check_start(mem: multi.Membrane) -> None:
+    """Raises ValueError unless mem starts at the steady state, or the default.
+
+    The default, None, is msoAxon.m's rounded gates. The files start at the
+    steady state there too, and _notes says so.
+    """
+    if mem.y0_gates is None:
+        return
+    v = mem.key[0]
+    steady = [
+        constants.minf(v),
+        constants.hinf(v, mem.na_vhalf),
+        *(f(v) for f in (constants.pinf, constants.winf)),
+        *(f(v) for f in (constants.zinf, constants.ainf)),
+        *([] if mem.g_m is None else [constants.uinf(v)]),
+    ]
+    if not all(
+        np.allclose(y0, inf, rtol=1e-12, atol=0)
+        for y0, inf in zip(mem.y0_gates, steady, strict=True)
+    ):
+        raise ValueError("starting gates that are not at steady state")
+
+
 def multi_cell(mem: multi.Membrane) -> list[Compartment]:
     """Returns the 45-compartment cell, or the dendritic one.
 
@@ -461,12 +495,28 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
 
     Raises:
         ValueError: For a setting that is not exported (REFUSED, and any
-            that the exporter does not know), or a geometry whose lengths
-            it cannot read or do not give the axial conductances.
+            that the exporter does not know), starting gates other than
+            the steady state's or the default's, a leak reversal that
+            NeuroML cannot write, or a geometry whose edges are not its
+            chain's, or whose lengths it cannot read or do not give the
+            axial conductances.
     """
     refuse_changed(mem)
     refuse_changed(mem.morph)
     morph = mem.morph
+    _check_start(mem)
+    for k in np.flatnonzero(~(np.abs(mem.vlk) < MAX_REVERSAL)):
+        # rebalance_rest has already moved the resting currents into it
+        raise ValueError(
+            f"the leak of compartment {k + 1} ({morph.labels[k]}), "
+            f"{morph.g_lk[k]} nS/um2, reverses at {mem.vlk[k]} mV, which "
+            "cannot be written"
+        )
+    if morph.chain and not (
+        np.array_equal(morph.parent, np.arange(morph.n - 1))
+        and np.array_equal(morph.child, np.arange(1, morph.n))
+    ):
+        raise ValueError("the morphology is a chain, but its edges are not")
     n_d = morph.n - constants.N_CPT
     key = morph.key
     while key[0] == "ais":  # scaled AIS: the key holds the morphology's own

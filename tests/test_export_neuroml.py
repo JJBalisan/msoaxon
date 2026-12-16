@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 import pytest
+from scipy import sparse
 
 from msoaxon import constants as C, multi, synaptic, two
 
@@ -743,9 +744,13 @@ def test_a_cell_without_a_leak(ex, tmp_path, part):
 
 
 def nudged(x):
-    """The numbers of a field, changed; None for a field that has none."""
+    """A field, changed; None where a change alone would make no sense."""
     if isinstance(x, tuple):
-        return tuple(map(nudged, x))
+        return tuple(nudged(y) if nudged(y) is not None else y for y in x)
+    if isinstance(x, (bool, str)):
+        return not x if isinstance(x, bool) else f"{x}, changed"
+    if isinstance(x, sparse.csc_matrix):
+        return x * 0
     if isinstance(x, float) or (
         isinstance(x, np.ndarray) and np.issubdtype(x.dtype, np.floating)
     ):
@@ -762,8 +767,10 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
             new = nudged(getattr(x, name))
             if name == "v_rest":  # None for a rest that is uniform
                 new = np.linspace(-68.0, -66.0, mem.morph.n)
-            if new is None or name in ("key", "morph_key"):
-                left.add(name)  # no number, or the settings' names
+            if name in ("lateral", "medial"):
+                new = getattr(x, name)[::-1]
+            if new is None:
+                left.add(name)
                 continue
             changed = dataclasses.replace(x, **{name: new})
             if x is mem.morph:
@@ -773,12 +780,43 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
     assert refused == {
         *ex.REFUSED["Membrane"],
         "na_vhalf",  # only two midpoints
-        *("sa", "g_ax"),  # the cylinders no longer give g_ax
+        *("sa", "g_ax", "key"),  # the cylinders no longer give g_ax
+        *("y0_gates", "chain"),
     }
-    assert left == {
-        *("key", "morph_key", "morph", "n", "parent", "child", "chain"),
-        *("jac", "labels", "lateral", "medial"),
-    }
+    # morph's fields are changed one by one; the others are its structure,
+    # which test_the_axial_coupling_is_the_models compares
+    assert left == {"morph", "n", "parent", "child", "labels"}
+
+
+def test_a_chain_is_exported_only_along_its_edges(ex, tmp_path):
+    """Morphology.chain makes axial_current ignore parent and child."""
+    mem = multi_model()
+    for morph, refused in (
+        (dataclasses.replace(mem.morph, chain=False), False),  # the same
+        (dataclasses.replace(DENDRITES, chain=True), True),
+        (dataclasses.replace(mem.morph, parent=mem.morph.parent[::-1]), True),
+    ):
+        mem = multi_model(morph)
+        assert is_refused(ex, tmp_path, mem) == refused
+    with pytest.raises(ValueError, match="its edges are not"):
+        ex.multi_cell(multi_model(dataclasses.replace(DENDRITES, chain=True)))
+
+
+@pytest.mark.parametrize("morph", [multi.LUMPED, DENDRITES])
+def test_a_leak_too_small_for_its_reversal(ex, tmp_path, morph):
+    """rebalance_rest puts the resting currents into it, as for two."""
+    kw = KV7 | {"ais_leak_scale": 1e-6}
+    assert not is_refused(ex, tmp_path, multi_model(morph, **kw))
+    with pytest.raises(ValueError, match=r"leak of compartment 2 \(AIS\)"):
+        ex.multi_cell(multi_model(morph, **kw | {"ais_leak_scale": 1e-16}))
+    # no leak in the AIS: without a rebalanced rest there is nothing to carry
+    g_lk = np.where(np.isin(morph.labels, "AIS"), 0.0, morph.g_lk)
+    none = dataclasses.replace(morph, g_lk=g_lk)
+    assert not is_refused(ex, tmp_path, multi_model(none))
+    vlk = np.where(g_lk, -68.0, np.inf)
+    mem = dataclasses.replace(multi_model(none), vlk=vlk)
+    with pytest.raises(ValueError, match=r"leak of compartment 2 \(AIS\)"):
+        ex.multi_cell(mem)
 
 
 @pytest.mark.parametrize("family", ["multi", "dendrites"])
