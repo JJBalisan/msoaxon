@@ -6,13 +6,20 @@ and a change that moves them beyond the golden-trace tolerance is a new
 minor version at least. The `msoaxon-fast` crate in `rust/` carries the
 same version as the package, bumped in the same release PR.
 
-## Unreleased
+## 1.13.0 (16 Dec 2026)
 
-The fast-mode self-check covers the two-compartment port too, `PYTHON.md`'s
-documented numbers are corrected and two of its labels say what they
-measure, and `two_cpt` rejects a calibration or conductance it cannot run
-with before it runs (#135, #162, #168, #169, #170, #171). No published number
-moves and no computed result moves.
+The Rust port (#28): native mode now runs most searches, the trials and the
+spike readouts whole in Rust, and a new API takes model objects
+(`msoaxon.Multi`, `msoaxon.Two`) in place of `model="multi"` and its keywords;
+37 old names are deprecated and go in 2.0.0. Both models gain an M-type K
+current and a Scott et al 2010 Na setting, off by default (#79, #85). The
+fast-mode self-check covers the two-compartment port, `two_cpt` rejects a
+calibration or conductance it cannot run with before it runs, and `PYTHON.md`'s
+documented numbers are corrected (#135, #162, #168, #169, #170, #171). No
+default and no golden trace moves. Computed results move only in their last
+digits: through the searches' log-space prediction (rel 2.3e-12 at most over
+the parity references), a Synaptic table built on several BLAS threads, or, off
+linux x86_64, the spline behind a native spike amplitude.
 
 ### Added
 
@@ -152,7 +159,9 @@ moves and no computed result moves.
   0, 150 and 225 nS, and a nodal x AIS Kv7 sweep in the 45-compartment
   model. Its numbers are proposals, not published rows.
 - The #28 port's parity harness (PR 2, #181): `scripts/parity.py` and checks
-  P1-P4 in `tests/test_parity.py`. P3f measures `passive_step` at solver
+  P1-P4 in `tests/test_parity.py`. The reference fixtures,
+  `tests/parity_fixtures.json` from the `parity fixtures` workflow, came in
+  #191; until then the comparisons against them were skipped. P3f measures `passive_step` at solver
   rtol = atol 1e-11 (JJ, 7 Dec 2026), so its `rin_peak` reference moves from
   4.7621 to 4.7633 MΩ (native: 4.7567 to 4.7633); `tau` stays 0.1217 ms.
   `passive_step`'s own default (1e-8) and the tables that use it do not move.
@@ -162,12 +171,13 @@ moves and no computed result moves.
   3850.766 pA (rel 3.4e-5). `two.RTOL` and `benchmark_search.py` do not move.
 - The #28 port's shared constants (PR 3): `msoaxon-core`'s `consts` module
   holds the stimulus, spike-test and search constants Python and the crate
-  share, and a test holds the 13 equal to Python's. Results unchanged.
+  share, and a test holds all 17 equal to Python's. Results unchanged.
 - The #28 port's segment rules (PR 4): `msoaxon-core`'s `segments` module
   has `breakpoints`, `input_end` and `pre_stimulus_is_quiet`, equal to
-  `_solve`'s on every argument `tests/test_segments.py` tries (P5). Nothing
-  calls them yet: Python still computes the breakpoints the whole-run
-  driver (PR 5) runs between. Results unchanged.
+  `_solve`'s on every argument `tests/test_segments.py` tries (P5). The
+  Rust delay search and trials (PRs 10 and 14c) rebuild each run's edges
+  with them; Python still computes the breakpoints the whole-run driver
+  (PR 5) runs between. Results unchanged.
 - The #28 port's searches (PR 8): `msoaxon-core`'s `searches` module holds
   `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
   response, and `msoaxon_fast` exposes them. A test holds them to probe the
@@ -177,7 +187,42 @@ moves and no computed result moves.
   fraction in native trials, settled "two" pair trials, and `batch` over
   `spike_probability`. Results unchanged.
 
+### Deprecated
+
+- The 37 old names the new API replaces (plan row 15c, #231, #238): 15 in
+  `coincidence`, 9 in `resonance`, 4 each in `measure` and `somatic` and 3 in
+  `initiation` (`coincidence.threshold`, `resonance.scan`,
+  `measure.passive_step`, `somatic.rheobase`, `initiation.find_spikes`, ...),
+  and `threshold.binary_search` and `_dispatch.run_model`.
+  Each still works and returns what it returned; a call from outside msoaxon
+  warns `DeprecationWarning`, at the caller's line, naming the new name. So
+  do the re-exports `msoaxon.find_spikes`, `msoaxon.group_fractions` and
+  `msoaxon.sustained_input`. They go in 2.0.0. `calibrate_gna2`, added above,
+  is one of the 37: call `calibrated_gna2`. No result moves
+  (`tests/test_deprecated.py`).
+- Of those, `threshold.binary_search` (`BinarySearch.m`'s halving search) is
+  now `threshold.halving_threshold`, with the same arguments and the same
+  values, and `_dispatch.run_model` gives way to `msoaxon.run` (#238).
+
 ### Changed
+
+- No script calls a deprecated name (#231, #234), which
+  `tests/test_deprecated.py` checks. The new names take no `mode`, so a
+  script's `--mode` reaches them through `MSOAXON_MODE`. No result moves.
+
+- `PYTHON.md`'s "Port contract", "Fast mode" and "Native mode" describe the
+  crate as it stands, and its current-use text and examples call the new API's
+  names (plan row 16, #233). The port's plan and its progress table are
+  `docs/design/rust-port.md` (#178, #225).
+
+- The crate is split (#28 port, PR 1, #180): `rust/msoaxon-core` holds the
+  models and the integrator without pyo3, and `msoaxon-fast` is the PyO3
+  binding over it. Results unchanged.
+
+- CI: the 95% coverage floor applies to the pure-Python and native runs'
+  combined data, in a `coverage` job of its own (#223); the pure-Python macOS
+  and Windows jobs have 20 minutes, not 10 (#224); `pytest-fast` also runs on
+  macOS x86_64, and tests and lints `msoaxon-core` (#179, #180).
 
 - Native mode runs `coincidence.threshold`'s search over a
   `synaptic.PairSource` whole in Rust (#28 port, PR 14d, first half), so
@@ -275,8 +320,8 @@ moves and no computed result moves.
   the bilateral pair, with and without noise, signed delays, either onset
   order, an amplitude at a 1e-9 threshold, settled stops on and off). A two-compartment trial takes about 0.45 ms, not 0.7 ms; a multi
   trial about 7.2 ms, not 7.7 ms (its time is in the solves; linux x86_64,
-  shared machine). Event trials (`events=`, `dt_inh`, `inh`) still run one
-  call each.
+  shared machine). Event trials (`events=`, `dt_inh`, `inh`) run as
+  `trial_spikes`' do (above).
 
 - Native mode runs `coincidence.window`'s delay search whole in Rust (#28
   port, PR 10): `_dispatch.search`'s run, set up at delay 0, now also offers
@@ -287,7 +332,7 @@ moves and no computed result moves.
   the bit; one `window("two", 0.2)` delay search takes 8.4 ms, not 15.0 ms,
   and one `window("multi", 0.2)` 77 ms, not 86 ms (its time is in the
   solves; linux x86_64). Event sources (`window_edges`, `best_delay`) still
-  probe from Python.
+  search over the delay from Python.
 
 - Native mode runs `coincidence.threshold`'s EPSG-pair searches whole in
   Rust (#28 port, PR 9; `threshold_curve` too): the runs of a search differ
@@ -298,7 +343,8 @@ moves and no computed result moves.
   `msoaxon-core`. Every threshold is unchanged to the bit; the 13 pair
   searches of `benchmark_search.py` take 0.82 s, not 1.14 s (median of 5,
   linux x86_64). Event-driven searches (`events=`) still probe from Python,
-  and `benchmark_search.py` no longer counts the runs of a Rust search
+  except over a `synaptic.PairSource` (PR 14d, above), and
+  `benchmark_search.py` no longer counts the runs of a Rust search
   (`--check` searches from Python).
 
 - Native mode decides the searches' runs in Rust (#28 port, PR 7):
@@ -356,8 +402,31 @@ moves and no computed result moves.
   Linux and Windows wheels on a pull request (#222). Both wheel workflows now
   also run on pushes to main and nightly. A `v*` tag still builds all five
   wheels in one run of `wheels.yml` and attaches them to its release.
+- CI: pytest spreads the tests with `--dist worksteal` (#243, the first step
+  of #230), and the Python 3.12 `pytest` job, which also runs the slow script
+  tests, has 30 minutes, not 20 (#244). The same tests run.
 
 ### Fixed
+
+- Native mode no longer fails when two breakpoints nearly coincide. Onsets
+  more than 0 but less than about 1e-13 ms apart at t = 5 raised
+  `RuntimeError: integration failed on [...]: ... Stop time is at the
+  current state time`, because diffsol cannot step to a stop time within
+  100 eps (|t| + |h|) of the current one. The minimiser behind
+  `coincidence.lowest_threshold` can try such delays, which stopped the full
+  `scripts/inhibition_window.py`. The Rust integrator now crosses a segment
+  that short with one Euler step, events included. The breakpoints are
+  still Python's, and every run that worked keeps its steps bit for bit
+  (#239).
+
+- Native mode no longer gives up on long runs whose Newton failures add up.
+  diffsol counts them over a whole solve and stopped at the 51st, although
+  every step had recovered: some 200 ms `Synaptic` runs with doubled myelin
+  capacitance raised `RuntimeError: integration failed on [...]: ...
+  Exceeded maximum number of nonlinear solver failures (51)` (#245), and so
+  did the default two-compartment cell at 876 ms of a 1500 ms run. The
+  limit of 50 now applies to each step. Every run that worked keeps its
+  steps bit for bit.
 
 - `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
   (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
@@ -434,10 +503,12 @@ moves and no computed result moves.
   119 nS, E_K −90 mV, E_Na 69 mV; KHT 0 is the one thing it drops). The
   preset, its numbers and the golden traces are unchanged; the comment on
   `two.GOLDWYN_2019` says the same (#162).
-- `PYTHON.md`, the `gNa2` quirk: records #163's decision (30 Nov 2026), a
-  helper that calibrates `gNa2` to a target threshold for any `v0` and node.
-  No default moves and the helper is not built; what `GOLDWYN_2019` should
-  use is open (#163).
+- `PYTHON.md`, the `gNa2` quirk: records #163's decisions: a helper that
+  calibrates `gNa2` to a target threshold for any `v0` and node
+  (`calibrate_gna2`, above), and `GOLDWYN_2019` keeping 119 nS at −58 mV, as
+  `TwoCpt.m` has it. The calibrated values are given beside it: 62.76 nS for
+  `TwoCpt.m`'s own passive targets, 66.5 nS for the preset's (JJ, 30 Nov and
+  6 Dec 2026). No default moves (#163).
 
 ## 1.12.1 (7 Nov 2026)
 

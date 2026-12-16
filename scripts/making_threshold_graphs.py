@@ -65,7 +65,7 @@ def epsgpair_grid(jpg_grid: bool) -> tuple[int, dict[str, float | bool]]:
             BinarySearch.m's.
 
     Returns:
-        (n_points, keywords), the keywords being binary_search's
+        (n_points, keywords), the keywords being halving_threshold's
         epsg_pair_dt and rounded.
     """
     if jpg_grid:
@@ -74,7 +74,7 @@ def epsgpair_grid(jpg_grid: bool) -> tuple[int, dict[str, float | bool]]:
 
 
 def resolution(stim: str, jpg_grid: bool) -> float | None:
-    """Returns the rounding binary_search applies to a sweep's thresholds.
+    """Returns the rounding halving_threshold applies to a sweep's thresholds.
 
     Args:
         stim: The stimulus swept.
@@ -141,7 +141,7 @@ def main() -> None:
         plotting.agg()
         for p in plotting.save(draw(plotting.load(a.replot)), a.replot):
             print(f"saved {p}")
-    elif a.workers == 1:  # in-process, as binary_search(workers=1) does
+    elif a.workers == 1:  # in-process, as halving_threshold(workers=1) does
         run(a, None)
     else:
         with msoaxon.process_pool(a.workers) as pool:  # shared by every sweep
@@ -234,7 +234,7 @@ def run(
         x_values = np.array(
             [threshold.sweep_x(stim, i, dt) for i in range(1, n + 1)]
         )
-        multi, two = threshold.binary_search(
+        multi, two = threshold.halving_threshold(
             stim,
             n,
             node,
@@ -246,10 +246,10 @@ def run(
         )
         return x_values, multi, two
 
-    # binary_search maps its points onto the pool and waits for them, so called
-    # one sweep at a time it would drain the pool between sweeps. From one
-    # thread per sweep, every sweep's points are queued at once (submitting to
-    # the pool is thread-safe) and the pool stays busy until the last point;
+    # halving_threshold maps its points onto the pool and waits for them, so
+    # called one sweep at a time it would drain the pool between sweeps. From
+    # one thread per sweep, every sweep's points are queued at once (submitting
+    # to the pool is thread-safe) and the pool stays busy until the last point;
     # the figures are still drawn here, in order. Without a pool the sweeps run
     # in-process, one after another.
     combos = [(stim, node) for stim in stims for node in a.node]
