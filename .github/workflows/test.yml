@@ -54,12 +54,14 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
-      # the slow tests are pytest-slow's. The 95% gate is the coverage job's, on
-      # this job's 3.12 data combined with pytest-slow's and pytest-fast's
-      - run: uv run pytest -q --cov --cov-report=term -m "not slow"
+      # the slow tests are pytest-slow's. Coverage on 3.14 only: its
+      # sys.monitoring makes it cheap, and before it the suite takes far longer
+      # with coverage on (#230). The 95% gate is the coverage job's, on this
+      # data combined with pytest-slow's and pytest-fast's
+      - run: uv run pytest -q -m "not slow" ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
         env:
           MPLBACKEND: Agg
-      - if: matrix.python-version == '3.12'
+      - if: matrix.python-version == '3.14'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-pure
@@ -68,7 +70,7 @@ jobs:
           if-no-files-found: error
 
   # the slow script tests, beside the suite instead of after it (#230). They
-  # don't depend on the Python version, so one is enough: 3.12, the version of
+  # don't depend on the Python version, so one is enough: 3.14, the version of
   # the other two coverage files
   pytest-slow:
     runs-on: ubuntu-24.04
@@ -80,7 +82,7 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: "3.12"
+          python-version: "3.14"
       - run: uv sync --locked
       - run: uv run pytest -q --cov --cov-report=term -m slow
         env:
@@ -189,7 +191,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: "3.12"
+          # 3.14 where coverage is measured, like the other two data files
+          # (a matrix key would rename the checks)
+          python-version: ${{ matrix.os == 'ubuntu-24.04' && '3.14' || '3.12' }}
       - if: matrix.lint
         run: cargo fmt --check
         working-directory: rust
@@ -274,9 +278,11 @@ jobs:
           uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
           grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
 
-  # the coverage gate: the pure-Python runs (pytest, 3.12, and pytest-slow) and
+  # the coverage gate: the pure-Python runs (pytest, 3.14, and pytest-slow) and
   # the native run (pytest-fast, ubuntu-24.04) cover different lines, so
-  # the 95% gate applies to their combined data. Runs even when another
+  # the 95% gate applies to their combined data. All three and this job are on
+  # 3.14, which doesn't count bare annotations (dataclass fields) as statements:
+  # 3.12 would report them as missed, 95.6% for 98.8%. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
@@ -293,7 +299,7 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: "3.12"
+          python-version: "3.14"
       - run: uv sync --locked
       - uses: actions/download-artifact@v8
         with:
@@ -302,7 +308,7 @@ jobs:
       - run: uv run coverage combine coverage-data/coverage-{pure,slow,fast}/.coverage
       - name: Coverage summary
         run: |
-          echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Coverage (pure Python + native, Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
       - run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
