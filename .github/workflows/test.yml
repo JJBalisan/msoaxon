@@ -117,27 +117,39 @@ jobs:
   # by itself, so the list is here. macos-15-intel, the slowest runner, runs on
   # main, nightly and by hand, and on a pull request only if it touches rust/
   # or this file (#230, D-1): other pull requests have the same architecture on
-  # ubuntu-24.04 and the same system on macos-26. If this job fails,
+  # ubuntu-24.04 and the same system on macos-26. `prototype` says whether the
+  # prototype/diffsol-real steps run, by the same rule. If this job fails,
   # pytest-fast is skipped and `coverage` fails.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       fast: ${{ steps.fast.outputs.matrix }}
+      prototype: ${{ steps.fast.outputs.prototype }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2  # a pull request's merge commit and its two parents
       - id: fast
-        # leaves Intel out only when git says that neither path changed; any
-        # doubt (no merge commit, a git error) keeps it
+        # false only when git says that none of the paths changed; any doubt
+        # (no merge commit, a git error) is true
         run: |
-          intel=true
-          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 \
-            && git diff --quiet HEAD^1 HEAD -- rust .github/workflows/test.yml; then
-            intel=false
-          fi
-          echo "macos-15-intel: $intel" | tee -a "$GITHUB_STEP_SUMMARY"
+          changed() {
+            if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 > /dev/null \
+              && git diff --quiet HEAD^1 HEAD -- "$@"; then
+              echo false
+            else
+              echo true
+            fi
+          }
+          intel=$(changed rust .github/workflows/test.yml)
+          # the crate, and core.rs and consts.rs, which its lib.rs includes by
+          # #[path] (the whole folder, in case it includes more). Not the rest
+          # of rust/: the crate has its own Cargo.lock, and rust-toolchain.toml
+          # does not apply outside rust/; its compiler is the one in this file
+          prototype=$(changed prototype/diffsol-real rust/msoaxon-core/src .github/workflows/test.yml)
+          printf '%s\n' "macos-15-intel: $intel" "" "prototype/diffsol-real: $prototype" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "prototype=$prototype" >> "$GITHUB_OUTPUT"
           matrix=$(jq -c --argjson intel "$intel" 'map(select($intel or .os != "macos-15-intel"))' <<< "$FAST")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         env:
@@ -231,17 +243,18 @@ jobs:
           fi
       # prototype/diffsol-real includes msoaxon-core's core.rs by #[path]: build it
       # here so a change to core.rs cannot silently break it (#113). Its
-      # dump_cases.py and compare.py stay run by hand (its README).
+      # dump_cases.py and compare.py stay run by hand (its README). Left out of
+      # a pull request only when `changes` says `false`: a missing answer runs it
       - name: prototype/diffsol-real fmt
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
         run: cargo fmt --check
         working-directory: prototype/diffsol-real
       - name: prototype/diffsol-real clippy
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
         run: cargo clippy --all-targets -- -D warnings
         working-directory: prototype/diffsol-real
       - name: prototype/diffsol-real test
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
         run: cargo test --release
         working-directory: prototype/diffsol-real
       # builds the extension, in rust/target too
