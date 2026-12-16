@@ -314,7 +314,8 @@ kept on purpose").
 Off by default (#246). The default h curve is Baumann et al. 2013's fit for
 dorsal MSO cells. Each preset is a dict of keywords in both `multi` and `two`,
 for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
-**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`. Every
+**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`, so
+combine two as `{**multi.KHURANA_2012_H, **multi.NABEL_2019_KHT}`. Every h
 midpoint is corrected for the liquid junction potential by its authors (10 mV;
 Baumann 10.5 mV), and every curve has power 1. The numbers were checked in the
 papers' full text (PubMed Central).
