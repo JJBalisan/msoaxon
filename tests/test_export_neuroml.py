@@ -27,13 +27,15 @@ from msoaxon import constants as C, multi, synaptic, two
 NS = "{http://www.neuroml.org/schema/neuroml2}"
 NA = "na_inactivating"
 DENDRITES = multi.with_dendrites()
-KV7 = {  # Jing et al. 2025's 21.9 nS of M, over the two AIS compartments
+KV7 = {  # with M at the density of the KLT it replaces
     "ais_klt_scale": 0.0,
-    "ais_m_density": 21.9 / C.SA[1:3].sum(),
+    "ais_m_density": 1.55,
     "ais_cap_scale": 1.5,
     "ais_leak_scale": 1.5,
     "rebalance_rest": True,
 }
+# Jing et al. 2025's 21.9 nS of M, in total over the two AIS compartments
+KV7_JING = KV7 | {"ais_m_density": 21.9 / C.SA[1:3].sum()}
 
 
 def two_model(node, v0=-68.0, **kw):
@@ -57,10 +59,16 @@ MODELS = {
     "two_node5_klt_to_m": lambda: two_model(5, klt_to_m=True),
     "multi": multi_model,
     "multi_scott_na": lambda: multi_model(**multi.SCOTT_2010_NA),
-    "multi_kv7_deprivation": lambda: multi_model(**KV7),
+    "multi_kv7_deprivation_klt_density": lambda: multi_model(**KV7),
+    "multi_kv7_deprivation_jing_21.9nS": lambda: multi_model(**KV7_JING),
     "dendrites": lambda: multi_model(DENDRITES),
     "dendrites_scott_na": lambda: multi_model(DENDRITES, **multi.SCOTT_2010_NA),
-    "dendrites_kv7_deprivation": lambda: multi_model(DENDRITES, **KV7),
+    "dendrites_kv7_deprivation_klt_density": lambda: multi_model(
+        DENDRITES, **KV7
+    ),
+    "dendrites_kv7_deprivation_jing_21.9nS": lambda: multi_model(
+        DENDRITES, **KV7_JING
+    ),
 }
 # not in the deposit: every optional current of the two-compartment model
 EXTRA = {
@@ -465,8 +473,15 @@ def test_the_axial_coupling_is_the_models(ex, tmp_path, name, rule):
     np.testing.assert_allclose(got / scale, want / scale, rtol=0, atol=1e-7)
 
 
+@pytest.mark.parametrize(
+    ("ending", "total", "reversal"),
+    [
+        ("klt_density", 1.55 * C.SA[1:3].sum(), 292.50),
+        ("jing_21.9nS", 21.9, -201.42),
+    ],
+)
 @pytest.mark.parametrize("family", ["multi", "dendrites"])
-def test_the_deprived_ais(ex, tmp_path, family):
+def test_the_deprived_ais(ex, tmp_path, family, ending, total, reversal):
     """The AIS's values against the default's and the rebalanced leak."""
 
     def ais(variant):
@@ -493,19 +508,19 @@ def test_the_deprived_ais(ex, tmp_path, family):
         assert both[0] == both[1]
         return *both[0], area[1] + area[2]
 
-    cap, density, area = ais(f"{family}_kv7_deprivation")
+    cap, density, area = ais(f"{family}_kv7_deprivation_{ending}")
     cap0, density0, _ = ais(family)
     assert cap == pytest.approx(1.5 * cap0, rel=1e-12)
     assert density["leak"][0] == pytest.approx(
         1.5 * density0["leak"][0], rel=1e-12
     )
     m, erev = density["kv7"]
-    assert m * 1e-3 * area == pytest.approx(21.9, rel=1e-12)  # [nS] in total
+    assert m * 1e-3 * area == pytest.approx(total, rel=1e-12)  # [nS] in total
     assert erev == multi.V_K
     assert not {"klt", "klt_inactivating"} & density.keys()
-    vlk = MODELS[f"{family}_kv7_deprivation"]().vlk
+    vlk = MODELS[f"{family}_kv7_deprivation_{ending}"]().vlk
     assert density["leak"][1] == vlk[1] == vlk[2]
-    assert vlk[1] == pytest.approx(-201.42, abs=0.01)
+    assert vlk[1] == pytest.approx(reversal, abs=0.01)
 
 
 def test_what_has_no_mapping_is_refused(ex):

@@ -336,17 +336,23 @@ and above threshold. The dendritic variant also has one EPSG in each dendrite.
 | Model | Variants |
 |---|---|
 | Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; axonal KLT-to-M substitution (`klt_to_m`) |
-| 45 compartments | default; `SCOTT_2010_NA`; Kv7 deprivation |
-| 45 compartments with `with_dendrites()` | the same three |
+| 45 compartments | default; `SCOTT_2010_NA`; Kv7 deprivation, with two strengths of M |
+| 45 compartments with `with_dendrites()` | the same four |
 
 `GOLDWYN_2019` is a setting of the two-compartment model only. In the Kv7
 variants the AIS has M in place of KLT, its capacitance and leak × 1.5, and the
-rest rebalanced. M is 21.9 nS in total over the two AIS compartments
-(0.385 nS/µm²), from Jing et al. 2025's Table 1. Their AIS is a much larger
-compartment (14.5 pF), so this is their deprivation change applied to this
-repository's cell, not a reproduction. It differs from
-`scripts/kv7_deprivation.py`, which gives M the removed KLT's density,
-1.55 nS/µm². The two-compartment `klt_to_m` variants only swap the channel.
+rest rebalanced. They are Jing et al. 2025's deprivation changes applied to this
+repository's cell, not a reproduction: their AIS is a much larger compartment
+(14.5 pF). The two differ in M:
+
+| Ending | M in the AIS, total | Density | Source | AIS leak reversal | Rheobase, node 3 |
+|---|---|---|---|---|---|
+| `klt_density` | 88.2 nS | 1.55 nS/µm² | The removed KLT's density, as in `scripts/kv7_deprivation.py` | +292.5 mV | 3763 pA |
+| `jing_21.9nS` | 21.9 nS | 0.385 nS/µm² | Jing et al. 2025, Table 1 | -201.4 mV | 3686 pA |
+
+The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
+without dendrites). The leak reversals follow from rebalancing and are not
+measured values. The two-compartment `klt_to_m` variants only swap the channel.
 Channel shifts, temperatures and a rest that is not uniform are refused.
 
 Each compartment is one segment, and every number and every time constant's

@@ -168,26 +168,57 @@ def _jing_gm2() -> float:
     return module.GM2
 
 
-# multi: Jing et al. 2025's deprivation changes to the AIS (#85), with their
-# M conductance in total over its two compartments (#86)
-_AIS = np.array(multi.LUMPED.labels) == "AIS"
-_KV7 = {
-    "ais_klt_scale": 0.0,
-    "ais_m_density": float(_jing_gm2() / multi.LUMPED.sa[_AIS].sum()),
-    "ais_cap_scale": 1.5,
-    "ais_leak_scale": 1.5,
-    "rebalance_rest": True,
-}
-_KV7_NOTE = (
-    " Setting: Kv7 deprivation. In the axon initial segment (AIS), M "
-    "replaces KLT, the capacitance and leak are 1.5 times the model's, and "
-    f"M's maximal conductance is {_jing_gm2():g} nS in total over the two "
-    "compartments, at one density. These changes and that total are from "
-    "Jing et al. 2025 (doi:10.1007/s10827-025-00902-9), Table 1. Their AIS "
-    "is a much larger compartment (14.5 pF), so this is their deprivation "
-    "change applied to msoaxon's cell and not a reproduction of their model. "
-    "It differs from msoaxon's scripts/kv7_deprivation.py, which gives M the "
-    "density of the KLT it replaces."
+def _kv7(density: float, source: str, other: str) -> dict[str, Any]:
+    """Returns the knobs and the note of a deprivation variant of multi's.
+
+    Jing et al. 2025's deprivation changes to the AIS (#85, #86).
+
+    Args:
+        density: M's maximal conductance density in the AIS [nS/um^2].
+        source: Where it comes from, for the note.
+        other: The other variant's ending and M, for the note.
+    """
+    ais = np.array(multi.LUMPED.labels) == "AIS"
+    total = density * multi.LUMPED.sa[ais].sum()
+    return {
+        "knobs": {
+            "ais_klt_scale": 0.0,
+            "ais_m_density": density,
+            "ais_cap_scale": 1.5,
+            "ais_leak_scale": 1.5,
+            "rebalance_rest": True,
+        },
+        "setting": (
+            " Setting: Kv7 deprivation. In the axon initial segment (AIS), M "
+            "replaces KLT, and the capacitance and leak are 1.5 times the "
+            f"model's. M's maximal conductance is {total:.3g} nS in total "
+            f"over the two AIS compartments, {density:.3g} nS/um2, {source} "
+            f"The variant that ends in {other}. These are the deprivation "
+            "changes of Jing et al. 2025 (doi:10.1007/s10827-025-00902-9) "
+            "applied to msoaxon's cell, not a reproduction of their model, "
+            "whose AIS is a much larger compartment (14.5 pF)."
+        ),
+    }
+
+
+_M_KLT = float(constants.G_KLT[1])
+_M_JING = float(
+    _jing_gm2() / multi.LUMPED.sa[np.array(multi.LUMPED.labels) == "AIS"].sum()
+)
+_KV7_KLT = _kv7(
+    _M_KLT,
+    "the density of the KLT it replaces, as in msoaxon's "
+    "scripts/kv7_deprivation.py. With so much M open at rest, the leak "
+    "reversal that holds the AIS there is far above 0 mV; it follows from "
+    "rebalancing the rest and is not a measured value.",
+    f"jing_21.9nS has Jing et al.'s {_jing_gm2():g} nS instead",
+)
+_KV7_JING = _kv7(
+    _M_JING,
+    "the total being that of Jing et al. 2025's Table 1. It differs from "
+    "msoaxon's scripts/kv7_deprivation.py, which gives M the density of the "
+    "KLT it replaces.",
+    f"klt_density has that density instead, {_M_KLT:g} nS/um2",
 )
 _SCOTT_TWO, _SCOTT_MULTI = two.SCOTT_2010_NA, multi.SCOTT_2010_NA
 VARIANTS = {
@@ -205,19 +236,21 @@ VARIANTS = {
     ),
     "multi": Variant("multi", (43.0, 51.0)),
     "multi_scott_na": Variant("multi", (48.0, 58.0), _SCOTT_MULTI),
-    "multi_kv7_deprivation": Variant(
-        "multi", (43.0, 51.0), _KV7, setting=_KV7_NOTE
+    "multi_kv7_deprivation_klt_density": Variant(
+        "multi", (43.0, 51.0), **_KV7_KLT
+    ),
+    "multi_kv7_deprivation_jing_21.9nS": Variant(
+        "multi", (43.0, 51.0), **_KV7_JING
     ),
     "dendrites": Variant("dendrites", (38.0, 45.0), bilateral=(53.0, 62.0)),
     "dendrites_scott_na": Variant(
         "dendrites", (44.0, 53.0), _SCOTT_MULTI, bilateral=(63.0, 77.0)
     ),
-    "dendrites_kv7_deprivation": Variant(
-        "dendrites",
-        (38.0, 45.0),
-        _KV7,
-        bilateral=(53.0, 62.0),
-        setting=_KV7_NOTE,
+    "dendrites_kv7_deprivation_klt_density": Variant(
+        "dendrites", (38.0, 45.0), bilateral=(53.0, 62.0), **_KV7_KLT
+    ),
+    "dendrites_kv7_deprivation_jing_21.9nS": Variant(
+        "dendrites", (38.0, 45.0), bilateral=(53.0, 62.0), **_KV7_JING
     ),
 }
 
