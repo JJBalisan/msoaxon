@@ -385,7 +385,7 @@ difference from `mode="exact"` over all variants and recorded compartments
 | EPSG pairs, no spike | 0.26 | 0.13 |
 | EPSG pairs, spike: soma and dendrites | 0.27 | 0.14 |
 | EPSG pairs, spike: axon, two compartments | 17.9 | 9.4 |
-| EPSG pairs, spike: axon, 45 compartments | 34.7 | 18.4 |
+| EPSG pairs, spike: axon, 45 compartments | 34.7 | 18.3 |
 
 With EPSGs the differences halve with the time step, as a first-order method's
 do; the large ones sit on the spike's steep rise, which comes late by more at
