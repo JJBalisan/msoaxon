@@ -566,13 +566,21 @@ def _notes(variant: Variant, ra: float) -> str:
                 "soma, so they share that half, which moves a spike there by "
                 "a few microseconds; EDEN follows the model."
             )
-        if "rebalance_rest" not in variant.knobs:
+        if "rebalance_rest" in variant.knobs:
+            what += (
+                " The leak reversal potentials are set, compartment by "
+                f"compartment, so that the cell rests at {variant.v0} mV. "
+                "Where the leak is small they lie far outside any ion's "
+                "range, and they are not measured values."
+            )
+        else:
             what += (
                 " NeuroML starts each gate at its steady state; the package "
-                "starts this variant from rounded gates, so their first "
-                "milliseconds differ a little."
+                "starts this variant from rounded gates, so the two differ "
+                "by up to 0.3 mV while they settle."
             )
-    knobs = ", ".join(f"{k}={v}" for k, v in variant.knobs.items())
+    changed = variant.knobs | ({"v0": variant.v0} if variant.v0 != V0 else {})
+    knobs = ", ".join(f"{k}={v}" for k, v in changed.items())
     return (
         f"{what} Settings changed from the model's defaults: "
         f"{knobs or 'none'}. spikeThresh is a placeholder that NeuroML "

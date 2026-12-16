@@ -331,6 +331,27 @@ def test_the_inputs_are_the_models(ex):
     assert value(pulse.get("amplitude"), "pA") == 1000.0
 
 
+def test_the_dendrites_leave_the_soma_at_opposite_ends(ex, tmp_path):
+    """NEURON lets children at one end share half the soma's resistance.
+
+    The model has no such sharing, so the file keeps it to the axon and the
+    medial dendrite. read_rhs, which couples pairs as the model, cannot tell.
+    """
+    ex.export(tmp_path, ex.VARIANTS["dendrites"])
+    cell = ET.parse(tmp_path / "MSO_45Cpt_dendrites.cell.nml")  # noqa: S314
+    ends = {
+        s.get("name"): float(s.find(f"{NS}parent").get("fractionAlong"))
+        for s in cell.iter(f"{NS}segment")
+        if s.find(f"{NS}parent") is not None
+        and s.find(f"{NS}parent").get("segment") == "0"
+    }
+    assert ends == {
+        "AIS_2": 1.0,
+        "lateral_dendrite_46": 0.0,
+        "medial_dendrite_51": 1.0,
+    }
+
+
 def test_what_has_no_mapping_is_refused(ex):
     for kw, why in (
         ({"temperature": 25.0}, "temperatures"),

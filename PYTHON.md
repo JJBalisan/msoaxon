@@ -328,40 +328,68 @@ for compartments 1 to 45 except as listed here. Arguments and defaults:
 
 ### NeuroML export (`scripts/export_neuroml.py`)
 
-`uv run scripts/export_neuroml.py --out-dir neuroml` writes the
-two-compartment model at its defaults (`"active-full"`, -68 mV, node 3, or
-`--node 5`) as NeuroML 2.3.1, with LEMS files for rest, a 1000 pA step and
-coincident EPSG pairs of 45 and 50 nS (#86). Every number and every time
-constant's formula is read from `constants.py` and `two.get_params`. The soma
-and the axon compartment are the two segments of one cell. Four rewrites, all
-exact in real arithmetic, fit the model to NeuroML's own types, so that only
-the five time constants need ComponentTypes: Na is two channels (m⁴h and m⁴);
-the frozen z is a factor of the KLT density; the resting currents move into
-the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
-(166.5 Ω·cm at node 3; 22,900 at node 5, where it is no real cytoplasm's). The
-M current, the axonal KHT, shifted Na midpoints and axonal input are not
-exported.
+`uv run scripts/export_neuroml.py --out-dir neuroml` writes the models as
+NeuroML 2.3.1 (#86), one folder per variant (`--variant` picks some): the cell,
+its channels, and LEMS files for rest, a 1000 pA step and pairs of EPSGs below
+and above threshold. The dendritic variant also has one EPSG in each dendrite.
 
-`tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
-1e-10 at random states, and the model's EPSG. With the `neuroml` dependency
-group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
-checks the schema and runs the files in EDEN 0.2.3, an independent simulator
-with a fixed time step, a first-order method and single precision. Largest
-difference from `mode="exact"` in the axon [mV]:
+| Model | Variants |
+|---|---|
+| Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; M for KLT in the axon (`klt_to_m`) |
+| 45 compartments | default; `SCOTT_2010_NA`; M for KLT in the AIS at the same maximal conductance, rest rebalanced |
+| 45 compartments with `with_dendrites()` | the same three |
 
-| Node, protocol | 1 µs | 0.5 µs | 0.25 µs |
-|---|---|---|---|
-| 3, rest | 0.0013 | 0 | 0.0048 |
-| 3, 1000 pA step | 0.013 | 0.006 | 0.009 |
-| 3, pair of 45 nS, no spike | 0.26 | 0.13 | 0.07 |
-| 3, pair of 50 nS, spike | 5.7 | 2.9 | 1.5 |
-| 5, 1000 pA step | 0.011 | 0.005 | 0.008 |
-| 5, pair of 45 nS, spike | 17.5 | 9.2 | 4.9 |
+`GOLDWYN_2019` is a setting of the two-compartment model only. The channel
+shifts, temperatures and a rest that is not uniform are refused.
 
-The spikes' differences shrink about in step with the time step, as a
-first-order method's do; they sit on the spike's steep rise. Rest and the step
-do not: they stay under 0.02 mV at every step but grow again at 0.25 µs. The
-soma's largest is 0.24 mV at 1 µs.
+Each compartment is one segment, and every number and every time constant's
+formula is read from the package. The rewrites, all exact in real arithmetic,
+fit the model to NeuroML's own types, so that only time constants need
+ComponentTypes:
+
+- Na is two channels (m⁴h and m⁴), and so is KLT where its z moves (w⁴ and
+  w⁴s, with z = 0.27 + 0.73 s). The two-compartment model's frozen z is a
+  factor of the density.
+- M is the pair of rates behind `uinf` and `tauu`, with 1/0.36 as a fixed Q10.
+- The two-compartment model's resting currents move into the leak's reversal
+  (-62.73 and -89.57 mV at node 3), and its g_C is a resistivity (166.5 Ω·cm at
+  node 3; 22,900 at node 5, where it is no real cytoplasm's).
+
+`tests/test_export_neuroml.py` reads the files back and finds each model's
+`_rhs` to 1e-10 at random states. With the `neuroml` dependency group
+(`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also checks
+the schema and runs every file in EDEN 0.2.3, an independent simulator with a
+fixed time step, a first-order method and single precision. Largest difference
+from `mode="exact"` over all variants and recorded compartments [mV]:
+
+| Protocol | 1 µs | 0.5 µs |
+|---|---|---|
+| Rest | 0.002 | 0.004 |
+| 1000 pA step | 0.06 | 0.03 |
+| EPSG pairs, no spike | 0.26 | 0.13 |
+| EPSG pairs, spike: soma and dendrites | 0.27 | 0.14 |
+| EPSG pairs, spike: axon, two compartments | 17.9 | 9.4 |
+| EPSG pairs, spike: axon, 45 compartments | 34.7 | 18.4 |
+
+With EPSGs the differences halve with the time step, as a first-order method's
+do; the large ones sit on the spike's steep rise, which comes late by more at
+each node down the axon. At rest and in the step they need not shrink: single
+precision rounds the small increments away, and the more so the shorter the
+step. Forward Euler on the model's own right-hand side does the same in single
+precision and not in double.
+
+NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9),
+run by hand for every variant, is within 0.02 mV of `mode="exact"` wherever the
+axon has no branches. On the dendritic variant it is up to 4.2 mV off on a
+spike's rise, by at most 4 µs, for a known reason: the model joins each
+neighbour to the soma through half the soma's axial resistance of its own, and
+NEURON makes the axon and the medial dendrite, at one end of the soma, share
+it. Exact mode with the shared resistance is within 0.02 mV of NEURON, and the
+somatic pair's threshold moves from 42.34 to 42.41 nS.
+
+The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
+from the steady state; the comparisons start both at the steady state. The
+package's own start differs from it by up to 0.3 mV while it settles.
 
 ### Stimuli
 
