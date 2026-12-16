@@ -351,6 +351,11 @@ moves and no computed result moves.
   `msoaxon-core`. One message changes: when more than one `Events` table
   column has the wrong length, the multi-compartment model now names `k`
   first, as the two-compartment model always did.
+- CI: the macOS `msoaxon-fast` wheels build in a workflow of their own,
+  `wheels-macos.yml`, so a lost or queued macOS runner no longer holds up the
+  Linux and Windows wheels on a pull request (#222). Both wheel workflows now
+  also run on pushes to main and nightly. A `v*` tag still builds all five
+  wheels in one run of `wheels.yml` and attaches them to its release.
 
 ### Deprecated
 
