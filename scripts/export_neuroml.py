@@ -10,8 +10,9 @@ PYTHON.md, "NeuroML export", says how the model maps onto NeuroML's types.
 """
 
 import argparse
+import dataclasses
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from xml.sax import saxutils
 
 import numpy as np
@@ -34,6 +35,44 @@ CHANNELS = {
     "kht": ("VK", "k", (("p", 1, constants.pinf, constants.taup),)),
     "ih": ("Vh", "non_specific", (("a", 1, constants.ainf, constants.taua),)),
 }
+
+# What cell() does with each field of TwoCptParams. A field that is in neither
+# of the first two must be at its default, or cell() raises: a setting that
+# the package gains later is then refused, not left out of the files. A test
+# fails until a new field is in one of the three.
+EXPORTED = {
+    *("gNa1", "gNa2", "gKLT1", "gKLT2", "gKHT", "gh1", "gh2", "glk1", "glk2"),
+    *("INa0_1", "INa0_2", "IKLT0_1", "IKLT0_2", "IKHT0", "Ih0_1", "Ih0_2"),
+    *("gC", "cap1", "cap2", "z_rest"),
+    *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
+}
+# the right-hand side does not use them: gC and the rest hold what they set,
+# and IappLoc is where an input enters, which is no part of the cell
+IRRELEVANT = {
+    *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2", "IappLoc"),
+}
+REFUSED = {  # not mapped
+    *("na_vhalf1", "na_vhalf2", "gM1", "gM2", "IM0_1", "IM0_2"),
+    *("gKHT2", "IKHT0_2"),
+}
+
+
+def changed_fields(x: object, known: Set) -> list[str]:
+    """Returns the fields of a dataclass that are not in known nor default.
+
+    A field that declares no default value counts as changed.
+    """
+    out = []
+    for f in dataclasses.fields(x):
+        value = getattr(x, f.name)
+        same = (
+            value is f.default
+            if isinstance(value, np.ndarray)
+            else bool(value == f.default)
+        )
+        if f.name not in known and not same:
+            out.append(f.name)
+    return out
 
 
 def _text(x: object) -> str:
@@ -152,9 +191,16 @@ def channels() -> str:
 
 
 def cell(P: two.TwoCptParams, node: int) -> str:
-    """Returns the cell file for get_params's default result at a node."""
-    if P.has_u or {P.na_vhalf1, P.na_vhalf2} != {two.NA_VHALF_NEG}:
-        raise ValueError("only get_params's default currents are exported")
+    """Returns the cell file for get_params's default currents at a node.
+
+    Raises:
+        ValueError: If a field that is not exported is not at its default.
+    """
+    if changed := changed_fields(P, EXPORTED | IRRELEVANT):
+        raise ValueError(
+            "only get_params's default currents are exported, and these "
+            f"fields are not at their defaults: {', '.join(changed)}"
+        )
     na0 = constants.na_open(1.0, 0.0)  # the non-inactivating fraction
     na = (constants.na_open(1.0, 1.0) - na0, na0)
     # per segment: the conductances in CHANNELS' order [nS], the leak's, the

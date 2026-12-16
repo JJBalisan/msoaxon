@@ -6,8 +6,10 @@ code with msoaxon) against mode="exact", need the `neuroml` dependency group:
 uv run --group neuroml pytest tests/test_export_neuroml.py
 """
 
+import dataclasses
 import functools
 import importlib.util
+import inspect
 import math
 import os
 import pathlib
@@ -203,6 +205,130 @@ def test_only_the_default_currents_are_exported(load_script):
             ex.cell(P, 3)
     with pytest.raises(ValueError, match="not a Boltzmann"):
         ex.sigmoid(C.zinf)  # its floor needs a type of its own
+
+
+# every argument of get_params, with a value that is not its default
+SETTINGS = {
+    "v0": -60.0,
+    "node": 5,
+    "input_node": 2,
+    "model_type": "passive",
+    "r1": 8.5,
+    "tau_est": 0.34,
+    "gC": 30.0,
+    "couple12": 0.8,
+    "couple21": 0.3,
+    "area_ratio": 0.01,
+    "klt1": 0.4,
+    "klt2": 0.4,
+    "h1": 0.2,
+    "h2": 0.2,
+    "na1": 0.01,
+    "gNa2": 500.0,
+    "gKHT": 100.0,
+    "soma_na_vhalf": -77.0,
+    "axon_na_vhalf": -77.0,
+    "klt_to_leak": "slope",
+    "gM1": 3.0,
+    "gM2": 3.0,
+    "klt_to_m": True,
+    "axon_cap_scale": 1.5,
+    "axon_leak_scale": 1.5,
+    "soma_klt_to_m": True,
+    "gKHT2": 150.0,
+}
+
+
+def test_the_exporter_knows_every_field_and_setting(load_script):
+    """Fails when the model gains one, until the exporter deals with it.
+
+    Map a new field in the exporter and add it to EXPORTED, or add it to
+    REFUSED (or IRRELEVANT); give a new setting a value in SETTINGS. The next
+    two tests check what is then written.
+    """
+    ex = load_script("export_neuroml")
+    told = {
+        "fields": ex.EXPORTED | ex.IRRELEVANT | ex.REFUSED,
+        "settings": set(SETTINGS),
+    }
+    has = {
+        "fields": {f.name for f in dataclasses.fields(two.TwoCptParams)},
+        "settings": set(inspect.signature(two.get_params).parameters),
+    }
+    untold = {k: told[k] ^ has[k] for k in has if told[k] != has[k]}
+    assert untold == {}
+
+
+def is_refused(ex, folder, params, node=3):
+    """Whether the cell is refused; if not, its files must give two._rhs."""
+    try:
+        text = ex.cell(params, node)
+    except ValueError as e:
+        assert "default currents" in str(e)  # noqa: PT017
+        return True
+    (folder / "MSO_TwoCpt.cell.nml").write_text(text, encoding="utf-8")
+    (folder / "msoaxon.channels.nml").write_text(
+        ex.channels(), encoding="utf-8"
+    )
+    rhs = read_rhs(folder)
+    rng = np.random.default_rng(86)
+    for _ in range(5):
+        x = np.r_[rng.uniform(-95, 40, 2), rng.uniform(0, 1, 9)]
+        np.testing.assert_allclose(
+            rhs(x),
+            two._rhs(0.0, x, params, "none", None),
+            rtol=1e-10,
+            atol=1e-6,
+        )
+    return False
+
+
+def test_no_field_is_left_out_in_silence(load_script, tmp_path):
+    """Change one field at a time: the files follow, or it is refused."""
+    ex = load_script("export_neuroml")
+    P = two.get_params(-68.0, 3, 1, "active-full")
+    refused = {
+        f.name
+        for f in dataclasses.fields(P)
+        if is_refused(
+            ex,
+            tmp_path,
+            dataclasses.replace(P, **{f.name: getattr(P, f.name) * 1.01 + 0.1}),
+        )
+    }
+    assert refused == ex.REFUSED
+
+
+def test_no_setting_is_left_out_in_silence(load_script, tmp_path):
+    ex = load_script("export_neuroml")
+    plain = {"v0": -68.0, "node": 3, "input_node": 1}
+    plain |= {"model_type": "active-full"}
+    refused = set()
+    for name, changed in SETTINGS.items():
+        kw = plain | {name: changed}
+        if is_refused(ex, tmp_path, two.get_params(**kw), kw["node"]):
+            refused.add(name)
+    assert refused == {
+        *("soma_na_vhalf", "axon_na_vhalf", "gM1", "gM2"),
+        *("klt_to_m", "soma_klt_to_m", "gKHT2"),
+    }
+
+
+def test_a_field_the_exporter_does_not_know_is_refused(load_script):
+    """As #246's h curve would be: a default the model uses, and a change."""
+    ex = load_script("export_neuroml")
+    Later = dataclasses.make_dataclass(
+        "Later",
+        [("new_k", float, 0.1), ("new_fit", tuple, (79.0, 417.0))],
+        bases=(two.TwoCptParams,),
+        frozen=True,
+        eq=False,
+    )
+    P = Later(**vars(two.get_params(-68.0, 3, 1, "active-full")))
+    ex.cell(P, 3)
+    for name, changed in (("new_k", 0.095), ("new_fit", (65.0, 292.0))):
+        with pytest.raises(ValueError, match=f"defaults: {name}$"):
+            ex.cell(dataclasses.replace(P, **{name: changed}), 3)
 
 
 def installed(name):

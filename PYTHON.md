@@ -340,7 +340,10 @@ the frozen z is a factor of the KLT density; the resting currents move into
 the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
 (166.5 Ω·cm at node 3; 22,900 at node 5, where it is no real cytoplasm's). The
 M current, the axonal KHT, shifted Na midpoints and axonal input are not
-exported.
+exported. The exporter raises `ValueError` for any field of `TwoCptParams` that
+it does not export and that is not at its default, including one it does not
+know, and a test fails when the model gains a field or a setting until the
+exporter is told about it.
 
 `tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
 1e-10 at random states, and the model's EPSG. With the `neuroml` dependency
