@@ -7,6 +7,7 @@ returns, in native and exact mode, the mode coming from MSOAXON_MODE.
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Multi, Two, _fast, coincidence as co, multi, synaptic
 
 # (cell, model, v0, the old functions' model_kw for it)
@@ -129,6 +130,22 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
         co.spike_probability(cell, [0.1], th, **site, **kw), p
     )
     assert np.isfinite(w[0]) and 0 < p[0] < 1
+
+    # the old and new names share their code, so check it on single runs
+    def fires(delay, amp):
+        _, x = msoaxon.run(
+            cell, stim, co.START, co.START + delay, amp, co.T_END, **nodes
+        )
+        return np.max(x[:, cell.node - 1] - x[:, 0]) >= co.FACTOR
+
+    stim, nodes = site["stim"], {"input_node": k, "input_node2": k2}
+    assert fires(0.1, 1.02 * th) and not fires(0.1, 0.98 * th)
+    amp, edge = 1.1 * th, w[0] / 2
+    delays = [edge - 0.02, edge + 0.02]
+    assert [fires(d, amp) for d in delays] == [True, False]
+    kw = {"n_trials": 1, "amp_cv": 0.0, "jitter": 0.0, "workers": 1}
+    p = co.spike_probability(cell, delays, amp, **site, **kw)
+    assert p.tolist() == [1.0, 0.0]
 
 
 def test_calibrated_gna2(mode):
