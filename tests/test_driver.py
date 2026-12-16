@@ -602,6 +602,25 @@ def test_another_event_source_is_probed_from_python(monkeypatch):
     assert not searches
 
 
+class PairFirst(synaptic.PairSource):
+    """A PairSource whose pair comes before its pre-pulses, not last."""
+
+    def __call__(self, delay, amp):
+        events = super().__call__(delay, amp)
+        return events[-2:] + events[:-2]
+
+
+def test_a_pair_source_subclass_is_probed_from_python(monkeypatch):
+    # #220: Rust scales the last two events, a subclass may reorder them
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    source = PairFirst(pre=((-0.6, 30.0),))
+    with monkeypatch.context() as m:  # every probe from Python
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        want = coincidence.threshold("two", 0.1, events=source)
+    got = coincidence.threshold("two", 0.1, events=source)
+    assert np.isfinite(want) and got == want
+
+
 def test_a_hold_beyond_the_events_is_refused():
     mem = multi.membrane(-68.0)
     syn = synaptic.SynParams(t_end=8.0, events=(synaptic.Event(5.0),))
