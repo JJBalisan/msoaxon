@@ -44,9 +44,14 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # rebalance, as above.
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
 # 2012 and Ko et al 2016 publish no tau(V), so their presets keep the default
-# one (Baumann's dorsal fit), slow for them (see multi.KHURANA_2012_H). All
-# three are gating only here, unlike multi's: the h fractions h1 and h2 stay,
-# so gh1 and gh2 fall as the resting open fraction rises.
+# one (Baumann's dorsal fit), slow for them (see multi.KHURANA_2012_H).
+# Those two also set the h conductance, as multi's do: gh, the 70 nS Khurana
+# et al measured over the whole cell, so here over both compartments. It
+# stands outside the shared resting conductance, which moves input resistance,
+# time constant and threshold (get_params). Baumann's is gating only: the h
+# fractions h1 and h2 stay, so gh1 and gh2 fall as the resting open fraction
+# rises.
+GH_KHURANA_2012 = 70.0  # [nS]
 BAUMANN_2013_VENTRAL_H = {
     "ih_vhalf": C.IH_VENTRAL_BAUMANN_2013[0],
     "ih_slope": C.IH_VENTRAL_BAUMANN_2013[1],
@@ -55,10 +60,12 @@ BAUMANN_2013_VENTRAL_H = {
 KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
+    "gh": GH_KHURANA_2012,
 }
 KO_2016_H = {
     "ih_vhalf": C.IH_KO_2016[0],
     "ih_slope": C.IH_KO_2016[1],
+    "gh": GH_KHURANA_2012,
 }
 
 # TwoCptParams's fields of GateFits.ih_tau, in its order
@@ -102,8 +109,9 @@ class TwoCptParams:
         VK: K reversal potential of the KHT current [mV].
         EK: K reversal potential of the KLT current [mV].
         gC: Coupling conductance between the compartments [nS].
-        gTot1: Total resting conductance of the soma [nS].
-        gTot2: Total resting conductance of the axon [nS].
+        gTot1: Total resting conductance of the soma [nS], which the
+            shares divide; with get_params's gh set, h is not in it.
+        gTot2: The same for the axon [nS].
         tau1: Soma time constant [ms].
         tau2: Axon time constant [ms].
         cap1: Soma capacitance [pF].
@@ -449,38 +457,76 @@ def _check_open(what: str, knobs: str, x: float, Vr: float) -> None:
         )
 
 
+def _check_gh(
+    gh: float | None, h1: float | None, h2: float | None, model_type: str
+) -> None:
+    """Rejects a fixed h conductance get_params can't use (#246).
+
+    Raises:
+        ValueError: If gh is negative or not finite, given with h1 or h2,
+            which it replaces, or nonzero with a model type without h,
+            which would otherwise run without it and give no sign of it.
+    """
+    if gh is None:
+        return
+    _finite("gh", gh, ">= 0")
+    if h1 is not None or h2 is not None:
+        raise ValueError(
+            "pass gh or the h shares h1 and h2, not both: gh replaces the h "
+            "conductance they give"
+        )
+    if gh and model_type not in ("active-H", "active-full", "active-KLT+H"):
+        raise ValueError(
+            'gh needs a model type with h ("active-H", "active-KLT+H" or '
+            f'"active-full"), got {model_type!r}'
+        )
+
+
 def _h_current(
     g_rest: tuple[float, float],
     Vr: float,
     ih_vhalf: float,
     ih_slope: float,
     ih_tau_fit: tuple[float, ...],
+    gh: float | None,
 ) -> dict[str, float]:
     """Returns TwoCptParams's fields of the h current.
 
     Args:
         g_rest: The soma's and the axon's h conductance at rest [nS]; the
-            maximal conductances are what gives it with this curve.
+            maximal conductances are what gives it with this curve, or
+            gh, split in this proportion.
         Vr: The resting potential [mV].
         ih_vhalf: The activation midpoint [mV].
         ih_slope: Its slope factor [mV].
         ih_tau_fit: The time constant's fit (get_params).
+        gh: The fixed maximal conductance of both together [nS], or None.
 
     Returns:
         Vh, gh1, gh2, Ih0_1, Ih0_2 and the ih_* fields.
 
     Raises:
         ValueError: If ih_vhalf is not finite, if the gate is shut at Vr
-            (_check_open), or from C.gate_fits.
+            and gh is None (_check_open), if gh's resting current overflows,
+            or from C.gate_fits.
     """
     _finite("ih_vhalf", ih_vhalf)
     fits = C.gate_fits(ih_slope, ih_tau_fit)
     Vh = -35.0
     with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
         a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
-    _check_open("h", f"ih_vhalf={ih_vhalf} and ih_slope={ih_slope}", a_rest, Vr)
     h_rest = a_rest * (Vr - Vh)
-    gh1, gh2 = (g / a_rest for g in g_rest)
+    if gh is None:
+        knobs = f"ih_vhalf={ih_vhalf} and ih_slope={ih_slope}"
+        _check_open("h", knobs, a_rest, Vr)
+        gh1, gh2 = (g / a_rest for g in g_rest)
+    else:
+        # no division by a_rest: gh holds whatever the gate does at rest.
+        # A model type without h has g_rest 0, 0 (and gh 0, _check_gh)
+        axon = g_rest[1] / (sum(g_rest) or 1.0)
+        gh1, gh2 = gh * (1.0 - axon), gh * axon
+        if not math.isfinite(gh * (Vr - Vh)):
+            raise ValueError(f"gh={gh!r} gives an infinite h current")
     return {
         "Vh": Vh,
         "gh1": gh1,
@@ -681,6 +727,7 @@ def get_params(
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
     gKHT2: float | None = None,
+    gh: float | None = None,
     ih_vhalf: float = -80.4,
     ih_slope: float = 10.0,
     ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
@@ -763,11 +810,24 @@ def get_params(
             KHT kinetics at V2, its resting current is subtracted as every
             other's and the leak keeps its value, so rest stays at v0. Only
             the model types with KHT have it.
+        gh: A fixed maximal h conductance [nS], >= 0 (#246; default None:
+            from h1 and h2, as TwoCpt.m), the soma's and the axon's
+            together and the same at every v0. It replaces the h the shares
+            give and is split between the compartments as that is (at node
+            3, 1% to the axon; at node 5, whose axon has none, all to the
+            soma), so passing h1 or h2 too is an error. It stands
+            outside the shared resting conductance: the leak and every other
+            current keep the values they have with the default h shares, and
+            the resting h current is subtracted, so rest stays at v0. The
+            resting conductance is then no longer gTot1 and gTot2, which r1
+            and the calibration fixed, so input resistance, time constant,
+            threshold and spike height move, and by an amount that depends on
+            v0. 0 takes h out. Only the model types with h have it.
         ih_vhalf: The h activation midpoint [mV], in both compartments
             (#246; default: Baumann et al 2013's dorsal fit, -80.4).
             gh1 and gh2 come from the fractions h1 and h2 of the resting
-            conductance, so a curve that is more open at v0 gives
-            smaller ones, not more resting h.
+            conductance unless gh is given, so a curve that is more open
+            at v0 gives smaller ones, not more resting h.
         ih_slope: Its slope factor [mV], > 0 (default 10).
         ih_tau_fit: (c, a, v, w) of the h time constant, as
             multi.membrane takes it (default: the dorsal fit's).
@@ -786,7 +846,8 @@ def get_params(
             axon scale that is not finite and > 0, or a gKHT2 that is
             negative, not finite, or nonzero without KHT, or an h fit
             out of range (ih_vhalf, constants.gate_fits) or with the h gate
-            shut at v0.
+            shut at v0 (without gh), or a gh that is negative, not finite,
+            given with h1 or h2, or nonzero without h.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -812,6 +873,7 @@ def get_params(
     _finite("v0", v0)
     _finite("r1", r1, "> 0")
     _finite("tau_est", tau_est, "> 0")
+    _check_gh(gh, h1, h2, model_type)
     if gC is not None and r1 != R1_DEFAULT:
         raise ValueError(
             "pass gC or r1, not both: gC fixes the input resistance"
@@ -894,7 +956,12 @@ def get_params(
         na_vhalf2=na_vhalf2,
         # the h current (#246: its fit)
         **_h_current(
-            (h1 * gTot1, h2 * gTot2), Vr, ih_vhalf, ih_slope, ih_tau_fit
+            (h1 * gTot1, h2 * gTot2),
+            Vr,
+            ih_vhalf,
+            ih_slope,
+            ih_tau_fit,
+            gh,
         ),
         # the KLT and M fields; M only where model_type has KLT (#85)
         **_klt_and_m(
@@ -1278,6 +1345,7 @@ def two_cpt(
     axon_leak_scale: float = 1.0,
     soma_klt_to_m: bool = False,
     gKHT2: float | None = None,
+    gh: float | None = None,
     ih_vhalf: float = -80.4,
     ih_slope: float = 10.0,
     ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
@@ -1392,6 +1460,11 @@ def two_cpt(
         soma_klt_to_m: Swap the soma's KLT for M too (get_params).
         gKHT2: The axon compartment's KHT conductance [nS] (#85; default
             0, none; see get_params).
+        gh: A fixed maximal h conductance [nS] in place of the h shares h1
+            and h2, the soma's and the axon's together (#246; default None).
+            It stands outside the shared resting conductance, so rest stays
+            at v0 but input resistance, time constant, threshold and spike
+            height move (get_params). KHURANA_2012_H and KO_2016_H set 70.
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
@@ -1462,6 +1535,7 @@ def two_cpt(
         axon_leak_scale=axon_leak_scale,
         soma_klt_to_m=soma_klt_to_m,
         gKHT2=gKHT2,
+        gh=gh,
         ih_vhalf=ih_vhalf,
         ih_slope=ih_slope,
         ih_tau_fit=ih_tau_fit,
