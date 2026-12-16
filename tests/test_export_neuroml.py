@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
-from msoaxon import constants as C, two
+from msoaxon import constants as C, synaptic, two
 
 NS = "{http://www.neuroml.org/schema/neuroml2}"
 # The exported protocols as two_cpt's arguments. The coincident pair's exact
@@ -32,9 +32,11 @@ EXACT = {
 }
 
 
-def value(text):
-    """The number of a NeuroML quantity; the units are the writer's."""
-    return float(text.split()[0])
+def value(text, unit):
+    """The number of a NeuroML quantity, which must have the given unit."""
+    number, found = text.split()
+    assert found == unit
+    return float(number)
 
 
 # two_cpt's gates in its state's order, from the third entry on: the segment,
@@ -61,12 +63,14 @@ def read_rhs(folder):
             inf = g.find(f"{NS}steadyState")
             gates[ch.get("id")][g.get("id")] = (
                 int(g.get("instances")),
-                value(inf.get("midpoint")),
-                value(inf.get("scale")),
+                value(inf.get("midpoint"), "mV"),
+                value(inf.get("scale"), "mV"),
                 taus[g.find(f"{NS}timeCourse").get("type")],
             )
     area, ohm = [], 0.0
-    ra = value(cell.find(f".//{NS}resistivity").get("value"))  # [Ohm cm]
+    ra = value(
+        cell.find(f".//{NS}resistivity").get("value"), "ohm_cm"
+    )  # [Ohm cm]
     for seg in cell.iter(f"{NS}segment"):
         near, far = (seg.find(NS + e) for e in ("proximal", "distal"))
         d = float(near.get("diameter"))
@@ -74,7 +78,7 @@ def read_rhs(folder):
         area.append(math.pi * d * length)  # [um^2]
         ohm += ra * 1e4 * (length / 2) / (math.pi * d**2 / 4)
     caps = [
-        value(c.get("value")) * a  # [pF]
+        value(c.get("value"), "F_per_m2") * a  # [pF]
         for c, a in zip(
             cell.iter(f"{NS}specificCapacitance"), area, strict=True
         )
@@ -89,10 +93,10 @@ def read_rhs(folder):
         for d in cell.iter(f"{NS}channelDensity"):
             k = ("soma", "axon").index(d.get("segmentGroup"))
             ch = d.get("ionChannel")
-            g = value(d.get("condDensity")) * area[k] * 1e-3  # [nS]
+            g = value(d.get("condDensity"), "S_per_m2") * area[k] * 1e-3  # [nS]
             for gate, (n, *_) in gates[ch].items():
                 g *= held[k, ch, gate] ** n
-            current[k] += g * (x[k] - value(d.get("erev")))
+            current[k] += g * (x[k] - value(d.get("erev"), "mV"))
         out = [-i / c for i, c in zip(current, caps, strict=True)]
         for k, ch, gate in GATES:
             _, mid, scale, tau = gates[ch][gate]
@@ -112,6 +116,10 @@ def test_the_files_hold_the_right_hand_side(load_script, tmp_path, node):
     )
     rhs = read_rhs(tmp_path)
     P = two.get_params(-68.0, node, 1, "active-full")
+    cell = ET.parse(tmp_path / "MSO_TwoCpt.cell.nml")  # noqa: S314
+    (start,) = cell.iter(f"{NS}initMembPotential")  # of every segment
+    assert start.get("segmentGroup") is None
+    assert value(start.get("value"), "mV") == P.Vrest == -68.0
     rng = np.random.default_rng(86)
     states = [
         np.r_[rng.uniform(-95, 40, 2), rng.uniform(0, 1, 9)] for _ in range(50)
@@ -121,6 +129,23 @@ def test_the_files_hold_the_right_hand_side(load_script, tmp_path, node):
         np.testing.assert_allclose(
             rhs(x), two._rhs(0.0, x, P, "none", None), rtol=1e-10, atol=1e-7
         )
+
+
+def test_the_epsg_is_the_models(load_script):
+    """NeuroML scales an expTwoSynapse by its own peak, not by EPSG_NORM."""
+    text = load_script("export_neuroml").epsg_input((5.0,), 50.0)[0]
+    syn = ET.fromstring(text)  # noqa: S314
+    assert value(syn.get("erev"), "mV") == 0.0
+    rise, decay = (value(syn.get(k), "ms") for k in ("tauRise", "tauDecay"))
+
+    def wave(t):
+        return np.exp(-t / decay) - np.exp(-t / rise)
+
+    # expTwoSynapse's definition, Synapses.xml
+    peak = rise * decay / (decay - rise) * math.log(decay / rise)
+    t = np.array([0.0, 0.01, 0.05, peak, 0.2, 0.5, 1.0, 3.0])
+    got = value(syn.get("gbase"), "nS") * wave(t) / wave(peak)
+    np.testing.assert_allclose(got, 50 * synaptic.epsg_unitary(t), rtol=1e-13)
 
 
 def test_only_the_default_currents_are_exported(load_script):
@@ -142,11 +167,12 @@ def installed(name):
     return pathlib.Path(spec.submodule_search_locations[0])
 
 
-def test_the_files_are_valid_neuroml(load_script, tmp_path):
+@pytest.mark.parametrize("node", [3, 5])
+def test_the_files_are_valid_neuroml(load_script, tmp_path, node):
     schema = installed("neuroml") / "nml" / "NeuroML_v2.3.1.xsd"
     etree = pytest.importorskip("lxml.etree")
     xsd = etree.XMLSchema(etree.parse(schema))
-    load_script("export_neuroml").export(tmp_path)
+    load_script("export_neuroml").export(tmp_path, node=node)
     files = sorted(tmp_path.glob("*.nml"))
     assert len(files) == 6
     for f in files:
@@ -178,30 +204,34 @@ def eden(folder, name):
     return np.loadtxt(folder / f"{name}.dat", unpack=True) * 1e3  # [s], [V]
 
 
-# EDEN steps at a fixed dt with a first-order method, in single precision. Its
-# distance from exact mode therefore halves with dt, down to about 0.01 mV,
-# and 2 v(dt/2) - v(dt) removes the first-order part. The bounds [mV] are
-# (soma, axon) at 0.5 us and then for that extrapolation, about twice what was
-# measured. The axon's are wide above threshold only, where the spike rises
-# steeply and EDEN has the rise 2 to 8 us late.
+# EDEN steps at a fixed dt with a first-order method, in single precision. The
+# spike's difference from exact mode about halves from 1 to 0.5 us, so it is
+# consistent with the step's error, and 2 v(dt/2) - v(dt) estimates the rest.
+# Below about 0.01 mV nothing halves: at 0.25 us rest and the step are further
+# off than at 0.5 us. The bounds [mV] are (soma, axon) at 0.5 us and then for
+# that estimate, about twice what was measured and at least 0.01. The axon's
+# are wide for spikes only, whose steep rise EDEN has a few us late.
 BOUNDS = {
-    "rest": ((0.01, 0.01), (0.01, 0.01)),
-    "step": ((0.015, 0.015), (0.02, 0.02)),
-    BELOW: ((0.1, 0.3), (0.02, 0.03)),
-    ABOVE: ((0.25, 6.0), (0.04, 1.0)),
+    (3, "rest"): ((0.01, 0.01), (0.01, 0.01)),
+    (3, "step"): ((0.015, 0.015), (0.02, 0.02)),
+    (3, BELOW): ((0.1, 0.3), (0.02, 0.03)),
+    (3, ABOVE): ((0.25, 6.0), (0.04, 1.0)),
+    (5, "rest"): ((0.01, 0.01), (0.01, 0.01)),
+    (5, "step"): ((0.015, 0.015), (0.02, 0.02)),
+    (5, BELOW): ((0.1, 18.0), (0.02, 5.0)),  # a spike: 43.41 nS is node 5's
 }
 
 
-@pytest.mark.parametrize("name", list(BOUNDS))
-def test_eden_agrees_with_exact_mode(load_script, tmp_path, name):
+@pytest.mark.parametrize(("node", "name"), list(BOUNDS))
+def test_eden_agrees_with_exact_mode(load_script, tmp_path, node, name):
     ex = load_script("export_neuroml")
     t_end = ex.protocols()[name][1]
     t, x = two.two_cpt(
-        *EXACT[name], 3, "active-full", t_end, -68.0, 1, mode="exact"
+        *EXACT[name], node, "active-full", t_end, -68.0, 1, mode="exact"
     )
     runs = []
     for dt in (0.001, 0.0005):
-        ex.export(tmp_path, dt=dt)
+        ex.export(tmp_path, node=node, dt=dt)
         te, *v = eden(tmp_path, name)
         # at the exact run's own times: its few points are not interpolated
         runs.append(np.transpose([np.interp(t, te, y) for y in v]))
@@ -210,11 +240,11 @@ def test_eden_agrees_with_exact_mode(load_script, tmp_path, name):
     def far(v):
         return np.abs(v - x[:, :2]).max(axis=0)
 
-    plain, extrapolated = BOUNDS[name]
+    plain, extrapolated = BOUNDS[node, name]
     assert (far(fine) < plain).all()
     assert (far(2 * fine - coarse) < extrapolated).all()
     if name in (BELOW, ABOVE):
+        spikes = node == 5 or name == ABOVE
         for v in (x, coarse, fine):
-            assert ((v[:, 1] - v[:, 0]).max() > 10.0) == (name == ABOVE)
-        # halving the step halves the difference: it is the time step's
+            assert ((v[:, 1] - v[:, 0]).max() > 10.0) == spikes
         np.testing.assert_allclose(far(coarse) / far(fine), 2.0, atol=0.2)

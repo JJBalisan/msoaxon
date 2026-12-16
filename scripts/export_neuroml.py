@@ -228,10 +228,14 @@ def cell(P: two.TwoCptParams, node: int) -> str:
         CELL,
         body,
         f"Two-compartment MSO neuron: a soma and one axon compartment (node "
-        f"{node} of the 45-compartment model). The resistivity is not "
-        "cytoplasm's: it gives the two segments the model's coupling "
-        "conductance. The leak reversal potentials hold the currents "
-        f"that flow at {P.Vrest} mV, so they are not measured values either.",
+        f"{node} of the 45-compartment model). The resistivity, {ra:.4g} "
+        "ohm cm, stands for the model's coupling conductance between the two "
+        "segments. It is not a measured value of cytoplasm. The leak "
+        f"reversal potentials hold the currents that flow at {P.Vrest} mV, so "
+        "they are not measured values either. spikeThresh is a placeholder "
+        "that NeuroML requires, not a way to detect spikes: at node 3 the "
+        "axon's spike peaks near -19 mV. The model reads a spike from the "
+        "axon's voltage minus the soma's.",
     )
 
 
@@ -246,8 +250,12 @@ def step_input(start: float, stop: float, amp: float) -> list[str]:
 def epsg_input(onsets: tuple[float, ...], amp: float) -> list[str]:
     """Returns one EPSG of amp [nS] per onset [ms]: two_cpt's "EPSGpair"."""
     rise, decay = synaptic.EPSG_TAU
+    # NeuroML normalises the waveform to a peak of 1 itself; the model divides
+    # by MATLAB's rounded EPSG_NORM, so its peak is 1.8 ppm above 1
+    t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
+    gbase = float(amp * synaptic.epsg_unitary(t_peak))
     return [
-        f'<expTwoSynapse id="epsg" gbase="{amp!r} nS" erev="0 mV" '
+        f'<expTwoSynapse id="epsg" gbase="{gbase!r} nS" erev="0 mV" '
         f'tauRise="{rise!r} ms" tauDecay="{decay!r} ms"/>',
         *(
             f'<timedSynapticInput id="input{i}" synapse="epsg" '

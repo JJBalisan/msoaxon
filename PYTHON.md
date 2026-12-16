@@ -343,16 +343,25 @@ M current, the axonal KHT, shifted Na midpoints and axonal input are not
 exported.
 
 `tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
-1e-10 at random states. With the `neuroml` dependency group (`uv run --group
-neuroml pytest tests/test_export_neuroml.py`) it also checks the schema and
-runs the files in EDEN 0.2.3, an independent simulator, against
-`mode="exact"`. EDEN steps at a fixed time step, first order, in single
-precision: the differences halve with the step, and extrapolated to step 0
-they are 0.01 mV or less, but for the spike's steep rise (0.46 mV in the
-axon). At 0.5 µs, the largest at node 3 are 0.006 mV for the step, 0.05 mV
-(soma) and 0.13 mV (axon) for the pair below threshold, and 0.12 mV and 2.9 mV
-above it, where EDEN has the spike's rise 2 to 8 µs late. The pair's threshold
-is 47.82 nS per EPSG there, against the exact 47.76.
+1e-10 at random states, and the model's EPSG. With the `neuroml` dependency
+group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
+checks the schema and runs the files in EDEN 0.2.3, an independent simulator
+with a fixed time step, a first-order method and single precision. Largest
+difference from `mode="exact"` in the axon [mV]:
+
+| Node, protocol | 1 µs | 0.5 µs | 0.25 µs |
+|---|---|---|---|
+| 3, rest | 0.0013 | 0 | 0.0048 |
+| 3, 1000 pA step | 0.013 | 0.006 | 0.009 |
+| 3, pair of 45 nS, no spike | 0.26 | 0.13 | 0.07 |
+| 3, pair of 50 nS, spike | 5.7 | 2.9 | 1.5 |
+| 5, 1000 pA step | 0.011 | 0.005 | 0.008 |
+| 5, pair of 45 nS, spike | 17.5 | 9.2 | 4.9 |
+
+The spikes' differences shrink about in step with the time step, as a
+first-order method's do; they sit on the spike's steep rise. Rest and the step
+do not: they stay under 0.02 mV at every step but grow again at 0.25 µs. The
+soma's largest is 0.24 mV at 1 µs.
 
 ### Stimuli
 
