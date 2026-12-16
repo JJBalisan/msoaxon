@@ -29,6 +29,7 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use diffsol::error::OdeSolverError;
 use diffsol::matrix::sparsity::MatrixSparsity;
 use diffsol::{
     BdfState, ConstantOp, Context, DiffsolError, FaerContext, FaerSparseLU, FaerSparseMat, FaerVec,
@@ -226,6 +227,21 @@ fn err(e: impl Into<DiffsolError>) -> CoreError {
     CoreError(format!("diffsol: {}", e.into()))
 }
 
+/// Sets `solver`'s stop time. False if diffsol cannot step to it: it is
+/// within 100 EPSILON (|t| + |h|) of the current time (`handle_tstop`),
+/// 1e-13 ms at t = 5. Asking diffsol, not repeating that test, keeps the
+/// two from disagreeing.
+fn arm<'a, R: Model>(
+    solver: &mut impl OdeSolverMethod<'a, Eqn<R>>,
+    stop: f64,
+) -> Result<bool, CoreError> {
+    match solver.set_stop_time(stop) {
+        Ok(()) => Ok(true),
+        Err(DiffsolError::OdeSolverError(OdeSolverError::StopTimeAtCurrentTime)) => Ok(false),
+        Err(e) => Err(err(e)),
+    }
+}
+
 /// The equations diffsol solves: the right-hand side, its pattern, and the
 /// events of the current run.
 struct Eqn<R: Model> {
@@ -260,6 +276,36 @@ impl<R: Model> Eqn<R> {
         for (a, b) in y.iter_mut().zip(f0.iter()) {
             *a = (*a - b) / h;
         }
+    }
+
+    /// Ends `out` at t1, too soon after its last row for diffsol to step
+    /// ([`arm`]), by one Euler step with the rates at t1, where an implicit
+    /// step takes them (a stimulus that switches on at the start is on).
+    /// Over such a step its error, ~dt^2, is below the state's rounding.
+    ///
+    /// A rising crossing inside the step stops the run, as in
+    /// [`Integrator::run`]: the spike's at its root, which is exact since
+    /// the step is linear, the settled one's at t1.
+    fn short_step(&self, out: &mut Run, t1: f64) {
+        let t0 = out.t[out.t.len() - 1];
+        let y0 = out.y[out.y.len() - self.nstates..].to_vec();
+        let mut dy = vec![0.0; self.nstates];
+        self.rhs.eval(t1, &y0, &mut dy);
+        let at = |dt: f64| y0.iter().zip(&dy).map(move |(y, d)| y + dt * d);
+        let (mut t, mut y) = (t1, at(t1 - t0).collect::<Vec<_>>());
+        let (mut g0, mut g1) = ([0.0; 2], [0.0; 2]);
+        self.roots(&y0, t0, &mut g0);
+        self.roots(&y, t1, &mut g1);
+        let rises = |i: usize| g0[i] < 0.0 && g1[i] >= 0.0;
+        if rises(0) {
+            let dt = (t1 - t0) * (g0[0] / (g0[0] - g1[0]));
+            // the output times stay strictly increasing
+            t = (t0 + dt).clamp(t0.next_up(), t1);
+            y = at(dt).collect();
+        }
+        out.stopped = rises(0) || rises(1);
+        out.t.push(t);
+        out.y.extend(y);
     }
 
     /// The two root functions: g[0] the spike's, g[1] the settled one's,
@@ -780,6 +826,10 @@ impl<R: Model> Integrator<R> {
     /// step after it can be at most `max_step`, and should the next step
     /// still be longer the stop time is moved to one `max_step` ahead; the
     /// tolerances are never touched.
+    ///
+    /// Where t1 is too close for diffsol to step to (two breakpoints that
+    /// nearly coincide, or the rest after a hop), one Euler step ends the
+    /// run (`Eqn::short_step`). A `max_step` that short is an error.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -844,7 +894,9 @@ impl<R: Model> Integrator<R> {
         // can return a step longer than a small cap, so the first stop
         // follows the step it chose
         let mut stop = next_stop(solver.state().h, t0);
-        solver.set_stop_time(stop).map_err(err)?;
+        if !arm(&mut solver, stop)? {
+            return self.end_short(out, stop, t1);
+        }
         // the vector the output rows are copied out of (diffsol's vectors
         // lend their slice only to a closure on a mutable operand)
         let mut row = V::zeros(n, ctx);
@@ -881,7 +933,9 @@ impl<R: Model> Integrator<R> {
                 }
             }
             let at_stop = matches!(reason, OdeSolverStopReason::TstopReached) || tt >= stop - 1e-9;
-            if at_stop && stop >= t1 - 1e-9 {
+            // diffsol may pass a hop's stop by the distance it cannot step,
+            // past t1 too where that is more than 1e-9 (t > 4.5e4)
+            if at_stop && (stop >= t1 - 1e-9 || tt >= t1) {
                 push(&mut out, &mut row, t1, solver.state().y);
                 return Ok(out);
             }
@@ -892,9 +946,21 @@ impl<R: Model> Integrator<R> {
             let want = next_stop(solver.state().h, tt);
             if at_stop || root || want != stop {
                 stop = want;
-                solver.set_stop_time(stop).map_err(err)?;
+                if !arm(&mut solver, stop)? {
+                    return self.end_short(out, stop, t1);
+                }
             }
         }
+    }
+
+    /// Ends a run whose `stop` diffsol cannot step to ([`arm`]).
+    fn end_short(&self, mut out: Run, stop: f64, t1: f64) -> Result<Run, CoreError> {
+        if stop < t1 {
+            let t = out.t[out.t.len() - 1];
+            return Err(CoreError(format!("max_step is too short to step at {t}")));
+        }
+        self.problem.eqn.short_step(&mut out, t1);
+        Ok(out)
     }
 
     /// `_solve.integrate`'s loop: solves each segment between consecutive
@@ -2050,5 +2116,142 @@ mod tests {
         let mut dx = [0.0; NSTATES];
         rhs.eval(t_stop, &r.y[r.y.len() - NSTATES..], &mut dx);
         assert!(dx[..2].iter().all(|v| *v < 0.0));
+    }
+
+    // --- segments too short for diffsol to step ------------------------------
+
+    /// Every gap here fails diffsol's stop-time test or just passes it:
+    /// fractions of its 100 EPSILON t0, and one ulp.
+    fn short_ends(t0: f64) -> Vec<f64> {
+        let limit = 100.0 * f64::EPSILON * t0;
+        let mut ends = vec![t0.next_up()];
+        ends.extend([0.01, 0.3, 0.99, 1.01, 3.0].map(|f| t0 + f * limit));
+        ends
+    }
+
+    fn segments_around<R: Model>(it: &mut Integrator<R>, y0: &[f64], t0: f64, end: f64) -> Run {
+        let free = Events::default();
+        let edges = [t0, end, t0 + 0.5];
+        it.run_segments(y0, &edges, TOL, TOL, 0.1, H0, &free)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_segment_too_short_to_step_ends_on_its_edge() {
+        fn check<R: Model>(rhs: R, y0: &[f64]) {
+            let n = y0.len();
+            let mut it = Integrator::new(rhs.clone()).unwrap();
+            for t0 in [1e-3, 5.0, 500.0, 1e5] {
+                let whole = it
+                    .run(y0, t0, t0 + 0.5, TOL, TOL, 0.1, H0, &Events::default())
+                    .unwrap();
+                for end in short_ends(t0) {
+                    let r = segments_around(&mut it, y0, t0, end);
+                    assert_eq!(r.t[..2], [t0, end]);
+                    assert_eq!(*r.t.last().unwrap(), t0 + 0.5);
+                    assert!(r.t.windows(2).all(|w| w[0] < w[1]), "{t0}, {end}");
+                    // the state has moved by its rate over the gap
+                    let mut dy = vec![0.0; n];
+                    rhs.eval(end, y0, &mut dy);
+                    for (j, d) in dy.iter().enumerate() {
+                        let want = y0[j] + (end - t0) * d;
+                        assert!((r.y[n + j] - want).abs() < 1e-12 * (1.0 + want.abs()));
+                    }
+                    let last = |r: &Run| r.y[r.y.len() - n..].to_vec();
+                    for (a, b) in last(&r).iter().zip(last(&whole)) {
+                        assert!((a - b).abs() < 1e-5, "{t0}, {end}: {a} {b}");
+                    }
+                }
+            }
+            // from 0 the limit is diffsol's step alone
+            for end in [f64::MIN_POSITIVE, 1e-20, 1e-15] {
+                let r = segments_around(&mut it, y0, 0.0, end);
+                assert_eq!((r.t[1], *r.t.last().unwrap()), (end, 0.5));
+            }
+        }
+        check(step_model(-5000.0), &state());
+        check(
+            two(1.0, &spec("step", 0.0, 1e6, 5000.0)),
+            &two_y0(-60.0, -65.0),
+        );
+    }
+
+    #[test]
+    fn events_stop_a_run_inside_a_segment_too_short_to_step() {
+        let mut it = Integrator::new(step_model(-5000.0)).unwrap();
+        let (y0, t0) = (state(), 5.0);
+        // 0.3 and 0.99 of the limit: too short for diffsol, yet with times
+        // inside
+        for &end in &short_ends(t0)[2..4] {
+            let free = segments_around(&mut it, &y0, t0, end);
+            // the voltage that rises most against the soma's
+            let rise = |col: usize| diff(&free, col)[1] - diff(&free, col)[0];
+            let axon_col = (1..45).max_by(|&a, &b| rise(a).total_cmp(&rise(b)));
+            let axon_col = axon_col.unwrap();
+            let d = diff(&free, axon_col);
+            assert!(d[1] > d[0] + 1e-12);
+            let ev = |factor: f64| Events {
+                spike: Some(Spike { axon_col, factor }),
+                settled: None,
+            };
+            let ends = |it: &mut Integrator, edges: &[f64], ev: &Events| {
+                it.run_segments(&y0, edges, TOL, TOL, 0.1, H0, ev).unwrap()
+            };
+            // as the first segment and as the last one, where the decision
+            // needs the stop before t_end
+            let spike = ev(0.5 * (d[0] + d[1]));
+            for edges in [&[t0, end, 5.5][..], &[t0, end]] {
+                let r = ends(&mut it, edges, &spike);
+                assert!(r.stopped && r.t.len() == 2, "{end}: {:?}", r.t);
+                assert!(t0 < r.t[1] && r.t[1] < end);
+                assert!((diff(&r, axon_col)[1] - spike.spike.unwrap().factor).abs() < 1e-12);
+                assert!(r.decision(N, &spike.spike.unwrap(), end).0);
+            }
+            // a crossing above the segment's end is left to the next one
+            let r = ends(&mut it, &[t0, end, 5.5], &ev(d[1] + 1e-6));
+            assert!(r.stopped && r.t.len() > 2);
+        }
+        // both V fall once the gates have relaxed: settled when t_off passes
+        let mut it = Integrator::new(two(1.0, &TwoStimSpec::default())).unwrap();
+        let free = Events::default();
+        let r = it.run(&two_y0(-55.0, -55.0), 4.9, 5.0, TOL, TOL, 0.1, H0, &free);
+        let y = r.unwrap().y;
+        let high = &y[y.len() - NSTATES..];
+        let settled = Settled {
+            t_off: 5.0 + 5e-14,
+            axon_col: 1,
+            threshold: 1e9,
+        };
+        let ev = Events {
+            spike: None,
+            settled: Some(settled),
+        };
+        let edges = [5.0, 5.0 + 9e-14, 6.0];
+        let r = it
+            .run_segments(high, &edges, TOL, TOL, 0.1, H0, &ev)
+            .unwrap();
+        assert!(r.stopped);
+        assert_eq!(r.t, edges[..2]);
+    }
+
+    #[test]
+    fn a_rest_after_a_hop_too_short_to_step_ends_on_t1() {
+        // at t0 = 1e5 diffsol cannot step 2.2e-9, more than the 1e-9 within
+        // which a run snaps to t1; h0 above the cap makes the first step a hop
+        let (t0, cap) = (1e5, 1e-6);
+        let mut it = Integrator::new(model()).unwrap();
+        for rest in [-5e-10, 5e-10, 1.2e-9, 1.6e-9, 2e-9, 3e-9] {
+            let t1 = t0 + cap + rest;
+            let free = Events::default();
+            let r = it
+                .run(&state(), t0, t1, TOL, TOL, cap, 2.0 * cap, &free)
+                .unwrap();
+            assert_eq!(*r.t.last().unwrap(), t1);
+            assert!(r.t.windows(2).all(|w| w[0] < w[1]), "{rest}: {:?}", r.t);
+        }
+        // a cap diffsol cannot step is an error, not a hang
+        let free = Events::default();
+        let e = it.run(&state(), t0, t0 + 1.0, TOL, TOL, 1e-9, H0, &free);
+        assert!(e.unwrap_err().0.contains("max_step is too short"));
     }
 }

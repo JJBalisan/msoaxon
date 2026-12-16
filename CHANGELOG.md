@@ -349,6 +349,16 @@ moves and no computed result moves.
 
 ### Fixed
 
+- Native mode no longer fails when two breakpoints nearly coincide. Onsets
+  more than 0 but less than about 1e-13 ms apart at t = 5 raised
+  `RuntimeError: integration failed on [...]: ... Stop time is at the
+  current state time`, because diffsol cannot step to a stop time within
+  100 eps (|t| + |h|) of the current one. The minimiser behind
+  `coincidence.lowest_threshold` can try such delays, which stopped the full
+  `scripts/inhibition_window.py`. The Rust integrator now crosses a segment
+  that short with one Euler step, events included. The breakpoints are
+  still Python's, and every run that worked keeps its steps bit for bit.
+
 - `PYTHON.md`'s initiation-site table gave 350 Hz at `gE` 1.04e8 as 1%
   (201 spikes). The sweep finds 1 distal spike in 201, 0.5%, which rounds
   to 0% as the table's other cells do; it now reads 0%. Nothing computed
