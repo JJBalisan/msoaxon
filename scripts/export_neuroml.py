@@ -147,22 +147,30 @@ class Variant:
 DENDRITES = multi.with_dendrites()
 _GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 _GOLDWYN_V0 = two.GOLDWYN_2019["v0"]
-# KLT of the axon compartment (two) or of the AIS (multi) swapped for M of the
-# same maximal conductance, as both models' Kv7 studies do (#85)
+# two: the axon compartment's KLT swapped for M of the same maximal conductance
 _TWO_M = {"klt_to_m": True}
-_MULTI_M = {
+_TWO_M_NOTE = (
+    " Setting: axonal KLT-to-M substitution. It does not reproduce the "
+    "deprivation scenario of msoaxon's scripts/kv7_deprivation.py, which also "
+    "raises the capacitance and leak there."
+)
+# multi: the "deprived" case of scripts/kv7_deprivation.py (#85)
+_KV7 = {
     "ais_klt_scale": 0.0,
     "ais_m_density": float(constants.G_KLT[1]),
+    "ais_cap_scale": 1.5,
+    "ais_leak_scale": 1.5,
     "rebalance_rest": True,
 }
-_NOT_KV7 = (
-    " It does not reproduce the deprivation scenario of msoaxon's "
-    "scripts/kv7_deprivation.py, which also raises the capacitance and leak "
-    "there."
-)
-_TWO_M_NOTE = " Setting: axonal KLT-to-M substitution." + _NOT_KV7
-_MULTI_M_NOTE = (
-    " Setting: AIS KLT-to-M substitution, rebalanced rest." + _NOT_KV7
+_KV7_NOTE = (
+    " Setting: the Kv7 deprivation scenario of msoaxon's "
+    "scripts/kv7_deprivation.py. In the axon initial segment (AIS), M "
+    "replaces KLT, and the capacitance and leak are 1.5 times the model's. "
+    "This is msoaxon's version of the scenario in Jing et al. 2025 "
+    "(doi:10.1007/s10827-025-00902-9), not a reproduction of their model. "
+    "M's maximal conductance density is that of the KLT it replaces, not a "
+    "value of theirs. The AIS's leak reversal potential follows from "
+    "rebalancing the rest and is not a measured value."
 )
 _SCOTT_TWO, _SCOTT_MULTI = two.SCOTT_2010_NA, multi.SCOTT_2010_NA
 VARIANTS = {
@@ -180,19 +188,19 @@ VARIANTS = {
     ),
     "multi": Variant("multi", (43.0, 51.0)),
     "multi_scott_na": Variant("multi", (48.0, 58.0), _SCOTT_MULTI),
-    "multi_ais_klt_to_m": Variant(
-        "multi", (43.0, 51.0), _MULTI_M, setting=_MULTI_M_NOTE
+    "multi_kv7_deprivation": Variant(
+        "multi", (43.0, 51.0), _KV7, setting=_KV7_NOTE
     ),
     "dendrites": Variant("dendrites", (38.0, 45.0), bilateral=(53.0, 62.0)),
     "dendrites_scott_na": Variant(
         "dendrites", (44.0, 53.0), _SCOTT_MULTI, bilateral=(63.0, 77.0)
     ),
-    "dendrites_ais_klt_to_m": Variant(
+    "dendrites_kv7_deprivation": Variant(
         "dendrites",
         (38.0, 45.0),
-        _MULTI_M,
+        _KV7,
         bilateral=(53.0, 62.0),
-        setting=_MULTI_M_NOTE,
+        setting=_KV7_NOTE,
     ),
 }
 
@@ -307,10 +315,13 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
         raise ValueError("a rest that is not uniform is not exported")
     morph = mem.morph
     n_d = morph.n - constants.N_CPT
+    key = morph.key
+    while key[0] == "ais":  # scaled AIS: the key holds the morphology's own
+        key = key[1]
     length = np.r_[
         np.sqrt(morph.sa[0] / np.pi),  # as Constants.m and with_dendrites
         constants.L[1:],
-        np.full(n_d, morph.key[1] / morph.key[3]) if n_d else [],
+        np.full(n_d, key[1] / key[3]) if n_d else [],
     ]
     diameter = morph.sa / (np.pi * length)
     half = length / 2 / (np.pi * diameter**2 / 4)  # [1/um]

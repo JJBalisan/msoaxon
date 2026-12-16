@@ -336,13 +336,17 @@ and above threshold. The dendritic variant also has one EPSG in each dendrite.
 | Model | Variants |
 |---|---|
 | Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; axonal KLT-to-M substitution (`klt_to_m`) |
-| 45 compartments | default; `SCOTT_2010_NA`; AIS KLT-to-M substitution, rebalanced rest: M at the maximal conductance KLT had |
+| 45 compartments | default; `SCOTT_2010_NA`; the Kv7 deprivation scenario |
 | 45 compartments with `with_dendrites()` | the same three |
 
-`GOLDWYN_2019` is a setting of the two-compartment model only. The M variants
-do not reproduce `scripts/kv7_deprivation.py`, which also raises the
-capacitance and leak. Channel shifts, temperatures and a rest that is not
-uniform are refused.
+`GOLDWYN_2019` is a setting of the two-compartment model only. The Kv7 variants
+are the "deprived" case of `scripts/kv7_deprivation.py`: M for KLT in the AIS at
+KLT's maximal conductance, the AIS's capacitance and leak × 1.5, and the rest
+rebalanced, which puts the AIS's leak reversal at +293 mV (not a measured
+value). They are this repository's version of the scenario in Jing et al. 2025,
+not a reproduction of their model. The two-compartment `klt_to_m` variants only
+swap the channel. Channel shifts, temperatures and a rest that is not uniform
+are refused.
 
 Each compartment is one segment, and every number and every time constant's
 formula is read from the package. The rewrites, all exact in real arithmetic,

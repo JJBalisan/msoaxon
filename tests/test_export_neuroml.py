@@ -27,9 +27,11 @@ from msoaxon import constants as C, multi, synaptic, two
 NS = "{http://www.neuroml.org/schema/neuroml2}"
 NA = "na_inactivating"
 DENDRITES = multi.with_dendrites()
-M_AIS = {
+KV7 = {  # scripts/kv7_deprivation.py's "deprived" case
     "ais_klt_scale": 0.0,
-    "ais_m_density": C.G_KLT[1],
+    "ais_m_density": 1.55,
+    "ais_cap_scale": 1.5,
+    "ais_leak_scale": 1.5,
     "rebalance_rest": True,
 }
 
@@ -55,10 +57,10 @@ MODELS = {
     "two_node5_klt_to_m": lambda: two_model(5, klt_to_m=True),
     "multi": multi_model,
     "multi_scott_na": lambda: multi_model(**multi.SCOTT_2010_NA),
-    "multi_ais_klt_to_m": lambda: multi_model(**M_AIS),
+    "multi_kv7_deprivation": lambda: multi_model(**KV7),
     "dendrites": lambda: multi_model(DENDRITES),
     "dendrites_scott_na": lambda: multi_model(DENDRITES, **multi.SCOTT_2010_NA),
-    "dendrites_ais_klt_to_m": lambda: multi_model(DENDRITES, **M_AIS),
+    "dendrites_kv7_deprivation": lambda: multi_model(DENDRITES, **KV7),
 }
 # not in the deposit: every optional current of the two-compartment model
 EXTRA = {
@@ -453,6 +455,49 @@ def test_the_axial_coupling_is_the_models(ex, tmp_path, name, rule):
     # in NEURON its axon and medial dendrite still share that much
     scale = np.sqrt(np.outer(np.diag(want), np.diag(want)))
     np.testing.assert_allclose(got / scale, want / scale, rtol=0, atol=1e-7)
+
+
+@pytest.mark.parametrize("family", ["multi", "dendrites"])
+def test_the_deprived_ais(ex, tmp_path, family):
+    """The AIS's values against the default's and the rebalanced leak."""
+
+    def ais(variant):
+        ex.export(tmp_path / variant, ex.VARIANTS[variant])
+        (path,) = (tmp_path / variant).glob("*.cell.nml")
+        cell = ET.parse(path).getroot()  # noqa: S314
+        groups = read_segments(cell).groups
+        both = []
+        for k in (1, 2):
+            (cap,) = (
+                value(c.get("value"), "F_per_m2")
+                for c in cell.iter(f"{NS}specificCapacitance")
+                if k in groups[c.get("segmentGroup")]
+            )
+            density = {
+                d.get("ionChannel"): (
+                    value(d.get("condDensity"), "S_per_m2"),
+                    value(d.get("erev"), "mV"),
+                )
+                for d in cell.iter(f"{NS}channelDensity")
+                if k in groups[d.get("segmentGroup")]
+            }
+            both.append((cap, density))
+        assert both[0] == both[1]
+        return both[0]
+
+    cap, density = ais(f"{family}_kv7_deprivation")
+    cap0, density0 = ais(family)
+    assert cap == pytest.approx(1.5 * cap0, rel=1e-12)
+    assert density["leak"][0] == pytest.approx(
+        1.5 * density0["leak"][0], rel=1e-12
+    )
+    assert density["kv7"] == (pytest.approx(1550.0, rel=1e-12), multi.V_K)
+    klt = density0["klt"][0] + density0["klt_inactivating"][0]
+    assert density["kv7"][0] == pytest.approx(klt, rel=1e-12)
+    assert not {"klt", "klt_inactivating"} & density.keys()
+    vlk = MODELS[f"{family}_kv7_deprivation"]().vlk
+    assert density["leak"][1] == vlk[1] == vlk[2]
+    assert vlk[1] == pytest.approx(292.5, abs=0.1)
 
 
 def test_what_has_no_mapping_is_refused(ex):
