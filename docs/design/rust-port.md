@@ -6,7 +6,7 @@ kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6
 and Q4 went against this plan's first recommendation, and sections 3-6
 follow the answers.
 
-## Progress (10 Dec 2026)
+## Progress (16 Dec 2026)
 
 Rows of the PR table in section 4 and the PRs that carried them:
 
@@ -22,10 +22,14 @@ Rows of the PR table in section 4 and the PRs that carried them:
 | 8 | #194 | 14d | #208, #211 |
 | 9 | #198 | 15a | #207 |
 | 10 | #199 | 15b | #209, #212, #213, #214, #216, #217 |
-| 10b | skipped | 15c, 16 | not started |
+| 10b | skipped | 15c | #231, #234, #238 |
+|  |  | 16 | #233 |
 
-Open follow-ups: #220 (`PairSource` subclass assumption), #222 (macOS CI
-runners). The coverage gate counts the
+Follow-ups closed before 1.13.0: #219 (test gaps, #237), #220 (`PairSource`
+subclass assumption, #236), #222 (macOS CI runners, #235), and native
+mode's failure on nearly coincident breakpoints (#239). Open: #240 (tests
+for `input_node2`), #241 (`batch` starting a pool in each worker) and #242
+(spike events at the edge of a step). The coverage gate counts the
 pure-Python and native jobs together since #223, and the pure-Python
 macOS and Windows jobs have 20 minutes since #224.
 

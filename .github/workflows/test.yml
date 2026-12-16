@@ -41,9 +41,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       # the slow script tests don't depend on the Python version: run them on 3.12 only
-      # the 95% gate (pyproject.toml) is the coverage job's, on this job's
+      # the 95% gate is the coverage job's, on this job's
       # 3.12 data combined with pytest-fast's: native-only lines run there
-      - run: uv run pytest -q --cov --cov-report=term --cov-fail-under=0 ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
+      - run: uv run pytest -q --cov --cov-report=term ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.12'
@@ -199,7 +199,7 @@ jobs:
             print(f"self_check {sc}; threshold(delay 0.1) {th}")
       # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
       # would rename this job's check)
-      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report= --cov-fail-under=0' || '' }}
+      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report=' || '' }}
         env:
           MPLBACKEND: Agg
       - if: matrix.os == 'ubuntu-24.04'
@@ -220,7 +220,7 @@ jobs:
 
   # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
   # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
-  # fail_under applies to their combined data. Runs even when another
+  # the 95% gate applies to their combined data. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not skip it;
   # a missing data file fails it.
   coverage:
@@ -244,5 +244,5 @@ jobs:
       - name: Coverage summary
         run: |
           echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
-          uv run coverage report --format=markdown --no-skip-covered --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
-      - run: uv run coverage report
+          uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
+      - run: uv run coverage report --fail-under=95

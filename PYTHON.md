@@ -11,7 +11,7 @@ for future changes.
 ```bash
 uv sync                                                    # or: uv sync --extra fast (Rust, below)
 uv run pytest                                              # the tests, in parallel (-n 0: serially)
-uv run pytest --cov                                        # plus line + branch coverage (as CI)
+uv run pytest --cov                                        # plus line + branch coverage (CI gates 95% on this + the Rust run)
 uv run scripts/combine_all.py --stim EPSGpair --node 3     # Combine_all.m
 uv run scripts/making_threshold_graphs.py --node 3         # Making_Threshold_graphs.m
 uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the repo's jpgs
@@ -33,7 +33,7 @@ instead of minutes; the numbers are for smoke tests, not results.
 | `msoAxon.m` | `msoaxon/multi.py` → `mso_axon(...)` |
 | `Synaptic.m` | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
 | `Spiking.m` | `msoaxon/spiking.py` |
-| `BinarySearch.m` | `msoaxon/threshold.py` → `binary_search(...)` |
+| `BinarySearch.m` | `msoaxon/threshold.py` → `halving_threshold(...)` |
 | `Graphing.m` | `msoaxon/plotting.py` → `graphing(graph, ...)` |
 | `Combine_all.m`, `Making_Threshold_graphs.m` | `scripts/` |
 
@@ -52,15 +52,15 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_solve.py` | the ode15s stand-in: segmented BDF, pre-stimulus cache, spike stop |
 | `msoaxon/_dispatch.py` | `run_model` / `spikes`: one entry point for `model="multi"` or `"two"` |
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
-| `msoaxon/_bisect.py` | the predictive search behind `coincidence.threshold`, `coincidence.window` and `somatic.rheobase` |
-| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites, `model_kw` passes model options such as `morph` |
+| `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
+| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites; the cell carries the model's options, such as `Multi(morph=...)` |
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
 | `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
 | `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
 
-## The new API (in progress)
+## The new API
 
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
@@ -111,9 +111,12 @@ In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 `epsg_resonance_scan` (both `ThresholdResonance`),
 `sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
 They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
-the reference. Each returns exactly what its old function returns. The old
+the reference. `threshold.binary_search` (`BinarySearch.m`) →
+`halving_threshold` keeps its old arguments, `model_kw` included: it runs
+both models, so it takes no cell.
+Each returns exactly what its old function returns. The old
 names still work until 2.0.0, and a call from outside msoaxon warns
-`DeprecationWarning` naming the new one; `_dispatch.run_model` is
+`DeprecationWarning` naming the new one; so does `_dispatch.run_model`,
 `msoaxon.run`'s old name.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
@@ -123,7 +126,10 @@ the cell's fields, `seed`, the result's fields (or `value` for a float) and
 `np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
 the quantity's `seed=` when it takes one (None in the row otherwise), so
 the rows do not depend on `workers` and `quantity(cells[i],
-seed=rows[i]["seed"], **kw)` reruns row i.
+seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
+quantity that has `workers` of its own (`spike_probability`) runs
+in-process by default, so `batch` starts one pool, not one more per worker;
+with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
 
 ```python
 rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
@@ -294,7 +300,7 @@ default 0) adds it (#85, for Jing et al. 2025's model, which has KHT in the
 AIS): its gate p2 has the soma's KHT kinetics at V2 and comes after u1, u2,
 which are then there whatever `gM1`, `gM2` are (14 states); its resting
 current is subtracted and the leak keeps its value, so rest stays at v0.
-`coincidence.calibrate_gna2` finds the g_Na2 that
+`coincidence.calibrated_gna2` finds the g_Na2 that
 gives a target threshold at any node and v0 (see "Quirks kept on purpose").
 The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
@@ -381,12 +387,14 @@ index). To enable it:
 The first upload of a version is final: PyPI never accepts the same file
 name twice, so a re-run of a published tag fails at the upload.
 
-`mso_axon(..., mode=...)` picks the right-hand side; `_dispatch.run_model`
-passes `mode` on, so it also works in `model_kw`
-(`coincidence.threshold("multi", 0.1, model_kw={"mode": "exact"})`) and
-`measure.passive_step(..., mode=...)`. `two_cpt(..., mode=...)` takes the same
-modes (#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and the table below
-holds for it with `two._rhs` in place of `multi._rhs`.
+`MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
+(API7 (a)): `MSOAXON_MODE=exact` runs
+`coincidence.coincident_threshold(msoaxon.Multi(), 0.1)` on the reference.
+`mso_axon(..., mode=...)` and `two_cpt(..., mode=...)` keep the argument, and
+so do the deprecated old names until 2.0.0 (`coincidence.threshold("multi",
+0.1, model_kw={"mode": "exact"})`). Both models take the same modes
+(#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and
+the table below holds for it with `two._rhs` in place of `multi._rhs`.
 
 | `mode` | Right-hand side |
 |---|---|
@@ -466,12 +474,14 @@ SUNDIALS or SuiteSparse) instead of scipy's. It is the default whenever the
 extension is installed (#106); `mode="fast"` keeps scipy's BDF over the same
 right-hand side and `mode="exact"` the numpy reference, by argument or
 `MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
-[a, b]: diffsol: ...")`, as scipy's does.
+[a, b]: diffsol: ...")`, as scipy's does. diffsol gives up on the 51st Newton
+failure of a whole solve, which a long run can reach although every step
+recovers (#245), so native applies that limit to each step instead.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
-and builds the two event closures; `_solve.integrate` hands
-every segment after the cached prefix to `_fast.Native.run_segments`, one call
-to `msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
+and builds the two event closures; `_solve.integrate` hands every segment after
+the cached prefix to `_fast.Native.run_segments`, one call to
+`msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
 Rust then runs the segment loop: each segment from the last state of the one
 before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
@@ -479,35 +489,37 @@ start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_fast.Integrator.quiet_prefix`,
 `rust/msoaxon-core/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
-compared by their bits. The dict keeps its own 64 for fast and exact mode, so
-a process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
+compared by their bits. The dict keeps its own 64 for fast and exact mode, so a
+process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
 `_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
-(spiked, peak, t_last), so no trajectory crosses the binding. The
-EPSG-pair searches of `coincidence.threshold` (and `threshold_curve`) go
-further still: their runs differ only in the amplitude, so Python sets up one
-run (`_dispatch.search`) and Rust runs the whole search
-(`Integrator.smallest_crossing`), setting each probe's amplitude on the same
-right-hand side, with the values of `_bisect.smallest_crossing` over
-`response` to the bit; `threshold.binary_search`'s halving searches
-(`Integrator.halving`), `somatic.rheobase`'s step search and
-`resonance`'s sine and EPSG-train thresholds likewise. `coincidence.window`'s delay search is run
-the same way (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
+(spiked, peak, t_last), so no trajectory crosses the binding. The EPSG-pair
+searches of `coincidence.coincident_threshold` (and
+`coincident_threshold_curve`) go further still: their runs differ only in the
+amplitude, so Python sets up one run (`_dispatch.search`) and Rust runs the
+whole search (`Integrator.smallest_crossing`), setting each probe's amplitude
+on the same right-hand side, with the values of `_bisect.smallest_crossing`
+over `response` to the bit; `threshold.halving_threshold`'s halving searches
+(`Integrator.halving`), `somatic.rheobase_current`'s step search and
+`resonance`'s sine and EPSG-train thresholds likewise.
+`coincidence.coincidence_window`'s delay search is run the same way
+(`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would, and
-`probability_trials`' pair trials run 16 to a call (`Integrator.pair_trials`),
+`spike_probability`'s pair trials run 16 to a call (`Integrator.pair_trials`),
 each moving both onsets and solving its own quiet prefix. An event-driven
-search (`events=`, `window_edges`, `best_delay`) still probes from Python,
-except a `coincidence.threshold` over a `synaptic.PairSource` (as
-`prepulse_thresholds` runs): Rust holds its pre-pulses and IPSG at their
-peaks while each probe sets the pair's (`Integrator.hold_events`).
-`coincidence.trial_spikes`' trials run in Rust a task at a time
-(`Integrator.event_trials`): each sets its event list on one run and
-rebuilds the edges, quiet prefix and settled stop as Python would.
-`initiation.find_spikes`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and
-so does `coincidence.half_width` (`half_width`, numpy's width or error). The
-integrator is built once per right-hand side and reused for every
+search (`events=`, `coincidence_window_edges`, `lowest_threshold`) still probes
+from Python, except a `coincident_threshold` over a `synaptic.PairSource` (as
+`prepulse_coincident_thresholds` runs): Rust holds its pre-pulses and IPSG at
+their peaks while each probe sets the pair's (`Integrator.hold_events`).
+`coincidence.spiking_trials`' trials run in Rust a task at a time
+(`Integrator.event_trials`): each sets its event list on one run and rebuilds
+the edges, quiet prefix and settled stop as Python would.
+`initiation.spike_sites`, which reads where each spike started from a run's
+traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and so
+does `coincidence.threshold_curve_width` (`half_width`, numpy's width or
+error) for a float margin and one-dimensional curves; any other input stays in
+numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
@@ -621,54 +633,81 @@ search decision that the settled stop changes.
 
 ## Port contract
 
-[Issue #28](https://github.com/JJBalisan/msoaxon/issues/28)
-plans a Rust port with its own integrator; Python stays the reference. What the
-tests hold a new integrator to:
+[Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
+a Rust crate (plan: `docs/design/rust-port.md`; decisions:
+`docs/design/rust-port-decisions.md`). The crate is the primary interface
+and Python is a front end over it (A2); `mode="exact"`, the numpy and scipy
+code, stays the reference until 2.0.0 removes it with the old API names
+(A3, D3a, N1a).
+
+**Layout.** `rust/msoaxon-core` holds the models and everything that runs
+them, with no pyo3 (`cargo tree -p msoaxon-core` shows none): both
+right-hand sides and their analytic Jacobians (`core.rs`, `two.rs`), the
+BDF integrator and the whole-run driver (`integrate.rs`), the segment rules
+(`segments.rs`: breakpoints, input end, the quiet-prefix test), the
+quiet-prefix cache (`quiet.rs`), the searches (`searches.rs`: the
+predictive and halving searches behind `coincident_threshold`,
+`rheobase_current`, `halving_threshold` and the resonance thresholds), the
+not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
+(`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
+and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
+`msoaxon_fast`, built by maturin as the `fast` extra. What stays in Python
+by decision: plotting, the builders (`multi.membrane`, `two.get_params`,
+`synaptic`), the scripts (A7, D5); the Synaptic tables and every seed,
+drawn in Python and passed to the crate as inputs (A6); `measure`, which
+only reads finished runs (row 13, dropped); and the event-source searches
+`lowest_threshold` and `coincidence_window_edges`, whose probes call a
+Python callable (row 10b, skipped).
+
+**Parity.** Native mode, the crate, is held to the reference by the checks
+P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
+approved (D8). `scripts/parity.py` writes the reference fixtures with their
+provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
+the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
+checks native against them (`uv sync --extra fast`, then `uv run pytest
+tests/test_parity.py -n 0 -rxXs`). Two checks tighten
+the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
+for the two-compartment model only (the 45-compartment one stays at 1e-8),
+and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
+reference is `scripts/publish_tables.py`'s native run.
 
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
 (`_dv` against `_rhs`, bit for bit), the step-time prefix checks in
-`tests/test_analysis.py` and `tests/test_coverage.py` (events must never alter
-the steps, as scipy's do not), the default-membrane check in
-`tests/test_somatic.py`, and `tests/test_solve.py`.
+`tests/test_analysis.py` and `tests/test_coverage.py` (events must never
+alter the steps), the default-membrane check in `tests/test_somatic.py`,
+and `tests/test_solve.py`.
 
-**Retire or move:** the bitwise tests in `tests/test_fast.py` compare the Rust
-RHS with the numpy one through scipy, so they become an RHS-only comparison.
-`tests/test_golden.py`'s exact `t_last ==` needs the port to land on `t_end`.
+**Can flip with another step sequence** (JJ decides, nobody loosens; A9):
+the 28 jpg-grid halvings in `tests/test_coverage.py`, the sine search's
+one-flip budget in `tests/test_analysis.py` (rel 2e-4) and
+`tests/test_scripts.py` (rel 1e-3, one step of its rounding to 10), and
+the somatic table in `tests/test_somatic.py`. The four-digit
+`passive_step` pins in `tests/test_measure.py` and `tests/test_analysis.py`
+run `mode="exact"`: their response is a microvolt difference of two runs,
+and native's steps move `rin_peak` by about 1e-3, past those digits but not
+the published ones.
 
-**Can flip with another step sequence** (JJ decides, nobody loosens): the 28
-jpg-grid halvings in `tests/test_coverage.py`, the one-flip budget at rel 2e-4
-in `tests/test_analysis.py` and `tests/test_scripts.py`, and the somatic table
-in `tests/test_somatic.py` (per-point tolerances from the `max_step` spread, see
-"How stable the numbers are"). The four-digit `measure.passive_step` pins in
-`tests/test_measure.py` and `tests/test_analysis.py` run `mode="exact"`: their
-response is a microvolt difference of two runs, and native's steps move
-`rin_peak` by about 1e-3, past those digits but not the published ones.
+**Retire or move** with the exact paths (D3a): the bitwise tests in
+`tests/test_fast.py` compare the Rust right-hand sides with the numpy ones
+through scipy, so they become a right-hand-side-only comparison;
+`tests/test_golden.py`'s exact `t_last ==` holds because native lands on
+`t_end`.
 
-**Python-only behaviour to reproduce, or keep in Python:**
+**Reproduced from Python, to the bit where it is tested:** the not-a-knot
+`CubicSpline` of `spike_amplitude` (scipy's `dgtsv` slopes and libm `pow`
+copied; bit-equal on linux x86_64 from four points up); `breakpoints()`,
+`input_end()` and `pre_stimulus_is_quiet()` per stimulus
+(`tests/test_segments.py`, P5); `interp_g` as `np.interp` with left = right = 0
+and `epsg_unitary`'s `-0.0` before onset; `matlab_round`; the probe sequences
+of `_bisect`'s searches (P7). Events stop on a rising root inside the last
+accepted step, as solve_ivp's do; `settled_event` jumps from -1 to +1, and the
+spike decision tells the stops apart by the final state, at `0.75 * factor`.
 
-- `spike_amplitude`: a not-a-knot `CubicSpline` on a float `np.arange` grid at
-  1 µs, after the `np.diff(t) > 0` filter. Ported (`msoaxon-core`'s `spline`,
-  native mode): scipy's slopes come from LAPACK's `dgtsv`, and its `x**2` is
-  libm's `pow`, which can be an ulp from `x * x`; with both copied the port
-  agrees to the bit on linux x86_64 from four points up.
-- Events: brentq on BDF's dense output. `settled_event` jumps from -1 to +1;
-  `spikes()` tells the stops apart by the final state, at `0.75 * factor`.
-- `breakpoints()`: a set, strictly inside `(0, t_end)`, plus 5.0 and
-  `stop + 5.0` for ramps. `input_end()`: one rule per stimulus.
-  `pre_stimulus_is_quiet()`: `cuts[0] <= min(start, stop)`, and `two_cpt` keeps
-  step, Synaptic and SynapticPair out of the shared prefix (`mso_axon` does
-  not). All pinned in `tests/test_solve.py`.
-- `interp_g` is `np.interp` with left = right = 0. `epsg_unitary` gives `-0.0`
-  for -70 ms < t < 0, which the bitwise tests rely on.
-- `matlab_round`, `half_width`, `passive_step`, `soma_on_grid`, the golden
-  sampler; no `first_step`, `jac_sparsity` with column grouping, every accepted
-  step as output.
-
-**Scope:** the Synaptic tables come from numpy's PCG64 and `np.convolve`, whose
-streams are not stable across releases, so the port takes the table as an input.
-`two._rhs` has no Rust counterpart: whether `two_cpt` is in scope is open.
-`uv.lock` pins two dependency sets (numpy 2.4.6 / scipy 1.17.1 below Python
-3.12, 2.5.3 / 1.18.1 above), so "the Python reference" is itself two.
+**Scope:** the Synaptic tables come from numpy's PCG64 and `np.convolve`,
+whose streams are not stable across releases, so the crate takes the table
+as an input. `uv.lock` pins two dependency sets (numpy 2.4.6 / scipy 1.17.1
+below Python 3.12, 2.5.3 / 1.18.1 above), so "the Python reference" is
+itself two.
 
 ## Validation
 
@@ -814,9 +853,9 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
   See the note beside `GOLDWYN_2019` under "Lineage".
 
-  The helper is `coincidence.calibrate_gna2(target, node=3, v0=-68.0)`. It
+  The helper is `coincidence.calibrated_gna2(target, Two(v0, node))`. It
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
-  (`coincidence.threshold("two", 0.0, node, v0)`) equals `target`. The
+  (`coincidence.coincident_threshold(Two(v0, node), 0.0)`) equals `target`. The
   threshold need not fall monotonically as `gNa2` grows (at weak coupling it
   first rises, then falls). Only a falling crossing, where more `gNa2`
   brings the threshold down to the target, is g_Na^ref, so the threshold at
@@ -836,18 +875,19 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   to firing with no input, say) as onto a root. `rel_tol` is the
   calibration's one tolerance, and a continuous crossing meets it unless
   the threshold falls more than about twice as steeply as `gNa2` rises, in
-  log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` and
-  `model_kw=` (any `two_cpt` keyword but `gNa2`) pass through. It sets
-  nothing: pass the result as `two_cpt(..., gNa2=)` or in `model_kw`. The
-  target is usually the 45-compartment model's threshold in the same
-  configuration:
+  log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` passes
+  through. The cell's `v0`, `node` and `model_type` are fields of `Two`; its
+  `params` may hold any other option of `two.get_params` (`r1`, `tau_est`,
+  `gC`, ...) but `gNa2`. It sets nothing: pass the result as
+  `Two(params={"gNa2": ...})` or `two_cpt(..., gNa2=)`. The target is usually
+  the 45-compartment model's threshold in the same configuration:
 
   ```python
-  from msoaxon import coincidence, multi
+  from msoaxon import Multi, Two, coincidence
 
-  mem = multi.membrane(-58.0, rebalance_rest=True)
-  target = coincidence.threshold("multi", 0.0, 3, -58.0, model_kw={"mem": mem})
-  coincidence.calibrate_gna2(target, 3, -58.0).gNa2  # 62.76
+  cell = Multi(v0=-58.0, membrane={"rebalance_rest": True})
+  target = coincidence.coincident_threshold(cell, 0.0)
+  coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
   ```
 
   The table is `mode="exact"` (targets and calibration both). Native mode,
@@ -931,10 +971,10 @@ set the resting state. No number here moved for this: the rows were relabelled.
 
 `GOLDWYN_2019` keeps `gNa2` at 119 nS at −58 mV, so that it reproduces
 `TwoCpt.m` as published (JJ, 6 Dec 2026, #163). It is not calibrated there:
-`coincidence.calibrate_gna2` to the rebalanced 45-compartment threshold at
+`coincidence.calibrated_gna2` to the rebalanced 45-compartment threshold at
 −58 mV (66.59 nS) gives about 62.8 nS for `TwoCpt.m` at −58 mV (62.76 nS,
 "Quirks kept on purpose"), and 66.5 nS with `GOLDWYN_2019`'s own passive
-targets (`model_kw` 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
+targets (`Two.params`: 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
 threshold of 26.35 nS.
 
 The coupling `node` looks up (forward and backward constants, the area ratio,
@@ -956,8 +996,8 @@ same bits as before.
 | `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
 
 They are validated before any run. The coupling plane of Goldwyn et al. 2019 is
-a sweep of `couple12` and `couple21`; searches take them in `model_kw`
-(`coincidence.threshold("two", 0.1, model_kw={"couple12": 0.5})`). Jing et al.
+a sweep of `couple12` and `couple21`; searches take them in the cell's
+`params` (`coincident_threshold(Two(params={"couple12": 0.5}), 0.1)`). Jing et al.
 2025 give their soma-axon coupling as gax = 56.4 nS; read as `gC`, on node 3's
 constants, that is `two_cpt(..., 3, "active-full", ..., gC=56.4)`. That figure
 comes from issue #84; the paper was not read here, so whether their gax is this
@@ -978,12 +1018,12 @@ pull request and not published here until it is approved. The protocol:
   weakly or strongly coupled cell here may not fire at all. Each point says
   which of five things happened: a spike and both numbers found; the 10 mV
   criterion cleared only by a graded depolarisation (the spike height,
-  `coincidence.spike_height`, is under three times the criterion, so there is
+  `coincidence.axon_spike_height`, is under three times the criterion, so there is
   a threshold but no window); nothing up to the amplitude ceiling reached the
   criterion (silent); the cell fired with no input; or the input still spiked
   at the largest delay searched, so there is no window;
 - at each point the pair threshold at delay 0 is found, then the 3% window
-  (`coincidence.window`, as in "Coincidence window") reusing that threshold;
+  (`coincidence.coincidence_window`, as in "Coincidence window") reusing that threshold;
 - the 45-compartment model is located as the point whose window and threshold
   lie closest to its own, as a fraction of each (a relative distance, since
   the two have different units). The lookup's own point (node 3) and Goldwyn
@@ -1005,8 +1045,8 @@ with their literal reference input and `TwoCpt.m`'s cell.
 - the cell is the one above: `TwoCpt.m` at −68 mV, node 3's area ratio and
   channel fractions; only `couple12`, `couple21` and `gNa2` change;
 - g_Na^ref is the `gNa2` at which a coincident pair of those EPSGs (delay 0)
-  just reaches the 10 mV criterion (`coincidence.calibrate_gna2(26.70, 3,
-  -68.0, model_kw=...)`, searched from 1 to 1e4 nS to 1e-4), so every point's
+  just reaches the 10 mV criterion (`coincidence.calibrated_gna2(26.70,
+  Two(params=...))`, searched from 1 to 1e4 nS to 1e-4), so every point's
   pair threshold is the reference input; the row reports g_Na^ref and the 3%
   window at it, with the 30 mV spike-height check above;
 - the 45-compartment model is placed by its window alone (201.1 µs).
@@ -1079,7 +1119,7 @@ closer to 0.5% of their 43 nS EPSGs.
 
 How the widths are computed:
 
-- `coincidence.window()` does what the experiment does: it fixes the input at
+- `coincidence.coincidence_window()` does what the experiment does: it fixes the input at
   (1 + margin) × the coincident threshold (resolved to 1e-4) and searches over
   delay, to 0.1 µs, for where that input stops spiking. Probability is 50%
   there. About 20 simulations per window, within 0.5 µs of the same search at
@@ -1095,8 +1135,8 @@ How the widths are computed:
 - Noisy trials check this (`scripts/coincidence_window.py`'s noisy checks:
   `TwoCpt.m`, model EPSG, 3% margin, 200 trials per delay, native mode): 1%
   amplitude jitter plus 5 µs onset jitter per EPSG keep the peak probability
-  at 99.5% and give 200 µs against `window()`'s 199 µs. With
-  `probability_trials`' default noise (3% amplitude CV, 15 µs onset jitter)
+  at 99.5% and give 200 µs against `coincidence_window()`'s 199 µs. With
+  `spike_probability`'s default noise (3% amplitude CV, 15 µs onset jitter)
   the peak probability is 80% and the half-maximum width comes out 221 µs,
   11% wider: the jitter spreads the edges of the window more than it moves
   them.
@@ -1142,7 +1182,7 @@ means different things in different models:
 The margin is the node's potential minus the soma's at the same instant
 (`_dispatch.run_model`, `_solve`'s spike event), not each compartment's rise
 above its own rest; the relative criteria below inherit it through
-`spike_height()`. The two readings agree while the compartments share a rest.
+`axon_spike_height()`. The two readings agree while the compartments share a rest.
 At a rebalanced rest other than −68 mV (`membrane(rebalance_rest=True)` with
 another `v0`) the axon keeps `axon_rest`, so the margin includes the resting
 offset between the two compartments (#135). On the −58 mV cell (#134's
@@ -1157,15 +1197,15 @@ this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
 offset of the same kind; the soma-only rebalance did not change it.
 
-The criterion is an option (issue #21). `coincidence.threshold`,
-`threshold_curve`, `window` and `probability_trials`, and `somatic.fires`,
-`rheobase` and `spike_amplitude` take `criterion=`:
+The criterion is an option (issue #21). `coincidence.coincident_threshold`,
+`coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
+`somatic.step_fires`, `rheobase_current` and `ap_amplitude` take `criterion=`:
 
 - a float is absolute, in mV; the default is 10.0, so nothing changes unless you
   ask;
 - `coincidence.Relative(0.5)` is 50% of that configuration's own spike height.
 
-`coincidence.spike_height()` measures the height as the largest axon − soma of a
+`coincidence.axon_spike_height()` measures the height as the largest axon − soma of a
 coincident EPSG pair at 2× the 10 mV threshold, run with no spike stop. That
 costs one threshold search plus one run. The height is flat (within 5%) from
 1.5× to 3× threshold, so the 10 mV seed doesn't bias it. It is cached per
@@ -1173,7 +1213,7 @@ configuration: model, node, `v0`, EPSG kinetics, stimulus sites and every model
 keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
-The MATLAB ports (`threshold.binary_search`, `spiking`,
+The MATLAB ports (`threshold.halving_threshold`, `spiking`,
 `combine_all.py --factor`) keep their absolute 10 and 30 mV: those values are
 part of what they reproduce.
 
@@ -1206,12 +1246,9 @@ default):
   `GOLDWYN_2019`). The coincident thresholds move more: up to 3%, and
   `GOLDWYN_2019`'s by −13% at 25%, where the criterion is below its takeoff.
 - `GOLDWYN_2019`'s rheobase is the same 100 ms step run with the preset
-  (`v0=-58, r1=8.5, tau_est=0.34, gKHT=0`). `somatic.fires`, `response`, `rheobase` and
-  `spike_amplitude` take a `model_kw` dict like `coincidence.threshold`, so the
-  2070 pA is
-  `somatic.rheobase("two", v0=-58, model_kw={"r1": 8.5, "tau_est": 0.34, "gKHT": 0})`.
-  `model_kw` also carries `mode="exact"`, `morph`, `model_type` and `max_step`;
-  `mem=` stays as a shorthand for `model_kw={"mem": ...}`.
+  (`v0=-58, r1=8.5, tau_est=0.34, gKHT=0`). The
+  `somatic` functions take the same cell as `coincidence`'s, so the 2070 pA is
+  `somatic.rheobase_current(Two(v0=-58, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0}))`.
 - The searches take more simulations at 50%: the interpolation still converges
   on the upstroke, a little less efficiently. Counted through
   `_dispatch.run_model`, as `scripts/benchmark_search.py` counts (exact mode),
@@ -1326,10 +1363,10 @@ than the spike.
 - **The KLT block reproduces the developmental mechanism:** the spike roughly
   doubles, and rheobase falls from 3784 to 200 pA. No tuning was needed.
 - **Valid range: about 1.35× to 4.5× rheobase** (multi and two models, 10 mV
-  criterion). `spike_amplitude` returns `distinct=True` there. Outside it the
+  criterion). `ap_amplitude` returns `distinct=True` there. Outside it the
   step still fires but `distinct` is `False`, and `amplitude`, `t_inflection`
-  and `v_inflection` are `None` (`peak_above_rest`, `t_spike` and `trace` stay
-  valid). The inflection is distinct when the d²V/dt² peak in the search window
+  and `v_inflection` are `None` (`peak_above_rest` and `t_spike` stay valid, and
+  so does `trace`, which is kept only with `with_trace=True`). The inflection is distinct when the d²V/dt² peak in the search window
   is the largest before the spike peak (so the takeoff was not left in the
   skipped charging window), is not at either end of the window, and is at least
   `somatic.D2_MIN` = 100 mV/ms². Below the range the soma is a smooth hump with
@@ -1428,7 +1465,7 @@ than the spike.
   - **Scott's V½ moves the rheobase and little else:** at −68 mV, −77 raises
     rheobase by 16% (45-compartment) and 15% (2-compartment), and moves Rin,
     the EPSP half-width and the 3% window by 2–4%.
-  - **The somatic spike has no distinct inflection** (`spike_amplitude`'s
+  - **The somatic spike has no distinct inflection** (`ap_amplitude`'s
     `distinct` is False) in any cell but the default one, at every multiple
     scanned (1.1× to 10×, 2-compartment): with less somatic Na, or a depolarized
     rest, the soma is a smooth hump that carries the axonal spike. The amplitude
@@ -1614,8 +1651,8 @@ What it shows:
   rebalanced rest) and 12.3% (`TwoCpt.m`) below the threshold at 100 Hz
   (which is the single-event one), against the paper's 41.5%; the sine
   threshold at 100 Hz is 2.8× its minimum in the 45-compartment model and
-  3.0× in `TwoCpt.m`. These are the `dip` of `resonance.epsg_resonance` and
-  `spike_resonance` (the threshold at the lowest frequency over the minimum,
+  3.0× in `TwoCpt.m`. These are the `dip` of `resonance.epsg_resonance_scan` and
+  `spike_resonance_scan` (the threshold at the lowest frequency over the minimum,
   1.16, 1.14, 2.79 and 3.01), which `scripts/resonance.py` saves in its JSON
   and prints in each arm's summary line; measured in native mode. Away from
   the dip a train needs the single-event threshold, so the membrane does not
@@ -1682,15 +1719,16 @@ more restarts per run; there is no coarser restart grid.
 
 ### Events from the searches and the protocols (#78)
 
-`coincidence.threshold`, `threshold_curve`, `window`, `probability_trials` and
-`somatic.fires`, `response` and `rheobase` take `events=`, and then drive the
+`coincidence.coincident_threshold`, `coincident_threshold_curve`,
+`coincidence_window`, `spike_probability` and `somatic.step_fires`,
+`step_response` and `rheobase_current` take `events=`, and then drive the
 cell with the `"Events"` stimulus instead of a pair or a step. `events` is
 either
 
 - a tuple of `Event`s, whose peaks the search scales (the searched amplitude
   plays the role of `I`: `I=1` uses the peaks as given); it has no delay, so
-  `threshold`, `threshold_curve` and `probability_trials` reject a delay other
-  than 0 for it; or
+  `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
+  reject a delay other than 0 for it; or
 - an *event source*, a callable `(delay, amp) -> tuple[Event, ...]`, which can
   hold some events fixed (a pre-pulse, an IPSG) and scale only the rest.
   `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
@@ -1698,12 +1736,12 @@ either
 
 The search runs a source with `I = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and
-`scripts/benchmark_search.py --check` do not move), and `threshold` of an
+`scripts/benchmark_search.py --check` do not move), and `coincident_threshold` of an
 event pair agrees with the `EPSGpair` threshold within the search tolerance.
-`window(events=...)` measures a window on a *signed* delay, `window_edges`
-returns both edges and the centre: the reference is the lowest threshold over
-delay (`best_delay`), and with a plain identical pair it reproduces `window`'s
-width to a few µs.
+`coincidence_window(events=...)` measures a window on a *signed* delay,
+`coincidence_window_edges` returns both edges and the centre: the reference is
+the lowest threshold over delay (`lowest_threshold`), and with a plain identical
+pair it reproduces `coincidence_window`'s width to a few µs.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):
@@ -1716,17 +1754,17 @@ a `numpy` `Generator` or a seed):
 
 Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 
-- `bilateral_probability`, `fibre_window_trials`: spike probability per delay
+- `bilateral_spike_probability`, `fibre_window`: spike probability per delay
   for random fibres, and the half-width of that curve over repeated
-  experiments (`measure.curve_summary`: peak, full width at half maximum,
+  experiments (`measure.tuning_summary`: peak, full width at half maximum,
   centre and centroid).
-- `prepulse_thresholds`: the pair threshold after an EPSG at chosen onsets
+- `prepulse_coincident_thresholds`: the pair threshold after an EPSG at chosen onsets
   before it (Franken 2015).
-- `measure.train_rin`: the soma input resistance during an EPSC train. The
+- `measure.train_resistance`: the soma input resistance during an EPSC train. The
   probe is a slow hyperpolarising current event whose response at its peak is
   quasi-steady, averaged over one train period so that the train's own
   transients cancel; the train is run with and without it.
-- `itd_sweep`: a Casarez-style trial-based ITD sweep, 125 synapses per side
+- `itd_tuning`: a Casarez-style trial-based ITD sweep, 125 synapses per side
   at release probability 0.45 by default. Their unitary conductance is not in
   the notes this was built from: `CASAREZ_G` (1.1 nS) is calibrated to this
   model so that the sweep is tuned, not measured. The defaults are a small
@@ -1828,15 +1866,16 @@ EPSG of a `PairSource(inh=...)`, with its own fixed peak: the search varies
 the excitation only.
 
 `dt_inh=` (the IPSG's onset relative to the pair's first EPSG, negative
-leading) and `inh=` (its other settings) are arguments of `coincidence.window`
-and `probability_trials`; they build the `PairSource` (to time an IPSG in
-`threshold` or `somatic`, pass a `PairSource` or your own source as
-`events=`). Because the IPSG is timed against one EPSG the window is no longer
-symmetric in the delay, so `window(dt_inh=...)` measures it by `window_edges`
+leading) and `inh=` (its other settings) are arguments of
+`coincidence.coincidence_window` and `spike_probability`; they build the
+`PairSource` (to time an IPSG in `coincident_threshold` or `somatic`, pass a
+`PairSource` or your own source as `events=`). Because the IPSG is timed
+against one EPSG the window is no longer symmetric in the delay, so
+`coincidence_window(dt_inh=...)` measures it by `coincidence_window_edges`
 (width `hi - lo`, centre `(hi + lo) / 2`, which is the optimum Myoga et al.
-report shifting), with the excitation 3% above the lowest threshold over
-delay. `probability_trials` jitters every event by `jitter`, the inhibitory
-ones by `inh_jitter` instead when that is given (0.0 holds them fixed).
+report shifting), with the excitation 3% above the lowest threshold over delay.
+`spike_probability` jitters every event by `jitter`, the inhibitory ones by
+`inh_jitter` instead when that is given (0.0 holds them fixed).
 
 `scripts/inhibition_window.py` prints width and centre against `dt_inh` for the
 45-compartment model with KLT present, with the rest balanced, and with KLT
@@ -1893,7 +1932,7 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
   179 / 191 µs (shift −13 / −13 / −11 µs) and +0.6 ms the uninhibited window.
 - **Noisy-trial check** (2-compartment, KLT present, dt_inh −0.2 ms, 30 trials
   per delay, 5 µs onset jitter, 1% amplitude CV): half-width 212 µs, centre
-  +1 µs, against `window_edges`' 217 µs and −5 µs.
+  +1 µs, against `coincidence_window_edges`' 217 µs and −5 µs.
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
 
