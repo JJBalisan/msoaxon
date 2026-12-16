@@ -510,7 +510,8 @@ the edges, quiet prefix and settled stop as Python would.
 `initiation.spike_sites`, which reads where each spike started from a run's
 traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and so
 does `coincidence.threshold_curve_width` (`half_width`, numpy's width or
-error). The integrator is built once per right-hand side and reused for every
+error) for a float margin and one-dimensional curves; any other input stays in
+numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
@@ -656,8 +657,10 @@ approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
 checks native against them (`uv sync --extra fast`, then `uv run pytest
-tests/test_parity.py -n 0 -rxXs`). P2 and P3f run at solver tolerance
-1e-11 (`Multi(tol=1e-11)`), where both modes agree (JJ, 7 Dec 2026). P3g's
+tests/test_parity.py -n 0 -rxXs`). Two checks tighten
+the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
+for the two-compartment model only (the 45-compartment one stays at 1e-8),
+and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
 reference is `scripts/publish_tables.py`'s native run.
 
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
@@ -667,8 +670,9 @@ alter the steps), the default-membrane check in `tests/test_somatic.py`,
 and `tests/test_solve.py`.
 
 **Can flip with another step sequence** (JJ decides, nobody loosens; A9):
-the 28 jpg-grid halvings in `tests/test_coverage.py`, the one-flip budget
-at rel 2e-4 in `tests/test_analysis.py` and `tests/test_scripts.py`, and
+the 28 jpg-grid halvings in `tests/test_coverage.py`, the sine search's
+one-flip budget in `tests/test_analysis.py` (rel 2e-4) and
+`tests/test_scripts.py` (rel 1e-3, one step of its rounding to 10), and
 the somatic table in `tests/test_somatic.py`. The four-digit
 `passive_step` pins in `tests/test_measure.py` and `tests/test_analysis.py`
 run `mode="exact"`: their response is a microvolt difference of two runs,

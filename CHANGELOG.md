@@ -159,7 +159,9 @@ linux x86_64, the spline behind a native spike amplitude.
   0, 150 and 225 nS, and a nodal x AIS Kv7 sweep in the 45-compartment
   model. Its numbers are proposals, not published rows.
 - The #28 port's parity harness (PR 2, #181): `scripts/parity.py` and checks
-  P1-P4 in `tests/test_parity.py`. P3f measures `passive_step` at solver
+  P1-P4 in `tests/test_parity.py`. The reference fixtures,
+  `tests/parity_fixtures.json` from the `parity fixtures` workflow, came in
+  #191; until then the comparisons against them were skipped. P3f measures `passive_step` at solver
   rtol = atol 1e-11 (JJ, 7 Dec 2026), so its `rin_peak` reference moves from
   4.7621 to 4.7633 MΩ (native: 4.7567 to 4.7633); `tau` stays 0.1217 ms.
   `passive_step`'s own default (1e-8) and the tables that use it do not move.
@@ -465,8 +467,9 @@ linux x86_64, the spline behind a native spike amplitude.
 - `PYTHON.md`, the `gNa2` quirk: records #163's decisions: a helper that
   calibrates `gNa2` to a target threshold for any `v0` and node
   (`calibrate_gna2`, above), and `GOLDWYN_2019` keeping 119 nS at −58 mV, as
-  `TwoCpt.m` has it, with the calibrated 62.76 nS given beside it (JJ, 30 Nov
-  and 6 Dec 2026). No default moves (#163).
+  `TwoCpt.m` has it. The calibrated values are given beside it: 62.76 nS for
+  `TwoCpt.m`'s own passive targets, 66.5 nS for the preset's (JJ, 30 Nov and
+  6 Dec 2026). No default moves (#163).
 
 ## 1.12.1 (7 Nov 2026)
 
