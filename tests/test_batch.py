@@ -7,6 +7,7 @@ whatever the workers, with seeds spawned from one base seed.
 import pickle
 from concurrent import futures
 from typing import NamedTuple
+from unittest.mock import sentinel
 
 import numpy as np
 import pytest
@@ -32,8 +33,12 @@ CELLS = [
 BAD = Multi(node=99)  # passive_response raises ValueError for it
 
 
-@pytest.fixture(params=["native", "exact"])
+EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
+
+
+@pytest.fixture(params=["native", EXACT])
 def mode(request, monkeypatch):
+    """Sets MSOAXON_MODE; CI runs the exact half nightly (#228)."""
     if request.param == "native" and _fast.effective("native") != "native":
         pytest.skip("no native extension")
     monkeypatch.setenv("MSOAXON_MODE", request.param)
@@ -54,6 +59,13 @@ def noisy(cell, *, seed, scale=1.0):
     return Draws(float(x[0]), float(x.mean()))
 
 
+def fussy(cell):
+    """A cheap stand-in quantity that fails on BAD."""
+    if cell == BAD:
+        raise ValueError(f"node {cell.node}")
+    return cell.v0
+
+
 def fields(row, cell):
     """The row's result part: what follows the cell's fields and seed."""
     head = {"model", "seed", "error", *type(cell).__dataclass_fields__}
@@ -62,6 +74,98 @@ def fields(row, cell):
         row[k] == getattr(cell, k) for k in type(cell).__dataclass_fields__
     )
     return {k: v for k, v in row.items() if k not in head}
+
+
+@pytest.mark.parametrize("seeded", [True, False])
+def test_a_row_is_one_call_of_the_quantity(seeded):
+    # no model runs: what each call gets, and the whole row made of it
+    cells = [
+        Multi(-60.0, 5, "passive", None, {"soma_na_vhalf": -70.0}, 1e-6),
+        Two(-61.0, 7, "passive", {"gC": 56.4}, 1e-5),
+        Two(),
+        Two(node=4),
+    ]
+    results = [Draws(1.0, 2.0), sentinel.result, None, KeyError("k")]
+    calls = []
+
+    def answer(cell, **kw):
+        calls.append((cell, kw))
+        r = results[len(calls) - 1]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def takes_seed(cell, *, seed, amp=0.0, guess=0.0):
+        return answer(cell, seed=seed, amp=amp, guess=guess)
+
+    def takes_none(cell, *, amp=0.0, guess=0.0):
+        return answer(cell, amp=amp, guess=guess)
+
+    quantity = takes_seed if seeded else takes_none
+    base = {"seed": 7} if seeded else {}
+    kw = {"amp": sentinel.amp, "guess": sentinel.guess}
+    # by name: the signature is public
+    rows = msoaxon.batch(
+        quantity=quantity, cells=cells, workers=1, **base, **kw
+    )
+    seeds = [None] * 4
+    if seeded:
+        spawned = np.random.SeedSequence(7).spawn(4)
+        seeds = [int(s.generate_state(1)[0]) for s in spawned]
+    assert calls == [
+        (c, {**kw, "seed": s} if seeded else kw)
+        for c, s in zip(cells, seeds, strict=True)
+    ]
+    multi_fields = ["v0", "node", "model_type", "morph", "membrane", "tol"]
+    two_fields = ["v0", "node", "model_type", "params", "tol"]
+    knobs, params = (("soma_na_vhalf", -70.0),), (("gC", 56.4),)
+    heads = [
+        ("multi", multi_fields, [-60.0, 5, "passive", None, knobs, 1e-6]),
+        ("two", two_fields, [-61.0, 7, "passive", params, 1e-5]),
+        ("two", two_fields, [-68.0, 3, "active-full", None, 1e-8]),
+        ("two", two_fields, [-68.0, 4, "active-full", None, 1e-8]),
+    ]
+    tails = [
+        {"first": 1.0, "mean": 2.0, "error": None},
+        {"value": sentinel.result, "error": None},
+        {"value": None, "error": None},
+        {"error": "KeyError: 'k'"},
+    ]
+    for row, (model, names, values), seed, tail in zip(
+        rows, heads, seeds, tails, strict=True
+    ):
+        head = dict(zip(names, values, strict=True))
+        want = {"model": model, **head, "seed": seed, **tail}
+        assert list(row.items()) == list(want.items())
+
+
+def test_the_pool_arguments_reach_map_tasks(monkeypatch):
+    calls = []
+
+    def map_tasks(fn, tasks, workers=None, executor=None, chunksize=1):
+        calls.append((len(tasks), workers, executor, chunksize))
+        return sentinel.rows
+
+    monkeypatch.setattr(_parallel, "map_tasks", map_tasks)
+    pools = {"workers": sentinel.workers, "executor": sentinel.executor}
+    assert msoaxon.batch(noisy, CELLS, **pools) is sentinel.rows
+    assert msoaxon.batch(noisy, CELLS[:2]) is sentinel.rows
+    assert calls == [
+        (5, sentinel.workers, sentinel.executor, 1),
+        (2, None, None, 1),
+    ]
+
+
+def test_workers_and_pools_do_not_change_stand_in_rows():
+    # test_workers_and_pools_do_not_change_rows without the model runs
+    cells = [*CELLS, BAD]
+    serial = msoaxon.batch(fussy, cells, workers=1)
+    assert [r["error"] for r in serial] == [None] * 5 + ["ValueError: node 99"]
+    seeded = msoaxon.batch(noisy, cells, seed=3, workers=1)
+    assert msoaxon.batch(fussy, cells, workers=2) == serial
+    with _parallel.process_pool(2) as pool:
+        assert msoaxon.batch(fussy, cells, executor=pool) == serial
+        assert msoaxon.batch(noisy, cells, seed=3, executor=pool) == seeded
 
 
 def test_rows_equal_direct_calls(mode):

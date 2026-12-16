@@ -479,6 +479,15 @@ def test_every_new_name_has_a_row():
     }
     renamed = set(_deprecate.RENAMED.values())
     assert public - set(OLD) - HELPERS | renamed == set(TABLE)
+    # the package's own: batch has its test in test_batch.py
+    kept = {"map_tasks", "mso_axon", "process_pool", "two_cpt"}
+    top = {
+        k
+        for k in msoaxon.__all__
+        if inspect.isfunction(f := getattr(msoaxon, k))
+        and f not in OLD.values()
+    }
+    assert top - kept == {"batch", "run"}
 
 
 def test_a_step_that_does_not_fire_has_no_amplitude(spied):
