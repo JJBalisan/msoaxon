@@ -231,8 +231,9 @@ jobs:
   # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
   # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
   # the 95% gate applies to their combined data. Runs even when another
-  # matrix entry failed, so a red macOS or Windows job does not skip it;
-  # a missing data file fails it.
+  # matrix entry failed, so a red macOS or Windows job does not hide the
+  # number. It is main's only required check, so it then fails: on a needed
+  # job that did not succeed, or on a missing data file.
   coverage:
     needs: [pytest, pytest-fast]
     if: ${{ !cancelled() }}
@@ -256,3 +257,9 @@ jobs:
           echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
       - run: uv run coverage report --fail-under=95
+      - name: Every needed job succeeded
+        run: |
+          echo "pytest, pytest-fast: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ]; done
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
