@@ -187,7 +187,8 @@ moves and no computed result moves.
   `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
   30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
   BLAS thread, linux x86_64). Any other event source still probes from
-  Python.
+  Python, a subclass of `PairSource` included: Rust scales the last two
+  events, and a subclass may put the pair elsewhere (#220).
 
 - Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
   `msoaxon-core`'s `half_width` module finds the first threshold above
