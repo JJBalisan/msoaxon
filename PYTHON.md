@@ -123,7 +123,10 @@ the cell's fields, `seed`, the result's fields (or `value` for a float) and
 `np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
 the quantity's `seed=` when it takes one (None in the row otherwise), so
 the rows do not depend on `workers` and `quantity(cells[i],
-seed=rows[i]["seed"], **kw)` reruns row i.
+seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
+quantity that has `workers` of its own (`spike_probability`) runs
+in-process by default, so `batch` starts one pool, not one more per worker;
+with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
 
 ```python
 rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
