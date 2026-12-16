@@ -211,7 +211,9 @@ linux x86_64, the spline behind a native spike amplitude.
   script's `--mode` reaches them through `MSOAXON_MODE`. No result moves.
 
 - `PYTHON.md`'s "Port contract", "Fast mode" and "Native mode" describe the
-  crate as it stands, under the new API's names (plan row 16, #233).
+  crate as it stands, and its current-use text and examples call the new API's
+  names (plan row 16, #233). The port's plan and its progress table are
+  `docs/design/rust-port.md` (#178, #225).
 
 - The crate is split (#28 port, PR 1, #180): `rust/msoaxon-core` holds the
   models and the integrator without pyo3, and `msoaxon-fast` is the PyO3
