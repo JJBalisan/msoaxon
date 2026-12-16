@@ -2,10 +2,11 @@
 
     uv run scripts/axon_geometry.py --out-dir figures/axon_geometry
 
-Decision (JJ, 30 Nov 2026): run the sweeps as a script whose rows are
-proposals, with the spike-site search's `lead` scaled with conduction time
-and compartments chosen by Morphology.labels. The geometry is
-multi.with_axon's; the rows (--rows):
+Decisions (JJ, 30 Nov and 16 Dec 2026): run the sweeps as a script whose rows
+are proposals, with compartments chosen by Morphology.labels; give both
+thresholds and both initiation detectors; search for a spike's site over the
+conduction time plus a fixed margin. The geometry is multi.with_axon's; the
+rows (--rows):
 
 - lehnert: initiation site, threshold, somatic spike and window over the
   ranges Lehnert et al 2014 (J Neurosci 34:5370) measured: AIS length
@@ -28,25 +29,32 @@ multi.with_axon's; the rows (--rows):
   capacitance, and the capacitance at which a pair's spike stops reaching it.
 
 Definitions. The readout compartment is the distal AIS, the last one
-labelled "AIS": compartment 3, or 4 behind a hillock. "Threshold" is the
-coincident EPSG pair at which it rises 10 mV above the soma, as everywhere
-in the repo. A spike arrives if the last node rises initiation.RISE (60 mV)
-above rest, and "conducted" is the smallest pair whose spike arrives: 10 mV
-above the soma will not do at the last node of a short or wide axon, where
-the soma's undershoot and a few passive mV meet it. Conduction time is the
-steepest rise of the last node minus that of the first, for a pair at
-PAIR_AT times threshold; lead = initiation.LEAD * (it / the default geometry's).
+labelled "AIS": compartment 3, or 4 behind a hillock. There are two
+thresholds, both of a coincident EPSG pair:
+- the AIS threshold ("threshold") is where the distal AIS rises 10 mV above
+  the soma, as everywhere in the repo. Every "x threshold" is a multiple of
+  this one, and the window and the rheobase are read the same way;
+- the conducted threshold ("conducted") is the smallest pair whose spike
+  arrives: the last node rises initiation.RISE (60 mV) above rest. 10 mV
+  above the soma will not do there on a short or wide axon, where the soma's
+  undershoot and a few passive mV meet it.
+Conduction time is the steepest rise of the last node minus that of the
+first, for a pair at PAIR_AT times the AIS threshold.
 
 Sites under sustained input are pooled over the noise seeds at a fixed gE,
-whereas Lehnert et al fixed the spike probability (15%). They also detect a
-spike at their seventh node and follow its voltage peaks back towards the
-AIS, taking the earliest; initiation.spike_sites detects it at the last node
-and compares the steepest rises.
-
-The share starting at a node depends on lead, above all on long axons: past
-about 0.7 ms an EPSP's own peak in the AIS starts to pass for its upstroke
-(PYTHON.md), and scaling puts the 150 um internodes at 0.9 ms. --lead moves
-the default geometry's value, and so every other, to show it.
+whereas Lehnert et al fixed the spike probability (15%). Two detectors read
+the same runs:
+- initiation.spike_sites, the repo's: spikes at the last node, the site the
+  earliest of the steepest rises. It looks back `lead` = conduction time + a
+  margin, the same for every geometry: what makes the default geometry's
+  lead initiation.LEAD (0.6 ms, so about 0.22 ms). Past about 0.7 ms an
+  EPSP's own peak in the AIS starts to pass for its upstroke (PYTHON.md);
+  --lead sets the default geometry's lead, and so the margin, to show it;
+- peak_sites, Lehnert et al's: spikes at their R7, the site the earliest of
+  the voltage peaks followed back from node to node into the AIS. It does not
+  use lead. Its docstring lists what their text leaves open.
+The shares at nodes 1 and 2 and beyond them are kept apart; the "distally
+initiated" spikes of their Fig. 5 start in any node, so compare the sum.
 
 The chain always has 21 internode/node pairs, so a shorter internode is a
 shorter axon: compare speeds, not conduction times. A sustained run on
@@ -95,6 +103,11 @@ STEPS = (1.5, 2.0, 3.0)  # somatic steps, x rheobase
 FREQ = 350.0  # sustained input [Hz]
 DRIVES = (0.65e7, 1.3e7)  # gE: weak, and SynParams' default
 SEEDS = (1396, 1, 2)
+# Lehnert et al's detector (peak_sites)
+DETECT_AT = 7  # spikes are detected at this node
+PEAK_FLOOR = -50.0  # a voltage peak counts above this [mV]
+WINDOW = 5.33  # the search window, x the node-to-node conduction time
+BEFORE = 0.75  # the part of it before the downstream peak: 3 to 1
 T_END = 200.0  # sustained run [ms]
 PAIR_END = 16.0  # pair run [ms]
 DIAM = 0.66  # with_axon's default diameter [um]
@@ -193,6 +206,107 @@ def reaches_end(x: Any, morph: multi.Morphology) -> bool:
     return bool(v.max() >= v[0] + initiation.RISE)
 
 
+def _peaks(t: Any, v: Any) -> tuple[Any, Any]:
+    """Times [ms] and heights [mV] of v's peaks above PEAK_FLOOR.
+
+    Both are the vertex's of the parabola through the three samples around
+    the highest: neighbouring nodes can peak closer together than the
+    solver's steps. t must increase strictly.
+    """
+    k = np.flatnonzero((v[1:-1] > v[:-2]) & (v[1:-1] >= v[2:])) + 1
+    k = k[v[k] > PEAK_FLOOR]
+    before, after = t[k] - t[k - 1], t[k + 1] - t[k]
+    up, down = v[k] - v[k - 1], v[k] - v[k + 1]
+    bend = up * after + down * before
+    shift = (up * after**2 - down * before**2) / bend / 2
+    rise = bend / (before * after * (before + after)) * shift**2
+    return t[k] + shift, v[k] + rise
+
+
+def node_step_ms(cell: msoaxon.Multi, rheobase: float) -> float:
+    """Lehnert et al's lambda: conduction time from node to node [ms].
+
+    The mean over nodes 1 to DETECT_AT, peak to peak, for a somatic step of
+    the strongest of STEPS times rheobase [pA], from rest.
+    """
+    amp = STEPS[-1] * rheobase
+    step = ("step", somatic.START, somatic.STOP, amp, somatic.T_END)
+    t, x = msoaxon.run(cell, *step)
+    keep = np.concatenate([[True], np.diff(t) > 0])
+    peak = []
+    for which in (0, DETECT_AT - 1):
+        v = x[keep, site(cell.morph, "node", which) - 1]
+        times, heights = _peaks(t[keep], v)
+        peak.append(times[np.argmax(heights)])
+    return float(peak[1] - peak[0]) / (DETECT_AT - 1)
+
+
+def peak_sites(
+    t: Any, x: Any, morph: multi.Morphology, step_ms: float
+) -> list[initiation.Spike]:
+    """Lehnert et al 2014's initiation detector.
+
+    As they describe it: a spike is a threshold crossing at node 7 (R7).
+    From its voltage peak there, go back through the nodes and the AIS; in
+    each compartment take the peak above -50 mV within a window of 5.33
+    step_ms around the downstream compartment's peak, three quarters of it
+    before that peak. The earliest of the peaks is the site. A spike whose
+    peak first falls and then grows again on its way out starts at a node
+    even if that rule says the AIS.
+
+    Their text leaves open, and this takes: the level at R7 (RISE above its
+    first sample, the repo's own); the highest peak, if a window has several;
+    a compartment without a peak is passed over, and the next one's window
+    stays around the last peak found; the same window between the AIS's
+    compartments as between nodes; in the last rule, "falls and grows again"
+    is a node whose peak is lower than both the site's and R7's, and the
+    lowest such node is the site. Their other rule for the AIS, a shoulder in
+    place of a peak, is for raised input resistances and is not used.
+
+    Args:
+        t: The run's times [ms].
+        x: Its state, the compartment voltages first.
+        morph: The morphology.
+        step_ms: The conduction time from node to node, node_step_ms().
+
+    Returns:
+        One Spike per spike; `times` holds the peaks followed, nan elsewhere.
+    """
+    keep = np.concatenate([[True], np.diff(t) > 0])
+    t, v = t[keep], x[keep, : morph.n]
+    nodes = initiation._sites(morph, ("node",))[:DETECT_AT]
+    back = [*nodes[::-1], *initiation._sites(morph, ("AIS",))[::-1]]
+    peaks = {c: _peaks(t, v[:, c]) for c in back}
+    r7 = back[0]
+    onsets = initiation._crossings(t, v[:, r7], v[0, r7] + initiation.RISE)
+    spikes = []
+    untils = np.append(onsets, math.inf)[1:]
+    for onset, until in zip(onsets, untils, strict=True):
+        times, heights = np.full(morph.n, math.nan), np.full(morph.n, math.nan)
+        lo, hi = onset, until
+        for c in back:
+            at, height = peaks[c]
+            near = np.flatnonzero((at >= lo) & (at <= hi))
+            if len(near) == 0:
+                if c == r7:  # the run ends on the upstroke
+                    break
+                continue
+            k = near[np.argmax(height[near])]
+            times[c], heights[c] = at[k], height[k]
+            lo = at[k] - BEFORE * WINDOW * step_ms
+            hi = at[k] + (1 - BEFORE) * WINDOW * step_ms
+        if np.isnan(times[r7]):
+            continue
+        first = int(np.nanargmin(times))
+        low = int(nodes[np.nanargmin(heights[nodes])])
+        if first not in nodes and heights[low] < min(
+            heights[first], heights[r7]
+        ):
+            first = low
+        spikes.append(initiation.Spike(first + 1, float(times[first]), times))
+    return spikes
+
+
 def bisect_edge(
     holds: Callable[[float], bool], bracket: tuple[float, float], tol: float
 ) -> tuple[float, float]:
@@ -273,9 +387,9 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
         task: (geometry, rel_tol).
 
     Returns:
-        Thresholds [nS], rheobase [pA], somatic spikes [mV] (None without a
-        distinct inflection), window [us], conduction time [ms] and speed
-        [m/s].
+        Both thresholds [nS], rheobase [pA], somatic spikes [mV] (None
+        without a distinct inflection), window [us], conduction time [ms],
+        speed [m/s] and the node-to-node time of peak_sites() [ms].
     """
     geometry, tol = task
     cell = make_cell(geometry)
@@ -295,6 +409,7 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
         "window_us": 1000 * window.width,
         "conduction_ms": ms,
         "speed_m_s": node_span_mm(cell.morph, geometry) / ms,
+        "node_step_ms": node_step_ms(cell, rheobase),
     }
 
 
@@ -302,15 +417,16 @@ def sites(task: tuple[Any, ...]) -> dict[str, Any]:
     """Where one geometry's spikes start (a pool worker).
 
     Args:
-        task: (geometry, threshold, lead, seeds, t_end).
+        task: (geometry, threshold, lead, node_step_ms, seeds, t_end).
 
     Returns:
-        pair_site: the label of the pair's site at SITE_AT times threshold;
-        sites: per drive, the number of sustained spikes and the shares
-        starting at node 1 or 2 (distal) and beyond them (other); repeats:
-        sustained_run()'s notes.
+        pair_site: the label of the pair's site at SITE_AT times threshold,
+        by the repo's detector; sites and peak_sites: per drive, the number
+        of sustained spikes and the shares starting at node 1 or 2 (distal)
+        and beyond them (other), by the repo's detector and by Lehnert et
+        al's; repeats: sustained_run()'s notes.
     """
-    geometry, th, lead, seeds, t_end = task
+    geometry, th, lead, step_ms, seeds, t_end = task
     cell = make_cell(geometry)
     morph = cell.morph
     pair = initiation.spike_sites(
@@ -319,18 +435,26 @@ def sites(task: tuple[Any, ...]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "pair_site": morph.labels[pair[0].compartment - 1] if pair else "none",
         "sites": [],
+        "peak_sites": [],
         "repeats": [],
     }
     for g_e in DRIVES:
-        spikes = []
+        spikes: dict[str, list[Any]] = {"sites": [], "peak_sites": []}
         for seed in seeds:
             t, x, notes = sustained_run(geometry, g_e, seed, t_end)
-            spikes += initiation.spike_sites(t, x, morph, lead=lead)
+            spikes["sites"] += initiation.spike_sites(t, x, morph, lead=lead)
+            spikes["peak_sites"] += peak_sites(t, x, morph, step_ms)
             out["repeats"] += notes
-        f = initiation.site_fractions(spikes, morph)
-        out["sites"].append(
-            {"g_e": g_e, "n": f.n_spikes, "distal": f.distal, "other": f.other}
-        )
+        for detector, found in spikes.items():
+            f = initiation.site_fractions(found, morph)
+            out[detector].append(
+                {
+                    "g_e": g_e,
+                    "n": f.n_spikes,
+                    "distal": f.distal,
+                    "other": f.other,
+                }
+            )
     return out
 
 
@@ -340,14 +464,15 @@ def geometry_rows(
     quick: bool,
     base: float = initiation.LEAD,
 ) -> list[dict[str, Any]]:
-    """Measures points, then their sites with lead scaled to conduction.
+    """Measures points, then their sites with lead = conduction + a margin.
 
     Args:
         points: Label -> with_axon keywords; the first must be the default
             geometry, whose conduction time initiation.LEAD is tuned to.
         pool: The process pool.
         quick: Coarse searches and one short seed.
-        base: The default geometry's lead [ms].
+        base: The default geometry's lead [ms]: the margin is this less its
+            conduction time.
 
     Returns:
         One dict per point: measure()'s, label, lead [ms] and sites()'s.
@@ -358,10 +483,14 @@ def geometry_rows(
         measure, [(g, tol) for g in points.values()], executor=pool
     )
     for row in rows:
-        ratio = row["conduction_ms"] / rows[0]["conduction_ms"]
-        row["lead"] = base * ratio
+        row["lead"] = base + (row["conduction_ms"] - rows[0]["conduction_ms"])
     tasks = [
-        (geometry, row["threshold"], row["lead"], seeds, t_end)
+        (
+            geometry,
+            *(row[k] for k in ("threshold", "lead", "node_step_ms")),
+            seeds,
+            t_end,
+        )
         for geometry, row in zip(points.values(), rows, strict=True)
     ]
     found = msoaxon.map_tasks(sites, tasks, executor=pool)
@@ -537,9 +666,20 @@ def table(columns: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
 
 
-def _shares(i: int, key: str) -> Callable[[dict[str, Any]], str]:
-    """A column of the sites under drive i, in percent."""
-    return lambda r: plane._fmt(100 * r["sites"][i][key], ".0f") + "%"
+def _site_columns(detector: str) -> dict[str, Any]:
+    """The columns of sites()'s `detector`: each drive's count and shares."""
+    columns: dict[str, Any] = {}
+    for i, g in enumerate(DRIVES):
+
+        def share(r: dict[str, Any], key: str, i: int = i) -> str:
+            return plane._fmt(100 * r[detector][i][key], ".0f") + "%"
+
+        columns |= {
+            f"Spikes, gE {g:.3g}": lambda r, i=i: str(r[detector][i]["n"]),
+            f"Node 1 or 2, {g:.3g}": lambda r, f=share: f(r, "distal"),
+            f"Beyond node 2, {g:.3g}": lambda r, f=share: f(r, "other"),
+        }
+    return columns
 
 
 def _on(row: dict[str, Any]) -> str:
@@ -548,8 +688,8 @@ def _on(row: dict[str, Any]) -> str:
 
 GEOMETRY_COLUMNS: dict[str, Any] = {
     "Geometry": lambda r: r["label"],
-    "Threshold (nS)": ("threshold", ".2f"),
-    "Conducted (nS)": ("conducted", ".2f"),
+    "AIS threshold (nS)": ("threshold", ".2f"),
+    "Conducted threshold (nS)": ("conducted", ".2f"),
     "Spike height (mV)": ("spike_height", ".1f"),
     "Rheobase (pA)": ("rheobase", ".0f"),
     "Somatic spike " + " / ".join(f"{k:g}x" for k in STEPS) + " (mV)": (
@@ -563,13 +703,13 @@ SITE_COLUMNS: dict[str, Any] = {
     "Geometry": lambda r: r["label"],
     "lead (ms)": ("lead", ".2f"),
     f"Pair site, {SITE_AT:g}x": lambda r: r["pair_site"],
+    **_site_columns("sites"),
 }
-for _i, _g in enumerate(DRIVES):
-    SITE_COLUMNS |= {
-        f"Spikes, gE {_g:.3g}": lambda r, i=_i: str(r["sites"][i]["n"]),
-        f"Node 1 or 2, {_g:.3g}": _shares(_i, "distal"),
-        f"Beyond node 2, {_g:.3g}": _shares(_i, "other"),
-    }
+PEAK_COLUMNS: dict[str, Any] = {
+    "Geometry": lambda r: r["label"],
+    "Node to node (us)": lambda r: plane._fmt(1000 * r["node_step_ms"], ".1f"),
+    **_site_columns("peak_sites"),
+}
 VOLTAGE_COLUMNS: dict[str, Any] = {
     "AIS length (um)": ("length", "g"),
     "AIS middle (um)": ("middle", "g"),
@@ -589,14 +729,14 @@ SLOPE_COLUMNS: dict[str, Any] = {
 MYELIN_COLUMNS: dict[str, Any] = {
     "Myelin (uF/cm^2)": ("myelin_cap", "g"),
     "x default": lambda r: f"{r['myelin_cap'] / MYELIN[0]:.3g}x",
-    "Threshold (nS)": ("threshold", ".2f"),
-    "Conducted (nS)": ("conducted", ".2f"),
+    "AIS threshold (nS)": ("threshold", ".2f"),
+    "Conducted threshold (nS)": ("conducted", ".2f"),
     f"Last node peak, {PAIR_AT:g}x (mV)": ("last_peak", ".1f"),
     "Conduction (ms)": ("conduction_ms", ".3f"),
     "Sustained spikes at the last node": lambda r: str(r["sustained"]),
 }
 EDGE_COLUMNS: dict[str, Any] = {
-    "Pair, x threshold": ("mult", "g"),
+    "Pair, x AIS threshold": ("mult", "g"),
     "Failure edge (uF/cm^2)": ("edge", ".4g"),
     "x default": lambda r: f"{r['edge'] / MYELIN[0]:.3g}x",
 }
@@ -620,8 +760,12 @@ def run_row(
         if quick:
             points = dict(list(points.items())[:2])
         rows = geometry_rows(points, pool, quick, base)
-        both = (GEOMETRY_COLUMNS, SITE_COLUMNS)
-        return rows, "\n\n".join(table(c, rows) for c in both)
+        return rows, (
+            f"{table(GEOMETRY_COLUMNS, rows)}\n\n"
+            f"Sites, initiation.spike_sites:\n\n{table(SITE_COLUMNS, rows)}"
+            f"\n\nSites, Lehnert et al's detector:\n\n"
+            f"{table(PEAK_COLUMNS, rows)}"
+        )
     if row == "goethals":
         both = list(dict.fromkeys(BY_LENGTH + BY_POSITION))
         if quick:
@@ -661,8 +805,8 @@ def main(argv: list[str] | None = None) -> None:
         "--lead",
         type=float,
         default=initiation.LEAD,
-        help="the default geometry's lead [ms], scaled for the others "
-        "(default %(default)s)",
+        help="the default geometry's lead [ms]; less its conduction time, "
+        "the margin of every geometry (default %(default)s)",
     )
     ap.add_argument(
         "--mode",

@@ -77,7 +77,7 @@ def test_conduction_time_is_first_to_last_node():
     assert math.isnan(script.conduction_ms(t, x, multi.LUMPED))
 
 
-def test_lead_scales_with_conduction_time(monkeypatch):
+def test_lead_is_conduction_time_plus_a_fixed_margin(monkeypatch):
     times = {100.0: 0.4, 150.0: 0.6}
     leads = []
 
@@ -87,6 +87,7 @@ def test_lead_scales_with_conduction_time(monkeypatch):
                 {
                     "threshold": 50.0,
                     "conduction_ms": times[g.get("internode_length", 100.0)],
+                    "node_step_ms": 0.02,
                 }
                 for g, _ in tasks
             ]
@@ -98,9 +99,163 @@ def test_lead_scales_with_conduction_time(monkeypatch):
     rows = script.geometry_rows(points, None, True)
     assert [r["label"] for r in rows] == ["default", "long"]
     assert rows[0]["lead"] == initiation.LEAD
-    assert rows[1]["lead"] == pytest.approx(1.5 * initiation.LEAD)
+    assert rows[1]["lead"] == pytest.approx(initiation.LEAD + 0.2)
     assert leads == [r["lead"] for r in rows]
     assert rows[1]["pair_site"] == "AIS" and rows[1]["threshold"] == 50.0
+    (_, long) = script.geometry_rows(points, None, True, 0.5)
+    assert long["lead"] == pytest.approx(0.5 + 0.2)
+
+
+STEP = 0.02  # node to node [ms]; the window is 4 of it before, 1.33 after
+R7_AT = 5.0
+
+
+def _spike_run(*spikes, morph=multi.LUMPED):
+    """A run with one parabolic peak per compartment and spike.
+
+    Each spike maps a name (tAIS, cAIS, R1 to R7) to its peak's time [ms],
+    or to (time, height [mV]); without one it grows outwards from +20 mV by
+    1 mV a compartment. The last node is silent.
+    """
+    t = np.arange(0.0, 20.0, 0.007)  # no sample falls on a peak
+    x = np.full((len(t), morph.n), -68.0)
+    for spike in spikes:
+        for name, peak in spike.items():
+            grown = 20.0 + ORDER.index(name)
+            at, height = peak if isinstance(peak, tuple) else (peak, grown)
+            c = _compartment(name, morph) - 1
+            bump = height - 4000 * (t - at) ** 2
+            x[:, c] = np.maximum(x[:, c], bump)
+    return t, x
+
+
+def _compartment(name, morph=multi.LUMPED):
+    if name.endswith("AIS"):
+        return script.site(morph, "AIS", {"tAIS": 0, "cAIS": 1}[name])
+    return script.site(morph, "node", int(name[1:]) - 1)
+
+
+ORDER = ("tAIS", "cAIS", *(f"R{k}" for k in range(1, 8)))
+
+
+def _spreading(start, at=R7_AT, step=STEP):
+    """Peaks that leave `start` both ways at `step` a compartment."""
+    first = ORDER.index(start)
+    lag = {name: abs(i - first) * step for i, name in enumerate(ORDER)}
+    return {name: at - lag["R7"] + x for name, x in lag.items()}
+
+
+def _found(t, x, morph=multi.LUMPED, step=STEP):
+    return [s.compartment for s in script.peak_sites(t, x, morph, step)]
+
+
+@pytest.mark.parametrize("start", ORDER)
+@pytest.mark.parametrize("geometry", [{}, {"ais_start": 4.0}])
+def test_peak_sites_finds_where_the_peaks_start(start, geometry):
+    morph = script.make_cell(geometry).morph
+    peaks = _spreading(start)
+    (spike,) = script.peak_sites(*_spike_run(peaks, morph=morph), morph, STEP)
+    assert spike.compartment == _compartment(start, morph)
+    assert spike.time == pytest.approx(peaks[start], abs=1e-6)
+    followed = np.flatnonzero(np.isfinite(spike.times)) + 1
+    # the start's neighbour towards the soma is one step later: in the window
+    assert {_compartment(n, morph) for n in ("R7", start)} <= set(followed)
+    assert morph.labels[0] == "soma" and 1 not in followed
+
+
+def test_peak_sites_counts_and_sorts_every_spike():
+    spikes = [
+        _spreading(start, at)
+        for start, at in (("cAIS", 3.0), ("R1", 7.0), ("R2", 11.0), ("R4", 15))
+    ]
+    t, x = _spike_run(*spikes)
+    found = script.peak_sites(t, x, multi.LUMPED, STEP)
+    assert [s.compartment for s in found] == [3, 5, 7, 11]
+    f = initiation.site_fractions(found)
+    assert (f.n_spikes, f.ais, f.distal, f.other) == (4, 0.25, 0.5, 0.25)
+    # a repeated solver time changes nothing
+    t, x = np.insert(t, 300, t[300]), np.insert(x, 300, x[300], axis=0)
+    assert _found(t, x) == [3, 5, 7, 11]
+
+
+@pytest.mark.parametrize(
+    "offset, site",
+    [(-3.9, "cAIS"), (-4.1, "R1"), (1.2, "R1"), (1.4, "R1")],
+)
+def test_the_window_is_three_quarters_before_the_peak(offset, site):
+    peaks = _spreading("R1")
+    del peaks["tAIS"]
+    peaks["cAIS"] = peaks["R1"] + offset * STEP
+    (spike,) = script.peak_sites(*_spike_run(peaks), multi.LUMPED, STEP)
+    assert spike.compartment == _compartment(site)
+    inside = np.isfinite(spike.times[_compartment("cAIS") - 1])
+    assert inside == (-4.0 < offset < 1.33)
+
+
+def test_the_window_moves_with_the_peak_it_follows():
+    # each step is inside its own window, though R1 is 18 steps before R7
+    slow = _spreading("tAIS", step=3 * STEP)
+    assert _found(*_spike_run(slow)) == [_compartment("tAIS")]
+    # twice as slow again, the first step back is already outside
+    slower = _spreading("tAIS", step=6 * STEP)
+    assert _found(*_spike_run(slower)) == [_compartment("R7")]
+    assert _found(*_spike_run(slower), step=2 * STEP) == [2]
+
+
+def test_a_compartment_without_a_peak_is_passed_over():
+    peaks = _spreading("cAIS")
+    peaks["R2"] = (peaks["R2"], -51.0)  # below Lehnert's -50 mV
+    assert _found(*_spike_run(peaks)) == [_compartment("cAIS")]
+    peaks["cAIS"] = (peaks["cAIS"], -51.0)
+    peaks["tAIS"] = (peaks["tAIS"], -51.0)
+    assert _found(*_spike_run(peaks)) == [_compartment("R1")]
+
+
+def test_a_peak_is_read_between_the_samples():
+    t = np.array([0.0, 0.01, 0.03, 0.06, 0.08])
+    (at,), (height,) = script._peaks(t, 20.0 - 4000 * (t - 0.034) ** 2)
+    assert (at, height) == (pytest.approx(0.034), pytest.approx(20.0))
+
+
+def test_no_spike_at_node_7_is_no_spike():
+    peaks = _spreading("cAIS")
+    t, x = _spike_run({**peaks, "R7": (R7_AT, -9.0)})  # 59 mV above rest
+    assert _found(t, x) == []
+    assert len(_found(*_spike_run({**peaks, "R7": (R7_AT, -7.0)}))) == 1
+    # a run that ends on the upstroke has no peak to start from
+    t, x = _spike_run(peaks)
+    cut = t < R7_AT - 0.02
+    assert x[cut, _compartment("R7") - 1].max() > -8.0
+    assert _found(t[cut], x[cut]) == []
+
+
+def test_a_spike_that_shrinks_and_recovers_is_distal():
+    peaks = _spreading("cAIS")
+    dip = {**peaks, "R1": (peaks["R1"], 5.0), "R2": (peaks["R2"], 0.0)}
+    (spike,) = script.peak_sites(*_spike_run(dip), multi.LUMPED, STEP)
+    assert spike.compartment == _compartment("R2")
+    assert spike.time == pytest.approx(peaks["R2"], abs=1e-6)
+    # growing all the way out, or shrinking all the way out, is the AIS's
+    for slope in (1.0, -1.0):
+        ramp = {
+            name: (at, 10.0 + slope * ORDER.index(name))
+            for name, at in peaks.items()
+        }
+        assert _found(*_spike_run(ramp)) == [_compartment("cAIS")]
+
+
+def test_node_step_is_the_mean_over_nodes_1_to_7(monkeypatch):
+    runs = []
+
+    def fake_run(cell, *args):
+        runs.append(args)
+        return _spike_run(_spreading("cAIS", step=0.03))
+
+    monkeypatch.setattr(script.msoaxon, "run", fake_run)
+    got = script.node_step_ms(script.make_cell({}), 1000.0)
+    assert got == pytest.approx(0.03, abs=1e-6)
+    ((kind, _, _, amp, _),) = runs
+    assert (kind, amp) == ("step", 3000.0)
 
 
 GAVE_UP = RuntimeError(
@@ -284,6 +439,12 @@ def test_quick_run(tmp_path):
     assert short["threshold"] > default["threshold"]
     assert default["lead"] == initiation.LEAD
     assert all(row["pair_site"] == "AIS" for row in res["lehnert"])
+    for row in res["lehnert"]:
+        # twenty steps from node to node are about the conduction time
+        steps = 20 * row["node_step_ms"]
+        assert steps == pytest.approx(row["conduction_ms"], rel=0.2)
+        for ours, theirs in zip(row["sites"], row["peak_sites"], strict=True):
+            assert ours["n"] == theirs["n"] > 0
     assert res["ld"][1]["conduction_ms"] < res["ld"][0]["conduction_ms"]
     assert all(f["length"] > f["position"] for f in res["goethals"]["slopes"])
     low, high = res["myelin"]["points"]
