@@ -1,4 +1,4 @@
-"""The whole-cell h presets measured in MSO cells (#246), off by default."""
+"""The whole-cell h and KHT presets of MSO cells (#246), off by default."""
 
 import dataclasses
 import math
@@ -23,7 +23,7 @@ needs_ext = pytest.mark.skipif(
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
 H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
-PRESETS = H
+PRESETS = (*H, "NABEL_2019_KHT")
 V = np.array([-110.0, -80.0, -68.0, -58.0, -30.0])
 REST = -60.0
 
@@ -41,6 +41,11 @@ def _tau_a(name, v):
     if name == "BAUMANN_2013_VENTRAL_H":
         return q * (65 + 292 * np.exp(-((v + 62.5) ** 2) / 722))
     return q * (79 + 417 * np.exp(-((v + 61.5) ** 2) / 800))
+
+
+def _x_inf(v):
+    """Nabel et al 2019's gate as printed; the current takes its square."""
+    return 1 / (1 + np.exp(-(v + 44.9) / 30))
 
 
 def _state(mem, v, gate):
@@ -66,6 +71,105 @@ def test_h_gate_follows_the_published_curve(name):
         x = [v, v, *[0.25] * 9]
         got = two._rhs(0.0, np.array(x), P, "none", none)[9:11]
         np.testing.assert_allclose(got, rate, rtol=1e-12)
+
+
+def test_kht_follows_nabel():
+    """The gate, its time constant and the squared current, both models."""
+    mem = multi.membrane(REST, **multi.NABEL_2019_KHT)
+    old = multi.membrane(REST, rebalance_rest=True)
+    kw = {"gKHT": 20.0, "gKHT2": 7.0}
+    P = two.get_params(REST, 3, 1, "active-full", **kw, **two.NABEL_2019_KHT)
+    i_rest = _x_inf(REST) ** 2 * (REST + 90)
+    np.testing.assert_allclose([P.IKHT0, P.IKHT0_2], [20 * i_rest, 7 * i_rest])
+    none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
+    for v in V:
+        rate = (_x_inf(v) - 0.25) / 0.8
+        x = _state(mem, v, 0.25)
+        d = multi._rhs(0.0, x, *_multi_args(mem))
+        np.testing.assert_allclose(d[3 * multi.N : 4 * multi.N], rate)
+        # against the default's g p (V - E_K), with the same leak
+        lk = dataclasses.replace(old, vlk=mem.vlk)
+        dv = d[0] - multi._rhs(0.0, x, *_multi_args(lk))[0]
+        want = (0.1 * 0.25 - 0.005449 * 0.25**2) * (v + 90) / multi.CAP[0]
+        assert dv == pytest.approx(want, rel=1e-6)
+        x = np.array([v, v, *[0.25] * 12])
+        d = np.array(two._rhs(0.0, x, P, "none", none))
+        np.testing.assert_allclose(d[[8, 13]], rate)
+        off = dataclasses.replace(P, gKHT=0.0, IKHT0=0.0)
+        soma = (d[0] - two._rhs(0.0, x, off, "none", none)[0]) * P.cap1
+        want = P.IKHT0 - 20 * 0.0625 * (v + 90)
+        assert soma == pytest.approx(want, rel=1e-6, abs=1e-6)
+        # the settled stop's copy of the voltage rows
+        assert two._dv(0.0, x, P, "none", none) == list(d[:2])
+        dv = multi._dv(
+            0.0, _state(mem, v, 0.25), "none", None, 1, mem, mem.morph
+        )
+        full = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
+        np.testing.assert_array_equal(dv, full[: multi.N])
+
+
+def test_two_kht_default_is_still_its_share_of_the_resting_conductance():
+    P = two.get_params(REST, 3, 1, "active-full", **two.NABEL_2019_KHT)
+    share = P.gKHT * _x_inf(REST) ** 2 / P.gTot1
+    assert share == pytest.approx(C.KHT_FRAC[0], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("v0", "less", "r1"), [(-68.0, 0.0022, 9.5), (-58.0, 0.0281, 6.2)]
+)
+def test_two_takes_nabels_density_only_with_room_for_it(v0, less, r1):
+    """What PYTHON.md says a user has to change for gKHT = 47.7 nS."""
+    g = C.G_KHT_NABEL_2019 * C.SA[0]
+    assert g == pytest.approx(47.7, abs=0.05)
+    args = (v0, 3, 1, "active-full")
+    kw = {**two.NABEL_2019_KHT, "gKHT": 47.7}
+    klt1, h1 = C.KLT_FRAC[0], C.H_FRAC[0]
+    small = {"klt1": klt1 - less + 2e-4}
+    for bad in ({}, small, {"r1": r1 + 0.1}):
+        with pytest.raises(ValueError, match="negative leak conductance"):
+            two.get_params(*args, **kw, **bad)
+    for good in ({"klt1": klt1 - less}, {"h1": h1 - less}, {"r1": r1}):
+        assert two.get_params(*args, **kw, **good).gKHT == 47.7
+
+
+def test_kht_tau_follows_the_temperature():
+    mem = multi.membrane(
+        REST, temperature=25.0, q10=3.0, **multi.NABEL_2019_KHT
+    )
+    d = multi._rhs(0.0, _state(mem, -44.9, 0.1), *_multi_args(mem))
+    assert d[3 * multi.N] == pytest.approx(0.4 / (0.8 * 3), rel=1e-12)
+
+
+def test_nabel_sets_the_somas_density():
+    mem = multi.membrane(REST, **multi.NABEL_2019_KHT)
+    assert mem.morph.g_kht[0] == C.G_KHT_NABEL_2019
+    for field in ("g_na", "g_klt", "g_h", "g_lk"):
+        np.testing.assert_array_equal(
+            getattr(mem.morph, field), getattr(multi.LUMPED, field)
+        )
+
+
+def test_soma_kht_density_sets_the_soma_only():
+    g = C.G_KHT_NABEL_2019
+    assert g * 100 == pytest.approx(0.5449)  # 1 nS/um^2 is 100 mS/cm^2
+    D = multi.with_dendrites()
+    mem = multi.membrane(
+        REST, morph=D, soma_kht_density=g, dendrite_kht_scale=g / 0.1
+    )
+    assert mem.morph.g_kht[0] == g
+    assert not mem.morph.g_kht[1 : multi.N].any()
+    np.testing.assert_allclose(mem.morph.g_kht[multi.N :], g, rtol=1e-12)
+    np.testing.assert_array_equal(mem.morph.g_h, D.g_h)
+    a, b, c = (multi.membrane(REST, soma_kht_density=x) for x in (None, 0.0, g))
+    assert a.morph is multi.LUMPED and b.morph.g_kht[0] == 0.0
+    assert len({m.key for m in (a, b, c)}) == 3
+    assert len({m.morph_key for m in (a, b, c)}) == 3
+    assert ", soma_kht_density=(0.0,)" in _dispatch.describe(
+        "multi", 3, REST, b
+    )
+    for bad in (-0.1, math.nan):
+        with pytest.raises(ValueError, match="soma_kht_density"):
+            multi.membrane(REST, soma_kht_density=bad)
 
 
 def test_the_defaults_are_the_dorsal_fit_and_add_nothing_to_a_key():
@@ -113,11 +217,12 @@ def test_only_khurana_and_ko_set_a_conductance():
                 )
 
 
-# the leak reversals PYTHON.md gives, "Whole-cell h presets" [mV]
+# the leak reversals PYTHON.md gives, "Whole-cell h and KHT presets" [mV]
 VLK_68 = {
     "BAUMANN_2013_VENTRAL_H": -201,
     "KHURANA_2012_H": -159,
     "KO_2016_H": -65,
+    "NABEL_2019_KHT": -41,
 }
 
 
@@ -206,6 +311,10 @@ KNOBS = {
     "ih_vhalf": -70.0,
     "ih_slope": 8.0,
     "ih_tau_fit": (79.0, 300.0, -61.5, 800.0),
+    "kht_vhalf": -44.9,
+    "kht_slope": 30.0,
+    "kht_power": 2,
+    "kht_tau": 0.8,
 }
 
 
@@ -251,6 +360,11 @@ def test_two_cpt_passes_each_knob_on(knob, monkeypatch):
         ({"ih_tau_fit": (79.0, -1.0, -61.5, 800.0)}, "ih_tau_fit"),
         ({"ih_tau_fit": (79.0, 417.0, math.nan, 800.0)}, "ih_tau_fit"),
         ({"ih_tau_fit": (79.0, 417.0, -61.5, 0.0)}, "ih_tau_fit"),
+        ({"kht_vhalf": math.nan}, "kht_vhalf"),
+        ({"kht_slope": 0.0}, "kht_slope"),
+        ({"kht_power": 3}, "kht_power"),
+        ({"kht_tau": 0.0}, "kht_tau"),
+        ({"kht_tau": math.inf}, "kht_tau"),
     ],
 )
 def test_bad_fits_are_rejected(kw, match):
