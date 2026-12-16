@@ -211,8 +211,9 @@ def binary_search(
         rounded: Apply BinarySearch.m's rounding (to 1 for EPSGpair, to
             10 otherwise).
         workers: Processes for the independent sweep points (default:
-            all CPUs; 1 runs in-process). Results are identical either
-            way. Scripts that call this with workers != 1 need an
+            all CPUs, or 1 in a process that multiprocessing started;
+            1 runs in-process). Results are identical either way.
+            Scripts that call this with workers != 1 need an
             `if __name__ == "__main__":` guard, since macOS starts worker
             processes by re-importing the main module.
         executor: An existing process pool to use instead (see
