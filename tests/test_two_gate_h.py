@@ -53,6 +53,17 @@ def test_off_adds_nothing():
     assert key == ("fits", 1 / 8.0, C.GATE_FITS.ih_tau)
 
 
+def test_the_key_holds_each_changed_part_of_the_fits():
+    tau, kht = C.GATE_FITS.ih_tau, {"kht_vhalf": -44.9, "kht_power": 2}
+    for settings, want in (
+        ({"ih_two_gate": PAIR}, (0.1, tau, PAIR)),
+        (kht, (0.1, tau, 44.9, 6.0, 2.0, 0.0)),
+        ({"ih_two_gate": PAIR, **kht}, (0.1, tau, 44.9, 6.0, 2.0, 0.0, PAIR)),
+    ):
+        key = multi.membrane(-68.0, **settings).key
+        assert key == (*multi.membrane(-68.0).key, ("fits", *want))
+
+
 @pytest.mark.parametrize("tau", [FAST, SLOW])
 def test_tau_is_the_formula_and_its_limit(tau):
     def formula(v):
@@ -326,6 +337,19 @@ BAD = {
     "rates overflow": (replaced(a=1e308), "fast time constant"),
     "tau overflows": (replaced(num=1e308, a=1e-9, b=1e-9), "fast time"),
     "tau underflows": (replaced(num=5e-324), "fast time constant"),
+    "k below 0.001": (replaced(a=0.0, b=1.0, k_b=9e-4), "fast time constant"),
+    "tau too long": (replaced(num=1e17), "fast time constant"),
+    "tau too short": (replaced(num=1e-5), "fast time constant"),
+    # infinite at -59.5 mV and finite at every whole mV (#248's review)
+    "a pole between": (
+        PAIR._replace(fast=C.HTau(1e4, 1, -59, 0.0005, 1, -200, 0.2)),
+        "fast time constant",
+    ),
+    "the same, k allowed": (
+        PAIR._replace(fast=C.HTau(1e4, 1, -59, 0.001, 1, -200, 0.2)),
+        "fast time constant",
+    ),
+    "past a float": (replaced(a=10**400), "seven finite numbers"),
     "slow": (PAIR._replace(slow=SLOW._replace(num=-1.0)), "slow time constant"),
     "six numbers": ((0.5, FAST[:6], SLOW), "must be a constants.TwoGateH"),
     "a float": (0.65, "must be a constants.TwoGateH"),
@@ -353,6 +377,12 @@ def test_it_replaces_ih_tau_fit_and_the_rate_is_checked_too():
             build()
     with pytest.raises(ValueError, match="rate factor"):
         multi.membrane(-68.0, ih_two_gate=PAIR, ih_tau_scale=1e306)
+    # a rate factor for h that underflows to 0, with one gate too
+    for gates in ({}, {"ih_two_gate": PAIR}):
+        with pytest.raises(ValueError, match="ih_tau_scale"):
+            multi.membrane(
+                -68.0, temperature=-600.0, ih_tau_scale=1e300, **gates
+            )
     # a plain tuple is taken as the NamedTuple it stands for
     plain = (0.7, tuple(FAST), list(SLOW))
     assert multi.membrane(-68.0, ih_two_gate=plain).fits.two_gate == PAIR

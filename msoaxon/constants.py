@@ -317,8 +317,9 @@ def two_gate_h(
         ValueError: If two_gate does not have the form of TwoGateH, if
             ih_tau_fit is not its default too, if fast_share is outside [0,
             1], or if either time constant has a number that is not finite, a
-            num, k_a or k_b that is not > 0, or a negative a or b, or is not
-            finite and > 0 everywhere from -200 to +100 mV.
+            num that is not > 0, a negative a or b, or a k_a or k_b below
+            0.001 mV, or is not between 1e-9 and 1e12 ms everywhere from
+            -200 to +100 mV.
     """
     if two_gate is None:
         return None
@@ -331,30 +332,37 @@ def two_gate_h(
         share, *taus = two_gate
         fast, slow = (HTau(*map(float, tau)) for tau in taus)
         out = TwoGateH(float(share), fast, slow)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
-            "slow), fast and slow each the seven numbers of HTau, got "
+            "slow), fast and slow each the seven finite numbers of HTau, got "
             f"{two_gate!r}"
         ) from None
     if not 0.0 <= out.fast_share <= 1.0:
         raise ValueError(
             f"ih_two_gate's fast_share must be in [0, 1], got {out.fast_share}"
         )
+    # Of the sum that divides num, one term rises with V and the other falls,
+    # so from v to v + 1 it lies between the sums of their smaller and of their
+    # larger ends: the limits hold everywhere, not just on the grid. With them
+    # and k's, the rates and their slopes stay far from overflow.
     v = np.arange(-200.0, 101.0)
     for name, tau in (("fast", fast), ("slow", slow)):
-        ok = np.all(np.isfinite(tau)) and min(tau.num, tau.k_a, tau.k_b) > 0
-        if ok and min(tau.a, tau.b) >= 0:
+        ok = np.all(np.isfinite(tau)) and tau.num > 0
+        if ok and min(tau.a, tau.b) >= 0 and min(tau.k_a, tau.k_b) >= 1e-3:
             with np.errstate(all="ignore"):
-                ms = tau_ih(v, q, tau)
-            ok = np.all(np.isfinite(ms)) and np.all(ms > 0)
+                up, down = _ih_terms(v, tau)
+                ends = (up[:-1] + down[1:], up[1:] + down[:-1])
+                ms = (tau.num / q) / np.array(ends)
+            ok = np.all((ms >= 1e-9) & (ms <= 1e12))
         else:
             ok = False
         if not ok:
             raise ValueError(
                 f"ih_two_gate's {name} time constant must have finite numbers "
-                "with num, k_a and k_b > 0 and a and b >= 0, and be finite and "
-                f"> 0 from -200 to +100 mV (rate factor {q}), got {tau}"
+                "with num > 0, a and b >= 0, and k_a and k_b >= 0.001, and be "
+                "between 1e-9 and 1e12 ms from -200 to +100 mV (rate factor "
+                f"{q}), got {tau}"
             )
     return out
 
@@ -483,6 +491,16 @@ def _linoid(x: np.ndarray | float) -> np.ndarray | float:
     return np.where(y == 0.0, 1.0, r)[()]
 
 
+def _ih_terms(
+    V: np.ndarray | float, tau: HTau
+) -> tuple[np.ndarray | float, np.ndarray | float]:
+    """The terms of the sum in HTau: one rises with V, the other falls."""
+    return (
+        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a),
+        tau.b * np.exp(-(V - tau.v_b) / tau.k_b),
+    )
+
+
 def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     """A time constant of the two-gate h current (#248; see HTau).
 
@@ -495,10 +513,8 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    return (tau.num / q) / (
-        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
-        + tau.b * np.exp(-(V - tau.v_b) / tau.k_b)
-    )
+    up, down = _ih_terms(V, tau)
+    return (tau.num / q) / (up + down)
 
 
 def h_open(
