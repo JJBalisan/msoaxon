@@ -210,7 +210,7 @@ def gate_fits(ih_slope: float, ih_tau_fit: tuple[float, ...]) -> GateFits:
         ValueError: If a value is not finite, or the slope, c or w is not
             > 0, or a is negative (a time constant must be > 0).
     """
-    if not (np.isfinite(ih_slope) and ih_slope > 0):
+    if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
     fit = tuple(float(x) for x in ih_tau_fit)
     if (

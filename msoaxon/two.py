@@ -428,6 +428,27 @@ def _somatic_kht(
     return float(C.KHT_FRAC[0] * gTot1 / C.pinf(Vr)) if gKHT is None else gKHT
 
 
+def _check_open(what: str, knobs: str, x: float, Vr: float) -> None:
+    """Raises ValueError if a gate is shut at rest.
+
+    Its maximal conductance is the resting one over the open fraction x:
+    for a steep curve x underflows to 0 and that is infinite. Below ATOL,
+    the solver's error in the gate, it is finite but means nothing.
+
+    Args:
+        what: The current's name, for the message.
+        knobs: The settings that shape the curve, with their values.
+        x: The open fraction at rest.
+        Vr: The resting potential [mV].
+    """
+    if not x >= ATOL:
+        raise ValueError(
+            f"{knobs} leave the {what} gate shut at v0={Vr} mV (open "
+            f"fraction {x:.3g}, below {ATOL:g}), so no maximal conductance "
+            "gives its share of the resting conductance"
+        )
+
+
 def _h_current(
     g_rest: tuple[float, float],
     Vr: float,
@@ -449,12 +470,15 @@ def _h_current(
         Vh, gh1, gh2, Ih0_1, Ih0_2 and the ih_* fields.
 
     Raises:
-        ValueError: If ih_vhalf is not finite, or from C.gate_fits.
+        ValueError: If ih_vhalf is not finite, if the gate is shut at Vr
+            (_check_open), or from C.gate_fits.
     """
     _finite("ih_vhalf", ih_vhalf)
     fits = C.gate_fits(ih_slope, ih_tau_fit)
     Vh = -35.0
-    a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
+    with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
+        a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
+    _check_open("h", f"ih_vhalf={ih_vhalf} and ih_slope={ih_slope}", a_rest, Vr)
     h_rest = a_rest * (Vr - Vh)
     gh1, gh2 = (g / a_rest for g in g_rest)
     return {
@@ -761,7 +785,8 @@ def get_params(
             negative or not finite, klt_to_m with klt_to_leak, an
             axon scale that is not finite and > 0, or a gKHT2 that is
             negative, not finite, or nonzero without KHT, or an h fit
-            out of range (ih_vhalf, constants.gate_fits).
+            out of range (ih_vhalf, constants.gate_fits) or with the h gate
+            shut at v0.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -1369,8 +1394,8 @@ def two_cpt(
             0, none; see get_params).
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
-        ih_tau_fit: Its time constant's fit. KHURANA_2012_H, KO_2016_H
-            and BAUMANN_2013_VENTRAL_H set these three.
+        ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
+            these three, KHURANA_2012_H and KO_2016_H the first two.
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return

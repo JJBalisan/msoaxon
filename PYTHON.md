@@ -324,24 +324,27 @@ papers' full text (PubMed Central).
 | `KO_2016_H` | -65.7, 8.7 | the default's | Gerbil P18-23, soma, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2e |
 
 What each preset sets in `mso_axon`, and the leak reversal the soma needs to
-rest at -68 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest there
-too):
+rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
+at -68 mV in both):
 
-| Preset | Sets | g_h over the soma | Leak reversal |
-|---|---|---|---|
-| default, `rebalance_rest=True` | nothing | 175 nS | -63 mV |
-| `BAUMANN_2013_VENTRAL_H` | gating only | 175 nS | -201 mV |
-| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -159 mV |
-| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -65 mV |
+| Preset | Sets | g_h over the soma | Leak reversal, rest at -68 | Rest at -58 |
+|---|---|---|---|---|
+| default, `rebalance_rest=True` | nothing | 175 nS | -63 mV | +2053 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175 nS | -201 mV | +1995 mV |
+| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -159 mV | +1982 mV |
+| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -65 mV | +2034 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
-  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, so it
-  includes the dendrites. The shipped density gives 175 nS over the soma, and
-  the same over the soma and dendrites of `with_dendrites()`, so one scale
-  serves both. Ko et al. 2016's preset borrows it: it is not their number.
-- **A leak reversal of -159 or -201 mV is not physical.** It stands for an
-  outward current the model lacks: these curves open more h at rest than the
-  other currents balance. Khurana's curve needs it even at 70 nS.
+  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
+  give no separate dendritic part. The shipped density gives 175 nS over the
+  soma, and the same over the soma and dendrites of `with_dendrites()`, so one
+  scale serves both. The presets' 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS. Ko et al. 2016's preset borrows it: it is not
+  their number.
+- **The leak reversals are an artificial balancing current, not a measured
+  leak.** They are what holds the soma at v0 with the leak conductance as it
+  is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
+  Khurana's and Baumann's curves, and at -58 mV every row, the default's too.
 - **The time constant of `KHURANA_2012_H` and `KO_2016_H` does not match their
   cells.** Neither paper gives a τ(V), so the presets keep the default. At
   -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
