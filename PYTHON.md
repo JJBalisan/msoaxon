@@ -469,7 +469,9 @@ SUNDIALS or SuiteSparse) instead of scipy's. It is the default whenever the
 extension is installed (#106); `mode="fast"` keeps scipy's BDF over the same
 right-hand side and `mode="exact"` the numpy reference, by argument or
 `MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
-[a, b]: diffsol: ...")`, as scipy's does.
+[a, b]: diffsol: ...")`, as scipy's does. diffsol gives up after 50 Newton
+failures over a whole solve, which a long run reaches although every step
+recovers (#245), so native applies that limit to each step instead.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and builds the two event closures; `_solve.integrate` hands
