@@ -104,6 +104,33 @@ def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     assert co.axon_spike_height(cell, **{**sites, "input_node2": k}) != old
 
 
+@pytest.mark.skipif(
+    _fast.effective("native") != "native", reason="exact multi is slow"
+)
+def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
+    # #240: as above for the other names that forward input_node2
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    morph = multi.with_dendrites()
+    k, k2 = int(morph.lateral[2]), int(morph.medial[2])
+    site = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
+    cell, old = Multi(morph=morph), {"model_kw": {"morph": morph}, **site}
+    th = co.threshold("multi", 0.1, **old, **FAST)
+    assert co.coincident_threshold(cell, 0.1, **site, **FAST) == th
+    moved = {**site, "input_node2": k}
+    assert co.coincident_threshold(cell, 0.1, **moved, **FAST) != th
+    new = co.coincident_threshold_curve(cell, [0.1], workers=1, **site, **FAST)
+    assert np.array_equal(new, [th])
+    kw = {"delay_tol": 1e-2, "threshold0": th}
+    w = co.window("multi", 0.1, **old, **kw)
+    assert co.coincidence_window(cell, 0.1, **site, **kw) == w
+    kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
+    p = co.probability_trials("multi", [0.1], th, **old, **kw)
+    assert np.array_equal(
+        co.spike_probability(cell, [0.1], th, **site, **kw), p
+    )
+    assert np.isfinite(w[0]) and 0 < p[0] < 1
+
+
 def test_calibrated_gna2(mode):
     kw = {"rel_tol": 1e-2, "samples": 3, "bracket": (20.0, 400.0)}
     old = co.calibrate_gna2(45.0, 5, model_kw={"mode": mode}, **kw)
