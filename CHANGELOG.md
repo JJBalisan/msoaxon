@@ -172,6 +172,10 @@ moves and no computed result moves.
   `smallest_firing`, `crossing` and `smallest_crossing`, generic over the
   response, and `msoaxon_fast` exposes them. A test holds them to probe the
   same inputs as `_bisect`'s, in the same order (P7).
+- Tests for the gaps the #28 port's mutation checks left (#219): a bilateral
+  `axon_spike_height`, `initiation_fractions`' node, the 0.5 settled-stop
+  fraction in native trials, settled "two" pair trials, and `batch` over
+  `spike_probability`. Results unchanged.
 
 ### Changed
 
@@ -187,7 +191,8 @@ moves and no computed result moves.
   `prepulse_thresholds` call (four thresholds) takes 15 ms in place of
   30 ms on "two" and 345 ms in place of 367 ms on "multi" (median, one
   BLAS thread, linux x86_64). Any other event source still probes from
-  Python.
+  Python, a subclass of `PairSource` included: Rust scales the last two
+  events, and a subclass may put the pair elsewhere (#220).
 
 - Native mode computes `coincidence.half_width` in Rust (#28 port, PR 14d):
   `msoaxon-core`'s `half_width` module finds the first threshold above

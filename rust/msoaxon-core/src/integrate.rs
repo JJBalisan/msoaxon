@@ -1244,7 +1244,8 @@ mod tests {
 
     #[test]
     fn setting_the_events_is_building_with_them() {
-        // trial_spikes' trials (event_trial) change only the event table
+        // trial_spikes' trials (event_trial) change only the event table; at
+        // I = 3, so a table that dropped the run's amplitude would differ (#219)
         let ev = Events::default();
         let mut other = events_table();
         (other.t, other.k) = (vec![6.0, 5.1, 0.0], vec![2, 0, 30]);
