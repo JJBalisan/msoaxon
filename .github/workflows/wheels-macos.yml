@@ -27,7 +27,7 @@ permissions:
 # wheels.yml calls this one, so the group must not be that workflow's: GitHub
 # fails a run whose called workflow waits for the group its caller holds.
 concurrency:
-  group: wheels-macos-${{ github.event.pull_request.number || github.run_id }}
+  group: wheels-macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

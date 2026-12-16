@@ -31,7 +31,7 @@ permissions:
 
 # See test.yml: only a pull request's replaced runs are cancelled.
 concurrency:
-  group: wheels-${{ github.event.pull_request.number || github.run_id }}
+  group: wheels-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
