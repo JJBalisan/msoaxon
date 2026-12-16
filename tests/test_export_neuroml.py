@@ -97,6 +97,8 @@ def read_rhs(folder):
     for ch in doc.iter(f"{NS}ionChannelHH"):
         assert ch.get("conductance") == "1 nS"  # one channel's; LEMS needs it
         for g in ch.iter(f"{NS}gateHHtauInf"):
+            # nothing else, such as a Q10, changes the gate
+            assert [e.tag for e in g] == [f"{NS}timeCourse", f"{NS}steadyState"]
             inf = g.find(f"{NS}steadyState")
             assert inf.get("type") == "HHSigmoidVariable"
             assert inf.get("rate") == "1"
