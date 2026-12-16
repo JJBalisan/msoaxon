@@ -40,9 +40,7 @@ jobs:
 
   pytest:
     runs-on: ubuntu-24.04
-    # 3.12 also runs the slow script tests: it was cancelled at 20 minutes on
-    # two PRs (#228). Back to 20 once those tests have their own job (#230)
-    timeout-minutes: ${{ matrix.python-version == '3.12' && 30 || 20 }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -56,16 +54,40 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
-      # the slow script tests don't depend on the Python version: run them on 3.12 only
-      # the 95% gate is the coverage job's, on this job's
-      # 3.12 data combined with pytest-fast's: native-only lines run there
-      - run: uv run pytest -q --cov --cov-report=term ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
+      # the slow tests are pytest-slow's. The 95% gate is the coverage job's, on
+      # this job's 3.12 data combined with pytest-slow's and pytest-fast's
+      - run: uv run pytest -q --cov --cov-report=term -m "not slow"
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-pure
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # the slow script tests, beside the suite instead of after it (#230). They
+  # don't depend on the Python version, so one is enough: 3.12, the version of
+  # the other two coverage files
+  pytest-slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run pytest -q --cov --cov-report=term -m slow
+        env:
+          MPLBACKEND: Agg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-slow
           path: .coverage
           include-hidden-files: true
           if-no-files-found: error
@@ -252,15 +274,15 @@ jobs:
           uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
           grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
 
-  # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
-  # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
+  # the coverage gate: the pure-Python runs (pytest, 3.12, and pytest-slow) and
+  # the native run (pytest-fast, ubuntu-24.04) cover different lines, so
   # the 95% gate applies to their combined data. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
   # missing data file. Every test job is in `needs`; lint is not.
   coverage:
-    needs: [pytest, pytest-macos, pytest-windows, pytest-fast]
+    needs: [pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -277,7 +299,7 @@ jobs:
         with:
           pattern: coverage-*
           path: coverage-data
-      - run: uv run coverage combine coverage-data/coverage-pure/.coverage coverage-data/coverage-fast/.coverage
+      - run: uv run coverage combine coverage-data/coverage-{pure,slow,fast}/.coverage
       - name: Coverage summary
         run: |
           echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
@@ -285,7 +307,7 @@ jobs:
       - run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
         run: |
-          echo "pytest, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
+          echo "pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
           for r in $RESULTS; do [ "$r" = success ]; done
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
