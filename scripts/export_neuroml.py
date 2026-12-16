@@ -13,6 +13,7 @@ PYTHON.md, "NeuroML export", says how the models map onto NeuroML's types.
 import argparse
 import dataclasses
 import functools
+import importlib.util
 import pathlib
 from collections.abc import Callable
 from typing import Any, NamedTuple
@@ -154,23 +155,39 @@ _TWO_M_NOTE = (
     "deprivation scenario of msoaxon's scripts/kv7_deprivation.py, which also "
     "raises the capacitance and leak there."
 )
-# multi: the "deprived" case of scripts/kv7_deprivation.py (#85)
+
+
+def _jing_gm2() -> float:
+    """Returns the AIS's M conductance of Jing et al. 2025's Table 1 [nS]."""
+    spec = importlib.util.spec_from_file_location(
+        "jing_deprivation",
+        pathlib.Path(__file__).with_name("jing_deprivation.py"),
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.GM2
+
+
+# multi: Jing et al. 2025's deprivation changes to the AIS (#85), with their
+# M conductance in total over its two compartments (#86)
+_AIS = np.array(multi.LUMPED.labels) == "AIS"
 _KV7 = {
     "ais_klt_scale": 0.0,
-    "ais_m_density": float(constants.G_KLT[1]),
+    "ais_m_density": float(_jing_gm2() / multi.LUMPED.sa[_AIS].sum()),
     "ais_cap_scale": 1.5,
     "ais_leak_scale": 1.5,
     "rebalance_rest": True,
 }
 _KV7_NOTE = (
-    " Setting: the Kv7 deprivation scenario of msoaxon's "
-    "scripts/kv7_deprivation.py. In the axon initial segment (AIS), M "
-    "replaces KLT, and the capacitance and leak are 1.5 times the model's. "
-    "This is msoaxon's version of the scenario in Jing et al. 2025 "
-    "(doi:10.1007/s10827-025-00902-9), not a reproduction of their model. "
-    "M's maximal conductance density is that of the KLT it replaces, not a "
-    "value of theirs. The AIS's leak reversal potential follows from "
-    "rebalancing the rest and is not a measured value."
+    " Setting: Kv7 deprivation. In the axon initial segment (AIS), M "
+    "replaces KLT, the capacitance and leak are 1.5 times the model's, and "
+    f"M's maximal conductance is {_jing_gm2():g} nS in total over the two "
+    "compartments, at one density. These changes and that total are from "
+    "Jing et al. 2025 (doi:10.1007/s10827-025-00902-9), Table 1. Their AIS "
+    "is a much larger compartment (14.5 pF), so this is their deprivation "
+    "change applied to msoaxon's cell and not a reproduction of their model. "
+    "It differs from msoaxon's scripts/kv7_deprivation.py, which gives M the "
+    "density of the KLT it replaces."
 )
 _SCOTT_TWO, _SCOTT_MULTI = two.SCOTT_2010_NA, multi.SCOTT_2010_NA
 VARIANTS = {

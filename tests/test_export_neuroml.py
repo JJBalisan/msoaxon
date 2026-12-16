@@ -27,9 +27,9 @@ from msoaxon import constants as C, multi, synaptic, two
 NS = "{http://www.neuroml.org/schema/neuroml2}"
 NA = "na_inactivating"
 DENDRITES = multi.with_dendrites()
-KV7 = {  # scripts/kv7_deprivation.py's "deprived" case
+KV7 = {  # Jing et al. 2025's 21.9 nS of M, over the two AIS compartments
     "ais_klt_scale": 0.0,
-    "ais_m_density": 1.55,
+    "ais_m_density": 21.9 / C.SA[1:3].sum(),
     "ais_cap_scale": 1.5,
     "ais_leak_scale": 1.5,
     "rebalance_rest": True,
@@ -473,7 +473,7 @@ def test_the_deprived_ais(ex, tmp_path, family):
         ex.export(tmp_path / variant, ex.VARIANTS[variant])
         (path,) = (tmp_path / variant).glob("*.cell.nml")
         cell = ET.parse(path).getroot()  # noqa: S314
-        groups = read_segments(cell).groups
+        groups, area, *_ = read_segments(cell)
         both = []
         for k in (1, 2):
             (cap,) = (
@@ -491,21 +491,21 @@ def test_the_deprived_ais(ex, tmp_path, family):
             }
             both.append((cap, density))
         assert both[0] == both[1]
-        return both[0]
+        return *both[0], area[1] + area[2]
 
-    cap, density = ais(f"{family}_kv7_deprivation")
-    cap0, density0 = ais(family)
+    cap, density, area = ais(f"{family}_kv7_deprivation")
+    cap0, density0, _ = ais(family)
     assert cap == pytest.approx(1.5 * cap0, rel=1e-12)
     assert density["leak"][0] == pytest.approx(
         1.5 * density0["leak"][0], rel=1e-12
     )
-    assert density["kv7"] == (pytest.approx(1550.0, rel=1e-12), multi.V_K)
-    klt = density0["klt"][0] + density0["klt_inactivating"][0]
-    assert density["kv7"][0] == pytest.approx(klt, rel=1e-12)
+    m, erev = density["kv7"]
+    assert m * 1e-3 * area == pytest.approx(21.9, rel=1e-12)  # [nS] in total
+    assert erev == multi.V_K
     assert not {"klt", "klt_inactivating"} & density.keys()
     vlk = MODELS[f"{family}_kv7_deprivation"]().vlk
     assert density["leak"][1] == vlk[1] == vlk[2]
-    assert vlk[1] == pytest.approx(292.5, abs=0.1)
+    assert vlk[1] == pytest.approx(-201.42, abs=0.01)
 
 
 def test_what_has_no_mapping_is_refused(ex):
