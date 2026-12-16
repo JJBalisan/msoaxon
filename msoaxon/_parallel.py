@@ -145,12 +145,17 @@ def map_tasks(
 ) -> list[Any]:
     """Computes [fn(t) for t in tasks], in parallel unless workers == 1.
 
+    Inside a worker process the default is in-process too: a quantity that
+    maps its own tasks, run in a pool, would otherwise start one more pool
+    of all CPUs in each worker (#241).
+
     Args:
         fn: The function to apply; it must be a module-level function
             so the workers can import it.
         tasks: The arguments, one per call.
         workers: Without an executor, the size of a pool made for this
-            call (default: all CPUs); 1 (or a single task) runs
+            call (default: all CPUs, or 1 in a process that
+            multiprocessing started); 1 (or a single task) runs
             in-process.
         executor: An existing pool to run on. Scripts that make several
             parallel calls should open one process_pool() and pass it to
@@ -163,7 +168,13 @@ def map_tasks(
     """
     if executor is not None:
         return list(executor.map(fn, tasks, chunksize=chunksize))
-    workers = min(workers or os.cpu_count() or 1, len(tasks))
+    if not workers:
+        # parent_process() is None in the main process, and in a spawned
+        # child still importing the main script, where starting a pool must
+        # go on raising the missing-__main__-guard error
+        nested = multiprocessing.parent_process() is not None
+        workers = 1 if nested else os.cpu_count() or 1
+    workers = min(workers, len(tasks))
     if (
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject

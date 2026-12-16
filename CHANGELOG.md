@@ -10,9 +10,14 @@ same version as the package, bumped in the same release PR.
 
 ### Changed
 
-- A push to a pull request cancels the CI runs of the commit it replaces;
-  runs on main, tags and schedules are never cancelled. The `coverage` check
-  now fails when any test job did not succeed (#230).
+- `_parallel.map_tasks` runs in-process by default inside a worker process,
+  so `msoaxon.batch` over a quantity with a pool of its own
+  (`coincidence.spike_probability` with more than 16 trials in total, over
+  all its delays) no longer starts a pool of all CPUs in each worker (#241).
+  An explicit positive `workers=`, or an `executor=`, is honoured as before,
+  and so are calls in the main process. A batch of few cells with many trials
+  may be faster with `batch(..., workers=1)`, which runs the rows in turn,
+  each with its own pool. No result moves.
 
 - The 95% coverage gate is in CI's coverage job only
   (`coverage report --fail-under=95`), no longer in `pyproject.toml`, so a
