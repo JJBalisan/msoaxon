@@ -556,8 +556,9 @@ def test_what_has_no_mapping_is_refused(ex):
             ex.sigmoid(f)
 
 
-# Every argument of get_params, with a value that is not its default.
-SETTINGS = {
+# Every argument of get_params and of membrane, with keywords that change it
+# from its default, and others where it needs them to matter.
+TWO_SETTINGS = {
     "v0": -60.0,
     "node": 5,
     "input_node": 2,
@@ -586,24 +587,56 @@ SETTINGS = {
     "soma_klt_to_m": True,
     "gKHT2": 150.0,
 }
+MULTI_SETTINGS = {
+    "v0": {"v0": -60.0},
+    "soma_klt_scale": {"soma_klt_scale": 2.0},
+    "ais_klt_scale": {"ais_klt_scale": 0.5},
+    "soma_na_vhalf": {"soma_na_vhalf": -70.0},
+    "rebalance_rest": {"rebalance_rest": True},
+    "morph": {"morph": multi.with_dendrites(length=150.0, n_seg=3)},
+    "dendrite_klt_scale": {"dendrite_klt_scale": 2.0},
+    "klt_to_leak": {"klt_to_leak": "slope"},
+    "axon_rest": {"axon_rest": -66.0, "rebalance_rest": True},
+    "ih_density_scale": {"ih_density_scale": 2.0},
+    "ih_vhalf": {"ih_vhalf": -70.0},
+    "ih_tau_scale": {"ih_tau_scale": 2.0},
+    "na_act_vhalf": {"na_act_vhalf": -50.0},
+    "na_act_slope": {"na_act_slope": 10.0},
+    "dendrite_kht_scale": {"dendrite_kht_scale": 0.05},
+    "temperature": {"temperature": 25.0},
+    "q10": {"q10": 2.0, "temperature": 25.0},
+    "q10_conductance": {"q10_conductance": 1.5, "temperature": 25.0},
+    "soma_m_density": {"soma_m_density": 0.01},
+    "ais_m_density": {"ais_m_density": 1.0},
+    "node_m_density": {"node_m_density": 1.0},
+    "ais_cap_scale": {"ais_cap_scale": 1.5},
+    "ais_leak_scale": {"ais_leak_scale": 1.5},
+}
+
+
+def field_names(cls):
+    return [f.name for f in dataclasses.fields(cls)]
 
 
 def test_the_exporter_knows_every_field_and_setting(ex):
-    """Fails when the model gains one, until the exporter deals with it.
+    """Fails when a model gains one, until the exporter deals with it.
 
     Map a new field in the exporter and add it to EXPORTED, or add it to
-    REFUSED (or IRRELEVANT); give a new setting a value in SETTINGS. The next
-    two tests check what is then written.
+    REFUSED (or IRRELEVANT); give a new setting a value in TWO_SETTINGS or
+    MULTI_SETTINGS. The tests below check what is then written.
     """
-    kind = "TwoCptParams"
-    told = {
-        "fields": {*ex.EXPORTED[kind], *ex.IRRELEVANT[kind], *ex.REFUSED[kind]},
-        "settings": set(SETTINGS),
-    }
-    has = {
-        "fields": {f.name for f in dataclasses.fields(two.TwoCptParams)},
-        "settings": set(inspect.signature(two.get_params).parameters),
-    }
+    told, has = {}, {}
+    for cls in (two.TwoCptParams, multi.Membrane, multi.Morphology):
+        kind = cls.__name__
+        told[kind] = {*ex.EXPORTED[kind], *ex.IRRELEVANT[kind]}
+        told[kind] |= set(ex.REFUSED[kind])
+        has[kind] = set(field_names(cls))
+    for settings, build in (
+        (TWO_SETTINGS, two.get_params),
+        (MULTI_SETTINGS, multi.membrane),
+    ):
+        told[build.__name__] = set(settings)
+        has[build.__name__] = set(inspect.signature(build).parameters)
     untold = {k: told[k] ^ has[k] for k in has if told[k] != has[k]}
     assert untold == {}
 
@@ -611,7 +644,13 @@ def test_the_exporter_knows_every_field_and_setting(ex):
 def is_refused(ex, folder, model, node=3):
     """Whether the cell is refused; if not, its files must give the _rhs."""
     try:
-        cells = ex.two_cell(model, node)
+        if isinstance(model, two.TwoCptParams):
+            n, size = 2, len(two.initial_state(model))
+            cells = ex.two_cell(model, node)
+        else:
+            n = model.morph.n
+            size = model.blocks * n
+            cells = ex.multi_cell(model)
     except ValueError:
         return True
     (folder / "x.cell.nml").write_text(
@@ -623,7 +662,6 @@ def is_refused(ex, folder, model, node=3):
     )
     written, _ = read_rhs(folder)
     of_the_model = rhs_of(model)
-    n, size = 2, len(two.initial_state(model))
     rng = np.random.default_rng(86)
     for _ in range(3):
         v, held, dv, drift = of_the_model(
@@ -659,11 +697,71 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
     plain = {"v0": -68.0, "node": 3, "input_node": 1}
     plain |= {"model_type": "active-full"}
     refused = set()
-    for name, changed in SETTINGS.items():
+    for name, changed in TWO_SETTINGS.items():
         kw = plain | {name: changed}
         if is_refused(ex, tmp_path, two.get_params(**kw), kw["node"]):
             refused.add(name)
     assert refused == {"soma_na_vhalf"}
+
+
+def nudged(x):
+    """The numbers of a field, changed; None for a field that has none."""
+    if isinstance(x, tuple):
+        return tuple(map(nudged, x))
+    if isinstance(x, float) or (
+        isinstance(x, np.ndarray) and np.issubdtype(x.dtype, np.floating)
+    ):
+        return x * 1.01 + 0.01
+    return None
+
+
+def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
+    """As for two, on the dendritic cell with every current on."""
+    mem = multi_model(DENDRITES, soma_m_density=0.01, node_m_density=1.0, **KV7)
+    refused, left = set(), set()
+    for x in (mem, mem.morph):
+        for name in field_names(type(x)):
+            new = nudged(getattr(x, name))
+            if name == "v_rest":  # None for a rest that is uniform
+                new = np.linspace(-68.0, -66.0, mem.morph.n)
+            if new is None or name in ("key", "morph_key"):
+                left.add(name)  # no number, or the settings' names
+                continue
+            changed = dataclasses.replace(x, **{name: new})
+            if x is mem.morph:
+                changed = dataclasses.replace(mem, morph=changed)
+            if is_refused(ex, tmp_path, changed):
+                refused.add(name)
+    assert refused == {
+        *ex.REFUSED["Membrane"],
+        "na_vhalf",  # only two midpoints
+        *("sa", "g_ax"),  # the cylinders no longer give g_ax
+    }
+    assert left == {
+        *("key", "morph_key", "morph", "n", "parent", "child", "chain"),
+        *("jac", "labels", "lateral", "medial"),
+    }
+
+
+@pytest.mark.parametrize("family", ["multi", "dendrites"])
+def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
+    dendrites = family == "dendrites"
+    morph = DENDRITES if dendrites else multi.LUMPED
+    refused = set()
+    for name, kw in MULTI_SETTINGS.items():
+        if name.startswith("dendrite_") and not dendrites:
+            continue  # membrane() itself refuses them
+        mem = multi.membrane(**{"v0": -68.0, "morph": morph} | kw)
+        if is_refused(ex, tmp_path, mem):
+            refused.add(name)
+    # with dendrites, a copy of the morphology hides their lengths
+    copies = {"klt_to_leak", "ih_density_scale", "dendrite_kht_scale"}
+    assert refused == {
+        *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
+        *("na_act_vhalf", "na_act_slope"),
+        *("temperature", "q10", "q10_conductance"),
+        *(copies if dendrites else ()),
+    }
 
 
 def test_a_field_the_exporter_does_not_know_is_refused(ex):
@@ -681,6 +779,30 @@ def test_a_field_the_exporter_does_not_know_is_refused(ex):
     for name, changed in (("new_k", 0.095), ("new_fit", (65.0, 292.0))):
         with pytest.raises(ValueError, match=f"{name} .unknown to the exp"):
             ex.two_cell(dataclasses.replace(P, **{name: changed}), 3)
+    for cls in (multi.Membrane, multi.Morphology):
+        Later = dataclasses.make_dataclass(
+            cls.__name__,
+            [("new", tuple, (0.1, (79.0, 417.0)))],
+            bases=(cls,),
+            frozen=True,
+            eq=False,
+        )
+        for value, why in (
+            ((0.1, (79.0, 417.0)), None),
+            ((0.1, (65.0, 292.0)), "new .unknown to the exporter"),
+        ):
+            mem = multi_model()
+            old = mem if cls is multi.Membrane else mem.morph
+            new = Later(
+                **{n: getattr(old, n) for n in field_names(cls)}, new=value
+            )
+            if cls is multi.Morphology:
+                new = dataclasses.replace(mem, morph=new)
+            if why is None:
+                ex.multi_cell(new)
+            else:
+                with pytest.raises(ValueError, match=why):
+                    ex.multi_cell(new)
 
 
 def installed(name):

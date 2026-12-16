@@ -84,6 +84,11 @@ EXPORTED = {
         *("Vrest", "Elk", "VK", "EK", "Vh", "ENa"),
         *("z_rest", "na_vhalf1", "na_vhalf2"),
     },
+    "Membrane": {"morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"},
+    "Morphology": {
+        *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
+        *("parent", "child", "g_ax", "labels"),
+    },
 }
 IRRELEVANT = {
     # the right-hand side does not use them: gC and the rest hold what they
@@ -92,16 +97,32 @@ IRRELEVANT = {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
         "IappLoc",
     },
+    # the keys name the settings; NeuroML starts every gate at steady state
+    "Membrane": {"key", "morph_key", "y0_gates"},
+    # the membrane has its own g_na and g_klt; the rest serve the solver and
+    # the caller
+    "Morphology": {"g_na", "g_klt", "chain", "jac", "lateral", "medial"},
 }
-REFUSED = {"TwoCptParams": {}}  # field: what it is, for the message
+REFUSED = {  # field: why, for the message
+    "TwoCptParams": {},
+    "Membrane": {
+        "v_rest": "a rest that is not uniform",
+        "na_act_vhalf": "shifted gates",
+        "na_act_k": "shifted gates",
+        "ih_vhalf": "shifted gates",
+        "rate": "temperatures",
+        "ih_rate": "temperatures and scaled time constants",
+    },
+    "Morphology": {},
+}
 
 
 def refuse_changed(x: object) -> None:
     """Raises ValueError for a changed field of x that is not exported.
 
     Args:
-        x: A TwoCptParams. A field that declares no default value counts as
-            changed.
+        x: A TwoCptParams, Membrane or Morphology. A field that declares no
+            default value counts as changed.
     """
     kind = type(x).__name__
     changed = []
@@ -406,22 +427,19 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
     however a simulator joins the branches.
 
     Raises:
-        ValueError: For a membrane or geometry that is not exported: a
-            temperature, shifted Na activation or h gates, a rest that is
-            not uniform, or lengths that do not give the axial conductances.
+        ValueError: For a setting that is not exported (REFUSED, and any
+            that the exporter does not know), or a geometry whose lengths
+            it cannot read or do not give the axial conductances.
     """
-    gates = (mem.na_act_vhalf, mem.na_act_k, mem.ih_vhalf)
-    plain = multi.membrane(V0)
-    same = gates == (plain.na_act_vhalf, plain.na_act_k, plain.ih_vhalf)
-    if not same or (mem.rate, mem.ih_rate) != (1.0, 1.0):
-        raise ValueError("shifted gates and temperatures are not exported")
-    if mem.v_rest is not None:
-        raise ValueError("a rest that is not uniform is not exported")
+    refuse_changed(mem)
+    refuse_changed(mem.morph)
     morph = mem.morph
     n_d = morph.n - constants.N_CPT
     key = morph.key
     while key[0] == "ais":  # scaled AIS: the key holds the morphology's own
         key = key[1]
+    if n_d and key[0] != "dendrites":
+        raise ValueError(f"no dendrite lengths in the morphology's key {key}")
     length = np.r_[
         np.sqrt(morph.sa[0] / np.pi),  # as Constants.m and with_dendrites
         constants.L[1:],

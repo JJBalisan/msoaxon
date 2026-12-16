@@ -355,10 +355,10 @@ without dendrites). The leak reversals follow from rebalancing and are not
 measured values. The two-compartment `klt_to_m` variants only swap the channel.
 Channel shifts, temperatures and a rest that is not uniform are refused.
 
-The exporter raises `ValueError` for any field of `TwoCptParams` that it does
-not export and that is not at its default, including one it does not know, and a
-test fails when the model gains a field or a setting until the exporter is told
-about it.
+The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane` or
+`Morphology` that it does not export and that is not at its default, including
+one it does not know. A test fails when the models gain a field or a setting
+until the exporter is told about it.
 
 Each compartment is one segment, and every number and every time constant's
 formula is read from the package. The rewrites, all exact in real arithmetic,
