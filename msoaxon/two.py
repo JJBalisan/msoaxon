@@ -445,8 +445,9 @@ def _check_open(what: str, knobs: str, x: float, Vr: float) -> None:
     if not x >= ATOL:
         raise ValueError(
             f"{knobs} leave the {what} gate shut at v0={Vr} mV (open "
-            f"fraction {x:.3g}, below {ATOL:g}), so no maximal conductance "
-            "gives its share of the resting conductance"
+            f"fraction {x:.3g}, below {ATOL:g}), which is too "
+            "small to derive a reliable maximal conductance from its share of "
+            "the resting conductance"
         )
 
 
