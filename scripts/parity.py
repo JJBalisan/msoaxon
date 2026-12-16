@@ -169,7 +169,7 @@ def p4() -> dict[str, Any]:
     out = {}
     for node in (3, 5):
         n = sum(r[0] == node for r in cov["JPG_GRID"]) // 2
-        multi, two = threshold.binary_search(
+        multi, two = threshold.halving_threshold(
             "EPSGpair", n, node, factor, max_I, workers=4, **kw
         )
         for model, values in (("multi", multi), ("two", two)):

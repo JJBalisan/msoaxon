@@ -10,6 +10,18 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the run of the commit it replaces (#230).
+# Every other run has a group of its own, so it is never cancelled, nor
+# dropped while it waits: GitHub keeps one waiting run per group, so a shared
+# key (a branch, a commit) would lose runs. A pull request's key is its ref
+# (refs/pull/N/merge), not github.event.pull_request.number: GitHub documents
+# that payload as empty for a pull request from a fork. The name is spelled
+# out because github.workflow is the caller's name in a called workflow. Keep
+# the four workflows with such a block in step.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -41,9 +53,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       # the slow script tests don't depend on the Python version: run them on 3.12 only
-      # the 95% gate (pyproject.toml) is the coverage job's, on this job's
+      # the 95% gate is the coverage job's, on this job's
       # 3.12 data combined with pytest-fast's: native-only lines run there
-      - run: uv run pytest -q --cov --cov-report=term --cov-fail-under=0 ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
+      - run: uv run pytest -q --cov --cov-report=term ${{ matrix.python-version != '3.12' && '-m "not slow"' || '' }}
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.12'
@@ -199,7 +211,7 @@ jobs:
             print(f"self_check {sc}; threshold(delay 0.1) {th}")
       # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
       # would rename this job's check)
-      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report= --cov-fail-under=0' || '' }}
+      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report=' || '' }}
         env:
           MPLBACKEND: Agg
       - if: matrix.os == 'ubuntu-24.04'
@@ -220,11 +232,13 @@ jobs:
 
   # the coverage gate: the pure-Python run (pytest, 3.12) and the native run
   # (pytest-fast, ubuntu-24.04) each cover lines the other cannot reach, so
-  # fail_under applies to their combined data. Runs even when another
-  # matrix entry failed, so a red macOS or Windows job does not skip it;
-  # a missing data file fails it.
+  # the 95% gate applies to their combined data. Runs even when another
+  # matrix entry failed, so a red macOS or Windows job does not hide the
+  # number. It is main's only required check, so it then fails: on a needed
+  # job that failed, was cancelled (a lost runner too) or was skipped, or on a
+  # missing data file. Every test job is in `needs`; lint is not.
   coverage:
-    needs: [pytest, pytest-fast]
+    needs: [pytest, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -244,5 +258,11 @@ jobs:
       - name: Coverage summary
         run: |
           echo "## Coverage (pure Python + native, Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
-          uv run coverage report --format=markdown --no-skip-covered --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
-      - run: uv run coverage report
+          uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
+      - run: uv run coverage report --fail-under=95
+      - name: Every needed job succeeded
+        run: |
+          echo "pytest, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ]; done
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
