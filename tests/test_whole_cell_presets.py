@@ -115,21 +115,51 @@ def test_two_kht_default_is_still_its_share_of_the_resting_conductance():
 
 
 @pytest.mark.parametrize(
-    ("v0", "less", "r1"), [(-68.0, 0.0022, 9.5), (-58.0, 0.0281, 6.2)]
+    ("v0", "klt1", "h1", "r1"),
+    [(-68.0, 0.5766, 0.3707, 9.5), (-58.0, 0.5506, 0.3447, 6.2)],
 )
-def test_two_takes_nabels_density_only_with_room_for_it(v0, less, r1):
+def test_two_takes_nabels_density_only_with_room_for_it(v0, klt1, h1, r1):
     """What PYTHON.md says a user has to change for gKHT = 47.7 nS."""
     g = C.G_KHT_NABEL_2019 * C.SA[0]
     assert g == pytest.approx(47.7, abs=0.05)
     args = (v0, 3, 1, "active-full")
     kw = {**two.NABEL_2019_KHT, "gKHT": 47.7}
-    klt1, h1 = C.KLT_FRAC[0], C.H_FRAC[0]
-    small = {"klt1": klt1 - less + 2e-4}
-    for bad in ({}, small, {"r1": r1 + 0.1}):
+    # each is the largest value that works, to the digits printed
+    for bad in ({}, {"klt1": klt1 + 1e-4}, {"h1": h1 + 1e-4}, {"r1": r1 + 0.1}):
         with pytest.raises(ValueError, match="negative leak conductance"):
             two.get_params(*args, **kw, **bad)
-    for good in ({"klt1": klt1 - less}, {"h1": h1 - less}, {"r1": r1}):
+    for good in ({"klt1": klt1}, {"h1": h1}, {"r1": r1}):
         assert two.get_params(*args, **kw, **good).gKHT == 47.7
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"kht_slope": 0.01},  # the open fraction underflows to 0
+        {"kht_slope": 0.1},  # 4e-196: a finite 1e195 nS
+        {"kht_vhalf": 80.0, "kht_slope": 10.0, "kht_power": 2},  # 1e-13
+    ],
+)
+def test_two_rejects_a_kht_gate_shut_at_rest(kw):
+    args = (-68.0, 3, 1, "active-full")
+    with pytest.raises(ValueError, match="kht_slope=.* the KHT gate shut"):
+        two.get_params(*args, **kw)
+    # nothing is divided by the open fraction if gKHT is given
+    P = two.get_params(*args, gKHT=50.0, **kw)
+    assert P.gKHT == 50.0 and np.isfinite([P.IKHT0, P.glk1]).all()
+
+
+def test_the_dendrites_kht_ignores_the_somas_density():
+    """Nabel's density everywhere, and the leak reversals the PR gives."""
+    mem = multi.membrane(
+        -68.0,
+        morph=multi.with_dendrites(),
+        dendrite_kht_scale=0.05449,
+        **multi.NABEL_2019_KHT,
+    )
+    np.testing.assert_allclose(mem.morph.g_kht[multi.N :], 0.005449)
+    vlk = mem.vlk[multi.N :]
+    assert (vlk.min(), vlk.max()) == pytest.approx((-42.27, -29.11), abs=0.005)
 
 
 def test_kht_tau_follows_the_temperature():
@@ -217,21 +247,39 @@ def test_only_khurana_and_ko_set_a_conductance():
                 )
 
 
-# the leak reversals PYTHON.md gives, "Whole-cell h and KHT presets" [mV]
-VLK_68 = {
-    "BAUMANN_2013_VENTRAL_H": -201,
-    "KHURANA_2012_H": -159,
-    "KO_2016_H": -65,
-    "NABEL_2019_KHT": -41,
+# the leak reversals PYTHON.md gives, "Whole-cell h and KHT presets" [mV], for
+# the soma at rest at -68 and at -58 mV
+VLK = {
+    "": (-63, 2053),
+    "BAUMANN_2013_VENTRAL_H": (-201, 1995),
+    "KHURANA_2012_H": (-159, 1982),
+    "KO_2016_H": (-65, 2034),
+    "NABEL_2019_KHT": (-41, 2088),
 }
 
 
-@pytest.mark.parametrize("name", VLK_68)
+@pytest.mark.parametrize("name", VLK)
 def test_the_documented_leak_reversals(name):
-    mem = multi.membrane(-68.0, **getattr(multi, name))
-    assert round(mem.vlk[0]) == VLK_68[name]
-    base = multi.membrane(-68.0, rebalance_rest=True)
-    assert round(base.vlk[0]) == -63
+    kw = getattr(multi, name) if name else {"rebalance_rest": True}
+    got = [round(multi.membrane(v0, **kw).vlk[0]) for v0 in (-68.0, -58.0)]
+    assert tuple(got) == VLK[name]
+
+
+def test_the_ais_adds_to_the_70_ns():
+    mem = multi.membrane(REST, **multi.KHURANA_2012_H)
+    assert (mem.morph.g_h * mem.morph.sa).sum() == pytest.approx(
+        70.455, abs=5e-4
+    )
+
+
+def test_membrane_still_takes_g_m_by_position():
+    """`fits` is the last field: g_m keeps the place it had before #246."""
+    mem = multi.membrane(REST, soma_m_density=0.01)
+    names = [f.name for f in dataclasses.fields(mem)]
+    assert names[-2:] == ["g_m", "fits"]
+    old = multi.Membrane(*(getattr(mem, n) for n in names[:-1]))
+    np.testing.assert_array_equal(old.g_m, mem.g_m)
+    assert old.fits == C.GATE_FITS and old.blocks == 8
 
 
 @pytest.mark.parametrize("name", H)
@@ -354,6 +402,7 @@ def test_two_cpt_passes_each_knob_on(knob, monkeypatch):
     [
         ({"ih_slope": 0.0}, "ih_slope"),
         ({"ih_slope": math.nan}, "ih_slope"),
+        ({"ih_slope": 1e-310}, "ih_slope"),
         ({"ih_vhalf": math.inf}, "ih_vhalf"),
         ({"ih_tau_fit": (79.0, 417.0, -61.5)}, "ih_tau_fit"),
         ({"ih_tau_fit": (0.0, 417.0, -61.5, 800.0)}, "ih_tau_fit"),
@@ -372,6 +421,26 @@ def test_bad_fits_are_rejected(kw, match):
         multi.membrane(REST, **kw)
     with pytest.raises(ValueError, match=match):
         two.get_params(REST, 3, 1, "active-full", **kw)
+
+
+@pytest.mark.parametrize("model_type", ["active-full", "passive"])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"ih_slope": 0.01},  # the open fraction underflows to 0
+        {"ih_slope": 0.02},  # 1e-269: finite conductances, 7e270 nS
+        {"ih_slope": 0.67},  # 9e-9, just below the solver's tolerance
+        {"ih_vhalf": -300.0},
+    ],
+)
+def test_two_rejects_an_h_gate_shut_at_rest(kw, model_type):
+    with pytest.raises(ValueError, match="ih_vhalf=.* and ih_slope=.* shut"):
+        two.get_params(-68.0, 3, 1, model_type, **kw)
+
+
+def test_two_takes_an_h_gate_nearly_shut_at_rest():
+    P = two.get_params(-68.0, 3, 1, "active-full", ih_slope=0.68)
+    assert np.isfinite([P.gh1, P.gh2, P.Ih0_1, P.Ih0_2]).all()
 
 
 def test_describe_names_a_changed_fit():

@@ -67,8 +67,8 @@ KO_2016_H = {
 # is given. Their density over the 45-compartment model's soma is 48 nS, which
 # two_cpt rejects at the default shares: with this gate it is 4.8 nS at -68 mV
 # and 7.3 at -58, and the other channels leave 4.6 of the soma's 99 nS. To use
-# gKHT=47.7, lower klt1 (0.5787) or h1 (0.3729) by 0.0022 or more at -68 mV
-# and 0.0281 at -58, or r1 to 9.5 or 6.2 MOhm.
+# gKHT=47.7, lower klt1 (0.5787) to 0.5766 at -68 mV or 0.5506 at -58, or h1
+# (0.3729) to 0.3707 or 0.3447, or r1 to 9.5 or 6.2 MOhm.
 NABEL_2019_KHT = {
     "kht_vhalf": C.KHT_NABEL_2019[0],
     "kht_slope": C.KHT_NABEL_2019[1],
@@ -429,8 +429,33 @@ def _channels(
     return klt1, klt2, h1, h2, na1, gNa2
 
 
+def _check_open(what: str, knobs: str, x: float, Vr: float) -> None:
+    """Raises ValueError if a gate is shut at rest.
+
+    Its maximal conductance is the resting one over the open fraction x:
+    for a steep curve x underflows to 0 and that is infinite. Below ATOL,
+    the solver's error in the gate, it is finite but means nothing.
+
+    Args:
+        what: The current's name, for the message.
+        knobs: The settings that shape the curve, with their values.
+        x: The open fraction at rest.
+        Vr: The resting potential [mV].
+    """
+    if not x >= ATOL:
+        raise ValueError(
+            f"{knobs} leave the {what} gate shut at v0={Vr} mV (open "
+            f"fraction {x:.3g}, below {ATOL:g}), so no maximal conductance "
+            "gives its share of the resting conductance"
+        )
+
+
 def _somatic_kht(
-    model_type: str, gKHT: float | None, gTot1: float, p_rest: float
+    model_type: str,
+    gKHT: float | None,
+    gTot1: float,
+    p_rest: float,
+    gate: tuple[float, C.GateFits],
 ) -> float:
     """Resolves the somatic KHT conductance for a model type.
 
@@ -444,18 +469,28 @@ def _somatic_kht(
         gKHT: The conductance asked for [nS]; None: the default.
         gTot1: The soma's total resting conductance [nS].
         p_rest: The KHT open fraction at rest.
+        gate: The resting potential [mV] and the fits, for the message.
 
     Returns:
         The conductance [nS]; 0 for a model type without KHT.
 
     Raises:
-        ValueError: If gKHT is negative, NaN or infinite.
+        ValueError: If gKHT is negative, NaN or infinite, or if it is None
+            and the gate is shut at rest (_check_open).
     """
     if gKHT is not None:
         _finite("gKHT", gKHT, ">= 0")
     if model_type not in ("active-KHT", "active-full"):
         return 0.0
-    return float(C.KHT_FRAC[0] * gTot1 / p_rest) if gKHT is None else gKHT
+    if gKHT is not None:
+        return gKHT
+    Vr, fits = gate
+    knobs = (
+        f"kht_vhalf={-fits.kht_vhalf}, kht_slope={fits.kht_k} and "
+        f"kht_power={fits.kht_power:g}"
+    )
+    _check_open("KHT", knobs, p_rest, Vr)
+    return float(C.KHT_FRAC[0] * gTot1 / p_rest)
 
 
 def _h_current(
@@ -477,11 +512,15 @@ def _h_current(
         Vh, gh1, gh2, Ih0_1, Ih0_2 and the ih_* fields.
 
     Raises:
-        ValueError: If ih_vhalf is not finite.
+        ValueError: If ih_vhalf is not finite, or if the gate is shut at
+            Vr (_check_open).
     """
     _finite("ih_vhalf", ih_vhalf)
     Vh = -35.0
-    a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
+    with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
+        a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
+    knobs = f"ih_vhalf={ih_vhalf} and ih_slope={1 / fits.ih_k:.6g}"
+    _check_open("h", knobs, a_rest, Vr)
     h_rest = a_rest * (Vr - Vh)
     gh1, gh2 = (g / a_rest for g in g_rest)
     return {
@@ -802,7 +841,8 @@ def get_params(
             negative or not finite, klt_to_m with klt_to_leak, an
             axon scale that is not finite and > 0, or a gKHT2 that is
             negative, not finite, or nonzero without KHT, or an h fit
-            or a kht_* setting out of range (constants.gate_fits).
+            or a kht_* setting out of range (constants.gate_fits), the h
+            gate shut at v0, or the KHT gate with no gKHT given.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -863,10 +903,12 @@ def get_params(
     fits = C.gate_fits(
         ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
     )
-    p_rest = C.p_open(C.pinf(Vr, fits.kht_vhalf, fits.kht_k), fits.kht_power)
+    with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
+        p_rest = C.pinf(Vr, fits.kht_vhalf, fits.kht_k)
+    p_rest = C.p_open(p_rest, fits.kht_power)
     gKLT1 = klt1 * gTot1 / (C.winf(Vr) ** 4 * C.zinf(Vr))
     gKLT2 = klt2 * gTot2 / (C.winf(Vr) ** 4 * C.zinf(Vr))
-    gKHT = _somatic_kht(model_type, gKHT, gTot1, p_rest)
+    gKHT = _somatic_kht(model_type, gKHT, gTot1, p_rest, (Vr, fits))
     glk1 = _somatic_leak(klt1 + h1 + na1, gKHT, gTot1, p_rest)
     glk2 = (1 - klt2 - h2) * gTot2 * axon_leak_scale
     # calibrated at the default V-half whatever soma_na_vhalf is
@@ -1426,8 +1468,8 @@ def two_cpt(
             0, none; see get_params).
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
-        ih_tau_fit: Its time constant's fit. KHURANA_2012_H, KO_2016_H
-            and BAUMANN_2013_VENTRAL_H set these three.
+        ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
+            these three, KHURANA_2012_H and KO_2016_H the first two.
         kht_vhalf: The KHT activation midpoint [mV] (#246; see
             get_params). NABEL_2019_KHT sets this and the next three.
         kht_slope: Its slope factor [mV].

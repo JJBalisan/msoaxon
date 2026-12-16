@@ -58,9 +58,10 @@ SCOTT_2010_NA = {
 # - BAUMANN_2013_VENTRAL_H is gating only: their ventral curve and time
 #   constant, at the shipped density.
 # - KHURANA_2012_H and KO_2016_H also set the h conductance, to the 70 nS
-#   Khurana et al measured at P30-32 (70.17 nS; whole cell, so dendrites
-#   included): 0.4 x the shipped density, which is 175 nS over the soma here,
-#   and over the soma and dendrites of with_dendrites(). Neither paper gives a
+#   Khurana et al measured at P30-32 (70.17 nS, whole cell; they give no
+#   separate dendritic part): 0.4 x the shipped density, which is 175 nS over
+#   the soma here, and over the soma and dendrites of with_dendrites(). The
+#   AIS brings the model's total to 70.455 nS. Neither paper gives a
 #   tau(V), so they keep the default one, Baumann's dorsal fit. It is slow for
 #   them: 104 ms at -100 mV and 35 C, where Khurana et al measured 26 ms (74%
 #   of the current) and 190 ms.
@@ -301,12 +302,12 @@ class Membrane:
             (C.taum and the others' q); 1.0 is the model's 35 C.
         ih_rate: The rate factor of the h activation alone: rate divided
             by the Ih time-constant scale.
-        fits: The h slope and time-constant fit and the KHT gate
-            (C.GateFits, #246).
         g_m: M-type (Kv7) K density per compartment [nS/um^2], or None:
             no M current and no M gate, the state's seven blocks as
             msoAxon.m has them. Set, the state has an eighth block, the
             M activation u (#85).
+        fits: The h slope and time-constant fit and the KHT gate
+            (C.GateFits, #246).
     """
 
     key: tuple[float | bool, ...]
@@ -323,8 +324,8 @@ class Membrane:
     ih_vhalf: float = 80.4
     rate: float = 1.0
     ih_rate: float = 1.0
-    fits: C.GateFits = C.GATE_FITS
     g_m: np.ndarray | None = None
+    fits: C.GateFits = C.GATE_FITS
 
     def __post_init__(self) -> None:
         """Freezes the arrays (see Morphology)."""
@@ -1056,8 +1057,8 @@ def _scale_channels(
     Args:
         morph: The morphology.
         ih_density_scale: Multiplies gh everywhere.
-        dendrite_kht_scale: The dendrites' gKHT as a multiple of the
-            soma's.
+        dendrite_kht_scale: The dendrites' gKHT as a multiple of 0.1
+            nS/um^2, the default soma's.
         conductance: Multiplies every voltage-gated density (the Q10
             factor of membrane()'s temperature); the leak keeps its own.
         soma_kht_density: The soma's gKHT [nS/um^2]; None: morph's.
@@ -1205,14 +1206,20 @@ def membrane(
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
             in ventral, high-frequency cells. KHURANA_2012_H and
-            KO_2016_H set it to 0.4, 70 nS over the soma.
+            KO_2016_H set it to 0.4, 70 nS over the soma (and the
+            dendrites of with_dendrites()); the AIS adds 0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a
             different slope and time-constant shape (ih_slope,
             ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Two
             studies of mature cells measured -60 to -66 mV
-            (KHURANA_2012_H, KO_2016_H; #246).
+            (KHURANA_2012_H, KO_2016_H; #246). Holding the soma at v0 with
+            these curves takes an artificial balancing current, not a
+            measured leak: the soma's leak reversal goes from -63 mV (the
+            default, rebalanced) to -201 (Baumann), -159 (Khurana) or -65
+            (Ko) at v0 = -68, and from +2053 to +1995, +1982 or +2034 at
+            -58. NABEL_2019_KHT's are -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
             high-frequency cells.
@@ -1226,7 +1233,7 @@ def membrane(
             (default: 11).
         dendrite_kht_scale: gKHT in the dendrite compartments
             (with_dendrites only), the same along them, as a multiple of
-            the somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
+            the default somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
             and Lehnert et al 2014's: KHT at the soma only. Nabel et al
             2019 (Front Cell Neurosci 13:38) found high-voltage-activated
             K channels more evenly spread than KLT, with clear expression

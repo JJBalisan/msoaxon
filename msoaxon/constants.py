@@ -242,7 +242,7 @@ def gate_fits(
             is not > 0, or a is negative (a time constant must be > 0), or
             kht_power is not 1 or 2.
     """
-    if not (np.isfinite(ih_slope) and ih_slope > 0):
+    if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
     fit = tuple(float(x) for x in ih_tau_fit)
     if (

@@ -248,7 +248,7 @@ to this model; the two-compartment model reads them (below).
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
-| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
 | `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
 | `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
@@ -328,25 +328,28 @@ papers' full text (PubMed Central).
 | `KO_2016_H` | -65.7, 8.7 | the default's | Gerbil P18-23, soma, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2e |
 
 What each preset sets in `mso_axon`, and the leak reversal the soma needs to
-rest at -68 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest there
-too):
+rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
+at -68 mV in both):
 
-| Preset | Sets | Soma's g_h, g_KHT | Leak reversal |
-|---|---|---|---|
-| default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV |
-| `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV |
-| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV |
-| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV |
-| `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV |
+| Preset | Sets | Soma's g_h, g_KHT | Leak reversal, rest at -68 | Rest at -58 |
+|---|---|---|---|---|
+| default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
+| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
+| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
+| `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
-  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, so it
-  includes the dendrites. The shipped density gives 175 nS over the soma, and
-  the same over the soma and dendrites of `with_dendrites()`, so one scale
-  serves both. Ko et al. 2016's preset borrows it: it is not their number.
-- **A leak reversal of -159 or -201 mV is not physical.** It stands for an
-  outward current the model lacks: these curves open more h at rest than the
-  other currents balance. Khurana's curve needs it even at 70 nS.
+  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
+  give no separate dendritic part. The shipped density gives 175 nS over the
+  soma, and the same over the soma and dendrites of `with_dendrites()`, so one
+  scale serves both. The presets' 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS. Ko et al. 2016's preset borrows it: it is not
+  their number.
+- **The leak reversals are an artificial balancing current, not a measured
+  leak.** They are what holds the soma at v0 with the leak conductance as it
+  is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
+  Khurana's and Baumann's curves, and at -58 mV every row, the default's too.
 - **The time constant of `KHURANA_2012_H` and `KO_2016_H` does not match their
   cells.** Neither paper gives a τ(V), so the presets keep the default. At
   -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
@@ -376,9 +379,9 @@ stands at 35 °C. The gate is part open near rest (X∞² is 0.10 at -68 mV, 0.1
 - **In `two_cpt` it is gating only:** g_KHT stays 0.46% of the resting
   conductance. Their density over the soma, 48 nS, is rejected at the default
   shares: it conducts 4.8 nS at -68 mV (7.3 at -58), and the other channels
-  leave 4.6 of the soma's 99 nS. To use `gKHT=47.7` at node 3, lower `klt1`
-  (0.5787) or `h1` (0.3729) by at least 0.0022 at -68 mV or 0.0281 at -58, or
-  `r1` (10 MΩ) to 9.5 or 6.2.
+  leave 4.6 of the soma's 99 nS. To use `gKHT=47.7` at node 3, lower
+  `klt1` (0.5787) to 0.5766 at -68 mV or 0.5506 at -58, or `h1` (0.3729) to
+  0.3707 or 0.3447, or `r1` (10 MΩ) to 9.5 or 6.2.
 
 ### Dendritic variant (`multi.with_dendrites`)
 
