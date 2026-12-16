@@ -232,7 +232,8 @@ def neuron_coupling(cell):
     A section of one compartment has a node at its centre and a node without
     membrane at either end, half the section's resistance away. A child
     starts at the node it is connected to, 0, 0.5 or 1 on its parent, so its
-    own start is that node and not a new one. The nodes without membrane carry no net current, which eliminates them.
+    own start is that node and not a new one. The nodes without membrane
+    carry no net current, which eliminates them.
     """
     segments = read_segments(cell)
     n = len(segments.area)
