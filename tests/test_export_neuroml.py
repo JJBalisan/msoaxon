@@ -97,6 +97,9 @@ def time_constants(doc):
     taus = {}
     for c in doc.iter(f"{NS}ComponentType"):
         assert c.get("extends") == "baseVoltageDepTime"
+        assert [
+            (k.get("name"), k.get("dimension")) for k in c.iter(f"{NS}Constant")
+        ] == [("MSEC", "time"), ("MVOLT", "voltage")]
         constants = {
             k.get("name"): value(k.get("value"), units[k.get("dimension")])
             for k in c.iter(f"{NS}Constant")
@@ -139,6 +142,7 @@ def read_gates(folder):
 
     gates, ions = {}, {}
     for ch in doc.iter(f"{NS}ionChannelHH"):
+        assert ch.get("conductance") == "1 nS"  # one channel's; LEMS needs it
         ions[ch.get("id")] = ch.get("species", "non_specific")
         mine = gates[ch.get("id")] = {}
         for g in ch.iter(f"{NS}gateHHtauInf"):
@@ -301,7 +305,11 @@ def read_rhs(folder):
         for k, channel, g, erev in densities:
             for name, (power, inf, tau) in gates[channel].items():
                 g *= held[name][k] ** power  # noqa: PLW2901
-                rates[name][k] = (inf(v[k]) - held[name][k]) / tau(v[k])
+                rate = (inf(v[k]) - held[name][k]) / tau(v[k])
+                # channels that share a gate's name (Na's m, KLT's w) are one
+                # channel of the model, split: their gates must be the same
+                assert math.isnan(rates[name][k]) or rates[name][k] == rate
+                rates[name][k] = rate
             current[k] += g * (v[k] - erev)
         return -current / cap, rates
 
