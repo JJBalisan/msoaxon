@@ -183,6 +183,30 @@ IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 
 
+class HTau(NamedTuple):
+    """One time constant of the two-gate h current, as printed (#248).
+
+    tau(V) = num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a))
+    + b exp(-(V - v_b) / k_b)) [ms], at 35 C; v_a, k_a, v_b, k_b in mV.
+    """
+
+    num: float
+    a: float
+    v_a: float
+    k_a: float
+    b: float
+    v_b: float
+    k_b: float
+
+
+class TwoGateH(NamedTuple):
+    """Two h gates with one steady state: membrane()'s ih_two_gate (#248)."""
+
+    fast_share: float  # the fast gate's part of the conductance, 0 to 1
+    fast: HTau
+    slow: HTau
+
+
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 
@@ -191,6 +215,7 @@ class GateFits(NamedTuple):
 
     ih_k: float = 0.1  # ainf's k [1/mV]
     ih_tau: tuple[float, ...] = (79.0, 417.0, 61.5, 800.0)  # taua's c, a, v, w
+    two_gate: TwoGateH | None = None  # replaces ih_tau by two gates (#248)
 
 
 GATE_FITS = GateFits()  # the default
@@ -225,6 +250,65 @@ def gate_fits(ih_slope: float, ih_tau_fit: tuple[float, ...]) -> GateFits:
         )
     c, a, v, w = fit
     return GateFits(1.0 / float(ih_slope), (c, a, -v, w))
+
+
+def two_gate_h(
+    two_gate: TwoGateH | None, ih_tau_fit: tuple[float, ...], q: float = 1.0
+) -> TwoGateH | None:
+    """Checks ih_two_gate of membrane() and get_params, and returns it (#248).
+
+    Args:
+        two_gate: The setting, or None: one gate.
+        ih_tau_fit: The single gate's time constant, which two_gate replaces.
+        q: The h gates' rate factor.
+
+    Returns:
+        The setting as floats, or None.
+
+    Raises:
+        ValueError: If two_gate does not have the form of TwoGateH, if
+            ih_tau_fit is not its default too, if fast_share is outside [0,
+            1], or if either time constant has a number that is not finite, a
+            num, k_a or k_b that is not > 0, or a negative a or b, or is not
+            finite and > 0 everywhere from -200 to +100 mV.
+    """
+    if two_gate is None:
+        return None
+    if tuple(ih_tau_fit) != IH_TAU_DORSAL_BAUMANN_2013:
+        raise ValueError(
+            "pass ih_two_gate or ih_tau_fit, not both: ih_two_gate has its own "
+            "time constants"
+        )
+    try:
+        share, *taus = two_gate
+        fast, slow = (HTau(*map(float, tau)) for tau in taus)
+        out = TwoGateH(float(share), fast, slow)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
+            "slow), fast and slow each the seven numbers of HTau, got "
+            f"{two_gate!r}"
+        ) from None
+    if not 0.0 <= out.fast_share <= 1.0:
+        raise ValueError(
+            f"ih_two_gate's fast_share must be in [0, 1], got {out.fast_share}"
+        )
+    v = np.arange(-200.0, 101.0)
+    for name, tau in (("fast", fast), ("slow", slow)):
+        ok = np.all(np.isfinite(tau)) and min(tau.num, tau.k_a, tau.k_b) > 0
+        if ok and min(tau.a, tau.b) >= 0:
+            with np.errstate(all="ignore"):
+                ms = tau_ih(v, q, tau)
+            ok = np.all(np.isfinite(ms)) and np.all(ms > 0)
+        else:
+            ok = False
+        if not ok:
+            raise ValueError(
+                f"ih_two_gate's {name} time constant must have finite numbers "
+                "with num, k_a and k_b > 0 and a and b >= 0, and be finite and "
+                f"> 0 from -200 to +100 mV (rate factor {q}), got {tau}"
+            )
+    return out
 
 
 # --- Gating time constants [ms] at 35 C, shared by both models ---------------
@@ -336,6 +420,43 @@ def taua(
     """
     c, a, v, w = fit
     return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
+
+
+def _linoid(x: np.ndarray | float) -> np.ndarray | float:
+    """Returns x / (1 - exp(-x)): 1 at x = 0, and no overflow anywhere."""
+    y = np.abs(x)
+    with np.errstate(invalid="ignore"):
+        r = y * np.exp(np.minimum(x, 0.0)) / -np.expm1(-y)
+    return np.where(y == 0.0, 1.0, r)[()]
+
+
+def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
+    """A time constant of the two-gate h current (#248; see HTau).
+
+    Args:
+        V: Membrane potential [mV].
+        q: The rate factor, as taua's; the numbers are at 35 C, so there is
+            no temperature factor of its own.
+        tau: Its numbers.
+
+    Returns:
+        The time constant [ms].
+    """
+    return (tau.num / q) / (
+        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
+        + tau.b * np.exp(-(V - tau.v_b) / tau.k_b)
+    )
+
+
+def h_open(
+    a: np.ndarray | float, b: np.ndarray | float, fast_share: float
+) -> np.ndarray | float:
+    """The h open fraction: fast_share a + (1 - fast_share) b (#248).
+
+    In a form that is exactly a when the slow gate b equals the fast gate a,
+    so at rest the two-gate current is the steady state's to the last bit.
+    """
+    return b + fast_share * (a - b)
 
 
 # --- M-type (Kv7) K current, off by default (#85) ----------------------------

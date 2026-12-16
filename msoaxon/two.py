@@ -5,12 +5,17 @@ MATLAB code, so x[:, 0] is the soma and x[:, 1] the axon compartment. With the
 M-type K current on (gM1 or gM2 not 0, #85), the M gates u1, u2 follow: 13.
 With the axon compartment's KHT on (gKHT2 not 0, #85), u1, u2 and its gate p2
 follow: 14 (the M gates are then there whatever gM1 and gM2 are).
+With the two-gate h current (ih_two_gate, #248) a1 and a2 are the fast gates,
+and the slow ones, b1 and b2, come last: 2 more.
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 """
 
 import dataclasses
+import functools
 import math
 import warnings
+from collections.abc import Callable
+from typing import ClassVar
 
 import numpy as np
 
@@ -201,6 +206,8 @@ class TwoCptParams:
     ih_tau_a: float = 417.0
     ih_tau_v: float = 61.5
     ih_tau_w: float = 800.0
+    # not a field: TwoGateParams makes it one (#248)
+    ih_two_gate: ClassVar[C.TwoGateH | None] = None
 
     @property
     def fits(self) -> C.GateFits:
@@ -222,6 +229,21 @@ class TwoCptParams:
     def has_u(self) -> bool:
         """Whether the state has the M gates u1 and u2 (13 or 14 states)."""
         return self.has_m or self.has_kht2
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class TwoGateParams(TwoCptParams):
+    """TwoCptParams with the two-gate h current (#248).
+
+    The state then ends with the slow h gates b1 and b2; a1 and a2 are the
+    fast ones. A class of its own, so that a run without it has the
+    parameters it always had.
+
+    Attributes:
+        ih_two_gate: The setting, as get_params takes it.
+    """
+
+    ih_two_gate: C.TwoGateH | None = None
 
 
 def _fraction(name: str, x: float) -> None:
@@ -544,6 +566,20 @@ def _h_current(
     }
 
 
+def _params_class(
+    ih_two_gate: C.TwoGateH | None, ih_tau_fit: tuple[float, ...]
+) -> Callable[..., TwoCptParams]:
+    """Returns TwoCptParams, or TwoGateParams holding ih_two_gate (#248).
+
+    Raises:
+        ValueError: From constants.two_gate_h.
+    """
+    two_gate = C.two_gate_h(ih_two_gate, ih_tau_fit)
+    if two_gate is None:
+        return TwoCptParams
+    return functools.partial(TwoGateParams, ih_two_gate=two_gate)
+
+
 def _axonal_kht(
     model_type: str, gKHT2: float | None, Vr: float, VK: float
 ) -> dict[str, float]:
@@ -736,6 +772,7 @@ def get_params(
     ih_vhalf: float = -80.4,
     ih_slope: float = 10.0,
     ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
+    ih_two_gate: C.TwoGateH | None = None,
 ) -> TwoCptParams:
     """Ports getParam: the two-compartment parameters.
 
@@ -836,6 +873,9 @@ def get_params(
         ih_slope: Its slope factor [mV], > 0 (default 10).
         ih_tau_fit: (c, a, v, w) of the h time constant, as
             multi.membrane takes it (default: the dorsal fit's).
+        ih_two_gate: A fast and a slow h gate in place of one, a
+            constants.TwoGateH, as multi.membrane takes it (#248; default
+            None). Rest, gh1 and gh2 are one gate's.
 
     Returns:
         A TwoCptParams with TwoCpt.m's field names.
@@ -852,7 +892,8 @@ def get_params(
             negative, not finite, or nonzero without KHT, or an h fit
             out of range (ih_vhalf, constants.gate_fits) or with the h gate
             shut at v0 (without gh), or a gh that is negative, not finite,
-            given with h1 or h2, or nonzero without h.
+            given with h1 or h2, or nonzero without h, or an ih_two_gate
+            that constants.two_gate_h rejects.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -932,7 +973,7 @@ def get_params(
         glk1 += _klt_to_leak(klt_to_leak, gKLT1, Vr, z, EK)
         glk2 += _klt_to_leak(klt_to_leak, gKLT2, Vr, z, EK)
         gKLT1 = gKLT2 = IKLT0_1 = IKLT0_2 = 0.0
-    return TwoCptParams(
+    return _params_class(ih_two_gate, ih_tau_fit)(
         couple12=couple12,
         couple21=couple21,
         gNa2=gNa2,
@@ -1105,6 +1146,10 @@ def _dv(
     INa1 = C.na_open(m1, h1, P.gNa1) * (V1 - P.ENa) - P.INa0_1
     Ilk1 = P.glk1 * (V1 - P.Elk)
     IKLT1 = P.gKLT1 * w1**4 * z * (V1 - P.EK) - P.IKLT0_1
+    two_gate = P.ih_two_gate
+    if two_gate is not None:
+        a1 = C.h_open(a1, x[-2], two_gate.fast_share)
+        a2 = C.h_open(a2, x[-1], two_gate.fast_share)
     Ih1 = P.gh1 * a1 * (V1 - P.Vh) - P.Ih0_1
     Ilk2 = P.glk2 * (V2 - P.Elk)
     INa2 = C.na_open(m2, h2, P.gNa2) * (V2 - P.ENa) - P.INa0_2
@@ -1148,6 +1193,11 @@ def _rhs(
     """
     V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2 = x[:11]
     z = P.z_rest  # KLT inactivation is frozen at rest in this model
+    two_gate = P.ih_two_gate
+    a1_open, a2_open = a1, a2
+    if two_gate is not None:  # the slow gates come last (#248)
+        a1_open = C.h_open(a1, x[-2], two_gate.fast_share)
+        a2_open = C.h_open(a2, x[-1], two_gate.fast_share)
 
     # soma: KHT exists only here. Na, KLT, h and KHT have their value at rest
     # subtracted (the *0 terms from get_params); leak doesn't
@@ -1155,13 +1205,13 @@ def _rhs(
     INa1 = C.na_open(m1, h1, P.gNa1) * (V1 - P.ENa) - P.INa0_1
     Ilk1 = P.glk1 * (V1 - P.Elk)
     IKLT1 = P.gKLT1 * w1**4 * z * (V1 - P.EK) - P.IKLT0_1
-    Ih1 = P.gh1 * a1 * (V1 - P.Vh) - P.Ih0_1
+    Ih1 = P.gh1 * a1_open * (V1 - P.Vh) - P.Ih0_1
 
     # axon compartment: no KHT unless gKHT2 (below)
     Ilk2 = P.glk2 * (V2 - P.Elk)
     INa2 = C.na_open(m2, h2, P.gNa2) * (V2 - P.ENa) - P.INa0_2
     IKLT2 = P.gKLT2 * w2**4 * z * (V2 - P.EK) - P.IKLT0_2
-    Ih2 = P.gh2 * a2 * (V2 - P.Vh) - P.Ih0_2
+    Ih2 = P.gh2 * a2_open * (V2 - P.Vh) - P.Ih0_2
 
     IC = P.gC * (V1 - V2)  # coupling current, soma to axon
     if stim_type == "Events":
@@ -1198,6 +1248,17 @@ def _rhs(
         tail = []
 
     fits = P.fits
+    a1_inf = C.ainf(V1, P.ih_vhalf, fits.ih_k)
+    a2_inf = C.ainf(V2, P.ih_vhalf, fits.ih_k)
+    if two_gate is None:
+        tau1, tau2 = C.taua(V1, 1.0, fits.ih_tau), C.taua(V2, 1.0, fits.ih_tau)
+    else:
+        _, fast, slow = two_gate
+        tau1, tau2 = C.tau_ih(V1, 1.0, fast), C.tau_ih(V2, 1.0, fast)
+        tail += [
+            (a1_inf - x[-2]) / C.tau_ih(V1, 1.0, slow),
+            (a2_inf - x[-1]) / C.tau_ih(V2, 1.0, slow),
+        ]
     # same order as the state vector; the gates relax to steady state with the
     # shared time constants in constants.py
     return [
@@ -1210,8 +1271,8 @@ def _rhs(
         (C.minf(V2) - m2) / C.taum(V2),
         (C.hinf(V2, P.na_vhalf2) - h2) / C.tauh(V2),
         (C.pinf(V1) - p) / C.taup(V1),
-        (C.ainf(V1, P.ih_vhalf, fits.ih_k) - a1) / C.taua(V1, 1.0, fits.ih_tau),
-        (C.ainf(V2, P.ih_vhalf, fits.ih_k) - a2) / C.taua(V2, 1.0, fits.ih_tau),
+        (a1_inf - a1) / tau1,
+        (a2_inf - a2) / tau2,
         *tail,
     ]
 
@@ -1229,11 +1290,13 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
     Returns:
         The 11 states in the module docstring's order (13 with the M
         current, u1 and u2 at their steady state too; 14 with the axon's
-        KHT, p2 too).
+        KHT, p2 too; 2 more with the two-gate h current, b1 and b2).
     """
     Vr = P.Vrest
     u = [C.uinf(Vr)] * 2 if P.has_u else []
     p2 = [C.pinf(Vr)] if P.has_kht2 else []
+    a = C.ainf(Vr, P.ih_vhalf, P.ih_k)
+    b = [] if P.ih_two_gate is None else [a, a]
     return np.array(
         [
             Vr,
@@ -1245,10 +1308,11 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
             C.minf(Vr),
             C.hinf(Vr, P.na_vhalf2),
             C.pinf(Vr),
-            C.ainf(Vr, P.ih_vhalf, P.ih_k),
-            C.ainf(Vr, P.ih_vhalf, P.ih_k),
+            a,
+            a,
             *u,
             *p2,
+            *b,
         ],
         dtype=float,
     )
@@ -1354,6 +1418,7 @@ def two_cpt(
     ih_vhalf: float = -80.4,
     ih_slope: float = 10.0,
     ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
+    ih_two_gate: C.TwoGateH | None = None,
     tol: float | None = None,
     _decide: bool | str = False,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
@@ -1474,6 +1539,8 @@ def two_cpt(
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
             these three, KHURANA_2012_H and KO_2016_H the first two.
+        ih_two_gate: A fast and a slow h gate in place of one (#248; see
+            get_params).
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
@@ -1484,8 +1551,9 @@ def two_cpt(
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
-        current, or (n_times, 14) with the axon's KHT; see the module
-        docstring for the state layout.
+        current, or (n_times, 14) with the axon's KHT, and 2 more with
+        the two-gate h current; see the module docstring for the state
+        layout.
 
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
@@ -1544,6 +1612,7 @@ def two_cpt(
         ih_vhalf=ih_vhalf,
         ih_slope=ih_slope,
         ih_tau_fit=ih_tau_fit,
+        ih_two_gate=ih_two_gate,
     )
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":

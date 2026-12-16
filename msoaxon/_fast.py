@@ -329,6 +329,17 @@ def _set_fits(
         gating.update(zip(names, fits.ih_tau, strict=True))
 
 
+def _two_gate(
+    two_gate: constants.TwoGateH | None, q: float = 1.0
+) -> dict[str, tuple[object, ...]]:
+    """Returns Rust's two_gate_h keyword (#248): none for one h gate."""
+    if two_gate is None:
+        return {}
+    share, *taus = two_gate
+    taus = [(tau.num / q, *tau[1:]) for tau in taus]
+    return {"two_gate_h": (share, *taus)}
+
+
 def build(
     stim_type: str,
     s: _common.Stimulus,
@@ -873,6 +884,7 @@ def _build(
         active=tuple(bool(a) for a in active),
         gating=_gating(mem),
         g_m=None if mem.g_m is None else _f64(mem.g_m),
+        **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
         **stim,
     )
 
@@ -950,9 +962,12 @@ def _build_two(
         )
     gating = _gating()
     _set_fits(gating, params)
+    numbers = dataclasses.asdict(params)
+    numbers.pop("ih_two_gate", None)  # two.TwoGateParams: a keyword instead
     return _ext.TwoCptRhs(
-        params={k: float(v) for k, v in dataclasses.asdict(params).items()},
+        params={k: float(v) for k, v in numbers.items()},
         gating=gating,
+        **_two_gate(params.ih_two_gate),
         **stim,
     )
 
