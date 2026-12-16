@@ -23,6 +23,13 @@ on:
 permissions:
   contents: read
 
+# See test.yml: only a pull request's replaced runs are cancelled.
+# wheels.yml calls this one, so the group must not be that workflow's: GitHub
+# fails a run whose called workflow waits for the group its caller holds.
+concurrency:
+  group: wheels-macos-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     uses: ./.github/workflows/wheel-build.yml

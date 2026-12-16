@@ -10,6 +10,16 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the run of the commit it replaces (#230).
+# Every other run has a group of its own, so it is never cancelled, nor
+# dropped while it waits: GitHub keeps one waiting run per group, so a shared
+# key (a branch, a commit) would lose runs. The name is spelled out because
+# github.workflow is the caller's name in a called workflow. Keep the four
+# workflows with such a block in step.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-24.04

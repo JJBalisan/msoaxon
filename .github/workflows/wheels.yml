@@ -29,6 +29,11 @@ on:
 permissions:
   contents: read
 
+# See test.yml: only a pull request's replaced runs are cancelled.
+concurrency:
+  group: wheels-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     uses: ./.github/workflows/wheel-build.yml
