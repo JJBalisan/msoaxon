@@ -25,14 +25,6 @@ same version as the package, bumped in the same release PR.
   It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
   (#227).
 
-### Fixed
-
-- Native mode stops a run whose axon - soma margin is exactly on the spike
-  criterion where a solver step starts, the rule exact mode follows, unless
-  the margin then falls; it used to run on. A spike crossing found just past
-  the end of a run (up to 2e-9 ms at t = 1e5 ms) is no longer output after
-  `t_end`. Every other run keeps its steps bit for bit (#242).
-
 ## 1.13.0 (16 Dec 2026)
 
 The Rust port (#28): native mode now runs most searches, the trials and the
