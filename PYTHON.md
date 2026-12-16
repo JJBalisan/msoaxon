@@ -11,7 +11,7 @@ for future changes.
 ```bash
 uv sync                                                    # or: uv sync --extra fast (Rust, below)
 uv run pytest                                              # the tests, in parallel (-n 0: serially)
-uv run pytest --cov                                        # plus line + branch coverage (as CI)
+uv run pytest --cov                                        # plus line + branch coverage (CI gates 95% on this + the Rust run)
 uv run scripts/combine_all.py --stim EPSGpair --node 3     # Combine_all.m
 uv run scripts/making_threshold_graphs.py --node 3         # Making_Threshold_graphs.m
 uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the repo's jpgs
