@@ -7,10 +7,12 @@ _dispatch.run_model, the private run msoaxon.run replaces, is one of them.
 """
 
 import ast
+import collections
 import dataclasses
 import inspect
 import pathlib
 import re
+import runpy
 import warnings
 
 import numpy as np
@@ -357,6 +359,19 @@ def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
         counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert len(runs) > 1
     assert counted == pytest.approx(whole, rel=2e-2)
+
+
+def test_the_benchmarks_counter_does_not_warn(monkeypatch):
+    bench = runpy.run_path(str(SCRIPTS / "benchmark_search.py"))
+    for name in ("run_model", "spikes", "response", "search"):  # put back
+        monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
+    stats = collections.defaultdict(float)
+    bench["instrument"](stats, True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        co.coincident_threshold(TWO, 0.1, **LOOSE)
+    assert stats["runs"] > 1
+    assert stats["mismatches"] == 0
 
 
 def test_pool_workers_calls_do_not_warn():
