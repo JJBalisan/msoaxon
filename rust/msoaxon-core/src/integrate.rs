@@ -322,8 +322,8 @@ impl<R: Model> Eqn<R> {
     /// Whether a step from x0 to x1 starts exactly on the spike criterion
     /// and does not end below it. solve_ivp's rising event is g <= 0 at the
     /// start and g >= 0 at the end, so it fires there, with its root at the
-    /// start. diffsol looks for a change of sign and finds none. (The
-    /// settled event is never 0.)
+    /// start. diffsol finds a change of sign or a 0 at the end of the step,
+    /// not a 0 at its start. (The settled event is never 0.)
     fn starts_on_spike(&self, x0: &[f64], x1: &[f64]) -> bool {
         let on = |s: Spike| s.margin(x0) == 0.0 && s.margin(x1) >= 0.0;
         self.events.spike.is_some_and(on)
