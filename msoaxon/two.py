@@ -73,6 +73,15 @@ KO_2016_H = {
     "gh": GH_KHURANA_2012,
 }
 
+# Khurana et al 2011's h current (#248): a fast gate (65%) and a slow one with
+# their own time constants, and the 70 nS of their model, as gh.
+KHURANA_2011_H = {
+    "ih_vhalf": C.IH_KHURANA_2011[0],
+    "ih_slope": C.IH_KHURANA_2011[1],
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "gh": GH_KHURANA_2012,
+}
+
 # TwoCptParams's fields of GateFits.ih_tau, in its order
 _IH_TAU_FIELDS = ("ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w")
 
@@ -1540,7 +1549,7 @@ def two_cpt(
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
             these three, KHURANA_2012_H and KO_2016_H the first two.
         ih_two_gate: A fast and a slow h gate in place of one (#248; see
-            get_params).
+            get_params). KHURANA_2011_H sets it.
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return

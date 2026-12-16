@@ -245,6 +245,7 @@ to this model; the two-compartment model reads them (below).
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
 | `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
 | `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
+| `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2011_H`) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
@@ -290,7 +291,9 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
 as `membrane()`'s do, and `gh` (nS) fixes the h conductance in place of the h
-fractions (#246; below, and "Whole-cell h presets").
+fractions (#246; below, and "Whole-cell h presets"). `ih_two_gate` gives both
+compartments a fast and a slow h gate, with the slow gates b1, b2 last in the
+state (2 more states; #248).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -323,6 +326,7 @@ papers' full text (PubMed Central).
 | `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
 | `KHURANA_2012_H` | -60, 7.5 | the default's | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
 | `KO_2016_H` | -65.7, 8.7 | the default's | Gerbil P18-23, soma, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2e |
+| `KHURANA_2011_H` | -60.3, 7.3 | two gates, below | Gerbil P18-22, 35 °C, whole cell | Khurana et al. 2011 ([doi](https://doi.org/10.1523/JNEUROSCI.1079-11.2011)), Methods, "Computational modeling" |
 
 What each preset sets in `mso_axon`, and the leak reversal the soma needs to
 rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
@@ -334,6 +338,7 @@ at -68 mV in both):
 | `BAUMANN_2013_VENTRAL_H` | gating only | 175 nS | -201 mV | +1995 mV |
 | `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -159 mV | +1982 mV |
 | `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -65 mV | +2034 mV |
+| `KHURANA_2011_H` | gating, two gates, and conductance (`ih_density_scale=0.4`) | 70 nS | -158 mV | +1986 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
   P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
@@ -352,6 +357,18 @@ at -68 mV in both):
   components, 26 ms (74%) and 190 ms (their Fig. 5C).
 - No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
   and no midpoint is corrected for temperature.
+- **`KHURANA_2011_H` has two h gates** (#248), 65% fast and 35% slow, with the
+  same steady state and, at 35 °C,
+  τ_fast = 10⁴ / (7.4 (V + 60) / (1 - exp(-(V + 60) / 0.8)) + 65 exp(-(V + 56) / 23)) ms,
+  τ_slow = 10⁶ / (56 (V + 59) / (1 - exp(-(V + 59) / 0.8)) + 0.24 exp(-(V - 68) / 16)) ms.
+  At -100 mV they are 22.7 and 115 ms, and at rest (-68 mV) 91 and 848 ms. The
+  authors fitted them to their own voltage clamp, and do not show the fitted
+  time constants or their errors. They correct for a 9 mV junction potential.
+  Their 2012 cells had 26 ms (74%) and 190 ms at -100 mV, so the slow gate is
+  faster than those; the two time courses stay within 3% of full activation.
+- **What `KHURANA_2011_H` takes from the paper is the h current only**, with
+  its 70 nS (`gh=70` in `two_cpt`). E_h stays -35 mV (theirs is -37), and the
+  other currents and the capacitance stay this model's.
 - **In `two_cpt`, `KHURANA_2012_H` and `KO_2016_H` set the same 70 nS**
   (`gh=70`), at every v0. It is a whole-cell value, so it is the soma's and the
   axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at

@@ -207,6 +207,22 @@ class TwoGateH(NamedTuple):
     slow: HTau
 
 
+# The two-gate h current of Khurana et al 2011, Methods, "Computational
+# modeling" (J Neurosci 31:8936), off by default (#248): 65% fast, 35% slow,
+# fitted to their voltage clamp of gerbil MSO cells (P18-22, 35 C, 9 mV
+# junction potential corrected). They print neither the fitted data nor its
+# errors, nor a Q10. Their maximal conductance is 70 nS; their reversal, -37
+# mV, is not taken over (V_H is -35). At -100 mV the time constants are 22.7
+# and 115 ms; Khurana et al 2012 measured 26.3 (74% of the current) and 190.
+# Select it with KHURANA_2011_H of multi or two.
+IH_KHURANA_2011 = (-60.3, 7.3)
+IH_TWO_GATE_KHURANA_2011 = TwoGateH(
+    0.65,
+    HTau(1e4, 7.4, -60.0, 0.8, 65.0, -56.0, 23.0),
+    HTau(1e6, 56.0, -59.0, 0.8, 0.24, 68.0, 16.0),
+)
+
+
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 

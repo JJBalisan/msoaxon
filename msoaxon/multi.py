@@ -87,6 +87,15 @@ KO_2016_H = {
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
+# Khurana et al 2011's h current (#248): a fast gate (65%) and a slow one with
+# their own time constants, and the 70 nS of their model.
+KHURANA_2011_H = {
+    "ih_vhalf": C.IH_KHURANA_2011[0],
+    "ih_slope": C.IH_KHURANA_2011[1],
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_density_scale": IH_SCALE_70_NS,
+    "rebalance_rest": True,
+}
 _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
@@ -1272,7 +1281,7 @@ def membrane(
             each gate's time constant at 35 C, in place of ih_tau_fit.
             Both have the steady state of ih_vhalf and ih_slope, so rest
             and the steady current are one gate's. Adds a state block per
-            run; ih_tau_scale and q10 act on both.
+            run; ih_tau_scale and q10 act on both. KHURANA_2011_H sets it.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
