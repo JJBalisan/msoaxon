@@ -360,9 +360,9 @@ difference from `mode="exact"` in the axon [mV]:
 
 The spikes' differences shrink about in step with the time step, as a
 first-order method's do; they sit on the spike's steep rise. Rest and the step
-do not: they stay under 0.02 mV at every step but grow again at 0.25 µs, which
-is consistent with single-precision rounding. The soma's largest is 0.24 mV at
-1 µs.
+do not: they stay under 0.02 mV at every step, but both at node 3, and the step
+at node 5, grow again at 0.25 µs, which is consistent with single-precision
+rounding. The soma's largest is 0.24 mV at 1 µs.
 
 ### Stimuli
 

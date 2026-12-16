@@ -57,6 +57,9 @@ def time_constants(doc):
     taus = {}
     for c in doc.iter(f"{NS}ComponentType"):
         assert c.get("extends") == "baseVoltageDepTime"
+        assert [
+            (k.get("name"), k.get("dimension")) for k in c.iter(f"{NS}Constant")
+        ] == [("MSEC", "time"), ("MVOLT", "voltage")]
         constants = {
             k.get("name"): value(k.get("value"), units[k.get("dimension")])
             for k in c.iter(f"{NS}Constant")
@@ -92,6 +95,7 @@ def read_rhs(folder):
     taus = time_constants(doc)
     gates = {ch.get("id"): {} for ch in doc.iter(f"{NS}ionChannelHH")}
     for ch in doc.iter(f"{NS}ionChannelHH"):
+        assert ch.get("conductance") == "1 nS"  # one channel's; LEMS needs it
         for g in ch.iter(f"{NS}gateHHtauInf"):
             inf = g.find(f"{NS}steadyState")
             assert inf.get("type") == "HHSigmoidVariable"
@@ -102,6 +106,8 @@ def read_rhs(folder):
                 value(inf.get("scale"), "mV"),
                 taus[g.find(f"{NS}timeCourse").get("type")],
             )
+    # rhs gives both Na channels the one m: the same gate, bar its power
+    assert gates["na_persistent"]["m"][1:] == gates[NA]["m"][1:]
     ions = {
         ch.get("id"): ch.get("species", "non_specific")
         for ch in doc.iter(f"{NS}ionChannelHH")
