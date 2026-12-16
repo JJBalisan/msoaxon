@@ -401,10 +401,11 @@ to 0.25 µs the rest error grows by more than 0.001 mV at node 3 (default, Scott
 Na and `klt_to_m`), at node 5 with Goldwyn's settings only, and in the
 45-compartment default and Kv7 variants and the dendritic default; the step
 error at node 3 and node 5 (default and `klt_to_m`), node 3 with Scott Na, and
-in the 45-compartment default and `jing_21.9nS`. That is consistent with single-precision
-rounding. In single precision forward Euler on the model's own right-hand side
-shows the same in the step (two and 45 compartments) and at rest with 45
-compartments, but not at rest at node 3, where EDEN is 0.005 mV off at 0.25 µs.
+in the 45-compartment default and `jing_21.9nS`. That is consistent with
+single-precision rounding. In single precision forward Euler on the model's own
+right-hand side shows the same in the step (two and 45 compartments) and at
+rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
+off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
 by hand for every variant, is within 0.02 mV of `mode="exact"`, except for the
