@@ -328,13 +328,20 @@ def test_the_rust_pair_trials_are_pythons_to_the_bit(
     assert 0 < sum(hits) < 24
 
 
+# KLT at 30%: the voltages still fall below -50 mV when a late input is over
+# (an "active-sodium" cell lingers above it, and no longer stops: #293)
+WEAK_KLT = multi.membrane(
+    -60.0, soma_klt_scale=0.3, ais_klt_scale=0.3, rebalance_rest=True
+)
+
+
 @pytest.mark.parametrize("settled", [True, False])
 @pytest.mark.parametrize(
     ("model", "v0", "tau", "kw"),
     [
         ("multi", -68.0, synaptic.EPSG_TAU, {}),
         ("two", -68.0, synaptic.EPSG_TAU, {}),
-        ("multi", -60.0, (0.2, 0.76), {"model_type": "active-sodium"}),
+        ("multi", -60.0, (0.2, 0.76), {"mem": WEAK_KLT}),
         ("two", -55.0, (0.2, 0.76), {"gNa2": 300.0}),
     ],
 )

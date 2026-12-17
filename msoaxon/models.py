@@ -102,6 +102,7 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
+    _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
 ) -> multi.Membrane:
     return multi.membrane(v0, morph=morph, **dict(knobs))
 
@@ -123,7 +124,8 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane)
+            contents = multi._contents(cell.morph or multi.LUMPED)
+            kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane, contents)
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
         return "multi", cell.v0, cell.node, kw
