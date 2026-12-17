@@ -9,10 +9,13 @@ to -58 mV fires from its nodes at 461 Hz.
 import dataclasses
 import importlib.util
 import pathlib
+import re
+import sys
 import warnings
 
 import numpy as np
 import pytest
+from numpy._core._multiarray_umath import __cpu_features__ as cpu
 
 import msoaxon
 from msoaxon import (
@@ -361,6 +364,18 @@ def test_rest_jacobian_finds_the_nodal_hopf_mode():
     assert lam.real.max() == pytest.approx(-0.0028, abs=1e-4)
 
 
+def _columnwise(rhs, x):
+    """The Jacobian of rhs at x, a central difference for each column."""
+    J = np.empty((x.size, x.size))
+    for j in range(x.size):
+        h = 1e-6 * max(1.0, abs(x[j]))
+        up, down = x.copy(), x.copy()
+        up[j] += h
+        down[j] -= h
+        J[:, j] = (rhs(up) - rhs(down)) / (2 * h)
+    return J
+
+
 @pytest.mark.parametrize(
     "morph", [multi.LUMPED, D], ids=["lumped", "dendrites"]
 )
@@ -369,17 +384,8 @@ def test_rest_jacobian_equals_column_by_column_differences(morph):
     # column-by-column central difference gives, bit for bit
     mem = multi.membrane(-58.0, rebalance_rest=True, morph=morph)
     J, x = multi.rest_jacobian(mem)
-    want = np.empty_like(J)
-    for j in range(x.size):
-        h = 1e-6 * max(1.0, abs(x[j]))
-        up, down = x.copy(), x.copy()
-        up[j] += h
-        down[j] -= h
-        want[:, j] = (
-            multi._rhs(0.0, up, "none", None, 1, (True,) * 6, mem, morph)
-            - multi._rhs(0.0, down, "none", None, 1, (True,) * 6, mem, morph)
-        ) / (2 * h)
-    assert np.array_equal(J, want)
+    rhs = multi._quiet_rhs(mem, morph)  # rest_jacobian's own
+    assert np.array_equal(J, _columnwise(rhs, x))
 
 
 def test_a_cached_verdict_still_warns_every_time():
@@ -415,6 +421,225 @@ def test_ripple_watches_every_compartment():
     steady = multi.membrane(-58.0, rebalance_rest=True)
     rip = script.ripple("multi", -58.0, {"mem": steady, "mode": "native"})
     assert rip < script.RIPPLE_MAX
+
+
+# --- on the crate's right-hand side (#28) ----------------------------------
+
+# membrane's arguments: a uniform rest, root-found ones, an unstable one
+RESTS = (
+    {"v0": -68.0, "soma_klt_scale": 3.0},
+    {"v0": -60.0},
+    {"v0": -64.0, "axon_rest": -64.0},
+    {"v0": -62.0, "axon_rest": -66.0, **multi.SCOTT_2010_NA},
+    {"v0": -60.0, "soma_m_density": 0.2, "temperature": 25.0},
+    {"v0": -60.0, "klt_to_leak": "slope", "ih_tau_scale": 0.1},
+    {"v0": -60.0, "morph": D, "dendrite_klt_scale": 1.5},
+    {"v0": -60.0, "axon_rest": -58.0},
+    {"v0": -58.0},
+    {"v0": -58.0, "morph": D},
+)
+
+
+# On Linux x86_64 numpy's AVX-512 functions round differently from the C
+# library, which the crate uses, so there the two cannot be identical.
+# NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR" turns them off, and
+# then they are. On Windows they are identical with AVX-512 on as well, and on
+# macOS and arm64 no rate of change differs (_fast.self_check in CI).
+AVX512 = sys.platform == "linux" and cpu.get("X86_V4", False)
+
+
+def _same(got, want, limit):
+    """Identical, or within limit where numpy's AVX-512 functions are on.
+
+    And finite: assert_allclose takes two nans as equal.
+    """
+    assert np.isfinite(got).all() and np.isfinite(want).all()
+    np.testing.assert_allclose(got, want, rtol=0, atol=limit if AVX512 else 0)
+
+
+def _rest(kw):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", multi.UnstableRestWarning)
+        mem = multi.membrane(**{"rebalance_rest": True, **kw})
+    J, x = multi.rest_jacobian(mem)
+    return x, mem.vlk, np.linalg.eigvals(J).real.max()
+
+
+@needs_ext
+@pytest.mark.parametrize("kw", RESTS, ids=str)
+def test_the_crates_rest_is_numpys(kw, monkeypatch):
+    monkeypatch.setenv(_fast.MODE_ENV, "exact")
+    x, vlk, lead = _rest(kw)
+    monkeypatch.setenv(_fast.MODE_ENV, "native")
+    got_x, got_vlk, got_lead = _rest(kw)
+    # largest differences measured with AVX-512 on, over these cells, 20 more
+    # and those of PYTHON.md's tables: 1.4e-14 mV, 4.4e-16 for the gates,
+    # 1.8e-12 mV for the leak reversals and 2.0e-11 /ms
+    n = vlk.size  # x: n voltages, then the gates
+    _same(got_x[:n], x[:n], 1e-13)
+    _same(got_x[n:], x[n:], 3e-15)
+    _same(got_vlk, vlk, 1e-11)
+    _same(got_lead, lead, 1e-10)
+
+
+@needs_ext
+@pytest.mark.parametrize(
+    "morph", [multi.LUMPED, D], ids=["lumped", "dendrites"]
+)
+def test_the_crates_rest_jacobian_is_numpys(morph, monkeypatch):
+    # every entry, against numpy's right-hand side one column at a time; the
+    # eigenvalue alone, or J against the crate itself, misses a wrong rate.
+    # With AVX-512 on, entries of up to 2200 /ms differ by 2.8e-8 at most
+    monkeypatch.setenv(_fast.MODE_ENV, "native")
+    mem = multi.membrane(-58.0, rebalance_rest=True, morph=morph)
+    J, x = multi.rest_jacobian(mem)
+    active = (True,) * 6
+    want = _columnwise(
+        lambda x: multi._rhs(0.0, x, "none", None, 1, active, mem, morph), x
+    )
+    _same(J, want, 1e-7)
+
+
+@needs_ext
+@pytest.mark.parametrize("v0", [-72.0, -68.0, -58.0])
+@pytest.mark.parametrize(
+    "kw",
+    [{}, {"gh": 70.0}, two.NABEL_2019_KHT, {"klt_to_m": True}],
+    ids=["default", "gh", "kht", "m"],
+)
+def test_the_crates_two_cpt_eigenvalue_is_numpys(v0, kw, monkeypatch):
+    P = two.get_params(v0, 3, 1, "active-full", **kw)
+    lead = []
+    for mode in ("exact", "native"):
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        # no stimulus: a quiet right-hand side ignores it
+        lead.append(two._leading_eigenvalue(P, None))
+    # 3.2e-15 /ms at most with AVX-512 on, over the cells of PYTHON.md's tables
+    _same(*lead, 1e-14)
+
+
+@needs_ext
+def test_rests_and_their_stability_run_without_numpys_right_hand_side(
+    monkeypatch,
+):
+    def gone(*args, **kw):
+        raise AssertionError("numpy's right-hand side was called")
+
+    for mode in ("native", "fast"):
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        for module in (multi, two):
+            monkeypatch.setattr(module, "_STABILITY", {})
+            monkeypatch.setattr(module, "_rhs", gone)
+            monkeypatch.setattr(module, "_dv", gone)
+        for kw in RESTS:
+            _rest(kw)
+        P = two.get_params(-68.0, 3, 1, "active-full")
+        s = _common.stimulus("none", 0, 0, 0.0, 1, synaptic.SynParams())
+        assert two._leading_eigenvalue(P, s) < 0
+        monkeypatch.setenv(_fast.MODE_ENV, "exact")
+        with pytest.raises(AssertionError, match="numpy's"):
+            two._leading_eigenvalue(P, s)
+        with pytest.raises(AssertionError, match="numpy's"):
+            _rest(RESTS[0])
+
+
+EPSG_RUN = ("EPSG", 5, 5.1, 0.0, 3, "active-full", 5.2, -68.0, 1)
+
+
+def _gone(*args, **kw):
+    raise AssertionError("the other right-hand side was used")
+
+
+@pytest.mark.parametrize("env", ["native", "fast", "no such mode"])
+def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
+    # the mode given wins over MSOAXON_MODE from the stability check on
+    mem = multi.membrane(-68.0, rebalance_rest=True)
+    monkeypatch.setattr(two, "_STABILITY", {})
+    monkeypatch.setattr(_fast, "_build", _gone)
+    monkeypatch.setattr(_fast, "_build_two", _gone)
+    monkeypatch.setenv(_fast.MODE_ENV, env)
+    two.two_cpt(*EPSG_RUN, mode="exact")
+    multi.mso_axon(*EPSG_RUN, mode="exact")
+    multi.mso_axon(*EPSG_RUN, mem=mem, mode="exact")
+
+
+@needs_ext
+@pytest.mark.parametrize("env", ["exact", "no such mode"])
+@pytest.mark.parametrize("mode", ["native", "fast"])
+def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
+    mem = multi.membrane(-68.0, rebalance_rest=True)
+    monkeypatch.setattr(two, "_STABILITY", {})
+    for flag in _fast._STATE:  # the drift check calls numpy's on purpose
+        monkeypatch.setitem(_fast._STATE, flag, True)
+    for module in (multi, two):
+        monkeypatch.setattr(module, "_rhs", _gone)
+        monkeypatch.setattr(module, "_dv", _gone)
+    monkeypatch.setenv(_fast.MODE_ENV, env)
+    two.two_cpt(*EPSG_RUN, mode=mode)
+    multi.mso_axon(*EPSG_RUN, mode=mode)
+    multi.mso_axon(*EPSG_RUN, mem=mem, mode=mode)
+
+
+@needs_ext
+@pytest.mark.parametrize("run", [multi.mso_axon, two.two_cpt])
+def test_a_first_fast_runs_self_check_ignores_the_environment(run, monkeypatch):
+    # the check builds a rebalanced membrane, which has no mode of its own
+    monkeypatch.setitem(_fast._STATE, "warned", False)
+    monkeypatch.setenv(_fast.MODE_ENV, "no such mode")
+    with pytest.warns(_fast.DriftWarning, match="self-check"):
+        run(*EPSG_RUN, mode="fast")
+    assert _fast._REST_MODE.get() is None
+
+
+BOTH_WAYS = pytest.mark.parametrize(
+    "modes",
+    [("exact", "native", "exact"), ("native", "exact", "fast")],
+    ids="-".join,
+)
+
+
+@needs_ext
+@BOTH_WAYS
+def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
+    lead = {"numpy": 1.0, "rust": 2.0}  # told apart by the message
+    calls = []
+
+    def leading(params, s, mode=None):
+        calls.append(_fast.backend(mode))
+        return lead[calls[-1]]
+
+    monkeypatch.setattr(two, "_STABILITY", {})
+    monkeypatch.setattr(two, "_leading_eigenvalue", leading)
+    for mode in modes:
+        match = rf"is \+{lead[_fast.backend(mode)]:.3f} /ms"
+        with pytest.warns(multi.UnstableRestWarning, match=match):
+            two.two_cpt(*EPSG_RUN, mode=mode)
+    assert sorted(calls) == ["numpy", "rust"]  # fast and native share one
+
+
+@needs_ext
+@BOTH_WAYS
+def test_membranes_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    monkeypatch.setattr(multi, "_STABILITY_OF", {})
+    monkeypatch.setattr(multi, "_instability", lambda *_: _fast.backend())
+    for mode in modes:
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        with pytest.warns(multi.UnstableRestWarning, match=_fast.backend(mode)):
+            multi.membrane(-60.0, rebalance_rest=True)
+
+
+@needs_ext
+@BOTH_WAYS
+def test_a_cells_membrane_is_kept_by_right_hand_side(modes, monkeypatch):
+    models._membrane.cache_clear()
+    cell = models.Multi(v0=-60.0, membrane={"rebalance_rest": True})
+    built = {}
+    for mode in modes:
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        mem = models._args(cell)[3]["mem"]
+        assert built.setdefault(_fast.backend(), mem) is mem
+    assert built["numpy"] is not built["rust"]
 
 
 # an unstable Multi: its nodes of Ranvier fire with no input
@@ -579,6 +804,37 @@ def test_a_cached_spike_height_still_warns(monkeypatch):
         with pytest.warns(multi.UnstableRestWarning, match="node 3, is"):
             coincidence.axon_spike_height(cell)
     assert len(two._STABILITY) == 1  # a run's own parameters
+
+
+@needs_ext
+@pytest.mark.parametrize(
+    "env, mode",
+    [("native", "exact"), ("exact", "native"), ("no such mode", "exact")],
+)
+def test_a_cached_spike_height_warns_for_the_runs_own_mode(
+    env, mode, monkeypatch
+):
+    # the mode given to the runs wins over MSOAXON_MODE in the repeat too
+    lead = {"numpy": 1.0, "rust": 2.0}  # told apart by the message
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    monkeypatch.setattr(two, "_STABILITY", {})
+    monkeypatch.setattr(
+        two, "_leading_eigenvalue", lambda p, s, mode: lead[_fast.backend(mode)]
+    )
+    monkeypatch.setenv(_fast.MODE_ENV, env)
+    match = rf"is \+{lead[_fast.backend(mode)]:.3f} /ms"
+    for _ in range(2):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            coincidence.spike_height("two", model_kw={"mode": mode})
+        unstable = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, multi.UnstableRestWarning)
+        ]
+        assert unstable
+        assert all(re.search(match, m) for m in unstable)
+    assert len(two._STABILITY) == 1
 
 
 def test_a_cached_spike_height_still_names_the_proximal_ais(monkeypatch):
