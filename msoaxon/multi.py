@@ -379,8 +379,7 @@ def _contents(
 
     Returns:
         The other values and the arrays' types and shapes, then all the
-        arrays' bytes joined: 5 us for LUMPED, where hashing them too
-        takes twice that.
+        arrays' bytes joined: under 10 us for LUMPED.
     """
     values, arrays = [], []
 
