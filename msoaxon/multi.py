@@ -1940,7 +1940,8 @@ def mso_axon(
             mem's morphology, else LUMPED.
         input_node2: Second input site for "EPSGbilateral" (first EPSG
             at input_node at `start`, second at input_node2 at `stop`),
-            e.g. the middle compartment of each dendrite.
+            e.g. the middle compartment of each dendrite; an error with
+            any other stimulus.
         stop_when_settled: With stop_on_spike, also stop once the input
             is over and no spike can follow (_solve.settled_event), for
             callers that only need yes/no.
@@ -1967,12 +1968,17 @@ def mso_axon(
 
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
-            ramp with stop <= start, a missing input_node2, a mem built
-            for another morphology, an unknown mode, a t_end, max_step
-            or tol that is not > 0, an infinite t_end or tol, a
-            compartment that is not a whole number, or a value the
-            stimulus uses that is not finite (stop may be inf, except
-            for a ramp: the input then stays on).
+            ramp with stop <= start, an input_node2 that is missing or
+            that the stimulus does not use, a mem built for another
+            morphology, an unknown mode, a t_end, max_step or tol that is
+            not > 0, an infinite t_end or tol, a compartment that is not
+            a whole number, or a value the stimulus uses that is not
+            finite (stop may be inf, except for a ramp: the input then
+            stays on).
+
+    Warns:
+        msoaxon.ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     _common.check_args(
@@ -1997,6 +2003,11 @@ def mso_axon(
         )
     if stim_type == "EPSGbilateral":
         _common.check_whole("input_node2", input_node2)
+    elif input_node2 is not None:
+        raise ValueError(
+            'input_node2 is only used by stim "EPSGbilateral", got '
+            f"input_node2={input_node2} with {stim_type!r}"
+        )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
@@ -2004,6 +2015,7 @@ def mso_axon(
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
+    _common.warn_short_input(stim_type, stop, t_end, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

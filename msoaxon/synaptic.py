@@ -507,6 +507,14 @@ def epsg_unitary(
     return inv_peak * (t > 0) * (np.exp(-tc / decay) - np.exp(-tc / rise))
 
 
+class DefaultTEnd(float):
+    """The float that stands for a SynParams.t_end left out.
+
+    Equal to the number in every way but its type, which tells
+    _common.warn_short_input that nobody chose it.
+    """
+
+
 @dataclasses.dataclass
 class SynParams:
     """Stand-in for the MATLAB `Syn` struct.
@@ -514,7 +522,9 @@ class SynParams:
     Only the fields the chosen stimulus uses need to be meaningful.
 
     Attributes:
-        t_end: End of the conductance table [ms].
+        t_end: End of the conductance table [ms]; there is no input after
+            it. Give it the run's length: a run that is cut short because
+            it was left out issues msoaxon.ShortInputWarning.
         freq: Input frequency [Hz].
         gE: EPSG conductance (non-meaningful units).
         VsynE: Excitatory reversal potential [mV].
@@ -527,7 +537,7 @@ class SynParams:
             Event); ignored by the other stimuli.
     """
 
-    t_end: float = 20.0
+    t_end: float = DefaultTEnd(20.0)
     freq: float = 350.0  # input frequency [Hz]
     gE: float = 1.3e7  # epsg conductance (non-meaningful units)
     VsynE: float = 0.0  # excitatory reversal potential [mV]

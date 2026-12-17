@@ -17,7 +17,8 @@ from typing import Any
 RENAMED: dict[str, str] = {}
 
 
-def _internal(module: str) -> bool:
+def internal(module: str) -> bool:
+    """Returns whether a module name is msoaxon's own."""
     return module == "msoaxon" or module.startswith("msoaxon.")
 
 
@@ -44,7 +45,7 @@ def renamed(new: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         @functools.wraps(fn)
         def deprecated(*args: Any, **kwargs: Any) -> Any:
             caller = sys._getframe(1).f_globals.get("__name__", "")
-            if not _internal(caller):
+            if not internal(caller):
                 warnings.warn(message, DeprecationWarning, stacklevel=2)
             return fn(*args, **kwargs)
 

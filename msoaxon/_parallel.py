@@ -1,5 +1,6 @@
 """Running independent simulations across worker processes."""
 
+import dataclasses
 import multiprocessing
 import os
 import warnings
@@ -11,7 +12,11 @@ from msoaxon import _common, _fast
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
-_OURS = (_common.UnstableRestWarning, _fast.DriftWarning)
+_OURS = (
+    _common.UnstableRestWarning,
+    _common.ShortInputWarning,
+    _fast.DriftWarning,
+)
 
 # every module whose functions run in pool workers
 _PRELOAD = [
@@ -56,9 +61,9 @@ def pool_context(
 def warning_filters() -> list[tuple[Any, ...]]:
     """Returns the warning filters that can match msoaxon's own warnings.
 
-    Those whose category is a base of UnstableRestWarning or
-    DriftWarning, in order. Only these go to pool workers: a filter for
-    a category a script defines could not be unpickled there.
+    Those whose category is a base of one of _OURS, in order. Only these
+    go to pool workers: a filter for a category a script defines could
+    not be unpickled there.
 
     Returns:
         Entries of warnings.filters.
@@ -136,6 +141,56 @@ def process_pool(
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class _Deferred:
+    """A pool task's function that notes a ShortInputWarning, not issues it.
+
+    A worker would issue it once per process, at a line of the pool's own
+    code and out of reach of the parent's filters.
+
+    Attributes:
+        fn: The function to apply.
+        error: Raise it inside fn instead, as it is in-process where the
+            filters make it an error.
+    """
+
+    fn: Callable[[Any], Any]
+    error: bool = False
+
+    def __call__(self, task: Any) -> tuple[Any, bool]:
+        """Returns (fn(task), whether a ShortInputWarning was due)."""
+        outer = getattr(_common._deferred, "noted", None)
+        noted: list[bool] = []
+        _common._deferred.noted = "raise" if self.error else noted
+        try:
+            return self.fn(task), bool(noted)
+        finally:
+            _common._deferred.noted = outer
+
+
+def _map(
+    pool: futures.Executor,
+    fn: Callable[[Any], Any],
+    tasks: Sequence[Any],
+    chunksize: int,
+) -> list[Any]:
+    """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
+
+    Where the caller's filters make it an error, it is raised in the task
+    instead, so that fn can handle it: batch then loses those rows only,
+    as it does in-process.
+
+    The filters are read here, once, for the line that calls msoaxon. Two
+    things in-process runs follow are not known here: a filter for the
+    module or line of fn's own code, and one that fn sets itself.
+    """
+    call = _Deferred(fn, error=_common.short_input_is_error())
+    done = list(pool.map(call, tasks, chunksize=chunksize))
+    if any(due for _, due in done):
+        _common.issue_short_input()
+    return [result for result, _ in done]
+
+
 def map_tasks(
     fn: Callable[[Any], Any],
     tasks: Sequence[Any],
@@ -167,7 +222,7 @@ def map_tasks(
         The results, in the order of `tasks`.
     """
     if executor is not None:
-        return list(executor.map(fn, tasks, chunksize=chunksize))
+        return _map(executor, fn, tasks, chunksize)
     if not workers:
         # parent_process() is None in the main process, and in a spawned
         # child still importing the main script, where starting a pool must
@@ -180,4 +235,4 @@ def map_tasks(
     ):  # also no tasks at all, which a pool of 0 workers would reject
         return [fn(t) for t in tasks]
     with process_pool(workers) as pool:
-        return list(pool.map(fn, tasks, chunksize=chunksize))
+        return _map(pool, fn, tasks, chunksize)

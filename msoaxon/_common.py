@@ -2,10 +2,14 @@
 
 import dataclasses
 import math
+import sys
+import threading
+import types
+import warnings
 
 import numpy as np
 
-from msoaxon import _solve, constants as C, synaptic
+from msoaxon import _deprecate, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -14,6 +18,15 @@ class UnstableRestWarning(UserWarning):
     The leading eigenvalue of the right-hand side at rest has a positive
     real part. multi.membrane(rebalance_rest=True) issues this for the
     rest it builds (#128), and two.two_cpt for its starting state.
+    """
+
+
+class ShortInputWarning(UserWarning):
+    """A synaptic input ends early because SynParams' t_end was left out.
+
+    The conductance table of "Synaptic" and "SynapticPair" is then 20 ms
+    long, whatever the run's length, and there is no input after it.
+    Giving t_end silences this, also when it is the same 20 ms.
     """
 
 
@@ -197,6 +210,94 @@ def check_times(
             raise ValueError(f"tol must be > 0, got {tol!r}")
         if not math.isfinite(tol):
             raise ValueError(f"tol must be finite, got {tol!r}")
+
+
+# set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
+_deferred = threading.local()
+
+
+def warn_short_input(
+    stim_type: str, stop: float, t_end: float, syn: synaptic.SynParams
+) -> None:
+    """Issues ShortInputWarning if a default table cuts the input short.
+
+    That is, if SynParams' t_end was left out and its table ends before
+    both the stimulus and the run. The warning names the first caller
+    outside msoaxon; its text is fixed, so that Python's default filter
+    shows it once per call site. In a pool worker's task it is only noted:
+    _parallel.map_tasks issues it in the parent, or has it raised here if
+    the parent's filters make it an error.
+
+    Args:
+        stim_type: The stimulus name.
+        stop: Stimulus stop [ms].
+        t_end: End of the run [ms].
+        syn: The run's SynParams.
+    """
+    if (
+        stim_type not in ("Synaptic", "SynapticPair")
+        or not isinstance(syn.t_end, synaptic.DefaultTEnd)
+        or not syn.t_end < min(stop, t_end)
+    ):
+        return
+    noted = getattr(_deferred, "noted", None)
+    if noted is None:
+        issue_short_input()
+    elif noted == "raise":
+        raise ShortInputWarning(_SHORT_INPUT)
+    else:
+        noted.append(True)
+
+
+_SHORT_INPUT = (
+    "the synaptic input ends before the stimulus and the run do: "
+    f"SynParams was given no t_end, so its conductance table is "
+    f"{synaptic.SynParams.t_end:g} ms long, and there is no input after "
+    "it. Pass SynParams(t_end=...) with the run's length to cover the "
+    "run, or with the length you mean to silence this (or use "
+    'warnings.filterwarnings("ignore", '
+    "category=msoaxon.ShortInputWarning))."
+)
+
+
+def _outside() -> tuple[int, types.FrameType]:
+    """Returns the first caller outside msoaxon: (depth, frame).
+
+    The depth is 1 for this function's own caller, as warnings.warn's
+    stacklevel counts there.
+    """
+    level, frame = 0, sys._getframe()
+    while frame.f_back is not None and _deprecate.internal(
+        frame.f_globals.get("__name__", "")
+    ):
+        level, frame = level + 1, frame.f_back
+    return level, frame
+
+
+def issue_short_input() -> None:
+    """Issues ShortInputWarning at the first caller outside msoaxon."""
+    level, _ = _outside()
+    warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
+
+
+def short_input_is_error() -> bool:
+    """Returns whether issue_short_input() would raise, called from here.
+
+    It reads the filters as warnings.warn does, the first match deciding,
+    for the line that would be named. Nothing is issued: that would mark
+    the line as warned.
+    """
+    _, frame = _outside()
+    module = frame.f_globals.get("__name__", "<string>")
+    for action, message, category, where, lineno in warnings.filters:
+        if (
+            issubclass(ShortInputWarning, category)
+            and (message is None or message.match(_SHORT_INPUT))
+            and (where is None or where.match(module))
+            and lineno in (0, frame.f_lineno)
+        ):
+            return action == "error"
+    return False
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
