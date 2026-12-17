@@ -100,6 +100,7 @@ KNOWN = {
     ),
     ("train_length", 1): Known("2", 0.0, 0.02, "some do not move"),
     ("train_length", 2): Known("6", 11.85, 0.05, "the 100 Hz sine"),
+    ("train_length", 8): Known("0", 3.2, 0.05, "the 150 Hz sine falls too"),
 }
 
 REB = {"rebalance_rest": True}
@@ -110,16 +111,17 @@ MYOGA = (0.1, 0.3)  # ms
 SLOW = ("train_length",)  # run only if --only names it
 
 
-class Claim(NamedTuple):
-    """A statement of the text without a number of its own."""
+class Implied(NamedTuple):
+    """What the text says without printing a number, or a note if no values."""
 
-    text: str  # with what was computed
-    holds: bool
+    text: str  # for the record: which run gave which value
+    printed: str = ""  # the number the words stand for; must print the same
+    values: tuple[float, ...] = ()
 
 
 # a tuple where one printed number stands for several computed ones
-# then the claims
-Numbers = Sequence[float | tuple[float, ...] | Claim]
+# then what is implied
+Numbers = Sequence[float | tuple[float, ...] | Implied]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
@@ -690,6 +692,8 @@ def hillock() -> Numbers:
     "and node 1 the earlier peak (by {=} µs)",
     "agree on {=} of {=} spikes at the weak drive and {=} of {=} at the "
     "default one",
+    # the page: exact mode has one spike of the 164 elsewhere
+    native=True,
 )
 def detectors() -> Numbers:
     """axon_geometry.py's two detectors, spike by spike."""
@@ -742,7 +746,9 @@ def detectors() -> Numbers:
 @quotes(
     "the 45-compartment thresholds fall {=}–{=}% (the 2-compartment ones do "
     "not move, except the 100 Hz sine, down {=}%) and its minima move from "
-    "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG)",
+    "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
+    "measured in native mode",
+    native=True,
 )
 def train_length() -> Numbers:
     """Trains of 50 and of 500 ms. Minutes: only with --only."""
@@ -771,15 +777,15 @@ def train_length() -> Numbers:
 
     return [
         *(first[least], first[most], exception, *best),
-        Claim(
-            f"45 compartments: {show(first.items())}; least at {least[1:]}, "
-            f"most at {most[1:]}",
-            True,
+        # "do not move", where the page gives whole percents
+        Implied(
+            f"2 compartments, the others: {show(second.items())}",
+            "0",
+            tuple(second.values()),
         ),
-        # two searches to 1e-4 may differ by 0.02%
-        Claim(
-            f"2 compartments, do not move: {show(second.items())}",
-            all(abs(x) <= 0.02 for x in second.values()),
+        Implied(
+            f"45 compartments: {show(first.items())}; least at {least[1:]}, "
+            f"most at {most[1:]}"
         ),
     ]
 
@@ -841,15 +847,15 @@ def verdict(
     return same, False, f"OUTSIDE, and not KNOWN's {known.computed:g}"
 
 
-def compute(name: str) -> tuple[list[tuple[float, ...]], list[Claim]]:
-    """One section's numbers and claims (a pool worker)."""
+def compute(name: str) -> tuple[list[tuple[float, ...]], list[Implied]]:
+    """One section's numbers, and what is implied (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
         found = SECTIONS[name][0]()
-    claims = [x for x in found if isinstance(x, Claim)]
-    numbers = found[: len(found) - len(claims)]
-    return [tuple(map(float, np.atleast_1d(x))) for x in numbers], claims
+    implied = [x for x in found if isinstance(x, Implied)]
+    numbers = found[: len(found) - len(implied)]
+    return [tuple(map(float, np.atleast_1d(x))) for x in numbers], implied
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -886,16 +892,13 @@ def main(argv: list[str] | None = None) -> None:
     results = msoaxon.map_tasks(compute, names, a.workers)
     record: dict[str, Any] = {}
     bad = total = 0
-    for name, (new, claims) in zip(names, results, strict=True):
-        record[name] = []
-        for text, holds in claims:
-            bad += not holds
-            record[name].append({"claim": text, "holds": bool(holds)})
-            if not holds:
-                print(f"{name}: does not hold: {text}: OUTSIDE")
-        for i, ((kind, old), values) in enumerate(
-            zip(shown[name], new, strict=True), 1
-        ):
+    for name, (new, implied) in zip(names, results, strict=True):
+        record[name] = [{"note": x.text} for x in implied]
+        old_new = [
+            *zip(shown[name], new, strict=True),
+            *((("=", x.printed), x.values) for x in implied),
+        ]
+        for i, ((kind, old), values) in enumerate(old_new, 1):
             for value in values:
                 same, passes, note = verdict((name, i), kind, old, value)
                 total += 1

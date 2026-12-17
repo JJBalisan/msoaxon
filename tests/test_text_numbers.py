@@ -136,6 +136,9 @@ def test_every_known_entry_is_needed_and_names_the_page(tn):
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     for (name, i), known in tn.KNOWN.items():
         numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
+        if i > len(numbers):  # implied, so not on the page
+            assert known.printed == "0"
+            continue
         kind, old = numbers[i - 1]
         assert old == known.printed
         assert not tn.compare(kind, old, known.computed)[1]
@@ -157,13 +160,21 @@ def test_the_quick_run_agrees_with_the_page(tn, tmp_path):
     assert all(x["same"] for x in record["two_parameters"])
 
 
-def test_a_claim_that_does_not_hold_fails_the_run(tn, run):
-    claim = tn.Claim("2 compartments, do not move: sine 200 Hz 3%", False)
-    assert run("48.01", 48.01)[0] == 0
-    section = {"one": (lambda: [48.01, claim], ("is {nS} nS",))}
-    status, out = run("48.01", None, sections=section)
-    assert status == 1
-    assert claim.text in out
+def test_what_the_text_implies_is_compared_too(tn, run):
+    """One point that moves fails, and KNOWN excuses that point alone."""
+    known = {("one", 2): tn.Known("0", 3.2, 0.05, "waits")}
+    for values, excuse, expected in (
+        ((0.0, 0.04), None, 0),
+        ((0.0, 3.2), None, 1),
+        ((0.0, 3.2), known, 0),
+        ((1.0, 3.2), known, 1),
+        ((0.0, 3.3), known, 1),
+    ):
+        implied = tn.Implied("do not move", "0", values)
+        numbers = [48.01, implied, tn.Implied("a note")]
+        section = {"one": (lambda numbers=numbers: numbers, ("is {nS} nS",))}
+        status, _ = run("48.01", None, known=excuse, sections=section)
+        assert status == expected, values
 
 
 def test_what_the_text_says_at_most_is_a_bound(tn):
@@ -179,15 +190,10 @@ def test_what_the_text_says_at_most_is_a_bound(tn):
     assert not tn.compare(kind, old, 1.7)[1]
 
 
-@pytest.mark.parametrize(
-    ("moved", "exception", "holds"),
-    [({}, 5.4, True), ({(1, "EPSG", 200.0): 3.0}, 5.4, False), ({}, 0.1, True)],
-)
-def test_train_length_reads_the_100_hz_sine(
-    tn, monkeypatch, moved, exception, holds
-):
+def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
     """Another point's fall must not stand for it, nor go unnoticed."""
-    falls = {(1, "sine", 100.0): exception, (0, "sine", 100.0): 6.0, **moved}
+    falls = {(1, "sine", 100.0): 0.1, (1, "EPSG", 200.0): 5.4}
+    falls[0, "sine", 100.0] = 6.0
 
     def scan(name):
         def fn(cell, workers, dur):
@@ -203,8 +209,9 @@ def test_train_length_reads_the_100_hz_sine(
 
     monkeypatch.setattr(tn.resonance, "spike_resonance_scan", scan("sine"))
     monkeypatch.setattr(tn.resonance, "epsg_resonance_scan", scan("EPSG"))
-    least, most, at_100, *_, first, second = tn.train_length()
+    least, most, at_100, *_, others, note = tn.train_length()
     assert (least, most) == (0.0, pytest.approx(6.0))
-    assert at_100 == pytest.approx(exception)
-    assert "most at ('sine', 100.0)" in first.text
-    assert second.holds is holds
+    assert at_100 == pytest.approx(0.1)
+    assert max(others.values) == pytest.approx(5.4)
+    assert "EPSG 200 Hz 5.4%" in others.text
+    assert "most at ('sine', 100.0)" in note.text
