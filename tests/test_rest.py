@@ -8,10 +8,12 @@ to -58 mV fires from its nodes at 461 Hz.
 
 import importlib.util
 import pathlib
+import sys
 import warnings
 
 import numpy as np
 import pytest
+from numpy._core._multiarray_umath import __cpu_features__ as cpu
 
 from msoaxon import (
     _common,
@@ -426,6 +428,19 @@ RESTS = (
 )
 
 
+# On Linux x86_64 numpy's AVX-512 functions round differently from the C
+# library, which the crate uses, so there the two cannot be identical.
+# NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR" turns them off, and
+# then they are. On Windows they are identical with AVX-512 on as well, and on
+# macOS and arm64 no rate of change differs (_fast.self_check in CI).
+AVX512 = sys.platform == "linux" and cpu.get("X86_V4", False)
+
+
+def _same(got, want, limit):
+    """Identical, or within limit where numpy's AVX-512 functions are on."""
+    np.testing.assert_allclose(got, want, rtol=0, atol=limit if AVX512 else 0)
+
+
 def _rest(kw):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", multi.UnstableRestWarning)
@@ -441,11 +456,29 @@ def test_the_crates_rest_is_numpys(kw, monkeypatch):
     x, vlk, lead = _rest(kw)
     monkeypatch.setenv(_fast.MODE_ENV, "native")
     got_x, got_vlk, got_lead = _rest(kw)
-    # the residual at either root is below 1e-9 mV/ms
-    np.testing.assert_allclose(got_x, x, rtol=0, atol=1e-8)
-    np.testing.assert_allclose(got_vlk, vlk, rtol=0, atol=1e-8)
-    # a central difference of 1e-6
-    assert got_lead == pytest.approx(lead, rel=1e-5, abs=1e-7)
+    # largest differences measured with AVX-512 on, over these cells, 20 more
+    # and those of PYTHON.md's tables: 1.4e-14 mV, 2.3e-13 mV and 2.0e-11 /ms
+    _same(got_x, x, 1e-13)
+    _same(got_vlk, vlk, 1e-12)
+    _same(got_lead, lead, 1e-10)
+
+
+@needs_ext
+@pytest.mark.parametrize("v0", [-72.0, -68.0, -58.0])
+@pytest.mark.parametrize(
+    "kw",
+    [{}, {"gh": 70.0}, two.NABEL_2019_KHT, {"klt_to_m": True}],
+    ids=["default", "gh", "kht", "m"],
+)
+def test_the_crates_two_cpt_eigenvalue_is_numpys(v0, kw, monkeypatch):
+    P = two.get_params(v0, 3, 1, "active-full", **kw)
+    lead = []
+    for mode in ("exact", "native"):
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        # no stimulus: a quiet right-hand side ignores it
+        lead.append(two._leading_eigenvalue(P, None))
+    # 3.2e-15 /ms at most with AVX-512 on, over the cells of PYTHON.md's tables
+    _same(*lead, 1e-14)
 
 
 @needs_ext

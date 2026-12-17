@@ -396,11 +396,12 @@ def quiet(
 
 
 def quiet_two(
-    s: _common.Stimulus, params: 'two.TwoCptParams'
+    params: 'two.TwoCptParams',
 ) -> Callable[[np.ndarray], np.ndarray] | None:
     """As quiet(), for two_cpt's right-hand side."""
     if effective(None) == "exact":
         return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     return functools.partial(_build_two("none", s, params), 0.0)
 
 
