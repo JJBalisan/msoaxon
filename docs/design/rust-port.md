@@ -220,7 +220,7 @@ means the crate driving the whole run, called through the Python front end
 | P3a | Rheobase, 100 ms somatic step, node 3, v0 -68 mV: 2-CPT 3850.9 pA, 45-CPT 3784.1 pA (`tests/test_somatic.py:82`; `PYTHON.md:920`, `:1160`) | rel 2e-4 (±0.8 pA) |
 | P3b | Rheobase at the 50% criterion: 3850, 3881, 2072 pA (`PYTHON.md:918-921`) | rel 2e-4 |
 | P3c | Coincident thresholds: 48.01, 47.76, 26.35 nS at 10 mV; 48.81, 48.26, 26.39 nS at 50% (`PYTHON.md:918-921`) | rel 2e-4 |
-| P3d | 3% coincidence windows: 201.2, 199.0, 167.4 µs (model EPSG); 219, 217, 182 µs (Myoga EPSG) (`PYTHON.md:806-810`, `:918-924`) | abs 0.5 µs. Native already moves windows by up to 0.3 µs (`PYTHON.md:449-454`) |
+| P3d | 3% coincidence windows: 201.2, 199.1, 167.2 µs (model EPSG); 219, 217, 182 µs (Myoga EPSG) (`PYTHON.md:806-810`, `:918-924`) | abs 0.5 µs. Native already moves windows by up to 0.3 µs (`PYTHON.md:449-454`) |
 | P3e | Somatic spike amplitude at 1.5/2/3x rheobase: 45-CPT 7.4/13.3/18.0 mV, 2-CPT 6.3/12.9/17.4 mV | abs 0.06 mV per point (`tests/test_somatic.py:83-95`) |
 | P3f | `passive_step` default, at solver rtol = atol 1e-11 (JJ, 7 Dec 2026, #181): `rin_peak` 4.7633 MΩ, `tau` 0.1217 ms | rel 1e-3 (at the default 1e-8 the two modes give 4.7621 and 4.7567) |
 | P3g | The Scott Na / rest tables (`PYTHON.md:1157-1166`) and the #77/#78 tables, published in native mode | per column: rheobase rel 2e-4, Rin rel 1e-3, half-width abs 1 µs, window abs 0.5 µs, spike abs 0.06 mV, "no inflection" unchanged. Reference is the `publish_tables.py` native run |
@@ -231,11 +231,13 @@ means the crate driving the whole run, called through the Python front end
 | P8 | Speed: `benchmark_search.py` total, port vs native today, same machine, median of 3 | port <= 1.0x native's time. Not a wall-clock bound |
 | P9 | The analysis modules D6b adds: `initiation` (`find_spikes`, `group_fractions`, `sustained_input`), `resonance` (`impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold`), and `coincidence`'s `probability_trials`, `bilateral_probability`, `trial_spikes`, `fibre_window_trials`, `itd_sweep`, `prepulse_thresholds`, `half_width` | their tests (`tests/test_initiation.py`, `test_resonance.py`, `test_event_protocols.py`, `test_inhibition.py` and the rest that call them) pass unchanged, and their published numbers stay within tolerances set from the measured native-vs-exact spread (N3a, PR 2), approved by JJ |
 
-The random sweep in `PYTHON.md:463-467` (12 of 392 runs past the golden
-tolerance by at most 2.25x, 1 of 423 failing with "Step size is too small")
-is a report, not a gate: native already behaves this way, so the port must
-not make it worse (no more than 12 past, none past 2.25x, failures not
-increased).
+The random sweep (`scripts/random_sweep.py`, seed 11) is a report, not a
+gate: native already behaves this way, so the port must not make it worse
+than 4 of 376 runs past the golden tolerance, by at most 2.9x, and none
+failing. The plan first had 12 of 392 runs, 2.25x and 1 of 423 failing, from a
+sweep whose script was not kept. The new one is a different set of runs, so
+the two do not compare, and its larger worst run does not mean that native
+got worse.
 
 ## 4. Milestones: PRs of 400 lines or fewer, in landing order
 
@@ -286,7 +288,7 @@ of 15 sit inside it. If a PR would exceed 400 lines (likely candidates: 5,
 | Risk | What could happen | Mitigation |
 |---|---|---|
 | Numerical drift | Moving the loop into Rust changes nothing about steps if done right, but any reordering (segment start, cache reuse, event position) moves results within tolerance, and near threshold a decision can flip. | P1, P2 and P6 on every PR from 5 on; step-time prefix tests ported first; any published number moving past P3 is a minor version (`CHANGELOG.md:3-7`) and needs JJ |
-| BDF step control | diffsol has no `max_step` (emulated, `PYTHON.md:416-422`); its initial step differs from scipy's; "Step size is too small" where exact finishes (1 of 423); unstable rests diverge (`PYTHON.md:469-486`). A diffsol upgrade changes all of these. | keep `diffsol = "=0.18.0"`; any upgrade is its own PR gated on P1-P2; keep the random sweep as a tracked report; keep `UnstableRestWarning` in every mode |
+| BDF step control | diffsol has no `max_step` (emulated, `PYTHON.md:416-422`); its initial step differs from scipy's; "Step size is too small" where exact finishes (1 of 423 in the first random sweep, none of 400 now); unstable rests diverge (`PYTHON.md:469-486`). A diffsol upgrade changes all of these. | keep `diffsol = "=0.18.0"`; any upgrade is its own PR gated on P1-P2; keep the random sweep as a tracked report; keep `UnstableRestWarning` in every mode |
 | Events and root finding | The settled event is a -1/+1 step function; a root solver can place it differently from scipy's brentq; the stop test at 0.75 x factor exists because 0.5 misread three ramp runs. | P5, P6; keep the stop test value in `consts` (PR 3); keep the spike/settled cases from `tests/test_events.py` |
 | Build and CI on Linux and macOS | maturin/manylinux on Linux, two macOS archs, the intel runner aging out, a toolchain bump moving bits on darwin-arm64 (`rust/rust-toolchain.toml` comment). | pin the toolchain (A8); one parity job per gating platform; wheel smoke test per row (already in `wheels.yml` and `wheels-macos.yml`); macOS x86_64 non-gating (D7) |
 | Two references | `uv.lock` resolves two numpy/scipy sets by Python version, so "the reference" is two. | fixtures generated only by the ubuntu x86_64 CI job (Q4), one set, with provenance |

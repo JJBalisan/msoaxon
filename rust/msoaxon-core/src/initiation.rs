@@ -3,7 +3,8 @@
 //! repeats its arithmetic operation for operation, so the times are
 //! Python's to the bit.
 
-use crate::consts::{LAG, PEAK_FRAC, REACH};
+use crate::consts::{LAG, PAD, PEAK_FRAC, REACH};
+use crate::spline::Spline;
 
 /// One spike: the 0-indexed initiation site, its time of steepest rise
 /// [ms], and every compartment's time of steepest rise.
@@ -34,50 +35,6 @@ fn crossings(t: &[f64], v: &[f64], level: f64) -> Vec<f64> {
         .collect()
 }
 
-/// numpy's `x ** 2` on a float64 scalar is libm's `pow`, which can be an
-/// ulp from `x * x` (in 174 of 200,000 values); `black_box` keeps LLVM from
-/// folding it into one. The ulp rarely survives into a time: the tests
-/// pass with `x * x` too, so this keeps Python's arithmetic by reading it,
-/// not by test.
-fn py_square(x: f64) -> f64 {
-    x.powf(std::hint::black_box(2.0))
-}
-
-/// `_steepest`: the time and slope of a steep rise of v(t), t strictly
-/// increasing and at least three samples.
-fn steepest(t: &[f64], v: &[f64], last: bool) -> (f64, f64) {
-    let slope: Vec<f64> = (0..t.len() - 1)
-        .map(|i| (v[i + 1] - v[i]) / (t[i + 1] - t[i]))
-        .collect();
-    let tm = |i: usize| (t[i] + t[i + 1]) / 2.0;
-    let k = if last {
-        let peaks: Vec<usize> = (1..slope.len() - 1)
-            .filter(|&i| slope[i] > slope[i - 1] && slope[i] >= slope[i + 1] && slope[i] > 0.0)
-            .collect();
-        let Some(top) = peaks.iter().map(|&i| slope[i]).reduce(f64::max) else {
-            return (f64::NAN, f64::NEG_INFINITY);
-        };
-        let floor = PEAK_FRAC * top;
-        *peaks
-            .iter()
-            .rev()
-            .find(|&&i| slope[i] >= floor)
-            .expect("the top qualifies")
-    } else {
-        // np.argmax: the first maximum (slopes are finite)
-        (0..slope.len()).fold(0, |k, i| if slope[i] > slope[k] { i } else { k })
-    };
-    if k == 0 || k == slope.len() - 1 {
-        return (tm(k), slope[k]);
-    }
-    let (x0, x1, x2) = (tm(k - 1), tm(k), tm(k + 1));
-    let (y0, y1, y2) = (slope[k - 1], slope[k], slope[k + 1]);
-    let num = py_square(x1 - x0) * (y1 - y2) - py_square(x1 - x2) * (y1 - y0);
-    let den = (x1 - x0) * (y1 - y2) - (x1 - x2) * (y1 - y0);
-    // np.clip: max, then min
-    ((x1 - num / (2.0 * den)).max(x0).min(x2), y1)
-}
-
 /// The samples of `t` in [lo, hi], as an index range (t is increasing).
 fn window(t: &[f64], lo: f64, hi: f64) -> std::ops::Range<usize> {
     let a = t.partition_point(|&s| s < lo);
@@ -85,14 +42,58 @@ fn window(t: &[f64], lo: f64, hi: f64) -> std::ops::Range<usize> {
     a..b.max(a)
 }
 
+/// `_steepest`: the time and slope of a steep rise of v(t) in [lo, hi], read
+/// from the spline through the samples there and `PAD` on each side.
+fn steepest(t: &[f64], v: &[f64], lo: f64, hi: f64, last: bool) -> Result<(f64, f64), String> {
+    let w = window(t, lo, hi);
+    let w = w.start.saturating_sub(PAD)..(w.end + PAD).min(t.len());
+    let (t, v) = (&t[w.clone()], &v[w]);
+    let spline = Spline::not_a_knot(t, v)?;
+    let bend: Vec<f64> = t.iter().map(|&s| spline.eval(s, 2)).collect();
+    let mut at: Vec<f64> = (0..t.len() - 1)
+        .filter(|&k| bend[k] > 0.0 && bend[k + 1] <= 0.0)
+        .map(|k| t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k]))
+        .filter(|&s| s >= lo && s <= hi)
+        .collect();
+    if !last {
+        at.insert(0, lo.max(t[0]));
+        at.push(hi.min(t[t.len() - 1]));
+    }
+    let peaks: Vec<(f64, f64)> = at.iter().map(|&s| (s, spline.eval(s, 1))).collect();
+    // np.argmax: the first maximum
+    let top = peaks
+        .iter()
+        .copied()
+        .reduce(|a, p| if p.1 > a.1 { p } else { a });
+    Ok(match top {
+        Some(top) if !last => top,
+        Some(top) if top.1 > 0.0 => *peaks
+            .iter()
+            .rev()
+            .find(|p| p.1 >= PEAK_FRAC * top.1)
+            .expect("the top qualifies"),
+        _ => (f64::NAN, f64::NEG_INFINITY),
+    })
+}
+
 /// `find_spikes` on a run: `t` its times and `v` its voltages, one
 /// `Vec` per compartment, both with the solver's repeated times already
 /// dropped; `rise` and `lead` as the Python arguments.
-pub fn find_spikes(t: &[f64], v: &[Vec<f64>], sites: &Sites, rise: f64, lead: f64) -> Vec<Spike> {
+///
+/// # Errors
+///
+/// A voltage that is not finite.
+pub fn find_spikes(
+    t: &[f64],
+    v: &[Vec<f64>],
+    sites: &Sites,
+    rise: f64,
+    lead: f64,
+) -> Result<Vec<Spike>, String> {
     let reference = &v[sites.reference];
     let onsets = crossings(t, reference, reference[0] + rise);
     let Some(&end) = t.last() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut edges = vec![t[0]];
     edges.extend(onsets.windows(2).map(|w| (w[0] + w[1]) / 2.0));
@@ -101,22 +102,22 @@ pub fn find_spikes(t: &[f64], v: &[Vec<f64>], sites: &Sites, rise: f64, lead: f6
     for (j, &onset) in onsets.iter().enumerate() {
         let lo = edges[j].max(onset - REACH);
         let hi = edges[j + 1].min(onset + REACH);
-        let wide = window(t, lo, hi);
-        if wide.len() < 3 {
+        if window(t, lo, hi).len() < 3 {
             continue;
         }
-        let t_ref = steepest(&t[wide.clone()], &reference[wide.clone()], false).0;
-        let w = window(t, lo.max(t_ref - lead), hi.min(t_ref + LAG));
-        if w.len() < 3 {
+        let t_ref = steepest(t, reference, lo, hi, false)?.0;
+        let (start, end) = (lo.max(t_ref - lead), hi.min(t_ref + LAG));
+        if window(t, start, end).len() < 3 {
             continue;
         }
         let found: Vec<(f64, f64)> = v
             .iter()
-            .map(|c| steepest(&t[w.clone()], &c[w.clone()], true))
-            .collect();
-        let floor = sites.soma.map_or(f64::NEG_INFINITY, |s| {
-            steepest(&t[wide.clone()], &v[s][wide.clone()], false).1
-        });
+            .map(|c| steepest(t, c, start, end, true))
+            .collect::<Result<_, _>>()?;
+        let floor = match sites.soma {
+            Some(s) => steepest(t, &v[s], lo, hi, false)?.1,
+            None => f64::NEG_INFINITY,
+        };
         // np.argmin over the firing sites: the first of the earliest
         let first = sites
             .eligible
@@ -132,7 +133,7 @@ pub fn find_spikes(t: &[f64], v: &[Vec<f64>], sites: &Sites, rise: f64, lead: f6
             });
         }
     }
-    spikes
+    Ok(spikes)
 }
 
 #[cfg(test)]
@@ -146,20 +147,25 @@ mod tests {
         assert_eq!(crossings(&t, &v, 5.0), vec![0.5, 2.5]);
     }
 
-    #[test]
-    fn steepest_finds_the_vertex_of_a_symmetric_peak() {
-        // slopes 1, 3, 1 at midpoints 0.5, 1.5, 2.5: the vertex is 1.5
-        let t = [0.0, 1.0, 2.0, 3.0];
-        let v = [0.0, 1.0, 4.0, 5.0];
-        assert_eq!(steepest(&t, &v, false), (1.5, 3.0));
-        assert_eq!(steepest(&t, &v, true), (1.5, 3.0));
+    /// `steepest` over the whole trace.
+    fn whole(v: &[f64], last: bool) -> (f64, f64) {
+        let t: Vec<f64> = (0..v.len()).map(|i| i as f64).collect();
+        steepest(&t, v, f64::NEG_INFINITY, f64::INFINITY, last).unwrap()
     }
 
     #[test]
-    fn steepest_last_needs_an_interior_peak() {
-        let t = [0.0, 1.0, 2.0, 3.0];
-        let v = [0.0, 1.0, 3.0, 6.0]; // still climbing at the edge
-        let (time, slope) = steepest(&t, &v, true);
+    fn steepest_finds_the_inflection_of_a_cubic() {
+        // v = 3 t^2 - t^3 + 2 t: steepest at t = 1, where its slope is 5
+        let v = [0.0, 4.0, 8.0, 6.0];
+        for last in [false, true] {
+            let (time, slope) = whole(&v, last);
+            assert!((time - 1.0).abs() < 1e-14 && (slope - 5.0).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn steepest_last_needs_a_peak() {
+        let (time, slope) = whole(&[0.0, 1.0, 3.0, 6.0], true); // climbing
         assert!(time.is_nan() && slope == f64::NEG_INFINITY);
     }
 
@@ -172,6 +178,6 @@ mod tests {
             reference: 1,
             soma: Some(0),
         };
-        assert!(find_spikes(&t, &v, &sites, 60.0, 0.6).is_empty());
+        assert!(find_spikes(&t, &v, &sites, 60.0, 0.6).unwrap().is_empty());
     }
 }

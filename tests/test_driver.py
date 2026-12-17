@@ -114,6 +114,23 @@ def test_run_segments_needs_two_edges():
         _fast.Native(rhs).run_segments([0.0], y0, 1e-8, 1e-8, 0.8)
 
 
+@pytest.mark.parametrize("col", [45, 46, 10**6])
+def test_an_event_on_a_column_that_is_no_voltage_is_an_error(col):
+    """The settled check read past the voltages, a Rust panic (#279)."""
+    mem = multi.membrane(-68.0)
+    s = _common.stimulus("EPSGpair", 5.0, 5.1, 30.0, 8.0, synaptic.SynParams())
+    rhs = _fast._build("EPSGpair", s, 1, (True,) * 6, mem, multi.LUMPED)
+    y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
+    settled = _solve.settled_event(None, 0.0, col, 1e9)
+    for event in (settled, _solve.spike_event(col, 10.0)):
+        with pytest.raises(
+            ValueError, match=rf"axon_col={col} is not in 0..45"
+        ):
+            _fast.Native(rhs).run_segments(
+                [0.0, 8.0], y0, 1e-8, 1e-8, 0.8, event
+            )
+
+
 def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
     # PR 6: native mode's prefix is cached in Rust, keyed as the dict is
     monkeypatch.setitem(_fast._STATE, "warned_native", True)

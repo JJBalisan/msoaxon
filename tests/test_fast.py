@@ -589,7 +589,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 17
+    assert len(got) == 18
 
 
 def test_no_shared_constant_literal_outside_consts():

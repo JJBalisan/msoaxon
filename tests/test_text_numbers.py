@@ -1,6 +1,7 @@
 """scripts/text_numbers.py: its quotes are on the page, and it compares (#28).
 
-The nightly run computes every section; here only the cheapest one is.
+No workflow computes every section: run the script for that. Here only the
+cheapest one is computed.
 """
 
 import importlib.util
@@ -68,25 +69,58 @@ def test_compare(tn, kind, old, new, same, within):
     assert tn.compare(kind, old, new) == (same, within)
 
 
+# what a number is not: {} is the one that the page has
+MALFORMED = (
+    "{}e3",
+    "{}e-3",
+    "1e{}",
+    "1.2e{}",
+    "1.2e+{}",
+    "1,{}",
+    "{},100",
+    "{}.1.2",
+    "{}*10**3",
+    "{} * 10**3",
+    "{} × 10^3",
+    "{} x 10^3",
+    "{} X 10^3",
+    "{}x10^3",
+    "{}·10³",
+    "{}³",
+)
+
+
+@pytest.mark.parametrize("form", MALFORMED)
+def test_a_slot_takes_whole_numbers_only(tn, form):
+    """In every sentence of the page that a section quotes."""
+    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    for _, quotes in tn.SECTIONS.values():
+        for quote in quotes:
+            found = re.search(tn.pattern(quote), page)
+            text = page[found.start() - 40 : found.end() + 40]
+            first = found.start() - 40
+            for k, number in enumerate(found.groups(), 1):
+                a, b = (x - first for x in found.span(k))
+                broken = text[:a] + form.format(number) + text[b:]
+                with pytest.raises(ValueError, match="0 times on the page"):
+                    tn.printed(broken, quote)
+
+
 @pytest.mark.parametrize(
-    "shown",
+    "quote",
     [
-        "62.76e3",
-        "62.76e-3",
-        "62.76.1",
-        "62.76,100",
-        "62.76 × 10^3",
-        "62.76 x 10^3",
-        "62.76x10^3",
+        "gives {nS}",
+        "{=}% for 0.4 ms",
+        "+{=}% for 0.4 ms",
+        "({nS})",
+        "gives 2.{nS} nS",
+        "gives {nS}.5 nS",
+        "gives {nS}{nS} nS",
     ],
 )
-def test_a_slot_takes_whole_numbers_only(tn, shown):
-    for quote in ("gives {nS}", "gives {nS} nS"):
-        with pytest.raises(ValueError, match="0 times on the page"):
-            tn.printed(f"it gives {shown} nS", quote)
-    with pytest.raises(ValueError, match="0 times on the page"):
-        tn.printed("it gives 162.76 nS", "2.{nS} nS")
-    assert tn.printed("it gives 62.765.", "gives {nS}") == [("nS", "62.765")]
+def test_a_quote_has_the_page_s_words_beside_its_numbers(tn, quote):
+    with pytest.raises(ValueError, match="words beside it"):
+        tn.printed("gives 38% for 0.4 ms", quote)
 
 
 @pytest.fixture
@@ -160,8 +194,11 @@ def test_every_known_entry_is_needed_and_names_the_page(tn):
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     for (name, i, *_), known in tn.KNOWN.items():
         numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
-        if i > len(numbers):  # implied, so not on the page
-            assert known.printed == "0"
+        if i > len(numbers):  # implied, or a range of two numbers
+            assert known.printed in ("0", "2\N{EN DASH}6")
+            if known.printed != "0":
+                assert numbers[:2] == [("=", "2"), ("=", "6")]
+                assert not tn.compare("range", known.printed, known.computed)[1]
             continue
         kind, old = numbers[i - 1]
         assert old == known.printed
@@ -211,7 +248,7 @@ def test_what_the_text_says_at_most_is_a_bound(tn):
         for q in quotes:
             for before, kind in re.findall(r"(at most|within) \{(.+?)\}", q):
                 assert kind == "<=", (name, before)
-    quote = "narrows their 3% windows by at most {<=}%"
+    quote = "narrows their 3% windows by at most {<=}%: about"
     ((kind, old),) = tn.printed(page, quote)
     assert tn.compare(kind, old, 0.74)[1]
     assert not tn.compare(kind, old, 1.7)[1]
@@ -254,6 +291,11 @@ def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
         ({}, 0),
         ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the known 150 Hz sine
         ({(0, "EPSG", 200.0): 11.86}, 1),  # the largest is another's
+        ({(0, "EPSG", 200.0): 11.85}, 1),  # beside the known 100 Hz sine
+        ({(0, "EPSG", 200.0): 11.84}, 1),
+        ({(0, "EPSG", 200.0): 6.6}, 1),
+        ({(0, "EPSG", 200.0): 0.0}, 1),  # beside the known 650 Hz sine
+        ({(0, "EPSG", 200.0): 1.3}, 0),  # its own exception
     ],
 )
 def test_a_second_train_that_falls_fails_the_run(
@@ -282,6 +324,47 @@ def test_a_second_train_that_falls_fails_the_run(
             tn.main([*args, "--out-dir", str(tmp_path)])
     else:
         tn.main([*args, "--out-dir", str(tmp_path)])
+
+
+def test_a_range_holds_each_value_by_itself(tn, run):
+    section = {
+        "one": (lambda: [2, 6, tn.Between(1, at)], ("a {=}\u2013{=} nS",))
+    }
+    for x, expected in ((2, 0), (6.4, 0), (1.6, 0), (6.6, 1), (1.4, 1)):
+        at = {"a": 2.0, "b": x, "c": 6.0}
+        status, out = run("a 2\u20136", None, sections=section)
+        assert status == expected
+        assert ("one 3 b [range]: 2\u20136 -> " in out) == bool(expected)
+    at = {"a": float("nan")}
+    assert run("a 2\u20136", None, sections=section)[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("widths", "expected"),
+    [
+        ({}, {"multi": False, "two": False}),
+        ({1: 1.1}, {"multi": False, "two": True}),  # 10% wider
+        ({0: 1.1}, {"multi": True, "two": False}),
+    ],
+)
+def test_one_models_window_does_not_hide_the_others(
+    tn, monkeypatch, widths, expected
+):
+    """At 50% of the height both windows narrow; only the larger fall was
+    compared."""
+
+    def window(cell, margin=0.03, criterion=10.0, **_):
+        half = criterion == tn.HALF
+        i = tn.CELLS.index(cell) if cell in tn.CELLS else 2
+        return 200.0 * (widths.get(i, 0.995) if half else 1.0)
+
+    monkeypatch.setattr(tn, "window", window)
+    monkeypatch.setattr(tn, "threshold", lambda *_, **kw: 48.0)
+    monkeypatch.setattr(tn.somatic, "rheobase_current", lambda *_, **kw: 3800.0)
+    *numbers, implied = tn.relative_criteria()
+    assert implied.values == expected
+    (narrowing,) = [x for x in numbers if isinstance(x, dict)]
+    assert set(narrowing) == {"multi", "two"}
 
 
 def test_a_rise_no_faster_than_the_somas_is_not_the_ais_s(tn):
