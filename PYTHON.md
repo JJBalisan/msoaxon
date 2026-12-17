@@ -23,7 +23,9 @@ uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the rep
 instead of minutes; the numbers are for smoke tests, not results.
 `tests/test_scripts.py` runs every script this way; those tests are marked
 `slow` (`uv run pytest -m "not slow"` skips them), and CI runs them on one
-Python version only.
+Python version only. Most scripts start one worker per CPU. To keep memory
+down, set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` and, on Python 3.13 or
+later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
 
 | MATLAB | Python |
 |---|---|
