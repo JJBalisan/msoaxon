@@ -60,15 +60,14 @@ SCOTT_2010_NA = {
 # the rest is rebalanced: the soma still rests at v0.
 # - BAUMANN_2013_VENTRAL_H is gating only: their ventral curve and time
 #   constant, at the shipped density.
-# - KHURANA_2012_H and KO_2016_H also set the h conductance, to the 70 nS
-#   Khurana et al measured at P30-32 (70.17 nS, whole cell; they give no
-#   separate dendritic part): 0.4 x the shipped density, which is 175 nS over
-#   the soma here, and over the soma and dendrites of with_dendrites(). The
-#   AIS brings the model's total to 70.455 nS. Neither paper gives a tau(V).
-#   KHURANA_2012_H takes Khurana et al 2011's two gates (#248): 22.7 ms (65%)
-#   and 115 ms at -100 mV, where the 2012 cells had 26 ms (74%) and 190 ms.
-#   Its reversal, -38 mV, is the one their 70 nS was worked out with.
-#   KO_2016_H keeps the default single gate, Baumann's dorsal fit: 104 ms.
+# - KHURANA_2012_H also sets the h conductance, to the 70 nS Khurana et al
+#   measured at P30-32 (70.17 nS, whole cell; they give no separate dendritic
+#   part): 0.4 x the shipped density, which is 175 nS over the soma here, and
+#   over the soma and dendrites of with_dendrites(). The AIS brings the
+#   model's total to 70.455 nS. The paper gives no tau(V), so it takes Khurana
+#   et al 2011's two gates (#248): 22.7 ms (65%) and 115 ms at -100 mV, where
+#   the 2012 cells had 26 ms (74%) and 190 ms. Its reversal, -38 mV, is the
+#   one their 70 nS was worked out with.
 IH_SCALE_70_NS = 0.4
 BAUMANN_2013_VENTRAL_H = {
     "ih_vhalf": C.IH_VENTRAL_BAUMANN_2013[0],
@@ -81,12 +80,6 @@ KHURANA_2012_H = {
     "ih_slope": C.IH_KHURANA_2012[1],
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
     "ih_reversal": C.E_H_KHURANA_2012,
-    "ih_density_scale": IH_SCALE_70_NS,
-    "rebalance_rest": True,
-}
-KO_2016_H = {
-    "ih_vhalf": C.IH_KO_2016[0],
-    "ih_slope": C.IH_KO_2016[1],
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
@@ -1232,23 +1225,21 @@ def membrane(
             mV.
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
-            in ventral, high-frequency cells. KHURANA_2012_H,
-            KHURANA_2011_H and KO_2016_H set it to 0.4, 70 nS over the
-            soma (and the dendrites of with_dendrites()); the AIS adds
-            0.455.
+            in ventral, high-frequency cells. KHURANA_2012_H
+            and KHURANA_2011_H set it to 0.4, 70 nS over the soma (and
+            the dendrites of with_dendrites()); the AIS adds 0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a
             different slope and time-constant shape (ih_slope,
-            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Two
-            studies of mature cells measured -60 to -66 mV
-            (KHURANA_2012_H, KO_2016_H; #246). Holding the soma at v0 with
-            these curves takes an artificial balancing current, not a
-            measured leak: the soma's leak reversal goes from -63 mV (the
-            default, rebalanced) to -201 (Baumann), -124 (Khurana) or -65
-            (Ko) at v0 = -68, and from +2053 to +1995, +2003 or +2034 at
-            -58. KHURANA_2011_H's are -134 and +2000, and
-            NABEL_2019_KHT's -41 and +2088.
+            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Khurana
+            et al 2012 measured -60 mV in mature cells (KHURANA_2012_H;
+            #246). Holding the soma at v0 with these curves takes an
+            artificial balancing current, not a measured leak: the soma's
+            leak reversal goes from -63 mV (the default, rebalanced) to
+            -201 (Baumann) or -124 (Khurana) at v0 = -68, and from +2053
+            to +1995 or +2003 at -58. KHURANA_2011_H's are -134 and +2000,
+            and NABEL_2019_KHT's -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
             high-frequency cells.

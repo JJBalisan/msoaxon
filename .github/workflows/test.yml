@@ -7,6 +7,11 @@ on:
   # nightly.yml runs all of it
   workflow_call:
 
+# the new API's exact-mode equivalence tests run every pure-Python model
+# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in)
+env:
+  PYTEST_ADDOPTS: ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
+
 # CI only reads the code; keep the token read-only even though the repo
 # default is write and the actions are pinned to moving tags.
 permissions:

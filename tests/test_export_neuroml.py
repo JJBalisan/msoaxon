@@ -758,7 +758,6 @@ PRESETS = {
     "BAUMANN_2013_VENTRAL_H": "ih",
     "KHURANA_2012_H": "ih",
     "KHURANA_2011_H": "ih",
-    "KO_2016_H": "ih",
     "NABEL_2019_KHT": "kht",
 }
 

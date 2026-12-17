@@ -48,10 +48,9 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # h; two_cpt(**KHURANA_2012_H). Rest holds at v0 without a
 # rebalance, as above.
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
-# 2012 and Ko et al 2016 publish no tau(V). KHURANA_2012_H takes Khurana et al
-# 2011's two gates (#248) and KO_2016_H keeps the default single one
-# (Baumann's dorsal fit); see multi.KHURANA_2012_H, also for its -38 mV.
-# Those two also set the h conductance, as multi's do: gh, the 70 nS Khurana
+# 2012 publish no tau(V), so their preset takes Khurana et al 2011's two gates
+# (#248); see multi.KHURANA_2012_H, also for its -38 mV.
+# It also sets the h conductance, as multi's does: gh, the 70 nS Khurana
 # et al measured over the whole cell, so here over both compartments. It
 # stands outside the shared resting conductance, which moves input resistance,
 # time constant and threshold (get_params). Baumann's is gating only: the h
@@ -68,11 +67,6 @@ KHURANA_2012_H = {
     "ih_slope": C.IH_KHURANA_2012[1],
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
     "ih_reversal": C.E_H_KHURANA_2012,
-    "gh": GH_KHURANA_2012,
-}
-KO_2016_H = {
-    "ih_vhalf": C.IH_KO_2016[0],
-    "ih_slope": C.IH_KO_2016[1],
     "gh": GH_KHURANA_2012,
 }
 
@@ -1624,8 +1618,8 @@ def two_cpt(
             and h2, the soma's and the axon's together (#246; default None).
             It stands outside the shared resting conductance, so rest stays
             at v0 but input resistance, time constant, threshold and spike
-            height move (get_params). KHURANA_2012_H,
-            KHURANA_2011_H and KO_2016_H set 70.
+            height move (get_params). KHURANA_2012_H
+            and KHURANA_2011_H set 70.
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
