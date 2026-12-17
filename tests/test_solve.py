@@ -209,6 +209,17 @@ def test_settled_event_waits_while_the_axon_gap_grows(dv, expected):
     assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
 
 
+@pytest.mark.parametrize("high", [0, 1, 2])
+def test_settled_event_needs_every_voltage_below_the_cutoff(high):
+    """Any compartment at -50 mV or above keeps the run going (#293)."""
+    event = _solve.settled_event(_dv_of([-1.0, -1.0, -1.0]), 5.0, 1, 40.0)
+    x = np.array([-60.0, -60.0, -60.0, 0.9])  # a gate is not a voltage
+    assert event(6.0, x) == 1.0
+    for v, expected in [(-50.1, 1.0), (-50.0, -1.0), (-41.0, -1.0)]:
+        x[high] = v
+        assert event(6.0, x) == expected
+
+
 def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
     calls = []
 
@@ -224,22 +235,38 @@ def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
     assert calls == [6.0]
 
 
-def test_settled_event_stops_a_real_integration_once_it_has_settled():
-    # x' = -x from 1: every voltage falls from the start, so t_off = 2 alone
-    # sets the stop, and the root is located where the event switches sign
-    event = _solve.settled_event(lambda t, x: -x, 2.0, 0, 10.0)
-    t, y = _solve.integrate(
-        lambda t, x: -x,
-        np.array([1.0, 1.0]),
+def _decay_to_minus_70(v0, t_off):
+    """Integrates x' = -(x + 70) from v0 over 10 ms with a settled event."""
+
+    def rhs(t, x):  # noqa: ARG001
+        return -(x + 70.0)
+
+    return _solve.integrate(
+        rhs,
+        np.array([v0, v0]),
         10.0,
         [],
         rtol=1e-8,
         atol=1e-8,
         max_step=0.1,
-        stop_event=event,
+        stop_event=_solve.settled_event(rhs, t_off, 0, 10.0),
     )
+
+
+def test_settled_event_stops_a_real_integration_once_it_has_settled():
+    # x' = -(x + 70) from -60: every voltage falls from the start and is below
+    # the cutoff, so t_off = 2 alone sets the stop, and the root is located
+    # where the event switches sign
+    t, y = _decay_to_minus_70(-60.0, 2.0)
     assert t[-1] == pytest.approx(2.0, abs=1e-6)
     assert y.shape == (len(t), 2)
+
+
+def test_the_cutoff_holds_back_the_stop_of_a_real_integration():
+    # from -40 the voltages pass -50 at log(30 / 20), long after t_off (#293)
+    t, y = _decay_to_minus_70(-40.0, 0.1)
+    assert t[-1] == pytest.approx(np.log(1.5), abs=1e-6)
+    np.testing.assert_allclose(y[-1], -50.0, atol=1e-5)
 
 
 # --- synaptic.interp_g --------------------------------------------------------

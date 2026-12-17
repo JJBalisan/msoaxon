@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from msoaxon import (
+    _checks,
     _deprecate,
     _fast,
     _solve,
@@ -41,6 +42,21 @@ def _warn_if_proximal_ais(
             "distal AIS, the analyses' default site, is node 4 there",
             stacklevel=4,  # run_model's caller, past its deprecation wrapper
         )
+
+
+def warn_again(
+    model: str, node: int, v0: float, input_node: int, model_kw: dict[str, Any]
+) -> None:
+    """Issues the warnings of a run whose result comes from a cache (#317).
+
+    A Multi's unstable rest is not among them: its membrane's builder, or
+    models._args, has warned.
+    """
+    _warn_if_proximal_ais(
+        model, node, model_kw.get("mem"), model_kw.get("morph")
+    )
+    if model == "two":
+        two.warn_rest(v0, node, input_node, model_kw)
 
 
 @_deprecate.renamed("msoaxon.run")
@@ -94,6 +110,7 @@ def run_model(
             only in the multi-compartment model, so they are not
             silently dropped).
     """
+    node = _checks.whole("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         return multi.mso_axon(
@@ -208,7 +225,8 @@ def run(
 
 
 # spikes() stops runs once the input is over and the run has settled (A1 in the
-# search-speed plan); False restores running every non-spiking run to t_end
+# search-speed plan), a heuristic (_solve.settled_event); False restores
+# running every non-spiking run to t_end
 STOP_WHEN_SETTLED = True
 
 
@@ -235,7 +253,7 @@ def axon_column(model: str, node: int) -> int:
         node - 1 in the multi-compartment model, 1 in the two-compartment
         model.
     """
-    return node - 1 if model == "multi" else 1
+    return _checks.whole("node", node) - 1 if model == "multi" else 1
 
 
 def _margin_run(
@@ -529,8 +547,20 @@ _MEMBRANE_KEY = (
 )
 
 
+def _holding(applied: tuple[tuple[str, Any], ...] | None) -> str:
+    """Names a morphology by the membrane() settings it already holds."""
+    if applied is None:  # multi.Morphology.applied
+        return "<settings not recorded>"
+    return f"<holds {', '.join(f'{k}={v!r}' for k, v in applied)}>"
+
+
 def describe(
-    model: str, node: int, v0: float, mem: object = None, **settings: object
+    model: str,
+    node: int,
+    v0: float,
+    mem: object = None,
+    morph: object = None,
+    **settings: object,
 ) -> str:
     """Names a model configuration, for error messages.
 
@@ -539,6 +569,8 @@ def describe(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         mem: Channel overrides from multi.membrane(), or None.
+        morph: The morphology, or None; named only without mem, and only
+            if it holds settings of an earlier membrane().
         **settings: Further settings to name, in order.
 
     Returns:
@@ -551,11 +583,24 @@ def describe(
             f"{k}={v}" for k, v in zip(_MEMBRANE_KEY, mem.key, strict=False)
         )
         # the entries a key has only when set, as the M densities (#85)
+        given = ()  # what the morphology came with (#302)
         for name, *values in mem.key[len(_MEMBRANE_KEY) :]:
-            knobs += f", {name}={tuple(values)}"
-        # klt_to_leak lives in the morphology's key (multi._klt_to_leak)
-        mk = mem.morph_key
-        moved = isinstance(mk, tuple) and mk[0] == "klt_to_leak"
-        kind = mk[1] if moved else None
-        parts.append(f"mem=membrane({knobs}, klt_to_leak={kind!r})")
+            if name == "morph":
+                given = tuple(values)
+            else:
+                knobs += f", {name}={tuple(values)}"
+        # the settings of this membrane that only its morphology holds
+        held = mem.morph.applied
+        own = dict(held.changed()) if held is not None else {}
+        for name in ("ais_cap_scale", "ais_leak_scale", "klt_to_leak"):
+            value = None if name in dict(given) else own.get(name)
+            if value is not None or name == "klt_to_leak":
+                knobs += f", {name}={value!r}"
+        if given or held is None:
+            knobs += f", morph={_holding(given if held else None)}"
+        parts.append(f"mem=membrane({knobs})")
+    elif morph is not None:
+        given = morph.applied.changed() if morph.applied else None
+        if given or given is None:
+            parts.append(f"morph={_holding(given)}")
     return ", ".join(parts)

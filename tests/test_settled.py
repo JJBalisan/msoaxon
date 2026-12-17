@@ -223,7 +223,8 @@ def _old_settled_event(monkeypatch, n_v, calls):
 
     settled_event as it was before _dv: the event ignores the dv it is
     given and calls the rhs that _solve.integrate receives, keeping its
-    first n_v entries (with #279's condition, as settled_event has it).
+    first n_v entries (with #279's and #293's conditions, as
+    settled_event has them).
     Counts those calls in calls["n"].
     """
     holder = {}
@@ -235,7 +236,9 @@ def _old_settled_event(monkeypatch, n_v, calls):
                 return -1.0
             calls["n"] += 1
             d = np.asarray(holder["rhs"](t, x)[:n_v])
-            return 1.0 if d[axon_col] <= d[0] and np.all(d < 0) else -1.0
+            low = np.all(x[:n_v] < -50.0)
+            falls = d[axon_col] <= d[0] and np.all(d < 0)
+            return 1.0 if low and falls else -1.0
 
         event.terminal = True
         event.direction = 1

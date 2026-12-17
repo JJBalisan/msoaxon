@@ -5,12 +5,11 @@ name: wheels
 # On a v* tag: build and smoke-test all five wheels and attach them to that
 # tag's GitHub release. By hand (workflow_dispatch) on a branch: the same
 # five, kept as workflow artifacts only (by hand on a v* tag releases them, as
-# the tag push does). On a pull request, a push to main and nightly: the Linux
-# and Windows wheels only, also kept as artifacts; wheels-macos.yml builds the
-# macOS ones there, in a run of its own (#222).
+# the tag push does). On a pull request and nightly: the Linux and Windows
+# wheels only, also kept as artifacts; wheels-macos.yml builds the macOS ones
+# there, in a run of its own (#222). A push to main has wheels-main.yml.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   schedule:
     - cron: "17 3 * * *"  # nightly, UTC; off the hour, when the queue is long
