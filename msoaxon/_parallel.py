@@ -66,10 +66,12 @@ def warning_filters() -> list[tuple[Any, ...]]:
     not be unpickled there.
 
     Returns:
-        Entries of warnings.filters.
+        Entries of _common.active_filters().
     """
     return [
-        f for f in warnings.filters if any(issubclass(c, f[2]) for c in _OURS)
+        f
+        for f in _common.active_filters()
+        if any(issubclass(c, f[2]) for c in _OURS)
     ]
 
 
