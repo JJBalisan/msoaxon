@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from msoaxon import coincidence, constants, multi, synaptic
+from msoaxon import coincidence, constants, models, multi, synaptic
 
 TWO: dict[str, Any] = {"workers": 1}
 MYOGA = (0.1, 0.3)
@@ -244,3 +244,59 @@ def test_taking_klt_out_of_the_two_compartment_model_lowers_its_threshold(
     keep = coincidence.threshold("two", 0.0, rel_tol=1e-2)
     out = coincidence.threshold("two", 0.0, model_kw=kw, rel_tol=1e-2)
     assert out < 0.8 * keep  # 29 against 48 nS
+
+
+# --- more than one minimum over delay (#300) ---------------------------------
+
+
+def lowest(cell, inh, rel_tol=1e-3):
+    """lowest_threshold(), and the threshold at the delay it gives."""
+    kw = {"events": synaptic.PairSource(inh=inh), "rel_tol": rel_tol}
+    low = coincidence.lowest_threshold(cell, delay_tol=0.02, **kw)
+    at = coincidence.coincident_threshold(cell, delay=low.delay, **kw)
+    return low, at
+
+
+def test_lowest_threshold_finds_the_lower_of_two_minima():
+    # strong inhibition: a minimum of 73.8 nS near 0 and 54.6 at -0.5 ms
+    cell = models.Two(v0=-58.0, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0})
+    low, at = lowest(cell, synaptic.Inhibition(-0.2, g=150.0))
+    assert low.delay == pytest.approx(-0.5, abs=0.02)
+    assert low.threshold == pytest.approx(54.59, rel=3e-3)
+    assert at == pytest.approx(low.threshold, rel=2e-3)
+
+
+def test_lowest_threshold_looks_past_a_delay_0_at_which_nothing_fires():
+    # an IPSG at the axon: no pair fires the cell together
+    inh = synaptic.Inhibition(-0.2, node=3)
+    source = synaptic.PairSource(inh=inh)
+    cell = models.Two()
+    assert coincidence.coincident_threshold(cell, events=source) == np.inf
+    low, at = lowest(cell, inh)
+    assert low.threshold < 125 and at == pytest.approx(low.threshold, rel=2e-3)
+
+
+def test_the_check_for_another_minimum_costs_one_run_per_delay(monkeypatch):
+    # and leaves the minimum near 0 as the plain minimisation gives it
+    inh = synaptic.Inhibition(-0.2, g=40.0)
+    seen = []
+    respond = coincidence._respond
+
+    def spy(*args, **kw):
+        if kw.get("check_quiet"):  # the check's runs, not a threshold's
+            seen.append(args[2])
+            return silent or respond(*args, **kw)
+        return respond(*args, **kw)
+
+    silent = None
+    monkeypatch.setattr(coincidence, "_respond", spy)
+    checked, _ = lowest(models.Two(), inh)
+    assert len(seen) == coincidence.GRID_DELAYS
+    assert (min(seen), max(seen)) == (-0.5, 0.5)
+    silent = (False, 0.0)
+    assert lowest(models.Two(), inh)[0] == checked
+    # without inhibition there is no check
+    silent = None
+    seen.clear()
+    lowest(models.Two(), None)
+    assert not seen

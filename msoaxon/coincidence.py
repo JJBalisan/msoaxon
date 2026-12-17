@@ -63,6 +63,7 @@ START = _common.START
 T_END = _common.T_END
 # spike = axon rises this far above soma (as in the EPSGpair sweeps)
 FACTOR = _common.FACTOR
+GRID_DELAYS = 21  # best_delay's check for a lower minimum, with inhibition
 HEIGHT_AT = 2.0  # spike_height's run, as a multiple of the 10 mV threshold
 HEIGHT_REL_TOL = 1e-3  # that threshold's tolerance: the height is flat there
 
@@ -1086,8 +1087,14 @@ def best_delay(
     """Finds the delay where an event source's threshold is lowest.
 
     A bounded scalar minimisation of threshold() over delay (Brent's
-    method, scipy), to delay_tol. The curve is smooth and has one
-    minimum over the +-0.5 ms where the inputs overlap.
+    method, scipy), to delay_tol. Without inhibition the curve is smooth
+    and has one minimum over the +-0.5 ms where the inputs overlap.
+    Strong or axonal inhibition can give it a second one, or delays at
+    which nothing fires (#300), so any source but a PairSource without an
+    `inh` is also checked at GRID_DELAYS delays: one run each, at the
+    threshold found, says whether that delay needs less. If one does, the
+    minimisation is repeated around the lowest. A minimum narrower than
+    the grid's spacing (0.05 ms at the default span) can still be missed.
 
     Args:
         model: "multi" or "two".
@@ -1102,8 +1109,8 @@ def best_delay(
         criterion: The spike criterion (see threshold()).
 
     Returns:
-        (delay, threshold) at the minimum; (nan, inf) if the threshold
-        at delay 0 is not finite.
+        (delay, threshold) at the minimum; (nan, inf) if nothing fires at
+        any delay tried (without inhibition: at delay 0).
 
     Raises:
         ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
@@ -1114,7 +1121,8 @@ def best_delay(
     _checks.check_not_negative(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
     _bisect.check_positive("rel_tol", rel_tol)
-    _check_source(_source(events))
+    source = _source(events)
+    _check_source(source)
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
 
     def th(d: float) -> float:
@@ -1127,18 +1135,39 @@ def best_delay(
             model_kw,
             rel_tol,
             criterion=factor,
-            events=events,
+            events=source,
         )
 
-    if not np.isfinite(th(0.0)):
-        return np.nan, np.inf
-    res = optimize.minimize_scalar(
-        th,
-        bounds=(-span, span),
-        method="bounded",
-        options={"xatol": delay_tol},
-    )
-    return float(res.x), float(res.fun)
+    def refine(lo: float, hi: float) -> tuple[float, float]:
+        res = optimize.minimize_scalar(
+            th, bounds=(lo, hi), method="bounded", options={"xatol": delay_tol}
+        )
+        return float(res.x), float(res.fun)
+
+    best = refine(-span, span) if np.isfinite(th(0.0)) else (np.nan, np.inf)
+    if source is None or (
+        type(source) is synaptic.PairSource and source.inh is None
+    ):
+        return best
+
+    def lower(d: float) -> bool:
+        """Whether delay d fires below the best threshold so far."""
+        if not np.isfinite(best[1]):
+            return True  # only a search can tell
+        amp, site = best[1] * (1 - 2 * rel_tol), ("EPSGpair", 1, None)
+        run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
+        # each delay may move the first onset, so each is checked (#280)
+        return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
+
+    found = best
+    for d in np.linspace(-span, span, GRID_DELAYS).tolist():
+        if lower(d):
+            best = min(best, (d, th(d)), key=lambda at: at[1])
+    if best is found:
+        return best
+    step = 2 * span / (GRID_DELAYS - 1)
+    near = refine(max(best[0] - step, -span), min(best[0] + step, span))
+    return min(best, near, key=lambda at: at[1])
 
 
 @_deprecate.renamed("coincidence.coincidence_window_edges")

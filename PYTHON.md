@@ -2180,6 +2180,8 @@ against one EPSG the window is no longer symmetric in the delay, so
 `coincidence_window(dt_inh=...)` measures it by `coincidence_window_edges`
 (width `hi - lo`, centre `(hi + lo) / 2`, which is the optimum Myoga et al.
 report shifting), with the excitation 3% above the lowest threshold over delay.
+Inhibition can give that threshold a second minimum, so `lowest_threshold` then
+also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
 `inh_jitter` instead when that is given (0.0 holds them fixed).
 
