@@ -11,6 +11,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _solve,
     coincidence,
     constants as C,
     multi,
@@ -237,6 +238,9 @@ RUNS = {
 }
 
 
+MODES = ("exact", "fast", "native") if _fast.available() else ("exact",)
+
+
 COLUMNS = {
     "multi": 8 * 45,
     "multi, M": 9 * 45,
@@ -305,10 +309,18 @@ def test_cells_that_differ_in_one_number_share_no_cache(fresh_quiet_cache):
     text = _dispatch.describe("multi", 3, -68.0, mem=membrane())
     assert "TwoGateH(fast_share=0.7" in text
     for name in ("multi", "two"):
-        first = run(name, "EPSGpair", "exact")
-        run(name, "EPSGpair", "exact", ih_two_gate=other)
-        again = run(name, "EPSGpair", "exact")
-        np.testing.assert_array_equal(first[1], again[1])
+        for mode in MODES:
+            _solve.clear_quiet_cache()
+            want = run(name, "EPSGpair", mode, ih_two_gate=other)
+            _solve.clear_quiet_cache()
+            run(name, "EPSGpair", mode)
+            got = run(name, "EPSGpair", mode, ih_two_gate=other)
+            assert _solve.quiet_cache_len() == 2
+            # scipy's solver does not repeat itself to the bit on an Intel Mac:
+            # in Apple's Accelerate the norm of a vector depends in its last
+            # digit on where the vector lies in memory. The Rust solver does
+            if mode == "native":
+                np.testing.assert_array_equal(got[1], want[1])
 
 
 @needs_ext
@@ -425,13 +437,19 @@ def test_a_term_that_is_off_stays_off_outside_the_checked_range(mode):
         pytest.skip("needs the msoaxon-fast extension")
     tau = C.HTau(1e4, 1.0, -200.0, 20.0, 0.0, 100.0, 0.5)
     assert C.tau_ih(-256.0, 1.0, tau) == pytest.approx(2757.97, abs=0.01)
-    v = []
+    times, v = [], []
     for t in (tau, tau._replace(v_b=0.0)):
         args = ("step", 1.0, 3.0, -17000.0, 3, "active-full", 4.0, -68.0, 1)
         out = two.two_cpt(*args, ih_two_gate=C.TwoGateH(0.5, t, t), mode=mode)
+        times.append(out[0])
         v.append(out[1][:, 0])
     assert v[0].min() < -256.0
-    np.testing.assert_allclose(v[0], v[1], rtol=1e-9)
+    if mode == "native":
+        np.testing.assert_allclose(v[0], v[1], rtol=1e-9)
+    else:  # equal runs can take other steps on an Intel Mac (5e-4 mV apart)
+        grid = np.linspace(0.0, 4.0, 401)
+        on_grid = [np.interp(grid, *x) for x in zip(times, v, strict=True)]
+        np.testing.assert_allclose(*on_grid, atol=0.005, rtol=0)
 
 
 @pytest.mark.filterwarnings("error")
