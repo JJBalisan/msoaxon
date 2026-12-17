@@ -428,6 +428,11 @@ by hand for every variant, is within 0.02 mV of `mode="exact"`, except for the
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
 of 1e-10 they are 0.011 and 0.009 mV.
 
+On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
+fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
+EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
+container.
+
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The
 package's own start differs from it by up to 0.3 mV while it settles.
