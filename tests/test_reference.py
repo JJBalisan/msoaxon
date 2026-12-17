@@ -503,7 +503,10 @@ def test_every_stimulus_and_model_type_has_a_case():
 # the Na and KLT densities are the membrane's
 DERIVED = {
     "Membrane": {"key", "morph_key"},
-    "Morphology": {"key", "chain", "jac", "lateral", "medial", "g_na", "g_klt"},
+    "Morphology": {
+        *("key", "chain", "jac", "lateral", "medial", "g_na", "g_klt"),
+        "applied",  # the record of which settings the arrays hold (#304)
+    },
     "TwoCptParams": {"couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"},
     "GateFits": set(),
 }
