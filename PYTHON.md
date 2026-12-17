@@ -920,8 +920,9 @@ reference these are history; they are not reverted.
   45-compartment `active-sodium` cells solver steps, as they linger above −50
   mV: at node 3 and −68 mV about twice as many for a pair threshold or a window
   and 10% more for a rheobase. In the other model types' default
-  searches, at −68 and −58 mV, it costs 3.4% at most. A cell that rests at −50
-  mV or above never stops early. The stop stays: in the search benchmark it
+  pair, window and rheobase searches, at −68 and −58 mV, it costs 3.4% at most;
+  the search benchmark's ramps, up to 15 nA, take 13% more and the whole
+  benchmark 1% more. A cell that rests at −50 mV or above never stops early. The stop stays: in the search benchmark it
   changed 0 of 365 spike decisions, for about 6% less solver time.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
