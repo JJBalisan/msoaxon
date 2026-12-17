@@ -19,9 +19,12 @@ CELLS = {
 FAST = {"rel_tol": 1e-2}
 
 
-@pytest.fixture(params=["native", "exact"])
+EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
+
+
+@pytest.fixture(params=["native", EXACT])
 def mode(request, monkeypatch):
-    """Sets MSOAXON_MODE; the old functions get the same mode= explicitly."""
+    """As test_api.py's: CI runs the exact half nightly (#228)."""
     if request.param == "native" and _fast.effective("native") != "native":
         pytest.skip("no native extension")
     monkeypatch.setenv("MSOAXON_MODE", request.param)
@@ -34,7 +37,7 @@ def old_args(name, mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_thresholds_and_window(name, mode):
+def test_thresholds(name, mode):
     cell, model, old = old_args(name, mode)
     th = co.threshold(model, 0.1, **old, **FAST)
     assert co.coincident_threshold(cell, 0.1, **FAST) == th
@@ -44,6 +47,11 @@ def test_thresholds_and_window(name, mode):
     assert np.array_equal(new, curve)
     width = co.half_width(delays, curve, 0.1)
     assert co.threshold_curve_width(delays, curve, 0.1) == width
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_window(name, mode):
+    cell, model, old = old_args(name, mode)
     w = co.window(model, 0.1, **old, delay_tol=1e-2, **FAST)
     new = co.coincidence_window(cell, 0.1, delay_tol=1e-2, **FAST)
     assert isinstance(new, co.Window) and new == w
@@ -64,6 +72,11 @@ def test_event_source_windows(name, mode):
     kw = {"events": src, "delay_tol": 1e-2, "reference": best, **FAST}
     edges = co.window_edges(model, 0.1, **old, **kw)
     assert co.coincidence_window_edges(cell, 0.1, **kw) == edges
+
+
+@pytest.mark.parametrize("name", ["two-gC"])
+def test_window_with_inhibition(name, mode):
+    cell, model, old = old_args(name, mode)
     kw = {"dt_inh": -0.2, "max_delay": 0.5, "delay_tol": 1e-2, **FAST}
     w = co.window(model, 0.1, **old, **kw)
     new = co.coincidence_window(cell, 0.1, **kw)
@@ -174,6 +187,11 @@ def test_spike_probability(name, mode):
         kw = {**kw, "dt_inh": -0.2, "inh_jitter": 0.5}
         p = co.probability_trials(model, delays, 75.0, **old, **kw)
         assert np.array_equal(co.spike_probability(cell, delays, 75.0, **kw), p)
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_prepulse_thresholds(name, mode):
+    cell, model, old = old_args(name, mode)
     kw = {"pre_dts": (-0.75,), "rel_tol": 1e-2, "workers": 1}
     th0, ths = co.prepulse_thresholds(model, **old, **kw)
     new = co.prepulse_coincident_thresholds(cell, **kw)
