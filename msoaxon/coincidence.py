@@ -696,7 +696,8 @@ def half_width(
         with finite thresholds: the crossing lies beyond the delays
         given, or a threshold on either side of it is inf (nothing fires
         at that delay, so the crossing is somewhere before it) or nan.
-        An inf after the crossing does not matter.
+        An inf after the crossing does not matter. Two samples at the
+        same delay around the level give that delay, nan or not.
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
@@ -1916,7 +1917,8 @@ def threshold_curve_width(
 ) -> float:
     """The window width [ms] read off a threshold curve: half_width().
 
-    nan if the curve does not bracket the level with finite thresholds.
+    nan if the curve does not bracket the level with finite thresholds
+    (see half_width for samples at equal delays).
     """
     return half_width(delays, thresholds, margin)
 
