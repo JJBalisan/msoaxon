@@ -519,7 +519,8 @@ that it ignores, with the reason for each in the script: `couple12`, `couple21`,
 `Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral`,
 `medial` and its record of the settings that its arrays hold. It also raises
 where a compartment's leak cannot carry its resting currents, as when it has
-none. A test fails when the models gain a field or a setting until the exporter is told about it.
+none. A test fails when the models gain a field or a setting until the exporter
+is told about it.
 
 Each compartment is one segment, and every number and every time constant's
 formula is read from the package. The rewrites, all exact in real arithmetic,
@@ -1859,8 +1860,8 @@ than the spike.
   with `morph=mem.morph`. `membrane()` refuses a copy that already holds a
   temperature's densities, and a second `ih_density_scale`, `klt_to_leak`,
   `ais_cap_scale` or `ais_leak_scale`, also for one copied with
-  `dataclasses.replace`, `copy` or `pickle` under a key of its own. All three modes
-  honour every knob: the numbers the Rust right-hand side already takes from
+  `dataclasses.replace`, `copy` or `pickle` under a key of its own. All three
+  modes honour every knob: the numbers the Rust right-hand side already takes from
   Python (`_fast._gating(mem)`) carry them, so `rust/` is unchanged, and
   `tests/test_fast.py` checks the Rust right-hand side against `_rhs` with
   every knob off its default, each config using its own `mem.morph`.
