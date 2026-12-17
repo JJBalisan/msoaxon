@@ -174,7 +174,10 @@ class Morphology:
     quiet-prefix cache and spike heights are keyed by `key` and `digest`,
     so a mutated bundle would serve stale results. A copy made with
     dataclasses.replace has its own digest, also under the old key
-    (#294).
+    (#294); one made with copy or pickle is read-only too. Whoever makes
+    an array writable on purpose (setflags), or replaces the arrays of
+    `jac`, has to build a new bundle instead. `labels` is a list and not
+    protected; no run reads it.
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
@@ -253,6 +256,15 @@ class Morphology:
         """The contents, hashed: what tells a copy under the old key apart."""
         return _digest(self)
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Leaves out the digest: the copy makes its own."""
+        return {k: v for k, v in vars(self).items() if k != "digest"}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Freezes the copy's arrays, which are writable again."""
+        vars(self).update(state)
+        _freeze(self)
+
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class Membrane:
@@ -320,6 +332,15 @@ class Membrane:
         """The contents, its morphology's too, hashed (see Morphology)."""
         return _digest(self)
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Leaves out the digest: the copy makes its own."""
+        return {k: v for k, v in vars(self).items() if k != "digest"}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Freezes the copy's arrays, which are writable again."""
+        vars(self).update(state)
+        _freeze(self)
+
     @property
     def blocks(self) -> int:
         """The state's blocks: V and the six gates, then u if g_m is set."""
@@ -366,16 +387,48 @@ def _digest(bundle: object) -> bytes:
 
 
 def _freeze(bundle: object) -> None:
-    """Sets every ndarray field of a dataclass bundle read-only.
+    """Sets every array of a dataclass bundle read-only.
 
-    Tuples of arrays (Membrane.y0_gates) are frozen element by element.
+    Also those in a tuple (Membrane.y0_gates) and of a sparse matrix
+    (Morphology.jac). A view of an array that stays writable could still
+    be changed through it, so the bundle takes a copy of it.
     """
     for field in dataclasses.fields(bundle):
         value = getattr(bundle, field.name)
-        arrays = value if isinstance(value, tuple) else (value,)
-        for a in arrays:
-            if isinstance(a, np.ndarray):
-                a.flags.writeable = False
+        frozen = _frozen(value)
+        if frozen is not value:
+            object.__setattr__(bundle, field.name, frozen)
+
+
+def _frozen(value: Any) -> Any:
+    """Returns value with its arrays read-only: itself unless one is copied."""
+    if isinstance(value, np.ndarray):
+        if _has_writable_base(value):
+            value = value.copy()
+        value.flags.writeable = False
+    elif isinstance(value, tuple):
+        items = tuple(_frozen(item) for item in value)
+        if any(a is not b for a, b in zip(items, value, strict=True)):
+            return items
+    elif sparse.issparse(value):
+        held = {
+            name: a for name, a in vars(value).items() if hasattr(a, "flags")
+        }
+        if any(_has_writable_base(a) for a in held.values()):
+            value = value.copy()  # leave the caller's own matrix as it is
+        for name in held:
+            setattr(value, name, _frozen(getattr(value, name)))
+    return value
+
+
+def _has_writable_base(a: np.ndarray) -> bool:
+    """Returns whether a is a view of memory that may be written elsewhere."""
+    base = a.base
+    while isinstance(base, np.ndarray):
+        if base.flags.writeable:
+            return True
+        base = base.base
+    return base is not None and not isinstance(base, bytes)
 
 
 # The unbranched 45-compartment chain of msoAxon.m (soma, 2 AIS, 21
@@ -2108,7 +2161,10 @@ def mso_axon(
         start, stop = s.start, s.stop  # the first and last onset
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
     mem = mem or membrane(v0, morph=morph)
-    if mem.morph_key != morph.key:
+    if mem.morph_key != morph.key or (
+        # under the same key: a copy with other contents (#294)
+        mem.morph is not morph and mem.morph.digest != morph.digest
+    ):
         raise ValueError(
             "mem was built for a different morphology; pass morph= to "
             "membrane(), and mem alone or with morph=mem.morph here"
