@@ -50,13 +50,6 @@ TOLERANCES = {
     "P4": {"rtol": 0.0, "atol": 0.0},  # halving outputs / Q
 }
 
-# Fixtures are made on main only, so a change that moves one merges before its
-# fixture. These replace the values of commit STALE_AT, which has the spike's
-# start on a 1 us grid (#28): exact mode on ubuntu-24.04, run 50040253260.
-# Remove both with the next fixtures.
-STALE_AT = "7827fef3a53b74634e4e2ce30dabc5b14bda9df6"
-MOVED = {"P3e/multi/3.0x": 18.04593137107355}  # mV
-
 CASE = "multi/EPSG"
 
 
@@ -387,9 +380,6 @@ def test_native_matches_fixtures(fixtures, check, monkeypatch):
     # the port: native mode, each run one call to the Rust driver (PR 5)
     monkeypatch.setenv(_fast.MODE_ENV, "native")
     got = runpy.run_path(str(PARITY))["CHECKS"][check]()
-    want = fixtures[check]
-    if check == "P3" and fixtures["provenance"][check]["commit"] == STALE_AT:
-        want = {**want, **MOVED}
-    compare_check(check, got, want)
+    compare_check(check, got, fixtures[check])
     if check == "P3":
         assert all(math.isfinite(v) for v in got.values() if v is not None)

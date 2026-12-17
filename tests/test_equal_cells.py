@@ -1,14 +1,16 @@
-"""Equal settings give equal cells: morphologies compare by key (#282)."""
+"""Equal settings give equal cells, and share caches; others don't (#282)."""
 
 import copy
 import dataclasses
 import itertools
 import pickle
+import warnings
 
 import numpy as np
 import pytest
+from scipy import sparse
 
-from msoaxon import Multi, _solve, models, multi
+from msoaxon import Multi, _fast, _solve, coincidence, models, multi
 
 # every builder argument, at a value that is not its default
 AXON = {
@@ -260,3 +262,386 @@ def test_the_leak_of_another_rest_is_not_served_from_the_cache(
     _solve.clear_quiet_cache()
     run(plain)
     np.testing.assert_array_equal(run(balanced), want)
+
+
+MODES = ["exact"] + [
+    pytest.param(
+        mode,
+        marks=pytest.mark.skipif(
+            not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+        ),
+    )
+    for mode in ("fast", "native")
+]
+
+
+def leakier_copy(kind):
+    """(the mso_axon keyword, a cell, a copy of it that kept its key)."""
+    if kind == "morph":
+        cell = multi.with_dendrites()
+        copied = dataclasses.replace(cell, g_lk=cell.g_lk * 2)
+    else:
+        cell = multi.membrane(-68.0)
+        copied = dataclasses.replace(cell, vlk=cell.vlk + 3.0)
+    assert copied.key == cell.key
+    return cell, copied
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("kind", ["morph", "mem"])
+def test_a_copy_that_kept_its_key_gets_its_own_pre_stimulus_run(
+    fresh_quiet_cache, kind, mode
+):
+    """It was given the original's, up to 0.24 mV off (#294)."""
+
+    def run(x):
+        return multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+            mode=mode,
+            **{kind: x},
+        )
+
+    cell, copied = leakier_copy(kind)
+    want = run(copied)
+    _solve.clear_quiet_cache()
+    run(cell)
+    for got, expected in zip(run(copied), want, strict=True):
+        np.testing.assert_array_equal(got, expected)
+    assert _solve.quiet_cache_len() == 2
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_equal_cells_built_separately_share_a_pre_stimulus_run(
+    fresh_quiet_cache, mode
+):
+    for _ in range(2):
+        morph = multi.with_dendrites()
+        for kw in (
+            {"morph": morph},
+            {"mem": multi.membrane(-68.0, morph=morph)},
+            {"morph": pickle.loads(pickle.dumps(morph))},  # noqa: S301
+        ):
+            multi.mso_axon(
+                *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+                mode=mode,
+                **kw,
+            )
+            assert _solve.quiet_cache_len() == 1
+
+
+@pytest.mark.parametrize("kind", ["morph", "mem"])
+def test_a_copy_that_kept_its_key_gets_its_own_spike_height(kind):
+    def key(x):
+        return coincidence._height_key(
+            "multi", 3, -68.0, (0.1, 0.18), {kind: x}
+        )
+
+    cell, copied = leakier_copy(kind)
+    again, _ = leakier_copy(kind)
+    assert key(cell) == key(again) != key(copied)
+    if kind == "mem":  # a membrane brings its morphology
+        morph = dataclasses.replace(cell.morph, g_lk=cell.morph.g_lk * 2)
+        assert key(cell) != key(dataclasses.replace(cell, morph=morph))
+
+
+def test_a_copy_that_kept_its_key_gets_its_own_stability_verdict(monkeypatch):
+    """The unstable rest of the copy (#128) went without its warning."""
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    rest = {"rebalance_rest": True, "axon_rest": -64.0}
+    cell = multi.LUMPED
+    copied = dataclasses.replace(cell, g_na=cell.g_na * 2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        multi.membrane(-60.0, morph=cell, **rest)
+    with pytest.warns(multi.UnstableRestWarning):
+        multi.membrane(-60.0, morph=copied, **rest)
+
+
+class Slotted(multi.Morphology):
+    """A subclass with a slot of its own, which copies have to keep."""
+
+    __slots__ = ("tag",)
+
+
+@dataclasses.dataclass(frozen=True, eq=False, slots=True)
+class Generated(multi.Membrane):
+    """A subclass with the __getstate__ that dataclasses writes."""
+
+
+def fields_of(x):
+    return {f.name: getattr(x, f.name) for f in dataclasses.fields(x)}
+
+
+def relabelled(morph):
+    morph.labels[2] = "node"
+
+
+def doubled(a):
+    a *= 2
+
+
+def raised(a):
+    a += 3.0
+
+
+def aliased_morph():
+    """A view taken before the morphology was built stays writable."""
+    cell = multi.with_dendrites()
+    g_lk = cell.g_lk.copy()
+    alias = g_lk[:]
+    return dataclasses.replace(cell, g_lk=g_lk), lambda: doubled(alias)
+
+
+def aliased_membrane():
+    mem = multi.membrane(-68.0)
+    vlk = mem.vlk.copy()
+    alias = vlk[:]
+    return dataclasses.replace(mem, vlk=vlk), lambda: raised(alias)
+
+
+def copied(how, make):
+    """An unpickled or deep-copied array is writable."""
+
+    def build():
+        cell = how(make())
+        a = cell.g_lk if isinstance(cell, multi.Morphology) else cell.vlk
+        a.flags.writeable = True  # it already is in some numpy versions
+        return cell, lambda: raised(a) if a[0] < 0 else doubled(a)
+
+    return build
+
+
+def unpickled(x):
+    # protocol 5, the default from Python 3.14, keeps read-only arrays read-only
+    return pickle.loads(pickle.dumps(x, protocol=4))  # noqa: S301
+
+
+CHANGED = {
+    "alias-morph": aliased_morph,
+    "alias-mem": aliased_membrane,
+    "pickle-morph": copied(unpickled, multi.with_dendrites),
+    "pickle-mem": copied(unpickled, lambda: multi.membrane(-68.0)),
+    "deepcopy-morph": copied(copy.deepcopy, multi.with_dendrites),
+    "slots-mem": copied(
+        copy.deepcopy, lambda: Generated(**fields_of(multi.membrane(-68.0)))
+    ),
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("build", CHANGED.values(), ids=CHANGED)
+def test_a_bundle_changed_after_a_run_gets_fresh_results(
+    fresh_quiet_cache, monkeypatch, build, mode
+):
+    """The caches go by the contents at the time of the run."""
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    cell, change = build()
+    kw = {"morph" if isinstance(cell, multi.Morphology) else "mem": cell}
+
+    def run():
+        return multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+            mode=mode,
+            **kw,
+        )
+
+    def key():
+        return coincidence._height_key(
+            "multi", 3, -68.0, (0.1, 0.18), {**kw, "mode": mode}
+        )
+
+    before, old_key = run(), key()
+    change()
+    got = run()
+    _solve.clear_quiet_cache()
+    want = run()
+    for a, b in zip(got, want, strict=True):
+        np.testing.assert_array_equal(a, b)
+    assert key() != old_key
+    assert len(before[0]) != len(got[0]) or (before[1] != got[1]).any()
+
+
+def test_a_membrane_cell_follows_its_morphology():
+    """Multi builds its membrane once per contents, not per object."""
+    g_klt = multi.LUMPED.g_klt.copy()
+    alias = g_klt[:]
+    cell = Multi(
+        morph=dataclasses.replace(multi.LUMPED, g_klt=g_klt),
+        membrane={"soma_klt_scale": 0.5},
+    )
+    mem = models._args(cell)[3]["mem"]
+    assert models._args(cell)[3]["mem"] is mem
+    alias *= 2
+    new = models._args(cell)[3]["mem"]
+    np.testing.assert_array_equal(new.g_klt, 2 * mem.g_klt)
+
+
+def test_a_changed_label_counts(fresh_quiet_cache):
+    """Labels place the AIS scales, the rests and the M current."""
+    morph = multi.with_dendrites()
+    knobs = {"morph": morph, "membrane": {"ais_klt_scale": 2.0}}
+    before = models._args(Multi(**knobs))[3]["mem"]
+    mem = multi.membrane(-68.0, morph=morph)
+    args = ("EPSGpair", 1, 1, 40, 3, "active-full", 2, -68.0, 1)
+    multi.mso_axon(*args, morph=morph, mem=mem)
+    relabelled(morph)
+    after = models._args(Multi(**knobs))[3]["mem"]
+    assert after.g_klt[2] == before.g_klt[2] / 2
+    multi.mso_axon(*args, morph=morph, mem=mem)  # the pair still belongs
+
+
+def test_a_subclass_keeps_its_own_state_when_copied():
+    cell = Slotted(**fields_of(multi.LUMPED))
+    object.__setattr__(cell, "tag", "mine")
+    for make in (copy.copy, copy.deepcopy, unpickled):
+        assert make(cell).tag == "mine"
+        assert multi._contents(make(cell)) == multi._contents(cell)
+
+
+def test_a_membrane_is_not_run_on_a_copy_with_other_contents():
+    """The two keys are equal; the run mixed the cells' densities."""
+    cell, copied = leakier_copy("morph")
+    mem = multi.membrane(-68.0, morph=cell)
+    args = ("EPSGpair", 1, 1, 40, 3, "active-full", 2, -68.0, 1)
+    with pytest.raises(ValueError, match="built for a different morphology"):
+        multi.mso_axon(*args, morph=copied, mem=mem)
+    other_type = dataclasses.replace(cell, parent=cell.parent.astype(np.int32))
+    for same in (cell, multi.with_dendrites(), other_type):
+        multi.mso_axon(*args, morph=same, mem=mem)
+
+
+def changed(x):
+    """A field's value, changed a little."""
+    if x is None:
+        return np.ones(3)
+    if isinstance(x, tuple):
+        return (*x[:-1], changed(x[-1]))
+    if isinstance(x, list):
+        return [*x[:-1], "tip"]
+    if isinstance(x, multi.Morphology):
+        return dataclasses.replace(x, cap=changed(x.cap))
+    if isinstance(x, bool):
+        return not x
+    if isinstance(x, np.ndarray):
+        return np.r_[x[:-1], x[-1] + 1]
+    return x * 2 if sparse.issparse(x) else x + 1
+
+
+def test_every_field_counts_in_the_contents():
+    mem = multi.membrane(
+        -60.0, rebalance_rest=True, axon_rest=-64.0, ais_m_density=0.5
+    )
+
+    def contents(x):
+        return multi._contents(x, jac=True)
+
+    for cell in (multi.LUMPED, multi.with_dendrites(), mem):
+        assert contents(dataclasses.replace(cell)) == contents(cell)
+        for field in dataclasses.fields(cell):
+            if field.name in ("key", "morph_key"):
+                continue  # in the cache keys themselves
+            new = changed(getattr(cell, field.name))
+            copied = dataclasses.replace(cell, **{field.name: new})
+            assert contents(copied) != contents(cell), field.name
+            hash(contents(copied))
+
+
+def test_the_spike_heights_are_bounded(monkeypatch):
+    """Their keys hold the cells' arrays, so a long scan would add up."""
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    monkeypatch.setattr(coincidence, "_HEIGHTS_SIZE", 2)
+    heights = [
+        coincidence.spike_height("two", model_kw={"gNa2": g})
+        for g in (2600.0, 2800.0, 3000.0)
+    ]
+    assert list(coincidence._HEIGHTS.values()) == heights[1:]
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class Annotated(multi.Morphology):
+    """A subclass with an unhashable field no run reads."""
+
+    metadata: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class GeneratedEq(multi.Morphology):
+    """A subclass whose own == compares arrays, and raises."""
+
+
+class Label(str):
+    """A label that can't be hashed."""
+
+    __slots__ = ()
+    __hash__ = None
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_subclass_still_runs(fresh_quiet_cache, mode):
+    """Its extra fields, its labels and its == are its own business."""
+
+    def run(**kw):
+        return multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+            mode=mode,
+            **kw,
+        )
+
+    parts = fields_of(multi.LUMPED)
+    want = run()
+    mem = multi.membrane(-68.0, morph=GeneratedEq(**parts))
+    labels = [Label(x) for x in parts["labels"]]
+    for kw in (
+        {"morph": Annotated(**parts, metadata={"by": "me"})},
+        {"morph": dataclasses.replace(multi.LUMPED, labels=labels)},
+        {"morph": GeneratedEq(**parts), "mem": mem},
+    ):
+        for got, expected in zip(run(**kw), want, strict=True):
+            np.testing.assert_array_equal(got, expected)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("form", ["coo", "csr", "lil"])
+def test_a_jac_in_another_format_still_runs(fresh_quiet_cache, form, mode):
+    cell = dataclasses.replace(
+        multi.LUMPED, jac=multi.LUMPED.jac.asformat(form)
+    )
+    args = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
+    want = multi.mso_axon(*args, mode=mode)
+    for got, expected in zip(
+        multi.mso_axon(*args, mode=mode, morph=cell), want, strict=True
+    ):
+        np.testing.assert_array_equal(got, expected)
+    assert multi._contents(cell, jac=True) == multi._contents(
+        multi.LUMPED, jac=True
+    )
+
+
+def test_a_pattern_and_its_transpose_differ():
+    """As CSC and CSR the two have the same three arrays."""
+    upper = sparse.csc_matrix(np.triu(np.ones((3, 3))))
+    other = sparse.csr_matrix(upper.T)
+    np.testing.assert_array_equal(upper.indices, other.indices)
+    a, b = (
+        multi._contents(dataclasses.replace(multi.LUMPED, jac=x), jac=True)
+        for x in (upper, other)
+    )
+    assert a != b
+
+
+def test_the_stability_verdict_counts_the_jac(monkeypatch):
+    """rest_jacobian reads it."""
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    monkeypatch.setattr(multi, "_STABILITY_OF", {})
+    asked = []
+    monkeypatch.setattr(
+        multi, "_instability", lambda mem, *_: asked.append(mem)
+    )
+    full = sparse.csc_matrix(np.ones(multi.LUMPED.jac.shape))
+    for cell in (
+        multi.LUMPED,
+        multi.LUMPED,
+        dataclasses.replace(multi.LUMPED, jac=full),
+    ):
+        multi.membrane(-68.0, morph=cell, rebalance_rest=True, axon_rest=-64.0)
+    assert len(asked) == 2
