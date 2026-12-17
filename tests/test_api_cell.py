@@ -113,6 +113,8 @@ def test_initiation(mode):
         (multi.with_axon(internode_length=90.0), {"ih_density_scale": 2.0}),
         (multi.with_axon(), {"temperature": 36.0}),
         (multi.LUMPED, {"klt_to_leak": "chord"}),
+        (multi.LUMPED, {"ais_cap_scale": 0.5}),
+        (multi.with_axon(), {"ais_leak_scale": 2.0}),
         (multi.with_dendrites(), {"dendrite_kht_scale": 0.05}),
         (multi.with_dendrites(), {"rebalance_rest": True}),
     ],
@@ -128,3 +130,10 @@ def test_a_morphology_goes_with_any_membrane(morph, knobs, mode):
     equal(msoaxon.run(cell, *args, 3.0), old)
     plain = msoaxon.run(Multi(morph=morph), *args, 3.0)
     assert not np.array_equal(plain[1], old[1])  # the knob did something
+
+
+def test_initiation_takes_the_membranes_morphology():
+    knobs, kw = {"ih_density_scale": 2.0}, {"t_end": 20.0, "g_e": 1.04e8}
+    new = initiation.initiation_fractions(Multi(membrane=knobs), **kw)
+    cell = Multi(morph=multi.LUMPED, membrane=knobs)
+    assert initiation.initiation_fractions(cell, **kw) == new
