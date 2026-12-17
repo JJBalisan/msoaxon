@@ -1339,7 +1339,7 @@ def two_cpt(
         syn: Synaptic waveform settings (SynParams).
         stop_on_spike: If given (mV), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
-            t_end.
+            t_end, at the crossing to within rounding (see mso_axon).
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:
             10; Goldwyn et al 2019: 8.5, with v0 = -58, see GOLDWYN_2019).
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:
@@ -1392,7 +1392,7 @@ def two_cpt(
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
             these three, KHURANA_2012_H the first two.
-        tol: The BDF's rtol = atol; None is RTOL and ATOL.
+        tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
@@ -1408,16 +1408,16 @@ def two_cpt(
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
             ramp with stop <= start, a free-coupling argument outside
-            its range, an r1, tau_est, t_end or max_step that is not >
-            0, a v0, r1, tau_est, gC, area_ratio, gNa2 or gKHT that is
-            not finite, klt_to_leak not None, "chord" or "slope", or an
-            unknown mode.
+            its range, an r1, tau_est, t_end, max_step or tol that is
+            not > 0, a t_end, tol, v0, r1, tau_est, gC, area_ratio, gNa2
+            or gKHT that is not finite, klt_to_leak not None, "chord" or
+            "slope", or an unknown mode.
 
     Warns:
         UnstableRestWarning: If the starting state is unstable, where
             exact and native results can differ by tens of mV.
     """
-    _common.check_times(t_end, max_step)
+    _common.check_times(t_end, max_step, tol)
     _common.check_args(
         stim_type,
         model_type,
