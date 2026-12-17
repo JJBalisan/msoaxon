@@ -57,8 +57,8 @@
    "wall_time_s": 35.3
   },
   "P3": {
-   "commit": "7827fef3a53b74634e4e2ce30dabc5b14bda9df6",
-   "tree": "95ad200a4cd6b10264aebd8c0d32e885d61edcfe",
+   "commit": "7dc21984394781fcb563d885fd10b3f416e52728",
+   "tree": "f82ebcd5e0491bcc7f0f21d490b3f9965cbf50ea",
    "tree_clean": true,
    "command": "uv run scripts/parity.py --out parity_fixtures.json",
    "mode": "exact",
@@ -68,21 +68,21 @@
     "RUNNER_OS": "Linux",
     "RUNNER_ARCH": "X64"
    },
-   "github_run": "48285296133",
+   "github_run": "50067927835",
    "github": {
     "GITHUB_EVENT_NAME": "workflow_dispatch",
     "GITHUB_REF": "refs/heads/main",
-    "GITHUB_SHA": "7827fef3a53b74634e4e2ce30dabc5b14bda9df6"
+    "GITHUB_SHA": "7dc21984394781fcb563d885fd10b3f416e52728"
    },
-   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+   "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
    "python": "3.13.18",
    "versions": {
-    "msoaxon": "1.12.1",
+    "msoaxon": "1.13.0",
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "started_utc": "2026-12-09T10:50:55+00:00",
-   "wall_time_s": 26.8
+   "started_utc": "2026-12-17T13:49:02+00:00",
+   "wall_time_s": 34.8
   },
   "P4": {
    "commit": "7827fef3a53b74634e4e2ce30dabc5b14bda9df6",
@@ -1294,7 +1294,7 @@
  },
  "P3": {
   "P3c/multi/10mV": 48.007853123518316,
-  "P3a/multi": 3784.101462244714,
+  "P3a/multi": 3784.101462245568,
   "P3c/multi/50pc": 48.80698585724966,
   "P3b/multi": 3850.303473399641,
   "P3d/multi/model_us": 201.1948603069655,
@@ -1311,12 +1311,12 @@
   "P3b/goldwyn": 2071.978822836275,
   "P3d/goldwyn/model_us": 167.38349114792183,
   "P3d/goldwyn/myoga_us": 182.1750243028913,
-  "P3e/multi/1.5x": 7.434639659184967,
-  "P3e/multi/2.0x": 13.318134333946727,
-  "P3e/multi/3.0x": 18.15010095850066,
-  "P3e/two/1.5x": 6.348781108964111,
-  "P3e/two/2.0x": 12.855750180180067,
-  "P3e/two/3.0x": 17.42004506337335,
+  "P3e/multi/1.5x": 7.423356089076805,
+  "P3e/multi/2.0x": 13.311338000337123,
+  "P3e/multi/3.0x": 18.04593137107355,
+  "P3e/two/1.5x": 6.345903379422602,
+  "P3e/two/2.0x": 12.880726152496571,
+  "P3e/two/3.0x": 17.442356510670905,
   "P3f/rin_peak": 4.763316388221028,
   "P3f/tau": 0.12169499999999989
  },

@@ -630,6 +630,27 @@ def test_an_old_cell_runs_like_its_morphology():
         np.testing.assert_array_equal(x, y)
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"ih_two_gate": C.IH_TWO_GATE_KHURANA_2011},
+        {"ih_reversal": C.E_H_KHURANA_2011},
+        {"ih_axon_curve": C.IH_AXON_KO_2016},
+    ],
+    ids=lambda kw: next(iter(kw)),
+)
+def test_the_h_gates_settings_do_not_live_in_the_morphology(setting):
+    """#313's settings are the membrane's: any morphology takes them."""
+    a = multi.membrane(-68.0, **setting)
+    assert a.morph is multi.LUMPED
+    b = multi.membrane(-68.0, morph=a.morph, **setting)  # not twice
+    with pytest.warns(UserWarning, match="saved by an older"):
+        c = multi.membrane(-68.0, morph=from_main(a.morph), **setting)
+    for mem in (b, c):
+        assert mem.fits == a.fits
+        np.testing.assert_array_equal(_run(mem=mem)[1], _run(mem=a)[1])
+
+
 def test_unknown_settings_stay_unknown():
     old = from_main(multi.LUMPED)
     same = [copy.copy(old), copy.deepcopy(old), unpickled(old), from_main(old)]
