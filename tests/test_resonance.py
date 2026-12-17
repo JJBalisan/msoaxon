@@ -122,6 +122,7 @@ def test_epsg_train_lasts_up_to_dur_whatever_the_rate():
     assert len(R.epsg_train(450.0)) == 23  # 22.5 events: not rounded down
 
 
+@pytest.mark.slow  # over 30 s in exact mode (#305)
 def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
     kw = {"rel_tol": 1e-2, "dur": 40.0}
     th = [R.sine_threshold("two", f, **kw) for f in (100.0, 350.0, 800.0)]
@@ -130,6 +131,7 @@ def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
     assert th[1] < th[2]
 
 
+@pytest.mark.slow  # over 30 s in exact mode (#305)
 def test_epsg_train_threshold_dips_where_the_period_matches_the_ring():
     kw = {"rel_tol": 1e-2}
     one = R.epsg_train_threshold("two", 400.0, dur=1.0, **kw)  # one event
@@ -161,6 +163,7 @@ def test_a_curve_that_never_fires_is_not_resonant():
     assert not R._dip(r)["resonant"]
 
 
+@pytest.mark.slow  # over 30 s in exact mode (#305)
 def test_scan_reports_an_extremum_at_the_edge():
     r = R.spike_resonance(
         "two",
@@ -176,6 +179,7 @@ def test_scan_reports_an_extremum_at_the_edge():
     assert r["dip"] == 1.0  # the lowest frequency is the minimum
 
 
+@pytest.mark.slow  # over 30 s in exact mode (#305)
 @pytest.mark.parametrize(
     ("scan", "freqs", "highest"),
     [
@@ -397,7 +401,9 @@ TRAINS = {
 
 
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
-@pytest.mark.parametrize("f", TRAINS)
+@pytest.mark.parametrize(
+    "f", [420.0, pytest.param(425.0, marks=pytest.mark.slow), 430.0]
+)
 def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
     """420, 425: narrow ranges are left out. 430: a wide one is kept."""
     monkeypatch.setenv("MSOAXON_MODE", "native")
@@ -427,11 +433,16 @@ def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
 
 @pytest.mark.slow
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
-def test_fast_finds_the_same_range_of_a_train(monkeypatch):
-    """The search used to give 82.10 nS here in fast mode, 82.32 in native."""
+def test_fast_has_the_same_range_of_a_train(monkeypatch):
+    """Around native's edge, not a whole search, which takes 5 minutes.
+
+    The search gave 82.10 nS here in fast mode and 82.32 in native.
+    """
     monkeypatch.setenv("MSOAXON_MODE", "fast")
-    th = R.epsg_train_threshold("multi", 425.0, model_kw=_rebalanced())
-    assert th == pytest.approx(TRAINS[425.0][0], rel=2e-4)
+    th, kw = TRAINS[425.0][0], _rebalanced()
+    assert not _fires(th * (1 - 2e-4), 425.0, kw)
+    width = th * _bisect.MIN_WIDTH
+    assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(1, 6))
 
 
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")

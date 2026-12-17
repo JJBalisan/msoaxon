@@ -397,8 +397,10 @@ def lowest_crossing(
     Wide means: with x the range's lower edge, known to EDGE_TOL, x and the
     WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
     ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
-    can go unseen, and a range almost exactly MIN_WIDTH wide can tip
-    either way.
+    can go unseen. x lies up to EDGE_TOL above the true edge, so a range
+    from 0.10% to 0.11% wide can tip either way; one under 0.10% never
+    counts. Where a range crosses that width as the cell or the train's
+    frequency changes, the value steps.
 
     The search: smallest_crossing to MIN_WIDTH, then a scan down from the
     silent end of its bracket (_scan), then the ranges seen are tested from

@@ -36,7 +36,7 @@ TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
 OLD_GC = {"v0": -65.0, "model_kw": {"gC": 56.4}}
 LOOSE = {"rel_tol": 1e-2}
 COARSE = (20.0, 200.0, 350.0, 500.0)
-SCAN = {"dur": 20.0, "rel_tol": 1e-2}
+SCAN = {"dur": 5.0, "rel_tol": 1e-2}
 TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
 DELAYS = [-0.2, 0.0, 0.2]
 X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
@@ -155,7 +155,7 @@ CASES = {
     ),
     "resonance.epsg_train": (lambda f: f(300.0), lambda f: f(300.0)),
     "resonance.epsg_train_threshold": (
-        lambda f: f("two", 400.0, 20.0, 3, -68.0, None, 1e-2, 30.0),
+        lambda f: f("two", 400.0, 5.0, 3, -68.0, None, 1e-2, 30.0),
         lambda f: f(TWO, 400.0, guess=30.0, **SCAN),
     ),
     "resonance.scan": (

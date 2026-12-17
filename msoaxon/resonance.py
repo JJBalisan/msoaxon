@@ -222,7 +222,8 @@ def sine_threshold(
     resonance the cell can fire in several ranges of the current; this is
     the lower edge of the lowest one at least 0.1% wide. Narrower ranges
     can exist below it and are left out on purpose, and a range almost
-    exactly 0.1% wide can tip either way (_bisect.lowest_crossing).
+    exactly 0.1% wide can tip either way, so the threshold can step from
+    one frequency to the next (_bisect.lowest_crossing).
 
     Args:
         model: "multi" or "two".
@@ -341,7 +342,8 @@ def epsg_train_threshold(
     0.1 and 0.18 ms, reversal 0 mV). Near resonance the cell can fire in
     several ranges of the conductance; this is the lower edge of the lowest
     one at least 0.1% wide. Narrower ranges can exist below it and are left
-    out on purpose, and a range almost exactly 0.1% wide can tip either way
+    out on purpose, and a range almost exactly 0.1% wide can tip either way,
+    so the threshold can step from one rate to the next
     (_bisect.lowest_crossing).
 
     Args:

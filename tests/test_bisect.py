@@ -445,6 +445,29 @@ def test_a_range_too_narrow_is_left_out(width, shift):
     assert 82.9 <= got <= 82.9 * (1 + _bisect.EDGE_TOL)
 
 
+def test_the_range_the_first_search_lands_in_is_tested_too():
+    """A narrow range from 82.9 up is no threshold, though nothing is below.
+
+    The first search ends there, so the scan below finds no range at all.
+    """
+    fake = Ranges(83.4, wide(82.9, 0.8))
+    plain = _bisect.smallest_crossing(fake, 82.95, 2000.0, 1e-3, LEVEL)
+    assert 82.9 <= plain < 83.0
+    assert 83.4 <= lowest(fake, guess=82.95) <= 83.4 * (1 + _bisect.EDGE_TOL)
+
+
+@pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 5))
+def test_the_last_point_of_the_width_test_decides(shift):
+    """A range 0.95 of the width passes every point of the test but that."""
+    a = 82.3 * (1 + shift)
+    fake = Ranges(83.4, wide(a, 0.95))
+    assert lowest(fake) >= 83.4
+    edge = min(x for x in fake.calls if x >= a)
+    tests = [x for x in fake.calls if edge < x < edge * (1 + 1.01 * W)]
+    last = edge * (1 + W)
+    assert any(x == pytest.approx(last, rel=1e-12) for x in tests)
+
+
 def test_a_range_with_a_gap_is_two_ranges():
     """A gap above a fifth of the width is seen, wherever it lies."""
     for at in np.linspace(0.05, 0.75, 8):
