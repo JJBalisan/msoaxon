@@ -2643,8 +2643,8 @@ input resistances and is not used.
 
 #### L/d 60 against 120
 
-L/d is internode length over the axon's inner diameter; the default is 152. Issue
-#81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
+L/d is internode length over the axon's inner diameter; the default is 152.
+Issue #81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
 [doi](https://doi.org/10.1073/pnas.1702290114), of which only the abstract was read
 here). Each value is reached in two ways: by the length at the default diameter,
 and by the diameter at the default length.
