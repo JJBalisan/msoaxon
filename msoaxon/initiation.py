@@ -51,7 +51,7 @@ from typing import Any
 import numpy as np
 from scipy import interpolate
 
-from msoaxon import _common, _deprecate, _fast, models, multi, synaptic
+from msoaxon import _checks, _common, _deprecate, _fast, models, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -261,12 +261,19 @@ def find_spikes(
         One Spike per spike, in time order; empty if there is none.
 
     Raises:
-        ValueError: If no compartment has a label in `labels`,
-            `reference` is out of range, or a voltage that a slope is read
-            from is not finite. The rest of the run is not checked: a run
-            whose reference never rises gives no spikes, NaN or not.
+        ValueError: If no compartment has a label in `labels`, or
+            `reference` is out of range or not a whole number, rise or
+            lead is nan, t is empty or falls anywhere, or x is not one
+            row per time with a column for each compartment of morph. Also
+            if a voltage that a slope is read from is not finite. The rest
+            of the run is not checked: a run whose reference never rises
+            gives no spikes, NaN or not.
     """
     n = morph.n
+    _checks.check_run(t, x, n)
+    _checks.check_finite_or_inf(rise=rise, lead=lead)
+    if reference is not None:
+        reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)
     if len(eligible) == 0:
         raise ValueError(f"no compartment is labelled any of {tuple(labels)}")
