@@ -21,7 +21,8 @@
 //! `max_step` is not a diffsol option: it is emulated by narrowing the
 //! controller's growth bounds before every step, so that no step is
 //! proposed past it, with a stop-time hop as the fallback when a step
-//! still would be longer.
+//! still would be longer. diffsol's limit on Newton failures counts over a
+//! whole solve; here it is per step.
 //!
 //! `prototype/diffsol-probe` is the design record (why diffsol, the
 //! pitfalls, the costs); this file is the source of truth.
@@ -162,6 +163,13 @@ pub struct Spike {
     pub factor: f64,
 }
 
+impl Spike {
+    /// The event function: x[axon_col] - x[0] - factor.
+    fn margin(&self, x: &[f64]) -> f64 {
+        x[self.axon_col] - x[0] - self.factor
+    }
+}
+
 /// `_solve.settled_event`: stop at the first time after `t_off` when
 /// x[axon_col] - x[0] is below `threshold` (factor * SETTLED_FRACTION, which
 /// Python computes) and every dV/dt is negative.
@@ -293,6 +301,10 @@ impl<R: Model> Eqn<R> {
         self.rhs.eval(t1, &y0, &mut dy);
         let at = |dt: f64| y0.iter().zip(&dy).map(move |(y, d)| y + dt * d);
         let (mut t, mut y) = (t1, at(t1 - t0).collect::<Vec<_>>());
+        if self.starts_on_spike(&y0, &y) {
+            out.stopped = true;
+            return;
+        }
         let (mut g0, mut g1) = ([0.0; 2], [0.0; 2]);
         self.roots(&y0, t0, &mut g0);
         self.roots(&y, t1, &mut g1);
@@ -308,11 +320,21 @@ impl<R: Model> Eqn<R> {
         out.y.extend(y);
     }
 
+    /// Whether a step from x0 to x1 starts exactly on the spike criterion
+    /// and does not end below it. solve_ivp's rising event is g <= 0 at the
+    /// start and g >= 0 at the end, so it fires there, with its root at the
+    /// start. diffsol finds a change of sign or a 0 at the end of the step,
+    /// not a 0 at its start. (The settled event is never 0.)
+    fn starts_on_spike(&self, x0: &[f64], x1: &[f64]) -> bool {
+        let on = |s: Spike| s.margin(x0) == 0.0 && s.margin(x1) >= 0.0;
+        self.events.spike.is_some_and(on)
+    }
+
     /// The two root functions: g[0] the spike's, g[1] the settled one's,
     /// -1 when that event is off (as `settled_event` returns until it fires).
     fn roots(&self, x: &[f64], t: f64, g: &mut [f64]) {
         g[0] = match self.events.spike {
-            Some(s) => x[s.axon_col] - x[0] - s.factor,
+            Some(s) => s.margin(x),
             None => -1.0,
         };
         g[1] = -1.0;
@@ -820,6 +842,9 @@ impl<R: Model> Integrator<R> {
     /// t_bound); an event ends it at the root, with the state interpolated
     /// there (the root lies inside the last accepted step, whose end is not
     /// output), and sets `stopped`. A falling crossing does not stop it.
+    /// A step that starts on the spike criterion and does not fall below it
+    /// ends the run at that start, as solve_ivp does, but with no second
+    /// row there. No output time is past t1.
     ///
     /// `max_step` (none if not finite and positive) bounds every step:
     /// before each step the controller's growth bounds are narrowed so the
@@ -882,9 +907,13 @@ impl<R: Model> Integrator<R> {
         // hop shortens the step the controller chose after the Newton
         // matrix was already refactorised for it, so every hop cost two LU
         // set-ups; a step that is never proposed past the cap costs none.
-        let (grow_max, grow_min) = {
+        let (grow_max, grow_min, newton_fails) = {
             let c = solver.config();
-            (c.maximum_timestep_growth, c.minimum_timestep_growth)
+            (
+                c.maximum_timestep_growth,
+                c.minimum_timestep_growth,
+                c.maximum_newton_fails,
+            )
         };
         let next_stop = |h: f64, t: f64| match cap {
             Some(c) if h > c => (t + c).min(t1),
@@ -915,8 +944,22 @@ impl<R: Model> Integrator<R> {
                 cfg.maximum_timestep_growth = g;
                 cfg.minimum_timestep_growth = grow_min.min(g);
             }
+            // diffsol holds its limit against every Newton failure since the
+            // solver was built, which a long segment reaches although each
+            // step recovers (#245): make it a limit per step
+            let failed = solver.get_statistics().number_of_nonlinear_solver_fails;
+            solver.config_mut().maximum_newton_fails = failed.saturating_add(newton_fails);
             let reason = solver.step().map_err(err)?;
             let tt = solver.state().t;
+            let start = &out.y[out.y.len() - n..];
+            if events.spike.is_some_and(|s| s.margin(start) == 0.0) {
+                let mut end = Vec::with_capacity(n);
+                row.for_each_batch_host([solver.state().y], |_, [y], _| end.extend_from_slice(y));
+                if problem.eqn.starts_on_spike(start, &end) {
+                    out.stopped = true;
+                    return Ok(out);
+                }
+            }
             let root = matches!(reason, OdeSolverStopReason::RootFound(..));
             if let OdeSolverStopReason::RootFound(t_root, idx) = reason {
                 // the step started at the last row; a rising crossing is
@@ -926,9 +969,18 @@ impl<R: Model> Integrator<R> {
                     .eqn
                     .roots(start, out.t[out.t.len() - 1], &mut g_prev);
                 if g_prev[idx] < 0.0 {
-                    let y = solver.interpolate(t_root).map_err(err)?;
-                    push(&mut out, &mut row, t_root, &y);
-                    out.stopped = true;
+                    // diffsol may step past t1 by the distance it cannot
+                    // step, and find the root there: the run ends on t1,
+                    // stopped if it has crossed by then, else with the state
+                    // before the crossing, which the next segment then finds
+                    let t = t_root.min(t1);
+                    let y = solver.interpolate(t).map_err(err)?;
+                    push(&mut out, &mut row, t, &y);
+                    out.stopped = t_root <= t1 || {
+                        let end = &out.y[out.y.len() - n..];
+                        problem.eqn.roots(end, t1, &mut g_prev);
+                        g_prev[idx] >= 0.0
+                    };
                     return Ok(out);
                 }
             }
@@ -1490,6 +1542,31 @@ mod tests {
         assert!(r.t.len() > 100);
         assert!(r.t.windows(2).all(|w| w[1] - w[0] <= 0.005 + 1e-12));
         assert_eq!(*r.t.last().unwrap(), 0.5);
+    }
+
+    #[test]
+    fn the_newton_failure_limit_is_per_step() {
+        // an IPSG on the axon every 3 ms, with no breakpoint at the onsets:
+        // most cost a Newton failure the step recovers from, 7 in the run
+        let mut table = events_table();
+        let each = |v: f64| vec![v; 10];
+        table.t = (1..=10).map(|i| 3.0 * f64::from(i)).collect();
+        table.k = vec![10; 10];
+        (table.g, table.e_rev) = (each(30.0), each(-80.0));
+        (table.rise, table.decay) = (each(0.28), each(1.5));
+        table.inv_peak = each(2.5);
+        let mut it = Integrator::new(events_model(3.0)).unwrap();
+        it.problem.eqn.rhs.set_events(&table).unwrap();
+        let mut solve = |limit: usize| {
+            it.problem.ode_options.max_nonlinear_solver_failures = limit;
+            let ev = Events::default();
+            it.run(&state(), 0.0, 33.0, TOL, TOL, 1.0, H0, &ev)
+        };
+        let free = solve(usize::MAX).unwrap();
+        assert_eq!(solve(2).unwrap(), free);
+        // one step still cannot pass it
+        let e = solve(0).map(|r| r.t.len()).unwrap_err();
+        assert!(e.0.contains("nonlinear solver failures (1)"), "{}", e.0);
     }
 
     #[test]
@@ -2254,5 +2331,83 @@ mod tests {
         let free = Events::default();
         let e = it.run(&state(), t0, t0 + 1.0, TOL, TOL, 1e-9, H0, &free);
         assert!(e.unwrap_err().0.contains("max_step is too short"));
+    }
+
+    // --- a spike at the edge of a step (#242) --------------------------------
+
+    /// A spike event with its criterion on the margin of `y` at `axon_col`.
+    fn spike_on(y: &[f64], axon_col: usize) -> Events {
+        let factor = y[axon_col] - y[0];
+        let spike = Some(Spike { axon_col, factor });
+        Events {
+            spike,
+            settled: None,
+        }
+    }
+
+    #[test]
+    fn a_step_that_starts_on_the_criterion_stops_there_unless_it_falls() {
+        let y0 = two_y0(-68.0, -68.0);
+        let ev = spike_on(&y0, 1);
+        // a current into the axon raises the margin, one into the soma
+        // lowers it
+        for (loc, rises) in [(2.0, true), (1.0, false)] {
+            let rhs = two(loc, &spec("step", 0.0, 1e6, 5000.0));
+            let mut it = Integrator::new(rhs).unwrap();
+            // a first step of diffsol's, and a segment too short for one
+            for end in [5.5, 5.0 + 5e-14] {
+                let r = it
+                    .run_segments(&y0, &[5.0, end, 6.0], TOL, TOL, 0.1, H0, &ev)
+                    .unwrap();
+                if rises {
+                    assert!(r.stopped);
+                    assert_eq!((&r.t[..], &r.y[..]), (&[5.0][..], &y0[..]));
+                } else {
+                    assert!(r.t.len() > 2 && r.t.windows(2).all(|w| w[0] < w[1]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_crossing_just_past_t1_is_not_output_there() {
+        // at t = 1e5 diffsol passes t1 by up to 2.2e-9 rather than shorten a
+        // step, and its root there is as coarse
+        let (t0, y0) = (1e5, two_y0(-68.0, -68.0));
+        let rhs = two(2.0, &spec("step", 0.0, 1e6, 5000.0));
+        let mut it = Integrator::new(rhs).unwrap();
+        let mut run = |edges: &[f64], ev: &Events| {
+            it.run_segments(&y0, edges, TOL, TOL, 0.1, H0, ev).unwrap()
+        };
+        let free = run(&[t0, t0 + 0.2], &Events::default());
+        let d = two_diff(&free);
+        let k = (20..d.len()).find(|&k| d[k] > d[k - 1] + 0.01).unwrap();
+        let rate = (d[k] - d[k - 1]) / (free.t[k] - free.t[k - 1]);
+        let mut past = 0;
+        for over in [1.2e-9, 1.6e-9, 2.0e-9] {
+            let t1 = free.t[k] - over;
+            // the crossing: before t1, and after it inside the step
+            for at in [-0.5, 0.2, 0.5, 0.9] {
+                let factor = d[k] - rate * over * (1.0 - at);
+                let ev = Events {
+                    spike: Some(Spike {
+                        axon_col: 1,
+                        factor,
+                    }),
+                    settled: None,
+                };
+                let r = run(&[t0, t1], &ev);
+                assert_eq!(r.t[..k], free.t[..k]);
+                assert!(*r.t.last().unwrap() <= t1, "{over} {at}: {:?}", r.t);
+                assert!(r.t.windows(2).all(|w| w[0] < w[1]));
+                let reached = two_diff(&r).last().unwrap() - factor;
+                assert_eq!(r.stopped, reached >= 0.0, "{over} {at}: {reached}");
+                past += usize::from(!r.stopped);
+                // a crossing after t1 is the next segment's
+                let r = run(&[t0, t1, t0 + 0.2], &ev);
+                assert!(r.stopped && (r.t.last().unwrap() - t1).abs() < 1e-8);
+            }
+        }
+        assert!(past > 0 && past < 12, "{past}");
     }
 }

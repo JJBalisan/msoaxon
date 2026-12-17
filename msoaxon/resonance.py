@@ -415,8 +415,9 @@ def scan(
         maximum: True to find the largest key(fn(...)), False the
             smallest.
         kw: Keywords for fn.
-        workers: Processes for the independent runs (default: all CPUs;
-            1 runs in-process).
+        workers: Processes for the independent runs (default: all CPUs,
+            or 1 in a process that multiprocessing started; 1 runs
+            in-process).
         executor: An existing process pool to use instead.
         key: Maps fn's result to the number being extremised (abs for
             the impedance).
