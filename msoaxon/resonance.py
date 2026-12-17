@@ -752,6 +752,15 @@ def epsg_train_threshold_conductance(
     )
 
 
+# what best_frequency runs for the functions it names, so that the cell is
+# resolved, and warns, once (#317) and not for each frequency
+_ON_MODEL: tuple[tuple[Callable[..., Any], Callable[..., Any]], ...] = (
+    (soma_impedance, impedance),
+    (sine_threshold_current, sine_threshold),
+    (epsg_train_threshold_conductance, epsg_train_threshold),
+)
+
+
 def best_frequency(
     fn: Callable[..., float | complex],
     cell: models.Cell,
@@ -770,8 +779,16 @@ def best_frequency(
     epsg_train_threshold_conductance (key=abs for the impedance); see
     scan() for the rest.
     """
+    on: Any = cell
+    # by identity: a callback need not be hashable
+    on_model = next((m for c, m in _ON_MODEL if fn is c), None)
+    if on_model is not None:
+        fn = on_model
+        on, v0, node, model_kw = models._args(cell)
+        # dict() refuses a kw that sets one of these, as the cell does
+        kw = dict(v0=v0, node=node, model_kw=model_kw, **(kw or {}))
     return Scan(
-        **scan(fn, cell, freqs, maximum, kw, workers, executor, key, n_fine)
+        **scan(fn, on, freqs, maximum, kw, workers, executor, key, n_fine)
     )
 
 

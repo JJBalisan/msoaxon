@@ -23,6 +23,7 @@ from msoaxon import (
     measure,
     models,
     multi,
+    resonance,
     synaptic,
     two,
 )
@@ -477,6 +478,68 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
         )
         assert w.filename == __file__
     models._membrane.cache_clear()  # holds the made-up verdict
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize(
+    ("fn", "kw"),
+    [
+        (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
+        (resonance.sine_threshold_current, {"dur": 5.0, "rel_tol": 0.1}),
+        (
+            resonance.epsg_train_threshold_conductance,
+            {"dur": 5.0, "rel_tol": 0.1},
+        ),
+    ],
+)
+def test_best_frequency_warns_once(monkeypatch, fn, kw, workers):
+    """Once a frequency, and with workers only in them, on stderr."""
+    monkeypatch.setattr(multi, "_instability", lambda *args: "unstable")
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    models._membrane.cache_clear()
+    cell = models.Multi(membrane={"rebalance_rest": True})
+    freqs = (500.0, 600.0, 700.0)
+    found = []
+    (w,) = _warnings_of(
+        lambda cell: found.append(
+            resonance.best_frequency(
+                fn,
+                cell,
+                freqs,
+                maximum=True,
+                key=abs,
+                kw=kw,
+                workers=workers,
+                n_fine=0,
+            )
+        ),
+        cell,
+    )
+    assert w.filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", multi.UnstableRestWarning)
+        assert found[0].values == [fn(cell, f, **kw) for f in freqs]
+    models._membrane.cache_clear()  # holds the made-up verdict
+
+
+def test_best_frequency_still_takes_any_function():
+    got = resonance.best_frequency(
+        _peak_at_600, UNSTABLE, (500.0, 600.0, 700.0), maximum=True, workers=1
+    )
+    assert got.f_best == pytest.approx(600.0)
+    with pytest.raises(TypeError, match="v0"):
+        resonance.best_frequency(
+            resonance.soma_impedance,
+            models.Two(),
+            (500.0,),
+            maximum=True,
+            kw={"v0": -60.0},
+        )
+
+
+def _peak_at_600(cell, f):
+    assert cell is UNSTABLE
+    return -((f - 600.0) ** 2)
 
 
 def test_batch_fails_each_row_of_an_unstable_multi():

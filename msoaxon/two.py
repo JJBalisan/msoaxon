@@ -1373,6 +1373,9 @@ def _warn_if_unstable(
         )
 
 
+_REST_KW = frozenset(inspect.signature(get_params).parameters) - {"model_type"}
+
+
 def warn_rest(
     v0: float, node: int, input_node: int, model_kw: dict[str, Any]
 ) -> None:
@@ -1384,17 +1387,12 @@ def warn_rest(
         input_node: Where the stimulus enters, 1-indexed.
         model_kw: two_cpt's other keywords.
     """
-    names = inspect.signature(get_params).parameters
     P = get_params(
         v0,
         node,
         input_node,
         model_kw.get("model_type", "active-full"),
-        **{
-            k: v
-            for k, v in model_kw.items()
-            if k in names and k != "model_type"
-        },
+        **{k: v for k, v in model_kw.items() if k in _REST_KW},
     )
     s = _common.stimulus("step", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     _warn_if_unstable(P, s, node, v0)
