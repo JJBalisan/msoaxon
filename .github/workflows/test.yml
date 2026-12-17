@@ -33,6 +33,9 @@ jobs:
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          # every cache here is saved from main only: pytest-fast says why
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       # same ruff as .pre-commit-config.yaml
       - run: uvx ruff@0.16.10 format --check .
       - run: uvx ruff@0.16.10 check .
@@ -52,6 +55,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       # the slow script tests don't depend on the Python version: run them on 3.12 only
@@ -81,6 +85,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run pytest -q -m "not slow"
@@ -101,6 +106,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run pytest -q -m "not slow"
@@ -117,19 +123,24 @@ jobs:
   # once, on ubuntu-24.04.
   pytest-fast:
     runs-on: ${{ matrix.os }}
+    # room for a build from scratch: a pull request that changes the compiler
+    # or a dependency cannot save a cache for its next push
     timeout-minutes: ${{ matrix.timeout }}
+    env:
+      # smaller debug builds in the cache; backtraces keep their line numbers
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, timeout: 15, lint: true, pytest-args: ""}
-          - {os: macos-26, timeout: 15, lint: true, pytest-args: ""}
+          - {os: ubuntu-24.04, timeout: 25, lint: true, pytest-args: ""}
+          - {os: macos-26, timeout: 25, lint: true, pytest-args: ""}
           # the slow script tests are OS-independent (see pytest-windows)
           - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
-          - {os: ubuntu-24.04-arm, timeout: 15, lint: false, pytest-args: ""}
+          - {os: ubuntu-24.04-arm, timeout: 25, lint: false, pytest-args: ""}
           # the runner most likely to disappear; built and smoke-tested in
           # wheels-macos.yml too
-          - {os: macos-15-intel, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
+          - {os: macos-15-intel, timeout: 35, lint: false, pytest-args: '-m "not slow"'}
     steps:
       - uses: actions/checkout@v7
       # the toolchain is pinned (rust/rust-toolchain.toml says why); the
@@ -138,21 +149,26 @@ jobs:
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
-      # diffsol makes a clean build ~100 s (#109). rust-cache hashes each
-      # workspace's Cargo.lock into its key (the explicit key repeats them
-      # so a lock bump visibly misses); uv sync below builds the extension
-      # in rust/target too. cache-on-failure keeps a red first run's build.
+      # diffsol makes a clean build minutes long (#109). rust-cache's own key
+      # has the compiler, the CARGO_* settings and each Cargo.lock without our
+      # own crates' versions, so a version bump still hits. Don't add a hash
+      # of Cargo.lock to it: that made every bump build from scratch (#230).
+      # Our own crates are never in the cache: they are compiled every time.
+      # Saved from main only: no other branch can read a pull request's copy,
+      # and those filled GitHub's 10 GB. Pull requests and tags read main's.
+      # Never saved half-built (a job cancelled while compiling): it would be
+      # restored as complete and never replaced. See "The Rust builds are done".
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: |
             rust
             prototype/diffsol-real
-          key: ${{ hashFiles('rust/Cargo.lock', 'prototype/diffsol-real/Cargo.lock') }}
-          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
       - if: matrix.lint
         run: cargo fmt --check
@@ -195,7 +211,13 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: cargo test --release
         working-directory: prototype/diffsol-real
+      # builds the extension, in rust/target too
       - run: uv sync --locked --extra fast
+      # rust-cache saves after a red job only if this is set: from here on its
+      # cache is whole, so failing tests don't cost the next run a cold build
+      - name: The Rust builds are done
+        shell: bash
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
       # bit-identical to the numpy reference on this runner? The self-check
       # per port (differing states, states compared, largest relative
       # difference), then one threshold search in both modes
@@ -250,6 +272,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
       - run: uv sync --locked
       - uses: actions/download-artifact@v8
