@@ -190,6 +190,20 @@ pub struct Events {
     pub settled: Option<Settled>,
 }
 
+impl Events {
+    /// Rejects an event on a column that is not one of the `nv` voltages.
+    pub fn check(&self, nv: usize) -> Result<(), CoreError> {
+        let cols = [
+            self.spike.map(|s| s.axon_col),
+            self.settled.map(|s| s.axon_col),
+        ];
+        match cols.into_iter().flatten().find(|&col| col >= nv) {
+            Some(col) => Err(CoreError(format!("axon_col={col} is not in 0..{nv}"))),
+            None => Ok(()),
+        }
+    }
+}
+
 /// One segment's output.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
@@ -890,7 +904,8 @@ impl<R: Model> Integrator<R> {
     ///
     /// Where t1 is too close for diffsol to step to (two breakpoints that
     /// nearly coincide, or the rest after a hop), one Euler step ends the
-    /// run (`Eqn::short_step`). A `max_step` that short is an error.
+    /// run (`Eqn::short_step`). A `max_step` that short is an error. So
+    /// is an event on a column that is no voltage (`Events::check`).
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -910,6 +925,7 @@ impl<R: Model> Integrator<R> {
                 y0.len()
             )));
         }
+        events.check(self.problem.eqn.rhs.nv())?;
         if t1.partial_cmp(&t0) != Some(std::cmp::Ordering::Greater) {
             return Err(CoreError(format!("need t0 < t1, got {t0}, {t1}")));
         }
@@ -2566,6 +2582,25 @@ mod tests {
             let r = line(&Line(dv, dv), 0.0, &[0.0, 1.0], 0.0, H0, &ev);
             assert!(r.stopped && (end(&r).0 - 0.3).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn an_event_on_a_column_that_is_no_voltage_is_an_error() {
+        // the two-compartment model has 2 voltages among its 11 states
+        let mut it = Integrator::new(two(1.0, &TwoStimSpec::default())).unwrap();
+        let y0 = two_y0(-60.0, -60.0);
+        let ev = both_events(10.0, 0.0, 5.0);
+        for col in [2, 10, 11] {
+            let (mut spike, mut settled) = (ev, ev);
+            spike.spike.as_mut().unwrap().axon_col = col;
+            settled.settled.as_mut().unwrap().axon_col = col;
+            for ev in [spike, settled] {
+                let e = it.run(&y0, 0.0, 1.0, TOL, TOL, 0.5, H0, &ev);
+                let want = format!("axon_col={col} is not in 0..2");
+                assert_eq!(e.unwrap_err().to_string(), want);
+            }
+        }
+        assert!(it.run(&y0, 0.0, 1.0, TOL, TOL, 0.5, H0, &ev).is_ok());
     }
 
     #[test]

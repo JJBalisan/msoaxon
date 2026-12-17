@@ -916,19 +916,9 @@ impl Integrator {
                 threshold,
             }),
         };
-        for col in [
-            events.spike.map(|s| s.axon_col),
-            events.settled.map(|s| s.axon_col),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if col >= n {
-                return Err(PyValueError::new_err(format!(
-                    "axon_col={col} is not in 0..{n}"
-                )));
-            }
-        }
+        events
+            .check(n)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         if edges.len() < 2 {
             return Err(PyValueError::new_err(format!(
                 "need two edges or more, got {}",
