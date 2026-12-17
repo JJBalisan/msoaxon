@@ -15,10 +15,10 @@ pub use msoaxon_core::{
 };
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
-use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
-use std::collections::HashMap;
+use std::collections::{HashMap, TryReserveError};
 use std::sync::{Arc, LazyLock, Mutex};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
@@ -29,6 +29,23 @@ fn py_err(e: core::CoreError) -> PyErr {
 
 fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {
     a.as_array().to_vec()
+}
+
+/// A copy of `x` with no spare capacity, or the error where `to_vec` would
+/// abort the process.
+fn try_copy(x: &[f64]) -> Result<Vec<f64>, TryReserveError> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(x.len())?;
+    v.extend_from_slice(x);
+    Ok(v)
+}
+
+/// Python's `MemoryError` for an array of `n` floats, as numpy words it.
+fn no_memory(n: usize) -> PyErr {
+    let mib = n as f64 * 8.0 / f64::from(1 << 20);
+    PyMemoryError::new_err(format!(
+        "Unable to allocate {mib:.3} MiB for an array of {n} floats"
+    ))
 }
 
 /// `f(t, x)` of either right-hand side, as a new array.
@@ -508,16 +525,21 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
 type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
-/// `RunArrays` of copies of a run's t and y (`n` states).
-fn run_arrays<'py>(
-    py: Python<'py>,
-    t: &[f64],
-    y: &[f64],
-    stopped: bool,
-    n: usize,
-) -> PyResult<RunArrays<'py>> {
-    let y = PyArray1::from_slice(py, y).reshape([t.len(), n])?;
-    Ok((PyArray1::from_slice(py, t), y, stopped))
+/// `v` as numpy should hold it: without the spare capacity that growing left,
+/// which the array would keep for life. If that copy does not fit, `v` as it is.
+fn fitted(v: Vec<f64>) -> Vec<f64> {
+    if v.capacity() == v.len() {
+        return v;
+    }
+    try_copy(&v).unwrap_or(v)
+}
+
+/// A run as `RunArrays` (`n` states). numpy takes the vectors over: copying
+/// them through `PyArray1::from_slice` panics when memory is short (#265).
+fn run_arrays(py: Python<'_>, run: integrate::Run, n: usize) -> PyResult<RunArrays<'_>> {
+    let n_t = run.t.len();
+    let y = PyArray1::from_vec(py, fitted(run.y)).reshape([n_t, n])?;
+    Ok((PyArray1::from_vec(py, fitted(run.t)), y, run.stopped))
 }
 
 /// An "Events" table's columns: t, k, g, rise, decay, inv_peak, e_rev.
@@ -573,7 +595,7 @@ impl Integrator {
     ) -> PyResult<RunArrays<'py>> {
         let n = y0.len()?;
         let (run, _) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
-        run_arrays(py, &run.t, &run.y, run.stopped, n)
+        run_arrays(py, run, n)
     }
 
     /// run_segments, read out as `_solve.spike_decision` reads its (t, y):
@@ -763,7 +785,14 @@ impl Integrator {
         let run = py
             .allow_threads(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
             .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-        run_arrays(py, &run.t, &run.y, run.stopped, n)
+        // the cache keeps its run, so the caller's arrays are copies
+        let copy = |x: &[f64]| try_copy(x).map_err(|_| no_memory(x.len()));
+        let run = integrate::Run {
+            t: copy(&run.t)?,
+            y: copy(&run.y)?,
+            stopped: run.stopped,
+        };
+        run_arrays(py, run, n)
     }
 
     /// `coincidence.trial_spikes`' runs in one call: for each table (the
@@ -1036,12 +1065,14 @@ fn find_spikes<'py>(
         soma,
     };
     let spikes = py.allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead));
-    let times: Vec<Vec<f64>> = spikes.iter().map(|s| s.times.clone()).collect();
-    let times = if times.is_empty() {
-        PyArray2::zeros(py, [0, n], false)
-    } else {
-        PyArray2::from_vec2(py, &times)?
-    };
+    let mut times = Vec::new();
+    times
+        .try_reserve_exact(spikes.len() * n)
+        .map_err(|_| no_memory(spikes.len() * n))?;
+    for s in &spikes {
+        times.extend_from_slice(&s.times);
+    }
+    let times = PyArray1::from_vec(py, times).reshape([spikes.len(), n])?;
     Ok((
         spikes.iter().map(|s| s.compartment).collect(),
         spikes.iter().map(|s| s.time).collect(),
