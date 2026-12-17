@@ -40,13 +40,12 @@ page's tables in native mode, each number against the one printed here (#28):
 1412 comparisons, 1396 of numbers and 16 of places that print "none" or the like.
 A number may be off by the tolerance approved for its quantity plus half a unit
 of its last printed digit; one without an approved tolerance has that half
-alone. Three printed numbers are further off and are listed in the script
-(`KNOWN`), each with its reason and the narrow range it may lie in: the
-soma-density dendrites' spike at twice rheobase, 26.1 mV, in two tables, and the
-EPSP ratio 1.02 at 200 Ω cm. Spike counts at fixed seeds have to equal those that
-exact mode gave (`tests/published_counts.json`). The script fails on anything
-else, and lists the numbers that would print differently. It takes about 7
-minutes with two workers; `--reuse` compares the results of an earlier run
+alone. A printed number further off than that has to be listed in the script
+(`KNOWN`) with its reason, its printed value and the narrow range the new one may
+lie in. Spike counts at fixed seeds have to equal those that exact mode gave
+(`tests/published_counts.json`). The script fails on anything else, and lists
+the numbers that would print differently. It takes about 7 minutes with two
+workers; `--reuse` compares the results of an earlier run
 again. It does not check the running text, row and column labels, other
 authors' numbers, timings and the tables it does not name.
 
