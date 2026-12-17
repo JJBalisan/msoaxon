@@ -305,7 +305,8 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
 and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
-`membrane()`'s do (#246).
+`membrane()`'s do (#246). `gh` (nS) fixes the h conductance in place of the h
+fractions (below, and "Whole-cell h and KHT presets").
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -366,10 +367,21 @@ at -68 mV in both):
   components, 26 ms (74%) and 190 ms (their Fig. 5C).
 - No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
   and no midpoint is corrected for temperature.
-- **In `two_cpt` both h presets are gating only.** That model shares a fixed
-  resting conductance out between the currents, so the h fractions stay and
-  g_h1 and g_h2 fall by the ratio of the open fractions at v0: at node 3 and
-  -68 mV, g_h1 is 50 nS with Khurana's curve, not 70.
+- **In `two_cpt`, `KHURANA_2012_H` sets the same 70 nS** (`gh=70`),
+  at every v0. It is a whole-cell value, so it is the soma's and the
+  axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at
+  node 5, whose axon has no h, 70 and 0.
+- **That moves the two-compartment model off its calibration.** It otherwise
+  shares a fixed resting conductance out between the currents; `gh` stands
+  outside it. At node 3 the soma's resting conductance is 99 nS by default; it
+  becomes 114 nS with Khurana's preset at -68 mV and 92 at -58. Input
+  resistance, time constant, threshold and spike height move with it; rest
+  stays at v0, because the resting current is subtracted. `r1` and `tau_est`
+  are then no longer the passive model's input resistance and time constant.
+- **`BAUMANN_2013_VENTRAL_H` is gating only in `two_cpt`:** the h fractions
+  stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
+  resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`
+  given without `gh`.
 
 `NABEL_2019_KHT` (both modules) is the KHT gate of Nabel et al. 2019
 ([doi](https://doi.org/10.3389/fncel.2019.00038)), Methods, "Compartmental
@@ -1207,6 +1219,7 @@ same bits as before.
 | `gNa2` | axonal Na conductance [nS] | ≥ 0 |
 | `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
 | `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
+| `gh` | fixed maximal h conductance [nS] of both compartments together, in place of the one `h1` and `h2` give (passing both is an error), split between them as that is; default `None`. Its resting current is subtracted and the leak keeps its value, so rest stays at v0 and the resting conductance does not stay at the calibrated total (#246) | ≥ 0 |
 | `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see "Somatic spike" | finite |
 | `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
 
