@@ -15,6 +15,7 @@ import sys
 
 import matplotlib.image
 import pytest
+import script_env
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -33,7 +34,7 @@ def run_script(name, *args):
         [sys.executable, str(REPO / "scripts" / name), *map(str, args)],
         capture_output=True,
         text=True,
-        env={"MPLBACKEND": "Agg", "PATH": ""},
+        env=script_env.script_env(),
         check=False,
     )
     assert r.returncode == 0, r.stderr
