@@ -63,7 +63,7 @@ jobs:
           # failed at the check of the other jobs, or for want of the file that
           # the dropped job makes.
           case "$gate:$file" in
-            :* | "Every needed job succeeded:"* | "Each data file can be read:yes") ;;
+            :* | "Every needed job succeeded:"* | "No data file is missing:yes") ;;
             *) leave "coverage has a problem of its own ($gate)" ;;
           esac
           # Last, so that little time is left for a newer push; a push between
