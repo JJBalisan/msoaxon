@@ -22,6 +22,8 @@ pub const EPSG_TAIL: f64 = 20.0;
 /// `_solve.SETTLED_FRACTION`: a settled stop needs axon - soma below this
 /// fraction of the criterion.
 pub const SETTLED_FRACTION: f64 = 0.5;
+/// `_solve.SETTLED_BELOW`: and every voltage below this [mV].
+pub const SETTLED_BELOW: f64 = -50.0;
 /// `_solve.SPIKE_TEST_FRACTION`: a stopped run spiked when axon - soma ends
 /// above this fraction of the criterion.
 pub const SPIKE_TEST_FRACTION: f64 = 0.75;
@@ -58,16 +60,20 @@ pub const PEAK_FRAC: f64 = 0.5;
 /// `initiation.PAD`: the samples on each side of a window that its spline
 /// goes through.
 pub const PAD: usize = 8;
+/// `initiation.STAND_OUT`: a slope peak counts if it stands out by more than
+/// this share of the reference's steepest rise.
+pub const STAND_OUT: f64 = 1e-7;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 18] = [
+pub const ALL: [(&str, f64); 20] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
     ("_solve.RAMP_RISE", RAMP_RISE),
     ("_solve.EPSG_TAIL", EPSG_TAIL),
     ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),
+    ("_solve.SETTLED_BELOW", SETTLED_BELOW),
     ("_solve.SPIKE_TEST_FRACTION", SPIKE_TEST_FRACTION),
     ("_bisect.HEDGE", HEDGE),
     ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
@@ -80,4 +86,5 @@ pub const ALL: [(&str, f64); 18] = [
     ("initiation.LAG", LAG),
     ("initiation.PEAK_FRAC", PEAK_FRAC),
     ("initiation.PAD", PAD as f64),
+    ("initiation.STAND_OUT", STAND_OUT),
 ];

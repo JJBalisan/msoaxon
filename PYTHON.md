@@ -785,7 +785,8 @@ reads; Rust evaluates the same functions as root functions, stops on a rising
 crossing only (solve_ivp's `direction = 1`) and returns the state interpolated
 at the root, which lies inside the last accepted step (that step's end is not
 output, as in solve_ivp). The settled stop keeps the strict "every dV < 0",
-and asks that axon − soma does not grow (#279).
+and asks that axon − soma does not grow (#279) and that every voltage is below
+−50 mV (#293).
 With no input it can therefore fire right at `t_off` in a run that scipy
 integrated to `t_end`: the same answer, an earlier stop.
 
@@ -1017,10 +1018,21 @@ reference these are history; they are not reverted.
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
 - **Settled stop:** searches end a non-spiking run once the input is over, every
-  voltage falls and axon − soma is small and does not grow (`STOP_WHEN_SETTLED`
-  in `msoaxon/_dispatch.py`; the single-run models leave it off). That is a
-  heuristic: a late rebound after a strong step can escape it (#293). It stays: in the search benchmark it changed
-  0 of 365 spike decisions, for about 6% less solver time.
+  voltage falls and is below −50 mV, and axon − soma is small and does not grow
+  (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`; the single-run models leave it
+  off). That is a heuristic, not a proof that no spike can follow. The cutoff
+  (`_solve.SETTLED_BELOW`) is there because a depolarised cell can rebound
+  milliseconds after a strong step (#293). With it, random sweeps of 807,700
+  decisions in native mode (all model types, steps up to 100 nA, criteria from
+  2.5 to 40 mV) found none that differs from the full run's. It costs
+  45-compartment `active-sodium` cells solver steps, as they linger above −50
+  mV: at node 3 and −68 mV about twice as many for a pair threshold or a window
+  and 10% more for a rheobase. In the other model types' default
+  pair, window and rheobase searches, at −68 and −58 mV, it costs 3.4% at most;
+  the search benchmark's ramps, up to 15 nA, take 13% more and the whole
+  benchmark 1% more. While any voltage is at −50 mV or above, a run does not
+  stop as settled. The stop stays: in the search benchmark it changed 0 of 365
+  spike decisions, for about 6% less solver time.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays

@@ -54,6 +54,7 @@ from msoaxon import (
     _solve,
     measure,
     models,
+    multi,
     synaptic,
 )
 
@@ -1490,6 +1491,7 @@ def _probability_events(
 
 # spike_height() results, keyed on _height_key(); failures are not stored
 _HEIGHTS: dict[tuple[Any, ...], float] = {}
+_HEIGHTS_SIZE = 256  # oldest dropped first: the keys hold whole cells
 
 
 def _frozen(name: str, value: object) -> object:
@@ -1527,7 +1529,14 @@ def _height_key(
 ) -> tuple[Any, ...]:
     """Names everything that shapes spike_height()'s runs, hashably."""
     # the mode the runs will use, not the one asked for
-    model_kw = {**model_kw, "mode": _fast.effective(model_kw.get("mode"))}
+    mode = _fast.effective(model_kw.get("mode"))
+    model_kw = {**model_kw, "mode": mode}
+    # a copy, or a cell changed since, may have kept its key (#294)
+    contents = [
+        (k, multi._contents(v, jac=mode != "native"))
+        for k, v in model_kw.items()
+        if isinstance(v, multi.Morphology | multi.Membrane)
+    ]
     return (
         model,
         int(node),
@@ -1537,6 +1546,7 @@ def _height_key(
         int(input_node),
         input_node2,
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
+        tuple(sorted(contents)),
     )
 
 
@@ -1562,8 +1572,8 @@ def spike_height(
     calibration (model EPSG). It costs one threshold search plus one run,
     and is cached per configuration: the model, node, v0, EPSG kinetics,
     stimulus sites and every model keyword (a morphology or membrane by
-    its key, not by identity), since variants such as dendrites or a KLT
-    block change the spike.
+    its key and contents, not by identity), since variants such as dendrites
+    or a KLT block change the spike.
 
     Args:
         model: "multi" or "two".
@@ -1633,6 +1643,8 @@ def spike_height(
         **kw,
     )
     axon = _dispatch.axon_column(model, node)
+    if len(_HEIGHTS) >= _HEIGHTS_SIZE:
+        _HEIGHTS.pop(next(iter(_HEIGHTS)))
     _HEIGHTS[key] = float((x[:, axon] - x[:, 0]).max())
     return _HEIGHTS[key]
 
