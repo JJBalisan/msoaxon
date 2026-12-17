@@ -557,6 +557,16 @@ def rust_or_skip(python):
     return pytest.importorskip("msoaxon_fast").lowest_crossing
 
 
+class Flat(Ranges):
+    """Ranges whose silent peak is 0.9 of the level everywhere."""
+
+    def __init__(self, *ranges):
+        super().__init__(math.inf, *ranges)
+
+    def __call__(self, x):
+        return (True, LEVEL) if super().__call__(x)[0] else (False, 0.9 * LEVEL)
+
+
 def six_points_fire(fake, x):
     """The rule itself, at the value a search returned."""
     return all(fake(x * (1 + j / 5 * W))[0] for j in range(6))
@@ -565,7 +575,7 @@ def six_points_fire(fake, x):
 @pytest.mark.parametrize("python", [True, False])
 def test_the_value_returned_passes_the_width_test_itself(python):
     """The edge of the range moved down over a gap after the test."""
-    fake = Ranges(1e9, (99.002, 99.0217), (99.0237, 200.0))
+    fake = Flat((99.002, 99.0217), (99.0237, 200.0))
     got = rust_or_skip(python)(fake, 100.0, 200.0, 1e-7, LEVEL)
     assert 99.0237 <= got <= 99.0237 * (1 + 1e-7)
     assert six_points_fire(fake, got)
@@ -575,14 +585,14 @@ def test_the_value_returned_passes_the_width_test_itself(python):
 @pytest.mark.parametrize("guess", [50.0, 99.4, 99.96, 100.0])
 def test_a_known_firing_value_bounds_the_search_on_upwards(guess, python):
     """guess=100 gave inf: the step up from 99.42 went past the ceiling."""
-    fake = Ranges(1e9, (99.38, 99.42), (99.95, 200.0))
+    fake = Flat((99.38, 99.42), (99.95, 200.0))
     got = rust_or_skip(python)(fake, guess, 100.0, 1e-3, LEVEL)
     assert 99.95 <= got <= 99.95 * (1 + _bisect.EDGE_TOL)
 
 
 def test_a_wide_range_just_below_a_silent_ceiling_is_found():
     """The step up passes over it and the ceiling itself is silent."""
-    fake = Ranges(1e9, wide(99.5, 2))
+    fake = Flat(wide(99.5, 2))
     assert 99.5 <= lowest(fake, guess=99.4, ceiling=100.0) <= 99.51
     assert lowest(fake, guess=99.4, ceiling=99.4) == math.inf
 
@@ -631,9 +641,9 @@ def random_ranges(rng):
 def test_random_ranges_give_what_the_rule_says(seed, python):
     """Whatever rel_tol, guess and ceiling are, inside ranges or not."""
     search, rng = rust_or_skip(python), np.random.default_rng(seed)
-    for _ in range(60):
+    for _ in range(200):
         ranges = random_ranges(rng)
-        fake = Ranges(math.inf, *ranges)
+        fake = Flat(*ranges)
         middles = [(a + min(b, 1.01 * a)) / 2 for a, b in ranges]
         starts = [a * (1 + 1e-9) for a, _ in ranges]
         ends = [b * (1 + 1e-6) for _, b in ranges if b < math.inf]
