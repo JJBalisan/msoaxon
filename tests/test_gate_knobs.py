@@ -6,7 +6,9 @@ knobs, and a whole run against the same run through the unchanged default
 membrane. The golden traces (tests/test_golden.py) pin the rest.
 """
 
+import copy
 import dataclasses
+import pickle
 import warnings
 
 import numpy as np
@@ -380,3 +382,111 @@ def test_the_error_for_a_plain_morphology_says_what_to_pass():
         multi.mso_axon(
             "step", 2, 4, 0.0, 3, "active-full", 3, -68.0, 1, mem=a, morph=D
         )
+
+
+@pytest.mark.parametrize("name", ["ais_cap_scale", "ais_leak_scale"])
+def test_a_second_ais_scale_is_refused(name):
+    """It was applied twice without a word (#304)."""
+    a = multi.membrane(-68.0, **{name: 1.5})
+    with pytest.raises(ValueError, match=name):
+        multi.membrane(-68.0, morph=a.morph, **{name: 1.5})
+    again = multi.membrane(-68.0, morph=a.morph, ih_density_scale=2.0)
+    with pytest.raises(ValueError, match=name):  # nested in another key
+        multi.membrane(-68.0, morph=again.morph, **{name: 1.5})
+    np.testing.assert_array_equal(again.morph.cap, a.morph.cap)
+    np.testing.assert_array_equal(again.morph.g_lk, a.morph.g_lk)
+
+
+@pytest.mark.parametrize("kind", ["chord", "slope"])
+def test_a_second_klt_to_leak_is_refused(kind):
+    """The leak was in twice (#304)."""
+    a = multi.membrane(-68.0, klt_to_leak=kind, ais_cap_scale=1.5)
+    with pytest.raises(ValueError, match="klt_to_leak"):
+        multi.membrane(-68.0, morph=a.morph, klt_to_leak=kind)
+    t, _ = multi.mso_axon(
+        "step", 2, 4, 0.0, 3, "active-full", 3, -68.0, 1, mem=a, morph=a.morph
+    )
+    assert t[-1] == 3
+
+
+def unpickled(x):
+    return pickle.loads(pickle.dumps(x))  # noqa: S301
+
+
+COPIES = {
+    "same": lambda m: m,
+    "own-key": lambda m: dataclasses.replace(m, key="my-copy"),
+    "copy": lambda m: copy.copy(dataclasses.replace(m, key="my-copy")),
+    "deepcopy": lambda m: copy.deepcopy(dataclasses.replace(m, key="a")),
+    "pickle": lambda m: unpickled(dataclasses.replace(m, key=("ais", 1))),
+}
+
+
+@pytest.mark.parametrize("how", COPIES)
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"ais_cap_scale": 1.5},
+        {"ais_leak_scale": 1.5},
+        {"ih_density_scale": 2.0},
+        {"klt_to_leak": "chord"},
+        {"temperature": 37.0},
+    ],
+    ids=lambda kw: next(iter(kw)),
+)
+def test_a_copy_still_holds_what_was_applied(setting, how):
+    """A key of its own hid the setting, which was applied twice (#304)."""
+    name = next(iter(setting))
+    a = multi.membrane(-68.0, **setting).morph
+    # nested: another setting on top, then the copy
+    b = a
+    if name != "temperature":  # which refuses any second membrane
+        extra = "ais_cap_scale" if name != "ais_cap_scale" else "klt_to_leak"
+        on_top = {extra: 1.2 if extra == "ais_cap_scale" else "slope"}
+        b = multi.membrane(-68.0, morph=a, **on_top).morph
+    for morph in (a, b):
+        with pytest.raises(ValueError, match="already holds"):
+            multi.membrane(-68.0, morph=COPIES[how](morph), **setting)
+
+
+@pytest.mark.parametrize("key", [("ais", 1), ("channels",), ("klt_to_leak",)])
+def test_a_key_is_only_a_label(key):
+    """("ais", 1) raised IndexError: the key was read for its settings."""
+    setting = {
+        "ais_cap_scale": 1.5,
+        "klt_to_leak": "chord",
+        "ih_density_scale": 2.0,
+    }
+    mine = dataclasses.replace(multi.LUMPED, key=key)
+    got = multi.membrane(-68.0, morph=mine, **setting)
+    want = multi.membrane(-68.0, **setting)
+    for name in ("cap", "g_lk", "g_h"):
+        np.testing.assert_array_equal(
+            getattr(got.morph, name), getattr(want.morph, name)
+        )
+    np.testing.assert_array_equal(got.vlk, want.vlk)
+
+
+def test_a_copy_with_fresh_arrays_can_say_so():
+    a = multi.membrane(-68.0, ais_cap_scale=1.5).morph
+    fresh = dataclasses.replace(
+        a, key="fresh", cap=multi.LUMPED.cap, applied=multi.Applied()
+    )
+    b = multi.membrane(-68.0, morph=fresh, ais_cap_scale=1.5)
+    np.testing.assert_array_equal(b.morph.cap, a.cap)
+
+
+def test_one_order_of_settings_gives_one_morphology():
+    """In one call or in two, the record is the same, and so == holds."""
+    first = multi.membrane(-68.0, ih_density_scale=2.0).morph
+    two = multi.membrane(-68.0, morph=first, ais_cap_scale=1.5).morph
+    one = multi.membrane(-68.0, ih_density_scale=2.0, ais_cap_scale=1.5).morph
+    assert one == two and hash(one) == hash(two)
+    assert one.applied == multi.Applied(ih_density_scale=2.0, ais_cap_scale=1.5)
+    d = multi.with_dendrites()
+    kht = multi.membrane(-68.0, morph=d, dendrite_kht_scale=2.0)
+    again = multi.membrane(-68.0, morph=kht.morph, soma_kht_density=0.2)
+    assert again.morph.applied.changed() == (
+        ("dendrite_kht_scale", 2.0),
+        ("soma_kht_density", 0.2),
+    )

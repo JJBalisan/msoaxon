@@ -3,16 +3,20 @@
 """
 
 import dataclasses
+import inspect
 
 import numpy as np
 import pytest
 
 from msoaxon import (
+    Multi,
+    _bisect,
     _common,
     _dispatch,
     coincidence,
     constants as C,
     multi,
+    somatic,
     synaptic,
     two,
 )
@@ -328,3 +332,91 @@ def test_bundle_arrays_are_read_only(bundle):
         assert not a.flags.writeable
         with pytest.raises(ValueError, match="read-only"):
             a[...] = 0
+
+
+def test_describe_names_every_membrane_setting():
+    """A setting left out of the message would hide why a cell fires (#302)."""
+    other = {
+        "morph": None,
+        "axon_rest": -67.0,
+        "rebalance_rest": True,
+        "klt_to_leak": "chord",
+        "soma_na_vhalf": -70.0,
+        "ih_vhalf": -70.0,
+        "na_act_vhalf": -40.0,
+        "dendrite_klt_scale": 0.5,
+        "temperature": 34.0,
+        "ih_tau_fit": multi.C.IH_TAU_DORSAL_BAUMANN_2013[:3] + (700.0,),
+        "kht_vhalf": -20.0,
+        "kht_power": 2,
+        "kht_tau": 1.0,
+    }
+    knobs = inspect.signature(multi.membrane).parameters
+    d = multi.with_dendrites()
+
+    def text(**kw):
+        m = multi.membrane(-68.0, morph=d, **kw)
+        return _dispatch.describe("multi", 3, -68.0, mem=m)
+
+    for name in set(knobs) - {"v0", "morph"}:
+        value = other.get(name, 1.5)
+        base = {"rebalance_rest": True} if name == "axon_rest" else {}
+        assert text(**base, **{name: value}) != text(**base), name
+    both = text(ais_cap_scale=1.5, ais_leak_scale=2.0, klt_to_leak="slope")
+    assert both.endswith(
+        "ais_cap_scale=1.5, ais_leak_scale=2.0, klt_to_leak='slope')"
+    )
+
+
+def test_a_firing_cell_with_m_current_raises_the_documented_error():
+    cell = Multi(
+        membrane={
+            "soma_klt_scale": 0.0,
+            "ais_klt_scale": 0.0,
+            "ais_m_density": 0.01,
+        }
+    )
+    with pytest.raises(_bisect.FiresWithoutInputError, match="kv7="):
+        somatic.rheobase_current(cell)
+
+
+def test_describe_tells_the_morphologys_settings_from_the_membranes():
+    """An inherited setting showed as 1.0, or as this membrane's (#302)."""
+    held = {
+        "ih_density_scale": 2.0,
+        "ais_leak_scale": 1.5,
+        "klt_to_leak": "chord",
+    }
+    morph = multi.membrane(-68.0, **held).morph
+    own_key = dataclasses.replace(morph, key="mine")
+    holds = (
+        "morph=<holds ih_density_scale=2.0, ais_leak_scale=1.5, "
+        "klt_to_leak='chord'>"
+    )
+    for m in (morph, own_key):
+        mem = multi.membrane(-68.0, morph=m, ais_cap_scale=1.2)
+        assert mem.g_klt.any()  # KLT is active again
+        text = _dispatch.describe("multi", 3, -68.0, mem=mem)
+        assert text.endswith(
+            "q10_conductance=2.0, ais_cap_scale=1.2, klt_to_leak=None, "
+            f"{holds})"
+        )
+        assert "ih_density_scale=1.0" in text  # what this membrane sets
+        # a morphology without a membrane
+        alone = _dispatch.describe("multi", 3, -68.0, None, m)
+        assert alone == f"'multi', node=3, v0=-68.0, {holds}"
+    assert "morph" not in _dispatch.describe(
+        "multi", 3, -68.0, None, multi.LUMPED
+    )
+
+
+@pytest.mark.parametrize("membrane", [{"soma_na_vhalf": -62.5}, None])
+def test_the_error_names_what_the_morphology_holds(membrane):
+    morph = multi.membrane(-68.0, ih_density_scale=2.0).morph
+    # without KLT the cell fires on its own
+    morph = dataclasses.replace(morph, key="no KLT", g_klt=0.0 * morph.g_klt)
+    cell = Multi(morph=morph, membrane=membrane)
+    with pytest.raises(
+        _bisect.FiresWithoutInputError, match="<holds ih_density_scale=2.0>"
+    ):
+        somatic.rheobase_current(cell)

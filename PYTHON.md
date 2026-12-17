@@ -139,7 +139,8 @@ the rows do not depend on `workers` and `quantity(cells[i],
 seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
 quantity that has `workers` of its own (`spike_probability`) runs
 in-process by default, so `batch` starts one pool, not one more per worker;
-with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
+with `workers=1` the rows run in-process, and so do the quantity's own trials
+unless the quantity itself asks for more than one worker.
 
 ```python
 rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
@@ -208,7 +209,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
 
 Currents, as `multi._rhs` writes them (`two._rhs` is the same with the Na,
-KLT and h currents' value at rest subtracted; KHT and leak are not, below):
+KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
 
 | Current | Expression | Reversal |
 |---|---|---|
@@ -288,7 +289,7 @@ to this model; the two-compartment model reads them (below).
 
 Soma (1) coupled to one axon compartment (`node`, 2 to 45), after Goldwyn,
 Remme & Rinzel 2019. State: 11 = [V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2].
-Currents are in pA. Every Na, KLT and h current has its value at rest
+Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
 subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
 unused; every gate starts at its exact steady state at v0. Integration: scipy
 BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
@@ -515,8 +516,8 @@ The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
 its default, including one it does not know. The exception is a list of fields
 that it ignores, with the reason for each in the script: `couple12`, `couple21`,
 `gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
-`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral` and
-`medial`. It also raises where a compartment's leak cannot carry its resting
+`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral`,
+`medial` and `applied`. It also raises where a compartment's leak cannot carry its resting
 currents, as when it has none. A test fails
 when the models gain a field or a setting until the exporter is told about it.
 
@@ -1856,7 +1857,9 @@ than the spike.
   `mem` built with `ih_density_scale`, `dendrite_kht_scale` or a temperature
   other than 35 °C carries its own morphology copy: pass `mem` alone, or `mem`
   with `morph=mem.morph`. `membrane()` refuses a copy that already holds a
-  temperature's densities, or a second `ih_density_scale`. All three modes
+  temperature's densities, and a second `ih_density_scale`, `klt_to_leak`,
+  `ais_cap_scale` or `ais_leak_scale`. It goes by `Morphology.applied`, which
+  `dataclasses.replace`, `copy` and `pickle` keep, not by the key. All three modes
   honour every knob: the numbers the Rust right-hand side already takes from
   Python (`_fast._gating(mem)`) carry them, so `rust/` is unchanged, and
   `tests/test_fast.py` checks the Rust right-hand side against `_rhs` with
@@ -1975,7 +1978,8 @@ What it shows:
   take minutes there), but their results are not in the table above.
 
 With `klt_to_leak` the leak lives in the morphology, so the `Membrane` carries
-its own copy of it: pass `mem` alone to `mso_axon`, or `morph=mem.morph`.
+its own copy of it: pass `mem` alone to `mso_axon`, or `morph=mem.morph` with
+it. That morphology without its `mem` has the leak and KLT both.
 
 ## Event-list input
 
@@ -2067,9 +2071,11 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 - `prepulse_coincident_thresholds`: the pair threshold after an EPSG at chosen onsets
   before it (Franken 2015).
 - `measure.train_resistance`: the soma input resistance during an EPSC train. The
-  probe is a slow hyperpolarising current event whose response at its peak is
-  quasi-steady, averaged over one train period so that the train's own
-  transients cancel; the train is run with and without it.
+  probe is a slow hyperpolarising current event; its response at its peak is
+  averaged over one train period so that the train's own transients cancel, and
+  the train is run with and without it. The response is not quite steady, so
+  the value depends on the rate even at rest (`Two()`: 2.50 MΩ at 20 Hz, 2.95
+  at 300 Hz, 2.42 steady); the change by the train compares like with like.
 - `itd_tuning`: a Casarez-style trial-based ITD sweep, 125 synapses per side
   at release probability 0.45 by default. Their unitary conductance is not in
   the notes this was built from: `CASAREZ_G` (1.1 nS) is calibrated to this
@@ -2145,7 +2151,8 @@ the sweep is tuned; Casarez's own value is not in those notes).
    up to 17% during a train, where the slices rose by up to 60%, while the
    trains depolarise the soma by under 1 mV. Which current causes the fall is
    not measured here. "Rin rest" is the same probe without the train, timed
-   to the middle of that rate's train, so it differs a little by rate.
+   to the middle of that rate's train and averaged over one of its periods, so
+   it differs by rate.
 
 4. Casarez-style ITD sweep: 125 synapses per side of 1.1 nS (**assumed**,
    above), release probability 0.45, onset jitter 0.1 ms, ITDs −0.5 to +0.5 ms

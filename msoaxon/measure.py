@@ -210,12 +210,17 @@ def train_rin(
     summed Ih and KLT conductance stayed nearly constant. The train is n
     EPSC-shaped currents (synaptic.epsc_train: current events, not
     conductances, so it adds no shunt). The probe is a slow hyperpolarising
-    current event, slow enough (probe_tau against a membrane time constant
-    under a millisecond) that its response at its own peak is quasi-steady,
-    and timed so that peak falls in the middle of the train. The input
-    resistance there is the probe's response in the train, the difference
-    of the voltage with and without the probe, over its peak current.
-    Rest is the same without the train.
+    current event, slow against the membrane (probe_tau against a time
+    constant under a millisecond) and timed so that its peak falls in the
+    middle of the train. The input resistance there is the probe's response
+    in the train, the difference of the voltage with and without the probe,
+    over its current, both averaged over one train period. Rest is the same
+    without the train.
+
+    The response is not quite steady, so rin_rest is above the steady
+    input resistance and depends on the rate (Two(): 2.50 MOhm at 20 Hz,
+    2.95 at 300 Hz, 2.42 steady). Both values use the same probe, so the
+    change compares like with like.
 
     Assumes the train stays subthreshold (the model does not spike during
     the probe's peak) and the probe is small enough to stay linear.

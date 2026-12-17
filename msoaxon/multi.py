@@ -24,7 +24,7 @@ import math
 import types
 import warnings
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import optimize, sparse
@@ -229,6 +229,31 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     return hit[1]
 
 
+class Applied(NamedTuple):
+    """The membrane() settings a morphology's arrays already hold.
+
+    A membrane with one of these settings brings its own copy of the
+    morphology; Morphology.applied records it there, so that membrane() can
+    refuse to apply it twice (#304).
+    """
+
+    ih_density_scale: float = 1.0
+    dendrite_kht_scale: float = 0.0
+    soma_kht_density: float | None = None
+    q10_factor: float = 1.0  # of the conductances, from the temperature
+    ais_cap_scale: float = 1.0
+    ais_leak_scale: float = 1.0
+    klt_to_leak: str | None = None
+
+    def changed(self) -> tuple[tuple[str, Any], ...]:
+        """Returns (name, value) of each setting not at its default."""
+        return tuple(
+            (name, value)
+            for name, value in self._asdict().items()
+            if value != self._field_defaults[name]
+        )
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class Morphology:
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
@@ -272,6 +297,9 @@ class Morphology:
         lateral: 1-indexed compartment numbers of the lateral dendrite,
             proximal to distal; with_dendrites() only.
         medial: As lateral, for the medial dendrite.
+        applied: The membrane() settings the arrays already hold, whatever
+            the key: a copy keeps them. For a copy given arrays without
+            them, pass applied=Applied().
     """
 
     key: str | tuple[Any, ...]
@@ -296,6 +324,7 @@ class Morphology:
 
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
+    applied: Applied = Applied()
 
     def __eq__(self, other: object) -> bool:
         """Whether the two were built from the same settings (`key`).
@@ -1116,8 +1145,14 @@ def _klt_to_leak(
 
     Raises:
         ValueError: For "slope", if the slope conductance of KLT at v0
-            (at v_rest, if given) is not positive (well below E_K).
+            (at v_rest, if given) is not positive (well below E_K), or
+            if morph's leak already holds KLT (#304).
     """
+    if morph.applied.klt_to_leak:
+        raise ValueError(
+            "morph already holds klt_to_leak's leak; build from the "
+            "original morphology, or pass the first membrane as mem="
+        )
     V = np.full(morph.n, v0) if v_rest is None else v_rest
 
     def current(v: np.ndarray) -> np.ndarray:
@@ -1145,7 +1180,10 @@ def _klt_to_leak(
     # one linear leak standing for the old leak plus g_eff * (V - e)
     vlk = (morph.g_lk * vlk + g_eff * e) / g_lk
     morph = dataclasses.replace(
-        morph, key=("klt_to_leak", kind, morph.key, v0, *key), g_lk=g_lk
+        morph,
+        key=("klt_to_leak", kind, morph.key, v0, *key),
+        g_lk=g_lk,
+        applied=morph.applied._replace(klt_to_leak=kind),
     )
     return np.zeros(morph.n), morph, vlk
 
@@ -1175,26 +1213,6 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             raise ValueError(f"{name} must be >= 0, got {value}")
         if name in positive and value <= 0:
             raise ValueError(f"{name} must be > 0, got {value}")
-
-
-def _applied_scales(key: Any) -> tuple[float, float]:
-    """Returns the h and conductance scales a morphology key already holds.
-
-    Args:
-        key: Morphology.key, in which _scale_channels and klt_to_leak nest
-            the key they copied from.
-
-    Returns:
-        (ih_density_scale, conductance), each 1.0 if none was applied.
-    """
-    ih, conductance = 1.0, 1.0
-    if isinstance(key, tuple):
-        if key and key[0] == "channels":
-            ih, conductance = float(key[2]), float(key[4])
-        for item in key:
-            inner_ih, inner_c = _applied_scales(item)
-            ih, conductance = ih * inner_ih, conductance * inner_c
-    return ih, conductance
 
 
 def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
@@ -1233,13 +1251,13 @@ def _scale_channels(
             already holds an h scale and another is asked for: the new
             membrane's gates or densities would not match it.
     """
-    held_ih, held_conductance = _applied_scales(morph.key)
-    if held_conductance != 1.0:
+    held = morph.applied
+    if held.q10_factor != 1.0:
         raise ValueError(
             "morph already holds a temperature's densities; build from the "
             "original morphology, or pass the first membrane as mem="
         )
-    if held_ih != 1.0 and ih_density_scale != 1.0:
+    if held.ih_density_scale != 1.0 and ih_density_scale != 1.0:
         raise ValueError(
             "morph already holds an ih_density_scale; build from the "
             "original morphology"
@@ -1252,10 +1270,16 @@ def _scale_channels(
     ):
         return morph
     g_h, g_kht = morph.g_h * ih_density_scale, morph.g_kht.copy()
+    held = held._replace(
+        ih_density_scale=held.ih_density_scale * float(ih_density_scale),
+        q10_factor=float(conductance),
+    )
     if dendrite_kht_scale != 0.0:  # else keep any KHT morph already has
         g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
+        held = held._replace(dendrite_kht_scale=float(dendrite_kht_scale))
     if soma_kht_density is not None:
         g_kht[0] = soma_kht_density
+        held = held._replace(soma_kht_density=float(soma_kht_density))
     return dataclasses.replace(
         morph,
         key=(
@@ -1270,6 +1294,7 @@ def _scale_channels(
         g_klt=morph.g_klt * conductance,
         g_h=g_h * conductance,
         g_kht=g_kht * conductance,
+        applied=held,
     )
 
 
@@ -1506,15 +1531,18 @@ def membrane(
             ih_slope, ih_tau_fit or a kht_* setting is out of range
             (C.gate_fits), ih_two_gate is (C.two_gate_h) or comes with
             ih_tau_fit, soma_kht_density is negative or not finite,
-            ih_axon_curve is not two finite numbers with the second > 0, or
-            ih_reversal is not between E_K and E_Na.
+            ih_axon_curve is not two finite numbers with the second > 0,
+            ih_reversal is not between E_K and E_Na, or morph already
+            holds a temperature's densities, or a klt_to_leak,
+            ih_density_scale, ais_cap_scale or ais_leak_scale that is
+            asked for again and would apply twice.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
     Warns:
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
-    morph = morph or LUMPED
+    given = (morph := morph or LUMPED).applied.changed()
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1698,7 +1726,10 @@ def membrane(
             else ()
         )
         + _kht_key(soma_kht_density)
-        + _fits_key(fits),
+        + _fits_key(fits)
+        # what morph came with, told apart from this call's settings: the
+        # same morph.key has KLT or not, by who asked for klt_to_leak
+        + ((("morph", *given),) if given else ()),
         morph_key=morph.key,
         morph=morph,
         g_na=morph.g_na,
@@ -1796,15 +1827,29 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
 
     Returns:
         morph itself when both are 1, else a copy with its own key.
+
+    Raises:
+        ValueError: If morph already holds a scale that is asked for.
     """
     if cap == 1.0 and leak == 1.0:
         return morph
+    held = morph.applied
+    for name, value in (("ais_cap_scale", cap), ("ais_leak_scale", leak)):
+        if value != 1.0 and getattr(held, name) != 1.0:
+            raise ValueError(
+                f"morph already holds an {name}; build from the original "
+                "morphology"
+            )
     ais = np.asarray(morph.labels) == "AIS"
     return dataclasses.replace(
         morph,
         key=("ais", morph.key, cap, leak),
         cap=np.where(ais, morph.cap * cap, morph.cap),
         g_lk=np.where(ais, morph.g_lk * leak, morph.g_lk),
+        applied=held._replace(
+            ais_cap_scale=held.ais_cap_scale * cap,
+            ais_leak_scale=held.ais_leak_scale * leak,
+        ),
     )
 
 
