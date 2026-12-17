@@ -8,9 +8,10 @@ on:
   workflow_call:
 
 # the new API's exact-mode equivalence tests run every pure-Python model
-# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in)
+# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in).
+# Every job also lists its longest tests
 env:
-  PYTEST_ADDOPTS: ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
+  PYTEST_ADDOPTS: --durations=25 ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
 
 # CI only reads the code; keep the token read-only even though the repo
 # default is write and the actions are pinned to moving tags.
@@ -65,7 +66,12 @@ jobs:
       # sys.monitoring makes it cheap, and before it the suite takes far longer
       # with coverage on (#230). The 95% gate is the coverage job's, on this
       # data combined with pytest-slow's and pytest-fast's
-      - run: uv run pytest -q -m "not slow" ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
+      - run: uv run pytest -q -m "not slow" --junitxml=junit.xml ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
+        env:
+          MPLBACKEND: Agg
+      # no test of this job may take over 30 s (#230). One version is enough
+      - if: matrix.python-version == '3.13'
+        run: uv run python tests/check_durations.py junit.xml
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.14'
