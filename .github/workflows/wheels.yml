@@ -53,6 +53,54 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/wheels-macos.yml
 
+  # The two source packages, for a platform without a wheel (#28, 2.0.0): built
+  # and installed as an installer does it, which compiles the crate. Kept as an
+  # artifact only: `release` and `publish` below still take the five wheels.
+  sdist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25  # a build from scratch
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - run: uv build --sdist --out-dir dist
+      - run: uv build --sdist --out-dir dist rust
+      # outside the checkout, so that only the packages can be found; the
+      # oldest and the newest Python, which share one cargo target folder
+      - name: Install from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sources=("$PWD"/dist/*.tar.gz)
+          [ "${#sources[@]}" -eq 2 ] || { echo "expected two: ${sources[*]}" >&2; exit 1; }
+          cd "$RUNNER_TEMP"
+          echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
+          for py in 3.11 3.14; do
+            uv venv --python "$py" "venv-$py"
+            uv pip install --python "venv-$py/bin/python" "${sources[@]}"
+            "venv-$py/bin/python" -W ignore -c "$SCRIPT" | tee line.txt
+            echo "- Python $py: $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
+          done
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target
+          SCRIPT: |
+            from msoaxon import _fast, coincidence
+            assert _fast.available(), "msoaxon_fast did not import"
+            g = coincidence.threshold("multi", 0.1, model_kw={"mode": "native"})
+            assert abs(g - 49.43) < 0.01, g
+            print(f"self_check {_fast.self_check(64)}; threshold(delay 0.1) {g}")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist  # not wheel-*, which `release` and `publish` collect
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   # Tags only: put the five wheels on the release. The release is normally
   # written by hand after the tag, so this job may run before it exists; then
   # it creates a *draft* with the wheels on it. Edit and publish that draft

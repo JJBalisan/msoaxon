@@ -38,7 +38,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust/Cargo.toml builds pyo3 with abi3-py311 (a stable-ABI wheel,
       # tagged cp311-abi3), so one wheel per platform covers Python 3.11
-      # and later (3.14 too): the smoke test below installs it on 3.11 and 3.13.
+      # and later (3.14 too): the smoke test below installs it on every version.
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
@@ -71,7 +71,7 @@ jobs:
           case "$wheel" in *-cp311-abi3-*) ;; *) echo "not an abi3 wheel: $wheel" >&2; exit 1;; esac
           printf '%s\n' "$SCRIPT" > "$RUNNER_TEMP/smoke.py"
           : > summary.txt
-          for py in 3.11 3.13; do
+          for py in 3.11 3.12 3.13 3.14; do
             venv="$RUNNER_TEMP/venv-$py"
             uv venv --python "$py" "$venv"
             if [ -d "$venv/Scripts" ]; then python="$venv/Scripts/python.exe"; else python="$venv/bin/python"; fi
