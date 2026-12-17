@@ -10,9 +10,12 @@ MATLAB code (1-indexed) is index k-1 here.
 
 import json
 import pathlib
-from typing import NamedTuple
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
 import numpy as np
+
+from msoaxon import _checks
 
 N_CPT = 45  # 1 soma, 2 AIS, 21 internodes, 21 nodes
 V_REST_REF = -68.0  # resting potential used to compute the fractions [mV]
@@ -212,6 +215,19 @@ G_KHT_NABEL_2019 = 0.005449
 E_H = -35.0
 
 
+def _floats(values: Iterable[Any]) -> tuple[float, ...]:
+    """Returns the values as floats, and raises TypeError for a string.
+
+    float("0.5") would take a string for the number in it.
+    """
+    if isinstance(values, str | bytes):
+        raise TypeError("a string")
+    values = tuple(values)
+    if any(isinstance(x, str | bytes) for x in values):
+        raise TypeError("a string among the values")
+    return tuple(map(float, values))
+
+
 def h_reversal(ih_reversal: float) -> float | None:
     """Checks ih_reversal of membrane() and get_params (#248).
 
@@ -222,9 +238,10 @@ def h_reversal(ih_reversal: float) -> float | None:
         It as a float, or None if it is the default, E_H.
 
     Raises:
-        ValueError: If it is not between E_K (-90 mV) and E_Na (69 mV): h is
-            a mixed Na and K current.
+        ValueError: If it is not a number between E_K (-90 mV) and E_Na
+            (69 mV): h is a mixed Na and K current.
     """
+    _checks.check_number(ih_reversal=ih_reversal)
     if not -90.0 < ih_reversal < 69.0:
         raise ValueError(
             "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
@@ -250,11 +267,8 @@ def h_axon_curve(
     """
     if ih_axon_curve is None:
         return None
-    pair = () if isinstance(ih_axon_curve, str | bytes) else ih_axon_curve
     try:
-        curve = tuple(
-            np.nan if isinstance(x, str | bytes) else float(x) for x in pair
-        )
+        curve = _floats(ih_axon_curve)
     except (TypeError, OverflowError):  # not a pair, or not of numbers
         curve = ()
     if (
@@ -347,13 +361,20 @@ def gate_fits(
         The GateFits, in the form the gating functions take.
 
     Raises:
-        ValueError: If a value is not finite, or a slope, c, w or kht_tau
-            is not > 0, or a is negative (a time constant must be > 0), or
-            kht_power is not 1 or 2.
+        ValueError: If a value is not a finite number, or a slope, c, w or
+            kht_tau is not > 0, or a is negative (a time constant must be
+            > 0), or kht_power is not 1 or 2.
     """
+    vhalf, slope, power, tau = kht
+    _checks.check_number(ih_slope=ih_slope, kht_vhalf=vhalf, kht_slope=slope)
+    if tau is not None:
+        _checks.check_number(kht_tau=tau)
     if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
-    fit = tuple(float(x) for x in ih_tau_fit)
+    try:
+        fit = _floats(ih_tau_fit)
+    except (TypeError, OverflowError):  # not four values, or not numbers
+        fit = ()
     if (
         len(fit) != 4
         or not np.all(np.isfinite(fit))
@@ -364,7 +385,6 @@ def gate_fits(
             "ih_tau_fit must be four finite numbers (c, a, v, w) with c and w "
             f"> 0 and a >= 0, got {ih_tau_fit}"
         )
-    vhalf, slope, power, tau = kht
     if not np.isfinite(vhalf):
         raise ValueError(f"kht_vhalf must be finite, got {vhalf}")
     if not (np.isfinite(slope) and slope > 0):
@@ -433,8 +453,8 @@ def two_gate_h(
         )
     try:
         share, *taus = two_gate
-        fast, slow = (HTau(*map(float, tau)) for tau in taus)
-        out = TwoGateH(float(share), fast, slow)
+        fast, slow = (HTau(*_floats(tau)) for tau in taus)
+        out = TwoGateH(*_floats([share]), fast, slow)
     except (TypeError, ValueError, OverflowError):
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "

@@ -300,3 +300,29 @@ def test_the_check_for_another_minimum_costs_one_run_per_delay(monkeypatch):
     seen.clear()
     lowest(models.Two(), None)
     assert not seen
+
+
+@pytest.mark.parametrize("rel_tol", [1e-3, 0.1, 0.4999, 0.5, 0.6, 1.0, 1e308])
+def test_the_check_for_another_minimum_never_probes_below_0(
+    monkeypatch, rel_tol
+):
+    # above 0.5 the amplitude was negative, and -inf for 1e308
+    probes = []
+    respond = coincidence._respond
+
+    def spy(*args, **kw):
+        if kw.get("check_quiet"):
+            probes.append(args[1])
+        return respond(*args, **kw)
+
+    monkeypatch.setattr(coincidence, "_respond", spy)
+    low = coincidence.lowest_threshold(
+        models.Two(),
+        events=synaptic.PairSource(inh=synaptic.Inhibition(-0.2, g=40.0)),
+        rel_tol=rel_tol,
+    )
+    assert len(probes) == coincidence.GRID_DELAYS
+    if rel_tol <= 0.5:  # the same numbers as before
+        assert set(probes) == {low.threshold * (1 - 2 * rel_tol)}
+    else:
+        assert all(0 < amp < low.threshold for amp in probes)

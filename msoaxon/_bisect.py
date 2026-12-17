@@ -16,6 +16,8 @@ for ~1000 runs, smallest_crossing for ever).
 import math
 from collections.abc import Callable, Iterable
 
+from msoaxon import _checks
+
 Response = Callable[[float], tuple[bool, float]]
 
 # after a prediction spikes, crossing probes this fraction of the bracket
@@ -316,8 +318,9 @@ def check_positive(name: str, value: float) -> None:
         value: Its value.
 
     Raises:
-        ValueError: If value is not > 0, or is infinite.
+        ValueError: If value is not a number, is not > 0, or is infinite.
     """
+    _checks.check_number(**{name: value})
     if not value > 0:
         raise ValueError(f"{name} must be > 0, got {value!r}")
     if value == math.inf:

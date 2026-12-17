@@ -588,6 +588,7 @@ def calibrate_gna2(
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
     ceiling = 4.0 * target if ceiling is None else ceiling
+    _checks.check_number(ceiling=ceiling)
     if not ceiling > target:
         raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
     lo, hi = bracket
@@ -1155,7 +1156,10 @@ def best_delay(
         """Whether delay d fires below the best threshold so far."""
         if not np.isfinite(best[1]):
             return True  # only a search can tell
-        amp, site = best[1] * (1 - 2 * rel_tol), ("EPSGpair", 1, None)
+        # above 0.5 no amplitude is below by more than the tolerance: a probe
+        # that can't fire, so that only its first onset is checked (#280)
+        less = 1 - 2 * rel_tol if rel_tol <= 0.5 else 1e-9
+        amp, site = best[1] * less, ("EPSGpair", 1, None)
         run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
         # each delay may move the first onset, so each is checked (#280)
         return _respond(*run, factor=factor, source=source, check_quiet=True)[0]

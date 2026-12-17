@@ -7,13 +7,34 @@ from typing import Any
 import numpy as np
 
 
+def check_number(**values: Any) -> None:
+    """Raises ValueError for a value that is not a number, such as "4000".
+
+    Comparing one raises a TypeError that does not name the argument. An
+    array passes: its elements are the caller's to check.
+    """
+    for name, value in values.items():
+        try:
+            if isinstance(value, str | bytes):
+                raise TypeError
+            if not isinstance(value, np.ndarray):
+                float(value)
+        except TypeError:
+            raise ValueError(
+                f"{name} must be a number, got {value!r}"
+            ) from None
+
+
 def check_finite(**values: float | None) -> None:
     """Raises ValueError unless every value is finite (None is skipped).
 
     The message names the argument, which the solver's own errors don't.
     """
     for name, value in values.items():
-        if value is not None and not math.isfinite(value):
+        if value is None:
+            continue
+        check_number(**{name: value})
+        if not math.isfinite(value):
             raise ValueError(f"{name} must be finite, got {value!r}")
 
 
@@ -32,10 +53,14 @@ def check_tau(name: str, tau: Any) -> None:
         raise ValueError(f"{name} must be 0 < rise < decay, got {tuple(tau)}")
 
 
-def check_finite_or_inf(**values: float | None) -> None:
-    """Raises ValueError for nan and -inf, where +inf has a meaning."""
+def check_finite_or_inf(**values: float) -> None:
+    """Raises ValueError for nan and -inf, where +inf has a meaning.
+
+    Also for None and anything else that is not a number.
+    """
+    check_number(**values)
     for name, value in values.items():
-        if value is not None and not value > -math.inf:
+        if not value > -math.inf:
             raise ValueError(f"{name} must be finite or inf, got {value!r}")
 
 

@@ -150,7 +150,8 @@ def check_stimulus(
             see synaptic.check_epsg_tau.
     """
     _checks.check_finite(v0=v0)
-    _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
+    if stop_on_spike is not None:
+        _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)

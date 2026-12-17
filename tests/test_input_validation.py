@@ -20,6 +20,7 @@ from msoaxon import (
     _dispatch,
     _solve,
     coincidence,
+    constants,
     multi,
     resonance,
     spiking,
@@ -712,3 +713,99 @@ def test_a_klt_scale_may_be_zero_but_not_negative(name):
     multi.membrane(-68.0, morph=morph, **{name: 0.0})
     with pytest.raises(ValueError, match=f"^{name} must be >= 0"):
         multi.membrane(-68.0, morph=morph, **{name: -1.0})
+
+
+# --- values that are not numbers, such as a string from a file or a form ---
+
+NOT_NUMBERS = ["1", None, [1.0]]
+
+
+@pytest.mark.parametrize("bad", NOT_NUMBERS)
+@pytest.mark.parametrize(
+    "name", ["ih_reversal", "ih_slope", "kht_vhalf", "kht_slope", "kht_tau"]
+)
+def test_membrane_names_a_gate_setting_that_is_not_a_number(name, bad):
+    """It was a TypeError without the name."""
+    if name == "kht_tau" and bad is None:
+        return  # the default
+    with pytest.raises(ValueError, match=f"^{name} must be a number, got"):
+        multi.membrane(-68.0, **{name: bad})
+
+
+@pytest.mark.parametrize("bad", NOT_NUMBERS)
+def test_get_params_names_an_ih_reversal_that_is_not_a_number(bad):
+    with pytest.raises(ValueError, match="^ih_reversal must be a number"):
+        two.get_params(-68.0, 3, 1, "active-full", ih_reversal=bad)
+
+
+@pytest.mark.parametrize(
+    "bad", ["79", None, 79.0, ("79", "417", "-61.5", "800")]
+)
+def test_ih_tau_fit_takes_numbers_only(bad):
+    """The strings were accepted."""
+    with pytest.raises(ValueError, match="^ih_tau_fit must be four finite"):
+        multi.membrane(-68.0, ih_tau_fit=bad)
+
+
+@pytest.mark.parametrize("part", ["fast_share", "num", "string", "fit"])
+def test_ih_two_gate_takes_numbers_only(part):
+    """fast_share="0.5" was accepted."""
+    gate = constants.IH_TWO_GATE_KHURANA_2011
+    kw = {
+        "fast_share": {"ih_two_gate": gate._replace(fast_share="0.5")},
+        "num": {"ih_two_gate": gate._replace(fast=gate.fast._replace(num="1"))},
+        "string": {"ih_two_gate": "0.5"},
+        "fit": {"ih_two_gate": gate, "ih_tau_fit": ("79", 1.0, 1.0, 1.0)},
+    }[part]
+    with pytest.raises(ValueError, match="^ih_t(wo_gate|au_fit) must be"):
+        multi.membrane(-68.0, **kw)
+
+
+SEARCHES = {
+    "coincident": lambda **kw: coincidence.coincident_threshold(Two(), **kw),
+    "sine": lambda **kw: resonance.sine_threshold_current(Two(), 440.0, **kw),
+}
+
+
+@pytest.mark.parametrize("search", SEARCHES)
+@pytest.mark.parametrize("bad", NOT_NUMBERS)
+def test_searches_name_a_ceiling_that_is_not_a_number(
+    no_simulation, search, bad
+):
+    """It was a TypeError without the name."""
+    with pytest.raises(ValueError, match="^ceiling must be a number, got"):
+        SEARCHES[search](ceiling=bad)
+
+
+@pytest.mark.parametrize("name", ["guess", "rel_tol"])
+@pytest.mark.parametrize("search", SEARCHES)
+def test_searches_name_a_guess_or_tolerance_that_is_a_string(
+    no_simulation, search, name
+):
+    with pytest.raises(ValueError, match=f"^{name} must be a number, got '4'"):
+        SEARCHES[search](**{name: "4"})
+
+
+@pytest.mark.parametrize("bad", ["1", [1.0]])  # None is its default
+def test_calibrate_gna2_names_a_ceiling_that_is_not_a_number(
+    no_simulation, bad
+):
+    with pytest.raises(ValueError, match="^ceiling must be a number, got"):
+        coincidence.calibrate_gna2(30.0, ceiling=bad)
+
+
+@pytest.mark.parametrize("name", ["stop", "stop_on_spike"])
+def test_models_name_a_time_or_margin_that_is_a_string(no_solver, name):
+    with pytest.raises(ValueError, match=f"^{name} must be a number, got '2'"):
+        _run(two.two_cpt, "step", **{name: "2"})
+
+
+@pytest.mark.parametrize("bad", NOT_NUMBERS)
+def test_klt_lambda_must_be_a_number(bad):
+    with pytest.raises(ValueError, match="^klt_lambda must be a number"):
+        multi.with_dendrites(klt_lambda=bad)
+
+
+def test_numpy_scalars_are_numbers():
+    for number in (np.float64(-38.0), np.float32(-38.0), np.array(-38.0)):
+        assert constants.h_reversal(number) == -38.0

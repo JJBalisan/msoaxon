@@ -235,6 +235,18 @@ class Applied(NamedTuple):
     A membrane with one of these settings brings its own copy of the
     morphology; Morphology.applied records it there, so that membrane() can
     refuse to apply it twice (#304).
+
+    After dataclasses.replace with arrays that no longer hold a setting,
+    take that setting out of the record, and only that one:
+
+        dataclasses.replace(m, key="mine", cap=new,
+                            applied=m.applied._replace(ais_cap_scale=1.0))
+
+    Pass a whole new Applied() only if every array below is new, or
+    membrane() would apply the others twice. Where each setting lives: g_h
+    has ih_density_scale, g_kht dendrite_kht_scale and soma_kht_density,
+    cap ais_cap_scale, g_lk ais_leak_scale and klt_to_leak, and g_na,
+    g_kht, g_klt and g_h all have q10_factor.
     """
 
     ih_density_scale: float = 1.0
@@ -298,8 +310,8 @@ class Morphology:
             proximal to distal; with_dendrites() only.
         medial: As lateral, for the medial dendrite.
         applied: The membrane() settings the arrays already hold, whatever
-            the key: a copy keeps them. For a copy given arrays without
-            them, pass applied=Applied().
+            the key: a copy keeps them. For a copy given new arrays, see
+            Applied.
     """
 
     key: str | tuple[Any, ...]
@@ -325,6 +337,21 @@ class Morphology:
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
     applied: Applied = Applied()
+
+    def __setstate__(self, state: Any) -> None:
+        """Restores a copy or a pickle, also one from before `applied`.
+
+        Raises:
+            ValueError: If an older pickle's key does not say what its
+                arrays hold (_read_applied).
+        """
+        # a subclass with slots has its state in two parts
+        parts = state if isinstance(state, tuple) else (state,)
+        for part in parts:
+            for name, value in (part or {}).items():
+                object.__setattr__(self, name, value)
+        if "applied" not in self.__dict__:
+            object.__setattr__(self, "applied", _read_applied(self.key))
 
     def __eq__(self, other: object) -> bool:
         """Whether the two were built from the same settings (`key`).
@@ -422,6 +449,57 @@ class Membrane:
 def _blocks(g_m: np.ndarray | None, fits: C.GateFits) -> int:
     """Returns Membrane.blocks for these two fields."""
     return 7 + (g_m is not None) + (fits.two_gate is not None)
+
+
+def _read_applied(key: Any) -> Applied:
+    """Returns what an older version's key says the arrays hold.
+
+    Up to 1.13.0, and on main before #304, the key was the only record:
+    the builders' keys, with membrane()'s settings nested around them.
+
+    Raises:
+        ValueError: If key is not one that those versions built.
+    """
+
+    def number(x: Any) -> bool:
+        return type(x) in (int, float)
+
+    match key:
+        case (
+            "lumped"
+            | ("dendrites", _, _, _, _, _, _)
+            | ("axon", _, _, _, _, _, _, _, _, _)
+            | ("axon", _, _, _, _, _, _, _, _, _, "no hillock KLT")
+        ):
+            return Applied()
+        case ("channels", inner, ih, kht, q10, *rest) if all(
+            map(number, (ih, kht, q10))
+        ):
+            held = _read_applied(inner)
+            held = held._replace(
+                ih_density_scale=held.ih_density_scale * ih,
+                q10_factor=held.q10_factor * q10,
+            )
+            if kht != 0.0:
+                held = held._replace(dendrite_kht_scale=kht)
+            match rest:
+                case []:
+                    return held
+                case [("soma_kht_density", density)] if number(density):
+                    return held._replace(soma_kht_density=density)
+        case ("ais", inner, cap, leak) if number(cap) and number(leak):
+            held = _read_applied(inner)
+            return held._replace(
+                ais_cap_scale=held.ais_cap_scale * cap,
+                ais_leak_scale=held.ais_leak_scale * leak,
+            )
+        case ("klt_to_leak", "chord" | "slope" as kind, inner, _, _, *_):
+            return _read_applied(inner)._replace(klt_to_leak=kind)
+    raise ValueError(
+        "this Morphology was saved by an older msoaxon under a key of its "
+        f"own, {key!r}, so which membrane() settings its arrays hold is not "
+        "known; build it again with this version"
+    )
 
 
 def _same(a: object, b: object) -> bool:
@@ -1117,6 +1195,16 @@ def events_current(
     return np.bincount(k, weights=-i / sa[k], minlength=len(sa))
 
 
+def _if_new(arrays: str, setting: str) -> str:
+    """Ends a refusal: what to do if morph's arrays don't hold setting."""
+    default = Applied._field_defaults[setting]
+    return (
+        f". If you gave morph a new {arrays} without it, also give it "
+        f"applied=morph.applied._replace({setting}={default!r}); a whole "
+        "new Applied() only if all its arrays are new"
+    )
+
+
 def _klt_to_leak(
     kind: str,
     g_klt: np.ndarray,
@@ -1152,6 +1240,7 @@ def _klt_to_leak(
         raise ValueError(
             "morph already holds klt_to_leak's leak; build from the "
             "original morphology, or pass the first membrane as mem="
+            + _if_new("g_lk", "klt_to_leak")
         )
     V = np.full(morph.n, v0) if v_rest is None else v_rest
 
@@ -1256,11 +1345,12 @@ def _scale_channels(
         raise ValueError(
             "morph already holds a temperature's densities; build from the "
             "original morphology, or pass the first membrane as mem="
+            + _if_new("g_na, g_kht, g_klt and g_h", "q10_factor")
         )
     if held.ih_density_scale != 1.0 and ih_density_scale != 1.0:
         raise ValueError(
             "morph already holds an ih_density_scale; build from the "
-            "original morphology"
+            "original morphology" + _if_new("g_h", "ih_density_scale")
         )
     if (
         ih_density_scale == 1.0
@@ -1834,11 +1924,14 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
     if cap == 1.0 and leak == 1.0:
         return morph
     held = morph.applied
-    for name, value in (("ais_cap_scale", cap), ("ais_leak_scale", leak)):
+    for name, array, value in (
+        ("ais_cap_scale", "cap", cap),
+        ("ais_leak_scale", "g_lk", leak),
+    ):
         if value != 1.0 and getattr(held, name) != 1.0:
             raise ValueError(
                 f"morph already holds an {name}; build from the original "
-                "morphology"
+                "morphology" + _if_new(array, name)
             )
     ais = np.asarray(morph.labels) == "AIS"
     return dataclasses.replace(

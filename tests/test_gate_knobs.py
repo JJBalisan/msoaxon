@@ -6,9 +6,13 @@ knobs, and a whole run against the same run through the unchanged default
 membrane. The golden traces (tests/test_golden.py) pin the rest.
 """
 
+import ast
 import copy
+import copyreg
 import dataclasses
+import io
 import pickle
+import re
 import warnings
 
 import numpy as np
@@ -474,6 +478,159 @@ def test_a_copy_with_fresh_arrays_can_say_so():
     )
     b = multi.membrane(-68.0, morph=fresh, ais_cap_scale=1.5)
     np.testing.assert_array_equal(b.morph.cap, a.cap)
+
+
+class MainPickler(pickle.Pickler):
+    """Pickles a Morphology as main did before #304: without `applied`."""
+
+    def reducer_override(self, x):
+        if not isinstance(x, multi.Morphology):
+            return NotImplemented
+        state = {k: v for k, v in vars(x).items() if k != "applied"}
+        return copyreg.__newobj__, (type(x),), state
+
+
+def from_main(x):
+    """Returns x as loaded from a pickle that main wrote."""
+    file = io.BytesIO()
+    MainPickler(file).dump(x)
+    return pickle.loads(file.getvalue())  # noqa: S301
+
+
+OLD_MORPHS = {
+    "lumped": lambda: multi.LUMPED,
+    "axon": multi.with_axon,
+    "no-hillock-klt": lambda: multi.with_axon(
+        ais_start=10.0, hillock_klt=False
+    ),
+    "dendrites": multi.with_dendrites,
+}
+
+
+@pytest.mark.parametrize("cell", OLD_MORPHS)
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"ih_density_scale": 2.0},
+        {"ais_cap_scale": 1.5},
+        {"ais_leak_scale": 1.5},
+        {"klt_to_leak": "chord"},
+        {"klt_to_leak": "slope"},
+        {"temperature": 37.0},
+    ],
+    ids=lambda kw: "-".join(map(str, *kw.items())),
+)
+def test_a_pickle_from_main_still_holds_its_settings(cell, setting):
+    """It loaded as if it held none, and took each one twice (#304)."""
+    mem = multi.membrane(-68.0, morph=OLD_MORPHS[cell](), **setting)
+    old = from_main(mem)
+    assert old.morph.applied == mem.morph.applied != multi.Applied()
+    assert old.morph == mem.morph
+    with pytest.raises(ValueError, match="already holds"):
+        multi.membrane(-68.0, morph=old.morph, **setting)
+
+
+@pytest.mark.parametrize("cell", OLD_MORPHS)
+def test_a_pickle_from_main_without_settings_takes_one(cell):
+    morph = OLD_MORPHS[cell]()
+    old = from_main(morph)
+    assert old.applied == multi.Applied()
+    a = multi.membrane(-68.0, morph=old, ih_density_scale=2.0)
+    np.testing.assert_array_equal(
+        a.morph.g_h,
+        multi.membrane(-68.0, morph=morph, ih_density_scale=2.0).morph.g_h,
+    )
+
+
+def test_a_pickle_from_main_is_read_through_nested_settings():
+    morph = multi.with_dendrites()
+    for setting in (
+        {"dendrite_kht_scale": 2.0, "soma_kht_density": 0.1},
+        {"ih_density_scale": 2.0, "soma_kht_density": 0.2},
+        {"ais_cap_scale": 1.5},
+        {"klt_to_leak": "slope", "ais_leak_scale": 1.2},
+    ):
+        morph = multi.membrane(-68.0, morph=morph, **setting).morph
+        assert from_main(morph).applied == morph.applied
+    assert morph.applied == multi.Applied(
+        ih_density_scale=2.0,
+        dendrite_kht_scale=2.0,
+        soma_kht_density=0.2,
+        ais_cap_scale=1.5,
+        ais_leak_scale=1.2,
+        klt_to_leak="slope",
+    )
+
+
+@pytest.mark.parametrize(
+    "key", ["my-copy", ("ais", 1), ("axon", 1.0), ("channels", "mine", 2, 0, 1)]
+)
+def test_a_pickle_from_main_with_a_key_of_its_own_is_refused(key):
+    """Nothing in it says what its arrays hold."""
+    a = multi.membrane(-68.0, ih_density_scale=2.0).morph
+    with pytest.raises(ValueError, match="build it again with this version"):
+        from_main(dataclasses.replace(a, key=key))
+
+
+class Noted(multi.Morphology):
+    """A subclass with a slot, whose pickled state has two parts."""
+
+    __slots__ = ("note",)
+
+
+@pytest.mark.parametrize("how", [copy.copy, copy.deepcopy, unpickled])
+def test_a_subclass_with_slots_is_still_copied(how):
+    a = multi.membrane(-68.0, ais_cap_scale=1.5).morph
+    fields = {f.name: getattr(a, f.name) for f in dataclasses.fields(a)}
+    noted = Noted(**fields)
+    object.__setattr__(noted, "note", "mine")
+    again = how(noted)
+    assert (again.note, again.applied) == ("mine", a.applied)
+    np.testing.assert_array_equal(again.cap, a.cap)
+
+
+@pytest.mark.parametrize(
+    ("setting", "array"),
+    [
+        ({"ais_cap_scale": 1.5}, "cap"),
+        ({"ais_leak_scale": 1.5}, "g_lk"),
+        ({"klt_to_leak": "chord"}, "g_lk"),
+        ({"ih_density_scale": 2.0}, "g_h"),
+        ({"temperature": 37.0}, "g_na, g_kht, g_klt and g_h"),
+    ],
+    ids=lambda x: next(iter(x)) if isinstance(x, dict) else "",
+)
+def test_the_refusal_says_what_to_do_with_new_arrays(setting, array):
+    """Following it for one new array keeps the others' settings."""
+    both = {"ih_density_scale": 2.0, "ais_cap_scale": 1.5} | setting
+    a = multi.membrane(-68.0, **both).morph
+    with pytest.raises(ValueError, match="already holds") as e:
+        multi.membrane(-68.0, morph=a, **setting)
+    said = re.search(
+        rf"a new {array} without it, .*applied=morph\.applied\._replace"
+        r"\((\w+)=(.+?)\); a whole new Applied\(\) only if all",
+        str(e.value),
+    )
+    assert said is not None, str(e.value)
+    name, default = said[1], ast.literal_eval(said[2])
+    assert getattr(multi.Applied(), name) == default
+    held = a.applied._replace(**{name: default})
+    assert held != a.applied
+    assert len(held.changed()) == len(a.applied.changed()) - 1
+
+
+def test_a_copy_with_one_new_array_keeps_the_other_settings():
+    a = multi.membrane(-68.0, ih_density_scale=2.0, ais_cap_scale=1.5).morph
+    new = dataclasses.replace(
+        a,
+        key="new-cap",
+        cap=multi.LUMPED.cap,
+        applied=a.applied._replace(ais_cap_scale=1.0),
+    )
+    b = multi.membrane(-68.0, morph=new, ais_cap_scale=1.5).morph
+    np.testing.assert_array_equal(b.cap, a.cap)
+    with pytest.raises(ValueError, match="already holds an ih_density_scale"):
+        multi.membrane(-68.0, morph=new, ih_density_scale=2.0)
 
 
 def test_one_order_of_settings_gives_one_morphology():
