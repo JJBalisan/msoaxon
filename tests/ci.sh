@@ -13,6 +13,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Same ruff as .pre-commit-config.yaml and the lint job.
 uvx ruff@0.16.10 format --check .
 uvx ruff@0.16.10 check .
-# The 3.12 row of the pytest job: the whole suite, slow tests included.
+# The 3.12 row of the pytest job and the pytest-slow job: the whole suite.
 uv sync --locked --python 3.12
 MPLBACKEND=Agg uv run --python 3.12 pytest -q
