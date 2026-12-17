@@ -1231,8 +1231,9 @@ def membrane(
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
             in ventral, high-frequency cells. KHURANA_2012_H,
-            KHURANA_2011_H and KO_2016_H set it to 0.4, 70 nS over the soma (and the
-            dendrites of with_dendrites()); the AIS adds 0.455.
+            KHURANA_2011_H and KO_2016_H set it to 0.4, 70 nS over the
+            soma (and the dendrites of with_dendrites()); the AIS adds
+            0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a

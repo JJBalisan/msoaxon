@@ -386,9 +386,9 @@ at -68 mV in both):
   outside it. At node 3 the soma's resting conductance is 99 nS by default; it
   becomes 114 nS with `KHURANA_2012_H` at -68 mV and 92 at -58, 114 and 91 with
   `KHURANA_2011_H`, and 101 and 82 with Ko's. Input resistance, time constant,
-  threshold and spike height move with it; rest stays at v0, because the resting current is subtracted. `r1`
-  and `tau_est` are then no longer the passive model's input resistance and
-  time constant.
+  threshold and spike height move with it; rest stays at v0, because the
+  resting current is subtracted. `r1` and `tau_est` are then no longer the
+  passive model's input resistance and time constant.
 - **`BAUMANN_2013_VENTRAL_H` is gating only in `two_cpt`:** the h fractions
   stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
   resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`
