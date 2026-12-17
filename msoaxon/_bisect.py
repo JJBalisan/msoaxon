@@ -296,23 +296,26 @@ def smallest_crossing(
 
 
 def check_positive(name: str, value: float) -> None:
-    """Rejects a search argument that is not > 0, before any simulation.
+    """Rejects an argument that is not > 0 and finite, before any simulation.
 
     A zero or negative guess never grows past the ceiling, a zero or
     negative tolerance is never reached, and a zero or negative zoom is
     never undercut by the halving step. Each of those loops for ever (or
     for ~1000 runs), so they are refused up front. Written as `not
-    value > 0` so that nan is refused too.
+    value > 0` so that nan is refused too. From inf a search returns inf
+    or stops at a bracket it never narrowed (#281).
 
     Args:
         name: The argument's name, for the message.
         value: Its value.
 
     Raises:
-        ValueError: If value is not > 0.
+        ValueError: If value is not > 0, or is infinite.
     """
     if not value > 0:
         raise ValueError(f"{name} must be > 0, got {value!r}")
+    if value == math.inf:
+        raise ValueError(f"{name} must be finite, got {value!r}")
 
 
 # --- a cell that fires with no input ------------------------------------------

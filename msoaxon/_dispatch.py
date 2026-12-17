@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from msoaxon import (
+    _checks,
     _deprecate,
     _fast,
     _solve,
@@ -94,6 +95,7 @@ def run_model(
             only in the multi-compartment model, so they are not
             silently dropped).
     """
+    node = _checks.whole("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         return multi.mso_axon(
@@ -236,7 +238,7 @@ def axon_column(model: str, node: int) -> int:
         node - 1 in the multi-compartment model, 1 in the two-compartment
         model.
     """
-    return node - 1 if model == "multi" else 1
+    return _checks.whole("node", node) - 1 if model == "multi" else 1
 
 
 def _margin_run(

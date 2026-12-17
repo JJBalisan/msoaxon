@@ -145,6 +145,20 @@ with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
 rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
 ```
 
+**Invalid input** raises a `ValueError` that names the argument, before that run
+starts and in the same way in every mode. Times, amplitudes, potentials and time
+constants must be finite, and compartments (and `n_seg`) whole numbers, of any
+type: `3.0` and `np.int64(3)` are `3`. `inf` (not `-inf`) stays allowed where it
+has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
+(never), `max_step` (no limit) and `klt_lambda` (a uniform density). What a
+stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
+searches, scans and measures check their delays, frequencies, tolerances and
+drive before their first run; there `ceiling` may be `inf` too. A value without
+a meaning is refused as well: a `stop` before `start`, a count below 1, a
+negative scale or spread, delays, frequencies or times that fall where a curve
+is read from them, or a `stim` a coincidence search has no delay for. A scale of
+0 stays allowed (it switches a channel off), and so do signed delays.
+
 ## Agreement contract
 
 Two runs of these models agree when they match the golden traces

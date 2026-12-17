@@ -1,0 +1,130 @@
+"""Checks of single arguments, each naming the one at fault (#281)."""
+
+import math
+import numbers
+from typing import Any
+
+import numpy as np
+
+
+def check_finite(**values: float | None) -> None:
+    """Raises ValueError unless every value is finite (None is skipped).
+
+    The message names the argument, which the solver's own errors don't.
+    """
+    for name, value in values.items():
+        if value is not None and not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {value!r}")
+
+
+def check_all_finite(name: str, values: Any) -> None:
+    """Raises ValueError unless every one of a sequence is finite."""
+    for value in np.ravel(values):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {float(value)!r}")
+
+
+def check_tau(name: str, tau: Any) -> None:
+    """Raises ValueError unless tau is (rise, decay) with 0 < rise < decay."""
+    check_all_finite(name, tau)
+    rise, decay = tau
+    if not 0 < rise < decay:
+        raise ValueError(f"{name} must be 0 < rise < decay, got {tuple(tau)}")
+
+
+def check_finite_or_inf(**values: float | None) -> None:
+    """Raises ValueError for nan and -inf, where +inf has a meaning."""
+    for name, value in values.items():
+        if value is not None and not value > -math.inf:
+            raise ValueError(f"{name} must be finite or inf, got {value!r}")
+
+
+def whole(name: str, value: Any) -> int:
+    """Returns a whole number as a Python int: 3 for 3.0 or np.array(3).
+
+    Compartments index arrays, enter cache keys and go to Rust, which
+    each take other types than the rest.
+
+    Raises:
+        ValueError: If value is not one whole number.
+    """
+    if type(value) is int:
+        return value
+    number = (
+        value.item()
+        if np.shape(value) == () and hasattr(value, "item")
+        else value
+    )
+    if not isinstance(number, numbers.Real) or number % 1 != 0:
+        raise ValueError(f"{name} must be a whole number, got {value!r}")
+    return int(number)
+
+
+def count(name: str, value: Any, least: int = 1) -> int:
+    """Returns a whole number of at least `least` as a Python int.
+
+    Raises:
+        ValueError: If value is not one.
+    """
+    number = whole(name, value)
+    if number < least:
+        raise ValueError(f"{name} must be >= {least}, got {value!r}")
+    return number
+
+
+def check_not_negative(**values: float | None) -> None:
+    """Raises ValueError for a value below 0 or nan (None is skipped)."""
+    for name, value in values.items():
+        if value is not None and not value >= 0:
+            raise ValueError(f"{name} must be >= 0, got {value!r}")
+
+
+def check_increasing(name: str, values: Any) -> None:
+    """Raises ValueError for an empty, 2-D or anywhere falling sequence.
+
+    Interpolation over a falling one gives wrong numbers, not an error.
+    A nan passes, as it compares false: see check_finite_increasing.
+    Repeated values pass: the solver repeats a time where it restarts.
+    """
+    values = np.asarray(values, float)
+    if values.ndim != 1 or len(values) == 0:
+        raise ValueError(
+            f"{name} must be one-dimensional and not empty, got shape "
+            f"{values.shape}"
+        )
+    if (np.diff(values) < 0).any():
+        raise ValueError(f"{name} must be in increasing order")
+
+
+def check_finite_increasing(name: str, values: Any) -> None:
+    """check_increasing, and ValueError for a value that is not finite."""
+    array = np.asarray(values, float)
+    check_all_finite(name, array[~np.isfinite(array)])
+    check_increasing(name, array)
+
+
+def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
+    """Raises ValueError unless y has one value at each of increasing x."""
+    check_finite_increasing(x_name, x)
+    if np.shape(y) != np.shape(x):
+        raise ValueError(
+            f"{y_name} must be one value for each of {x_name}, got shapes "
+            f"{np.shape(y)} and {np.shape(x)}"
+        )
+
+
+def check_run(t: Any, x: Any, n: int = 1) -> None:
+    """Raises ValueError unless x is a run's state at the times t.
+
+    Args:
+        t: The times.
+        x: The state, a row for each time.
+        n: The number of columns that are read.
+    """
+    check_finite_increasing("t", t)
+    shape = np.shape(x)
+    if len(shape) != 2 or shape[0] != len(t) or shape[1] < n:
+        raise ValueError(
+            f"x must be a run's state, {len(t)} times by at least {n} "
+            f"columns, got shape {shape}"
+        )

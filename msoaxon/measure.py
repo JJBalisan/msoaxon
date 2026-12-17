@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _deprecate, _dispatch, models, synaptic
+from msoaxon import _bisect, _checks, _deprecate, _dispatch, models, synaptic
 
 
 @_deprecate.renamed("measure.soma_voltage")
@@ -31,7 +31,17 @@ def soma_on_grid(
 
     Returns:
         (grid, soma voltage relative to v0 on it).
+
+    Raises:
+        ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
+            is before t0, t is empty or falls anywhere, or x is not one
+            row per time.
     """
+    _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
+    _bisect.check_positive("dt", dt)
+    if t1 < t0:
+        raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
+    _checks.check_run(t, x)
     g = np.arange(t0, t1, dt)
     return g, np.interp(g, t, x[:, 0]) - v0
 
@@ -81,10 +91,11 @@ def passive_step(
         63% of the steady response.
 
     Raises:
-        ValueError: If I is zero.
+        ValueError: If I is zero, or n_grid is not a whole number >= 2.
     """
     if I == 0:
         raise ValueError("passive_step needs a nonzero step current I")
+    n_grid = _checks.count("n_grid", n_grid, 2)
     start = 5
 
     def soma(current: float) -> np.ndarray:
@@ -136,7 +147,12 @@ def curve_summary(
         the curve never falls below half its peak on that side (so all
         four are nan for a flat curve), and everything but peak is nan
         if the curve is zero throughout.
+
+    Raises:
+        ValueError: If x is empty or falls anywhere, or p is not one
+            value for each of x.
     """
+    _checks.check_curve("x", x, "p", p)
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])
@@ -222,9 +238,15 @@ def train_rin(
         the probe's peak).
 
     Raises:
-        ValueError: If probe is zero or the train is too short to hold
-            the probe's peak.
+        ValueError: If probe is zero, the train is too short to hold
+            the probe's peak, rate, amp, probe or probe_tau is not
+            finite, rate is not > 0, n is not a whole number >= 1, or
+            probe_tau is not 0 < rise < decay (checked before any run).
     """
+    _checks.check_finite(rate=rate, amp=amp, probe=probe)
+    _checks.check_tau("probe_tau", probe_tau)
+    _bisect.check_positive("rate", rate)
+    n = _checks.count("n", n)
     if probe == 0:
         raise ValueError("train_rin needs a nonzero probe current")
     rise, decay = probe_tau

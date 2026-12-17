@@ -29,7 +29,7 @@ from typing import Any
 import numpy as np
 from scipy import optimize, sparse
 
-from msoaxon import _common, _fast, _solve, constants as C, synaptic
+from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
 
 N = C.N_CPT
 
@@ -580,16 +580,24 @@ def with_dendrites(
         `medial` holding each dendrite's 1-indexed compartment numbers.
 
     Raises:
-        ValueError: If length, diameter or n_seg is not > 0, or the
-            dendrites need more membrane than the lumped soma has.
+        ValueError: If length, diameter, n_seg, klt_lambda or
+            dendrite_ra is not > 0, or one but klt_lambda is not finite
+            (inf gives a uniform density), n_seg is not a whole number,
+            or the dendrites need more membrane than the lumped soma has.
     """
+    n_seg = _checks.whole("n_seg", n_seg)
+    _checks.check_finite(dendrite_ra=dendrite_ra)
+    _checks.check_finite_or_inf(klt_lambda=klt_lambda)
     for name, value in (
         ("length", length),
         ("diameter", diameter),
         ("n_seg", n_seg),
+        ("klt_lambda", klt_lambda),
+        ("dendrite_ra", dendrite_ra),
     ):
         if not value > 0:
             raise ValueError(f"{name} must be > 0, got {value!r}")
+    _checks.check_finite(length=length, diameter=diameter)
     n_d = 2 * n_seg
     n = N + n_d
     seg = length / n_seg
@@ -1143,7 +1151,7 @@ def _klt_to_leak(
 
 
 def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
-    """Validates membrane()'s Ih, Na activation, KHT and Q10 knobs.
+    """Validates membrane()'s numbers but axon_rest and the M and AIS ones.
 
     Args:
         knobs: name -> value of every one of them.
@@ -1158,6 +1166,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             "(morph=with_dendrites())"
         )
     nonneg = ("ih_density_scale", "dendrite_kht_scale", "soma_kht_density")
+    nonneg += ("soma_klt_scale", "ais_klt_scale", "dendrite_klt_scale")
     positive = ("ih_tau_scale", "na_act_slope", "q10", "q10_conductance")
     for name, value in knobs.items():
         if not math.isfinite(value):
@@ -1487,18 +1496,18 @@ def membrane(
             for a morphology without dendrites, klt_to_leak is not
             None, "chord" or "slope", "slope" at a v0 where KLT has no
             positive slope conductance, axon_rest is set without
-            rebalance_rest or is not finite, ih_density_scale or
-            dendrite_kht_scale is negative or not finite, ih_tau_scale,
-            na_act_slope or q10 is not positive and finite, or
-            ih_vhalf, na_act_vhalf or temperature is not finite, or
-            temperature and q10 give a rate factor that overflows or
-            underflows to zero, an M density is negative or not finite,
-            an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
-            a kht_* setting is out of range (C.gate_fits), ih_two_gate is
-            (C.two_gate_h) or comes with ih_tau_fit, soma_kht_density
-            is negative or not finite, ih_axon_curve is not two finite
-            numbers with the second > 0, or ih_reversal is not between E_K
-            and E_Na.
+            rebalance_rest or is not finite, ih_density_scale,
+            dendrite_kht_scale or a KLT scale is negative or not finite,
+            ih_tau_scale, na_act_slope or q10 is not positive and
+            finite, or ih_vhalf, na_act_vhalf, temperature, v0 or
+            soma_na_vhalf is not finite, or temperature and q10 give a rate
+            factor that overflows or underflows to zero, an M density is
+            negative or not finite, an AIS scale is not finite and > 0,
+            ih_slope, ih_tau_fit or a kht_* setting is out of range
+            (C.gate_fits), ih_two_gate is (C.two_gate_h) or comes with
+            ih_tau_fit, soma_kht_density is negative or not finite,
+            ih_axon_curve is not two finite numbers with the second > 0, or
+            ih_reversal is not between E_K and E_Na.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1522,6 +1531,11 @@ def membrane(
         )
     _check_channel_knobs(
         {
+            "v0": v0,
+            "soma_klt_scale": soma_klt_scale,
+            "ais_klt_scale": ais_klt_scale,
+            "soma_na_vhalf": soma_na_vhalf,
+            "dendrite_klt_scale": dendrite_klt_scale,
             "ih_density_scale": ih_density_scale,
             "dendrite_kht_scale": dendrite_kht_scale,
             "ih_tau_scale": ih_tau_scale,
@@ -2341,14 +2355,18 @@ def mso_axon(
             ramp with stop <= start, an input_node2 that is missing or
             that the stimulus does not use, a mem built for another
             morphology, an unknown mode, a t_end, max_step or tol that is
-            not > 0, or an infinite t_end or tol.
+            not > 0, an infinite t_end or tol, a compartment that is not
+            a whole number, or a value the stimulus uses that is not
+            finite (stop may be inf, except for a ramp: the input then
+            stays on), or a stop before start (but for the pairs of
+            EPSGs, whose onsets they are).
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
-    _common.check_args(
+    node, input_node = _common.check_args(
         stim_type,
         model_type,
         node,
@@ -2361,6 +2379,8 @@ def mso_axon(
         node_max=C.N_CPT + ("hillock" in morph.labels),
     )
     _common.check_times(t_end, max_step, tol)
+    if input_node2 is not None:
+        input_node2 = _checks.whole("input_node2", input_node2)
     if stim_type == "EPSGbilateral" and not (
         input_node2 and 1 <= input_node2 <= morph.n
     ):
@@ -2376,6 +2396,9 @@ def mso_axon(
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
+    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
+    if stim_type == "EPSG":  # it ends at stop here; two_cpt ignores stop
+        _common.check_span(start, stop)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 

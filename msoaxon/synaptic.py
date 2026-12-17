@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from msoaxon import _checks
+
 EPSG_TAU = (
     0.1,
     0.18,
@@ -46,6 +48,15 @@ class Event:
     g: float = 1.0
     tau: tuple[float, float] = EPSG_TAU
     e_rev: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Keeps node as a Python int.
+
+        Raises:
+            ValueError: If node is not a whole number.
+        """
+        if type(self.node) is not int:
+            object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 # The unitary inhibitory waveform of the in vitro MSO papers: rise 0.28 ms
@@ -131,7 +142,15 @@ def epsc_train(
 
     Returns:
         n current events, 1000 / rate ms apart.
+
+    Raises:
+        ValueError: If n is not a whole number >= 1, or rate is not
+            finite and > 0.
     """
+    n = _checks.count("n", n)
+    _checks.check_finite(rate=rate)
+    if rate <= 0:
+        raise ValueError(f"rate must be > 0, got {rate!r}")
     return tuple(
         current_event(t0 + k * 1000.0 / rate, amp, node, tau) for k in range(n)
     )
@@ -290,9 +309,20 @@ def fibre_events(
         clipped to be at least 0.
 
     Raises:
-        ValueError: If n is negative, release_p is outside [0, 1], or
-            rate is given with a duration that is not positive.
+        ValueError: If n, g, g_sd, jitter or rate is negative,
+            release_p is outside [0, 1], rate is given with a duration
+            that is not positive, a time, peak or rate is not finite,
+            tau is not 0 < rise < decay, or n or node is not a whole
+            number (also when nothing is released).
     """
+    node = _checks.whole("node", node)
+    n = _checks.whole("n", n)
+    # before the onsets are clipped at 0, which makes one at -inf valid
+    _checks.check_finite(
+        t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
+    )
+    _checks.check_not_negative(g=g, g_sd=g_sd, jitter=jitter, rate=rate)
+    _checks.check_tau("tau", tau)
     if n < 0 or not 0 <= release_p <= 1:
         raise ValueError(
             f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
@@ -348,7 +378,15 @@ def bilateral_events(
 
     Returns:
         The events of both sides, sorted by onset.
+
+    Raises:
+        ValueError: If delay is not finite or nodes is not two whole
+            numbers, or see fibre_events.
     """
+    _checks.check_finite(delay=delay)
+    if np.shape(nodes) != (2,):
+        raise ValueError(f"nodes must be two compartments, got {nodes!r}")
+    nodes = [_checks.whole("nodes", node) for node in nodes]
     rng = np.random.default_rng(rng)
     first = fibre_events(n, rng, t0, node=nodes[0], **kw)
     second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
@@ -370,7 +408,7 @@ def check_events(
         ValueError: If there is no event, a node is out of range, an
             onset is before 0 or not before t_end, rise is not below
             decay (epsg_inv_peak divides by their difference) or either
-            is not positive, or g or e_rev is not finite.
+            is not positive, or decay, g or e_rev is not finite.
     """
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
@@ -388,6 +426,8 @@ def check_events(
             raise ValueError(
                 f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
+        if not np.isfinite(decay):
+            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
                 f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
@@ -542,19 +582,28 @@ class SynParams:
     events: tuple[Event, ...] = ()  # the "Events" stimulus (see Event)
 
     def __post_init__(self) -> None:
-        """Checks the EPSG kinetics.
+        """Checks the EPSG kinetics (check_epsg_tau)."""
+        check_epsg_tau(self.epsg_tau)
 
-        Raises:
-            ValueError: If either time constant is not > 0 or the two
-                are equal: epsg_inv_peak divides by their difference,
-                so either gives NaN conductances.
-        """
-        rise, decay = self.epsg_tau
-        if not (rise > 0 and decay > 0 and rise != decay):
-            raise ValueError(
-                "epsg_tau needs two different positive time constants, "
-                f"got {self.epsg_tau!r}"
-            )
+
+def check_epsg_tau(epsg_tau: tuple[float, float]) -> None:
+    """Rejects EPSG time constants that give NaN conductances.
+
+    SynParams checks its own when it is built, and the models again
+    before a run with an EPSG, since the field can be set later.
+
+    Raises:
+        ValueError: If either time constant is not > 0 or not finite, or
+            the two are equal: epsg_inv_peak divides by their difference.
+    """
+    rise, decay = epsg_tau
+    if not (rise > 0 and decay > 0 and rise != decay):
+        raise ValueError(
+            "epsg_tau needs two different positive time constants, "
+            f"got {epsg_tau!r}"
+        )
+    if not np.isfinite(rise + decay):
+        raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
 
 
 def event_syn(

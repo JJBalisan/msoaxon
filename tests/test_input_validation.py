@@ -13,6 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import (
     Multi,
     Two,
@@ -339,3 +340,375 @@ def test_matlab_round_is_unchanged_for_the_digits_callers_use():
     for digits in (0, -1):
         for x in xs:
             assert spiking.matlab_round(x, digits).hex() == old(x, digits).hex()
+
+
+# --- finite values and whole compartment numbers (#281) ---
+#
+# A nan time dropped the stimulus and returned a resting run, a compartment
+# of 2.5 ran, and the rest failed in the solver with errors that differ
+# between the modes and name no argument.
+
+NAN = math.nan
+MODELS = pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+
+
+def _run(model, stim="step", mode=None, **change):
+    """One 10 ms run of a model with some arguments changed."""
+    args = {"start": 2.0, "stop": 8.0, "I": 50.0, "node": 3, "t_end": 10.0}
+    args |= {"v0": -68.0, "input_node": 1, "model_type": "active-full"}
+    return model(stim, **(args | change), mode=mode)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"start": NAN}, "start must be finite, got nan"),
+        ({"start": -math.inf}, "start must be finite, got -inf"),
+        ({"stop": NAN}, "stop must be finite or inf, got nan"),
+        ({"stop": -math.inf}, "stop must be finite or inf, got -inf"),
+        ({"I": NAN}, "I must be finite, got nan"),
+        ({"I": math.inf}, "I must be finite, got inf"),
+        ({"v0": NAN}, "v0 must be finite, got nan"),
+        ({"stop_on_spike": NAN}, "stop_on_spike must be finite or inf"),
+        ({"node": 2.5}, "node must be a whole number, got 2.5"),
+        ({"input_node": 1.5}, "input_node must be a whole number, got 1.5"),
+        ({"node": [3]}, r"node must be a whole number, got \[3\]"),
+        ({"node": np.array([3])}, "node must be a whole number"),
+        ({"input_node": NAN}, "input_node must be a whole number, got nan"),
+        ({"input_node": None}, "input_node must be a whole number, got None"),
+    ],
+)
+@MODELS
+def test_models_name_a_bad_argument(no_solver, model, change, message, mode):
+    for stim in ("step", "EPSGpair"):
+        with pytest.raises(ValueError, match=f"^{message}"):
+            _run(model, stim, mode, **change)
+
+
+@MODELS
+def test_a_ramp_needs_a_finite_stop(no_solver, model):
+    for stim in ("ramp", "ramp2"):
+        with pytest.raises(ValueError, match="^stop must be finite, got inf"):
+            _run(model, stim, stop=math.inf)
+
+
+@pytest.mark.parametrize(
+    ("stim", "field"),
+    [
+        ("sine", "f"),
+        ("Synaptic", "t_end"),
+        ("Synaptic", "freq"),
+        ("Synaptic", "gE"),
+        ("SynapticPair", "VsynE"),
+        ("SynapticPair", "diff"),
+    ],
+)
+@MODELS
+def test_models_check_the_syn_fields_their_stimulus_uses(
+    no_solver, model, stim, field
+):
+    for bad in (NAN, math.inf):
+        syn = synaptic.SynParams(**{field: bad})
+        with pytest.raises(ValueError, match=rf"^syn\.{field} must be finite"):
+            _run(model, stim, syn=syn)
+
+
+def test_input_node2_is_a_whole_number(no_solver):
+    with pytest.raises(ValueError, match="^input_node2 must be a whole"):
+        _run(multi.mso_axon, "EPSGbilateral", input_node2=2.5)
+
+
+@MODELS
+def test_an_events_time_constants_are_finite(no_solver, model):
+    syn = synaptic.SynParams(events=(synaptic.Event(5.0, tau=(0.1, math.inf)),))
+    with pytest.raises(ValueError, match=r"^events\[0\]\.tau must be finite"):
+        _run(model, "Events", syn=syn)
+
+
+@pytest.mark.parametrize("bad", [2.5, NAN, math.inf, [3], np.array([3]), None])
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: Multi(node=n),
+        lambda n: Two(node=n),
+        lambda n: synaptic.Event(5.0, node=n),
+        lambda n: two.get_params(-68.0, n, 1, "active-full"),
+    ],
+    ids=["Multi", "Two", "Event", "get_params"],
+)
+def test_a_node_is_one_whole_number(build, bad):
+    with pytest.raises(ValueError, match="^node must be a whole number"):
+        build(bad)
+
+
+WHOLE = [3.0, np.int64(3), np.float32(3), np.array(3), np.array(3.0)]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("three", WHOLE, ids=[repr(w) for w in WHOLE])
+@MODELS
+def test_any_whole_number_names_a_compartment(model, three, mode):
+    """They passed the range check, then failed, or not, by mode."""
+    one = three - 2
+    spike = {"I": 60.0, "stop": 2.0, "stop_on_spike": 10.0, "t_end": 6.0}
+    want = _run(model, "EPSGpair", mode, **spike)[1]
+    got = _run(model, "EPSGpair", mode, **spike, node=three, input_node=one)[1]
+    np.testing.assert_array_equal(got, want)
+    events = [(synaptic.Event(2.0, node=k),) for k in (1, one)]
+    want, got = (
+        _run(model, "Events", mode, syn=synaptic.SynParams(events=e))[1]
+        for e in events
+    )
+    np.testing.assert_array_equal(got, want)
+    if model is multi.mso_axon:
+        want, got = (
+            _run(model, "EPSGbilateral", mode, input_node2=k)[1]
+            for k in (3, three)
+        )
+        np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("three", WHOLE, ids=[repr(w) for w in WHOLE])
+def test_cells_and_dendrites_keep_whole_numbers_as_ints(three):
+    for cell in (Multi, Two):
+        assert cell(node=three) == cell(node=3)
+        assert hash(cell(node=three)) == hash(cell(node=3))
+        assert type(cell(node=three).node) is int
+    assert type(synaptic.Event(5.0, node=three).node) is int
+    a, b = (multi.with_dendrites(n_seg=n) for n in (3, three))
+    assert a.key == b.key and a.n == b.n
+    np.testing.assert_array_equal(a.g_ax, b.g_ax)
+
+
+def test_what_a_stimulus_ignores_is_not_checked():
+    """SynParams asks only for the fields in use; Events has its own times."""
+    short = synaptic.SynParams(t_end=10.0, diff=NAN)  # SynapticPair's alone
+    for model in (multi.mso_axon, two.two_cpt):
+        got = _run(model, "Synaptic", syn=short)[1]
+        want = _run(model, "Synaptic", syn=synaptic.SynParams(t_end=10.0))[1]
+        np.testing.assert_array_equal(got, want)
+    syn = synaptic.SynParams(f=NAN, gE=NAN, events=(synaptic.Event(2.0),))
+    for model in (multi.mso_axon, two.two_cpt):
+        for stim, bad in (
+            ("step", {}),
+            ("Events", {"start": NAN, "stop": NAN}),
+        ):
+            got = _run(model, stim, syn=syn, **bad)[1]
+            want = _run(model, stim, syn=synaptic.SynParams(events=syn.events))
+            np.testing.assert_array_equal(got, want[1])
+
+
+@MODELS
+def test_what_works_at_infinity_still_does(model):
+    """An input that stays on: stop=inf is a stop after the run's end."""
+    for stim in ("step", "sine", "EPSG"):
+        on, late = (_run(model, stim, stop=s)[1] for s in (math.inf, 1e6))
+        np.testing.assert_array_equal(on, late)
+    whole = _run(model, node=np.int64(3), input_node=np.int64(1))[1]
+    np.testing.assert_array_equal(whole, _run(model)[1])
+
+
+def test_a_dendrite_still_takes_an_infinite_length_constant():
+    flat = multi.with_dendrites(klt_lambda=math.inf).g_klt[-5:]
+    assert np.ptp(flat) == 0.0
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "v0",
+        "soma_klt_scale",
+        "ais_klt_scale",
+        "soma_na_vhalf",
+        "dendrite_klt_scale",
+    ],
+)
+def test_membrane_names_a_value_that_is_not_finite(name):
+    for bad in (NAN, math.inf):
+        kw = {"v0": -68.0, "morph": multi.with_dendrites(), name: bad}
+        with pytest.raises(ValueError, match=f"^{name} must be finite"):
+            multi.membrane(**kw)
+
+
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        ("length", math.inf),
+        ("diameter", math.inf),
+        ("n_seg", 2.5),
+        ("klt_lambda", NAN),
+        ("klt_lambda", -math.inf),
+        ("n_seg", np.array([3])),
+        ("dendrite_ra", NAN),
+        ("dendrite_ra", math.inf),
+    ],
+)
+def test_with_dendrites_names_a_bad_argument(name, bad):
+    with pytest.raises(ValueError, match=f"^{name} must be "):
+        multi.with_dendrites(**{name: bad})
+
+
+@pytest.mark.parametrize("bad", [NAN, math.inf, -math.inf])
+@pytest.mark.parametrize("name", ["t0", "g", "g_sd", "jitter"])
+def test_fibre_events_need_finite_numbers(name, bad):
+    """An onset drawn at -inf was clipped to 0, a valid one."""
+    with pytest.raises(ValueError, match=f"^{name} must be finite"):
+        synaptic.fibre_events(2, 0, **{name: bad})
+    with pytest.raises(ValueError, match="^delay must be finite"):
+        synaptic.bilateral_events(bad, 0)
+    poisson = {"rate": 100.0, "duration": 10.0}
+    for drive in poisson:
+        with pytest.raises(ValueError, match=f"^{drive} must be finite"):
+            synaptic.fibre_events(2, 0, **(poisson | {drive: bad}))
+    with pytest.raises(ValueError, match="^tau must be finite"):
+        synaptic.fibre_events(2, 0, tau=(0.1, bad))
+
+
+def test_a_fibres_compartment_is_checked_when_nothing_is_released():
+    """It was checked by the events alone, of which there may be none."""
+    for none in ({"release_p": 0.0}, {"rate": 0.0, "duration": 1.0}):
+        with pytest.raises(ValueError, match="^node must be a whole number"):
+            synaptic.fibre_events(4, 0, node=1.5, **none)
+        for nodes in ((1.5, 2), (2, 1.5)):
+            rng = np.random.default_rng(0)
+            with pytest.raises(ValueError, match="^nodes must be a whole"):
+                synaptic.bilateral_events(0.0, rng, nodes=nodes, **none)
+            assert rng.random() == np.random.default_rng(0).random()  # undrawn
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"tau": (0, 1)}, "tau must be 0 < rise < decay, got"),
+        ({"tau": (0.2, 0.1)}, "tau must be 0 < rise < decay, got"),
+        ({"nodes": (1,)}, "nodes must be two compartments, got"),
+        ({"nodes": (1, 2, 3)}, "nodes must be two compartments, got"),
+        ({"nodes": 1}, "nodes must be two compartments, got"),
+    ],
+)
+def test_random_events_are_checked_before_any_draw(change, message):
+    """A draw before the error would change the caller's next trial."""
+    rng = np.random.default_rng(0)
+    with pytest.raises(ValueError, match=f"^{message}"):
+        synaptic.bilateral_events(0.0, rng, jitter=0.1, **change)
+    if "tau" in change:
+        with pytest.raises(ValueError, match=f"^{message}"):
+            synaptic.fibre_events(1, rng, jitter=0.1, **change)
+    assert rng.random() == np.random.default_rng(0).random()
+
+
+@pytest.mark.parametrize(
+    ("n", "rate", "message"),
+    [
+        (-1, 200.0, "n must be >= 1, got -1"),
+        (0, 200.0, "n must be >= 1, got 0"),
+        (1.5, 200.0, "n must be a whole number, got 1.5"),
+        (2, 0.0, "rate must be > 0, got 0.0"),
+        (2, -5.0, "rate must be > 0, got -5.0"),
+        (2, NAN, "rate must be finite, got nan"),
+        (2, math.inf, "rate must be finite, got inf"),
+    ],
+)
+def test_an_epsc_train_needs_pulses_and_a_rate(n, rate, message):
+    """They gave no events, or a ZeroDivisionError."""
+    with pytest.raises(ValueError, match=f"^{message}"):
+        synaptic.epsc_train(n, rate, 1.0)
+    assert len(synaptic.epsc_train(np.int64(2), 200.0, 1.0)) == 2
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "tau", [(0.1, math.inf), (NAN, 0.18), (0.1, 0.1), (-0.1, 0.18)]
+)
+@MODELS
+def test_epsg_kinetics_set_later_are_checked(no_solver, model, tau, mode):
+    """SynParams checks them when it is built, but it can be changed."""
+    syn = synaptic.SynParams()
+    syn.epsg_tau = tau
+    stims = ["EPSG", "EPSGpair"]
+    if model is multi.mso_axon:
+        stims.append("EPSGbilateral")
+    for stim in stims:
+        site = {"input_node2": 1} if stim == "EPSGbilateral" else {}
+        with pytest.raises(ValueError, match="^epsg_tau "):
+            _run(model, stim, mode, syn=syn, **site)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@MODELS
+def test_a_step_does_not_use_the_epsg_kinetics(model, mode):
+    syn = synaptic.SynParams()
+    want = _run(model, "step", mode, syn=syn)[1]
+    syn.epsg_tau = (0.1, math.inf)
+    got = _run(model, "step", mode, syn=syn)[1]
+    np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("bad", [NAN, math.inf])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ih_slope",
+        "ih_tau_fit",
+        "kht_vhalf",
+        "kht_slope",
+        "kht_power",
+        "kht_tau",
+    ],
+)
+def test_the_gate_presets_settings_are_checked(no_solver, name, bad):
+    """The arguments of the whole-cell h and KHT presets (#246)."""
+    knob = {name: (79.0, bad, -61.5, 800.0) if name == "ih_tau_fit" else bad}
+    for cell in (Multi(membrane=knob), Two(params=knob)):
+        with pytest.raises(ValueError, match=f"^{name} must be "):
+            msoaxon.run(cell, "step", 1.0, 2.0, 10.0, 4.0)
+
+
+# --- inputs with no meaning (#281) ---
+
+SPANS = [
+    (m, s)
+    for m in (multi.mso_axon, two.two_cpt)
+    for s in ("step", "sine", "Synaptic", "SynapticPair", "EPSG")
+    if (m, s) != (two.two_cpt, "EPSG")  # it runs on past stop
+]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("model", "stim"), SPANS)
+def test_models_refuse_a_stop_before_the_start(no_solver, model, stim, mode):
+    """It was a resting run."""
+    with pytest.raises(ValueError, match="^stop must be >= start, got start=8"):
+        _run(model, stim, mode, start=8.0, stop=2.0)
+
+
+@MODELS
+def test_stop_and_start_in_either_order_where_they_are_onsets(model):
+    for stim, start, stop in (("EPSGpair", 4.0, 3.0), ("step", 3.0, 3.0)):
+        t, _ = _run(model, stim, start=start, stop=stop)
+        assert t[-1] == 10.0
+    if model is two.two_cpt:
+        _run(model, "EPSG", start=4.0, stop=3.0)
+
+
+@pytest.mark.parametrize("bad", [0.0, -74.0, NAN])
+@pytest.mark.parametrize("name", ["klt_lambda", "dendrite_ra"])
+def test_with_dendrites_needs_a_positive(name, bad):
+    with pytest.raises(ValueError, match=f"^{name} must be (> 0|finite)"):
+        multi.with_dendrites(**{name: bad})
+
+
+def test_an_infinite_klt_lambda_is_a_uniform_density():
+    g_klt = multi.with_dendrites(klt_lambda=math.inf).g_klt[multi.N :]
+    assert (g_klt == g_klt[0]).all() and g_klt[0] > 0
+
+
+@pytest.mark.parametrize(
+    "name", ["soma_klt_scale", "ais_klt_scale", "dendrite_klt_scale"]
+)
+def test_a_klt_scale_may_be_zero_but_not_negative(name):
+    morph = multi.with_dendrites()
+    multi.membrane(-68.0, morph=morph, **{name: 0.0})
+    with pytest.raises(ValueError, match=f"^{name} must be >= 0"):
+        multi.membrane(-68.0, morph=morph, **{name: -1.0})
