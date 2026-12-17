@@ -1097,7 +1097,7 @@ def main(argv: list[str] | None = None) -> None:
                 old = "range", "\N{EN DASH}".join(ends)
             else:
                 old = "=", x.printed
-            old_new.append((old, x.values or {}))
+            old_new.append((old, by_point(x.values or {})))
         for i, ((kind, old), values) in enumerate(old_new, 1):
             for point, value in values.items():
                 where = (name, i, point) if point else (name, i)
