@@ -777,12 +777,28 @@ def pair_spikes() -> Numbers:
         t, x = msoaxon.run(cell, "EPSGpair", 5.0, 5.0, amp, end, max_step=0.005)
         grid = np.arange(5.001, end, 0.001)
         keep = (t > 5) & np.r_[True, np.diff(t) > 0]
-        v, bend = somatic._spline(t[keep], x[keep, 0], grid, None)
+        tk, vk = t[keep], x[keep, 0]
+        v, bend = somatic._spline(tk, vk, np.r_[grid, tk], None)
+        at_samples = bend[len(grid) :]
+        v, bend = v[: len(grid)], bend[: len(grid)]
         peak = np.argmax(np.where(grid > fires - 0.3, v, -np.inf))
         first = max(5.0 + somatic.CHARGING, fires - somatic.LOOKBACK)
-        search = (grid >= first) & (np.arange(len(grid)) < peak)
-        out.append(v[peak] - v[np.argmax(np.where(search, bend, -np.inf))])
+        search = np.flatnonzero((grid >= first) & (np.arange(len(v)) < peak))
+        pick = search[np.argmax(bend[search])]
+        ends = grid[search[0]], grid[search[-1]]
+        # between the samples; None leaves it on the grid, as for a step
+        _, start = somatic._sharpest(tk, vk, at_samples, grid[pick], ends) or (
+            grid[pick],
+            v[pick],
+        )
+        out.append(v[peak] - start)
     return [min(out), max(out)]
+
+
+def moved(old: tuple[int, int, int], new: tuple[int, int, int]) -> bool:
+    """Whether a share differs, exactly: (spikes, at node 1 or 2, beyond)."""
+    (n, *at), (m, *to) = old, new
+    return any(a * m != b * n for a, b in zip(at, to, strict=True))
 
 
 @quotes(
@@ -861,18 +877,26 @@ def detector_choices() -> Numbers:
         out += [k0, n0, k1, n1, 100 * (p1 - p0), 100 * error]
     out += [change(name) for name in ("pair", "longer", "shorter", "stop")]
     for name in nothing:
-        out.append(Implied(f"{name}: no change", "0", (change(name),)))
-    falls = [  # "there in every noise seed"
-        float((a + b) / n <= (c + d) / m)
-        for g_e in geometry.DRIVES
-        for (n, a, b), (m, c, d) in zip(
+        pooled = {
+            (a, g): [
+                tuple(map(int, np.sum(counts[a, g, k], axis=0)))
+                for k in ("taken", name)
+            ]
+            for a in points
+            for g in geometry.DRIVES
+        }
+        share = {f"{a}, gE {g:g}": moved(*x) for (a, g), x in pooled.items()}
+        out.append(Implied(f"{name}: no share moves", "0", share))
+    flat = {}  # "there in every noise seed"
+    for g_e in geometry.DRIVES:
+        for seed, (n, a, b), (m, c, d) in zip(
+            geometry.SEEDS,
             counts["all internodes 50 um", g_e, "taken"],
             counts["all internodes 150 um", g_e, "taken"],
             strict=True,
-        )
-    ]
-    text = "seeds without a rise from 150 to 50 um"
-    return [*out, Implied(text, "0", (sum(falls),))]
+        ):
+            flat[f"gE {g_e:g}, seed {seed}"] = (a + b) * m <= (c + d) * n
+    return [*out, Implied("no rise from 150 to 50 um", "0", flat)]
 
 
 @quotes(

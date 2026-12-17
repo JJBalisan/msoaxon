@@ -297,3 +297,19 @@ def test_a_rise_no_faster_than_the_somas_is_not_the_ais_s(tn):
         assert np.isfinite(spikes[0].times[2])
     assert np.isnan(late[0])
     assert late[1] == pytest.approx(2.65, abs=0.05)
+
+
+def test_a_share_that_moves_by_less_than_a_percent_moves(tn):
+    assert not tn.moved((165, 6, 0), (165, 6, 0))
+    assert not tn.moved((165, 6, 3), (330, 12, 6))
+    for other in ((164, 6, 0), (165, 7, 0), (165, 6, 1)):
+        assert tn.moved((165, 6, 0), other)
+
+
+def test_a_reading_that_moves_one_share_fails_the_run(tn, run):
+    share = {"a": False, "b": tn.moved((165, 6, 0), (164, 6, 0))}
+    implied = tn.Implied("no share moves", "0", share)
+    section = {"one": (lambda: [48.01, implied], ("is {nS} nS",))}
+    status, out = run("48.01", None, sections=section)
+    assert status == 1
+    assert "one 2 b [=]: 0 -> 1: OUTSIDE" in out
