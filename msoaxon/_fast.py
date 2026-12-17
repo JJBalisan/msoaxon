@@ -9,7 +9,8 @@ integrator (diffsol), so no Python is left in the time loop (Native).
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
 MSOAXON_MODE environment variable, then the default, which is "native" when
 the extension imports, else "exact" (silently when the extra is not
-installed; with a warning when it is installed but fails to load). Every
+installed; with a warning when it is installed but fails to load or has
+another version than msoaxon). Every
 configuration of either model is ported. Asking for "fast" or "native" (by
 argument or environment) when it can't run warns and runs "exact".
 
@@ -24,18 +25,22 @@ not scipy's, so it agrees with the reference within the solver tolerance,
 not bit for bit.
 """
 
+import contextvars
 import dataclasses
 import functools
 import importlib
+import importlib.metadata
+import multiprocessing
 import os
 import pickle
+import re
 import warnings
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, constants, synaptic
+from msoaxon import _common, _version, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -43,6 +48,7 @@ if TYPE_CHECKING:  # multi and two import this module
 
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
+    version: Callable[[str], str] = importlib.metadata.version,
 ) -> object | None:
     """Imports msoaxon_fast, or returns None.
 
@@ -52,16 +58,19 @@ def _import_ext(
     another Python or architecture, a missing symbol), is a broken
     install: it warns with the loader's message, because falling back
     silently would hide a 2.7x slowdown and last-bit differences behind
-    results that look fine.
+    results that look fine. An extension of another version than msoaxon
+    warns too and is not used: the two exchange the model's constants by
+    name, so it fails or, worse, could give wrong results (#325).
 
     Args:
         import_module: The importer (a parameter for the tests).
+        version: Returns an installed package's version (likewise).
 
     Returns:
         The module, or None.
     """
     try:
-        return import_module("msoaxon_fast")
+        ext = import_module("msoaxon_fast")
     except ImportError as e:
         if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_fast":
             return None
@@ -71,6 +80,42 @@ def _import_ext(
             stacklevel=2,
         )
         return None
+    problem = _mismatch(version)
+    if problem is None:
+        return ext
+    # once, not from every worker: the process that started them said it. The
+    # name, as parent_process() is still None while a worker loads the script
+    if multiprocessing.current_process().name == "MainProcess":
+        warnings.warn(problem, stacklevel=2)
+    return None
+
+
+def _mismatch(version: Callable[[str], str]) -> str | None:
+    """Returns what to do if the two packages don't match, or None.
+
+    Ours is the version of the source that runs. Theirs can only come from the
+    metadata: the released extensions don't tell the version they were built
+    as. They are installed as a whole, so theirs is not out of date.
+    """
+    ours = _version.__version__
+    try:
+        theirs = version("msoaxon-fast")
+    except importlib.metadata.PackageNotFoundError:
+        theirs = "of unknown version"
+    if theirs == ours:
+        return None
+    advice = "run `uv sync --extra fast` in the clone (needs cargo)"
+    if re.fullmatch(r"[0-9.]+", theirs):
+        advice += (
+            f", or use the msoaxon that this msoaxon-fast belongs to: "
+            f"`git checkout v{theirs}`, then `uv sync --inexact`"
+        )
+    return (
+        f"msoaxon {ours} cannot use the installed msoaxon-fast {theirs}: "
+        'their versions must be equal. Running without it, in mode="exact": '
+        f"the results are right, but it is slower. To get the fast mode, "
+        f"{advice}."
+    )
 
 
 _ext = _import_ext()
@@ -85,6 +130,12 @@ _PORT_NAMES = {"multi": "45-compartment", "two": "two-compartment"}
 # per process: whether the fast and the native DriftWarning have been issued
 # (pool workers inherit the parent's flags, see inherit())
 _STATE = {"warned": False, "warned_native": False}
+
+# the mode of a membrane's rest, if set: membrane() takes none, so it follows
+# MSOAXON_MODE, which must not reach the self-check of a run given its mode
+_REST_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_REST_MODE", default=None
+)
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
@@ -157,7 +208,8 @@ def resolve(mode: str | None) -> str:
     if got == "exact" and want in ("fast", "native"):
         warnings.warn(
             f'mode="{want}" asked for, but the msoaxon-fast extension is '
-            'not installed (uv sync --extra fast); running mode="exact"',
+            "not installed or cannot be used (uv sync --extra fast); running "
+            'mode="exact"',
             stacklevel=3,
         )
     return got
@@ -400,6 +452,57 @@ def build(
         _STATE["warned"] = True
         _warn_drift()
     return _build(stim_type, s, input_node, active, mem, morph, input_node2)
+
+
+def backend(mode: str | None = None) -> str:
+    """Returns whose right-hand side a mode uses: "rust" or "numpy".
+
+    For the caches of what quiet() and quiet_two() compute. "fast" and
+    "native" share the crate's.
+
+    Args:
+        mode: As for effective(); None follows _REST_MODE first.
+    """
+    mode = _REST_MODE.get() if mode is None else mode
+    return "numpy" if effective(mode) == "exact" else "rust"
+
+
+def quiet(
+    mem: 'multi.Membrane', morph: 'multi.Morphology'
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """The Rust right-hand side with no input, for the rest of a membrane.
+
+    multi.membrane() solves the rest and tests its stability before any run
+    has a mode, so this follows MSOAXON_MODE alone, and it does not issue the
+    DriftWarning: the run does.
+
+    Args:
+        mem: The membrane, or what _solve_rest stands in for it.
+        morph: The morphology.
+
+    Returns:
+        f(x) -> dx/dt with every gate evolving, or None where the mode is
+        "exact" or the extension is missing.
+    """
+    if backend() == "numpy":
+        return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    rhs = _build("none", s, 1, (True,) * 6, mem, morph)
+    return functools.partial(rhs, 0.0)
+
+
+def quiet_two(
+    params: 'two.TwoCptParams', mode: str | None = None
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """As quiet(), for two_cpt's right-hand side.
+
+    two_cpt tests the rest of each run, so it passes the run's mode; None
+    follows MSOAXON_MODE.
+    """
+    if backend(mode) == "numpy":
+        return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    return functools.partial(_build_two("none", s, params), 0.0)
 
 
 def build_native(
@@ -1118,11 +1221,18 @@ def _check_multi(
     rng = np.random.default_rng(20261012)
     syn = synaptic.SynParams()
     dend = multi.with_dendrites()
+    token = _REST_MODE.set("native")  # on the crate, as the run checked
+    try:
+        rebalanced = multi.membrane(
+            -68.0, soma_klt_scale=3, rebalance_rest=True
+        )
+    finally:
+        _REST_MODE.reset(token)
     configs = (
         ("EPSGpair", multi.membrane(-68.0), multi.LUMPED, 1, None),
         (
             "step",
-            multi.membrane(-68.0, soma_klt_scale=3, rebalance_rest=True),
+            rebalanced,
             multi.LUMPED,
             1,
             None,
