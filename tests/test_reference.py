@@ -3,7 +3,8 @@
 The rates of change, the rests with their leaks, and the eigenvalues have to
 be identical (JJ, 17 Dec 2026); a trace, a threshold and a spike's time have
 the approved tolerances of docs/design/rust-port.md. The reference itself has
-to be mode="exact" to the last bit for as long as that exists.
+to be mode="exact" to the last bit for as long as that exists; on macOS its
+runs have those tolerances too, see REPEATS.
 
 On Linux x86_64 numpy's AVX-512 functions round differently from the C
 library that the crate uses. There the "identical" tests need them off, for
@@ -56,6 +57,11 @@ PINNED = json.loads((HERE / "pinned.json").read_text(encoding="utf-8"))
 TRACE = test_parity.TOLERANCES["P1"]  # mV
 THRESHOLD = test_parity.TOLERANCES["P3a"]["rtol"]
 CROSSING_MS = 1e-4  # when a spike begins or ends; JJ, 17 Dec 2026
+
+# On an Intel Mac scipy's solver does not repeat itself to the bit: in Apple's
+# Accelerate the norm of a vector depends in its last digit on where the vector
+# lies in memory, and the solver picks its steps by it. The Rust solver does
+REPEATS = sys.platform != "darwin"
 
 NEEDS_EXT = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -261,10 +267,12 @@ QUICK += ("stops on the spike", "solver", "active-KHT", "everything")
 )
 def test_a_run_is_identical_to_exact_mode(name):
     case = CASES[name]
-    for got, want in zip(
-        case.reference(), package_run(case, "exact"), strict=True
-    ):
-        np.testing.assert_array_equal(got, want)
+    runs = case.reference(), package_run(case, "exact")
+    if REPEATS:
+        for got, want in zip(*runs, strict=True):
+            np.testing.assert_array_equal(got, want)
+    else:
+        compare(case, *runs)
 
 
 def crossings(t, margin, level):
@@ -276,8 +284,14 @@ def crossings(t, margin, level):
 
 
 def compare(case, got, want):
-    """Asserts that two runs (t, x) of a case agree as approved."""
+    """Asserts that two runs (t, x) of a case agree as approved.
+
+    And that neither took a step longer than the case allows.
+    """
     (t, x), (s, y) = got, want
+    for times in (t, s):  # each rounded, and then their difference
+        rounding = 2 * np.spacing(times[-1])
+        assert np.diff(times).max() <= case.max_step + rounding
     n, readout, labels = 2, 1, None
     if case.model == "multi":
         labels = case.built[1].morph.labels
@@ -312,6 +326,52 @@ def compare(case, got, want):
 def test_native_runs_match(name):
     case = CASES[name]
     compare(case, package_run(case, "native"), case.reference())
+
+
+@NEEDS_EXT
+@pytest.mark.parametrize("name", ["multi/solver", "two/solver"])
+def test_the_crates_solver_gets_both_tolerances(name, monkeypatch):
+    # the trace hardly shows them, so: what the package hands over, and that
+    # each of the two changes the steps
+    case, given = CASES[name], []
+
+    def watch(method, first):
+        of = getattr(_fast.Native, method)
+
+        def spy(*a):
+            given.append(a[first : first + 3])
+            return of(*a)
+
+        monkeypatch.setattr(_fast.Native, method, spy)
+
+    watch("_run", 3)
+    watch("quiet_prefix", 4)  # up to the input
+    t, _ = package_run(case, "native")
+    tol, step = case.run["tol"], case.max_step
+    assert set(given) == {(tol, tol, step)}
+    monkeypatch.undo()
+    rhs, x0 = start(case)
+    edges = [0.0, *rhs.stimulus.cuts(), T_END]
+
+    def steps(rtol, atol):
+        crate = _fast.Native(package_rhs(case, "native"))
+        return len(crate.run_segments(edges, x0, rtol, atol, step)[0])
+
+    assert len(t) == steps(tol, tol)
+    assert steps(100 * tol, tol) < len(t) > steps(tol, 100 * tol)
+
+
+def test_the_references_solver_gets_both_tolerances(monkeypatch):
+    given, solver = [], solve.integrate.solve_ivp
+
+    def spy(*a, **kw):
+        given.append((kw["rtol"], kw["atol"], kw["max_step"]))
+        return solver(*a, **kw)
+
+    monkeypatch.setattr(solve.integrate, "solve_ivp", spy)
+    for name in ("multi/solver", "two/solver", "two/default"):
+        CASES[name].reference()
+    assert set(given) == {(1e-10, 1e-10, 0.05), (1e-8, 1e-8, 0.1)}
 
 
 @NEEDS_EXT
@@ -568,6 +628,11 @@ FAULTS = [
         "models",
         ' * ("w" in MOVES[model_type])',
         ' * ("a" in MOVES[model_type])',
+    ),
+    (
+        "models",
+        ' * ("w" in MOVES[model_type])',
+        ' * ("m" in MOVES[model_type])',
     ),
     *(  # a gate that moves where it should be held
         ("models", "self.moves = MOVES", f"self.moves = {gate!r} + MOVES")
