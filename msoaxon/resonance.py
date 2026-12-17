@@ -246,8 +246,8 @@ def sine_threshold(
         ceiling: The largest amplitude worth trying [pA].
 
     Returns:
-        The threshold peak current [pA], or inf if nothing up to
-        `ceiling` spikes.
+        The threshold peak current [pA], or inf if no range at least 0.1%
+        wide is found up to `ceiling`, also where narrower ones fire.
 
     Raises:
         ValueError: If f, dur, rel_tol or guess is not positive and
@@ -293,7 +293,8 @@ def _threshold(
             decide which range is found; above 1e-4 it acts as 1e-4.
 
     Returns:
-        The threshold, or inf if nothing up to `ceiling` spikes.
+        The threshold, or inf if no range at least _bisect.MIN_WIDTH wide
+        is found up to `ceiling`.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
@@ -381,8 +382,9 @@ def epsg_train_threshold(
         ceiling: The largest peak conductance worth trying [nS].
 
     Returns:
-        The threshold peak conductance per event [nS], or inf if nothing
-        up to `ceiling` spikes.
+        The threshold peak conductance per event [nS], or inf if no range
+        at least 0.1% wide is found up to `ceiling`, also where narrower
+        ones fire.
 
     Raises:
         ValueError: If rate, dur, rel_tol or guess is not positive and

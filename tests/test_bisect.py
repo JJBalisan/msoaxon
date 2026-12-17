@@ -548,3 +548,121 @@ def test_a_flat_peak_ends_the_scan_at_its_span():
     scan = [x for x in runs if 77 < x < 83.3]
     assert _bisect.SCAN_STEPS - 4 <= len(scan) <= _bisect.SCAN_STEPS + 4
     assert 0.94 * got < min(scan) < 0.95 * got
+
+
+def rust_or_skip(python):
+    """The extension's search of that name, for python=False."""
+    if python:
+        return _bisect.lowest_crossing
+    return pytest.importorskip("msoaxon_fast").lowest_crossing
+
+
+def six_points_fire(fake, x):
+    """The rule itself, at the value a search returned."""
+    return all(fake(x * (1 + j / 5 * W))[0] for j in range(6))
+
+
+@pytest.mark.parametrize("python", [True, False])
+def test_the_value_returned_passes_the_width_test_itself(python):
+    """The edge of the range moved down over a gap after the test."""
+    fake = Ranges(1e9, (99.002, 99.0217), (99.0237, 200.0))
+    got = rust_or_skip(python)(fake, 100.0, 200.0, 1e-7, LEVEL)
+    assert 99.0237 <= got <= 99.0237 * (1 + 1e-7)
+    assert six_points_fire(fake, got)
+
+
+@pytest.mark.parametrize("python", [True, False])
+@pytest.mark.parametrize("guess", [50.0, 99.4, 99.96, 100.0])
+def test_a_known_firing_value_bounds_the_search_on_upwards(guess, python):
+    """guess=100 gave inf: the step up from 99.42 went past the ceiling."""
+    fake = Ranges(1e9, (99.38, 99.42), (99.95, 200.0))
+    got = rust_or_skip(python)(fake, guess, 100.0, 1e-3, LEVEL)
+    assert 99.95 <= got <= 99.95 * (1 + _bisect.EDGE_TOL)
+
+
+def test_a_wide_range_just_below_a_silent_ceiling_is_found():
+    """The step up passes over it and the ceiling itself is silent."""
+    fake = Ranges(1e9, wide(99.5, 2))
+    assert 99.5 <= lowest(fake, guess=99.4, ceiling=100.0) <= 99.51
+    assert lowest(fake, guess=99.4, ceiling=99.4) == math.inf
+
+
+@pytest.mark.parametrize("rust", [False, True])
+def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
+    """The middle of the bracket was one of its ends, for ever."""
+    search = pytest.importorskip("msoaxon_fast") if rust else _bisect
+    runs = []
+
+    def respond(x):
+        runs.append(x)
+        assert len(runs) < 300
+        return x >= 48.1, LEVEL * min(x / 48.1, 1) ** 6
+
+    assert search.smallest_crossing(respond, 40.0, 1e4, 1e-20, LEVEL) == 48.1
+    assert search.lowest_crossing(respond, 40.0, 1e4, 1e-20, LEVEL) == 48.1
+    runs.clear()
+    got = search.smallest_firing(lambda x: respond(x)[0], 40.0, 1e4, 1e-20)
+    assert got == 48.1
+    runs.clear()
+    _, got = search.crossing(
+        respond, 40.0, 50.0, lambda no, yes: 1e-20, LEVEL, [], False
+    )
+    assert got == 48.1
+
+
+def random_ranges(rng):
+    """Up to 7 ranges in the 4.5% below `top`, from which on it may fire."""
+    top = x = 100 * rng.uniform(0.5, 2)
+    ranges = []
+    for _ in range(rng.integers(0, 8)):
+        x *= 1 - 10 ** rng.uniform(-4.3, -2.2)
+        width = W * rng.choice([0.005, 0.05, 0.2, 0.4, 0.7, 0.95, 1.05, 1.5, 3])
+        ranges.append((x * (1 - width), x))
+        x *= 1 - width
+        if x < 0.955 * top:
+            break
+    if not ranges or rng.random() < 0.75:
+        ranges.insert(0, (top, math.inf))
+    return ranges[::-1]
+
+
+@pytest.mark.parametrize("python", [True, False])
+@pytest.mark.parametrize("seed", range(4))
+def test_random_ranges_give_what_the_rule_says(seed, python):
+    """Whatever rel_tol, guess and ceiling are, inside ranges or not."""
+    search, rng = rust_or_skip(python), np.random.default_rng(seed)
+    for _ in range(60):
+        ranges = random_ranges(rng)
+        fake = Ranges(math.inf, *ranges)
+        middles = [(a + min(b, 1.01 * a)) / 2 for a, b in ranges]
+        starts = [a * (1 + 1e-9) for a, _ in ranges]
+        ends = [b * (1 + 1e-6) for _, b in ranges if b < math.inf]
+        low, high = ranges[0][0], ranges[-1][0]
+        for guess in [0.6 * low, 0.999 * low, *starts, *middles, 1.7 * high]:
+            ceiling = float(rng.choice([1e4, *middles, *ends]))
+            rel_tol = 10 ** rng.uniform(-7, -3)
+            fake.calls.clear()
+            got = search(fake, guess, ceiling, rel_tol, LEVEL)
+            case = ranges, guess, ceiling, rel_tol, got
+            assert len(fake.calls) < 500, case
+            if guess > ceiling:
+                assert got == math.inf, case
+                continue
+            if got < math.inf:
+                assert got <= ceiling and six_points_fire(fake, got), case
+                tol = min(rel_tol, _bisect.EDGE_TOL)
+                below = [x for x in fake.calls if x < got]
+                silent = max(x for x in below if not fake(x)[0])
+                assert got - silent <= tol * got * (1 + 1e-9), case
+            # every range clearly wide enough, if the scan reaches it: within
+            # 5% of where it fires for good, or of the ceiling
+            fires_on = ranges[-1][1] == math.inf and high <= ceiling
+            reach = 0.95 * (high if fires_on else ceiling)
+            edges = [
+                a * (1 + _bisect.EDGE_TOL)
+                for a, b in ranges
+                if b > a * (1 + 1.11 * W)
+            ]
+            for edge in edges:
+                if reach < edge <= ceiling:
+                    assert got <= edge * (1 + 1e-9), case

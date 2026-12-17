@@ -62,6 +62,15 @@ def _exp(x: float) -> float:
         return math.inf
 
 
+def _divisible(a: float, b: float) -> bool:
+    """Whether a value lies between a and b: a bracket can still narrow.
+
+    Every bisection here stops where none does, so that a tolerance below
+    the spacing of floats ends too (#305).
+    """
+    return min(a, b) < (a + b) / 2 < max(a, b)
+
+
 def smallest_firing(
     fires: Callable[[float], bool],
     guess: float,
@@ -100,7 +109,7 @@ def smallest_firing(
             return math.inf
     if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
         _check_quiet(fires(0.0))
-    while hi - lo > rel_tol * hi:
+    while hi - lo > rel_tol * hi and _divisible(lo, hi):
         mid = (lo + hi) / 2
         lo, hi = (lo, mid) if fires(mid) else (mid, hi)
     return hi
@@ -159,7 +168,7 @@ def crossing(
     f, finv = (math.log, _exp) if log else (float, float)
     same, last, mark = 0, None, abs(x_yes - x_no)
     overshot = False  # the last probe was a prediction, and it spiked
-    while abs(x_yes - x_no) > tol(x_no, x_yes):
+    while abs(x_yes - x_no) > tol(x_no, x_yes) and _divisible(x_no, x_yes):
         lo, hi, t = (
             min(x_no, x_yes),
             max(x_no, x_yes),
@@ -406,24 +415,28 @@ def lowest_crossing(
     at least MIN_WIDTH (0.1%) wide. **Narrower ranges can exist below the
     value returned; they are left out on purpose.**
 
-    Wide means: with x the range's lower edge, known to EDGE_TOL, x and the
+    Wide means: with x the value returned, at most the smaller of rel_tol
+    and EDGE_TOL (relative) above the range's lower edge, x and the
     WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
     ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
-    can go unseen. x lies up to EDGE_TOL above the true edge, so a range
-    from 0.10% to 0.11% wide can tip either way; one under 0.10% never
-    counts. Where a range crosses that width as the cell or the train's
+    can go unseen. As x can lie above the true edge, a range from 0.10% to
+    0.11% wide can tip either way; one under 0.10% never counts. Where a
+    range crosses that width as the cell or the train's
     frequency changes, the value steps.
 
     The search: smallest_crossing to MIN_WIDTH, then a scan down from the
     silent end of its bracket (_scan), then the ranges seen are tested from
     the lowest up. If all are narrow, the one smallest_crossing found
-    included, it starts again from the highest silent point, so a guess
-    inside a narrow range does no harm. The scan's points depend on neither
-    guess nor rel_tol, which only narrows the edge at the end.
+    included, it goes on upwards from the gap that ruled out the last one,
+    to the next value known to spike, else to the ceiling. If nothing is
+    found up to the ceiling, it scans down from there once. The scan's
+    points depend on neither guess nor rel_tol; a smaller rel_tol only
+    narrows the edge further, which can show a gap just above it.
 
-    It can still miss a wide range inside a step the scan passed over, one
-    below where the scan ended, and every range if smallest_crossing steps
-    over it on the way up.
+    It can still miss a wide range inside a step the scan passed over, or
+    one below where the scan ended (5.3% below the lowest value it saw
+    spike): also one that smallest_crossing stepped over on the way up,
+    where that is further below what it found, or below the ceiling.
 
     Args:
         respond: As for smallest_crossing.
@@ -451,29 +464,37 @@ def lowest_crossing(
             seen[x] = respond(x)
         return seen[x]
 
-    def edge(no: float, yes: float, tol: float) -> tuple[float, float]:
-        while yes - no > tol * yes:
-            middle = (no + yes) / 2
-            no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
-        return no, yes
+    def fires(floor: float, top: float) -> list[float]:
+        return [x for x, r in seen.items() if floor < x <= top and r[0]]
 
+    tol = min(rel_tol, EDGE_TOL)
     floor = 0.0  # silent, and no range below it is wide
-    while True:
-        found = smallest_crossing(probe, guess, ceiling, MIN_WIDTH, level)
-        if found == math.inf:
-            return found
-        _scan(probe, max(_silent(seen, found)), floor, level)
-        while fires := [x for x in seen if floor < x <= found and seen[x][0]]:
-            yes = min(fires)
-            no, yes = edge(max(_silent(seen, yes)), yes, EDGE_TOL)
+    while guess <= ceiling:
+        known = min(fires(floor, ceiling), default=ceiling)
+        found = smallest_crossing(probe, guess, known, MIN_WIDTH, level)
+        if found == math.inf:  # so the ceiling is silent
+            top = found = ceiling
+        else:
+            top = max(_silent(seen, found))
+        _scan(probe, top, floor, level)
+        if not fires(floor, found):
+            break
+        while above := fires(floor, found):
+            yes = min(above)
+            no = max(_silent(seen, yes))
+            # the edge first, so that the value tested is the one returned
+            while yes - no > tol * yes and _divisible(no, yes):
+                middle = (no + yes) / 2
+                no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
             for j in range(1, WIDTH_PROBES + 1):
                 x = yes * (1 + j / WIDTH_PROBES * MIN_WIDTH)
                 if not probe(x)[0]:
                     floor = x
                     break
             else:
-                return edge(no, yes, rel_tol)[1]
+                return yes
         guess = floor
+    return math.inf
 
 
 def _silent(seen: dict[float, tuple[bool, float]], below: float) -> list[float]:

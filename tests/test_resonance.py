@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import (
     _bisect,
     _dispatch,
@@ -340,6 +341,26 @@ def test_the_script_has_both_substitutions_for_both_models_not_in_quick(
     }
 
 
+def test_the_scripts_searches_run_in_exact_mode(monkeypatch, load_script):
+    """One arm with trains of 1 ms: the script's own test is native (#305)."""
+    script = load_script("resonance")
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    short = {"freqs": (300.0, 500.0), "n_fine": 1}
+    monkeypatch.setattr(
+        script,
+        "QUICK",
+        {
+            **{"zap": {"freqs": (200.0, 350.0, 500.0), "n_fine": 1}},
+            **{"sine": short, "epsg": short, "thresholds": {"dur": 1.0}},
+        },
+    )
+    with msoaxon.process_pool(1) as pool:
+        arm = script.measure_arm("two", None, True, pool)
+    assert "2-compartment: Rin" in script.summary("2-compartment", arm)
+    for kind in ("spike", "epsg"):
+        assert np.all(np.isfinite(arm[kind]["thresholds"]))
+
+
 def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
     monkeypatch, load_script
 ):
@@ -442,6 +463,20 @@ def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
             "multi", 420.0, model_kw=_rebalanced(), **kw
         )
         assert th == pytest.approx(TRAINS[420.0][0], rel=2e-4), kw
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
+    """It gave 83.284 nS, which fires, but 0.04% above it the cell is silent."""
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    kw = _rebalanced()
+    th = R.epsg_train_threshold(
+        "multi", 425.0, model_kw=kw, guess=83.32861797371534, rel_tol=1e-6
+    )
+    assert th == pytest.approx(TRAINS[425.0][0], rel=2e-4)
+    width = th * _bisect.MIN_WIDTH
+    assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(6))
 
 
 @pytest.mark.slow

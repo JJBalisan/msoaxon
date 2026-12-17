@@ -1941,9 +1941,10 @@ width against a resonance, a mismatch of measure.
   **0.1%** wide (`_bisect.MIN_WIDTH`, over that edge). **Narrower ranges exist
   below it and are left out on purpose.** A range almost exactly 0.1% wide can
   tip either way, and where a range crosses that width the curve steps from one
-  frequency to the next, by over 1% in the rebalanced cell. `_bisect.lowest_crossing` defines the width
-  and says what the search can miss. The values below were measured before this
-  rule and are being checked again.
+  frequency to the next, by over 1% in the rebalanced cell. The result is inf
+  where only narrower ranges fire up to the search's ceiling.
+  `_bisect.lowest_crossing` defines the width and says what the search can miss.
+  The values below were measured before this rule and are being checked again.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
 |---|---|---|---|---|
