@@ -910,10 +910,8 @@ impl Integrator {
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
             spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
-            settled: settled.map(|(t_off, axon_col, threshold)| integrate::Settled {
-                t_off,
-                axon_col,
-                threshold,
+            settled: settled.map(|(t_off, axon_col, threshold)| {
+                integrate::Settled::new(t_off, axon_col, threshold)
             }),
         };
         events
@@ -1041,7 +1039,9 @@ fn find_spikes<'py>(
         reference,
         soma,
     };
-    let spikes = py.allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead));
+    let spikes = py
+        .allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead))
+        .map_err(PyValueError::new_err)?;
     let mut times = Vec::new();
     times
         .try_reserve_exact(spikes.len() * n)

@@ -5,6 +5,8 @@ Most tests run on synthetic traces whose answer is known; two run the model
 """
 
 import math
+import platform
+import sys
 
 import numpy as np
 import pytest
@@ -17,7 +19,7 @@ NODES = [i + 1 for i, name in enumerate(LABELS) if name == "node"]
 AIS = [i + 1 for i, name in enumerate(LABELS) if name == "AIS"]
 
 
-def synthetic(onsets, v0=-68.0, rise=100.0, width=0.02):
+def synthetic(onsets, v0=-68.0, rise=100.0, width=0.02, t=None):
     """Builds a trace in which compartment c's steepest rise is at onsets[c].
 
     A compartment rises along a logistic centred on its onset; the soma
@@ -29,18 +31,21 @@ def synthetic(onsets, v0=-68.0, rise=100.0, width=0.02):
         v0: The resting potential [mV].
         rise: The height of each logistic [mV].
         width: The logistic's time constant [ms].
+        t: The sample times [ms]; None is every 2 us for 20 ms.
 
     Returns:
         (t, x) with x shaped (n_times, 45).
     """
-    t = np.arange(0.0, 20.0, 0.002)
+    t = np.arange(0.0, 20.0, 0.002) if t is None else t
     x = np.full((len(t), multi.LUMPED.n), v0)
     for spike in onsets:
         for c, t0 in spike.items():
             x[:, c - 1] += rise * special.expit((t - t0) / width)
-            x[:, c - 1] -= rise * (t > t0 + 0.5)  # and back down again
+            # and back down again
+            x[:, c - 1] -= rise * special.expit((t - t0 - 0.5) / width)
         epsp = min(spike.values()) - 0.5
-        x[:, 0] += 15 * special.expit((t - epsp) / 0.3) - 15 * (t > epsp + 1)
+        x[:, 0] += 15 * special.expit((t - epsp) / 0.3)
+        x[:, 0] -= 15 * special.expit((t - epsp - 1) / width)
     return t, x
 
 
@@ -150,9 +155,11 @@ def test_a_repeated_time_is_tolerated():
 
 
 def test_a_spike_at_the_end_of_a_window_still_reads():
-    # the steepest point is the last interval: no neighbour to fit a parabola
+    # the steepest point is the last sample: the parabola through the three,
+    # 1.5 t^2 - 0.5 t, has slope 5.5 there
     t = np.array([0.0, 1.0, 2.0])
-    assert initiation._steepest(t, np.array([0.0, 1.0, 5.0])) == (1.5, 4.0)
+    steepest = initiation._steepest(t, np.array([0.0, 1.0, 5.0]))
+    assert steepest == pytest.approx((2.0, 5.5), rel=1e-12)
 
 
 def test_the_last_peak_skips_what_is_still_climbing():
@@ -172,7 +179,7 @@ def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
     # comes 0.3 ms before node 1 fires; node 1 still leads the spike
     t, x = synthetic([chain(NODES[0], 8.0)])
     x[:, AIS[0] - 1] += 60 * special.expit((t - 7.8) / 0.01)
-    x[:, AIS[0] - 1] -= 60 * (t > 8.3)
+    x[:, AIS[0] - 1] -= 60 * special.expit((t - 8.3) / 0.01)
     (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == NODES[0]
     assert spike.times[AIS[0] - 1] == pytest.approx(8.03, abs=2e-3)
@@ -180,8 +187,8 @@ def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
 
 def test_a_rise_at_the_start_is_reported_where_it_is():
     t = np.arange(5.0)
-    steepest = initiation._steepest(t, np.array([0.0, 1, 2, 2.5, 2.5]))
-    assert steepest == (0.5, 1.0)
+    v = 2 * t - t**2 / 4  # slope 2 at the start, and falling
+    assert initiation._steepest(t, v) == pytest.approx((0.0, 2.0), abs=1e-12)
 
 
 def test_unknown_reference_or_labels_are_rejected():
@@ -224,14 +231,128 @@ def test_the_cells_node_reaches_the_sustained_run():
         initiation.initiation_fractions(Multi(node=99), t_end=8.0)
 
 
+@pytest.mark.parametrize("step", [0.004, 0.008, 0.012])
+@pytest.mark.parametrize(
+    "inside, site", [(0.003, AIS[1]), (-0.003, NODES[0])], ids=["in", "out"]
+)
+def test_the_site_holds_with_samples_further_apart_or_shifted(
+    inside, site, step
+):
+    # #314: the AIS rises 3 us inside the search window's opening, or 3 us
+    # before it, and node 1 later. Samples further apart, or shifted, must not
+    # change which of them is the site.
+    opens = 8.0 - initiation.LEAD
+    spike = {AIS[1]: opens + inside, NODES[0]: 7.7, NODES[-1]: 8.0}
+    for shift in np.arange(0.0, step, 0.001):
+        t, x = synthetic([spike], t=np.arange(shift, 20.0, step))
+        (found,) = initiation.find_spikes(t, x)
+        assert found.compartment == site, shift
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "exact",
+        pytest.param(
+            "native",
+            marks=pytest.mark.skipif(
+                not _fast.available(),
+                reason="needs the fast extra (msoaxon_fast)",
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda s: 16 * s,
+        lambda s: 16 * s + 1e-3 * s**2,
+        lambda s: 16 * s - 1e-3 * s**2,
+        lambda s: 16 * s + 1e-6 * np.sin(20 * s),
+        lambda s: 0 * s,
+        lambda s: 1e-13 * np.sin(1e3 * s),
+    ],
+    ids=["straight", "steepening", "easing", "wavy", "flat", "flat, rounded"],
+)
+def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
+    # #314: rounding in the spline gave the AIS's straight rise a slope peak,
+    # and it won the spike from the upstroke of node 1
+    t = np.arange(18) / 32
+    x = np.full((18, multi.LUMPED.n), -68.0)
+    x[:, AIS[1] - 1] += shape(t)
+    for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
+        x[:, c - 1] += 100 * special.expit(100 * (t - t0))
+    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    assert spike.compartment == NODES[0]
+    assert spike.time == pytest.approx(0.4375, abs=1e-3)
+    assert math.isnan(spike.times[AIS[1] - 1])
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_only_voltages_a_slope_is_read_from_must_be_finite(mode):
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    t = np.arange(18) / 32
+    x = np.full((18, multi.LUMPED.n), -68.0)
+    assert initiation.find_spikes(t, x * math.nan, mode=mode) == []
+    x[:, -1] += 100 * special.expit(100 * (t - 0.5))
+    x[9, AIS[1] - 1] = math.nan
+    with pytest.raises(ValueError, match="finite"):
+        initiation.find_spikes(t, x, mode=mode)
+
+
+def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
+    # the slope's peak has two tops: the lower one does not stand out, the
+    # higher one does
+    slope = np.array([0.0, 4.0, 9.0, 10.0, 9.999, 9.9995, 5.0, 0.0])
+    assert initiation._prominence(slope, 2, 10.0) == 10.0
+    assert initiation._prominence(slope, 4, 9.9995) == pytest.approx(5e-4)
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+def test_the_modes_agree_on_a_rise_at_the_windows_edge():
+    # #314: the AIS rises just after the window opens. The slope between
+    # samples put this spike at node 1 (5) in native mode and in the AIS (3)
+    # in the others, and at a finer tolerance.
+    syn = synaptic.SynParams(t_end=18.0, freq=350.0, gE=2.6e7)
+    runs = [
+        ("native", 1e-8),
+        ("fast", 1e-8),
+        ("exact", 1e-8),
+        ("native", 1e-10),
+    ]
+    for mode, tol in runs:
+        t, x = multi.mso_axon(
+            *("Synaptic", 5.0, 18.0, 0.0, 3, "active-full", 18.0, -68.0, 1),
+            syn=syn,
+            tol=tol,
+            mode=mode,
+        )
+        for detector in ("native", "exact"):
+            (spike,) = initiation.find_spikes(t, x, lead=0.7, mode=detector)
+            assert spike.compartment == AIS[1], (mode, tol, detector)
+
+
+# where the crate's spline is scipy's to the bit; elsewhere scipy's LAPACK
+# rounds differently (tests/test_spline.py)
+SAME_BITS = sys.platform != "darwin" and platform.machine() in (
+    "x86_64",
+    "AMD64",
+)
+
+
 def same_spikes(t, x, **kw):
-    """Holds the Rust readout to numpy's, to the bit, and returns it."""
+    """Holds the Rust readout to numpy's and returns it: the same sites, and
+    times equal to the bit, or to 1e-9 ms where SAME_BITS is False."""
     got = initiation.find_spikes(t, x, mode="native", **kw)
     want = initiation.find_spikes(t, x, mode="exact", **kw)
     assert [s.compartment for s in got] == [s.compartment for s in want]
+    atol = 0.0 if SAME_BITS else 1e-9
     for g, w in zip(got, want, strict=True):
-        assert g.time == w.time or math.isnan(g.time) and math.isnan(w.time)
-        assert np.array_equal(g.times, w.times, equal_nan=True)
+        np.testing.assert_allclose(g.time, w.time, rtol=0.0, atol=atol)
+        np.testing.assert_allclose(g.times, w.times, rtol=0.0, atol=atol)
     return got
 
 
