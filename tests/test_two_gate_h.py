@@ -418,6 +418,22 @@ def test_tau_keeps_its_digits_in_the_whole_accepted_range():
     assert taken > 100
 
 
+@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
+def test_a_term_that_is_off_stays_off_outside_the_checked_range(mode):
+    """b = 0 times exp(712) at -256 mV was nan, and stopped such a run."""
+    if mode != "exact" and not _fast.available():
+        pytest.skip("needs the msoaxon-fast extension")
+    tau = C.HTau(1e4, 1.0, -200.0, 20.0, 0.0, 100.0, 0.5)
+    assert C.tau_ih(-256.0, 1.0, tau) == pytest.approx(2757.97, abs=0.01)
+    v = []
+    for t in (tau, tau._replace(v_b=0.0)):
+        args = ("step", 1.0, 3.0, -17000.0, 3, "active-full", 4.0, -68.0, 1)
+        out = two.two_cpt(*args, ih_two_gate=C.TwoGateH(0.5, t, t), mode=mode)
+        v.append(out[1][:, 0])
+    assert v[0].min() < -256.0
+    np.testing.assert_allclose(v[0], v[1], rtol=1e-9)
+
+
 @pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize("name", sorted(BAD))
 def test_bad_settings_are_named(name):
