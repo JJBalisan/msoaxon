@@ -558,6 +558,11 @@ def test_what_has_no_mapping_is_refused(ex):
             ex.sigmoid(f)
 
 
+TWO_GATES = C.TwoGateH(  # near Khurana et al. 2011's
+    0.65,
+    C.HTau(1e4, 7.4, -60.0, 0.8, 65.0, -56.0, 23.0),
+    C.HTau(1e6, 56.0, -59.0, 0.8, 0.24, 68.0, 16.0),
+)
 # Every argument of get_params and of membrane, with keywords that change it
 # from its default, and others where it needs them to matter.
 TWO_SETTINGS = {
@@ -596,6 +601,9 @@ TWO_SETTINGS = {
     "kht_power": 2,
     "kht_tau": 0.8,
     "gh": 70.17,
+    "ih_two_gate": TWO_GATES,
+    "ih_reversal": -38.0,
+    "ih_axon_curve": C.IH_AXON_KO_2016,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
@@ -628,6 +636,9 @@ MULTI_SETTINGS = {
     "kht_power": {"kht_power": 2},
     "kht_tau": {"kht_tau": 0.8},
     "soma_kht_density": {"soma_kht_density": 0.2},
+    "ih_two_gate": {"ih_two_gate": TWO_GATES},
+    "ih_reversal": {"ih_reversal": -38.0, "rebalance_rest": True},
+    "ih_axon_curve": {"ih_axon_curve": C.IH_AXON_KO_2016},
 }
 
 
@@ -645,11 +656,12 @@ def test_the_exporter_knows_every_field_and_setting(ex):
     MULTI_SETTINGS. The tests below check what is then written.
     """
     told, has = {}, {}
-    for cls in (
-        *(two.TwoCptParams, multi.Membrane, multi.Morphology),
-        C.GateFits,
+    for kind, cls in (
+        ("TwoCptParams", two.TwoGateParams),  # its subclass, with more fields
+        ("Membrane", multi.Membrane),
+        ("Morphology", multi.Morphology),
+        ("GateFits", C.GateFits),
     ):
-        kind = cls.__name__
         told[kind] = {*ex.EXPORTED[kind], *ex.IRRELEVANT[kind]}
         told[kind] |= set(ex.REFUSED[kind])
         has[kind] = set(field_names(cls))
@@ -713,15 +725,14 @@ def is_refused(ex, folder, model, node=3):
 def test_no_field_of_two_is_left_out_in_silence(ex, tmp_path):
     """Change one field at a time: the files follow, or it is refused."""
     P = two.get_params(-68.0, 3, 1, "active-full", **EXTRA)
-    refused = {
-        f.name
-        for f in dataclasses.fields(P)
-        if is_refused(
-            ex,
-            tmp_path,
-            dataclasses.replace(P, **{f.name: getattr(P, f.name) * 1.01 + 0.1}),
-        )
-    }
+    P = two.TwoGateParams(**vars(P))  # with one gate still: the same model
+    assert not is_refused(ex, tmp_path, P)
+    refused = set()
+    for name in field_names(two.TwoGateParams):
+        x = getattr(P, name)
+        new = TWO_GATES if name == "ih_two_gate" else x * 1.01 + 0.1
+        if is_refused(ex, tmp_path, dataclasses.replace(P, **{name: new})):
+            refused.add(name)
     # only two midpoints have a channel
     assert refused == {
         *("na_vhalf1", "na_vhalf2", "IappLoc"),
@@ -739,15 +750,18 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
             refused.add(name)
     assert refused == {
         *("soma_na_vhalf", "input_node"),  # input to the soma only
-        *("ih_vhalf", "ih_slope", "ih_tau_fit"),
+        *("ih_vhalf", "ih_slope", "ih_tau_fit", "ih_two_gate"),
+        "ih_axon_curve",
         *("kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
     }
 
 
-# #246's whole-cell presets change gates that the channel file does not have
+# the whole-cell presets change gates that the channel file does not have
 PRESETS = {
     "BAUMANN_2013_VENTRAL_H": "ih",
     "KHURANA_2012_H": "ih",
+    "KHURANA_2011_H": "ih",
+    "KO_2016_H": "ih",
     "NABEL_2019_KHT": "kht",
 }
 
@@ -852,8 +866,12 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
                 changed = dataclasses.replace(mem, morph=changed)
             if is_refused(ex, tmp_path, changed):
                 refused.add(name)
+    nones = {"two_gate": TWO_GATES, "e_h": -38.0, "ih_axon": C.IH_AXON_KO_2016}
     for name in field_names(C.GateFits):
-        fits = mem.fits._replace(**{name: nudged(getattr(mem.fits, name))})
+        new = nones.get(name)
+        fits = mem.fits._replace(
+            **{name: new or nudged(getattr(mem.fits, name))}
+        )
         if is_refused(ex, tmp_path, dataclasses.replace(mem, fits=fits)):
             refused.add(f"fits.{name}")
     assert refused == {
@@ -917,7 +935,8 @@ def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
     assert refused == {
         *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
         *("na_act_vhalf", "na_act_slope", "ih_slope", "ih_tau_fit"),
-        *("kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
+        *("ih_two_gate", "kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
+        "ih_axon_curve",
         *("temperature", "q10", "q10_conductance"),
         *(copies if dendrites else ()),
     }
