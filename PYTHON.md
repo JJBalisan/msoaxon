@@ -877,11 +877,11 @@ both modes: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_step`'s default grid 0.1135, 0.1187 and
 0.1189.
 
-The golden tolerance holds for the golden runs, not for every input. In a random sweep of
-stimuli, nodes and knobs, 12 of 392 runs from a stable rest went past it at a
-sample point, by at most 2.25 times. Native can also raise `Step size is too
-small` where exact finishes: 1 of 423 runs in that sweep, at a synaptic `gE` four
-times the default.
+The golden tolerance holds for the golden runs, not for every input. In a random
+sweep of 400 runs over stimuli, nodes and knobs (`scripts/random_sweep.py`), 4 of
+the 364 from a stable rest went past it at a sample point, by at most 2.9 times,
+and none failed in either mode. All 4 are of the 2-compartment model, and at a
+solver tolerance of 1e-12 the two modes agree on them to under 0.1 times it.
 
 An unstable rest is where the two modes part. With `active-full`, only node 45
 has a positive leading eigenvalue at −68 mV (0.08 /ms). More nodes join as the
@@ -1577,7 +1577,7 @@ Values are for the Python port.
 
 | | Model | Literature |
 |---|---|---|
-| EPSP half-width at soma | 523–549 µs | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
+| EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
 | Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
 | Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, which settles at −68.13 mV where the conductances differ a little (`measure.passive_step`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
@@ -1610,16 +1610,17 @@ the weakly driven cells (350 Hz at 0.65e7, 500 Hz at 1.3e7) are well inside
 Lehnert's 5–60%, and three more reach 8 to 11%; 800 Hz hardly fires at all. "Sweeps
 of the axon geometry" has the shares for other axons, and by Lehnert et al.'s own
 detector. Of 39 spikes that started beyond the AIS in the 350 Hz / 0.65e7 (3
-seeds), 500 Hz / 1.3e7 (3 seeds) and 200 Hz / 0.65e7 (1 seed) runs, 14 had no AIS
-upstroke at all (the AIS was only dragged along), and 12 of the other 25 led the
-AIS by under 10 µs. Node 1 and node 2 are not told apart that finely. The pair protocol is AIS from 1.25× threshold up; at
-1.02–1.05× node 1 leads the AIS by 0–11 µs, a tie at the criterion's resolution.
+seeds), 500 Hz / 1.3e7 (3 seeds) and 200 Hz / 0.65e7 (1 seed) runs, 26 had no AIS
+upstroke at all (by the rule above: the AIS was only dragged along), and 6 of the
+other 13 led the AIS by under 10 µs. Node 1 and node 2 are not told apart that
+finely. The pair protocol is AIS from 1.25× threshold up; at 1.03–1.05× node 1
+leads the AIS by 3–15 µs, a tie at the criterion's resolution.
 
 The 36% (350 Hz, 0.65e7) depends on how far ahead of the last node's upstroke
 the others are searched: 38% for 0.4 ms, 36% for 0.6 ms (used), 24% for 0.8 ms
-and 5% for 1.0 ms. The AIS leads the last node by 0.35–0.4 ms, and past that an
-EPSP's own peak in the AIS starts to pass for its upstroke. The share does not
-move with the other settings tried (the 60 mV rise that marks a spike, 40–80 mV;
+and 5% for 1.0 ms. The AIS leads the last node by 0.39–0.4 ms for a pair at
+1.25× to 3× threshold, and past that an EPSP's own peak in the AIS starts to pass
+for its upstroke. The share does not move with the other settings tried (the 60 mV rise that marks a spike, 40–80 mV;
 how high a dV/dt peak must be to count, 30–90% of the highest).
 
 An earlier version of this table listed a ~40 mV somatic spike as the clearest
@@ -1902,8 +1903,10 @@ width against a resonance, a mismatch of measure.
   frequency per run (no chirp: a new `stim_type` would need the Rust side). The
   half-wave sine is I/π + (I/2) sin ωt plus even harmonics, so over whole cycles
   the response at the fundamental, divided by the stimulus's own, is the
-  impedance (within about 1% from 5 to 80 pA, and from 30 to 100 ms of settling
-  and 4 to 20 cycles). Q is the peak over |Z| at 20 Hz, not over the input
+  impedance. It changes by at most 2% when one setting is changed at a time (5 to
+  80 pA, 30 to 100 ms of settling, 4 to 20 cycles; 20 to 800 Hz, both models) and
+  by at most 0.5% at 350 Hz; with several changed together, by up to 3.5% at 20
+  Hz. Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
   Q by 3%) and 3% above it for the 2-compartment one, so the choice does not
@@ -2401,9 +2404,9 @@ rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
 from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
-`ais_start=0` and the proximal AIS beyond it (on the default axon, node 2 in
-place of node 3, which changes threshold by 11% and spike height by 58%), so
-they warn: compare `node=4` there, and go by
+`ais_start=0` and the proximal AIS beyond it. Reading there instead of at node 4
+changes the threshold by 2.8% and the spike height by 49% at `ais_start=4` (11%
+and 58% as `ais_start` goes to 0), so they warn: compare `node=4` there, and go by
 `Morphology.labels` across a sweep. `spiking()` and the plots still read the
 45-compartment layout, so they are not valid on a hillock chain. Longer axons
 also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
