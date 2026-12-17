@@ -1,4 +1,4 @@
-"""The scripts that open worker pools must stay cheap to import.
+"""The scripts that open worker pools must stay cheap to import and limitable.
 
 Pool workers re-import the running script as __mp_main__ (spawn and
 forkserver both do), so in particular the scripts import matplotlib only
@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import pytest
+import script_env
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 PROBE = (
@@ -47,3 +48,37 @@ def test_analysis_scripts_import_without_matplotlib(script):
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "False"
+
+
+def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
+    for name in script_env.LIMITS:
+        monkeypatch.delenv(name, raising=False)
+    # what a shell may hold that would change a script's results
+    monkeypatch.setenv("MSOAXON_MODE", "fast")
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    bare = {"MPLBACKEND": "Agg", "PATH": ""}
+    assert script_env.script_env() == bare  # as on CI, which sets no limit
+    limits = {name: str(i) for i, name in enumerate(script_env.LIMITS, 1)}
+    for name, value in limits.items():
+        monkeypatch.setenv(name, value)
+    assert script_env.script_env() == {**bare, **limits}
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 13), reason="PYTHON_CPU_COUNT came with Python 3.13"
+)
+def test_cpu_limit_sizes_a_scripts_pool(monkeypatch):
+    monkeypatch.setenv("PYTHON_CPU_COUNT", "3")
+    code = (
+        "import msoaxon, os; pool = msoaxon.process_pool(); "
+        "print(os.cpu_count(), pool._max_workers)"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=script_env.script_env(),
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == ["3", "3"]
