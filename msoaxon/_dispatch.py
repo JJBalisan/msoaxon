@@ -201,7 +201,8 @@ def run(
 
 
 # spikes() stops runs once the input is over and the run has settled (A1 in the
-# search-speed plan); False restores running every non-spiking run to t_end
+# search-speed plan), a heuristic (_solve.settled_event); False restores
+# running every non-spiking run to t_end
 STOP_WHEN_SETTLED = True
 
 
