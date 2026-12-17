@@ -498,11 +498,21 @@ def taua(
     return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
 
 
+# Where tau_ih's exponents stop growing: beyond any from -200 to +100 mV
+# (_HTAU_LIMITS). Else a run that leaves that range could meet 0 * inf in a
+# term that is off. two_gate_h.rs has the same number.
+_MAX_EXP = 650.0
+
+
 def _linoid(x: np.ndarray | float) -> np.ndarray | float:
     """Returns x / (1 - exp(-x)): 1 at x = 0, and no overflow anywhere."""
     y = np.abs(x)
     with np.errstate(invalid="ignore"):
-        r = y * np.exp(np.minimum(x, 0.0)) / -np.expm1(-y)
+        r = (
+            y
+            * np.exp(np.maximum(np.minimum(x, 0.0), -_MAX_EXP))
+            / -np.expm1(-y)
+        )
     return np.where(y == 0.0, 1.0, r)[()]
 
 
@@ -520,7 +530,7 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     """
     return (tau.num / q) / (
         tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
-        + tau.b * np.exp(-(V - tau.v_b) / tau.k_b)
+        + tau.b * np.exp(np.minimum(-(V - tau.v_b) / tau.k_b, _MAX_EXP))
     )
 
 
