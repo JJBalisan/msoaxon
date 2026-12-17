@@ -562,3 +562,43 @@ def test_fibre_events_need_finite_numbers(name, bad):
             synaptic.fibre_events(2, 0, **(poisson | {drive: bad}))
     with pytest.raises(ValueError, match="^tau must be finite"):
         synaptic.fibre_events(2, 0, tau=(0.1, bad))
+
+
+def test_a_fibres_compartment_is_checked_when_nothing_is_released():
+    """It was checked by the events alone, of which there may be none."""
+    for none in ({"release_p": 0.0}, {"rate": 0.0, "duration": 1.0}):
+        with pytest.raises(ValueError, match="^node must be a whole number"):
+            synaptic.fibre_events(4, 0, node=1.5, **none)
+        for nodes in ((1.5, 2), (2, 1.5)):
+            rng = np.random.default_rng(0)
+            with pytest.raises(ValueError, match="^nodes must be a whole"):
+                synaptic.bilateral_events(0.0, rng, nodes=nodes, **none)
+            assert rng.random() == np.random.default_rng(0).random()  # undrawn
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "tau", [(0.1, math.inf), (NAN, 0.18), (0.1, 0.1), (-0.1, 0.18)]
+)
+@MODELS
+def test_epsg_kinetics_set_later_are_checked(no_solver, model, tau, mode):
+    """SynParams checks them when it is built, but it can be changed."""
+    syn = synaptic.SynParams()
+    syn.epsg_tau = tau
+    stims = ["EPSG", "EPSGpair"]
+    if model is multi.mso_axon:
+        stims.append("EPSGbilateral")
+    for stim in stims:
+        site = {"input_node2": 1} if stim == "EPSGbilateral" else {}
+        with pytest.raises(ValueError, match="^epsg_tau "):
+            _run(model, stim, mode, syn=syn, **site)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@MODELS
+def test_a_step_does_not_use_the_epsg_kinetics(model, mode):
+    syn = synaptic.SynParams()
+    want = _run(model, "step", mode, syn=syn)[1]
+    syn.epsg_tau = (0.1, math.inf)
+    got = _run(model, "step", mode, syn=syn)[1]
+    np.testing.assert_array_equal(got, want)
