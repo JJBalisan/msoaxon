@@ -200,6 +200,7 @@ def test_the_parent_knows_beforehand_whether_it_is_an_error(filters, error):
 
 def test_a_filter_for_the_callers_line_counts():
     with warnings.catch_warnings():
+        warnings.resetwarnings()
         here = inspect.currentframe().f_lineno
         warnings.filterwarnings("error", lineno=here + 2)
         assert _common.short_input_is_error()
