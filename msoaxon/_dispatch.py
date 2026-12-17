@@ -529,8 +529,18 @@ _MEMBRANE_KEY = (
 )
 
 
+def _holding(applied: tuple[tuple[str, Any], ...]) -> str:
+    """Names a morphology by the membrane() settings it already holds."""
+    return f"<holds {', '.join(f'{k}={v!r}' for k, v in applied)}>"
+
+
 def describe(
-    model: str, node: int, v0: float, mem: object = None, **settings: object
+    model: str,
+    node: int,
+    v0: float,
+    mem: object = None,
+    morph: object = None,
+    **settings: object,
 ) -> str:
     """Names a model configuration, for error messages.
 
@@ -539,6 +549,8 @@ def describe(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         mem: Channel overrides from multi.membrane(), or None.
+        morph: The morphology, or None; named only without mem, and only
+            if it holds settings of an earlier membrane().
         **settings: Further settings to name, in order.
 
     Returns:
@@ -551,12 +563,21 @@ def describe(
             f"{k}={v}" for k, v in zip(_MEMBRANE_KEY, mem.key, strict=False)
         )
         # the entries a key has only when set, as the M densities (#85)
+        given = ()  # what the morphology came with (#302)
         for name, *values in mem.key[len(_MEMBRANE_KEY) :]:
-            knobs += f", {name}={tuple(values)}"
-        # the settings that live in the morphology's key (#302)
-        held = multi._held(mem.morph_key)
-        for name in ("ais_cap_scale", "ais_leak_scale"):
-            if getattr(held, name) != 1.0:
-                knobs += f", {name}={getattr(held, name)}"
-        parts.append(f"mem=membrane({knobs}, klt_to_leak={held.klt_to_leak!r})")
+            if name == "morph":
+                given = tuple(values)
+            else:
+                knobs += f", {name}={tuple(values)}"
+        # the settings of this membrane that only its morphology holds
+        own = dict(mem.morph.applied.changed())
+        for name in ("ais_cap_scale", "ais_leak_scale", "klt_to_leak"):
+            value = None if name in dict(given) else own.get(name)
+            if value is not None or name == "klt_to_leak":
+                knobs += f", {name}={value!r}"
+        if given:
+            knobs += f", morph={_holding(given)}"
+        parts.append(f"mem=membrane({knobs})")
+    elif morph is not None and morph.applied.changed():
+        parts.append(f"morph={_holding(morph.applied.changed())}")
     return ", ".join(parts)

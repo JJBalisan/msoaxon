@@ -404,7 +404,7 @@ def nested(cell):
     return total
 
 
-def test_one_worker_means_no_pool_at_all(monkeypatch):
+def test_one_worker_means_no_pool_by_default(monkeypatch):
     """The quantity's own trials opened one pool per cell (#303)."""
     made = []
 
@@ -422,3 +422,20 @@ def test_one_worker_means_no_pool_at_all(monkeypatch):
     assert made == []
     assert nested(Two()) == 3
     assert made == [2]  # outside batch a quantity keeps its own pool
+
+
+def two_workers(cell):
+    return sum(_parallel.map_tasks(abs, [-1, -2], workers=2))
+
+
+def test_a_quantity_that_asks_for_workers_gets_them(monkeypatch):
+    """Only the default follows an outer workers=1 (#303)."""
+    made = []
+
+    def pool(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    rows = msoaxon.batch(two_workers, [Two()], workers=1)
+    assert rows[0]["value"] == 3 and made == [2]

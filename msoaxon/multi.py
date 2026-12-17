@@ -199,6 +199,31 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     return hit[1]
 
 
+class Applied(NamedTuple):
+    """The membrane() settings a morphology's arrays already hold.
+
+    A membrane with one of these settings brings its own copy of the
+    morphology; Morphology.applied records it there, so that membrane() can
+    refuse to apply it twice (#304).
+    """
+
+    ih_density_scale: float = 1.0
+    dendrite_kht_scale: float = 0.0
+    soma_kht_density: float | None = None
+    q10_factor: float = 1.0  # of the conductances, from the temperature
+    ais_cap_scale: float = 1.0
+    ais_leak_scale: float = 1.0
+    klt_to_leak: str | None = None
+
+    def changed(self) -> tuple[tuple[str, Any], ...]:
+        """Returns (name, value) of each setting not at its default."""
+        return tuple(
+            (name, value)
+            for name, value in self._asdict().items()
+            if value != self._field_defaults[name]
+        )
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class Morphology:
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
@@ -240,6 +265,9 @@ class Morphology:
         lateral: 1-indexed compartment numbers of the lateral dendrite,
             proximal to distal; with_dendrites() only.
         medial: As lateral, for the medial dendrite.
+        applied: The membrane() settings the arrays already hold, whatever
+            the key: a copy keeps them. For a copy given arrays without
+            them, pass applied=Applied().
     """
 
     key: str | tuple[Any, ...]
@@ -264,6 +292,7 @@ class Morphology:
 
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
+    applied: Applied = Applied()
 
     def __eq__(self, other: object) -> bool:
         """Whether the two were built from the same settings (`key`).
@@ -1015,7 +1044,7 @@ def _klt_to_leak(
             (at v_rest, if given) is not positive (well below E_K), or
             if morph's leak already holds KLT (#304).
     """
-    if _held(morph.key).klt_to_leak:
+    if morph.applied.klt_to_leak:
         raise ValueError(
             "morph already holds klt_to_leak's leak; build from the "
             "original morphology, or pass the first membrane as mem="
@@ -1047,7 +1076,10 @@ def _klt_to_leak(
     # one linear leak standing for the old leak plus g_eff * (V - e)
     vlk = (morph.g_lk * vlk + g_eff * e) / g_lk
     morph = dataclasses.replace(
-        morph, key=("klt_to_leak", kind, morph.key, v0, *key), g_lk=g_lk
+        morph,
+        key=("klt_to_leak", kind, morph.key, v0, *key),
+        g_lk=g_lk,
+        applied=morph.applied._replace(klt_to_leak=kind),
     )
     return np.zeros(morph.n), morph, vlk
 
@@ -1076,43 +1108,6 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             raise ValueError(f"{name} must be >= 0, got {value}")
         if name in positive and value <= 0:
             raise ValueError(f"{name} must be > 0, got {value}")
-
-
-class _Held(NamedTuple):
-    """The membrane() settings a morphology already holds (_held)."""
-
-    ih_density_scale: float = 1.0
-    conductance: float = 1.0  # the temperature's Q10 factor
-    ais_cap_scale: float = 1.0
-    ais_leak_scale: float = 1.0
-    klt_to_leak: str | None = None
-
-
-def _held(key: Any) -> _Held:
-    """Returns the membrane() settings a morphology key already holds.
-
-    Args:
-        key: Morphology.key, in which _scale_channels, _scale_ais and
-            klt_to_leak nest the key they copied from.
-
-    Returns:
-        The settings, each at its default if it was not applied.
-    """
-    own = _Held()
-    if not isinstance(key, tuple):
-        return own
-    if key and key[0] == "channels":
-        own = _Held(float(key[2]), float(key[4]))
-    elif key and key[0] == "ais":
-        own = _Held(ais_cap_scale=key[2], ais_leak_scale=key[3])
-    elif key and key[0] == "klt_to_leak":
-        own = _Held(klt_to_leak=key[1])
-    for inner in map(_held, key):
-        own = _Held(
-            *(a * b for a, b in zip(own[:4], inner[:4], strict=True)),
-            own.klt_to_leak or inner.klt_to_leak,
-        )
-    return own
 
 
 def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
@@ -1151,8 +1146,8 @@ def _scale_channels(
             already holds an h scale and another is asked for: the new
             membrane's gates or densities would not match it.
     """
-    held = _held(morph.key)
-    if held.conductance != 1.0:
+    held = morph.applied
+    if held.q10_factor != 1.0:
         raise ValueError(
             "morph already holds a temperature's densities; build from the "
             "original morphology, or pass the first membrane as mem="
@@ -1170,10 +1165,16 @@ def _scale_channels(
     ):
         return morph
     g_h, g_kht = morph.g_h * ih_density_scale, morph.g_kht.copy()
+    held = held._replace(
+        ih_density_scale=held.ih_density_scale * float(ih_density_scale),
+        q10_factor=float(conductance),
+    )
     if dendrite_kht_scale != 0.0:  # else keep any KHT morph already has
         g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
+        held = held._replace(dendrite_kht_scale=float(dendrite_kht_scale))
     if soma_kht_density is not None:
         g_kht[0] = soma_kht_density
+        held = held._replace(soma_kht_density=float(soma_kht_density))
     return dataclasses.replace(
         morph,
         key=(
@@ -1188,6 +1189,7 @@ def _scale_channels(
         g_klt=morph.g_klt * conductance,
         g_h=g_h * conductance,
         g_kht=g_kht * conductance,
+        applied=held,
     )
 
 
@@ -1409,7 +1411,7 @@ def membrane(
     Warns:
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
-    morph = morph or LUMPED
+    given = (morph := morph or LUMPED).applied.changed()
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1583,7 +1585,10 @@ def membrane(
             else ()
         )
         + _kht_key(soma_kht_density)
-        + _fits_key(fits),
+        + _fits_key(fits)
+        # what morph came with, told apart from this call's settings: the
+        # same morph.key has KLT or not, by who asked for klt_to_leak
+        + ((("morph", *given),) if given else ()),
         morph_key=morph.key,
         morph=morph,
         g_na=morph.g_na,
@@ -1672,7 +1677,7 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
     """
     if cap == 1.0 and leak == 1.0:
         return morph
-    held = _held(morph.key)
+    held = morph.applied
     for name, value in (("ais_cap_scale", cap), ("ais_leak_scale", leak)):
         if value != 1.0 and getattr(held, name) != 1.0:
             raise ValueError(
@@ -1685,6 +1690,10 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
         key=("ais", morph.key, cap, leak),
         cap=np.where(ais, morph.cap * cap, morph.cap),
         g_lk=np.where(ais, morph.g_lk * leak, morph.g_lk),
+        applied=held._replace(
+            ais_cap_scale=held.ais_cap_scale * cap,
+            ais_leak_scale=held.ais_leak_scale * leak,
+        ),
     )
 
 

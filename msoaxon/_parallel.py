@@ -211,7 +211,8 @@ def map_tasks(
     Inside a worker process the default is in-process too: a quantity that
     maps its own tasks, run in a pool, would otherwise start one more pool
     of all CPUs in each worker (#241). It is in-process too for a call that
-    fn makes under workers=1: one worker means no pool at all (#303).
+    fn makes under workers=1 (#303). A call with workers (above 1) or an
+    executor of its own still uses them.
 
     Args:
         fn: The function to apply; it must be a module-level function
@@ -239,7 +240,7 @@ def map_tasks(
         nested = multiprocessing.parent_process() is not None
         one = nested or _one_worker.get()
         workers = 1 if one else os.cpu_count() or 1
-    elif workers == 1:  # asked for, so fn's own calls keep to it
+    elif workers == 1:  # asked for, so the default of fn's own calls
         token = _one_worker.set(True)
         try:
             return [fn(t) for t in tasks]

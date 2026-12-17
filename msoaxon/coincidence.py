@@ -432,6 +432,7 @@ def threshold(
             node,
             v0,
             model_kw.get("mem"),
+            model_kw.get("morph"),
             delay=delay,
             stim=stim,
             input_node=input_node,
@@ -1609,7 +1610,12 @@ def spike_height(
         ) from e
     if not np.isfinite(th):
         config = _dispatch.describe(
-            model, node, v0, model_kw.get("mem"), **site
+            model,
+            node,
+            v0,
+            model_kw.get("mem"),
+            model_kw.get("morph"),
+            **site,
         )
         raise ValueError(
             f"coincidence.spike_height({config}): no EPSG pair up to the "

@@ -139,7 +139,8 @@ the rows do not depend on `workers` and `quantity(cells[i],
 seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
 quantity that has `workers` of its own (`spike_probability`) runs
 in-process by default, so `batch` starts one pool, not one more per worker;
-with `workers=1` nothing starts a pool, the quantity's own trials included.
+with `workers=1` the rows run in-process, and so do the quantity's own trials
+unless the quantity itself asks for more than one worker.
 
 ```python
 rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
@@ -463,8 +464,8 @@ The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
 its default, including one it does not know. The exception is a list of fields
 that it ignores, with the reason for each in the script: `couple12`, `couple21`,
 `gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
-`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral` and
-`medial`. It also raises where a compartment's leak cannot carry its resting
+`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral`,
+`medial` and `applied`. It also raises where a compartment's leak cannot carry its resting
 currents, as when it has none. A test fails
 when the models gain a field or a setting until the exporter is told about it.
 
@@ -1793,7 +1794,8 @@ than the spike.
   other than 35 °C carries its own morphology copy: pass `mem` alone, or `mem`
   with `morph=mem.morph`. `membrane()` refuses a copy that already holds a
   temperature's densities, and a second `ih_density_scale`, `klt_to_leak`,
-  `ais_cap_scale` or `ais_leak_scale`. All three modes
+  `ais_cap_scale` or `ais_leak_scale`. It goes by `Morphology.applied`, which
+  `dataclasses.replace`, `copy` and `pickle` keep, not by the key. All three modes
   honour every knob: the numbers the Rust right-hand side already takes from
   Python (`_fast._gating(mem)`) carry them, so `rust/` is unchanged, and
   `tests/test_fast.py` checks the Rust right-hand side against `_rhs` with
