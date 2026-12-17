@@ -18,7 +18,8 @@ class UnstableRestWarning(UserWarning):
 
     The leading eigenvalue of the right-hand side at rest has a positive
     real part. multi.membrane(rebalance_rest=True) issues this for the
-    rest it builds (#128), and two.two_cpt for its starting state.
+    rest it builds (#128), every function that takes a models.Multi once a
+    call (#317), and two.two_cpt for its starting state, on each run.
     """
 
 
