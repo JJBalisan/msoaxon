@@ -27,6 +27,14 @@ Python version only. Most scripts start one worker per CPU. To keep memory
 down, set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` and, on Python 3.13 or
 later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
 
+The tests that compare the new API's names with the old ones run every model
+twice. Their exact-mode half, marked `exact_equivalence`, takes minutes, so on
+a pull request or a push CI leaves it out (`--skip-exact-equivalence`) and
+`nightly.yml` runs it (#228). `uv run pytest` still runs it. On a pull request
+`tests/test_forwarding.py` checks, without running a model, that each new name
+hands every argument and default on to its old function and the result back; a
+new public function in those modules needs a row in its table.
+
 | MATLAB | Python |
 |---|---|
 | `Constants.m` → `Area.mat`, `Fractions.mat` | `msoaxon/constants.py` (computed on import) |
