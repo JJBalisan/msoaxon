@@ -936,10 +936,17 @@ def moved(old: tuple[int, int, int], new: tuple[int, int, int]) -> bool:
 @quotes(
     "goes from {=} of {=} to {=} of {=} spikes at the weak drive (+{=} "
     "points, standard error about {=}) and from {=} of {=} to {=} of {=} at "
-    "the default drive (+{=}, about {=})",
-    "| {=} points with the conduction time of the pair at 2× threshold; {=} "
+    "the default drive (+{=}, about {=}). So the rise",
+    "peak to peak | {=} points with the conduction time of the pair at 2× "
+    "threshold; {=} "
     "with a time 25% longer and {=} with one 20% shorter |",
-    "| {=} points if the search stops there |",
+    "last peak found | {=} points if the search stops there |",
+    # the statements without a number that Implied has the values of
+    "| none at 40 or 80 mV |",
+    "| none with the first or the nearest |",
+    "| none: no spike here meets it |",
+    "| none with the floor on the sampled height |",
+    "from 150 to 50 µm is there in every noise seed",
     native=True,
 )
 def detector_choices() -> Numbers:
@@ -1109,6 +1116,8 @@ def pattern(quote: str) -> str:
             after its last one, or a number's own characters beside one.
     """
     texts = SLOT.split(quote)[::2]
+    if len(texts) == 1:  # a statement in words alone
+        return re.escape(quote)
     ends = all(re.search(r"[^\W\d_]", x) for x in (texts[0], texts[-1]))
     before = any(re.search(r"[0-9.,eE]$", x) for x in texts[:-1])
     after = any(re.match(r"[.,]?[0-9]", x) for x in texts[1:])
@@ -1120,6 +1129,8 @@ def pattern(quote: str) -> str:
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
     """The (kind, number) pairs of a quote, as PYTHON.md prints them.
 
+    A quote without a slot has none; it only has to be on the page.
+
     Raises:
         ValueError: If the quote is not on the page exactly once, or as
             pattern().
@@ -1127,9 +1138,12 @@ def printed(page: str, quote: str) -> list[tuple[str, str]]:
     found = re.findall(pattern(quote), " ".join(page.split()))
     if len(found) != 1:
         raise ValueError(f"{len(found)} times on the page: {quote}")
+    kinds = SLOT.findall(quote)
+    if not kinds:
+        return []
     numbers = (found[0],) if isinstance(found[0], str) else found[0]
     shown = [x.replace("\N{MINUS SIGN}", "-") for x in numbers]
-    return list(zip(SLOT.findall(quote), shown, strict=True))
+    return list(zip(kinds, shown, strict=True))
 
 
 def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:

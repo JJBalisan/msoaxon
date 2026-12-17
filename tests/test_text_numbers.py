@@ -326,6 +326,25 @@ def test_a_second_train_that_falls_fails_the_run(
         tn.main([*args, "--out-dir", str(tmp_path)])
 
 
+@pytest.mark.parametrize(
+    ("words", "other"),
+    [
+        ("none at 40 or 80 mV", "5 points at 40 or 80 mV"),
+        ("none with the first or", "2 points with the first or"),
+        ("none: no spike here", "0.6 points: one spike here"),
+        ("none with the floor", "3 points with the floor"),
+        ("is there in every noise seed", "is there in two noise seeds"),
+    ],
+)
+def test_what_the_page_says_in_words_is_read_from_it(tn, words, other):
+    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    (quote,) = [q for q in tn.SECTIONS["detector_choices"][1] if words in q]
+    assert tn.printed(page, quote) == []
+    for broken in (page.replace(words, other), page + quote):
+        with pytest.raises(ValueError, match="times on the page"):
+            tn.printed(broken, quote)
+
+
 def test_a_range_holds_each_value_by_itself(tn, run):
     section = {
         "one": (lambda: [2, 6, tn.Between(1, at)], ("a {=}\u2013{=} nS",))
