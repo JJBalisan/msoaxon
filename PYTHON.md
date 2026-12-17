@@ -260,6 +260,9 @@ to this model; the two-compartment model reads them (below).
 | `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
+| `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2012_H`, `KHURANA_2011_H`) |
+| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248; `KHURANA_2012_H` sets -38, `KHURANA_2011_H` -37) |
+| `ih_axon_curve` | None | The h activation midpoint and slope factor [mV] in the axon, in place of `ih_vhalf` and `ih_slope` (#246; `KO_2016_H` sets -64.4, 10.0). Compartments 2 to 45, of which only the AIS's two have h; the soma and the dendrites keep theirs |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
@@ -306,7 +309,11 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
 and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
 `membrane()`'s do (#246). `gh` (nS) fixes the h conductance in place of the h
-fractions (below, and "Whole-cell h and KHT presets").
+fractions (below, and "Whole-cell h and KHT presets"). `ih_two_gate` gives both
+compartments a fast and a slow h gate, with the slow gates b1, b2 last in the
+state (2 more states), `ih_reversal` is E_h (-35 mV; #248), and
+`ih_axon_curve` gives the axon compartment its own midpoint and slope factor
+(#246).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -331,14 +338,16 @@ for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
 **two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`, so
 combine two as `{**multi.KHURANA_2012_H, **multi.NABEL_2019_KHT}`. Every h
 midpoint is corrected for the liquid junction potential by its authors (10 mV;
-Baumann 10.5 mV), and every curve has power 1. The numbers were checked in the
-papers' full text (PubMed Central).
+Baumann 10.5 mV, Khurana et al. 2011 9 mV), and every curve has power 1. The
+numbers were checked in the papers' full text (PubMed Central).
 
 | Preset | V½, slope [mV] | τ_a at 32 °C [ms] | Cells | Where in the paper |
 |---|---|---|---|---|
 | default | -80.4, 10 | 79 + 417 exp(-(V + 61.5)² / 800) | Gerbil P22, dorsal, 32 °C | Baumann et al. 2013 ([doi](https://doi.org/10.3389/fncir.2013.00117)), Methods, "Modeling" |
 | `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
-| `KHURANA_2012_H` | -60, 7.5 | the default's | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
+| `KHURANA_2012_H` | -60, 7.5 | two gates, the 2011 paper's, below | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
+| `KO_2016_H` | soma -65.7, 8.7; axon -64.4, 10.0 | the default's | Gerbil P18-23, soma and axon initial segment, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2d-e |
+| `KHURANA_2011_H` | -60.3, 7.3 | two gates, below | Gerbil P18-22, 35 °C, whole cell | Khurana et al. 2011 ([doi](https://doi.org/10.1523/JNEUROSCI.1079-11.2011)), Methods, "Computational modeling" |
 
 What each preset sets in `mso_axon`, and the leak reversal the soma needs to
 rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
@@ -348,36 +357,65 @@ at -68 mV in both):
 |---|---|---|---|---|
 | default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
 | `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
-| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
+| `KHURANA_2012_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-38`) | 70, 875 nS | -124 mV | +2003 mV |
+| `KO_2016_H` | gating, with the axon's own curve (`ih_axon_curve=(-64.4, 10.0)`), and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
+| `KHURANA_2011_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-37`) | 70, 875 nS | -134 mV | +2000 mV |
 | `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
   P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
   give no separate dendritic part. The shipped density gives 175 nS over the
   soma, and the same over the soma and dendrites of `with_dendrites()`, so one
-  scale serves both. The preset's 70 nS is over those; the AIS has h too, and
-  the model's total is 70.455 nS.
+  scale serves both. The presets' 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS. Ko et al. 2016's preset borrows it: it is not
+  their number.
 - **The leak reversals are an artificial balancing current, not a measured
   leak.** They are what holds the soma at v0 with the leak conductance as it
   is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
-  Khurana's and Baumann's curves, and at -58 mV every row, the default's too.
-- **The time constant of `KHURANA_2012_H` does not match their cells.** The
-  paper gives no τ(V), so the preset keeps the default. At
-  -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
-  components, 26 ms (74%) and 190 ms (their Fig. 5C).
+  both Khurana presets and Baumann's curve, and at -58 mV every row, the
+  default's too.
+- **`KO_2016_H` has two curves**, with `ih_axon_curve` for the axon: in
+  `mso_axon` that is every compartment beyond the soma but the dendrites, of
+  which only the two of the AIS have h; in `two_cpt` it is the axon compartment
+  (at node 5 it has no h). The soma and the dendrites of `with_dendrites()` take
+  the soma's. Ko et al. measured the axon initial segment, not the rest of the
+  axon, and its curve does not differ significantly from the soma's (p = 0.74
+  for the midpoint and 0.16 for the slope).
+- **Neither Khurana et al. 2012 nor Ko et al. 2016 gives a τ(V).**
+  `KHURANA_2012_H` takes the two gates of the 2011 paper, share and time
+  constants, on the 2012 curve. `KO_2016_H` keeps the default single gate,
+  104 ms at -100 mV and 35 °C, in the axon too.
 - No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
   and no midpoint is corrected for temperature.
-- **In `two_cpt`, `KHURANA_2012_H` sets the same 70 nS** (`gh=70`),
-  at every v0. It is a whole-cell value, so it is the soma's and the
+- **The Khurana presets have two h gates** (#248), 65% fast and 35% slow, with
+  one steady state and, at 35 °C, the time constants of Khurana et al. 2011,
+  τ_fast = 10⁴ / (7.4 (V + 60) / (1 - exp(-(V + 60) / 0.8)) + 65 exp(-(V + 56) / 23)) ms,
+  τ_slow = 10⁶ / (56 (V + 59) / (1 - exp(-(V + 59) / 0.8)) + 0.24 exp(-(V - 68) / 16)) ms.
+  At -100 mV they are 22.7 and 115 ms, and at rest (-68 mV) 91 and 848 ms. The
+  authors fitted them to their own voltage clamp, and do not show the fitted
+  time constants or their errors. At -100 mV the mature cells of 2012 had
+  26 ms, with 74% of the current, and 190 ms (their Figs. 1E and 5C), so the
+  slow time constant here is 40% shorter. The two time courses stay within
+  about 3% of full activation; the default's single gate is up to 31% off.
+- **What `KHURANA_2011_H` takes from the paper is the h current only**, with
+  its 70 nS (`gh=70` in `two_cpt`) and its E_h of -37 mV; the other currents
+  and the capacitance stay this model's.
+- **`KHURANA_2012_H` sets E_h to -38 mV**, the value Khurana et al. 2012 used to
+  turn their h current into conductance (Methods), so the one their 70 nS goes
+  with. The other presets keep -35 mV, `KO_2016_H` included, which borrows the
+  70 nS.
+- **In `two_cpt`, both Khurana presets and `KO_2016_H` set the same 70 nS**
+  (`gh=70`), at every v0. It is a whole-cell value, so it is the soma's and the
   axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at
   node 5, whose axon has no h, 70 and 0.
 - **That moves the two-compartment model off its calibration.** It otherwise
   shares a fixed resting conductance out between the currents; `gh` stands
   outside it. At node 3 the soma's resting conductance is 99 nS by default; it
-  becomes 114 nS with Khurana's preset at -68 mV and 92 at -58. Input
-  resistance, time constant, threshold and spike height move with it; rest
-  stays at v0, because the resting current is subtracted. `r1` and `tau_est`
-  are then no longer the passive model's input resistance and time constant.
+  becomes 114 nS with `KHURANA_2012_H` at -68 mV and 92 at -58, 114 and 91 with
+  `KHURANA_2011_H`, and 101 and 82 with Ko's. Input resistance, time constant,
+  threshold and spike height move with it; rest stays at v0, because the
+  resting current is subtracted. `r1` and `tau_est` are then no longer the
+  passive model's input resistance and time constant.
 - **`BAUMANN_2013_VENTRAL_H` is gating only in `two_cpt`:** the h fractions
   stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
   resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`
@@ -686,9 +724,12 @@ two-compartment port (#108, timings under "Native mode").
 `tests/test_fast.py` compares the two right-hand sides on sampled states across
 every covered configuration (to 1e-12 relative, and bit for bit on
 darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
-every mode. CI runs the suite without the extension (the fallback) on Linux and
-macOS, and with it, where the default is `"native"`, on both and on Windows and
-linux-aarch64 (`pytest-fast`), which also prints the self-check.
+every mode. CI runs the suite without the extension (the fallback) on Linux,
+Windows and macOS, and with it, where the default is `"native"`, on the same
+three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
+pull request runs on the Macs only if it changes the crate, the locked
+dependencies or one of the few other files that `changes` in
+`.github/workflows/test.yml` lists; main's own runs always include them.
 
 ### Native mode: the BDF integrator in Rust
 
@@ -806,10 +847,10 @@ darwin-arm64 and 1.09 on Linux x86-64. At 1e-8, as for the 45-compartment model,
 every run in `tests/test_fast.py` is at 0.59 of it or under on darwin-arm64, and
 native is the default, also as for that model.
 
-The numbers published here are exact mode's. Native is held to the golden
-traces, and at the printed precision it can differ from those numbers in the
-last digit. Windows move by up to 0.3 µs, which is enough to change how they
-round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.38 and
+The numbers published here are native mode's. Native is held to the golden
+traces, and at the printed precision exact mode can differ from these numbers
+in the last digit. Windows move by up to 0.3 µs, which is enough to change how
+they round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.38 and
 167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10) and 215.26 and 215.53 for the
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
@@ -1129,8 +1170,8 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
   ```
 
-  The table is `mode="exact"` (targets and calibration both). Native mode,
-  the default with the extension, gives the same values to the digits shown
+  The table is native mode, the default with the extension (targets and
+  calibration both). `mode="exact"` gives the same values to the digits shown
   except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the
   search within one mode, not the agreement between modes.
@@ -1139,7 +1180,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   |---|---|---|---|---|
   | 3 | −68 mV | 48.008 nS (default membrane) | 117.64 nS | 119 |
   | 3 | −58 mV | 66.592 nS (`rebalance_rest=True`) | 62.76 nS | 119 |
-  | 4 | −68 mV | 48.008 nS (node 3's) | 78.91 nS | 140 (placeholder) |
+  | 4 | −68 mV | 48.008 nS (node 3's) | 78.93 nS | 140 (placeholder) |
   | 5 | −68 mV | 48.008 nS (node 3's) | 20.93 nS | 25.5 |
 
   At the default `rel_tol` (1e-4) the threshold at the value returned is
@@ -1203,8 +1244,8 @@ not been compared):
 | E_K | −106 mV | −90 mV |
 | E_Na | 55 mV | 69 mV |
 
-Removing KHT alone barely matters (26.351 nS and 2069.6 pA at `gKHT=0` against
-26.371 nS and 2071.9 pA at the 183 nS default, −58 mV, 8.5 MΩ, 0.34 ms); the
+Removing KHT alone barely matters (26.352 nS and 2069.4 pA at `gKHT=0` against
+26.372 nS and 2071.8 pA at the 183 nS default, −58 mV, 8.5 MΩ, 0.34 ms); the
 other differences have not been measured, and E_K and the h conductance both
 set the resting state. No number here moved for this: the rows were relabelled.
 
@@ -1336,7 +1377,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
   alone does not fix `couple21`: on a 0.025 grid (not published) the
   201.1 µs contour runs from `couple12` 0.84 at `couple21` 0.1 to 0.79 at
-  0.775, with g_Na^ref from 237 to 4511 nS along it.
+  0.775, with g_Na^ref from 238 to 4528 nS along it.
 
 ### Coincidence window
 
@@ -1367,7 +1408,7 @@ How the widths are computed:
   there. About 20 simulations per window, within 0.5 µs of the same search at
   1e-7.
 - Both searches predict rather than halve. At the 10 mV criterion the peak of
-  axon − soma rises smoothly through 10 mV (7.7, 9.7, 10.0, 10.3, 17.7 mV at
+  axon − soma rises smoothly through 10 mV (7.8, 9.7, 10.0, 10.4, 17.7 mV at
   −1%, −0.1%, 0, +0.1%, +1% of threshold), so each run that doesn't spike says
   how close it came. That takes about 10 simulations per threshold on average
   (126 for the twelve benchmark thresholds, at most 13) instead of 15.
@@ -1475,32 +1516,34 @@ default):
 
 | Model | Spike height | 50% | Coincident threshold | 3% window | Rheobase (100 ms step) |
 |---|---|---|---|---|---|
-| 45-compartment | 38.4 mV | 19.2 mV | 48.01 → 48.81 nS (+1.7%) | 201.2 → 199.8 µs (−0.7%) | 3784 → 3850 pA (+1.7%) |
-| 2-compartment, `TwoCpt.m` | 38.0 mV | 19.0 mV | 47.76 → 48.26 nS (+1.1%) | 199.0 → 197.9 µs (−0.6%) | 3851 → 3881 pA (+0.8%) |
-| 2-compartment, `TwoCpt.m` at Goldwyn's passive targets | 20.2 mV | 10.1 mV | 26.35 → 26.39 nS (+0.1%) | 167.4 → 167.2 µs (−0.1%) | 2070 → 2072 pA (+0.1%) |
+| 45-compartment | 38.4 mV | 19.2 mV | 48.01 → 48.81 nS (+1.7%) | 201.2 → 199.7 µs (−0.7%) | 3784 → 3850 pA (+1.7%) |
+| 2-compartment, `TwoCpt.m` | 38.0 mV | 19.0 mV | 47.76 → 48.26 nS (+1.1%) | 199.1 → 197.9 µs (−0.6%) | 3851 → 3881 pA (+0.8%) |
+| 2-compartment, `TwoCpt.m` at Goldwyn's passive targets | 20.2 mV | 10.1 mV | 26.35 → 26.39 nS (+0.1%) | 167.2 → 167.2 µs (−0.0%) | 2069 → 2072 pA (+0.1%) |
 
 - With the Myoga EPSG the shifts are the same size: the 3% windows go 219 →
-  217.5, 216.6 → 215.3 and 182.2 → 182.2 µs.
-- The 0.5% windows narrow by 0.5–0.8% for the 45-compartment and `TwoCpt.m`
+  217.5, 216.7 → 215.5 and 182.2 → 182.2 µs.
+- The 0.5% windows narrow by 0.7–0.8% for the 45-compartment and `TwoCpt.m`
   models.
 - The windows carry about 0.2 µs of solver jitter at production tolerance
   (1e-8), so the last digit is not a model effect. `GOLDWYN_2019`'s 3% window is
-  167.38 µs at 1e-8, 167.21 at 1e-9 and 167.18 at 1e-10 (`TwoCpt.m`'s: 199.05,
-  199.06, 199.06). Its own KHT is negligible before the `TwoCpt.m` KHT
-  correction and 0 after: 0.0114 nS or 0 gives 167.21 µs either way at rtol
-  1e-9.
+  167.14 µs at 1e-8, 167.19 at 1e-9 and 167.22 at 1e-10 (`TwoCpt.m`'s: 199.07,
+  199.04, 199.05). Those three of `GOLDWYN_2019` are searched with
+  `coincidence_window(..., rel_tol=1e-6, delay_tol=1e-6)`: the default 1e-4 of
+  both, which the other windows here have, moves them by up to 0.2 µs. Its own
+  KHT is negligible before the `TwoCpt.m` KHT correction and 0 after: 0.0114 nS
+  or 0 gives 167.27 µs either way at rtol 1e-9.
 - At 50% `GOLDWYN_2019`'s criterion is today's, so its results don't move. The
   other two models' criterion moves onto the steep upstroke, which raises their
   coincident thresholds 1.1–1.7% and rheobases 0.8–1.7%, and narrows their 3%
   windows by at most 0.75%: about 2 µs on 200, inside the 0.5% vs 3% margin
   ambiguity above. `GOLDWYN_2019` still narrows the
-  window by 16–17% (−16.8% at 10 mV, −16.3% at 50%).
+  window by 16–17% (−16.9% at 10 mV, −16.3% at 50%).
 - At 25% or 75% of the height, the 3% windows change by at most 1.8% (4% for
   `GOLDWYN_2019`). The coincident thresholds move more: up to 3%, and
   `GOLDWYN_2019`'s by −13% at 25%, where the criterion is below its takeoff.
 - `GOLDWYN_2019`'s rheobase is the same 100 ms step run with the preset
   (`v0=-58, r1=8.5, tau_est=0.34, gKHT=0`). The
-  `somatic` functions take the same cell as `coincidence`'s, so the 2070 pA is
+  `somatic` functions take the same cell as `coincidence`'s, so the 2069 pA is
   `somatic.rheobase_current(Two(v0=-58, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0}))`.
 - The searches take more simulations at 50%: the interpolation still converges
   on the upstroke, a little less efficiently. Counted through
@@ -1557,7 +1600,7 @@ AIS by under 10 µs. Node 1 and node 2 are not told apart that finely. The pair 
 1.02–1.05× node 1 leads the AIS by 0–11 µs, a tie at the criterion's resolution.
 
 The 36% (350 Hz, 0.65e7) depends on how far ahead of the last node's upstroke
-the others are searched: 38% for 0.4 ms, 36% for 0.6 ms (used), 23% for 0.8 ms
+the others are searched: 38% for 0.4 ms, 36% for 0.6 ms (used), 24% for 0.8 ms
 and 5% for 1.0 ms. The AIS leads the last node by 0.35–0.4 ms, and past that an
 EPSP's own peak in the AIS starts to pass for its upstroke. The share does not
 move with the other settings tried (the 60 mV rise that marks a spike, 40–80 mV;
@@ -1616,7 +1659,7 @@ than the spike.
   report "∼10 mV" for their model too.
 - **The KLT block reproduces the developmental mechanism:** the spike roughly
   doubles, and rheobase falls from 3784 to 200 pA. No tuning was needed.
-- **Valid range: about 1.35× to 4.5× rheobase** (multi and two models, 10 mV
+- **Valid range: about 1.4× to 4.6× rheobase** (multi and two models, 10 mV
   criterion). `ap_amplitude` returns `distinct=True` there. Outside it the
   step still fires but `distinct` is `False`, and `amplitude`, `t_inflection`
   and `v_inflection` are `None` (`peak_above_rest` and `t_spike` stay valid, and
@@ -1730,7 +1773,7 @@ than the spike.
     bifurcation once the cable rests above −60.54 mV. Scott 2010's −58 mV is
     a somatic measurement, so `rebalance_rest` now moves only the soma and AIS
     to `v0` and keeps the axon at −68 mV. That cell is steady at −58 mV
-    (node 5 rests at −60.4 mV, node 45 at −67.9 mV), with or without
+    (node 5 rests at −60.3 mV, node 45 at −67.9 mV), with or without
     `soma_na_vhalf=-77`. The two-compartment model is steady there too. Rin
     is only reported where the rest is steady, and the steadiness check now
     watches every compartment, not only the soma.
@@ -1886,13 +1929,13 @@ What it shows:
   Why: a linearised soma impedance and single-parameter sweeps on the full model
   put the resonance frequency at about the square root of the KLT slope
   conductance over the capacitance times KLT's activation time constant. This
-  soma (Lehnert et al. 2014) has about 327 nS of KLT slope conductance at −68 mV
+  soma (Lehnert et al. 2014) has about 329 nS of KLT slope conductance at −68 mV
   on 70 pF, with τ_w 1.07 ms, and KLT is 58% of its resting conductance;
   Mikiel-Hunter's single compartment has about 36–49 nS on 25 pF with τ_w
   1.51 ms at −58 mV. Doubling the soma capacitance or τ_w in this model each
   brings the resonance to 250–260 Hz, and the 2-compartment model with Goldwyn
   et al. 2019's passive targets (8.5 MΩ, 0.34 ms, −58 mV, the same as
-  Mikiel-Hunter's) resonates at 530 Hz, so the KLT fractions, not the passive
+  Mikiel-Hunter's) resonates at 531 Hz, so the KLT fractions, not the passive
   properties, set it. The paper's own regression across its recorded cells
   (sine frequency = 390 − 9.3 × R_in, its Fig. 2B) gives about 368 Hz at this
   model's 2.4 MΩ, well outside their 14 MΩ cells but in the same direction.
@@ -2155,10 +2198,10 @@ below (provenance after this section).
 | −0.4 | 220 / +14 | 219 / +14 | 416 / +6 | 218 / +14 | 416 / +3 |
 | −0.2 | 220 / −5 | 219 / −5 | 435 / −57 | 217 / −5 | 433 / −59 |
 | −0.1 | 221 / −19 | 220 / −19 | 471 / −116 | 218 / −19 | 468 / −117 |
-| 0 | 223 / −35 | 222 / −36 | 476 / −177 | 220 / −35 | 473 / −177 |
-| +0.1 | 219 / −49 | 218 / −48 | 439 / −210 | 215 / −48 | 438 / −211 |
+| 0 | 223 / −35 | 222 / −36 | 476 / −177 | 219 / −35 | 473 / −177 |
+| +0.1 | 219 / −49 | 218 / −48 | 439 / −210 | 215 / −48 | 438 / −212 |
 | +0.2 | 210 / −47 | 209 / −46 | 413 / −210 | 207 / −46 | 414 / −213 |
-| +0.4 | 210 / −13 | 209 / −13 | 400 / −166 | 208 / −11 | 401 / −167 |
+| +0.4 | 210 / −14 | 209 / −13 | 400 / −166 | 208 / −11 | 401 / −167 |
 | +0.6 | 218 / 0 | 218 / 0 | 411 / −110 | 217 / 0 | 414 / −106 |
 
 Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
@@ -2177,13 +2220,13 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
   optimum in their model; this table's centre is the threshold window's, on
   the signed delay above.
 - **Replacing KLT by an equal leak makes the shift four times larger** (up to
-  −211 µs at +0.1 to +0.2 ms) and the window about twice as wide, in both
+  −213 µs at +0.1 to +0.2 ms) and the window about twice as wide, in both
   models: the Kv1 history effect Roberts et al. invoke is what keeps the
   centre in place here.
 - **Held at 3% above the threshold without inhibition, the excitation does not
   fire at all** for dt_inh ≤ +0.2 ms in any configuration, and the KLT → leak
   configurations fire at no dt_inh; with KLT, +0.4 ms gives 180 /
-  179 / 191 µs (shift −13 / −13 / −11 µs) and +0.6 ms the uninhibited window.
+  179 / 191 µs (shift −14 / −13 / −11 µs) and +0.6 ms the uninhibited window.
 - **Noisy-trial check** (2-compartment, KLT present, dt_inh −0.2 ms, 30 trials
   per delay, 5 µs onset jitter, 1% amplitude CV): half-width 212 µs, centre
   +1 µs, against `coincidence_window_edges`' 217 µs and −5 µs.
@@ -2334,8 +2377,9 @@ rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
 from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
-`ais_start=0` and the proximal AIS beyond it, which changes threshold by 11% and
-spike height by 58%, so they warn: compare `node=4` there, and go by
+`ais_start=0` and the proximal AIS beyond it (on the default axon, node 2 in
+place of node 3, which changes threshold by 11% and spike height by 58%), so
+they warn: compare `node=4` there, and go by
 `Morphology.labels` across a sweep. `spiking()` and the plots still read the
 45-compartment layout, so they are not valid on a hillock chain. Longer axons
 also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
@@ -2640,7 +2684,7 @@ axon. The axial resistance runs from the soma's centre to the AIS's middle.
 | 28 | 22 | off | 17.27 | 318 | −55.99 | −56.10 |
 | 40 | 22 | off | 20.21 | 455 | −58.11 | −58.11 |
 | 20 | 12 | off | 10.58 | 228 | −52.56 | −53.63 |
-| 20 | 15 | off | 12.00 | 228 | −53.02 | −53.90 |
+| 20 | 15 | off | 12.00 | 228 | −53.02 | −53.89 |
 | 20 | 30 | off | 19.10 | 228 | −54.77 | −55.09 |
 | 20 | 40 | off | 23.83 | 228 | −55.57 | −55.73 |
 
@@ -2760,13 +2804,13 @@ Two things the paper doesn't state:
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
-| Soma input resistance, steady / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Soma input resistance, steady / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.6 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
 | Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
 | Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |
 | Threshold at 0 delay: bilateral vs unilateral | — | 58.5 vs 82.2 | 37.1 vs 44.0 | bilateral lower (Scott 2010) |
 | Bilateral / summed unilateral EPSP | — | 0.98 | 1.00 | linear in vivo |
-| Coincidence window at 3%, model EPSG / Myoga EPSG | 201 / 219 µs (soma input) | 165 / 181 µs | 223 / 249 µs | 221 µs (Myoga 2014) |
+| Coincidence window at 3%, model EPSG / Myoga EPSG | 201 / 219 µs (soma input) | 165 / 181 µs | 223 / 248 µs | 221 µs (Myoga 2014) |
 | EPSG-pair threshold curve at the soma vs lumped (max difference) | — | 12% | 50% | "almost identical" (Lehnert) |
 | Somatic spike at 1.5 / 2 / 3× rheobase | 7.4 / 13.3 / 18.0 mV | 16.7 / 20.8 / 25.9 mV | 21.0 / 25.9 / 30.9 mV | 17 ± 2 mV mature |
 
@@ -2801,13 +2845,13 @@ Values below are for Ra = 100 → 200.
 
 | | Totals conserved, 100 → 200 | KLT from soma density, 100 → 200 |
 |---|---|---|
-| Soma input resistance, steady / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.7 → 5.0 / 7.8 MΩ |
+| Soma input resistance, steady / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.6 → 5.0 / 7.8 MΩ |
 | Unitary EPSG at soma: size, half-width | 5.1 mV, 527 µs → 5.8 mV, 476 µs | 6.2 mV, 691 µs → 7.0 mV, 624 µs |
 | Same EPSG at mid-dendrite: size, half-width | 4.1 mV, 536 µs → 3.5 mV, 529 µs | 5.3 mV, 697 µs → 4.7 mV, 687 µs |
 | Mid / soma EPSP size | 0.79 → 0.60 | 0.84 → 0.67 |
 | Threshold at 0 delay: bilateral vs unilateral | 58.5 vs 82.2 → 76.6 vs 206.7 | 37.1 vs 44.0 → 41.5 vs 63.5 |
-| Bilateral / summed unilateral EPSP | 0.98 → 1.00 | 1.00 → 1.02 |
-| Coincidence window at 3%, model / Myoga EPSG | 165 / 181 → 139 / 149 µs | 223 / 249 → 209 / 230 µs |
+| Bilateral / summed unilateral EPSP | 0.98 → 1.00 | 1.00 → 1.01 |
+| Coincidence window at 3%, model / Myoga EPSG | 165 / 181 → 139 / 149 µs | 223 / 248 → 209 / 230 µs |
 | Pair threshold curve at the soma vs lumped (max difference) | 12% → 24% | 50% → 54% |
 | Somatic spike at 1.5 / 2 / 3× rheobase | 16.7 / 20.8 / 25.9 → 19.8 / 24.5 / 29.6 mV | 21.0 / 25.9 / 30.9 → 25.9 / 30.7 / 35.4 mV |
 

@@ -24,6 +24,7 @@
 //! `_rhs`.
 
 use crate::consts::RAMP_RISE;
+use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -979,6 +980,8 @@ pub struct MultiRhs {
     active: [bool; 6],
     gating: Gating,
     g_m: Option<Vec<f64>>,
+    two_gate_h: Option<TwoGateH>,
+    axon_h: Option<(usize, Gating)>,
     stim: Stim,
 }
 
@@ -1133,23 +1136,56 @@ impl MultiRhs {
             active,
             gating,
             g_m,
+            two_gate_h: None,
+            axon_h: None,
             stim,
         })
     }
 
-    /// The number of compartments; the state has 7n entries, 8n with the
-    /// M gate.
+    /// The same run with the two-gate h current (#248), or without for None.
+    pub fn with_two_gate_h(mut self, h: Option<TwoGateH>) -> Self {
+        self.two_gate_h = h;
+        self
+    }
+
+    /// The same run with the axon's own h activation curve (#246): `stop`,
+    /// one past the axon's last compartment (its first is 1), and `ainf`'s
+    /// v and k there. None: the curve of `gating` everywhere.
+    pub fn with_axon_h(mut self, curve: Option<(usize, f64, f64)>) -> Self {
+        self.axon_h = curve.map(|(stop, ainf_v, ainf_k)| {
+            let gating = Gating {
+                ainf_v,
+                ainf_k,
+                ..self.gating.clone()
+            };
+            (stop, gating)
+        });
+        self
+    }
+
+    /// The constants of compartment `i`'s h gates.
+    fn h_gating(&self, i: usize) -> &Gating {
+        match &self.axon_h {
+            Some((stop, gating)) if (1..*stop).contains(&i) => gating,
+            _ => &self.gating,
+        }
+    }
+
+    /// The number of compartments; the state has 7n entries, and n more for
+    /// each of the M gate and the slow h gate.
     pub fn n(&self) -> usize {
         self.n
     }
 
-    /// The gates per compartment: 6, or 7 with the M gate.
+    /// The gates per compartment: 6, and one more for each of the M gate and
+    /// the slow h gate.
     pub fn gates(&self) -> usize {
-        if self.g_m.is_some() {
-            7
-        } else {
-            6
-        }
+        6 + usize::from(self.g_m.is_some()) + usize::from(self.two_gate_h.is_some())
+    }
+
+    /// The optional blocks (u, b) of the state's end: empty where absent.
+    fn split_tail<'x>(&self, tail: &'x [f64]) -> (&'x [f64], &'x [f64]) {
+        tail.split_at(if self.g_m.is_some() { self.n } else { 0 })
     }
 
     /// The stimulus amplitude for a search's next run (`Stim::set_amp`).
@@ -1202,13 +1238,15 @@ impl MultiRhs {
         let (p, rest_x) = rest_x.split_at(n);
         let (w, rest_x) = rest_x.split_at(n);
         let (z, rest_x) = rest_x.split_at(n);
-        let (a, u) = rest_x.split_at(n);
+        let (a, tail) = rest_x.split_at(n);
+        let (u, b) = self.split_tail(tail);
         let (dm, rest) = rest.split_at_mut(n);
         let (dh, rest) = rest.split_at_mut(n);
         let (dp, rest) = rest.split_at_mut(n);
         let (dw, rest) = rest.split_at_mut(n);
         let (dz, rest) = rest.split_at_mut(n);
-        let (da, du) = rest.split_at_mut(n);
+        let (da, rest) = rest.split_at_mut(n);
+        let (du, db) = rest.split_at_mut(u.len());
         // a frozen gate's rate is 0; the M gate moves with KLT's w
         let [act_m, act_h, act_p, act_w, act_z, act_a] = self.active;
         fill_rate(act_m, dm, |i| rate_m(c, v[i], m[i]));
@@ -1216,7 +1254,12 @@ impl MultiRhs {
         fill_rate(act_p, dp, |i| rate_p(c, v[i], p[i]));
         fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
         fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
-        fill_rate(act_a, da, |i| rate_a(c, v[i], a[i]));
+        if let Some(h) = &self.two_gate_h {
+            fill_rate(act_a, da, |i| rate_b(self.h_gating(i), &h.fast, v[i], a[i]));
+            fill_rate(act_a, db, |i| rate_b(self.h_gating(i), &h.slow, v[i], b[i]));
+        } else {
+            fill_rate(act_a, da, |i| rate_a(self.h_gating(i), v[i], a[i]));
+        }
         fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
     }
 
@@ -1233,7 +1276,8 @@ impl MultiRhs {
         let (p, rest) = rest.split_at(n);
         let (w, rest) = rest.split_at(n);
         let (z, rest) = rest.split_at(n);
-        let (a, u) = rest.split_at(n);
+        let (a, tail) = rest.split_at(n);
+        let (u, b) = self.split_tail(tail);
 
         let mut total = vec![0.0f64; n];
         for i in 0..n {
@@ -1244,7 +1288,11 @@ impl MultiRhs {
                 * (vi - c.v_na);
             let ikht = self.g_kht[i] * open_p(c, p[i]) * (vi - c.v_k);
             let iklt = self.g_klt[i] * w[i].powf(4.0) * z[i] * (vi - c.v_k);
-            let ih = self.g_h[i] * a[i] * (vi - c.v_h);
+            let a_open = match &self.two_gate_h {
+                Some(h) => h.open(a[i], b[i]),
+                None => a[i],
+            };
+            let ih = self.g_h[i] * a_open * (vi - c.v_h);
             let ilk = self.g_lk[i] * (vi - self.vlk[i]);
             total[i] = ina + ikht + iklt + ih + ilk;
         }
@@ -1292,8 +1340,11 @@ impl MultiRhs {
         let (p, rest) = rest.split_at(n);
         let (w, rest) = rest.split_at(n);
         let (z, rest) = rest.split_at(n);
-        let (a, u) = rest.split_at(n);
+        let (a, tail) = rest.split_at(n);
+        let (u, b) = self.split_tail(tail);
         let ng = self.gates();
+        // which of the eight gates below the state has, in its order
+        let has = [true, self.g_m.is_some(), self.two_gate_h.is_some()];
 
         // where tree_jac_sparsity puts each entry: V column j starts at
         // start[j] with its V rows (nbrs[j]) then its ng gate rows; gate
@@ -1323,11 +1374,15 @@ impl MultiRhs {
             let g_na = self.g_na[i] * m3 * m[i] * na_h;
             let g_klt = self.g_klt[i] * w3 * w[i] * z[i];
             let g_m = self.g_m.as_ref().map_or(0.0, |g| g[i]);
-            let g_m_open = if ng == 7 { g_m * u[i] } else { 0.0 };
+            let g_m_open = if has[1] { g_m * u[i] } else { 0.0 };
+            let (a_open, fast, slow) = match &self.two_gate_h {
+                Some(h) => (h.open(a[i], b[i]), h.fast_share, 1.0 - h.fast_share),
+                None => (a[i], 1.0, 0.0),
+            };
             let g = g_na
                 + self.g_kht[i] * open_p(c, p[i])
                 + g_klt
-                + self.g_h[i] * a[i]
+                + self.g_h[i] * a_open
                 + self.g_lk[i]
                 + g_m_open;
             out[at(i, i)] -= g / cap;
@@ -1341,8 +1396,9 @@ impl MultiRhs {
                 self.g_kht[i] * d_open_p(c, p[i]) * e_k,
                 self.g_klt[i] * 4.0 * w3 * z[i] * e_k,
                 self.g_klt[i] * w3 * w[i] * e_k,
-                self.g_h[i] * e_h,
+                self.g_h[i] * e_h * fast,
                 g_m * e_k,
+                self.g_h[i] * e_h * slow,
             ];
             let rows = [
                 act_m.then(|| jac_m(c, vi, m[i])),
@@ -1350,11 +1406,20 @@ impl MultiRhs {
                 act_p.then(|| jac_p(c, vi, p[i])),
                 act_w.then(|| jac_w(c, vi, w[i])),
                 act_z.then(|| jac_z(c, vi, z[i])),
-                act_a.then(|| jac_a(c, vi, a[i])),
-                (ng == 7 && act_w).then(|| jac_u(c, vi, u[i])),
+                act_a.then(|| match &self.two_gate_h {
+                    Some(h) => jac_b(self.h_gating(i), &h.fast, vi, a[i]),
+                    None => jac_a(self.h_gating(i), vi, a[i]),
+                }),
+                (has[1] && act_w).then(|| jac_u(c, vi, u[i])),
+                self.two_gate_h
+                    .as_ref()
+                    .filter(|_| act_a)
+                    .map(|h| jac_b(self.h_gating(i), &h.slow, vi, b[i])),
             ];
             let gate_rows = start[i] + nbrs[i].len();
-            for (g, (di, row)) in di.into_iter().zip(rows).take(ng).enumerate() {
+            let gates_here = di.into_iter().zip(rows).enumerate();
+            let gates_here = gates_here.filter(|&(k, _)| has[k.saturating_sub(5)]);
+            for (g, (_, (di, row))) in gates_here.enumerate() {
                 let col = gates + 2 * (g * n + i);
                 out[col] = -di / cap;
                 if let Some((dv, dx)) = row {
@@ -1389,8 +1454,8 @@ pub fn chain_jac_sparsity(n: usize) -> (Vec<usize>, Vec<usize>) {
     tree_jac_sparsity(n, &parent, &child, 6)
 }
 
-/// The Jacobian pattern of a tree with `ng` gates per compartment (6, or 7
-/// with the M gate), as `multi._tree_jac_sparsity(..., gates=ng)`.
+/// The Jacobian pattern of a tree with `ng` gates per compartment (6, and
+/// one more for each of the M gate and the slow h gate), as `multi._tree_jac_sparsity(..., gates=ng)`.
 ///
 /// The state is V then the gates, (1 + ng) n long. dV couples to its own V,
 /// to each V it shares an edge (`parent[e]`, `child[e]`) with, and to its
@@ -1683,6 +1748,8 @@ pub(crate) mod tests {
             child: (1..n).collect(),
             active: [true; 6],
             gating: gating(),
+            two_gate_h: None,
+            axon_h: None,
             g_m: None,
             stim: Stim::EpsgPair {
                 start: 5.0,

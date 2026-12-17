@@ -310,6 +310,62 @@ def test_a_copy_that_kept_its_key_gets_its_own_pre_stimulus_run(
     assert _solve.quiet_cache_len() == 2
 
 
+TWO_GATE = multi.KHURANA_2011_H["ih_two_gate"]
+# the cell's h settings of #248 and #246, and those of its copy
+H_SETTINGS = {
+    "reversal": ({}, {"ih_reversal": -60.0}),
+    "axon curve": ({}, {"ih_axon_curve": (-50.0, 5.0)}),
+    "fast share": (
+        {"ih_two_gate": TWO_GATE},
+        {"ih_two_gate": TWO_GATE._replace(fast_share=0.1)},
+    ),
+    "fast tau": (
+        {"ih_two_gate": TWO_GATE},
+        {
+            "ih_two_gate": TWO_GATE._replace(
+                fast=TWO_GATE.fast._replace(num=100.0)
+            )
+        },
+    ),
+    "slow tau": (
+        {"ih_two_gate": TWO_GATE},
+        {
+            "ih_two_gate": TWO_GATE._replace(
+                slow=TWO_GATE.slow._replace(num=1000.0)
+            )
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("setting", H_SETTINGS)
+def test_a_copy_with_other_h_settings_gets_its_own_pre_stimulus_run(
+    fresh_quiet_cache, setting, mode
+):
+    """All but the settings is equal: the key and the starting state too."""
+
+    def run(x):
+        return multi.mso_axon(
+            *("step", 5, 15, 3000, 3, "active-full", 20, -68.0, 1),
+            mode=mode,
+            mem=x,
+        )
+
+    of_cell, of_copy = H_SETTINGS[setting]
+    cell = multi.membrane(-68.0, **of_cell)
+    copied = dataclasses.replace(multi.membrane(-68.0, **of_copy), key=cell.key)
+    np.testing.assert_array_equal(
+        *(multi.initial_state(x.morph, x, -68.0) for x in (cell, copied))
+    )
+    want = run(copied)
+    _solve.clear_quiet_cache()
+    run(cell)
+    for got, expected in zip(run(copied), want, strict=True):
+        np.testing.assert_array_equal(got, expected)
+    assert _solve.quiet_cache_len() == 2
+
+
 @pytest.mark.parametrize("mode", MODES)
 def test_equal_cells_built_separately_share_a_pre_stimulus_run(
     fresh_quiet_cache, mode

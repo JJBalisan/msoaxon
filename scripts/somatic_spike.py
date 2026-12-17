@@ -16,7 +16,7 @@ import numpy as np
 
 from msoaxon import models, somatic
 
-# the somatic trace has a distinct inflection only from ~1.35x to ~4.5x rheobase
+# the somatic trace has a distinct inflection only from ~1.4x to ~4.6x rheobase
 # (spike_amplitude's `distinct` flag)
 MULTS = (1.5, 2.0, 3.0)
 # Scott et al 2005: mature MSO, 17 +- 2 mV; with dendrotoxin, 15 -> 37 mV
