@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import multi, two
+from msoaxon import _checks, multi, two
 
 
 def _frozen(
@@ -66,6 +66,7 @@ class Multi:
     def __post_init__(self) -> None:
         mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
         object.__setattr__(self, "membrane", mem)
+        object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -91,6 +92,7 @@ class Two:
     def __post_init__(self) -> None:
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
+        object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 Cell = Multi | Two

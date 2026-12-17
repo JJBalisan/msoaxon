@@ -9,7 +9,7 @@ import warnings
 
 import numpy as np
 
-from msoaxon import _deprecate, _solve, constants as C, synaptic
+from msoaxon import _checks, _deprecate, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -74,7 +74,7 @@ def check_args(
     stim_types: tuple[str, ...] = STIM_TYPES,
     n_max: int = C.N_CPT,
     node_max: int = C.N_CPT,
-) -> None:
+) -> tuple[int, int]:
     """Rejects inputs that numpy's negative indexing would accept silently.
 
     Args:
@@ -91,9 +91,13 @@ def check_args(
         n_max: The number of compartments an input may enter.
         node_max: The last compartment `node` may name.
 
+    Returns:
+        (node, input_node) as Python ints, whatever type they came in.
+
     Raises:
-        ValueError: If any argument is out of range or unknown, or a
-            ramp doesn't end after it starts.
+        ValueError: If any argument is out of range or unknown, a
+            compartment is not a whole number, or a ramp doesn't end
+            after it starts.
     """
     if stim_type not in stim_types:
         raise ValueError(f"unknown stimType {stim_type!r}")
@@ -101,6 +105,8 @@ def check_args(
         raise ValueError(
             f"unknown model type {model_type!r}; expected one of {MODEL_TYPES}"
         )
+    node = _checks.whole("node", node)
+    input_node = _checks.whole("input_node", input_node)
     if not min_node <= node <= node_max:
         raise ValueError(
             f"node must be {min_node}..{node_max} (1-indexed), got {node}"
@@ -113,6 +119,48 @@ def check_args(
         raise ValueError(
             f"ramp needs stop > start, got start={start}, stop={stop}"
         )
+    return node, input_node
+
+
+def check_stimulus(
+    stim_type: str,
+    start: float,
+    stop: float,
+    I: float,
+    v0: float,
+    stop_on_spike: float | None,
+    syn: synaptic.SynParams,
+) -> None:
+    """Rejects a run's values that are not finite, if the stimulus uses them.
+
+    A nan time dropped the stimulus and returned a resting run; the
+    others failed in the solver, with a different error in each mode
+    (#281). "Events" ignores start and stop (check_events has its
+    onsets), the synaptic inputs ignore I, and only they and "sine" read
+    syn's fields. stop may be inf, an input that stays on, except for the
+    ramps, whose slope it sets.
+
+    Raises:
+        ValueError: If a value the run uses is nan or infinite, but for
+            +inf in stop and stop_on_spike.
+    """
+    _checks.check_finite(v0=v0)
+    _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
+    if stim_type != "Events":
+        _checks.check_finite(start=start)
+        _checks.check_finite_or_inf(stop=stop)
+    if stim_type in ("ramp", "ramp2"):
+        _checks.check_finite(stop=stop)
+    fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
+    if stim_type in ("Synaptic", "SynapticPair"):
+        fields = ("t_end", "freq", "gE", "VsynE")
+        if stim_type == "SynapticPair":
+            fields += ("diff",)
+    else:
+        _checks.check_finite(I=I)
+    _checks.check_finite(
+        **{f"syn.{name}": getattr(syn, name) for name in fields}
+    )
 
 
 def check_times(
