@@ -691,9 +691,9 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `mode` | Right-hand side |
 |---|---|
 | `"exact"` | `multi._rhs`, the numpy reference |
-| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing |
-| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing |
-| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed, else `"exact"` (silently) |
+| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing or of another version |
+| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing or of another version |
+| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed and of msoaxon's own version, else `"exact"` (silently; importing msoaxon warned if the versions differ) |
 
 `MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
 worker processes included (pools hand their workers the parent's setting).
