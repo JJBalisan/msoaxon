@@ -951,7 +951,6 @@ impl<R: Model> Integrator<R> {
                     return Ok(out);
                 }
             }
-            let root = matches!(reason, OdeSolverStopReason::RootFound(..));
             if let OdeSolverStopReason::RootFound(t_root, idx) = reason {
                 // the step started at the last row; a rising crossing is
                 // one that started below zero
@@ -975,18 +974,13 @@ impl<R: Model> Integrator<R> {
                     return Ok(out);
                 }
             }
+            // after a root too close to t1 to step on from, the next `step`
+            // only returns TstopReached
             if matches!(reason, OdeSolverStopReason::TstopReached) || tt >= t1 - 1e-9 {
                 push(&mut out, &mut row, t1, solver.state().y);
                 return Ok(out);
             }
             push(&mut out, &mut row, tt, solver.state().y);
-            // a RootFound step returns before diffsol checks the stop time,
-            // so the next step could pass it (StopTimeBeforeCurrentTime, a
-            // panic inside diffsol): re-arm it after every root
-            if root && !arm(&mut solver, t1)? {
-                problem.eqn.short_step(&mut out, t1);
-                return Ok(out);
-            }
         }
     }
 
@@ -1691,8 +1685,7 @@ mod tests {
     #[test]
     fn a_falling_crossing_just_before_t1_still_ends_on_t1() {
         // diffsol returns RootFound before it shortens the next step to the
-        // stop time: without a re-arm the next step passes t1 and diffsol
-        // panics (StopTimeBeforeCurrentTime)
+        // stop time, and does that at the start of the next step
         let mut it = Integrator::new(model()).unwrap();
         let (y0, free) = relaxing(&mut it, 2.0, 0.5, H0);
         let k = free.t.len() / 2;
@@ -1702,6 +1695,24 @@ mod tests {
         assert!(!r.stopped);
         assert_eq!(*r.t.last().unwrap(), t1);
         assert_eq!(r.t[..=k], free.t[..=k]);
+    }
+
+    #[test]
+    fn a_falling_crossing_too_close_to_t1_to_step_on_ends_on_t1() {
+        // at t = 1e5 diffsol cannot step 2.2e-9, more than the 1e-9 within
+        // which a run snaps to t1
+        let (t0, y0) = (1e5, relaxed());
+        let mut it = Integrator::new(model()).unwrap();
+        let mut run = |t1: f64, ev: &Events| it.run(&y0, t0, t1, TOL, TOL, 0.1, H0, ev).unwrap();
+        let free = run(t0 + 2.0, &Events::default());
+        let k = free.t.len() / 2;
+        let ev = falling_in_step(&free, k);
+        for rest in [-1.5e-9, 5e-10, 1.2e-9, 2e-9, 3e-9, 1e-8] {
+            let t1 = free.t[k] + rest;
+            let r = run(t1, &ev);
+            assert_eq!((r.stopped, *r.t.last().unwrap()), (false, t1), "{rest}");
+            assert!(r.t.windows(2).all(|w| w[0] < w[1]), "{rest}: {:?}", r.t);
+        }
     }
 
     #[test]
