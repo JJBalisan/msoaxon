@@ -6,13 +6,19 @@ name: parity fixtures
 # parity_fixtures.json, is committed as tests/parity_fixtures.json by hand;
 # the job itself never pushes.
 #
+# The `settings` job does the same for scripts/parity_settings.py and
+# tests/settings_fixtures.json, and only adds the cases that file lacks.
+#
 # By hand (workflow_dispatch), or on a pull request that touches the script
 # or this file, so the fixtures can be made before this workflow is on main
 # (where dispatch needs it).
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["scripts/parity.py", ".github/workflows/parity-fixtures.yml"]
+    paths:
+      - scripts/parity.py
+      - scripts/parity_settings.py
+      - .github/workflows/parity-fixtures.yml
 
 permissions:
   contents: read
@@ -43,4 +49,27 @@ jobs:
         with:
           name: parity-fixtures
           path: parity_fixtures.json
+          if-no-files-found: error
+
+  # beside `fixtures`, not after it: the provenance records a clean checkout,
+  # which the other job's output would spoil
+  settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20  # 2 min of runs on a desktop
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run scripts/parity_settings.py --out settings_fixtures.json
+        env:
+          MPLBACKEND: Agg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: settings-fixtures
+          path: settings_fixtures.json
           if-no-files-found: error

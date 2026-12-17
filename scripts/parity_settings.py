@@ -1,0 +1,96 @@
+"""Writes the reference fixtures of every setting, with provenance (#28).
+
+    uv run scripts/parity_settings.py --out settings_fixtures.json
+
+The runs and searches are tests/settings_cases.py's, in mode="exact". As for
+scripts/parity.py, the "parity fixtures" workflow is the only place where the
+file is generated: run it by hand on main, then commit its artifact as
+tests/settings_fixtures.json. Never commit a file this wrote on a laptop: the
+provenance says where it ran, and tests/test_settings_fixtures.py refuses it.
+
+Once recorded, a value stays: the script only adds the cases that the file in
+tests/ does not have, each batch with the provenance of its own run. So
+it cannot move a reference, and adding a setting cannot either.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import runpy
+import sys
+import time
+from typing import Any
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+COMMITTED = REPO / "tests" / "settings_fixtures.json"
+
+
+def record(old: dict[str, Any], argv: list[str]) -> dict[str, Any]:
+    """Returns old with the cases and searches it lacks."""
+    parity = runpy.run_path(str(REPO / "scripts" / "parity.py"))
+    cases = runpy.run_path(str(REPO / "tests" / "settings_cases.py"))
+    prov = parity["provenance"](argv)
+    prov["command"] = " ".join(["uv run scripts/parity_settings.py", *argv])
+    start = time.perf_counter()
+    out = {k: dict(old.get(k, {})) for k in ("traces", "searches")}
+    batches = list(old.get("provenance", []))
+    added = []
+    for name in cases["CASES"]:
+        if name not in out["traces"]:
+            out["traces"][name] = cases["sample"](name)
+            added.append(name)
+    for name, search in cases["SEARCHES"].items():
+        if name not in out["searches"]:
+            out["searches"][name] = search()
+            added.append(name)
+    if added:
+        wall = round(time.perf_counter() - start, 1)
+        batches.append({**prov, "wall_time_s": wall, "added": added})
+    return {"provenance": batches, **out}
+
+
+def dumps(fixtures: dict[str, Any]) -> str:
+    """JSON with one line per case, so that a diff shows what was added."""
+    parts = [f'"provenance": {json.dumps(fixtures["provenance"], indent=1)}']
+    for key in ("traces", "searches"):
+        lines = [
+            f" {json.dumps(k)}: {json.dumps(v)}"
+            for k, v in fixtures[key].items()
+        ]
+        parts.append(f'"{key}": {{\n' + ",\n".join(lines) + "\n}")
+    return "{\n" + ",\n".join(parts) + "\n}\n"
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parses the command line and writes the fixtures.
+
+    Args:
+        argv: The arguments, or None for sys.argv[1:].
+    """
+    argv = sys.argv[1:] if argv is None else argv
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    os.environ["MSOAXON_MODE"] = "exact"
+    old = (
+        json.loads(COMMITTED.read_text(encoding="utf-8"))
+        if COMMITTED.exists()
+        else {}
+    )
+    fixtures = record(old, argv)
+    out = pathlib.Path(a.out).resolve()
+    out.write_text(dumps(fixtures), encoding="utf-8", newline="\n")
+    batches = len(fixtures["provenance"]) - len(old.get("provenance", []))
+    added = len(fixtures["provenance"][-1]["added"]) if batches else 0
+    print(
+        f"added {added} to the {len(old.get('traces', {}))} traces and "
+        f"{len(old.get('searches', {}))} searches recorded; saved {out}"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -789,6 +789,15 @@ for the two-compartment model only (the 45-compartment one stays at 1e-8),
 and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
 reference is `scripts/publish_tables.py`'s native run.
 
+P1-P4 leave most settings at their defaults. `tests/settings_cases.py` has at
+least one run for each keyword of `multi.membrane`, `with_axon`,
+`with_dendrites`, `two.get_params`, `SynParams` and `Event`, and threshold
+searches for eleven cells; `tests/test_settings_fixtures.py` fails if a keyword has
+none, or if leaving it out does not change the run. The same workflow records
+them from `mode="exact"` (`scripts/parity_settings.py`) for
+`tests/settings_fixtures.json`, which is not there yet. Until it is, native is
+compared with live exact runs, nightly.
+
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
 (`_dv` against `_rhs`, bit for bit), the step-time prefix checks in
 `tests/test_analysis.py` and `tests/test_coverage.py` (events must never
