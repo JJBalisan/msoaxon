@@ -423,8 +423,9 @@ def integrate(
             is solved but the cached prefix). The prefix is checked here,
             once for all the probes: FiresWithoutInputError if the cell
             spikes in it. "pairs": that Search without the check (for
-            trials, each a single run). "quiet": the check alone, then
-            None. "trials": in native mode,
+            trials, each a single run). "checked": the Decision, after
+            the same check of this run's own prefix (for probes whose
+            first onset may move). "trials": in native mode,
             return Native.event_trials over this "Events" run (quiet
             given), solving nothing here; else None.
 
@@ -433,8 +434,9 @@ def integrate(
         Decision; with decide="search" or "pairs", a Search or None.
 
     Raises:
-        _bisect.FiresWithoutInputError: With decide="search" or "quiet",
-            if axon - soma reaches the criterion in the quiet prefix.
+        _bisect.FiresWithoutInputError: With decide="search" or
+            "checked", if axon - soma reaches the criterion in the
+            quiet prefix.
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
@@ -453,14 +455,13 @@ def integrate(
         y = sol_y[:, -1]
         first = 1
     spike = _spike_spec(stop_event) if decide else None
-    if decide in ("search", "pairs", "quiet"):
-        # a search's runs differ only in the amplitude, so one prefix serves
-        # them all, and one look at it
-        peak = _prefix_peak(ts, ys, *spike, t_end)
-        if decide != "pairs":
-            _bisect.check_quiet_prefix(peak, spike[1], edges[1])
+    early = _prefix_peak(ts, ys, *spike, t_end) if decide else -np.inf
+    if decide in ("search", "checked"):
+        _bisect.check_quiet_prefix(early, spike[1], edges[1])
+    if decide in ("search", "pairs"):
+        # these runs differ only in the amplitude: one prefix serves them all
         search = getattr(rhs, "search", None)
-        if search is None or decide == "quiet":
+        if search is None:
             return None
         return search(
             edges[first:],
@@ -469,7 +470,7 @@ def integrate(
             atol,
             max_step,
             stop_event,
-            peak,
+            early,
             quiet=(quiet[1], np.asarray(y0, dtype=float)) if first else None,
         )
     decide_segments = getattr(rhs, "decide_segments", None)
@@ -477,9 +478,8 @@ def integrate(
         spiked, peak, t_last = decide_segments(
             edges[first:], y, rtol, atol, max_step, stop_event
         )
-        if first:  # the prefix's rows count towards the peak too
-            prefix = spike_decision(ts[0], ys[0].T, *spike, t_end).peak
-            peak = float(np.max([prefix, peak]))
+        # the prefix's rows count towards the peak too
+        peak = float(np.max([early, peak]))
         return Decision(spiked, peak, t_last)
     run_segments = getattr(rhs, "run_segments", None)
     if run_segments is not None:  # mode="native": the loop below, in Rust

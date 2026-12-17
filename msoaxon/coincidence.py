@@ -35,10 +35,9 @@ IPSG) while it scales the rest. Calls without `events` are untouched.
 """
 
 import dataclasses
-import functools
 import math
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
 
@@ -97,12 +96,6 @@ class Relative:
 Criterion = float | Relative
 
 
-def _search_as(search: bool | str) -> Callable[..., Any]:
-    """_dispatch.search as _respond's `search` asks for it."""
-    decide = "search" if search is True else search
-    return functools.partial(_dispatch.search, decide=decide)
-
-
 def _respond(
     model: str,
     I: float,
@@ -117,6 +110,7 @@ def _respond(
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
     search: bool | str = False,
+    check_quiet: bool = False,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -125,17 +119,20 @@ def _respond(
     replaces the pair (site and start are then unused) and is run with
     I = 1 and the amplitude passed to it. With search, a pair's runs as
     one native search (_dispatch.search), or None; a PairSource's too,
-    its pre-pulses and IPSG held at their peaks. search may also be
-    _dispatch.search's `decide`: "pairs" or "quiet" (True: "search").
+    its pre-pulses and IPSG held at their peaks; search may also be
+    "pairs", _dispatch.search's `decide` for trials. check_quiet as in
+    _dispatch.response: the probes of a search whose first onset may move
+    with the delay or the amplitude set it.
     """
-    run = _dispatch.response
+    run, extra = _dispatch.response, {"check_quiet": check_quiet}
+    if search:
+        decide = "search" if search is True else search
+        run, extra = _dispatch.search, {"decide": decide}
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
-            search = "quiet"
-        if search:
-            run = _search_as(search)
+            return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
         out = run(
             model,
@@ -149,6 +146,7 @@ def _respond(
             1,
             syn,
             factor=factor,
+            **extra,
             **model_kw,
         )
         if search and out is not None:
@@ -159,8 +157,6 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
         model_kw = {**model_kw, "input_node2": input_node2}
-    if search:
-        run = _search_as(search)
     return run(
         model,
         stim,
@@ -173,6 +169,7 @@ def _respond(
         input_node,
         syn,
         factor=factor,
+        **extra,
         **model_kw,
     )
 
@@ -361,6 +358,8 @@ def threshold(
                 model_kw,
                 factor=factor,
                 source=source,
+                # a source's first onset may move with I; a pair's does not
+                check_quiet=source is not None,
             ),
             guess,
             ceiling,
@@ -901,6 +900,7 @@ def window(
             model_kw,
             factor=factor,
             search=search,
+            check_quiet=max_delay < 0,  # else the first onset stays at START
         )
 
     # native mode: the whole delay search below in Rust, set up at delay 0
@@ -1095,7 +1095,7 @@ def window_edges(
     amp = (1 + margin) * th0
     site = ("EPSGpair", 1, None)
 
-    def run(delay: float, search: bool | str = False) -> Any:
+    def run(delay: float) -> tuple[bool, float]:
         return _respond(
             model,
             amp,
@@ -1107,10 +1107,9 @@ def window_edges(
             model_kw,
             factor=factor,
             source=source,
-            search=search,
+            check_quiet=True,  # a signed delay moves the first onset
         )
 
-    run(best, "quiet")  # a cell that fires before its input has no window
     if not run(best)[0]:  # a given reference may be too low to spike at all
         return WindowEdges(nan, nan, best, th0)
 

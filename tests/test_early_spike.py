@@ -156,6 +156,69 @@ def test_the_cell_is_checked_once_not_per_probe(mode, monkeypatch):
         assert len(prefixes) == 1
 
 
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("search", ["threshold", "rheobase"])
+def test_a_source_is_asked_only_for_the_searchs_amplitudes(
+    search, mode, monkeypatch
+):
+    """Not for an amplitude of 1, which this source refuses."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    asked = []
+
+    def source(delay, amp):  # noqa: ARG001
+        asked.append(amp)
+        if amp > 0.5:
+            raise ValueError(f"{amp} is out of range")
+        return (synaptic.Event(5.0, 1, 400.0 * amp),)
+
+    cell = models.Two()
+    if search == "threshold":
+        got = coincidence.coincident_threshold(
+            cell, events=source, guess=0.2, ceiling=0.5, rel_tol=1e-3
+        )
+    else:
+        got = somatic.rheobase_current(
+            cell, events=source, guess=0.45, rel_tol=1e-3
+        )
+    assert got == pytest.approx(0.2388, abs=1e-3)
+    assert asked[0] == (0.2 if search == "threshold" else 0.45)
+
+
+def _late(delay, amp):  # noqa: ARG001
+    """One EPSG: at 0 for an amplitude of 1 or above 100, else at 5 ms."""
+    return (synaptic.Event(0.0 if amp == 1 or amp > 100 else 5.0, 1, amp),)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("guess", [50.0, 150.0])
+def test_every_onset_a_search_meets_is_checked(guess, mode, monkeypatch):
+    """The first probe at 150 nS has no stretch; a later one has."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    cell = models.Multi(membrane=NO_KLT)
+    for search in (
+        lambda: coincidence.coincident_threshold(
+            cell, events=_late, guess=guess
+        ),
+        lambda: somatic.rheobase_current(cell, events=_late, guess=guess),
+    ):
+        with pytest.raises(_bisect.FiresWithoutInputError, match="at t = 5 ms"):
+            search()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_window_checks_each_delays_onset(mode, monkeypatch):
+    """The edges were nan: the cell fires before delay 0, not before -0.5."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="at t = 1 ms"):
+        coincidence.coincidence_window_edges(
+            EARLY,
+            0.03,
+            events=synaptic.PairSource(start=1.0),
+            reference=(-0.5, 50.0),
+            max_delay=0.5,
+        )
+
+
 def test_the_error_survives_a_worker_process():
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         _bisect.check_quiet_prefix(12.0, 10.0, 5.0)

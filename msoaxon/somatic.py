@@ -168,6 +168,7 @@ def response(
     criterion: coincidence.Criterion = FACTOR,
     model_kw: dict[str, Any] | None = None,
     events: synaptic.EventsLike | None = None,
+    _check_quiet: bool = False,
 ) -> tuple[bool, float]:
     """Runs a 100 ms somatic step like fires(), and says how close it came.
 
@@ -181,6 +182,8 @@ def response(
         criterion: The spike criterion (see fires()).
         model_kw: Further model keywords (see fires()).
         events: An event list to run instead of the step (see fires()).
+        _check_quiet: Private, for rheobase()'s probes: see
+            _dispatch.response.
 
     Returns:
         (spiked, peak): fires()'s answer, and the largest axon - soma of
@@ -204,6 +207,7 @@ def response(
         1,
         syn,
         factor=_factor(criterion, model, node, v0, kw),
+        check_quiet=_check_quiet,
         **kw,
     )
 
@@ -264,11 +268,9 @@ def rheobase(
     ceiling = 1e6
     try:
         # native mode: the step search whole in Rust, its runs set up once
-        # (an event list: searched below, after the check for a spike before
-        # its first event)
         search = None
-        if not guess > ceiling:
-            (stim, start, stop), amp, syn = _run_args(guess, events)
+        if events is None and not guess > ceiling:
+            (stim, start, stop), amp, _ = _run_args(guess, None)
             search = _dispatch.search(
                 model,
                 stim,
@@ -279,16 +281,22 @@ def rheobase(
                 T_END,
                 v0,
                 1,
-                syn,
                 factor=factor,
-                decide="search" if events is None else "quiet",
                 **kw,
             )
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
             lambda I: response(
-                model, I, node, v0, criterion=factor, model_kw=kw, events=events
+                model,
+                I,
+                node,
+                v0,
+                criterion=factor,
+                model_kw=kw,
+                events=events,
+                # a source's first onset may move with I; the step's does not
+                _check_quiet=events is not None,
             ),
             guess,
             ceiling,

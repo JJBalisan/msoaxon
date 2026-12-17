@@ -244,6 +244,7 @@ def _margin_run(
     syn: synaptic.SynParams | None,
     factor: float,
     kw: dict[str, Any],
+    decide: bool | str = True,
 ) -> tuple[bool, float]:
     """Runs spikes()'s and response()'s model run and reads it out.
 
@@ -266,7 +267,7 @@ def _margin_run(
         syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
-        _decide=True,
+        _decide=decide,
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
@@ -289,6 +290,7 @@ def response(
     syn: synaptic.SynParams | None = None,
     *,
     factor: float,
+    check_quiet: bool = False,
     **kw: Any,
 ) -> tuple[bool, float]:
     """Runs one stimulus and reports whether it spiked and how close it came.
@@ -311,12 +313,19 @@ def response(
         input_node: Where the stimulus enters, 1-indexed.
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
+        check_quiet: For a search's probe: raise if the cell fires before
+            this run's first onset (#280). The run has the peak of that
+            stretch at hand, so the check costs nothing.
         **kw: Further run_model keywords.
 
     Returns:
         (spiked, peak): whether compartment `node` rose `factor` mV
         above the soma before t_end (as in spikes()), and the largest
         axon - soma of the run [mV].
+
+    Raises:
+        _bisect.FiresWithoutInputError: With check_quiet, if axon - soma
+            reaches `factor` before the first onset.
     """
     return _margin_run(
         model,
@@ -331,6 +340,7 @@ def response(
         syn,
         factor,
         kw,
+        "checked" if check_quiet else True,
     )
 
 
@@ -358,13 +368,13 @@ def search(
     with no run leaving Rust. In the other modes, or under a run_model
     stand-in, returns None: search with response() then.
 
-    Every search calls this first, in every mode, because it also checks
-    the cell once: in the stretch before the input starts, which the
-    probes share and no probe's spike test sees, axon - soma must stay
-    below `factor` (#280). Only that stretch is run here, and it is cached
-    for the probes. `decide` is "search"; "quiet" for the check alone
-    (None in every mode), for searches whose runs are not one Search; or
-    "pairs" for the Search without the check, for trials.
+    Every search whose first onset stays put calls this first, in every
+    mode, because it also checks the cell once: in the stretch before the
+    input starts, which the probes share and no probe's spike test sees,
+    axon - soma must stay below `factor` (#280). Only that stretch is run
+    here, and it is cached for the probes. A search whose first onset may
+    move asks response() to check each probe instead. `decide` is
+    "search", or "pairs" for the Search without the check, for trials.
 
     Raises:
         _bisect.FiresWithoutInputError: If the cell fires before the
