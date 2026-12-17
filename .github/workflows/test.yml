@@ -328,9 +328,9 @@ jobs:
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
-  # missing data file. Every test job is in `needs`; lint is not.
+  # missing data file. Every other job of this file is in `needs`.
   coverage:
-    needs: [pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
+    needs: [lint, changes, pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -365,7 +365,7 @@ jobs:
         run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
         run: |
-          echo "pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ]; done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
