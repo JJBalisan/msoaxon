@@ -319,6 +319,20 @@ jobs:
           path: .coverage
           include-hidden-files: true
           if-no-files-found: error
+      # #28: the crate and the numpy reference in tests/reference have to give
+      # the same bits. numpy's AVX-512 functions round differently from the C
+      # library, so they are off here; where they are on, the suite above
+      # skips these tests. A SKIP fails this step.
+      - name: Identical to the reference
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          uv run pytest tests/test_reference.py -n 0 -rA -k identical \
+            -m "not exact_equivalence" | tee identical.txt
+          grep -q "^PASSED .*test_rates_are_identical.native" identical.txt
+          ! grep "^SKIPPED" identical.txt
+        env:
+          NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
       # #28 parity harness: the Python reference against the port through
       # the binding (PR 5's whole-run driver). Must report the port test
       # PASSED: a SKIP fails this step.

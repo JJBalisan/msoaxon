@@ -16,6 +16,8 @@ for ~1000 runs, smallest_crossing for ever).
 import math
 from collections.abc import Callable, Iterable
 
+from msoaxon import _checks
+
 Response = Callable[[float], tuple[bool, float]]
 
 # after a prediction spikes, crossing probes this fraction of the bracket
@@ -248,16 +250,20 @@ def smallest_crossing(
     towards zero: while everything spikes it steps down (`descent` first,
     1.25x by default since EPSG thresholds usually sit just below the
     guess, then 2x per step), while nothing does it steps up (to the
-    prediction, at most 2x per step). It gives up with inf past
-    `ceiling` and keeps the same guarantee as smallest_firing; the value
-    differs from smallest_firing's within the tolerance. Like
-    smallest_firing, it tests zero once if `guess` spikes; that run is
-    not used for prediction.
+    prediction, at most 2x per step). A step past `ceiling` tries the
+    ceiling itself, and only if that does not spike gives up with inf
+    (#299); a `guess` above the ceiling gives inf with no run. The search
+    assumes that more input keeps firing: where only a range between two
+    values tried fires, it gives inf or another range's edge. It keeps
+    the same guarantee as smallest_firing; the value differs from
+    smallest_firing's within the tolerance. Like smallest_firing, it
+    tests zero once if `guess` spikes; that run is not used for
+    prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).
         guess: The first value tried.
-        ceiling: The largest value worth trying.
+        ceiling: The largest value tried.
         rel_tol: The relative width of the final bracket.
         level: The peak at which a run spikes (the criterion).
         descent: The first step down when `guess` spikes, as a ratio.
@@ -266,7 +272,7 @@ def smallest_crossing(
 
     Returns:
         A value that spikes, with a non-spiking one within rel_tol of
-        it, or inf.
+        it, or inf if the ceiling does not spike.
 
     Raises:
         ValueError: If `guess` or `rel_tol` is not > 0, or `descent` is
@@ -282,7 +288,9 @@ def smallest_crossing(
     lo = hi = None
     while lo is None or hi is None:
         if x > ceiling:
-            return math.inf
+            if lo is None or lo >= ceiling:
+                return math.inf
+            x = ceiling  # the threshold may lie between lo and it (#299)
         spiked, peak = respond(x)
         if spiked and lo is None and hi is None:  # only ever the guess
             _check_quiet(respond(0.0)[0])
@@ -313,23 +321,27 @@ def smallest_crossing(
 
 
 def check_positive(name: str, value: float) -> None:
-    """Rejects a search argument that is not > 0, before any simulation.
+    """Rejects an argument that is not > 0 and finite, before any simulation.
 
     A zero or negative guess never grows past the ceiling, a zero or
     negative tolerance is never reached, and a zero or negative zoom is
     never undercut by the halving step. Each of those loops for ever (or
     for ~1000 runs), so they are refused up front. Written as `not
-    value > 0` so that nan is refused too.
+    value > 0` so that nan is refused too. From inf a search returns inf
+    or stops at a bracket it never narrowed (#281).
 
     Args:
         name: The argument's name, for the message.
         value: Its value.
 
     Raises:
-        ValueError: If value is not > 0.
+        ValueError: If value is not a number, is not > 0, or is infinite.
     """
+    _checks.check_number(**{name: value})
     if not value > 0:
         raise ValueError(f"{name} must be > 0, got {value!r}")
+    if value == math.inf:
+        raise ValueError(f"{name} must be finite, got {value!r}")
 
 
 # --- a cell that fires with no input ------------------------------------------

@@ -51,9 +51,10 @@ Each passes or fails on a named command. "Status" is today, on this branch.
 | P9 | the D6b analysis modules: their tests unchanged, published numbers within tolerance | PRs 14a-14d | measured in PR 2 (N3a); tolerances below, approved by JJ 9 Dec |
 
 Integrator acceptance (hold under any D1 answer): P1 including
-`t_last == t_end`; P6; the random sweep (`PYTHON.md:463-467`) no worse than
-native: at most 12 of 392 runs past the golden tolerance, none past 2.25x,
-"Step size is too small" failures not more than 1 of 423;
+`t_last == t_end`; P6; the random sweep (`scripts/random_sweep.py`) no worse
+than native: at most 4 of 364 runs past the golden tolerance, none past 2.9x,
+no failures (a different set of runs from the 12 of 392, 2.25x and 1 of 423
+first written here, whose script was not kept);
 `UnstableRestWarning` still raised in every mode.
 
 Crate checks, on every PR from this one (CI `pytest-fast`, ubuntu and macOS
