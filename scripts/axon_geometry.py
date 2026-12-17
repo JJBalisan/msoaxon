@@ -94,7 +94,18 @@ def _plane() -> Any:
     return module
 
 
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    spec = importlib.util.spec_from_file_location(
+        "checked_run", _HERE / "checked_run.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 plane = _plane()
+checked = _checked()
 
 V0 = -68.0
 MARGIN = 0.03  # the window's, as in the published tables
@@ -186,7 +197,7 @@ def make_cell(
 def pair_run(cell: msoaxon.Multi, amp: float) -> tuple[Any, Any]:
     """One coincident EPSG pair of `amp` nS at the soma."""
     start = coincidence.START
-    return msoaxon.run(cell, "EPSGpair", start, start, amp, PAIR_END)
+    return checked.run(cell, "EPSGpair", start, start, amp, PAIR_END)
 
 
 def conduction_ms(t: Any, x: Any, morph: multi.Morphology) -> float:
@@ -234,7 +245,7 @@ def node_step_ms(cell: msoaxon.Multi, rheobase: float) -> float:
     """
     amp = STEPS[-1] * rheobase
     step = ("step", somatic.START, somatic.STOP, amp, somatic.T_END)
-    t, x = msoaxon.run(cell, *step)
+    t, x = checked.run(cell, *step)
     keep = np.concatenate([[True], np.diff(t) > 0])
     peak = []
     for which in (0, DETECT_AT - 1):
@@ -401,13 +412,13 @@ def sustained_run(
     args = ("Synaptic", coincidence.START, t_end, 0.0, t_end)
     syn = synaptic.SynParams(t_end=t_end, freq=FREQ, gE=g_e, random_in=seed)
     try:
-        return (*msoaxon.run(cell, *args, syn=syn), [])
+        return (*checked.run(cell, *args, syn=syn), [])
     except RuntimeError as e:
         if SOLVER_GAVE_UP not in str(e):
             raise
         note = f"{geometry or DEFAULT}, gE {g_e:.3g}, seed {seed}: {e}"
     finer = dataclasses.replace(cell, tol=cell.tol / 10)
-    return (*msoaxon.run(finer, *args, syn=syn), [note])
+    return (*checked.run(finer, *args, syn=syn), [note])
 
 
 def measure(task: tuple[Any, ...]) -> dict[str, Any]:
@@ -582,7 +593,7 @@ def voltage_threshold(task: tuple[Any, ...]) -> dict[str, Any]:
     for name, read in (("AIS", cell), ("conducted", far)):
         rheobase = somatic.rheobase_current(read, rel_tol=tol)
         below, at = (
-            msoaxon.run(
+            checked.run(
                 read, "step", somatic.START, somatic.STOP, amp, somatic.T_END
             )[1]
             for amp in (rheobase * (1 - 2 * tol), rheobase)

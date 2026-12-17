@@ -26,7 +26,6 @@ import argparse
 import dataclasses
 import importlib.util
 import json
-import math
 import os
 import pathlib
 import sys
@@ -60,6 +59,19 @@ STIMULI = {
     "Synaptic": (15.0, 1.3e7),
     "SynapticPair": (15.0, 1.3e7),
 }
+
+
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    spec = importlib.util.spec_from_file_location(
+        "checked_run", REPO / "scripts" / "checked_run.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+checked = _checked()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -136,7 +148,7 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
                 # a fallback would compare exact mode with itself
                 warnings.filterwarnings("error", 'mode="native" asked for')
                 try:
-                    t, x = msoaxon.run(
+                    t, x = checked.run(
                         run.cell,
                         run.stimulus,
                         _common.START,
@@ -161,9 +173,7 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
         else:
             os.environ[_fast.MODE_ENV] = before
     want, got = traces
-    apart = float((abs(got - want) / (atol + rtol * abs(want))).max())
-    # a nan is neither past the tolerance nor within it
-    return unstable, apart if math.isfinite(apart) else "a trace is not finite"
+    return unstable, float((abs(got - want) / (atol + rtol * abs(want))).max())
 
 
 def _task(task: tuple[Any, ...]) -> tuple[bool, Any]:
