@@ -690,11 +690,13 @@ class NativeSearch:
         rel_tol: float,
         *,
         descent: float = 1.25,
+        scan: bool = False,
     ) -> float:
         """The smallest amplitude that spikes, or inf.
 
         msoaxon_fast.Integrator.smallest_crossing; descent as in
-        _bisect.smallest_crossing.
+        _bisect.smallest_crossing. With scan it is _bisect.lowest_crossing,
+        which has no descent.
         """
         return self._it.smallest_crossing(
             self._y,
@@ -707,6 +709,7 @@ class NativeSearch:
             float(ceiling),
             float(rel_tol),
             descent=float(descent),
+            scan=bool(scan),
         )
 
     def hold(self, n: int) -> 'NativeSearch':

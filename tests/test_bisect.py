@@ -394,3 +394,77 @@ def test_smallest_crossing_climbs_a_flat_response_to_the_ceiling_quietly():
         warnings.simplefilter("error")
         got = _bisect.smallest_crossing(fake.respond, 1.0, 100.0, 1e-3, LEVEL)
     assert got == np.inf
+
+
+# --- lowest_crossing: a train's lower firing ranges (#305) -------------------
+
+
+class Ranges:
+    """Spikes from `top` up and in each of `ranges`; counts the runs.
+
+    The peak rises as x^17, to 60% of the level 3% below `top` as a train's
+    does, and is 0.9 of it in the 2% below where the ranges lie.
+    """
+
+    def __init__(self, top, *ranges):
+        self.top, self.ranges, self.calls = top, ranges, []
+
+    def __call__(self, x):
+        self.calls.append(x)
+        if x >= self.top or any(a <= x < b for a, b in self.ranges):
+            return True, LEVEL
+        peak = LEVEL * (x / self.top) ** 17
+        low = min((a for a, _ in self.ranges), default=self.top)
+        return False, 0.9 * LEVEL if x > 0.998 * low else peak
+
+
+def lowest(fake, rel_tol=1e-3):
+    return _bisect.lowest_crossing(fake, 50.0, 2000.0, rel_tol, LEVEL)
+
+
+@pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 7))
+def test_a_lower_range_a_thousandth_wide_is_found(shift):
+    a = 82.3 * (1 + shift)
+    fake = Ranges(83.4, (a, a * 1.001), (82.9, 83.1))
+    assert _bisect.smallest_crossing(fake, 50.0, 2000.0, 1e-3, LEVEL) > 82.8
+    assert a <= lowest(fake) <= a * 1.001
+
+
+def test_a_lower_range_is_searched_to_the_tolerance():
+    fake = Ranges(83.4, (82.3, 82.5))
+    got = lowest(fake, 1e-5)
+    assert 82.3 <= got <= 82.3 * (1 + 1e-5)
+
+
+def test_a_range_below_a_lower_range_is_found():
+    """Each range found moves the end of the scan down with it."""
+    fake = Ranges(100.0, (96.0, 96.2), (92.0, 92.2))
+    assert 92.0 <= lowest(fake) <= 92.2
+
+
+def test_one_threshold_stays_to_the_bit_and_costs_few_more_runs():
+    old, new = Ranges(83.4), Ranges(83.4)
+    th = _bisect.smallest_crossing(old, 50.0, 2000.0, 1e-3, LEVEL)
+    assert lowest(new) == th
+    assert new.calls[: len(old.calls)] == old.calls
+    assert len(new.calls) - len(old.calls) <= 20
+
+
+def test_a_response_that_never_spikes_is_not_scanned():
+    fake = Ranges(3000.0)
+    assert lowest(fake) == math.inf
+    assert max(fake.calls) <= 2000.0 and min(fake.calls) == 50.0
+
+
+def test_a_flat_peak_ends_the_scan_at_its_span():
+    def respond(x):
+        runs.append(x)
+        return x >= 83.4, 0.9 * LEVEL
+
+    runs = []
+    th = _bisect.smallest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL)
+    n, runs = len(runs), []
+    assert _bisect.lowest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL) == th
+    scan = runs[n:]
+    assert len(scan) == _bisect.SCAN_STEPS
+    assert 0.945 * th < min(scan) < 0.95 * th and max(scan) < th

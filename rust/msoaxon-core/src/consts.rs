@@ -35,6 +35,19 @@ pub const PREDICT_MARGIN: f64 = 0.4;
 /// `_bisect.STALL_PROBES`: `crossing` bisects after this many probes in a
 /// row land on one side without halving the bracket.
 pub const STALL_PROBES: usize = 3;
+
+/// `_bisect.SCAN_STEP`: the finest step of `lowest_crossing`'s scan, over
+/// the threshold it starts from.
+pub const SCAN_STEP: f64 = 0.00095;
+/// `_bisect.SCAN_COARSE`: fine steps in a coarse one.
+pub const SCAN_COARSE: usize = 4;
+/// `_bisect.SCAN_STEPS`: fine steps scanned below the lowest range found.
+pub const SCAN_STEPS: usize = 56;
+/// `_bisect.SCAN_QUIET`: a step is passed over if the peak rises over it to
+/// less than this fraction of the level.
+pub const SCAN_QUIET: f64 = 0.8;
+/// `_bisect.SCAN_END`: the scan ends at a peak below this fraction.
+pub const SCAN_END: f64 = 0.6;
 /// `_bisect.PEAK_FLOOR`: `_predict` floors a peak here [mV] before its log.
 pub const PEAK_FLOOR: f64 = 1e-3;
 /// `_bisect.LOG_SLOPE`: `_predict`'s dh/dlog(x) with one point.
@@ -58,7 +71,7 @@ pub const PEAK_FRAC: f64 = 0.5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 17] = [
+pub const ALL: [(&str, f64); 22] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -69,6 +82,11 @@ pub const ALL: [(&str, f64); 17] = [
     ("_bisect.HEDGE", HEDGE),
     ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
     ("_bisect.STALL_PROBES", STALL_PROBES as f64),
+    ("_bisect.SCAN_STEP", SCAN_STEP),
+    ("_bisect.SCAN_COARSE", SCAN_COARSE as f64),
+    ("_bisect.SCAN_STEPS", SCAN_STEPS as f64),
+    ("_bisect.SCAN_QUIET", SCAN_QUIET),
+    ("_bisect.SCAN_END", SCAN_END),
     ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
     ("_bisect.LOG_SLOPE", LOG_SLOPE),
     ("_bisect.MIN_STEP_UP", MIN_STEP_UP),

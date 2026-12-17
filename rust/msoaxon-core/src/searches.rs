@@ -9,6 +9,10 @@
 //! probes agree to the bit.
 
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
+use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
+
+/// The default `descent` of `_bisect.smallest_crossing`.
+pub const DESCENT: f64 = 1.25;
 
 /// Why a search stopped without a value.
 #[derive(Debug, PartialEq)]
@@ -251,6 +255,109 @@ pub fn smallest_crossing<E>(
     };
     let tol = |_: f64, y: f64| Ok(rel_tol * y);
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
+}
+
+/// A scan's state: the response, its grid (`top - k * step`), the level and
+/// the lowest step that spiked.
+struct Scan<F> {
+    respond: F,
+    top: f64,
+    step: f64,
+    level: f64,
+    lowest: Option<usize>,
+}
+
+impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<F> {
+    fn x(&self, k: usize) -> f64 {
+        self.top - k as f64 * self.step
+    }
+
+    fn at(&mut self, k: usize) -> Result<(bool, f64), E> {
+        let x = self.x(k);
+        let (spiked, peak) = (self.respond)(x)?;
+        if spiked {
+            self.lowest = Some(self.lowest.map_or(k, |l| l.max(k)));
+        }
+        Ok((spiked, peak))
+    }
+
+    /// Whether the step between two responses is passed over: both silent,
+    /// the peak rising to less than `SCAN_QUIET` of the level.
+    fn passes(&self, below: (bool, f64), above: (bool, f64)) -> bool {
+        !(below.0 || above.0) && below.1 < above.1 && above.1 < SCAN_QUIET * self.level
+    }
+
+    /// Probes between steps k and k + n, whose responses are known.
+    fn halve(
+        &mut self,
+        k: usize,
+        above: (bool, f64),
+        n: usize,
+        below: (bool, f64),
+    ) -> Result<(), E> {
+        if n > 1 && !self.passes(below, above) {
+            let middle = self.at(k + n / 2)?;
+            self.halve(k, above, n / 2, middle)?;
+            self.halve(k + n / 2, middle, n / 2, below)?;
+        }
+        Ok(())
+    }
+}
+
+/// `_bisect.lowest_crossing`: [`smallest_crossing`] (its first step down the
+/// default 1.25x), then a scan below the edge found for a lower range that
+/// spikes (#305). A coarse step is passed over where the peak rises quietly
+/// and halved down to `SCAN_STEP` elsewhere; the scan ends `SCAN_STEPS`
+/// below the lowest probe that spiked, or where a passed step's peak is
+/// below `SCAN_END` of the level.
+pub fn lowest_crossing<E>(
+    mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+) -> Result<f64, SearchError<E>> {
+    let mut silent: Vec<(f64, f64)> = Vec::new();
+    let probe = |x: f64| {
+        let (spiked, peak) = respond(x)?;
+        if !spiked {
+            silent.push((x, peak));
+        }
+        Ok((spiked, peak))
+    };
+    let found = smallest_crossing(probe, guess, ceiling, rel_tol, level, DESCENT)?;
+    // found's bracket: the scan starts from its silent end
+    let start = silent
+        .into_iter()
+        .filter(|p| p.0 < found)
+        .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let (top, peak) = match start {
+        Some(p) if found < f64::INFINITY => p,
+        _ => return Ok(found),
+    };
+    let mut scan = Scan {
+        respond: &mut respond,
+        top,
+        step: SCAN_STEP * top,
+        level,
+        lowest: None,
+    };
+    let (mut k, mut above) = (0, (false, peak));
+    while k < scan.lowest.unwrap_or(0) + SCAN_STEPS && scan.x(k + SCAN_COARSE) > 0.0 {
+        let below = scan.at(k + SCAN_COARSE)?;
+        scan.halve(k, above, SCAN_COARSE, below)?;
+        if scan.passes(below, above) && below.1 < SCAN_END * level {
+            break;
+        }
+        (k, above) = (k + SCAN_COARSE, below);
+    }
+    let Some(l) = scan.lowest else {
+        return Ok(found);
+    };
+    // the step below the lowest probe that spiked was halved, so it is silent
+    let (no, yes) = (scan.x(l + 1), scan.x(l));
+    let tol = |_: f64, y: f64| Ok(rel_tol * y);
+    Ok(crossing(respond, no, yes, tol, level, &[], true)?.1)
 }
 
 /// `threshold._search`: BinarySearch.m's halving search. From `max_i`,

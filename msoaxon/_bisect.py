@@ -33,6 +33,15 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
+# lowest_crossing's scan below a threshold (#305): its finest step, over the
+# threshold, so that a firing range 0.1% wide cannot lie between two probes
+SCAN_STEP = 0.00095
+SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
+SCAN_STEPS = 56  # fine steps scanned below the lowest range found: 5.3%
+# the peak, over the level, below which a rise towards the threshold is taken
+# to hide no firing range, and below which the scan ends
+SCAN_QUIET = 0.8
+SCAN_END = 0.6
 
 
 def _exp(x: float) -> float:
@@ -358,3 +367,93 @@ def _check_quiet(spiked_at_zero: bool) -> None:
             "the cell fires with no input (x = 0), so there is no smallest "
             "input that fires. " + REST_HINT
         )
+
+
+def lowest_crossing(
+    respond: Callable[[float], tuple[bool, float]],
+    guess: float,
+    ceiling: float,
+    rel_tol: float,
+    level: float,
+) -> float:
+    """smallest_crossing, then a look for a lower range that spikes (#305).
+
+    A train's response need not have one threshold: near resonance the cell
+    fires in several ranges of the amplitude, with gaps between them, and
+    smallest_crossing returns the lower edge of any one. So this scans down
+    from the edge found, in steps of SCAN_COARSE * SCAN_STEP of it. Where
+    the two ends of a step are silent and the peak rises from the lower to
+    the upper, to less than SCAN_QUIET of `level`, the step is passed over;
+    otherwise it is halved, down to SCAN_STEP. The scan ends SCAN_STEPS fine
+    steps below the lowest probe that spiked, or sooner where a passed step
+    ends with a peak below SCAN_END of `level`.
+
+    It can still miss a range narrower than SCAN_STEP, one inside a step
+    passed over, one below where the scan ended, and every range if
+    smallest_crossing finds none.
+
+    Args:
+        respond: As for smallest_crossing.
+        guess: As for smallest_crossing.
+        ceiling: As for smallest_crossing.
+        rel_tol: As for smallest_crossing.
+        level: As for smallest_crossing.
+
+    Returns:
+        The lowest value found that spikes, with a non-spiking one within
+        rel_tol of it, or inf.
+
+    Raises:
+        As smallest_crossing.
+    """
+    silent: list[tuple[float, float]] = []
+
+    def probe(x: float) -> tuple[bool, float]:
+        spiked, peak = respond(x)
+        if not spiked:
+            silent.append((x, peak))
+        return spiked, peak
+
+    found = smallest_crossing(probe, guess, ceiling, rel_tol, level)
+    if found == math.inf:
+        return found
+    # found's bracket: the scan starts from its silent end
+    top, peak = max(p for p in silent if p[0] < found)
+    step = SCAN_STEP * top
+    lowest: int | None = None
+
+    def at(k: int) -> tuple[bool, float]:
+        nonlocal lowest
+        spiked, peak = respond(top - k * step)
+        if spiked and (lowest is None or k > lowest):
+            lowest = k
+        return spiked, peak
+
+    def passes(below: tuple[bool, float], above: tuple[bool, float]) -> bool:
+        return not (below[0] or above[0]) and (
+            below[1] < above[1] < SCAN_QUIET * level
+        )
+
+    def halve(
+        k: int, above: tuple[bool, float], n: int, below: tuple[bool, float]
+    ) -> None:
+        """Probes between steps k and k + n, whose responses are known."""
+        if n > 1 and not passes(below, above):
+            middle = at(k + n // 2)
+            halve(k, above, n // 2, middle)
+            halve(k + n // 2, middle, n // 2, below)
+
+    k, above = 0, (False, peak)
+    while k < (lowest or 0) + SCAN_STEPS and top - (k + SCAN_COARSE) * step > 0:
+        below = at(k + SCAN_COARSE)
+        halve(k, above, SCAN_COARSE, below)
+        if passes(below, above) and below[1] < SCAN_END * level:
+            break
+        k, above = k + SCAN_COARSE, below
+    if lowest is None:
+        return found
+    # the step below the lowest probe that spiked was halved, so it is silent
+    no, yes = top - (lowest + 1) * step, top - lowest * step
+    return crossing(
+        respond, no, yes, lambda _, x: rel_tol * x, level, log=True
+    )[1]

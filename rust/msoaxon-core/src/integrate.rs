@@ -1151,10 +1151,12 @@ impl<R: Model> Integrator<R> {
     /// at the spike event's factor as the level. A search's runs differ only
     /// in the amplitude, so this is `_bisect.smallest_crossing` over
     /// `_dispatch.response` with no run leaving Rust. Leaves the amplitude
-    /// at the last probe's.
+    /// at the last probe's. With `scan`, `searches::lowest_crossing` instead
+    /// (`descent` is then the default, whatever is given).
     ///
     /// On failure, returns the failing segment's bounds with the error (a
     /// stimulus without an amplitude, over the whole run).
+    #[allow(clippy::too_many_arguments)]
     pub fn smallest_crossing(
         &mut self,
         y0: &[f64],
@@ -1163,6 +1165,7 @@ impl<R: Model> Integrator<R> {
         events: &Events,
         prefix_peak: f64,
         (guess, ceiling, rel_tol, descent): (f64, f64, f64, f64),
+        scan: bool,
     ) -> Result<f64, SearchError<RunError>> {
         let factor = events.spike.expect("a search stops on spikes").factor;
         let whole = (edges[0], edges[edges.len() - 1]);
@@ -1171,6 +1174,9 @@ impl<R: Model> Integrator<R> {
             rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
             self.respond(y0, edges, tols, events, prefix_peak)
         };
+        if scan {
+            return searches::lowest_crossing(respond, guess, ceiling, rel_tol, factor);
+        }
         searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
     }
 

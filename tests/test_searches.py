@@ -192,3 +192,41 @@ def test_a_search_that_reaches_the_ceiling_probes_as_python():
     # a ceiling below the guess: inf, with no probe
     got = both("smallest_crossing", power(48.0, 10.0), 500.0, 100.0, 1e-4, 10.0)
     assert got == [(np.inf, []), (np.inf, [])]
+
+
+def firing_ranges(*ranges, quiet=False):
+    """Spikes in each (a, b); the peak is high (or low) and uneven between."""
+
+    def respond(x):
+        if any(a <= x < b for a, b in ranges):
+            return True, 10.0
+        wave = 0.5 * np.sin(40 * x)
+        return False, float(10 * min(x / 83.4, 1) ** 17 + (not quiet) * wave)
+
+    return respond
+
+
+@pytest.mark.parametrize("rel_tol", [1e-2, 1e-3, 1e-5])
+@pytest.mark.parametrize("guess", [40.0, 83.0, 90.0])
+@pytest.mark.parametrize(
+    "respond",
+    [
+        *RESPONSES,
+        firing_ranges((82.3, 82.39), (82.9, 83.1), (83.4, 1e9)),
+        firing_ranges((81.0, 81.1), (78.0, 78.2), (83.4, 1e9)),
+        firing_ranges((83.4, 1e9), quiet=True),
+        firing_ranges((1e-3, 1e9)),
+    ],
+)
+def test_lowest_crossing_probes_as_python(respond, guess, rel_tol):
+    assert_same("lowest_crossing", respond, guess, 2e3, rel_tol, 10.0)
+
+
+def test_lowest_crossings_errors_are_pythons():
+    fires = power(48.0, 10.0)
+    for args in [(0.0, 2e3, 1e-4), (40.0, 2e3, -1.0), (50.0, 10.0, 1e-3)]:
+        assert_same("lowest_crossing", fires, *args, 10.0)
+    (got, _), _ = both(
+        "lowest_crossing", lambda x: (True, 20.0), 4.0, 2e3, 1e-4, 10.0
+    )
+    assert got[0] is _bisect.FiresWithoutInputError

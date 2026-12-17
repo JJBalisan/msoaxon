@@ -261,8 +261,10 @@ def _threshold(
     """The smallest amplitude of a run that makes `node` spike.
 
     In native mode the whole search runs in Rust on one run's setup
-    (_dispatch.search); otherwise _bisect.smallest_crossing over
-    _dispatch.response, with the same values to the bit.
+    (_dispatch.search); otherwise _bisect.lowest_crossing over
+    _dispatch.response, with the same values to the bit. Near resonance a
+    train fires in several ranges of the amplitude with gaps between them;
+    lowest_crossing looks for the lowest, and says what it can miss (#305).
 
     Args:
         run: (model, stim, start, stop) of _dispatch.response.
@@ -281,14 +283,14 @@ def _threshold(
     if not guess > ceiling:
         search = _dispatch.search(*args, factor=FACTOR, **kw)
         if search is not None:
-            return search(guess, ceiling, rel_tol)
+            return search(guess, ceiling, rel_tol, scan=True)
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
             model, stim, start, stop, amp, *args[5:], factor=FACTOR, **kw
         )
 
-    return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
+    return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
 
 
 @_deprecate.renamed("resonance.epsg_train_events")
