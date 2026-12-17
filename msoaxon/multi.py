@@ -132,7 +132,7 @@ def _tree_jac_sparsity(
     return sparse.bmat(blocks).tocsc()
 
 
-# jac_sparsity's patterns with the M gate, by morphology (identity: eq=False)
+# jac_sparsity's patterns with the M gate, by morphology (the object itself)
 _M_JAC: dict[int, tuple["Morphology", sparse.csc_matrix]] = {}
 
 
@@ -161,15 +161,17 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
 class Morphology:
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
 
-    eq=False keeps identity equality and hashing, so the ndarray fields
-    never reach a generated __eq__. The arrays are read-only once built
+    Two with the same `key` are equal and hash alike (#282), also after
+    pickling; eq=False keeps the ndarray fields from a generated __eq__.
+    The arrays are read-only once built
     (_freeze): a Morphology is shared by every run that uses it and the
     quiet-prefix cache and spike heights are keyed by `key`, so a
-    mutated bundle would serve stale results.
+    mutated bundle would serve stale results. So would a copy made with
+    dataclasses.replace that keeps its key: give it one of its own.
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
-            cache key.
+            cache key and what equality and hashing go by.
         n: Number of compartments (45 for LUMPED).
         sa: Membrane area per compartment [um^2].
         cap: Capacitance per compartment [ms nS/um^2].
@@ -219,6 +221,25 @@ class Morphology:
 
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
+
+    def __eq__(self, other: object) -> bool:
+        """Whether the two were built from the same settings (`key`).
+
+        With equal keys the contents are compared too: a copy made with
+        dataclasses.replace may have kept the key of the original.
+        """
+        if self is other:
+            return True
+        if not isinstance(other, Morphology):
+            return NotImplemented
+        return self.key == other.key and all(
+            _same(getattr(self, f.name), getattr(other, f.name))
+            for f in dataclasses.fields(self)
+        )
+
+    def __hash__(self) -> int:
+        """Hashes the settings, as __eq__ compares them."""
+        return hash(self.key)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -286,6 +307,15 @@ class Membrane:
     def blocks(self) -> int:
         """The state's blocks: V and the six gates, then u if g_m is set."""
         return 7 if self.g_m is None else 8
+
+
+def _same(a: object, b: object) -> bool:
+    """Returns whether two fields of a Morphology hold the same values."""
+    if sparse.issparse(a) and sparse.issparse(b):
+        return a.shape == b.shape and (a != b).nnz == 0
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return a is not None and b is not None and np.array_equal(a, b)
+    return bool(a == b)
 
 
 def _freeze(bundle: object) -> None:
@@ -883,7 +913,7 @@ def _klt_to_leak(
     morph: Morphology,
     vlk: np.ndarray,
     v0: float,
-    key: tuple[float, ...],
+    key: tuple[float | bool, ...],
     v_rest: np.ndarray | None = None,
 ) -> tuple[np.ndarray, Morphology, np.ndarray]:
     """Moves KLT into the leak (membrane's klt_to_leak).
@@ -894,9 +924,8 @@ def _klt_to_leak(
         morph: The morphology whose leak grows.
         vlk: The leak reversal before the substitution [mV].
         v0: The resting potential [mV].
-        key: The scale factors g_klt was built with and the axon's
-            rest, for the new morphology's key (the leak depends on all
-            of them).
+        key: Every setting g_klt and v_rest were built with, for the new
+            morphology's key (the leak depends on all of them).
         v_rest: Each compartment's own rest (Membrane.v_rest), where the
             substitution is made instead of v0; None: v0 everywhere.
 
@@ -1337,8 +1366,14 @@ def membrane(
                 float(soma_klt_scale),
                 float(ais_klt_scale),
                 float(dendrite_klt_scale),
-                axon_rest,  # sets v_rest, where the leak is built
-                # the gates the rest is found with
+                # what sets v_rest, where the leak is built
+                bool(rebalance_rest),
+                axon_rest,
+                # the gates and M densities the rest is found with
+                float(soma_na_vhalf),
+                float(soma_m_density),
+                float(ais_m_density),
+                float(node_m_density),
                 na_act[0],
                 na_act[1],
                 ih_vh,
