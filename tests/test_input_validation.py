@@ -631,19 +631,16 @@ def test_stop_and_start_in_either_order_where_they_are_onsets(model):
         _run(model, "EPSG", start=4.0, stop=3.0)
 
 
-@pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("bad", [0.0, -5.0])
-@MODELS
-def test_models_refuse_a_spike_criterion_at_rest(no_solver, model, bad, mode):
-    with pytest.raises(ValueError, match="^stop_on_spike must be > 0"):
-        _run(model, mode=mode, stop_on_spike=bad)
-
-
-@pytest.mark.parametrize("bad", [0.0, -1.0])
+@pytest.mark.parametrize("bad", [0.0, -74.0, NAN])
 @pytest.mark.parametrize("name", ["klt_lambda", "dendrite_ra"])
 def test_with_dendrites_needs_a_positive(name, bad):
-    with pytest.raises(ValueError, match=f"^{name} must be > 0"):
+    with pytest.raises(ValueError, match=f"^{name} must be (> 0|finite)"):
         multi.with_dendrites(**{name: bad})
+
+
+def test_an_infinite_klt_lambda_is_a_uniform_density():
+    g_klt = multi.with_dendrites(klt_lambda=math.inf).g_klt[multi.N :]
+    assert (g_klt == g_klt[0]).all() and g_klt[0] > 0
 
 
 @pytest.mark.parametrize(

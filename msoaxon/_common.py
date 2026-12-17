@@ -141,17 +141,16 @@ def check_stimulus(
     EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
     stays on, except for the ramps, whose slope it sets. A stop before
     start gave a resting run too; for the pairs these are the two onsets,
-    in either order. At stop_on_spike <= 0 the run ended at rest.
+    in either order. stop_on_spike may be 0, or below: a level the
+    margin can start at.
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
-            +inf in stop and stop_on_spike, if stop is before start or
-            stop_on_spike not > 0, or see synaptic.check_epsg_tau.
+            +inf in stop and stop_on_spike, if stop is before start, or
+            see synaptic.check_epsg_tau.
     """
     _checks.check_finite(v0=v0)
     _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
-    if stop_on_spike is not None and stop_on_spike <= 0:
-        raise ValueError(f"stop_on_spike must be > 0, got {stop_on_spike!r}")
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)

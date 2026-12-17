@@ -1976,8 +1976,8 @@ def mso_axon(
             not > 0, an infinite t_end or tol, a compartment that is not
             a whole number, or a value the stimulus uses that is not
             finite (stop may be inf, except for a ramp: the input then
-            stays on), a stop before start (but for the pairs of EPSGs,
-            whose onsets they are), or a stop_on_spike that is not > 0.
+            stays on), or a stop before start (but for the pairs of
+            EPSGs, whose onsets they are).
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
