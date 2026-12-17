@@ -300,6 +300,26 @@ def gate_fits(
     )
 
 
+# What two_gate_h accepts in an HTau: several decades around the numbers of
+# Khurana et al 2011, so that no step of tau_ih, or of its slope in Rust, meets
+# a float's limits from -200 to +100 mV, or the time constant is refused as out
+# of its own range (an extreme rate factor). Midpoints inside that range and
+# slope factors of at least 0.5 mV keep both exponents within 600. Each term of
+# the sum that is not 0 is then between 1e-270 and 1e267, and num over the sum
+# between 1e-270 and 1e279; normal floats are 1e-307 to 1e308. Between two whole
+# mV a term moves by at most a factor of e from the nearer one, so a time
+# constant checked at whole mV cannot have a pole between them.
+_HTAU_LIMITS = {
+    "num": (1e-3, 1e9),
+    "a": (1e-9, 1e6),
+    "v_a": (-200.0, 100.0),
+    "k_a": (0.5, 100.0),
+    "b": (1e-9, 1e6),
+    "v_b": (-200.0, 100.0),
+    "k_b": (0.5, 100.0),
+}
+
+
 def two_gate_h(
     two_gate: TwoGateH | None, ih_tau_fit: tuple[float, ...], q: float = 1.0
 ) -> TwoGateH | None:
@@ -316,10 +336,9 @@ def two_gate_h(
     Raises:
         ValueError: If two_gate does not have the form of TwoGateH, if
             ih_tau_fit is not its default too, if fast_share is outside [0,
-            1], or if either time constant has a number that is not finite, a
-            num that is not > 0, a negative a or b, or a k_a or k_b below
-            0.001 mV, or is not between 1e-9 and 1e12 ms everywhere from
-            -200 to +100 mV.
+            1], or if either time constant has a number outside
+            _HTAU_LIMITS (a or b may also be 0), or is not between 1e-9 and
+            1e12 ms at every whole mV from -200 to +100.
     """
     if two_gate is None:
         return None
@@ -342,27 +361,23 @@ def two_gate_h(
         raise ValueError(
             f"ih_two_gate's fast_share must be in [0, 1], got {out.fast_share}"
         )
-    # Of the sum that divides num, one term rises with V and the other falls,
-    # so from v to v + 1 it lies between the sums of their smaller and of their
-    # larger ends: the limits hold everywhere, not just on the grid. With them
-    # and k's, the rates and their slopes stay far from overflow.
     v = np.arange(-200.0, 101.0)
     for name, tau in (("fast", fast), ("slow", slow)):
-        ok = np.all(np.isfinite(tau)) and tau.num > 0
-        if ok and min(tau.a, tau.b) >= 0 and min(tau.k_a, tau.k_b) >= 1e-3:
-            with np.errstate(all="ignore"):
-                up, down = _ih_terms(v, tau)
-                ends = (up[:-1] + down[1:], up[1:] + down[:-1])
-                ms = (tau.num / q) / np.array(ends)
-            ok = np.all((ms >= 1e-9) & (ms <= 1e12))
-        else:
-            ok = False
-        if not ok:
+        what = f"ih_two_gate's {name} time constant"
+        for key, (low, high) in _HTAU_LIMITS.items():
+            x = getattr(tau, key)
+            zero = x == 0 and key in ("a", "b")
+            if not (zero or low <= x <= high):
+                raise ValueError(
+                    f"{what}: {key} must be {'0 or ' * (key in ('a', 'b'))}"
+                    f"between {low:g} and {high:g}, got {x}"
+                )
+        with np.errstate(all="ignore"):
+            ms = tau_ih(v, q, tau)
+        if not np.all((ms >= 1e-9) & (ms <= 1e12)):
             raise ValueError(
-                f"ih_two_gate's {name} time constant must have finite numbers "
-                "with num > 0, a and b >= 0, and k_a and k_b >= 0.001, and be "
-                "between 1e-9 and 1e12 ms from -200 to +100 mV (rate factor "
-                f"{q}), got {tau}"
+                f"{what} must be between 1e-9 and 1e12 ms at every whole mV "
+                f"from -200 to +100 (rate factor {q}), got {tau}"
             )
     return out
 
@@ -491,16 +506,6 @@ def _linoid(x: np.ndarray | float) -> np.ndarray | float:
     return np.where(y == 0.0, 1.0, r)[()]
 
 
-def _ih_terms(
-    V: np.ndarray | float, tau: HTau
-) -> tuple[np.ndarray | float, np.ndarray | float]:
-    """The terms of the sum in HTau: one rises with V, the other falls."""
-    return (
-        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a),
-        tau.b * np.exp(-(V - tau.v_b) / tau.k_b),
-    )
-
-
 def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     """A time constant of the two-gate h current (#248; see HTau).
 
@@ -513,8 +518,10 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    up, down = _ih_terms(V, tau)
-    return (tau.num / q) / (up + down)
+    return (tau.num / q) / (
+        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
+        + tau.b * np.exp(-(V - tau.v_b) / tau.k_b)
+    )
 
 
 def h_open(
