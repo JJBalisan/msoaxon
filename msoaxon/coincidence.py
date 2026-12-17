@@ -2252,12 +2252,13 @@ def fibre_window(
     jitter: float = 0.32,
     n_trials: int = 50,
     repeats: int = 5,
+    seed: int = 0,
     **kw: Any,
 ) -> FibreWindow:
     """The fibre-drive window over repeats: fibre_window_trials().
 
-    `kw` holds further bilateral_spike_probability arguments (g, seed,
-    workers, criterion, ...).
+    `seed` and `kw` (g, workers, criterion, ...) are
+    bilateral_spike_probability's.
     """
     model, v0, node, model_kw = models._args(cell)
     return FibreWindow(
@@ -2271,6 +2272,7 @@ def fibre_window(
             node=node,
             v0=v0,
             model_kw=model_kw,
+            seed=seed,
             **kw,
         )
     )
@@ -2292,12 +2294,13 @@ def itd_tuning(
     release_p: float = CASAREZ_P,
     g: float = CASAREZ_G,
     jitter: float = 0.1,
+    seed: int = 0,
     **kw: Any,
 ) -> ItdTuning:
     """A Casarez-style trial-based ITD tuning curve: itd_sweep().
 
-    `kw` holds further bilateral_spike_probability arguments (seed,
-    workers, criterion, nodes, ...).
+    `seed` and `kw` (workers, criterion, nodes, ...) are
+    bilateral_spike_probability's.
     """
     model, v0, node, model_kw = models._args(cell)
     return ItdTuning(
@@ -2312,6 +2315,7 @@ def itd_tuning(
             node=node,
             v0=v0,
             model_kw=model_kw,
+            seed=seed,
             **kw,
         )
     )
