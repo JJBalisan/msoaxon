@@ -15,10 +15,11 @@ uv sync                        # fetches Python and all packages
 uv run docs/quickstart.py      # runs all the code on this page
 ```
 
-This takes about half a minute. If you have [Rust](https://rustup.rs), use
-`uv sync --extra fast` instead of `uv sync`: the same page then takes a few
-seconds. Once per session msoaxon then says, as a `DriftWarning`, that it uses
-the Rust version. That is no error; the numbers below are the same.
+The last line takes about half a minute. If you have [Rust](https://rustup.rs),
+use `uv sync --extra fast` instead of `uv sync`. That compiles for a few minutes
+once, and the last line then takes a few seconds. Once per session msoaxon then
+says, as a `DriftWarning`, that it uses the Rust version. That is no error; the
+numbers below are the same.
 
 The sections below explain that code step by step. To try your own changes, copy
 `docs/quickstart.py`, edit the copy and start it with `uv run`.
