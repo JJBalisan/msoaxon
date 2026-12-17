@@ -23,8 +23,9 @@ integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
 then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
 reference (exact mode) runs. The two agree closely, but not digit for digit:
 PYTHON.md gives the limits, the measured differences and the exceptions under
-"Native mode". How to choose a mode, and how to install a prebuilt wheel from a
-GitHub release instead of using cargo, is under "Fast mode" there.
+"Native mode". How to choose a mode is under "Fast mode" there, and so is how to
+get the fast mode without cargo: check out a release's tag and install the
+prebuilt wheel of the same release.
 
 | Script | Produces |
 |---|---|

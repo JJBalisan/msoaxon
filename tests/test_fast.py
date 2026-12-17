@@ -11,6 +11,7 @@ fake or hide the extension).
 """
 
 import dataclasses
+import importlib.metadata
 import multiprocessing
 import os
 import pathlib
@@ -958,6 +959,44 @@ def test_a_broken_extension_warns_and_falls_back(error):
 
     with pytest.warns(UserWarning, match="installed but failed to import"):
         assert _fast._import_ext(broken) is None
+
+
+@pytest.mark.parametrize("theirs", ["1.13.0", "1.14.0.dev0", None])
+def test_an_extension_of_another_version_warns_and_is_not_used(theirs):
+    """The released wheel beside main's package gave a ValueError (#325)."""
+
+    def version(package):
+        if package == "msoaxon":
+            return "1.14.0"
+        if theirs is None:
+            raise importlib.metadata.PackageNotFoundError(package)
+        return theirs
+
+    with pytest.warns(UserWarning) as record:
+        assert _fast._import_ext(lambda name: object(), version) is None
+    (message,) = [str(w.message) for w in record]
+    assert message.startswith("msoaxon 1.14.0 cannot use the installed")
+    assert "uv sync --extra fast" in message
+    # only a release has a tag to check out
+    assert ("git checkout v1.13.0" in message) == (theirs == "1.13.0")
+    assert "git checkout v1.14" not in message
+
+
+def test_workers_do_not_repeat_the_version_warning(monkeypatch):
+    worker = multiprocessing.current_process()
+    monkeypatch.setattr(worker, "name", "SpawnProcess-1")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ext = _fast._import_ext(lambda name: object(), lambda package: package)
+    assert ext is None
+
+
+def test_an_extension_of_the_same_version_is_used_silently():
+    ext = object()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        found = _fast._import_ext(lambda name: ext, lambda package: "1.14.0")
+    assert found is ext
 
 
 def test_inherit_unsets_a_stale_env(monkeypatch):

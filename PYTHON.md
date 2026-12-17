@@ -142,8 +142,13 @@ in-process by default, so `batch` starts one pool, not one more per worker;
 with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
 
 ```python
-rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
+if __name__ == "__main__":
+    cells = [Two(), Two(node=5)]
+    rows = msoaxon.batch(somatic.rheobase_current, cells, workers=2)
 ```
+
+In a script, the `if __name__ == "__main__":` line is needed: the worker
+processes load the script again, and without it each would start `batch` too.
 
 ## Agreement contract
 
@@ -616,17 +621,22 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11 and later). Download the one for your machine, or
-all of them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). A wheel works only with the msoaxon of
+the same version, so check out the release's tag too. In an empty folder:
 
 ```bash
-gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
+git clone --branch v1.13.0 https://github.com/JJBalisan/msoaxon
+cd msoaxon
+gh release download v1.13.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
 uv sync
-uv pip install --find-links wheels msoaxon-fast
+uv pip install --no-index --find-links wheels msoaxon-fast
 ```
 
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
-(use `uv sync --inexact`). The path source stays for development: it is what
+(use `uv sync --inexact`). `main` is ahead of the last release and its version
+ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
+wheel of another version msoaxon warns on import and runs in exact mode, as
+without the wheel (#325). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
 
 **On PyPI (prepared, not yet enabled).** The `publish` job in

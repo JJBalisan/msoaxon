@@ -9,7 +9,8 @@ integrator (diffsol), so no Python is left in the time loop (Native).
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
 MSOAXON_MODE environment variable, then the default, which is "native" when
 the extension imports, else "exact" (silently when the extra is not
-installed; with a warning when it is installed but fails to load). Every
+installed; with a warning when it is installed but fails to load or has
+another version than msoaxon). Every
 configuration of either model is ported. Asking for "fast" or "native" (by
 argument or environment) when it can't run warns and runs "exact".
 
@@ -27,8 +28,11 @@ not bit for bit.
 import dataclasses
 import functools
 import importlib
+import importlib.metadata
+import multiprocessing
 import os
 import pickle
+import re
 import warnings
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from typing import TYPE_CHECKING
@@ -43,6 +47,7 @@ if TYPE_CHECKING:  # multi and two import this module
 
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
+    version: Callable[[str], str] = importlib.metadata.version,
 ) -> object | None:
     """Imports msoaxon_fast, or returns None.
 
@@ -52,16 +57,19 @@ def _import_ext(
     another Python or architecture, a missing symbol), is a broken
     install: it warns with the loader's message, because falling back
     silently would hide a 2.7x slowdown and last-bit differences behind
-    results that look fine.
+    results that look fine. An extension of another version than msoaxon
+    warns too and is not used: the two exchange the model's constants by
+    name, so it fails or, worse, could give wrong results (#325).
 
     Args:
         import_module: The importer (a parameter for the tests).
+        version: Returns an installed package's version (likewise).
 
     Returns:
         The module, or None.
     """
     try:
-        return import_module("msoaxon_fast")
+        ext = import_module("msoaxon_fast")
     except ImportError as e:
         if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_fast":
             return None
@@ -71,6 +79,37 @@ def _import_ext(
             stacklevel=2,
         )
         return None
+    problem = _mismatch(version)
+    if problem is None:
+        return ext
+    # once, not from every worker: the process that started them said it. The
+    # name, as parent_process() is still None while a worker loads the script
+    if multiprocessing.current_process().name == "MainProcess":
+        warnings.warn(problem, stacklevel=2)
+    return None
+
+
+def _mismatch(version: Callable[[str], str]) -> str | None:
+    """Returns what to do if the two packages don't match, or None."""
+    ours = version("msoaxon")
+    try:
+        theirs = version("msoaxon-fast")
+    except importlib.metadata.PackageNotFoundError:
+        theirs = "of unknown version"
+    if theirs == ours:
+        return None
+    advice = "run `uv sync --extra fast` in the clone (needs cargo)"
+    if re.fullmatch(r"[0-9.]+", theirs):
+        advice += (
+            f", or use the msoaxon that this msoaxon-fast belongs to: "
+            f"`git checkout v{theirs}`, then `uv sync --inexact`"
+        )
+    return (
+        f"msoaxon {ours} cannot use the installed msoaxon-fast {theirs}: "
+        'their versions must be equal. Running without it, in mode="exact": '
+        f"the results are right, but it is slower. To get the fast mode, "
+        f"{advice}."
+    )
 
 
 _ext = _import_ext()
@@ -157,7 +196,8 @@ def resolve(mode: str | None) -> str:
     if got == "exact" and want in ("fast", "native"):
         warnings.warn(
             f'mode="{want}" asked for, but the msoaxon-fast extension is '
-            'not installed (uv sync --extra fast); running mode="exact"',
+            "not installed or cannot be used (uv sync --extra fast); running "
+            'mode="exact"',
             stacklevel=3,
         )
     return got

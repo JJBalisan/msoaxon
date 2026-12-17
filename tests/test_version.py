@@ -14,8 +14,11 @@ def test_version_matches_pyproject():
 
 
 def test_changelog_has_an_entry_for_this_version():
-    heading = f"## {msoaxon.__version__} ("
-    assert heading in (ROOT / "CHANGELOG.md").read_text()
+    # between releases main's version is the next one's, with .dev0 (#325)
+    release, dev, _ = msoaxon.__version__.partition(".dev")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert (f"## {release} (" in changelog) == (not dev)
+    assert not dev or "## Unreleased" in changelog
 
 
 def test_crate_version_matches_the_package():
@@ -23,10 +26,11 @@ def test_crate_version_matches_the_package():
     # (#57); the crate's pyproject.toml, Cargo.toml and Cargo.lock all say so.
     with (ROOT / "rust" / "pyproject.toml").open("rb") as f:
         assert tomllib.load(f)["project"]["version"] == msoaxon.__version__
+    cargos = msoaxon.__version__.replace(".dev", "-dev.")  # its spelling
     with (ROOT / "rust" / "Cargo.toml").open("rb") as f:
-        assert tomllib.load(f)["package"]["version"] == msoaxon.__version__
+        assert tomllib.load(f)["package"]["version"] == cargos
     with (ROOT / "rust" / "Cargo.lock").open("rb") as f:
         crate = [
             p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-fast"
         ]
-    assert [p["version"] for p in crate] == [msoaxon.__version__]
+    assert [p["version"] for p in crate] == [cargos]
