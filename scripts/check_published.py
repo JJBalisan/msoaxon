@@ -2,32 +2,45 @@
 
     uv run scripts/check_published.py                       # run, then compare
     uv run scripts/check_published.py --reuse --out-dir DIR  # compare only
+    uv run scripts/check_published.py --record-counts        # once; see below
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
-behind the tables in native mode, reads the numbers PYTHON.md prints, and holds
-each to the value just computed: they may differ by the tolerance approved for
-that quantity (TOLERANCES) plus half a unit of the last digit printed. It also
-fails if benchmark_search.py --check finds a decision that the settled stop
-changes. nightly.yml runs it.
+behind the tables in native mode and reads the numbers PYTHON.md prints. It
+fails if
+- a number differs from the value just computed by more than the tolerance
+  approved for that quantity (TOLERANCES) plus half a unit of the last digit
+  printed, where a quantity without a tolerance has none but that half;
+- a value is not finite, or a "none" or a note beside it no longer holds;
+- a spike count at a fixed seed is not the one exact mode gave (COUNTS);
+- benchmark_search.py --check finds a decision that the settled stop changes.
+nightly.yml runs it.
 
 It lists as well every number within tolerance that would print differently
-now. KNOWN holds the numbers outside their tolerance that are understood.
+now. KNOWN holds the numbers outside their tolerance that are understood, each
+for one printed value and a narrow band of computed ones.
 
-Not checked: the numbers in running text, and the tables that only sort other
-tables' rows or hold timings.
+tests/published_counts.json, the counts, comes from exact mode alone
+(--record-counts, hours). Never record it from native mode: a count that
+differs is for JJ to decide (rust-port-decisions.md, N3a).
+
+Not checked: the numbers in running text, the row and column labels, other
+people's numbers, and the tables that only sort other tables' rows or hold
+timings.
 """
 
 import argparse
+import importlib.metadata
 import json
 import math
 import os
 import pathlib
+import platform
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NamedTuple
 
 from msoaxon import Multi, Two, _fast, coincidence, models, somatic, two
@@ -42,7 +55,6 @@ TOLERANCES = {
     "rise": (0.0, 0.01),  # nS, a threshold less another
     "window": (0.0, 1.0),  # us: widths, edges, centres, half-widths
     "window, P3g": (0.0, 0.5),  # us: the Na tables'
-    "ms": (0.0, 1e-3),  # conduction times: as the windows
     "mV": (0.0, 0.06),
     "rin": (1e-3, 0.0),
     "resonance": (5e-3, 0.0),  # the input resistance and Q of resonance.py
@@ -51,16 +63,46 @@ TOLERANCES = {
     "none": (0.0, 0.0),  # no tolerance was approved: must print the same
 }
 
-# (table, row, number), counted from 1 -> why it is outside its tolerance
-_TIE = (
+
+class Known(NamedTuple):
+    """A number outside its tolerance that is understood."""
+
+    printed: float  # what PYTHON.md prints, exactly
+    low: float  # what the crate may give: a narrow band around its value
+    high: float
+    why: str
+
+
+# (table, row, number), counted from 1
+_TIE = Known(
+    *(26.1, 25.72, 25.84),
     "a tie on ap_amplitude's 1 us grid, one point being 0.31 mV: exact mode "
-    "gives 26.09 at rtol 1e-8 and 1e-10 but 25.78 at 1e-9, as native always"
+    "gives 26.09 at rtol 1e-8 and 1e-10 but 25.78 at 1e-9, as native always",
 )
 KNOWN = {
     ("dendrites", 9, 8): _TIE,
     ("dendrites, 200 ohm cm", 9, 8): _TIE,
-    ("dendrites, 200 ohm cm", 6, 4): "a ratio: 1.01495 native, 1.01502 exact",
+    ("dendrites, 200 ohm cm", 6, 4): Known(
+        *(1.02, 1.0148, 1.015), "a ratio: 1.01495 native, 1.01502 exact"
+    ),
 }
+
+# The spike counts at fixed seeds that exact mode gave (--record-counts).
+# They must be equal: "the rule is not loosened" (N3a, JJ's first ruling).
+COUNTS = REPO / "tests" / "published_counts.json"
+COUNTED = (
+    "jing_deprivation",
+    "initiation_site",
+    "event_protocols",
+    "coincidence_window",
+    "inhibition_window",
+    "axon_geometry",
+    "axon_geometry_0.5",
+    "axon_geometry_0.7",
+)
+TRIALS = (
+    30  # per delay and ITD: event_protocols.py's and inhibition_window.py's
+)
 
 SCRIPTS = {
     "na_availability": ["na_availability.py"],
@@ -90,17 +132,22 @@ SCRIPTS = {
     "benchmark_search": ["benchmark_search.py", "--check"],
 }
 
+# Beside TOLERANCES, a kind can be "±x", x being the percentage points that the
+# tolerances of its terms allow, or "change": the change in % between the two
+# numbers printed before it, which must follow from them.
 Value = tuple[float | None, str]  # the number, or None for "none"; its kind
 Row = list[Value]
 Results = dict[str, Any]  # a run's name -> its JSON
 
 
-def run_scripts(out: pathlib.Path, names: list[str]) -> list[str]:
-    """Runs the scripts in native mode; returns the names of those that fail.
+def run_scripts(
+    out: pathlib.Path, names: Iterable[str], mode: str = "native"
+) -> list[str]:
+    """Runs the scripts in one mode; returns the names of those that fail.
 
     A fall-back to another mode is an error in the scripts and their workers.
     """
-    env = dict(os.environ, MSOAXON_MODE="native")
+    env = dict(os.environ, MSOAXON_MODE=mode)
     fallback = 'error:mode="native" asked for:UserWarning'
     env["PYTHONWARNINGS"] = ",".join(
         w for w in (env.get("PYTHONWARNINGS"), fallback) if w
@@ -128,14 +175,132 @@ def run_scripts(out: pathlib.Path, names: list[str]) -> list[str]:
     return failed
 
 
-def load(out: pathlib.Path) -> Results:
+def load(out: pathlib.Path, names: Iterable[str] = SCRIPTS) -> Results:
     """Reads the JSON each script saved."""
-    files = {name: f"{args[0][:-3]}.json" for name, args in SCRIPTS.items()}
-    files["benchmark_search"] = "settled-stop_tol0.0001.json"
+    files = {name: f"{SCRIPTS[name][0][:-3]}.json" for name in names}
+    if "benchmark_search" in files:
+        files["benchmark_search"] = "settled-stop_tol0.0001.json"
     return {
         name: json.loads((out / name / file).read_text(encoding="utf-8"))
         for name, file in files.items()
     }
+
+
+# --- spike counts ----------------------------------------------------------
+
+
+def whole(x: float) -> int:
+    """A count that went through a share; it must be one.
+
+    Raises:
+        ValueError: If x is not a whole number (or not finite).
+    """
+    if not (math.isfinite(x) and abs(x - round(x)) < 1e-6):
+        raise ValueError(f"{x} is not a count")
+    return round(x)
+
+
+def counts(r: Results) -> dict[str, Any]:
+    """Every spike count and site at fixed seeds behind the tables."""
+    out: dict[str, Any] = {}
+    for x in r["jing_deprivation"]["rows"]:
+        out[f"jing_deprivation, {x['cell']}"] = [
+            *x["counts"],
+            *x["counts_above"],
+        ]
+    sites = r["initiation_site"]
+    for x in sites["sustained"]:
+        n = x["n_spikes"]
+        shares = [x[k] for k in ("ais", "node1", "node2", "other")]
+        key = f"initiation_site, {x['gE']:g}, {x['freq']:g} Hz"
+        # without a spike the shares are undefined
+        out[key] = [n, *(whole(n * s) for s in shares if n)]
+    out["initiation_site, pair"] = [x["compartment"] for x in sites["pair"]]
+    protocols = r["event_protocols"]
+    for key, x in protocols["fibres"].items():
+        if key != "delays_ms":
+            out[f"event_protocols, {key}"] = [
+                [whole(TRIALS * p) for p in repeat]
+                for repeat in x["probability"]
+            ]
+    for model in ("multi", "two"):
+        out[f"event_protocols, itd, {model}"] = [
+            whole(TRIALS * p) for p in protocols["itd"][model]["probability"]
+        ]
+    for key in ("noisy_check", "noisy_check_default_noise"):
+        x = r["coincidence_window"][key]
+        out[f"coincidence_window, {key}"] = [
+            whole(x["n_trials"] * p) for p in x["probability"]
+        ]
+    # its counts are not saved; these follow from them
+    x = r["inhibition_window"]["noisy_check"]
+    out["inhibition_window, noisy_check"] = [
+        whole(TRIALS * x["peak"]),
+        *(round(x[k], 9) for k in ("width", "centre", "centroid")),
+    ]
+    for run in ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7"):
+        for section in ("lehnert", "ld"):
+            for x in r[run][section]:
+                for detector in ("sites", "peak_sites"):
+                    out[f"{run}, {section}, {x['label']}, {detector}"] = [
+                        [d["n"], *(whole(d["n"] * d[k]) for k in SHARES)]
+                        for d in x[detector]
+                    ]
+    out["axon_geometry, myelin"] = [
+        x["sustained"] for x in r["axon_geometry"]["myelin"]["points"]
+    ]
+    return out
+
+
+SHARES = ("distal", "other")
+
+
+def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
+    """What differs between two counts(), one line each."""
+    return [
+        f"{k}: {now.get(k)} now, {exact.get(k)} in exact mode"
+        for k in sorted({*now, *exact})
+        if now.get(k) != exact.get(k)
+    ]
+
+
+def record_counts(out: pathlib.Path) -> None:
+    """Writes COUNTS from exact-mode runs of the scripts that count spikes.
+
+    Raises:
+        SystemExit: If a script fails.
+    """
+    if failed := run_scripts(out, COUNTED, "exact"):
+        sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
+    reference = {
+        "provenance": {
+            "mode": "exact",
+            "commit": subprocess.run(
+                ["git", "rev-parse", "HEAD"],  # noqa: S607
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip(),
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "versions": {
+                p: importlib.metadata.version(p)
+                for p in ("msoaxon", "numpy", "scipy")
+            },
+        },
+        "counts": counts(load(out, COUNTED)),
+    }
+    lines = [
+        f" {json.dumps(k)}: {json.dumps(v)}"
+        for k, v in reference["counts"].items()
+    ]
+    text = (
+        f'{{\n"provenance": {json.dumps(reference["provenance"], indent=1)},'
+        '\n"counts": {\n' + ",\n".join(lines) + "\n}\n}\n"
+    )
+    COUNTS.write_text(text, encoding="utf-8", newline="\n")
+    print(f"saved {COUNTS}")
 
 
 # --- the rows of each table, in the order PYTHON.md prints them ------------
@@ -175,15 +340,15 @@ def criterion(_: Results) -> Iterator[Row]:
     for cell in cells:
         height = coincidence.axon_spike_height(cell)
         row: Row = [(height, "mV"), (height / 2, "mV")]
-        for kind, percent, measure in (
+        for kind, measure in (
             (
-                *("threshold", 0.04),
+                "threshold",
                 lambda crit, c=cell: coincidence.coincident_threshold(
                     c, 0.0, criterion=crit
                 ),
             ),
             (
-                *("window", 1.0),
+                "window",
                 lambda crit, c=cell: (
                     1e3
                     * coincidence.coincidence_window(
@@ -192,7 +357,7 @@ def criterion(_: Results) -> Iterator[Row]:
                 ),
             ),
             (
-                *("threshold", 0.04),
+                "threshold",
                 lambda crit, c=cell: somatic.rheobase_current(
                     c, criterion=crit
                 ),
@@ -202,7 +367,7 @@ def criterion(_: Results) -> Iterator[Row]:
                 measure(x)
                 for x in (coincidence.FACTOR, coincidence.Relative(0.5))
             )
-            row += [(a, kind), (b, kind), (100 * (b / a - 1), f"±{percent}")]
+            row += [(a, kind), (b, kind), (100 * (b / a - 1), "change")]
         yield row
 
 
@@ -231,18 +396,56 @@ def somatic_spike(r: Results) -> Iterator[Row]:
 
 
 def resonance(r: Results) -> Iterator[Row]:
-    """The published five of resonance.py's seven arms."""
+    """The published five of resonance.py's seven arms, and their notes."""
     for arm in list(r["resonance"]["results"].values())[:5]:
         row: Row = [(arm["rin"]["rin_steady"], "resonance")]
-        sub = arm["subthreshold"]
+        sub, spike, epsg = (arm[k] for k in ("subthreshold", "spike", "epsg"))
+        q = (sub["q"], "resonance")
         if sub["resonant"]:
-            row += [(sub["f_res"], "Hz"), (sub["q"], "resonance")]
+            row += [(sub["f_res"], "Hz"), q]
         else:
-            row.append((None, "count"))
-        for key, kind in (("spike", "Hz"), ("epsg", "train Hz")):
-            best = arm[key]["f_best"] if arm[key]["resonant"] else None
-            row.append((best, kind))
+            row += [(None, "Hz"), *([] if sub["q"] == 1.0 else [q])]
+        f = (spike["f_best"], "Hz")
+        if spike["resonant"]:
+            row.append(f)
+        else:
+            row.append((None, "Hz"))
+            if not spike["at_edge"]:
+                # the dip's tolerance is 5e-3 of a threshold ratio near 1
+                row += [(100 * (spike["dip"] - 1), "±0.5"), f]
+        best = (epsg["f_best"], "train Hz")
+        if epsg["resonant"]:
+            row.append(best)
+        else:
+            row.append((None, "Hz"))
+            if epsg["f_best"] == epsg["freqs"][-1]:
+                row.append((epsg["f_best"], "count"))
         yield row
+
+
+def resonance_words(r: Results) -> Iterator[list[str]]:
+    """What resonance()'s cells say around their numbers."""
+    for arm in list(r["resonance"]["results"].values())[:5]:
+        sub, spike, epsg = (arm[k] for k in ("subthreshold", "spike", "epsg"))
+        low_pass = "none (low-pass)" if sub["q"] == 1.0 else "none (Q #)"
+        if not spike["at_edge"]:
+            rises = "none (#% dip at # Hz)"
+        elif spike["f_best"] == spike["freqs"][0]:
+            rises = "none (rises with frequency)"
+        else:
+            rises = "none (falls to # Hz)"
+        if epsg["f_best"] == epsg["freqs"][-1]:
+            falls = "none (falls to # Hz)"
+        elif max(epsg["thresholds"]) <= 1.005 * min(epsg["thresholds"]):
+            falls = "none (flat)"
+        else:
+            falls = "a minimum inside the range"
+        yield [
+            "# MΩ",
+            "# Hz, #" if sub["resonant"] else low_pass,
+            "# Hz" if spike["resonant"] else rises,
+            "# Hz" if epsg["resonant"] else falls,
+        ]
 
 
 def na_availability(model: str) -> Callable[[Results], Iterator[Row]]:
@@ -251,7 +454,8 @@ def na_availability(model: str) -> Callable[[Results], Iterator[Row]]:
     def rows(r: Results) -> Iterator[Row]:
         for c in r["na_availability"][model]:
             spikes = c["spike_amplitude_mV"]
-            if None in spikes.values():  # no inflection: the peaks instead
+            if None in spikes.values():  # the peaks, where none inflects:
+                # na_availability_words() rejects a mixture
                 spikes = c["spike_peak_above_rest_mV"]
             yield [
                 (100 * c["inactivated"], "count"),
@@ -263,6 +467,21 @@ def na_availability(model: str) -> Callable[[Results], Iterator[Row]]:
             ]
 
     return rows
+
+
+def na_availability_words(model: str) -> Callable[[Results], Iterator[Any]]:
+    """Whether each stimulus's spike has an inflection (P3g)."""
+
+    def words(r: Results) -> Iterator[list[str | None]]:
+        for c in r["na_availability"][model]:
+            none = [x is None for x in c["spike_amplitude_mV"].values()]
+            if all(none):
+                text = "no inflection (peak # / # / #)"
+            else:
+                text = " / ".join("none" if x else "#" for x in none) + " mV"
+            yield [None] * 5 + [text]
+
+    return words
 
 
 def fibres(r: Results) -> Iterator[Row]:
@@ -319,11 +538,26 @@ def inhibition(r: Results) -> Iterator[Row]:
 
 
 def jing(r: Results) -> Iterator[Row]:
-    """The single-spike and repetitive thresholds."""
+    """The thresholds, and the spikes at each step."""
     for x in r["jing_deprivation"]["rows"]:
         yield [
             (x["single_pA"], "threshold"),
             (x["repetitive_pA"], "threshold"),
+            (max(x["counts"]), "count"),
+            *((n, "count") for n in x["counts_above"]),
+        ]
+
+
+def jing_words(r: Results) -> Iterator[list[str]]:
+    """What jing()'s cells say around their numbers."""
+    for x in r["jing_deprivation"]["rows"]:
+        same = len(set(x["counts"])) == 1
+        yield [
+            "#",
+            "none" if x["repetitive_pA"] is None else "#",
+            "# at every step" if same else "not the same at every step",
+            "# / # / #",
+            x["type"],
         ]
 
 
@@ -406,7 +640,7 @@ def geometry(section: str) -> Callable[[Results], Iterator[Row]]:
                 (x["rheobase"], "threshold"),
                 *((v, "mV") for v in x["somatic_spike"]),
                 (x["window_us"], "window"),
-                (x["conduction_ms"], "ms"),
+                (x["conduction_ms"], "none"),
                 (x["speed_m_s"], "none"),
             ]
 
@@ -427,7 +661,7 @@ def sites(section: str, detector: str) -> Callable[[Results], Iterator[Row]]:
             if detector == "sites":
                 row: Row = [(x["lead"], "none")]
             else:
-                row = [(1e3 * x["node_step_ms"], "window")]
+                row = [(1e3 * x["node_step_ms"], "none")]
             for drive in x[detector]:
                 row += [(drive["n"], "count"), *shares(drive)]
             yield row
@@ -488,7 +722,7 @@ def myelin(r: Results) -> Iterator[Row]:
             (x["threshold"], "threshold"),
             (x["conducted"], "threshold"),
             (x["last_peak"], "mV"),
-            (x["conduction_ms"], "ms"),
+            (x["conduction_ms"], "none"),
             (x["sustained"], "count"),
         ]
 
@@ -508,6 +742,8 @@ class Table(NamedTuple):
     columns: slice = slice(1, None)  # the cells that hold results
     skip: int = 0  # rows of other people's numbers at the top
     nth: int | None = None  # which of two with this header, from 0
+    # what each cell in columns says with # for its numbers; None: anything
+    words: Callable[[Results], Iterator[list[str | None]]] | None = None
 
 
 TABLES = [
@@ -516,23 +752,29 @@ TABLES = [
     Table("spike criterion", "| Model | Spike height", criterion),
     Table("initiation site", "| `gE` | 200 Hz", initiation),
     Table("somatic spike", "| Somatic spike amplitude", somatic_spike),
-    Table("resonance", "| | R_in (steady)", resonance, skip=1),
+    Table(
+        *("resonance", "| | R_in (steady)", resonance),
+        skip=1,
+        words=resonance_words,
+    ),
     Table(
         "Na availability, 45-compartment",
         "| 45-compartment: rest",
         na_availability("45-compartment"),
+        words=na_availability_words("45-compartment"),
     ),
     Table(
         "Na availability, 2-compartment",
         "| 2-compartment: rest",
         na_availability("2-compartment"),
+        words=na_availability_words("2-compartment"),
     ),
     Table("fibre drive", "| model | fibres/side", fibres, slice(2, None)),
     Table("pre-pulse", "| model | pre-pulse", prepulse, slice(2, None)),
     Table("EPSC trains", "| model | rate", trains, slice(2, None)),
     Table("ITD sweep", "| model | peak", itd),
     Table("inhibition window", "| dt_inh", inhibition),
-    Table("Jing et al.", "| Cell | gKHT2", jing, slice(2, 4)),
+    Table("Jing et al.", "| Cell | gKHT2", jing, slice(2, 7), words=jing_words),
     Table("dendrites", "| | Lumped | Dendrites", dendrites, slice(1, 4)),
     Table("dendrites, 200 ohm cm", "| | Totals conserved, 100", resistivity),
     *(
@@ -576,13 +818,19 @@ class Printed(NamedTuple):
 
 
 def printed(cell: str) -> list[Printed | None]:
-    """The numbers in a cell; [None] if it says that there is none."""
-    if cell.startswith(("none", "no spikes")):
-        return [None]
+    """The numbers in a cell; first None if it says that there is none."""
     found = [
         m.group().replace("\N{MINUS SIGN}", "-") for m in NUMBER.finditer(cell)
     ]
-    return [Printed(float(x), len(x.partition(".")[2])) for x in found]
+    none: list[Printed | None] = (
+        [None] if cell.startswith(("none", "no spikes")) else []
+    )
+    return none + [Printed(float(x), len(x.partition(".")[2])) for x in found]
+
+
+def skeleton(cell: str) -> str:
+    """The cell with # for each number."""
+    return NUMBER.sub("#", cell.replace("**", "").replace("`", ""))
 
 
 def table_rows(
@@ -617,9 +865,65 @@ def allowed(kind: str, value: float) -> float:
 class Finding(NamedTuple):
     """A printed number that the crate no longer prints."""
 
-    where: tuple[str, int, int]  # table, row and number, from 1
+    # table, row and number, from 1; number 0 is the words of a cell
+    where: tuple[str, int, int]
     text: str
-    outside: bool  # beyond the tolerance
+    outside: bool  # beyond the tolerance, and not KNOWN
+
+
+Term = tuple[Printed | None, Value]  # what is printed, and what is computed
+
+
+def judge(
+    term: Term, before: list[Term], known: Known | None
+) -> tuple[str, bool] | None:
+    """Holds one printed number to the computed one.
+
+    Args:
+        term: The number.
+        before: Those before it in its row, which a "change" is taken from.
+        known: Its entry in KNOWN.
+
+    Returns:
+        None if it would print the same, else (what differs, whether it is
+        outside the tolerance).
+
+    Raises:
+        ValueError: If a "change" has no two numbers before it.
+    """
+    old, (new, kind) = term
+    if old is None or new is None or not math.isfinite(new):
+        # an infinity or a NaN is never right, also where none is printed
+        if old is None and new is None:
+            return None
+        return f"{old and old.value} printed, {new} computed", True
+    half = 0.5 * 10**-old.digits
+    if kind == "change":
+        terms = [(x, k) for x, (_, k) in before[-2:] if x is not None]
+        if len(terms) != 2:
+            raise ValueError(f"nothing to take the change {old.value}% from")
+        (a, _), (b, _) = terms
+        implied = 100 * (b.value / a.value - 1)
+        rounding = sum(50 * 10**-x.digits / x.value for x in (a, b))
+        if abs(implied - old.value) > rounding + half:
+            text = f"{old.value}% printed, but {implied:.3g}% by its terms"
+            return text, True
+        limit = sum(100 * allowed(k, x.value) / x.value for x, k in terms)
+    else:
+        limit = allowed(kind, old.value)
+    now = f"{new:.{old.digits}f}"
+    if float(now) == old.value:
+        return None
+    text = (
+        f"{old.value:.{old.digits}f} printed, {now} now ({new:.6g}; "
+        f"{kind}, tolerance {limit:.3g})"
+    )
+    # the last term: the rounding of the sum itself
+    outside = abs(new - old.value) > limit + half + 1e-9 * abs(new)
+    if known and outside and old.value == known.printed:
+        outside = not known.low <= new <= known.high
+        text += f": known, {known.why}"
+    return text, outside
 
 
 def compare(
@@ -628,7 +932,7 @@ def compare(
     """Compares one table; returns how many numbers it has, and the findings.
 
     Raises:
-        ValueError: If the table and the results do not have the same shape.
+        ValueError: If the table and the results differ in rows.
     """
     body = table_rows(page, table.header, table.nth)[table.skip :]
     computed = list(table.rows(results))
@@ -636,33 +940,27 @@ def compare(
         raise ValueError(
             f"{table.name}: {len(body)} rows printed, {len(computed)} computed"
         )
-    count, findings = 0, []
+    count, findings = 0, list[Finding]()
+    if table.words is not None:
+        for i, (cells, row) in enumerate(
+            zip(body, table.words(results), strict=True), 1
+        ):
+            for cell, want in zip(cells[table.columns], row, strict=True):
+                if want is not None and skeleton(cell) != want:
+                    text = f"{cell!r} printed, but {want!r} now"
+                    findings.append(Finding((table.name, i, 0), text, True))
     for i, (cells, row) in enumerate(zip(body, computed, strict=True), 1):
         shown = [x for c in cells[table.columns] for x in printed(c)]
+        count += len(shown)
         if len(shown) != len(row):
-            raise ValueError(
-                f"{table.name}, row {i}: {len(shown)} numbers printed, "
-                f"{len(row)} computed"
-            )
-        for j, (old, (new, kind)) in enumerate(zip(shown, row, strict=True), 1):
-            count += 1
+            text = f"{len(shown)} numbers printed, {len(row)} computed"
+            findings.append(Finding((table.name, i, 0), text, True))
+            continue
+        terms = list(zip(shown, row, strict=True))
+        for j, term in enumerate(terms, 1):
             where = (table.name, i, j)
-            if old is None or new is None or math.isnan(new):
-                if not (old is None and new is None):
-                    text = f"{old and old.value} printed, {new} computed"
-                    findings.append(Finding(where, text, True))
-                continue
-            now = f"{new:.{old.digits}f}"
-            if float(now) == old.value:
-                continue
-            limit = allowed(kind, old.value)
-            # the last term: the rounding of the sum itself
-            margin = limit + 0.5 * 10**-old.digits + 1e-9 * abs(new)
-            text = (
-                f"{old.value:.{old.digits}f} printed, {now} now ({new:.6g}; "
-                f"{kind}, tolerance {limit:.3g})"
-            )
-            findings.append(Finding(where, text, abs(new - old.value) > margin))
+            if found := judge(term, terms[: j - 1], KNOWN.get(where)):
+                findings.append(Finding(where, *found))
     return count, findings
 
 
@@ -686,7 +984,17 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--reuse", action="store_true", help="compare what --out-dir holds"
     )
+    ap.add_argument(
+        "--record-counts",
+        action="store_true",
+        help=f"write {COUNTS.name} from exact-mode runs (hours), and stop",
+    )
     a = ap.parse_args(argv)
+    if a.record_counts:
+        out = pathlib.Path(a.out_dir).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        record_counts(out)
+        return
     if _fast.effective("native") != "native":
         print("native mode cannot run here: uv sync --extra fast")
         sys.exit(2)
@@ -697,19 +1005,21 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    total, bad = 0, 0
+    total = 0
+    exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
+    changed = changed_counts(counts(results), exact)
+    for line in changed:
+        print(f"a spike count changed: {line}")
+    bad = len(changed)
     for table in TABLES:
         n, findings = compare(table, page, results)
         total += n
-        outside = [f for f in findings if f.outside and f.where not in KNOWN]
+        outside = [f for f in findings if f.outside]
         bad += len(outside)
         print(f"{table.name}: {n} numbers, {len(outside)} outside")
         for f in findings:
-            label = "within tolerance"
-            if f.outside:
-                label = KNOWN.get(f.where, "OUTSIDE")
             _, i, j = f.where
-            print(f"  row {i}, number {j}: {f.text}: {label}")
+            print(f"  row {i}, number {j}: {f.text}{': OUTSIDE' * f.outside}")
     flips = flipped(results)
     print(f"{total} numbers, {bad} outside; {flips} decisions changed")
     if bad or flips:

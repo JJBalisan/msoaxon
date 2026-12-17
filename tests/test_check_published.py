@@ -3,6 +3,7 @@
 The comparison with real runs is nightly.yml's `published` job.
 """
 
+import json
 import math
 
 import pytest
@@ -44,7 +45,7 @@ def test_numbers_are_read_with_their_sign_and_digits(check):
     ]
     assert values("+0.21") == [(0.21, 2)]
     assert values("no inflection (peak 23.8 / 30.1)") == [(23.8, 1), (30.1, 1)]
-    assert values("none (falls to 800 Hz)") == [None]
+    assert values("none (falls to 800 Hz)") == [None, (800, 0)]
     assert values("no spikes") == [None]
     assert values("—") == values("") == []
 
@@ -55,11 +56,11 @@ def rows_now(th=48.01, spike=-7.4, b=47.8):
         [
             (th, "threshold"),
             (48.81, "threshold"),
-            (1.7, "±0.04"),
+            (1.7, "change"),
             (spike, "mV"),
             (13.3, "mV"),
         ],
-        [(b, "threshold"), (None, "Hz")],
+        [(b, "threshold"), (None, "Hz"), (1.0, "count")],
     ]
 
 
@@ -68,7 +69,7 @@ def compare(check, rows):
 
 
 def test_equal_numbers_give_no_finding(check):
-    assert compare(check, rows_now()) == (7, [])
+    assert compare(check, rows_now()) == (8, [])
 
 
 @pytest.mark.parametrize(
@@ -90,7 +91,7 @@ def test_a_changed_number_is_found(check, now, where, outside):
     assert finding.outside == outside
 
 
-@pytest.mark.parametrize("b", [None, math.nan])
+@pytest.mark.parametrize("b", [None, math.nan, math.inf, -math.inf])
 def test_a_number_that_became_none_is_outside(check, b):
     _, (finding,) = compare(check, rows_now(b=b))
     assert finding.where == ("t", 2, 1) and finding.outside
@@ -99,8 +100,9 @@ def test_a_number_that_became_none_is_outside(check, b):
 def test_a_different_shape_is_an_error(check):
     with pytest.raises(ValueError, match="2 rows printed, 1 computed"):
         compare(check, rows_now()[:1])
-    with pytest.raises(ValueError, match="row 2: 2 numbers printed, 1"):
-        compare(check, [rows_now()[0], [(47.8, "threshold")]])
+    _, (finding,) = compare(check, [rows_now()[0], [(47.8, "threshold")]])
+    assert finding.where == ("t", 2, 0) and finding.outside
+    assert finding.text == "3 numbers printed, 1 computed"
 
 
 def test_every_table_is_found_on_the_page(check):
@@ -109,12 +111,6 @@ def test_every_table_is_found_on_the_page(check):
         body = check.table_rows(page, t.header, t.nth)[t.skip :]
         for cells in body:
             assert any(check.printed(c) for c in cells[t.columns]), t.name
-    sizes = {
-        t.name: len(check.table_rows(page, t.header, t.nth))
-        for t in check.TABLES
-    }
-    for name, row, _ in check.KNOWN:
-        assert row <= sizes[name]
     with pytest.raises(ValueError, match="0 tables"):
         check.table_rows(page, "| no such table")
     with pytest.raises(ValueError, match="2 tables"):
@@ -129,34 +125,231 @@ def test_the_second_of_two_tables(check):
     assert (first[2][1], second[2][1]) == ("47.8 nS", "46.9 nS")
 
 
-def results(check, monkeypatch, tmp_path, flips, now):
-    """Makes main() compare one made-up table."""
-    page = tmp_path / "PYTHON.md"
-    page.write_text(PAGE, encoding="utf-8")
-    saved = {"benchmark_search": {"total": {"mismatches": flips}}}
-    monkeypatch.setenv("MSOAXON_MODE", "native")  # main sets it: undo that
-    monkeypatch.setattr(check, "REPO", tmp_path)
-    monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
-    monkeypatch.setattr(check, "load", lambda _: saved)
-    monkeypatch.setattr(
-        check, "TABLES", [table(check, rows_now(**now), skip=1)]
-    )
-    return ["--reuse", "--out-dir", str(tmp_path)]
+def exits(check, args):
+    """main()'s exit status."""
+    try:
+        check.main(args)
+    except SystemExit as e:
+        return e.code
+    return 0
 
 
-def test_the_exit_status(check, monkeypatch, tmp_path, capsys):
-    args = results(check, monkeypatch, tmp_path, 0, {"th": 48.02})
-    check.main(args)
+@pytest.fixture
+def run(check, monkeypatch, tmp_path):
+    """Returns a function that runs main() on made-up results."""
+
+    def call(tables, saved, page=None, flips=0, counts=None, exact=None):
+        if page is not None:
+            monkeypatch.setattr(check, "REPO", tmp_path)
+            (tmp_path / "PYTHON.md").write_text(page, encoding="utf-8")
+        reference = tmp_path / "counts.json"
+        reference.write_text(json.dumps({"counts": exact or counts or {}}))
+        saved = saved | {"benchmark_search": {"total": {"mismatches": flips}}}
+        monkeypatch.setenv("MSOAXON_MODE", "native")  # main sets it: undo that
+        monkeypatch.setattr(check, "COUNTS", reference)
+        monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
+        monkeypatch.setattr(check, "load", lambda _: saved)
+        monkeypatch.setattr(check, "counts", lambda _: counts or {})
+        monkeypatch.setattr(check, "TABLES", tables)
+        return exits(check, ["--reuse", "--out-dir", str(tmp_path)])
+
+    return call
+
+
+def test_the_exit_status(check, run, capsys):
+    def status(now, **kw):
+        return run([table(check, rows_now(**now), skip=1)], {}, PAGE, **kw)
+
+    assert status({"th": 48.02}) == 0
     assert "48.01 printed, 48.02 now" in capsys.readouterr().out
-    args = results(check, monkeypatch, tmp_path, 1, {})
-    with pytest.raises(SystemExit, match="1"):
-        check.main(args)
-    args = results(check, monkeypatch, tmp_path, 0, {"th": 49.0})
-    with pytest.raises(SystemExit, match="1"):
-        check.main(args)
-    monkeypatch.setattr(check, "KNOWN", {("t", 1, 1): "understood"})
-    check.main(args)
-    assert "understood" in capsys.readouterr().out
+    assert status({}, flips=1) == 1
+    assert status({"th": 49.0}) == 1
+    assert status({"th": math.inf}) == 1
+
+
+def test_a_known_number_is_bound_to_its_values(check, run, monkeypatch):
+    def status(now, page=PAGE):
+        return run([table(check, rows_now(th=now), skip=1)], {}, page)
+
+    known = check.Known(48.01, 48.9, 49.1, "understood")
+    monkeypatch.setattr(check, "KNOWN", {("t", 1, 1): known})
+    assert status(49.0) == 0
+    assert status(49.2) == 1  # the crate moved on
+    assert status(math.nan) == 1
+    assert status(49.0, PAGE.replace("48.01", "999.1")) == 1
+
+
+def test_a_change_must_follow_from_its_terms(check, run):
+    tables = [table(check, rows_now(), skip=1)]
+    assert run(tables, {}, PAGE) == 0
+    for wrong in ("+1.8%", "+1.5%", "−1.7%", "+2.7%"):
+        assert run(tables, {}, PAGE.replace("+1.7%", wrong)) == 1
+
+
+def test_the_known_numbers_are_on_the_page(check):
+    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    tables = {t.name: t for t in check.TABLES}
+    for (name, row, number), known in check.KNOWN.items():
+        t = tables[name]
+        cells = check.table_rows(page, t.header, t.nth)[t.skip :][row - 1]
+        shown = [x for c in cells[t.columns] for x in check.printed(c)]
+        assert shown[number - 1].value == known.printed
+
+
+def test_one_changed_trial_fails(run):
+    exact = {"fibres": [[4, 3, 8]], "sites": [[80, 29, 1]]}
+    assert run([], {}, counts=exact) == 0
+    for now in (
+        {**exact, "fibres": [[4, 3, 9]]},
+        {"fibres": exact["fibres"]},
+        {**exact, "new": [1]},
+    ):
+        assert run([], {}, counts=now, exact=exact) == 1
+
+
+def test_a_share_that_is_no_count_is_an_error(check):
+    assert check.whole(30 * (7 / 30)) == 7
+    for bad in (7.4, math.nan, math.inf):
+        with pytest.raises(ValueError, match="not a count"):
+            check.whole(bad)
+
+
+def only(check, *names):
+    return [t for t in check.TABLES if t.name in names]
+
+
+def jing_rows():
+    return [
+        {
+            "single_pA": single,
+            "repetitive_pA": None,
+            "counts": [0] * 7,
+            "counts_above": [1, 1, 1],
+            "type": "phasic",
+        }
+        for single in (5091.0, 5226.0, 4263.0)
+    ]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        {"counts": [0] * 6 + [1]},
+        {"counts": [1] * 7},
+        {"counts_above": [1, 2, 1]},
+        {"type": "tonic"},
+        {"repetitive_pA": 1250.0},
+    ],
+)
+def test_jings_spike_counts_are_checked(check, run, fault):
+    rows = jing_rows()
+    tables = only(check, "Jing et al.")
+    assert run(tables, {"jing_deprivation": {"rows": rows}}) == 0
+    rows[1] |= fault
+    assert run(tables, {"jing_deprivation": {"rows": rows}}) == 1
+
+
+def resonance_arms():
+    """Results that print as the page's five rows do."""
+
+    def arm(rin, sub, spike, epsg):
+        def scan(x, f_low, f_high):
+            f, dip, at_edge, resonant = x
+            return {
+                "f_best": f,
+                "dip": dip,
+                "at_edge": at_edge,
+                "resonant": resonant,
+                "freqs": [f_low, f_high],
+                "thresholds": [dip, 1.0],
+            }
+
+        f_res, q = sub
+        return {
+            "rin": {"rin_steady": rin},
+            "subthreshold": {
+                "f_res": f_res,
+                "q": q,
+                "resonant": f_res is not None,
+            },
+            "spike": scan(spike, 100.0, 800.0),
+            "epsg": scan(epsg, 100.0, 800.0),
+        }
+
+    def peak(f):
+        return (f, 2.0, False, True)
+
+    return {
+        "a": arm(2.48, (363.0, 2.79), peak(428.0), peak(430.0)),
+        "b": arm(2.43, (367.0, 2.82), peak(439.0), peak(446.0)),
+        "c": arm(
+            *(9.12, (None, 1.0), (100.0, 1.0, True, False)),
+            (800.0, 1.28, True, False),
+        ),
+        "d": arm(
+            *(2.64, (None, 1.0012), (154.0, 1.0227, False, False)),
+            (100.0, 1.0, True, False),
+        ),
+        "e": arm(2.42, (355.0, 2.76), peak(429.0), peak(420.0)),
+    }
+
+
+@pytest.mark.parametrize(
+    "arm,scan,fault",
+    [
+        ("d", "subthreshold", {"q": 1.2}),
+        ("d", "spike", {"dip": 1.06}),
+        ("d", "spike", {"f_best": 200.0}),
+        ("d", "spike", {"at_edge": True}),
+        ("d", "epsg", {"thresholds": [1.0, 1.3]}),
+        ("c", "subthreshold", {"q": 1.1}),
+        ("c", "spike", {"f_best": 800.0}),
+        ("c", "epsg", {"f_best": 700.0}),
+        ("a", "spike", {"resonant": False}),
+        ("c", "epsg", {"resonant": True}),
+    ],
+)
+def test_resonances_notes_are_checked(check, run, arm, scan, fault):
+    arms = resonance_arms()
+    tables = only(check, "resonance")
+    assert run(tables, {"resonance": {"results": arms}}) == 0
+    arms[arm][scan] |= fault
+    assert run(tables, {"resonance": {"results": arms}}) == 1
+
+
+def na_cells():
+    """Results that print as the 45-compartment table does."""
+    shown = [
+        (0.33, 3793, 2.43, 572, 200, (7.2, 13.1, 17.8), True),
+        (0.76, 4405, 2.39, 561, 193, (23.8, 30.1, 38.9), False),
+        (0.64, 5602, 0.57, 328, 132, (15.8, 21.0, 29.2), False),
+        (0.92, 6835, 0.56, 317, 127, (15.0, 19.1, 26.2), False),
+    ]
+    keys = ("inactivated", "rheobase_pA", "rin_steady_MOhm")
+    keys += ("epsp_half_width_us", "window_3pct_us")
+    return [
+        dict(zip(keys, row[:5], strict=True))
+        | {
+            "spike_amplitude_mV": {
+                k: v if row[6] else None
+                for k, v in zip("123", row[5], strict=True)
+            },
+            "spike_peak_above_rest_mV": dict(zip("123", row[5], strict=True)),
+        }
+        for row in shown
+    ]
+
+
+@pytest.mark.parametrize(
+    "row,fault", [(1, {"1": 8.0}), (0, {"2": None}), (3, {"3": 1.0})]
+)
+def test_the_inflection_of_each_stimulus_is_checked(check, run, row, fault):
+    cells = na_cells()
+    tables = only(check, "Na availability, 45-compartment")
+    saved = {"na_availability": {"45-compartment": cells}}
+    assert run(tables, saved) == 0
+    cells[row]["spike_amplitude_mV"] |= fault
+    assert run(tables, saved) == 1
 
 
 def test_it_refuses_to_run_without_native_mode(check, monkeypatch):
