@@ -3,16 +3,20 @@
 """
 
 import dataclasses
+import inspect
 
 import numpy as np
 import pytest
 
 from msoaxon import (
+    Multi,
+    _bisect,
     _common,
     _dispatch,
     coincidence,
     constants as C,
     multi,
+    somatic,
     synaptic,
     two,
 )
@@ -328,3 +332,49 @@ def test_bundle_arrays_are_read_only(bundle):
         assert not a.flags.writeable
         with pytest.raises(ValueError, match="read-only"):
             a[...] = 0
+
+
+def test_describe_names_every_membrane_setting():
+    """A setting left out of the message would hide why a cell fires (#302)."""
+    other = {
+        "morph": None,
+        "axon_rest": -67.0,
+        "rebalance_rest": True,
+        "klt_to_leak": "chord",
+        "soma_na_vhalf": -70.0,
+        "ih_vhalf": -70.0,
+        "na_act_vhalf": -40.0,
+        "dendrite_klt_scale": 0.5,
+        "temperature": 34.0,
+        "ih_tau_fit": multi.C.IH_TAU_DORSAL_BAUMANN_2013[:3] + (700.0,),
+        "kht_vhalf": -20.0,
+        "kht_power": 2,
+        "kht_tau": 1.0,
+    }
+    knobs = inspect.signature(multi.membrane).parameters
+    d = multi.with_dendrites()
+
+    def text(**kw):
+        m = multi.membrane(-68.0, morph=d, **kw)
+        return _dispatch.describe("multi", 3, -68.0, mem=m)
+
+    for name in set(knobs) - {"v0", "morph"}:
+        value = other.get(name, 1.5)
+        base = {"rebalance_rest": True} if name == "axon_rest" else {}
+        assert text(**base, **{name: value}) != text(**base), name
+    both = text(ais_cap_scale=1.5, ais_leak_scale=2.0, klt_to_leak="slope")
+    assert both.endswith(
+        "ais_cap_scale=1.5, ais_leak_scale=2.0, klt_to_leak='slope')"
+    )
+
+
+def test_a_firing_cell_with_m_current_raises_the_documented_error():
+    cell = Multi(
+        membrane={
+            "soma_klt_scale": 0.0,
+            "ais_klt_scale": 0.0,
+            "ais_m_density": 0.01,
+        }
+    )
+    with pytest.raises(_bisect.FiresWithoutInputError, match="kv7="):
+        somatic.rheobase_current(cell)

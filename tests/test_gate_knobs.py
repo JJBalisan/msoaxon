@@ -380,3 +380,28 @@ def test_the_error_for_a_plain_morphology_says_what_to_pass():
         multi.mso_axon(
             "step", 2, 4, 0.0, 3, "active-full", 3, -68.0, 1, mem=a, morph=D
         )
+
+
+@pytest.mark.parametrize("name", ["ais_cap_scale", "ais_leak_scale"])
+def test_a_second_ais_scale_is_refused(name):
+    """It was applied twice without a word (#304)."""
+    a = multi.membrane(-68.0, **{name: 1.5})
+    with pytest.raises(ValueError, match=name):
+        multi.membrane(-68.0, morph=a.morph, **{name: 1.5})
+    again = multi.membrane(-68.0, morph=a.morph, ih_density_scale=2.0)
+    with pytest.raises(ValueError, match=name):  # nested in another key
+        multi.membrane(-68.0, morph=again.morph, **{name: 1.5})
+    np.testing.assert_array_equal(again.morph.cap, a.morph.cap)
+    np.testing.assert_array_equal(again.morph.g_lk, a.morph.g_lk)
+
+
+@pytest.mark.parametrize("kind", ["chord", "slope"])
+def test_a_second_klt_to_leak_is_refused(kind):
+    """The leak was in twice (#304)."""
+    a = multi.membrane(-68.0, klt_to_leak=kind, ais_cap_scale=1.5)
+    with pytest.raises(ValueError, match="klt_to_leak"):
+        multi.membrane(-68.0, morph=a.morph, klt_to_leak=kind)
+    t, _ = multi.mso_axon(
+        "step", 2, 4, 0.0, 3, "active-full", 3, -68.0, 1, mem=a, morph=a.morph
+    )
+    assert t[-1] == 3

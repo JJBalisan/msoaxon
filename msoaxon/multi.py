@@ -21,7 +21,7 @@ import math
 import types
 import warnings
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import optimize, sparse
@@ -1012,8 +1012,14 @@ def _klt_to_leak(
 
     Raises:
         ValueError: For "slope", if the slope conductance of KLT at v0
-            (at v_rest, if given) is not positive (well below E_K).
+            (at v_rest, if given) is not positive (well below E_K), or
+            if morph's leak already holds KLT (#304).
     """
+    if _held(morph.key).klt_to_leak:
+        raise ValueError(
+            "morph already holds klt_to_leak's leak; build from the "
+            "original morphology, or pass the first membrane as mem="
+        )
     V = np.full(morph.n, v0) if v_rest is None else v_rest
 
     def current(v: np.ndarray) -> np.ndarray:
@@ -1072,24 +1078,41 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             raise ValueError(f"{name} must be > 0, got {value}")
 
 
-def _applied_scales(key: Any) -> tuple[float, float]:
-    """Returns the h and conductance scales a morphology key already holds.
+class _Held(NamedTuple):
+    """The membrane() settings a morphology already holds (_held)."""
+
+    ih_density_scale: float = 1.0
+    conductance: float = 1.0  # the temperature's Q10 factor
+    ais_cap_scale: float = 1.0
+    ais_leak_scale: float = 1.0
+    klt_to_leak: str | None = None
+
+
+def _held(key: Any) -> _Held:
+    """Returns the membrane() settings a morphology key already holds.
 
     Args:
-        key: Morphology.key, in which _scale_channels and klt_to_leak nest
-            the key they copied from.
+        key: Morphology.key, in which _scale_channels, _scale_ais and
+            klt_to_leak nest the key they copied from.
 
     Returns:
-        (ih_density_scale, conductance), each 1.0 if none was applied.
+        The settings, each at its default if it was not applied.
     """
-    ih, conductance = 1.0, 1.0
-    if isinstance(key, tuple):
-        if key and key[0] == "channels":
-            ih, conductance = float(key[2]), float(key[4])
-        for item in key:
-            inner_ih, inner_c = _applied_scales(item)
-            ih, conductance = ih * inner_ih, conductance * inner_c
-    return ih, conductance
+    own = _Held()
+    if not isinstance(key, tuple):
+        return own
+    if key and key[0] == "channels":
+        own = _Held(float(key[2]), float(key[4]))
+    elif key and key[0] == "ais":
+        own = _Held(ais_cap_scale=key[2], ais_leak_scale=key[3])
+    elif key and key[0] == "klt_to_leak":
+        own = _Held(klt_to_leak=key[1])
+    for inner in map(_held, key):
+        own = _Held(
+            *(a * b for a, b in zip(own[:4], inner[:4], strict=True)),
+            own.klt_to_leak or inner.klt_to_leak,
+        )
+    return own
 
 
 def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
@@ -1128,13 +1151,13 @@ def _scale_channels(
             already holds an h scale and another is asked for: the new
             membrane's gates or densities would not match it.
     """
-    held_ih, held_conductance = _applied_scales(morph.key)
-    if held_conductance != 1.0:
+    held = _held(morph.key)
+    if held.conductance != 1.0:
         raise ValueError(
             "morph already holds a temperature's densities; build from the "
             "original morphology, or pass the first membrane as mem="
         )
-    if held_ih != 1.0 and ih_density_scale != 1.0:
+    if held.ih_density_scale != 1.0 and ih_density_scale != 1.0:
         raise ValueError(
             "morph already holds an ih_density_scale; build from the "
             "original morphology"
@@ -1376,7 +1399,10 @@ def membrane(
             underflows to zero, an M density is negative or not finite,
             an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
             a kht_* setting is out of range (C.gate_fits), or
-            soma_kht_density is negative or not finite.
+            soma_kht_density is negative or not finite, or morph already
+            holds a temperature's densities, or a klt_to_leak,
+            ih_density_scale, ais_cap_scale or ais_leak_scale that is
+            asked for again and would apply twice.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1640,9 +1666,19 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
 
     Returns:
         morph itself when both are 1, else a copy with its own key.
+
+    Raises:
+        ValueError: If morph already holds a scale that is asked for.
     """
     if cap == 1.0 and leak == 1.0:
         return morph
+    held = _held(morph.key)
+    for name, value in (("ais_cap_scale", cap), ("ais_leak_scale", leak)):
+        if value != 1.0 and getattr(held, name) != 1.0:
+            raise ValueError(
+                f"morph already holds an {name}; build from the original "
+                "morphology"
+            )
     ais = np.asarray(morph.labels) == "AIS"
     return dataclasses.replace(
         morph,

@@ -1727,7 +1727,8 @@ def bilateral_probability(
     4 fibres of 37 nS per side with a 0.32 ms Gaussian jitter (the
     excitatory jitter Myoga et al 2014 used for their probability
     curves). One seeded generator draws everything, so a seed reproduces
-    the result whatever the worker count.
+    the result whatever the worker count. A trial in which no fibre
+    releases runs without input (#301).
 
     Args:
         model: "multi" or "two".
@@ -1752,8 +1753,9 @@ def bilateral_probability(
     """
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     rng = np.random.default_rng(seed)
+    silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = [
-        synaptic.bilateral_events(float(d), rng, **drive)
+        synaptic.bilateral_events(float(d), rng, **drive) or silent
         for _ in range(repeats)
         for d in delays
         for _ in range(n_trials)

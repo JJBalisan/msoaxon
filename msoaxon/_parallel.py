@@ -1,5 +1,6 @@
 """Running independent simulations across worker processes."""
 
+import contextvars
 import dataclasses
 import multiprocessing
 import os
@@ -25,6 +26,11 @@ _PRELOAD = [
     "msoaxon.threshold",
     "msoaxon.measure",
 ]
+
+# whether this code runs under a map_tasks call with workers=1
+_one_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "one_worker", default=False
+)
 
 
 def pool_context(
@@ -204,7 +210,8 @@ def map_tasks(
 
     Inside a worker process the default is in-process too: a quantity that
     maps its own tasks, run in a pool, would otherwise start one more pool
-    of all CPUs in each worker (#241).
+    of all CPUs in each worker (#241). It is in-process too for a call that
+    fn makes under workers=1: one worker means no pool at all (#303).
 
     Args:
         fn: The function to apply; it must be a module-level function
@@ -212,8 +219,8 @@ def map_tasks(
         tasks: The arguments, one per call.
         workers: Without an executor, the size of a pool made for this
             call (default: all CPUs, or 1 in a process that
-            multiprocessing started); 1 (or a single task) runs
-            in-process.
+            multiprocessing started or under another call's workers=1);
+            1 (or a single task) runs in-process.
         executor: An existing pool to run on. Scripts that make several
             parallel calls should open one process_pool() and pass it to
             each: a fresh pool per call re-imports msoaxon in every
@@ -230,7 +237,14 @@ def map_tasks(
         # child still importing the main script, where starting a pool must
         # go on raising the missing-__main__-guard error
         nested = multiprocessing.parent_process() is not None
-        workers = 1 if nested else os.cpu_count() or 1
+        one = nested or _one_worker.get()
+        workers = 1 if one else os.cpu_count() or 1
+    elif workers == 1:  # asked for, so fn's own calls keep to it
+        token = _one_worker.set(True)
+        try:
+            return [fn(t) for t in tasks]
+        finally:
+            _one_worker.reset(token)
     workers = min(workers, len(tasks))
     if (
         workers <= 1

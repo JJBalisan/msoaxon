@@ -553,9 +553,10 @@ def describe(
         # the entries a key has only when set, as the M densities (#85)
         for name, *values in mem.key[len(_MEMBRANE_KEY) :]:
             knobs += f", {name}={tuple(values)}"
-        # klt_to_leak lives in the morphology's key (multi._klt_to_leak)
-        mk = mem.morph_key
-        moved = isinstance(mk, tuple) and mk[0] == "klt_to_leak"
-        kind = mk[1] if moved else None
-        parts.append(f"mem=membrane({knobs}, klt_to_leak={kind!r})")
+        # the settings that live in the morphology's key (#302)
+        held = multi._held(mem.morph_key)
+        for name in ("ais_cap_scale", "ais_leak_scale"):
+            if getattr(held, name) != 1.0:
+                knobs += f", {name}={getattr(held, name)}"
+        parts.append(f"mem=membrane({knobs}, klt_to_leak={held.klt_to_leak!r})")
     return ", ".join(parts)
