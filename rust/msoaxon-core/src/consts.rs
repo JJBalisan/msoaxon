@@ -63,7 +63,7 @@ pub const PAD: usize = 8;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 18] = [
+pub const ALL: [(&str, f64); 19] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
