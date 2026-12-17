@@ -19,6 +19,8 @@ def check_number(**values: Any) -> None:
                 raise TypeError
             if not isinstance(value, np.ndarray):
                 float(value)
+        except OverflowError:  # an int past any float: a number
+            pass
         except TypeError:
             raise ValueError(
                 f"{name} must be a number, got {value!r}"
