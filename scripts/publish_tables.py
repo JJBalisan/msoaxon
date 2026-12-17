@@ -20,7 +20,7 @@ native mode by default:
 - text_numbers: scripts/text_numbers.py, the numbers in the running text that
   are in no table (#28); it fails if one is outside its tolerance;
 - random_sweep: scripts/random_sweep.py, native against exact mode on 400
-  random runs (#28).
+  random runs (#28); with --mode native only.
 
 A table published as native must have run native. msoaxon falls back to
 mode="exact" with a warning when the extension cannot run, so this driver
@@ -63,6 +63,8 @@ TABLES = {
     "text_numbers": "scripts/text_numbers.py",
     "random_sweep": "scripts/random_sweep.py",
 }
+# these compare native mode with another, so no other --mode runs them
+NATIVE_ONLY = frozenset({"random_sweep"})
 # the start of _fast.resolve's warning when a mode falls back to "exact",
 # which the filter matches as a prefix (PYTHONWARNINGS splits on commas, so
 # it must hold none); the log scan looks for FALLBACK_RAN anywhere
@@ -161,6 +163,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--only", nargs="+", choices=tuple(TABLES))
     ap.add_argument("extra", nargs="*", help="arguments after --")
     a = ap.parse_args(argv)
+    skipped = NATIVE_ONLY if a.mode != "native" else frozenset()
+    if wrong := sorted(skipped.intersection(a.only or ())):
+        ap.error(f"--mode {a.mode} cannot run {wrong}: native mode only")
+    names = a.only or [name for name in TABLES if name not in skipped]
     if (got := _fast.effective(a.mode)) != a.mode:
         print(
             f"--mode {a.mode} would run mode={got!r} here (is the fast "
@@ -179,7 +185,7 @@ def main(argv: list[str] | None = None) -> None:
         "cpus": os.cpu_count(),
     }
     failed = []
-    for name in a.only or tuple(TABLES):
+    for name in names:
         prov[name] = {**head, **run_one(name, out, a.mode, a.extra)}
         prov_path.write_text(json.dumps(prov, indent=1))
         if prov[name]["exit_status"] != 0:

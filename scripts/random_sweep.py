@@ -131,7 +131,9 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
             # a cached membrane does not warn of its unstable rest again
             models._membrane.cache_clear()
             with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
+                warnings.simplefilter("always", _common.UnstableRestWarning)
+                # a fallback would compare exact mode with itself
+                warnings.filterwarnings("error", 'mode="native" asked for')
                 try:
                     t, x = msoaxon.run(
                         run.cell,
