@@ -821,7 +821,7 @@ both modes: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 
 The golden tolerance holds for the golden runs, not for every input. In a random
 sweep of 400 runs over stimuli, nodes and knobs (`scripts/random_sweep.py`), 4 of
-the 376 from a stable rest went past it at a sample point, by at most 2.9 times,
+the 364 from a stable rest went past it at a sample point, by at most 2.9 times,
 and none failed in either mode. All 4 are of the 2-compartment model, and at a
 solver tolerance of 1e-12 the two modes agree on them to under 0.1 times it.
 
