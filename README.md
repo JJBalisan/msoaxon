@@ -26,10 +26,12 @@ cell = Multi()  # the 45-compartment model
 print(f"{somatic.rheobase_current(cell):.0f} pA")
 # two synaptic inputs at the same time: how strong must each one be?
 print(f"{coincidence.coincident_threshold(cell, 0.0):.1f} nS")
-# with inputs 3% stronger than that: the window in which they fire it
+# with inputs 3% stronger than that: the window in which they fire it. Either
+# input may come first, by up to half of it (about 100 µs)
 print(f"{1000 * coincidence.coincidence_window(cell, 0.03).width:.0f} µs")
 
-# the same cell with an axon initial segment of 30 µm instead of 20 µm
+# the same cell with an axon initial segment of 30 µm instead of 20 µm, and the
+# leak adjusted so that it still rests at -68 mV
 long_ais = Multi(
     morph=multi.with_axon(ais_length=30), membrane={"rebalance_rest": True}
 )

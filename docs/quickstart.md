@@ -1,6 +1,6 @@
 # Quickstart
 
-You will fire one spike, find three kinds of threshold, and change the cell. You
+You will fire one spike, find two kinds of threshold, and change the cell. You
 need no Python experience; if you know MATLAB, most of it will look familiar.
 
 ## Install
