@@ -272,7 +272,7 @@ fn rise_in_step<'a, R: Model>(
     }
     // brentq's tolerance in solve_ivp
     while hi - lo > 4.0 * f64::EPSILON * (1.0 + hi.abs()) {
-        let mid = 0.5 * (lo + hi);
+        let mid = f64::midpoint(lo, hi);
         if has_risen(&solver.interpolate(mid).map_err(err)?, mid) {
             hi = mid;
         } else {
