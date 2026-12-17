@@ -229,6 +229,9 @@ def script(name: str) -> Any:
     return module
 
 
+checked = script("checked_run")  # every trace that is read here comes from it
+
+
 def threshold(cell: Any, criterion: Any = co.FACTOR) -> float:
     """The coincident threshold [nS]."""
     return co.coincident_threshold(cell, 0.0, criterion=criterion)
@@ -246,7 +249,7 @@ def percent(new: float, old: float) -> float:
 
 def pair(cell: Any, amp: float) -> Any:
     """A run (t, x) of one coincident pair at the soma."""
-    return msoaxon.run(cell, "EPSGpair", 5.0, 5.0, amp, 20.0)
+    return checked.run(cell, "EPSGpair", 5.0, 5.0, amp, 20.0)
 
 
 def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
@@ -270,7 +273,7 @@ def cell_values() -> Numbers:
     tight = measure.passive_response(Multi(tol=1e-11))
     balanced = measure.passive_response(Multi(membrane=REB))
     default = measure.passive_response(cell)
-    t, x = msoaxon.run(cell, "step", 5.0, 199.0, 0.0, 200.0)
+    t, x = checked.run(cell, "step", 5.0, 199.0, 0.0, 200.0)
     soma = x[:, 0]
     return [
         somatic.rheobase_current(CELLS[1]),
@@ -359,7 +362,7 @@ def unstable_rests() -> Numbers:
     steady = [x for x in lead.values() if x <= 0]
     least = min(grows, key=grows.__getitem__)
     cell = Two(-58.0, node=13)
-    t, x = msoaxon.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
+    t, x = checked.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
     return [
         lead[-68.0, 45],
         *(smallest(n for v, n in grows if v == at) for at in (-65, -62)),
@@ -647,7 +650,7 @@ def rest_at_58() -> Numbers:
         middle = (low + high) / 2
         low, high = (low, middle) if unstable(middle) else (middle, high)
     # 2 pA to leave the unstable rest
-    t, x = msoaxon.run(
+    t, x = checked.run(
         cable(-58.0), "step", 5.0, 10.0, 2.0, 300.0, max_step=0.05
     )
     t, x = t[t >= 100], x[t >= 100]
@@ -710,7 +713,7 @@ def initiation_sites() -> Numbers:
 
     def sustained(freq: float, g_e: float, seed: int) -> Any:
         syn = synaptic.SynParams(t_end=200.0, freq=freq, gE=g_e, random_in=seed)
-        return msoaxon.run(cell, "Synaptic", 5.0, 200.0, 0.0, 200.0, syn=syn)
+        return checked.run(cell, "Synaptic", 5.0, 200.0, 0.0, 200.0, syn=syn)
 
     seeds = (1396, 1, 2)
     weak = [sustained(350.0, 0.65e7, seed) for seed in seeds]
