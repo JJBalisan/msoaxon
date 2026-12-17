@@ -156,7 +156,10 @@ def refuse_changed(x: object) -> None:
     """
     kind = type(x).__name__
     if isinstance(x, constants.GateFits):  # a NamedTuple
-        defaults = x._field_defaults
+        defaults = {
+            name: x._field_defaults.get(name, dataclasses.MISSING)
+            for name in x._fields
+        }
     else:
         defaults = {f.name: f.default for f in dataclasses.fields(x)}
     changed = []
