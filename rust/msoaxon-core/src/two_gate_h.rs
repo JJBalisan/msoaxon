@@ -6,7 +6,8 @@ use crate::core::{logistic, relax, Gating};
 /// One time constant of the two-gate h current (`constants.HTau`, #248):
 /// num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a)) + b exp(-(V - v_b) / k_b)),
 /// `num` already divided by the rate factor. `constants.two_gate_h` limits the
-/// numbers to a range where nothing below can overflow or underflow.
+/// numbers so that nothing below can overflow or underflow from -200 to +100
+/// mV, and `MAX_EXP` sees to the voltages outside that.
 #[derive(Clone, Copy, Debug)]
 pub struct HTau {
     pub num: f64,
@@ -50,13 +51,18 @@ impl TwoGateH {
     }
 }
 
+/// `constants._MAX_EXP`: where the exponents stop growing, beyond any of the
+/// checked range. Else a run that leaves the range could meet 0 * inf, or
+/// 0 / 0, in a term that is off.
+const MAX_EXP: f64 = 650.0;
+
 /// `constants._linoid`: x / (1 - exp(-x)), 1 at x = 0, without overflow.
 fn linoid(x: f64) -> f64 {
     let y = x.abs();
     if y == 0.0 {
         1.0
     } else {
-        y * x.min(0.0).exp() / -(-y).exp_m1()
+        y * x.clamp(-MAX_EXP, 0.0).exp() / -(-y).exp_m1()
     }
 }
 
@@ -74,7 +80,7 @@ fn dlog_linoid(x: f64) -> f64 {
 pub(crate) fn rate_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> f64 {
     let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
     let d = tau.a * tau.k_a * linoid((v - tau.v_a) / tau.k_a)
-        + tau.b * (-(v - tau.v_b) / tau.k_b).exp();
+        + tau.b * (-(v - tau.v_b) / tau.k_b).min(MAX_EXP).exp();
     (inf - x) / (tau.num / d)
 }
 
@@ -82,7 +88,7 @@ pub(crate) fn jac_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> (f64, f64) {
     let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
     let s = (v - tau.v_a) / tau.k_a;
     let a = tau.a * tau.k_a * linoid(s);
-    let b = tau.b * (-(v - tau.v_b) / tau.k_b).exp();
+    let b = tau.b * (-(v - tau.v_b) / tau.k_b).min(MAX_EXP).exp();
     let d = a + b;
     // d log(d) / dV from the terms' shares of d, which hold whatever the
     // scale of num, a and b; d^2 and a difference of slopes would not
@@ -131,11 +137,31 @@ pub(crate) mod tests {
             assert!((tau(t, v) - mean).abs() < 1e-5, "{v}");
         }
         assert_eq!(linoid(0.0), 1.0);
-        assert_eq!((linoid(1e4), linoid(-1e4)), (1e4, 0.0));
+        assert_eq!(linoid(1e4), 1e4);
+        assert!(linoid(-1e4) > 0.0);
         for v in [-1e3, 1e3] {
             for t in [&h.fast, &h.slow] {
                 let (dv, dx) = jac_b(&gating(), t, v, 0.5);
                 assert!(dv.is_finite() && dx.is_finite(), "{v}");
+            }
+        }
+    }
+
+    /// A term that is off stays off outside the range the numbers are checked
+    /// in: 0 * exp(712) was NaN, and so was the slope's 0 / 0 below -570 mV.
+    #[test]
+    fn a_term_that_is_off_stays_off_at_any_voltage() {
+        let c = gating();
+        let off_b: HTau = [1e4, 1.0, -200.0, 20.0, 0.0, 100.0, 0.5].into();
+        let off_a: HTau = [1e4, 0.0, -200.0, 0.5, 1.0, 100.0, 20.0].into();
+        let steep: HTau = [1e4, 1.0, 100.0, 0.5, 0.0, 100.0, 0.5].into();
+        assert!((tau(&off_b, -256.0) - 2757.97).abs() < 0.01);
+        for h in [off_b, off_a, steep] {
+            for v in [-5e3, -700.0, -256.0, 300.0, 5e3] {
+                let (dv, dx) = jac_b(&c, &h, v, 0.3);
+                let rate = rate_b(&c, &h, v, 0.3);
+                let finite = rate.is_finite() && dv.is_finite() && dx.is_finite();
+                assert!(finite, "{h:?} at {v}: {rate} {dv} {dx}");
             }
         }
     }
