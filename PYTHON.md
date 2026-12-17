@@ -740,9 +740,12 @@ two-compartment port (#108, timings under "Native mode").
 `tests/test_fast.py` compares the two right-hand sides on sampled states across
 every covered configuration (to 1e-12 relative, and bit for bit on
 darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
-every mode. CI runs the suite without the extension (the fallback) on Linux and
-macOS, and with it, where the default is `"native"`, on both and on Windows and
-linux-aarch64 (`pytest-fast`), which also prints the self-check.
+every mode. CI runs the suite without the extension (the fallback) on Linux,
+Windows and macOS, and with it, where the default is `"native"`, on the same
+three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
+pull request runs on the Macs only if it changes the crate, the locked
+dependencies or one of the few other files that `changes` in
+`.github/workflows/test.yml` lists; main's own runs always include them.
 
 ### Native mode: the BDF integrator in Rust
 
