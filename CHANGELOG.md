@@ -25,6 +25,9 @@ off by default. These results can differ from 1.13.0's:
   own**, and `coincidence_window(dt_inh=...)`, which uses it: they can find a
   lower threshold at another delay. One of 73.80 nS is now 54.59 nS, and one of
   inf is now 123.30 nS (#300).
+- **Where a spike starts** (`initiation.spike_sites`, `initiation_fractions`):
+  fewer spikes start at a node and more in the AIS, by up to 9 points on
+  PYTHON.md's settings (#314).
 - **Native mode's yes or no**, where axon minus soma meets the spike criterion
   in the step in which a run starts or stops being settled. A change was seen
   only with criteria below 1 mV; the default is 10 mV (#262).
@@ -82,9 +85,19 @@ model:
   EPSP half-width, the AIS's lead, the AIS upstrokes, the tie near threshold, the
   impedance's settings, node 3 behind a hillock, and the random sweep of native
   against exact mode, which is a new one (#28).
+- 40 table values and five sentences on the share of spikes that start at a node
+  are those of the corrected detector. No conclusion changes (#314).
 
 ### Added
 
+- `docs/quickstart.md`: a first spike, the thresholds and a changed cell, step by
+  step, for readers without Python experience. `docs/quickstart.py` is its code
+  in one file. README starts with what msoaxon is for and a short example.
+- `CONTRIBUTING.md` says which contributions are welcome and how to set up, test
+  and send one. `CITATION.cff` gives GitHub's "Cite this repository" the latest
+  release, and a test compares it with this file. There is an issue template.
+- `scripts/text_numbers.py` computes the numbers in PYTHON.md's text that no
+  other script writes, and compares them with the page (#28).
 - Presets for the h current measured in gerbil MSO cells, in `multi` and `two`
   (#246, #248):
   - `BAUMANN_2013_VENTRAL_H`: the activation curve and time constant of Baumann
@@ -152,6 +165,11 @@ model:
   hash alike, also after pickling (#282).
 - Whole numbers of any type (`3.0`, `np.int64(3)`) work as compartments in every
   mode (#281).
+- A rebalanced rest and its stability check are computed in Rust in native and
+  fast mode. Building such a membrane took 2.9 ms instead of 8.7 in a test. No
+  published table moves (#28).
+- Between releases `main` has the next version with the ending `.dev0`. The
+  steps for a prebuilt wheel check out its release's tag (#325).
 - `import msoaxon` no longer imports `scipy.integrate`. Only `mode="exact"` and
   `"fast"`, which run scipy's solver, do (#28).
 - `_parallel.map_tasks` runs in-process by default inside a worker process,
@@ -173,6 +191,9 @@ model:
   `uv.lock`, `_parallel.py`, `_fast.py` or `test.yml`. Lint is part of the
   required check, jobs that GitHub dropped start again by themselves, and main
   builds the wheels only when `rust/` or a wheel workflow changed (#230).
+- CI builds the source packages of `msoaxon` and `msoaxon-fast` and installs
+  them, and native mode is tested on Python 3.11 to 3.14. Both packages now
+  contain the licence; `msoaxon-fast` had none (#28).
 
 ### Fixed
 
@@ -202,6 +223,19 @@ model:
   with an absolute criterion do not raise; a `Relative` one is measured by a
   search, which may (#280). The message shows every setting that is off its
   default, also those that the morphology already held (#302).
+- `initiation.spike_sites` is less sensitive to where the solver's steps fall: it
+  reads the slopes from a cubic spline through the samples. A spike whose AIS
+  rose just after the search window opened could be given to node 1 or 2. Native
+  and exact mode now agree on PYTHON.md's settings. A voltage that is not finite
+  raises a `ValueError` where a slope is read from it (#314).
+- A `Multi` whose rebalanced rest is unstable issues `UnstableRestWarning` once
+  in every call that uses it, at the caller's line. It warned only the first time
+  that a process used the cell. `coincidence.axon_spike_height`,
+  `spike_criterion` and their old names repeat a run's warnings when the height
+  comes from their cache (#317).
+- `msoaxon` compares its version with that of the installed `msoaxon-fast` on
+  import. If they differ, it warns, says what to do and runs in exact mode. `main`
+  with the released 1.13.0 wheel stopped with a `ValueError` (#325).
 - Native mode tests a spike crossing and the settled check between the ends of
   each solver step, as exact mode does. It could miss a crossing, or date it
   inside the step before, so that the output times went backwards (#262).
