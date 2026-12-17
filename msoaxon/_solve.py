@@ -156,6 +156,9 @@ def _segment(
     segment = getattr(rhs, "segment", None)
     if segment is not None:
         return segment(a, b, y, rtol, atol, max_step, events)
+    if events is not None:
+        listed = events if isinstance(events, list | tuple) else [events]
+        events = [_locatable(event) for event in listed]
     sol = scipy_integrate.solve_ivp(
         rhs,
         (a, b),
@@ -242,6 +245,49 @@ def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
     # side, the one `dv` slices there
     event.spec = ("settled", t_off, axon_col, factor * SETTLED_FRACTION)
     return event
+
+
+def _locatable(event: Event) -> Event:
+    """Returns the event in a form whose crossing scipy can always locate.
+
+    solve_ivp sees an event rise between two solver steps, then calls
+    brentq on the dense output, which differs from the steps in the last
+    digits. settled_event jumps between -1 and +1, so that can flip its
+    sign at one end, and brentq raises "f(a) and f(b) must have different
+    signs" (#275). The wrapper then returns 0 at the step's end, which
+    brentq takes as the root: the run stops there.
+
+    Every other value is the event's own, so a run whose two ends differ
+    in sign is unchanged to the bit. The callers are told apart by t:
+    solve_ivp's own calls move forwards, and brentq begins with the
+    step's two ends, the earlier one first. Any event but settled_event
+    is returned as it is, so failing to locate a spike still raises.
+
+    Args:
+        event: A stop event of one segment.
+
+    Returns:
+        event, or for settled_event a wrapper for one solve_ivp call.
+    """
+    if getattr(event, "spec", ("",))[0] != "settled":
+        return event
+    t_old = t_new = -np.inf  # the last two accepted steps
+    g_old = 0.0  # the event at t_old on the dense output
+
+    def located(t: float, x: np.ndarray) -> float:
+        nonlocal t_old, t_new, g_old
+        g = event(t, x)
+        if t > t_new:  # solve_ivp, at a new step
+            t_old, t_new, g_old = t_new, t, 0.0
+        elif t == t_old:
+            g_old = g
+        elif t == t_new and g == g_old:
+            return 0.0
+        return g
+
+    located.terminal = event.terminal
+    located.direction = event.direction
+    return located
 
 
 def _quiet_prefix(
