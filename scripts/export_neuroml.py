@@ -94,7 +94,7 @@ EXPORTED = {
         "y0_gates",  # only checked: NeuroML starts gates at steady state
         "fits",  # its own fields are checked, as GateFits's
     },
-    "GateFits": set(),
+    "GateFits": {"e_h"},  # h's reversal; None is multi.V_H
     "Morphology": {
         *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
         *("parent", "child", "g_ax", "labels"),
@@ -120,8 +120,8 @@ IRRELEVANT = {
         *("lateral", "medial"),
     },
 }
-# #246's gates are refused, and so are the presets that set them: CHANNELS
-# has constants' default gates only
+# #246's and #248's gates are refused, and so are the presets that set them:
+# CHANNELS has constants' default gates only
 REFUSED = {  # field: why, for the message
     "TwoCptParams": {
         "ih_vhalf": "shifted gates",
@@ -134,6 +134,8 @@ REFUSED = {  # field: why, for the message
         "kht_k": "another KHT slope",
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
+        **dict.fromkeys(("ih_vhalf2", "ih_k2"), "another h curve in the axon"),
+        "ih_two_gate": "two h gates",  # the subclass TwoGateParams's own
     },
     "Membrane": {
         "v_rest": "a rest that is not uniform",
@@ -150,6 +152,8 @@ REFUSED = {  # field: why, for the message
         "kht_k": "another KHT slope",
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
+        "two_gate": "two h gates",
+        "ih_axon": "another h curve in the axon",
     },
     "Morphology": {},
 }
@@ -162,7 +166,9 @@ def refuse_changed(x: object) -> None:
         x: A TwoCptParams, Membrane, Morphology or GateFits. A field that
             declares no default value counts as changed.
     """
-    kind = type(x).__name__
+    kind = next(  # TwoGateParams is checked as the TwoCptParams that it is
+        c.__name__ for c in type(x).__mro__ if c.__name__ in EXPORTED
+    )
     if isinstance(x, constants.GateFits):  # a NamedTuple
         defaults = {
             name: x._field_defaults.get(name, dataclasses.MISSING)
@@ -583,6 +589,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
     if not np.allclose(axial, morph.g_ax, rtol=1e-12, atol=0):
         raise ValueError("these lengths do not give the axial conductances")
     g_m = np.zeros(morph.n) if mem.g_m is None else mem.g_m
+    e_h = multi.V_H if mem.fits.e_h is None else mem.fits.e_h
     cells = []
     for k, region in enumerate(morph.labels):
         channels = {
@@ -592,7 +599,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
             "klt": (mem.g_klt[k] * Z_FLOOR, multi.V_K),
             "klt_inactivating": (mem.g_klt[k] * (1 - Z_FLOOR), multi.V_K),
             "kht": (morph.g_kht[k], multi.V_K),
-            "ih": (morph.g_h[k], multi.V_H),
+            "ih": (morph.g_h[k], e_h),
             "kv7": (g_m[k], multi.V_K),
         }
         cells.append(
