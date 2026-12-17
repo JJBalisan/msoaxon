@@ -209,6 +209,8 @@ _GATING = {
     # pinf: 1 / (1 + exp(-(V + 23) / 6))
     "pinf_v": 23.0,
     "pinf_k": 6.0,
+    # p_open: p^power (1 or 2)
+    "kht_power": 1.0,
     # taup: _P_TEMP * (100 / (4 exp((V + 60) / 32) + 5 exp(-(V + 60) / 22))
     # + 5); both 60s are one value here
     "taup_num": 100.0,
@@ -295,6 +297,8 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     if mem is None:
         return gating
     _set_fits(gating, mem)
+    if mem.fits.e_h is not None:
+        gating["v_h"] = mem.fits.e_h
     q, qa = float(mem.rate), float(mem.ih_rate)
     gating["minf_v"] = float(mem.na_act_vhalf)
     gating["minf_k"] = float(mem.na_act_k)
@@ -315,7 +319,7 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
 def _set_fits(
     gating: dict[str, float], cell: 'multi.Membrane | two.TwoCptParams'
 ) -> None:
-    """Writes cell's h curve over the defaults in gating (#246).
+    """Writes cell's h and KHT fits over the defaults in gating (#246).
 
     The fit's numbers only where they are not the default, so _GATING stays
     what a default run sends.
@@ -327,6 +331,13 @@ def _set_fits(
     if fits.ih_tau != default.ih_tau:
         names = ("taua_c", "taua_a", "taua_v", "taua_k")
         gating.update(zip(names, fits.ih_tau, strict=True))
+    for name, fit in (("pinf_v", "kht_vhalf"), ("pinf_k", "kht_k")):
+        if getattr(fits, fit) != getattr(default, fit):
+            gating[name] = getattr(fits, fit)
+    if fits.kht_power != default.kht_power:
+        gating["kht_power"] = fits.kht_power
+    if fits.kht_tau:  # tau * (0 / (...) + 1), constants.taup's constant
+        gating.update(taup_temp=fits.kht_tau, taup_num=0.0, taup_c=1.0)
 
 
 def _two_gate(

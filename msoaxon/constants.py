@@ -107,16 +107,25 @@ def na_open(
     return g * m**4 * (0.993 * h + 0.007)
 
 
-def pinf(V: np.ndarray | float) -> np.ndarray | float:
+def pinf(
+    V: np.ndarray | float, vhalf: float = 23.0, k: float = 6.0
+) -> np.ndarray | float:
     """KHT activation: Rothman & Manis 2003, without their slow gate.
 
     Args:
         V: Membrane potential [mV].
+        vhalf: The negated midpoint [mV] (default: -23 mV).
+        k: The slope factor [mV] (default: 6 mV).
 
     Returns:
-        The steady-state open fraction.
+        The steady state of the gate; the open fraction is p_open of it.
     """
-    return 1.0 / (1.0 + np.exp(-(V + 23.0) / 6.0))
+    return 1.0 / (1.0 + np.exp(-(V + vhalf) / k))
+
+
+def p_open(p: np.ndarray | float, power: float = 1.0) -> np.ndarray | float:
+    """Returns the KHT open fraction p^power, for power 1 or 2 (gate_fits)."""
+    return p * p if power == 2.0 else p
 
 
 def winf(V: np.ndarray | float) -> np.ndarray | float:
@@ -183,6 +192,44 @@ IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 
 
+# The KHT current of gerbil MSO cells, off by default (#246): Nabel et al
+# 2019, Methods, "Compartmental Modeling": I = g X^2 (V - E_K), X_inf = 1 /
+# (1 + exp(-(V + 44.9) / 30)), the square fitted to whole-cell peak
+# activation (P45-65, 34-36 C, 14 mV junction potential corrected). Midpoint
+# and slope factor [mV] and power; tau [ms] is a constant they assumed (they
+# ran 0.8 and 1.5, and report 0.8's results). Their model beside KLT has the
+# same density in every compartment, 0.5449 mS/cm^2, here in nS/um^2. Select
+# the gate with multi.NABEL_2019_KHT or two.NABEL_2019_KHT.
+KHT_NABEL_2019 = (-44.9, 30.0, 2)
+KHT_TAU_NABEL_2019 = 0.8
+G_KHT_NABEL_2019 = 0.005449
+
+
+# The h reversal potential of both models [mV]. ih_reversal changes it (#248).
+E_H = -35.0
+
+
+def h_reversal(ih_reversal: float) -> float | None:
+    """Checks ih_reversal of membrane() and get_params (#248).
+
+    Args:
+        ih_reversal: The h reversal potential [mV].
+
+    Returns:
+        It as a float, or None if it is the default, E_H.
+
+    Raises:
+        ValueError: If it is not between E_K (-90 mV) and E_Na (69 mV): h is
+            a mixed Na and K current.
+    """
+    if not -90.0 < ih_reversal < 69.0:
+        raise ValueError(
+            "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
+            f"{ih_reversal}"
+        )
+    return None if ih_reversal == E_H else float(ih_reversal)
+
+
 class HTau(NamedTuple):
     """One time constant of the two-gate h current, as printed (#248).
 
@@ -226,30 +273,41 @@ IH_TWO_GATE_KHURANA_2011 = TwoGateH(
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 
-    The defaults are the literals of ainf and taua.
+    The defaults are the literals of ainf, taua and pinf.
     """
 
     ih_k: float = 0.1  # ainf's k [1/mV]
     ih_tau: tuple[float, ...] = (79.0, 417.0, 61.5, 800.0)  # taua's c, a, v, w
+    kht_vhalf: float = 23.0  # pinf's vhalf [mV]
+    kht_k: float = 6.0  # pinf's k [mV]
+    kht_power: float = 1.0  # p_open's power, 1 or 2
+    kht_tau: float = 0.0  # a constant time constant [ms]; 0: taup's
     two_gate: TwoGateH | None = None  # replaces ih_tau by two gates (#248)
+    e_h: float | None = None  # multi's h reversal [mV]; None: its V_H (#248)
 
 
 GATE_FITS = GateFits()  # the default
 
 
-def gate_fits(ih_slope: float, ih_tau_fit: tuple[float, ...]) -> GateFits:
-    """Checks the h fit of membrane() and get_params, and returns it.
+def gate_fits(
+    ih_slope: float,
+    ih_tau_fit: tuple[float, ...],
+    kht: tuple[float, float, float, float | None] = (-23.0, 6.0, 1, None),
+) -> GateFits:
+    """Checks the h and KHT fits of membrane() and get_params.
 
     Args:
         ih_slope: The h activation's slope factor [mV].
         ih_tau_fit: taua's (c, a, v, w), v with its own sign.
+        kht: kht_vhalf, kht_slope, kht_power and kht_tau.
 
     Returns:
-        The GateFits, in the form ainf and taua take.
+        The GateFits, in the form the gating functions take.
 
     Raises:
-        ValueError: If a value is not finite, or the slope, c or w is not
-            > 0, or a is negative (a time constant must be > 0).
+        ValueError: If a value is not finite, or a slope, c, w or kht_tau
+            is not > 0, or a is negative (a time constant must be > 0), or
+            kht_power is not 1 or 2.
     """
     if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
@@ -264,8 +322,24 @@ def gate_fits(ih_slope: float, ih_tau_fit: tuple[float, ...]) -> GateFits:
             "ih_tau_fit must be four finite numbers (c, a, v, w) with c and w "
             f"> 0 and a >= 0, got {ih_tau_fit}"
         )
+    vhalf, slope, power, tau = kht
+    if not np.isfinite(vhalf):
+        raise ValueError(f"kht_vhalf must be finite, got {vhalf}")
+    if not (np.isfinite(slope) and slope > 0):
+        raise ValueError(f"kht_slope must be finite and > 0, got {slope}")
+    if power not in (1, 2):
+        raise ValueError(f"kht_power must be 1 or 2, got {power}")
+    if tau is not None and not (np.isfinite(tau) and tau > 0):
+        raise ValueError(f"kht_tau must be finite and > 0, got {tau}")
     c, a, v, w = fit
-    return GateFits(1.0 / float(ih_slope), (c, a, -v, w))
+    return GateFits(
+        1.0 / float(ih_slope),
+        (c, a, -v, w),
+        -float(vhalf),
+        float(slope),
+        float(power),
+        float(tau or 0.0),
+    )
 
 
 def two_gate_h(
@@ -285,8 +359,9 @@ def two_gate_h(
         ValueError: If two_gate does not have the form of TwoGateH, if
             ih_tau_fit is not its default too, if fast_share is outside [0,
             1], or if either time constant has a number that is not finite, a
-            num, k_a or k_b that is not > 0, or a negative a or b, or is not
-            finite and > 0 everywhere from -200 to +100 mV.
+            num that is not > 0, a negative a or b, or a k_a or k_b below
+            0.001 mV, or is not between 1e-9 and 1e12 ms everywhere from
+            -200 to +100 mV.
     """
     if two_gate is None:
         return None
@@ -299,30 +374,37 @@ def two_gate_h(
         share, *taus = two_gate
         fast, slow = (HTau(*map(float, tau)) for tau in taus)
         out = TwoGateH(float(share), fast, slow)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
-            "slow), fast and slow each the seven numbers of HTau, got "
+            "slow), fast and slow each the seven finite numbers of HTau, got "
             f"{two_gate!r}"
         ) from None
     if not 0.0 <= out.fast_share <= 1.0:
         raise ValueError(
             f"ih_two_gate's fast_share must be in [0, 1], got {out.fast_share}"
         )
+    # Of the sum that divides num, one term rises with V and the other falls,
+    # so from v to v + 1 it lies between the sums of their smaller and of their
+    # larger ends: the limits hold everywhere, not just on the grid. With them
+    # and k's, the rates and their slopes stay far from overflow.
     v = np.arange(-200.0, 101.0)
     for name, tau in (("fast", fast), ("slow", slow)):
-        ok = np.all(np.isfinite(tau)) and min(tau.num, tau.k_a, tau.k_b) > 0
-        if ok and min(tau.a, tau.b) >= 0:
+        ok = np.all(np.isfinite(tau)) and tau.num > 0
+        if ok and min(tau.a, tau.b) >= 0 and min(tau.k_a, tau.k_b) >= 1e-3:
             with np.errstate(all="ignore"):
-                ms = tau_ih(v, q, tau)
-            ok = np.all(np.isfinite(ms)) and np.all(ms > 0)
+                up, down = _ih_terms(v, tau)
+                ends = (up[:-1] + down[1:], up[1:] + down[:-1])
+                ms = (tau.num / q) / np.array(ends)
+            ok = np.all((ms >= 1e-9) & (ms <= 1e12))
         else:
             ok = False
         if not ok:
             raise ValueError(
                 f"ih_two_gate's {name} time constant must have finite numbers "
-                "with num, k_a and k_b > 0 and a and b >= 0, and be finite and "
-                f"> 0 from -200 to +100 mV (rate factor {q}), got {tau}"
+                "with num > 0, a and b >= 0, and k_a and k_b >= 0.001, and be "
+                "between 1e-9 and 1e12 ms from -200 to +100 mV (rate factor "
+                f"{q}), got {tau}"
             )
     return out
 
@@ -370,16 +452,21 @@ def tauh(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     return (4 + (-3.74 / (1 + np.exp((-40.6 - V) / 5.05)))) / (3 * q)
 
 
-def taup(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
+def taup(
+    V: np.ndarray | float, q: float = 1.0, tau: float = 0.0
+) -> np.ndarray | float:
     """KHT activation: Rothman & Manis 2003, 22 C adjusted to 35 C.
 
     Args:
         V: Membrane potential [mV].
         q: The rate factor (see above).
+        tau: A constant in place of their fit, at 35 C [ms]; 0: the fit.
 
     Returns:
         The time constant [ms].
     """
+    if tau:
+        return tau / q
     return (_P_TEMP / q) * (
         100 / (4 * np.exp((V + 60) / 32) + 5 * np.exp(-(V + 60) / 22)) + 5
     )
@@ -446,6 +533,16 @@ def _linoid(x: np.ndarray | float) -> np.ndarray | float:
     return np.where(y == 0.0, 1.0, r)[()]
 
 
+def _ih_terms(
+    V: np.ndarray | float, tau: HTau
+) -> tuple[np.ndarray | float, np.ndarray | float]:
+    """The terms of the sum in HTau: one rises with V, the other falls."""
+    return (
+        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a),
+        tau.b * np.exp(-(V - tau.v_b) / tau.k_b),
+    )
+
+
 def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     """A time constant of the two-gate h current (#248; see HTau).
 
@@ -458,10 +555,8 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    return (tau.num / q) / (
-        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
-        + tau.b * np.exp(-(V - tau.v_b) / tau.k_b)
-    )
+    up, down = _ih_terms(V, tau)
+    return (tau.num / q) / (up + down)
 
 
 def h_open(

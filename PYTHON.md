@@ -244,10 +244,13 @@ to this model; the two-compartment model reads them (below).
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
 | `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
-| `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
+| `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
+| `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
+| `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
 | `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2011_H`) |
+| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
-| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
 | `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
 | `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
@@ -290,10 +293,11 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
 
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
-as `membrane()`'s do, and `gh` (nS) fixes the h conductance in place of the h
-fractions (#246; below, and "Whole-cell h presets"). `ih_two_gate` gives both
+and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
+`membrane()`'s do (#246). `gh` (nS) fixes the h conductance in place of the h
+fractions (below, and "Whole-cell h and KHT presets"). `ih_two_gate` gives both
 compartments a fast and a slow h gate, with the slow gates b1, b2 last in the
-state (2 more states; #248).
+state (2 more states), and `ih_reversal` is E_h (-35 mV; #248).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -310,12 +314,13 @@ The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
 kept on purpose").
 
-### Whole-cell h presets
+### Whole-cell h and KHT presets
 
 Off by default (#246). The default h curve is Baumann et al. 2013's fit for
 dorsal MSO cells. Each preset is a dict of keywords in both `multi` and `two`,
 for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
-**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`. Every
+**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`, so
+combine two as `{**multi.KHURANA_2012_H, **multi.NABEL_2019_KHT}`. Every h
 midpoint is corrected for the liquid junction potential by its authors (10 mV;
 Baumann 10.5 mV), and every curve has power 1. The numbers were checked in the
 papers' full text (PubMed Central).
@@ -332,13 +337,14 @@ What each preset sets in `mso_axon`, and the leak reversal the soma needs to
 rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
 at -68 mV in both):
 
-| Preset | Sets | g_h over the soma | Leak reversal, rest at -68 | Rest at -58 |
+| Preset | Sets | Soma's g_h, g_KHT | Leak reversal, rest at -68 | Rest at -58 |
 |---|---|---|---|---|
-| default, `rebalance_rest=True` | nothing | 175 nS | -63 mV | +2053 mV |
-| `BAUMANN_2013_VENTRAL_H` | gating only | 175 nS | -201 mV | +1995 mV |
-| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -159 mV | +1982 mV |
-| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70 nS | -65 mV | +2034 mV |
-| `KHURANA_2011_H` | gating, two gates, and conductance (`ih_density_scale=0.4`) | 70 nS | -158 mV | +1986 mV |
+| default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
+| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
+| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
+| `KHURANA_2011_H` | gating, two gates, and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -158 mV | +1986 mV |
+| `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
   P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
@@ -385,6 +391,28 @@ at -68 mV in both):
   stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
   resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`
   given without `gh`.
+
+`NABEL_2019_KHT` (both modules) is the KHT gate of Nabel et al. 2019
+([doi](https://doi.org/10.3389/fncel.2019.00038)), Methods, "Compartmental
+Modeling": I = g X² (V - E_K), X∞ = 1 / (1 + exp(-(V + 44.9) / 30)),
+τ_x = 0.8 ms. They fitted X² to whole-cell peak activation in gerbil MSO
+cells (P45-65, 34-36 °C, 100 nM dendrotoxin, corrected for a junction potential
+of about 14 mV). The time constant is a constant they assumed, not a fit: they
+ran 0.8 and 1.5 ms (`kht_tau=1.5`) and report 0.8's results. It is used as it
+stands at 35 °C. The gate is part open near rest (X∞² is 0.10 at -68 mV, 0.15 at
+-58), where the default's is closed (0.0006, 0.003).
+
+- **In `mso_axon` the preset also sets the soma's density** to that of their
+  model with KLT, 0.5449 mS/cm² (0.005449 nS/µm²), 1/18 of the default. At the
+  default density this gate alone would add 88 nS at rest. Theirs is the same
+  in every compartment; here the dendrites of `with_dendrites()` take it with
+  `dendrite_kht_scale=0.05449`, and the AIS and nodes have none.
+- **In `two_cpt` it is gating only:** g_KHT stays 0.46% of the resting
+  conductance. Their density over the soma, 48 nS, is rejected at the default
+  shares: it conducts 4.8 nS at -68 mV (7.3 at -58), and the other channels
+  leave 4.6 of the soma's 99 nS. To use `gKHT=47.7` at node 3, lower
+  `klt1` (0.5787) to 0.5766 at -68 mV or 0.5506 at -58, or `h1` (0.3729) to
+  0.3707 or 0.3447, or `r1` (10 MΩ) to 9.5 or 6.2.
 
 ### Dendritic variant (`multi.with_dendrites`)
 
@@ -1602,7 +1630,7 @@ than the spike.
   - `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
     `ih_tau_scale` (× the h activation time constant). `ih_slope` and
     `ih_tau_fit` (#246) reach the measured whole-cell curves ("Whole-cell h
-    presets").
+    and KHT presets").
   - `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
     Na activation curve, the same in every compartment; the inactivation
     midpoint stays `soma_na_vhalf`.
@@ -1613,8 +1641,8 @@ than the spike.
     high-voltage-activated K channels more evenly spread than KLT, with clear
     expression at distal dendrites, and modelled KHT with equal conductance in
     every compartment: 0.5449 mS/cm² alongside KLT, a scale of about 0.054. The
-    gate stays Rothman & Manis's `pinf`, closed near rest; Nabel's own gate
-    activates near rest and is not modelled.
+    gate stays Rothman & Manis's `pinf`, closed near rest; `NABEL_2019_KHT`
+    selects Nabel's own gate, part open near rest (#246).
   - `temperature` (°C, default 35), `q10` (default 3) and `q10_conductance`
     (default 2): every gate's time constant is divided by
     `q10 ** ((temperature − 35) / 10)`, on top of the Q10 factors `constants.py`
