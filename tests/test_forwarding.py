@@ -43,7 +43,14 @@ MODULES = (co, ini, measure, R, somatic, threshold)
 HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
 
 # where the keywords for a ** end up
-TAKES_STAR = (multi.mso_axon,)
+TAKES_STAR = (
+    multi.mso_axon,
+    R.impedance,
+    R.epsg_train_threshold,
+    co.bilateral_probability,
+    synaptic.bilateral_events,
+    synaptic.fibre_events,
+)
 
 MORPH = multi.with_axon(ais_start=4.0)
 KNOBS = {"soma_na_vhalf": -70.0}
