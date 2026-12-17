@@ -5,7 +5,8 @@ use crate::core::{logistic, relax, Gating};
 
 /// One time constant of the two-gate h current (`constants.HTau`, #248):
 /// num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a)) + b exp(-(V - v_b) / k_b)),
-/// `num` already divided by the rate factor.
+/// `num` already divided by the rate factor. `constants.two_gate_h` limits the
+/// numbers to a range where nothing below can overflow or underflow.
 #[derive(Clone, Copy, Debug)]
 pub struct HTau {
     pub num: f64,
@@ -186,6 +187,40 @@ pub(crate) mod tests {
                 assert!((want.0 - slope(&h, v)).abs() < 1e-7 * want.0.abs(), "{v}");
             }
         }
+    }
+
+    /// Random numbers from the whole range `constants.two_gate_h` accepts
+    /// (`constants._HTAU_LIMITS`), where the gate is neither frozen nor
+    /// faster than 1e-9 ms.
+    #[test]
+    fn the_jacobian_is_exact_in_the_whole_accepted_range() {
+        let (c, mut seed, mut taken) = (gating(), 248u64, 0);
+        let mut unit = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for _ in 0..20000 {
+            let mut log = |low: f64, high: f64| low * (high / low).powf(unit());
+            let (num, a, b) = (log(1e-3, 1e9), log(1e-9, 1e6), log(1e-9, 1e6));
+            let (k_a, k_b) = (log(0.5, 100.0), log(0.5, 100.0));
+            let [v_a, v_b, v] = [(); 3].map(|_| -200.0 + 300.0 * unit());
+            let h: HTau = [num, a, v_a, k_a, b, v_b, k_b].into();
+            let t = tau(&h, v);
+            if !(1e-9..1e12).contains(&t) {
+                continue;
+            }
+            taken += 1;
+            let d = 1e-4;
+            let up = rate_b(&c, &h, v + d, 0.3);
+            let down = rate_b(&c, &h, v - d, 0.3);
+            let (dv, dx) = jac_b(&c, &h, v, 0.3);
+            // the size of the terms the slope is a sum of
+            let scale = (c.ainf_k.abs() + 1.0 / k_a + 1.0 / k_b) / t;
+            let err = (dv - (up - down) / (2.0 * d)).abs() / scale;
+            assert!(err < 1e-7, "{h:?} at {v}: {dv} ({err:e})");
+            assert!((dx * t + 1.0).abs() < 1e-12, "{h:?} at {v}");
+        }
+        assert!(taken > 5000, "{taken}");
     }
 
     /// Central differences of `eval` against `jacobian` on `pattern`, and no

@@ -1,6 +1,7 @@
 """The two-gate h current (`ih_two_gate`, #248), off by default."""
 
 import dataclasses
+import decimal
 import math
 
 import numpy as np
@@ -324,51 +325,97 @@ def replaced(**kw):
     return PAIR._replace(fast=FAST._replace(**kw))
 
 
+def htau(*numbers):
+    return PAIR._replace(fast=C.HTau(*numbers))
+
+
 BAD = {
     "a share above 1": (PAIR._replace(fast_share=1.1), "fast_share"),
     "a share that is nan": (PAIR._replace(fast_share=math.nan), "fast_share"),
-    "nan": (replaced(a=math.nan), "fast time constant"),
-    "k of 0": (replaced(k_a=0.0), "fast time constant"),
-    "num of 0": (replaced(num=0.0), "fast time constant"),
-    "a negative": (replaced(b=-1.0), "fast time constant"),
-    "barely negative": (replaced(a=-1e-6), "fast time constant"),
-    "both rates 0": (replaced(a=0.0, b=0.0), "fast time constant"),
-    "exp overflows": (replaced(k_b=0.1), "fast time constant"),
-    "rates overflow": (replaced(a=1e308), "fast time constant"),
-    "tau overflows": (replaced(num=1e308, a=1e-9, b=1e-9), "fast time"),
-    "tau underflows": (replaced(num=5e-324), "fast time constant"),
-    # nothing else is wrong with it: a (V + 250), and no second term
-    "k below 0.001": (
-        PAIR._replace(fast=C.HTau(1.0, 1.0, -250.0, 9e-4, 0.0, 0.0, 1.0)),
-        "fast time constant",
-    ),
-    "tau too long": (replaced(num=1e17), "fast time constant"),
-    "tau too short": (replaced(num=1e-5), "fast time constant"),
-    # infinite at -59.5 mV and finite at every whole mV (#248's review)
-    "a pole between": (
-        PAIR._replace(fast=C.HTau(1e4, 1, -59, 0.0005, 1, -200, 0.2)),
-        "fast time constant",
-    ),
-    "the same, k allowed": (
-        PAIR._replace(fast=C.HTau(1e4, 1, -59, 0.001, 1, -200, 0.2)),
-        "fast time constant",
-    ),
-    # 1e20 ms at -198.5 mV, and at most 3e11 at every whole mV
-    "too long between": (
-        PAIR._replace(fast=C.HTau(1, 1, -198, 0.01, 1e6, -200, 0.025)),
-        "fast time constant",
-    ),
-    # 1e-10 ms at -200 mV only
-    "too short at the end": (
-        PAIR._replace(fast=C.HTau(1, 1, -150, 10, 1e10, -200, 0.1)),
-        "fast time constant",
-    ),
+    "nan": (replaced(a=math.nan), "fast time constant: a must be 0 or between"),
+    "num of 0": (replaced(num=0.0), "num must be between 0.001 and 1e.09"),
+    "a negative": (replaced(b=-1.0), "b must be 0 or between"),
+    "both rates 0": (replaced(a=0.0, b=0.0), "1e-9 and 1e12 ms"),
+    "tau too long": (htau(1e4, 1, 100, 1, 0, 0, 1), "1e-9 and 1e12 ms"),
+    "tau too short": (htau(1, 0, 0, 1, 1, 100, 8), "1e-9 and 1e12 ms"),
+    # the cases of #248's reviews: a pole at -59.5 mV; 1e20 ms at -198.5; two
+    # where an underflow spoilt the value; one whose slope was wrong
+    "a pole": (htau(1e4, 1, -59, 0.0005, 1, -200, 0.2), "k_a must be"),
+    "a near pole": (htau(1, 1, -198, 0.01, 1e6, -200, 0.025), "k_a must be"),
+    "exp underflows": (htau(1e-23, 1e-31, -300, 1, 1e300, -4570, 6), "num"),
+    "subnormal": (htau(1.5410880214184536e-9, 1e298, 4999, 7, 0, 0, 1), "num"),
+    "a huge a": (htau(1e4, 7.4e22, -60, 0.8, 0, -56, 23), "a must be 0 or"),
     "past a float": (replaced(a=10**400), "seven finite numbers"),
     "slow": (PAIR._replace(slow=SLOW._replace(num=-1.0)), "slow time constant"),
     "six numbers": ((0.5, FAST[:6], SLOW), "must be a constants.TwoGateH"),
     "a float": (0.65, "must be a constants.TwoGateH"),
     "one tau": ((0.65, FAST), "must be a constants.TwoGateH"),
 }
+for _key, (_low, _high) in C._HTAU_LIMITS.items():
+    BAD[f"{_key} too low"] = (
+        replaced(**{_key: _low - 1e-3 * abs(_low)}),
+        f"fast time constant: {_key} must be",
+    )
+    BAD[f"{_key} too high"] = (
+        replaced(**{_key: _high * 1.001}),
+        f"fast time constant: {_key} must be",
+    )
+
+
+def exact_tau(v, tau):
+    """HTau's formula in 60 digits (a k_a at its removable point)."""
+    with decimal.localcontext() as ctx:
+        ctx.prec = 60
+        ctx.Emin, ctx.Emax = -99999, 99999
+        num, a, v_a, k_a, b, v_b, k_b = map(decimal.Decimal, tau)
+        v = decimal.Decimal(v)
+        x = (v - v_a) / k_a
+        linoid = x / (1 - (-x).exp()) if x else 1
+        return float(num / (a * k_a * linoid + b * (-(v - v_b) / k_b).exp()))
+
+
+def test_tau_keeps_its_digits_in_the_whole_accepted_range():
+    """Random numbers from all of it, and its corners, in both languages."""
+    rng = np.random.default_rng(248)
+    limits = C._HTAU_LIMITS
+    taken, mem = 0, membrane()
+    stim = ("none", stimulus("none"), 1, ALL)
+    for i in range(600):
+        numbers = {}
+        for key, (low, high) in limits.items():
+            if i % 3 == 0:  # a corner
+                numbers[key] = float(rng.choice([low, high]))
+            elif low > 0:
+                numbers[key] = float(np.exp(rng.uniform(*np.log([low, high]))))
+            else:
+                numbers[key] = rng.uniform(low, high)
+        if i % 7 == 0:
+            numbers[str(rng.choice(["a", "b"]))] = 0.0
+        tau = C.HTau(**numbers)
+        V = np.r_[rng.uniform(-200, 100, 40), -200, 100, tau.v_a, tau.v_b, 0]
+        want = np.array([exact_tau(v, tau) for v in V])
+        # tau_ih itself: whatever the time constant is
+        np.testing.assert_allclose(C.tau_ih(V, 1.0, tau), want, rtol=1e-12)
+        pair = C.TwoGateH(0.5, tau, SLOW)
+        try:
+            C.two_gate_h(pair, C.IH_TAU_DORSAL_BAUMANN_2013)
+        except ValueError:
+            v = np.arange(-200.0, 101.0)
+            ms = C.tau_ih(v, 1.0, tau)
+            assert ms.min() < 1e-9 or ms.max() > 1e12
+            continue
+        taken += 1
+        # nor is there a pole between two whole mV
+        assert 1e-9 / math.e <= want.min() and want.max() <= 1e12 * math.e
+        if _fast.available():
+            cell = dataclasses.replace(
+                mem, fits=mem.fits._replace(two_gate=pair)
+            )
+            x = np.r_[V, np.full((mem.blocks - 1) * 45, 0.25)]
+            got = _fast._build(*stim, cell, cell.morph)(0.0, x)[6 * 45 : 7 * 45]
+            rate = (C.ainf(V, 62.0, 1 / 7.0) - 0.25) / want
+            np.testing.assert_allclose(got, rate, rtol=1e-11)
+    assert taken > 100
 
 
 @pytest.mark.filterwarnings("error")
