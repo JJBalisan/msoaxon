@@ -9,12 +9,13 @@ stop must be counted as a mismatch on both paths.
 
 import collections
 import importlib.util
+import inspect
 import pathlib
 
 import numpy as np
 import pytest
 
-from msoaxon import _dispatch, coincidence, synaptic
+from msoaxon import _dispatch, _fast, coincidence, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FACTOR = coincidence.FACTOR
@@ -152,3 +153,25 @@ def test_check_compares_spike_flag_not_peak(instrumented):
     assert _epsg_pair_decision() is True
     assert stats["mismatches"] == 0
     assert _dispatch.STOP_WHEN_SETTLED is True  # restored after the re-run
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast"])
+def test_a_search_from_python_is_counted_by_its_probes(mode, monkeypatch):
+    # its first call only checks the cell (#280): it returns None, no run
+    if mode == "fast" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    run_model, calls = inspect.unwrap(_dispatch.run_model), []
+
+    def seen(*args, **kw):
+        calls.append(kw.get("_decide"))
+        return run_model(*args, **kw)
+
+    monkeypatch.setattr(_dispatch, "run_model", seen)
+    for name in ("spikes", "response", "search"):
+        monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
+    stats = collections.defaultdict(float)
+    _load_benchmark().instrument(stats, False)
+    coincidence.threshold("two", 0.1, model_kw={"mode": mode})
+    assert calls.count("search") == 1
+    assert stats["runs"] == len(calls) - 1 > 1
+    assert stats["sim_ms"] > 0
