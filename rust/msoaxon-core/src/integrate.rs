@@ -18,10 +18,8 @@
 //! ([`TreeLu`]), with faer's sparse LU as the fall-back. The
 //! two-compartment model (11 states, [`crate::two::jac_sparsity`]) has its
 //! analytic Jacobian too and goes to faer's sparse LU directly.
-//! `max_step` is not a diffsol option: it is emulated by narrowing the
-//! controller's growth bounds before every step, so that no step is
-//! proposed past it, with a stop-time hop as the fallback when a step
-//! still would be longer.
+//! `max_step` is diffsol's `max_timestep`, but for the first step, whose
+//! length this file sets.
 //!
 //! `prototype/diffsol-probe` is the design record (why diffsol, the
 //! pitfalls, the costs); this file is the source of truth.
@@ -860,15 +858,14 @@ impl<R: Model> Integrator<R> {
     /// ends the run at that start, as solve_ivp does, but with no second
     /// row there. No output time is past t1.
     ///
-    /// `max_step` (none if not finite and positive) bounds every step:
-    /// before each step the controller's growth bounds are narrowed so the
-    /// step after it can be at most `max_step`, and should the next step
-    /// still be longer the stop time is moved to one `max_step` ahead; the
-    /// tolerances are never touched.
+    /// `max_step` (none if not finite and positive) bounds every step, to
+    /// the rounding of the times; the tolerances are never touched. diffsol
+    /// promises no bound for a step it fits to a stop time, but it only
+    /// ever shortens one there.
     ///
     /// Where t1 is too close for diffsol to step to (two breakpoints that
-    /// nearly coincide, or the rest after a hop), one Euler step ends the
-    /// run (`Eqn::short_step`). A `max_step` that short is an error.
+    /// nearly coincide), one Euler step ends the run (`Eqn::short_step`). A
+    /// `max_step` that short is an error.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -897,8 +894,18 @@ impl<R: Model> Integrator<R> {
         self.problem.h0 = h0;
         self.problem.t0 = t0;
         self.problem.eqn.events = *events;
+        let cap = if max_step.is_finite() && max_step > 0.0 {
+            max_step
+        } else {
+            f64::INFINITY
+        };
+        // diffsol's own limit on a stop time (`arm`): it would take such
+        // steps, 1e9 of them per ms at t = 1e5
+        if cap <= 100.0 * f64::EPSILON * t0.abs() {
+            return Err(CoreError(format!("max_step is too short to step at {t0}")));
+        }
+        self.problem.ode_options.max_timestep = cap;
         let problem = &self.problem;
-        let cap = (max_step.is_finite() && max_step > 0.0).then_some(max_step);
 
         let mut out = Run {
             t: vec![t0],
@@ -915,26 +922,14 @@ impl<R: Model> Integrator<R> {
             }
             problem.eqn.rhs().call_inplace(s.y, t0, s.dy);
             s.set_step_size(h0, &problem.atol, problem.rtol, &problem.eqn, 1);
+            // the heuristic can return more than a small cap, and diffsol
+            // caps it only in the states it builds itself
+            *s.h = s.h.min(cap);
         }
         let mut solver = problem.bdf_solver::<R::Ls>(state).map_err(err)?;
-        // diffsol's growth bounds, narrowed below while max_step binds. A
-        // hop shortens the step the controller chose after the Newton
-        // matrix was already refactorised for it, so every hop cost two LU
-        // set-ups; a step that is never proposed past the cap costs none.
-        let (grow_max, grow_min) = {
-            let c = solver.config();
-            (c.maximum_timestep_growth, c.minimum_timestep_growth)
-        };
-        let next_stop = |h: f64, t: f64| match cap {
-            Some(c) if h > c => (t + c).min(t1),
-            _ => t1,
-        };
-        // set_step_size takes h0 only as its first guess, and its heuristic
-        // can return a step longer than a small cap, so the first stop
-        // follows the step it chose
-        let mut stop = next_stop(solver.state().h, t0);
-        if !arm(&mut solver, stop)? {
-            return self.end_short(out, stop, t1);
+        if !arm(&mut solver, t1)? {
+            problem.eqn.short_step(&mut out, t1);
+            return Ok(out);
         }
         // the vector the output rows are copied out of (diffsol's vectors
         // lend their slice only to a closure on a mutable operand)
@@ -945,15 +940,6 @@ impl<R: Model> Integrator<R> {
         };
         let mut g_prev = [0.0; 2];
         loop {
-            if let Some(c) = cap {
-                // the next step is h * factor with factor <= the growth
-                // bound; lowering the dead zone's floor with it lets the
-                // step grow to the cap itself, as scipy's clip does
-                let g = grow_max.min(c / solver.state().h);
-                let cfg = solver.config_mut();
-                cfg.maximum_timestep_growth = g;
-                cfg.minimum_timestep_growth = grow_min.min(g);
-            }
             let reason = solver.step().map_err(err)?;
             let tt = solver.state().t;
             let start = &out.y[out.y.len() - n..];
@@ -989,10 +975,7 @@ impl<R: Model> Integrator<R> {
                     return Ok(out);
                 }
             }
-            let at_stop = matches!(reason, OdeSolverStopReason::TstopReached) || tt >= stop - 1e-9;
-            // diffsol may pass a hop's stop by the distance it cannot step,
-            // past t1 too where that is more than 1e-9 (t > 4.5e4)
-            if at_stop && (stop >= t1 - 1e-9 || tt >= t1) {
+            if matches!(reason, OdeSolverStopReason::TstopReached) || tt >= t1 - 1e-9 {
                 push(&mut out, &mut row, t1, solver.state().y);
                 return Ok(out);
             }
@@ -1000,24 +983,11 @@ impl<R: Model> Integrator<R> {
             // a RootFound step returns before diffsol checks the stop time,
             // so the next step could pass it (StopTimeBeforeCurrentTime, a
             // panic inside diffsol): re-arm it after every root
-            let want = next_stop(solver.state().h, tt);
-            if at_stop || root || want != stop {
-                stop = want;
-                if !arm(&mut solver, stop)? {
-                    return self.end_short(out, stop, t1);
-                }
+            if root && !arm(&mut solver, t1)? {
+                problem.eqn.short_step(&mut out, t1);
+                return Ok(out);
             }
         }
-    }
-
-    /// Ends a run whose `stop` diffsol cannot step to ([`arm`]).
-    fn end_short(&self, mut out: Run, stop: f64, t1: f64) -> Result<Run, CoreError> {
-        if stop < t1 {
-            let t = out.t[out.t.len() - 1];
-            return Err(CoreError(format!("max_step is too short to step at {t}")));
-        }
-        self.problem.eqn.short_step(&mut out, t1);
-        Ok(out)
     }
 
     /// `_solve.integrate`'s loop: solves each segment between consecutive
@@ -1550,6 +1520,40 @@ mod tests {
     }
 
     #[test]
+    fn max_step_bounds_the_steps_around_the_stop_time() {
+        // t1 at every fraction of the cap past the last full step, where
+        // diffsol shortens the last step or balances the last two, with and
+        // without a root that does not stop the run
+        for (rhs, y0, cap) in [
+            (model(), state(), 0.005),
+            (model(), state(), 2e-6),
+            (model(), relaxed(), 0.005),
+        ] {
+            let mut it = Integrator::new(rhs).unwrap();
+            for k in 0..60 {
+                let t1 = cap * (60.0 + f64::from(k) / 20.0);
+                let free = it
+                    .run(&y0, 0.0, t1, TOL, TOL, cap, H0, &Events::default())
+                    .unwrap();
+                let mut runs = vec![free];
+                for back in [1, 2, 3] {
+                    let last = runs[0].t.len() - back;
+                    let d = diff(&runs[0], 10);
+                    if d[last] < d[last - 1] {
+                        let ev = falling_in_step(&runs[0], last);
+                        runs.push(it.run(&y0, 0.0, t1, TOL, TOL, cap, H0, &ev).unwrap());
+                    }
+                }
+                for r in &runs {
+                    assert_eq!((r.stopped, *r.t.last().unwrap()), (false, t1));
+                    let longest = r.t.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+                    assert!(longest <= cap + 1e-13, "{cap}, {k}: {longest}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_newton_failure_limit_is_per_step() {
         // an IPSG on the axon every 3 ms, with no breakpoint at the onsets:
         // most cost a Newton failure the step recovers from, 7 in the run
@@ -1650,6 +1654,13 @@ mod tests {
         let r = run(&mut it, &y0, 2.0, 0.5, &ev);
         assert!(!r.stopped);
         assert_eq!(r.t, free.t);
+    }
+
+    /// `state()` with x[10] 30 mV higher.
+    fn relaxed() -> Vec<f64> {
+        let mut y0 = state();
+        y0[10] += 30.0;
+        y0
     }
 
     /// The relaxing x[10] of `a_falling_crossing_does_not_stop_the_run`:
