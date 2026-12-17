@@ -403,9 +403,11 @@ def spike_amplitude(
     The inflection is where the second derivative of the soma's voltage
     peaks. A cubic spline through the solver's own samples, evaluated on a
     1 us grid, finds the peak and decides whether it is distinct; _sharpest()
-    then places it between the samples. The soma rises by up to 0.5 mV per us
-    there, so a pick on the grid itself was up to 0.2 mV off, and flipped by a
-    whole step when the peak lay midway between two grid points. Differentiating
+    then places it between the samples, or leaves it on the grid where they
+    do not settle it (at very loose tolerances). The soma rises
+    by up to 0.5 mV per us there, so a pick on the grid itself was up to 0.2 mV
+    off, and flipped by a whole step when the peak lay midway between two grid
+    points. Differentiating
     a linear interpolant of the trace twice (the rule before issue #56) turns
     every solver step into a tooth of d2V/dt2 and the argmax into a lottery
     over the teeth, so a different platform's step placement moved a steep
