@@ -110,7 +110,8 @@ def _respond(
     *,
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
-    search: bool = False,
+    search: bool | str = False,
+    check_quiet: bool = False,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -119,15 +120,21 @@ def _respond(
     replaces the pair (site and start are then unused) and is run with
     I = 1 and the amplitude passed to it. With search, a pair's runs as
     one native search (_dispatch.search), or None; a PairSource's too,
-    its pre-pulses and IPSG held at their peaks.
+    its pre-pulses and IPSG held at their peaks; search may also be
+    "pairs", _dispatch.search's `decide` for trials. check_quiet as in
+    _dispatch.response: the probes of a search whose first onset may move
+    with the delay or the amplitude set it.
     """
+    run, extra = _dispatch.response, {"check_quiet": check_quiet}
+    if search:
+        decide = "search" if search is True else search
+        run, extra = _dispatch.search, {"decide": decide}
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        run = _dispatch.search if search else _dispatch.response
         out = run(
             model,
             "Events",
@@ -140,6 +147,7 @@ def _respond(
             1,
             syn,
             factor=factor,
+            **extra,
             **model_kw,
         )
         if search and out is not None:
@@ -150,7 +158,6 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
         model_kw = {**model_kw, "input_node2": input_node2}
-    run = _dispatch.search if search else _dispatch.response
     return run(
         model,
         stim,
@@ -163,6 +170,7 @@ def _respond(
         input_node,
         syn,
         factor=factor,
+        **extra,
         **model_kw,
     )
 
@@ -408,21 +416,21 @@ def threshold(
     # a pair's (or a PairSource's) runs differ only in I: native mode runs
     # the whole search in Rust, from one run's setup (_dispatch.search)
     search = None
-    if not guess > ceiling:  # a ceiling below: no run
-        search = _respond(
-            model,
-            guess,
-            delay,
-            node,
-            v0,
-            epsg_tau,
-            site,
-            model_kw,
-            factor=factor,
-            source=source,
-            search=True,
-        )
     try:
+        if not guess > ceiling:  # a ceiling below: no run
+            search = _respond(
+                model,
+                guess,
+                delay,
+                node,
+                v0,
+                epsg_tau,
+                site,
+                model_kw,
+                factor=factor,
+                source=source,
+                search=True,
+            )
         if callable(search):  # not a _respond stand-in's (spiked, peak)
             return search(guess, ceiling, rel_tol)
         return _bisect.smallest_crossing(
@@ -437,6 +445,10 @@ def threshold(
                 model_kw,
                 factor=factor,
                 source=source,
+                # a source's first onset may move with I; a pair's does not,
+                # nor a PairSource's: the search above has checked it
+                check_quiet=source is not None
+                and type(source) is not synaptic.PairSource,
             ),
             guess,
             ceiling,
@@ -993,6 +1005,7 @@ def window(
             model_kw,
             factor=factor,
             search=search,
+            check_quiet=max_delay < 0,  # else the first onset stays at START
         )
 
     # native mode: the whole delay search below in Rust, set up at delay 0
@@ -1213,6 +1226,7 @@ def window_edges(
             model_kw,
             factor=factor,
             source=source,
+            check_quiet=True,  # a signed delay moves the first onset
         )
 
     if not run(best)[0]:  # a given reference may be too low to spike at all
@@ -1338,7 +1352,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
     model, trials, *run = args
     search = _respond(
-        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search=True
+        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a run_model stand-in
         return [_trial((model, *trial, *run)) for trial in trials]
@@ -2411,12 +2425,13 @@ def fibre_window(
     jitter: float = 0.32,
     n_trials: int = 50,
     repeats: int = 5,
+    seed: int = 0,
     **kw: Any,
 ) -> FibreWindow:
     """The fibre-drive window over repeats: fibre_window_trials().
 
-    `kw` holds further bilateral_spike_probability arguments (g, seed,
-    workers, criterion, ...).
+    `seed` and `kw` (g, workers, criterion, ...) are
+    bilateral_spike_probability's.
     """
     model, v0, node, model_kw = models._args(cell)
     return FibreWindow(
@@ -2430,6 +2445,7 @@ def fibre_window(
             node=node,
             v0=v0,
             model_kw=model_kw,
+            seed=seed,
             **kw,
         )
     )
@@ -2451,12 +2467,13 @@ def itd_tuning(
     release_p: float = CASAREZ_P,
     g: float = CASAREZ_G,
     jitter: float = 0.1,
+    seed: int = 0,
     **kw: Any,
 ) -> ItdTuning:
     """A Casarez-style trial-based ITD tuning curve: itd_sweep().
 
-    `kw` holds further bilateral_spike_probability arguments (seed,
-    workers, criterion, nodes, ...).
+    `seed` and `kw` (workers, criterion, nodes, ...) are
+    bilateral_spike_probability's.
     """
     model, v0, node, model_kw = models._args(cell)
     return ItdTuning(
@@ -2471,6 +2488,7 @@ def itd_tuning(
             node=node,
             v0=v0,
             model_kw=model_kw,
+            seed=seed,
             **kw,
         )
     )

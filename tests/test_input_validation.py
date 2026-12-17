@@ -13,6 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import (
     Multi,
     Two,
@@ -602,3 +603,23 @@ def test_a_step_does_not_use_the_epsg_kinetics(model, mode):
     syn.epsg_tau = (0.1, math.inf)
     got = _run(model, "step", mode, syn=syn)[1]
     np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("bad", [NAN, math.inf])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ih_slope",
+        "ih_tau_fit",
+        "kht_vhalf",
+        "kht_slope",
+        "kht_power",
+        "kht_tau",
+    ],
+)
+def test_the_gate_presets_settings_are_checked(no_solver, name, bad):
+    """The arguments of the whole-cell h and KHT presets (#246)."""
+    knob = {name: (79.0, bad, -61.5, 800.0) if name == "ih_tau_fit" else bad}
+    for cell in (Multi(membrane=knob), Two(params=knob)):
+        with pytest.raises(ValueError, match=f"^{name} must be "):
+            msoaxon.run(cell, "step", 1.0, 2.0, 10.0, 4.0)

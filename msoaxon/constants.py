@@ -10,6 +10,7 @@ MATLAB code (1-indexed) is index k-1 here.
 
 import json
 import pathlib
+from typing import NamedTuple
 
 import numpy as np
 
@@ -106,16 +107,25 @@ def na_open(
     return g * m**4 * (0.993 * h + 0.007)
 
 
-def pinf(V: np.ndarray | float) -> np.ndarray | float:
+def pinf(
+    V: np.ndarray | float, vhalf: float = 23.0, k: float = 6.0
+) -> np.ndarray | float:
     """KHT activation: Rothman & Manis 2003, without their slow gate.
 
     Args:
         V: Membrane potential [mV].
+        vhalf: The negated midpoint [mV] (default: -23 mV).
+        k: The slope factor [mV] (default: 6 mV).
 
     Returns:
-        The steady-state open fraction.
+        The steady state of the gate; the open fraction is p_open of it.
     """
-    return 1.0 / (1.0 + np.exp(-(V + 23.0) / 6.0))
+    return 1.0 / (1.0 + np.exp(-(V + vhalf) / k))
+
+
+def p_open(p: np.ndarray | float, power: float = 1.0) -> np.ndarray | float:
+    """Returns the KHT open fraction p^power, for power 1 or 2 (gate_fits)."""
+    return p * p if power == 2.0 else p
 
 
 def winf(V: np.ndarray | float) -> np.ndarray | float:
@@ -143,17 +153,122 @@ def zinf(V: np.ndarray | float) -> np.ndarray | float:
     return (1 - 0.27) / (1.0 + np.exp((V + 67.0) / 6.16)) + 0.27
 
 
-def ainf(V: np.ndarray | float, vhalf: float = 80.4) -> np.ndarray | float:
-    """Activation of the h current: Baumann et al 2013.
+def ainf(
+    V: np.ndarray | float, vhalf: float = 80.4, k: float = 0.1
+) -> np.ndarray | float:
+    """Activation of the h current: Baumann et al 2013, their dorsal fit.
 
     Args:
         V: Membrane potential [mV].
         vhalf: The negated midpoint [mV] (default: -80.4 mV).
+        k: One over the slope factor [1/mV] (default: 10 mV's).
 
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp(0.1 * (V + vhalf)))
+    return 1.0 / (1.0 + np.exp(k * (V + vhalf)))
+
+
+# Whole-cell h activation curves of gerbil MSO cells, off by default (#246):
+# midpoint and slope factor [mV], power 1, each corrected for its liquid
+# junction potential by its authors. Select them with the presets of multi
+# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H).
+# - Baumann et al 2013, Methods, "Modeling": the ventral (high-frequency) fit,
+#   printed as exp(0.095 (V + 75.5)); P22, 32 C. The default above is their
+#   dorsal fit.
+# - Khurana et al 2012, Fig 5B: mature cells (older than P18), 35 C. Their
+#   Results text also gives -61 mV.
+IH_VENTRAL_BAUMANN_2013 = (-75.5, 1 / 0.095)
+IH_KHURANA_2012 = (-60.0, 7.5)
+
+# taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and
+# get_params's ih_tau_fit takes them: c + a exp(-(V - v)^2 / w). Both are
+# Baumann et al 2013's; Khurana et al 2012 give no tau(V).
+IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
+IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
+
+
+# The KHT current of gerbil MSO cells, off by default (#246): Nabel et al
+# 2019, Methods, "Compartmental Modeling": I = g X^2 (V - E_K), X_inf = 1 /
+# (1 + exp(-(V + 44.9) / 30)), the square fitted to whole-cell peak
+# activation (P45-65, 34-36 C, 14 mV junction potential corrected). Midpoint
+# and slope factor [mV] and power; tau [ms] is a constant they assumed (they
+# ran 0.8 and 1.5, and report 0.8's results). Their model beside KLT has the
+# same density in every compartment, 0.5449 mS/cm^2, here in nS/um^2. Select
+# the gate with multi.NABEL_2019_KHT or two.NABEL_2019_KHT.
+KHT_NABEL_2019 = (-44.9, 30.0, 2)
+KHT_TAU_NABEL_2019 = 0.8
+G_KHT_NABEL_2019 = 0.005449
+
+
+class GateFits(NamedTuple):
+    """The gate numbers a whole-cell preset replaces (#246).
+
+    The defaults are the literals of ainf, taua and pinf.
+    """
+
+    ih_k: float = 0.1  # ainf's k [1/mV]
+    ih_tau: tuple[float, ...] = (79.0, 417.0, 61.5, 800.0)  # taua's c, a, v, w
+    kht_vhalf: float = 23.0  # pinf's vhalf [mV]
+    kht_k: float = 6.0  # pinf's k [mV]
+    kht_power: float = 1.0  # p_open's power, 1 or 2
+    kht_tau: float = 0.0  # a constant time constant [ms]; 0: taup's
+
+
+GATE_FITS = GateFits()  # the default
+
+
+def gate_fits(
+    ih_slope: float,
+    ih_tau_fit: tuple[float, ...],
+    kht: tuple[float, float, float, float | None] = (-23.0, 6.0, 1, None),
+) -> GateFits:
+    """Checks the h and KHT fits of membrane() and get_params.
+
+    Args:
+        ih_slope: The h activation's slope factor [mV].
+        ih_tau_fit: taua's (c, a, v, w), v with its own sign.
+        kht: kht_vhalf, kht_slope, kht_power and kht_tau.
+
+    Returns:
+        The GateFits, in the form the gating functions take.
+
+    Raises:
+        ValueError: If a value is not finite, or a slope, c, w or kht_tau
+            is not > 0, or a is negative (a time constant must be > 0), or
+            kht_power is not 1 or 2.
+    """
+    if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
+        raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
+    fit = tuple(float(x) for x in ih_tau_fit)
+    if (
+        len(fit) != 4
+        or not np.all(np.isfinite(fit))
+        or min(fit[0], fit[3]) <= 0
+        or fit[1] < 0
+    ):
+        raise ValueError(
+            "ih_tau_fit must be four finite numbers (c, a, v, w) with c and w "
+            f"> 0 and a >= 0, got {ih_tau_fit}"
+        )
+    vhalf, slope, power, tau = kht
+    if not np.isfinite(vhalf):
+        raise ValueError(f"kht_vhalf must be finite, got {vhalf}")
+    if not (np.isfinite(slope) and slope > 0):
+        raise ValueError(f"kht_slope must be finite and > 0, got {slope}")
+    if power not in (1, 2):
+        raise ValueError(f"kht_power must be 1 or 2, got {power}")
+    if tau is not None and not (np.isfinite(tau) and tau > 0):
+        raise ValueError(f"kht_tau must be finite and > 0, got {tau}")
+    c, a, v, w = fit
+    return GateFits(
+        1.0 / float(ih_slope),
+        (c, a, -v, w),
+        -float(vhalf),
+        float(slope),
+        float(power),
+        float(tau or 0.0),
+    )
 
 
 # --- Gating time constants [ms] at 35 C, shared by both models ---------------
@@ -199,16 +314,21 @@ def tauh(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     return (4 + (-3.74 / (1 + np.exp((-40.6 - V) / 5.05)))) / (3 * q)
 
 
-def taup(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
+def taup(
+    V: np.ndarray | float, q: float = 1.0, tau: float = 0.0
+) -> np.ndarray | float:
     """KHT activation: Rothman & Manis 2003, 22 C adjusted to 35 C.
 
     Args:
         V: Membrane potential [mV].
         q: The rate factor (see above).
+        tau: A constant in place of their fit, at 35 C [ms]; 0: the fit.
 
     Returns:
         The time constant [ms].
     """
+    if tau:
+        return tau / q
     return (_P_TEMP / q) * (
         100 / (4 * np.exp((V + 60) / 32) + 5 * np.exp(-(V + 60) / 22)) + 5
     )
@@ -244,8 +364,12 @@ def tauz(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     ) + 10.7 / q
 
 
-def taua(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
-    """Activation of the h current: Baumann et al 2013.
+def taua(
+    V: np.ndarray | float,
+    q: float = 1.0,
+    fit: tuple[float, ...] = (79.0, 417.0, 61.5, 800.0),
+) -> np.ndarray | float:
+    """Activation of the h current: Baumann et al 2013, their dorsal fit.
 
     Measured at 32 C, adjusted to 35 C.
 
@@ -253,11 +377,14 @@ def taua(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
         V: Membrane potential [mV].
         q: The rate factor (see above); membrane()'s Ih time-constant
             scale divides it.
+        fit: (c, a, v, w) of c + a exp(-(V + v)^2 / w), v negated
+            (GateFits.ih_tau).
 
     Returns:
         The time constant [ms].
     """
-    return (_A_TEMP / q) * (79 + 417 * np.exp(-((V + 61.5) ** 2) / 800))
+    c, a, v, w = fit
+    return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
 
 
 # --- M-type (Kv7) K current, off by default (#85) ----------------------------

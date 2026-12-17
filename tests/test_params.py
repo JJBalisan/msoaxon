@@ -1,4 +1,6 @@
-"""The parameter dataclasses: frozen, identity-hashed, keys unchanged."""
+"""The parameter dataclasses: frozen, keys unchanged; all but Morphology
+(#282, tests/test_equal_cells.py) are identity-hashed.
+"""
 
 import dataclasses
 
@@ -40,7 +42,7 @@ def test_frozen(name):
         setattr(obj, field, 0)
 
 
-@pytest.mark.parametrize("name", list(objects()))
+@pytest.mark.parametrize("name", [n for n in objects() if n != "Morphology"])
 def test_identity_equality_and_hash(name):
     # eq=False: no generated __eq__ (it would compare ndarray fields), so
     # equal contents are still different objects and hash by identity
@@ -202,6 +204,14 @@ def test_keys_feed_the_caches():
         "ih_tau_scale=1.0, na_act_vhalf=-46.0, na_act_slope=11.0, "
         "dendrite_kht_scale=0.0, temperature=35.0, q10=3.0, "
         "q10_conductance=2.0, klt_to_leak=None)"
+    )
+
+
+def test_describe_names_the_m_densities():
+    """Their entry makes the key longer, which used to raise."""
+    m = multi.membrane(-68.0, soma_m_density=0.01)
+    assert _dispatch.describe("multi", 3, -68.0, mem=m).endswith(
+        "q10_conductance=2.0, kv7=(0.01, 0.0, 0.0), klt_to_leak=None)"
     )
 
 
