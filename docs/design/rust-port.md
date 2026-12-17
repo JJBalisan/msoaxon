@@ -233,7 +233,7 @@ means the crate driving the whole run, called through the Python front end
 
 The random sweep (`scripts/random_sweep.py`, seed 11) is a report, not a
 gate: native already behaves this way, so the port must not make it worse
-than 4 of 376 runs past the golden tolerance, by at most 2.9x, and none
+than 4 of 364 runs past the golden tolerance, by at most 2.9x, and none
 failing. The plan first had 12 of 392 runs, 2.25x and 1 of 423 failing, from a
 sweep whose script was not kept. The new one is a different set of runs, so
 the two do not compare, and its larger worst run does not mean that native
