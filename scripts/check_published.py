@@ -74,14 +74,7 @@ class Known(NamedTuple):
 
 
 # (table, row, number), counted from 1
-_TIE = Known(
-    *(26.1, 25.72, 25.84),
-    "a tie on ap_amplitude's 1 us grid, one point being 0.31 mV: exact mode "
-    "gives 26.09 at rtol 1e-8 and 1e-10 but 25.78 at 1e-9, as native always",
-)
 KNOWN = {
-    ("dendrites", 9, 8): _TIE,
-    ("dendrites, 200 ohm cm", 9, 8): _TIE,
     ("dendrites, 200 ohm cm", 6, 4): Known(
         *(1.02, 1.0148, 1.015), "a ratio: 1.01495 native, 1.01502 exact"
     ),
