@@ -16,7 +16,9 @@ native mode by default:
 - jing_deprivation: scripts/jing_deprivation.py, Jing et al 2025's
   deprivation scenario in the two-compartment model for #85;
 - axon_geometry: scripts/axon_geometry.py, the sweeps of the axon's geometry
-  for #81.
+  for #81;
+- random_sweep: scripts/random_sweep.py, native against exact mode on 400
+  random runs (#28).
 
 A table published as native must have run native. msoaxon falls back to
 mode="exact" with a warning when the extension cannot run, so this driver
@@ -56,6 +58,7 @@ TABLES = {
     "coupling_plane_ref": "scripts/coupling_plane_ref.py",
     "jing_deprivation": "scripts/jing_deprivation.py",
     "axon_geometry": "scripts/axon_geometry.py",
+    "random_sweep": "scripts/random_sweep.py",
 }
 # the start of _fast.resolve's warning when a mode falls back to "exact",
 # which the filter matches as a prefix (PYTHONWARNINGS splits on commas, so

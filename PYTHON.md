@@ -819,11 +819,11 @@ both modes: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_step`'s default grid 0.1135, 0.1187 and
 0.1189.
 
-The golden tolerance holds for the golden runs, not for every input. In a random sweep of
-stimuli, nodes and knobs, 12 of 392 runs from a stable rest went past it at a
-sample point, by at most 2.25 times. Native can also raise `Step size is too
-small` where exact finishes: 1 of 423 runs in that sweep, at a synaptic `gE` four
-times the default.
+The golden tolerance holds for the golden runs, not for every input. In a random
+sweep of 400 runs over stimuli, nodes and knobs (`scripts/random_sweep.py`), 4 of
+the 376 from a stable rest went past it at a sample point, by at most 2.9 times,
+and none failed in either mode. All 4 are of the 2-compartment model, and at a
+solver tolerance of 1e-12 the two modes agree on them to under 0.1 times it.
 
 An unstable rest is where the two modes part. With `active-full`, only node 45
 has a positive leading eigenvalue at −68 mV (0.08 /ms). More nodes join as the
