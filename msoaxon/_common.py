@@ -1,6 +1,7 @@
 """Stimulus and argument handling shared by both models (from TwoCpt.m)."""
 
 import dataclasses
+import math
 import sys
 import threading
 import warnings
@@ -113,26 +114,38 @@ def check_args(
         )
 
 
-def check_times(t_end: float, max_step: float | None) -> None:
-    """Rejects a run length or solver step that is not > 0.
+def check_times(
+    t_end: float, max_step: float | None, tol: float | None
+) -> None:
+    """Rejects a run length, solver step or tolerance no run could have.
 
     Without it t_end <= 0 fails deep inside scipy or returns a
     two-point trace, and mso_axon's max_step=0 silently became its
-    default.
+    default. An infinite t_end allocated until memory ran out (native)
+    or never returned (exact), and a negative tol gave wrong numbers in
+    native mode (#278).
 
     Args:
         t_end: End time [ms].
         max_step: Largest solver step [ms], or None for the model's
-            default.
+            default; inf for no limit.
+        tol: The solver's rtol = atol, or None for the model's default.
 
     Raises:
-        ValueError: If t_end, or max_step when given, is not > 0 (nan
-            included).
+        ValueError: If t_end, or max_step or tol when given, is not > 0
+            (nan included), or if t_end or tol is infinite.
     """
     if not t_end > 0:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
+    if not math.isfinite(t_end):
+        raise ValueError(f"t_end must be finite, got {t_end!r}")
     if max_step is not None and not max_step > 0:
         raise ValueError(f"max_step must be > 0, got {max_step!r}")
+    if tol is not None:
+        if not tol > 0:
+            raise ValueError(f"tol must be > 0, got {tol!r}")
+        if not math.isfinite(tol):
+            raise ValueError(f"tol must be finite, got {tol!r}")
 
 
 # set in a pool worker's task (_parallel._Deferred): [whether it was due]

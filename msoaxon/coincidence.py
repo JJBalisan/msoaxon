@@ -753,6 +753,15 @@ def half_width(
     return 2 * d
 
 
+def _check_max_delay(max_delay: float) -> None:
+    """Raises ValueError unless max_delay is finite.
+
+    The searches halve from it, so from inf they never end (#278).
+    """
+    if not math.isfinite(max_delay):
+        raise ValueError(f"max_delay must be finite, got {max_delay!r}")
+
+
 @_deprecate.renamed("coincidence.coincidence_window")
 def window(
     model: str,
@@ -832,16 +841,17 @@ def window(
 
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
-            > 0 when th0 is searched for (checked before any run), if
-            threshold0 is given with events, dt_inh or inh, or if an
-            argument would be ignored: a stim other than "EPSGpair" with
-            dt_inh or inh, or input_node2 with neither them nor
-            "EPSGbilateral".
+            > 0 when th0 is searched for, or max_delay is not finite
+            (checked before any run), if threshold0 is given with events,
+            dt_inh or inh, or if an argument would be ignored: a stim
+            other than "EPSGpair" with dt_inh or inh, or input_node2 with
+            neither them nor "EPSGbilateral".
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
+    _check_max_delay(max_delay)
     _check_site(stim, input_node2, dt_inh, inh)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
@@ -1081,10 +1091,12 @@ def window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0.
+        ValueError: If margin, delay_tol or rel_tol is not > 0, or
+            max_delay is not finite.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
+    _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
     source = synaptic.as_source(events)
     model_kw = model_kw or {}

@@ -1938,7 +1938,7 @@ def mso_axon(
             None (default): the MSOAXON_MODE environment variable if
             set, else "native" when the extension is installed, else
             "exact". See _fast.
-        tol: The BDF's rtol = atol; None is RTOL and ATOL.
+        tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
@@ -1955,8 +1955,8 @@ def mso_axon(
         ValueError: For unknown names, out-of-range compartments, a
             ramp with stop <= start, an input_node2 that is missing or
             that the stimulus does not use, a mem built for another
-            morphology, an unknown mode, or a t_end or max_step that is
-            not > 0.
+            morphology, an unknown mode, a t_end, max_step or tol that is
+            not > 0, or an infinite t_end or tol.
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
@@ -1975,7 +1975,7 @@ def mso_axon(
         n_max=morph.n,
         node_max=C.N_CPT + ("hillock" in morph.labels),
     )
-    _common.check_times(t_end, max_step)
+    _common.check_times(t_end, max_step, tol)
     if stim_type == "EPSGbilateral" and not (
         input_node2 and 1 <= input_node2 <= morph.n
     ):
