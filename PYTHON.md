@@ -922,8 +922,9 @@ reference these are history; they are not reverted.
   and 10% more for a rheobase. In the other model types' default
   pair, window and rheobase searches, at −68 and −58 mV, it costs 3.4% at most;
   the search benchmark's ramps, up to 15 nA, take 13% more and the whole
-  benchmark 1% more. A cell that rests at −50 mV or above never stops early. The stop stays: in the search benchmark it
-  changed 0 of 365 spike decisions, for about 6% less solver time.
+  benchmark 1% more. While any voltage is at −50 mV or above, a run does not
+  stop as settled. The stop stays: in the search benchmark it changed 0 of 365
+  spike decisions, for about 6% less solver time.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays
