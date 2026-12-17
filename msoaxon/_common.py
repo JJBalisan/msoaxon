@@ -277,10 +277,15 @@ def _outside() -> tuple[int, types.FrameType]:
     return level, frame
 
 
+def warn_outside(message: str, category: type[Warning]) -> None:
+    """Issues a warning at the first caller outside msoaxon."""
+    level, _ = _outside()
+    warnings.warn(message, category, stacklevel=level)
+
+
 def issue_short_input() -> None:
     """Issues ShortInputWarning at the first caller outside msoaxon."""
-    level, _ = _outside()
-    warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
+    warn_outside(_SHORT_INPUT, ShortInputWarning)
 
 
 def active_filters() -> list[tuple[Any, ...]]:

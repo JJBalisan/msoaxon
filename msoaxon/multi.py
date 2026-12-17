@@ -22,7 +22,6 @@ import dataclasses
 import functools
 import math
 import types
-import warnings
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -312,7 +311,8 @@ class Morphology:
         applied: The membrane() settings the arrays already hold, whatever
             the key: a copy keeps them. For a copy given new arrays, see
             Applied. None: not known, in a pickle from a version without
-            this record. It runs as before, but takes no further setting.
+            this record. membrane() warns, as the arrays may hold another
+            temperature's densities, and applies no further setting.
     """
 
     key: str | tuple[Any, ...]
@@ -567,6 +567,42 @@ def _plain(value: Any) -> Any:
     ):
         return value.item()
     return value
+
+
+def _warns_if_unknown(
+    build: Callable[..., "Membrane"],
+) -> Callable[..., "Membrane"]:
+    """Makes membrane() warn when it can't know what its morphology holds.
+
+    Apart from membrane() itself, so that models can build a cell's
+    membrane once and warn each time the cell is used.
+    """
+
+    @functools.wraps(build)
+    def wrapper(*args: Any, **kw: Any) -> "Membrane":
+        mem = build(*args, **kw)
+        warn_if_unknown(mem.morph)
+        return mem
+
+    return wrapper
+
+
+def warn_if_unknown(morph: "Morphology") -> None:
+    """Warns, at the caller's line, if morph's settings are not known.
+
+    Up to 1.13.0 a membrane() of its own refused a morphology with another
+    temperature's densities, by its key. A key says nothing sure.
+    """
+    if morph.applied is None:
+        _common.warn_outside(
+            "morph was saved by an older msoaxon, which did not record the "
+            "settings that its arrays already hold. If they are the "
+            "densities of another temperature, the gates do not match them "
+            "and the results are wrong. Build it again with this version; "
+            "or, if you know that its arrays hold no setting, say so with "
+            "dataclasses.replace(morph, applied=multi.Applied())",
+            UserWarning,
+        )
 
 
 def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
@@ -1374,6 +1410,7 @@ def _scale_channels(
     )
 
 
+@_warns_if_unknown
 @_plain_numbers
 def membrane(
     v0: float,
@@ -1617,6 +1654,8 @@ def membrane(
 
     Warns:
         UnstableRestWarning: If a rebalanced rest is unstable.
+        UserWarning: If morph comes from an older msoaxon's pickle, so that
+            the settings its arrays hold are not known.
     """
     given = _given(morph := morph or LUMPED)
     if klt_to_leak not in (None, "chord", "slope"):
@@ -1821,6 +1860,10 @@ def membrane(
     if rebalance_rest:
         _warn_if_unstable(mem, float(v0), axon_rest)
     return mem
+
+
+# membrane() without its warning
+_silent_membrane = membrane.__wrapped__
 
 
 def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
@@ -2167,8 +2210,7 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         _STABILITY_OF[key] = contents
     message = _STABILITY[key]
     if message is not None:
-        # membrane's caller, past _plain_numbers
-        warnings.warn(message, UnstableRestWarning, stacklevel=4)
+        _common.warn_outside(message, UnstableRestWarning)
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:

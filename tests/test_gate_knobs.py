@@ -18,7 +18,8 @@ import warnings
 import numpy as np
 import pytest
 
-from msoaxon import _dispatch, constants as C, multi
+import msoaxon
+from msoaxon import _dispatch, coincidence, constants as C, measure, multi
 
 D = multi.with_dendrites()
 V = np.linspace(-95.0, 45.0, 57)
@@ -558,6 +559,74 @@ def test_a_pickle_from_main_runs_as_before(build):
         multi.mso_axon(*run, mem=from_main(a)),
         strict=True,
     ):
+        np.testing.assert_array_equal(x, y)
+
+
+def _unknown(record):
+    return [w for w in record if "was saved by an older" in str(w.message)]
+
+
+def _run(**kw):
+    return multi.mso_axon(
+        "EPSG", 1, 2, 30.0, 3, "active-full", 3, -68.0, 1, **kw
+    )
+
+
+OLD = from_main(multi.membrane(-68.0, temperature=25.0).morph)
+OLD_USES = {
+    "membrane": lambda: multi.membrane(-68.0, morph=OLD),
+    "knobs": lambda: multi.membrane(-68.0, morph=OLD, soma_klt_scale=0.5),
+    "mso_axon": lambda: _run(morph=OLD),
+    "cell": lambda: msoaxon.run(msoaxon.Multi(morph=OLD), "EPSG", 1, 2, 9.0, 3),
+    "cell-knobs": lambda: msoaxon.run(
+        msoaxon.Multi(morph=OLD, membrane={"soma_klt_scale": 0.5}),
+        "EPSG", 1, 2, 9.0, 3,
+    ),
+    "search": lambda: coincidence.coincident_threshold(
+        msoaxon.Multi(morph=OLD), rel_tol=0.1
+    ),
+    "passes": lambda: measure.passive_response(
+        msoaxon.Multi(morph=OLD), n_grid=2001
+    ),
+    "workers": lambda: coincidence.coincident_threshold_curve(
+        msoaxon.Multi(morph=OLD), [0.0, 0.1], rel_tol=0.1, workers=2
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("use", OLD_USES)
+def test_a_pickle_from_main_warns_once_a_call(use):
+    """Its densities may be another temperature's, which main refused."""
+    for _ in range(2):  # the second from models' cache
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            OLD_USES[use]()
+        (w,) = _unknown(record)
+        assert w.category is UserWarning and w.filename == __file__
+
+
+def test_an_old_membrane_or_a_new_morphology_does_not_warn():
+    old = from_main(multi.membrane(-68.0, temperature=25.0))
+    said = dataclasses.replace(OLD, applied=multi.Applied())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _run(mem=old)
+        _run(mem=old, morph=old.morph)
+        for morph in (said, multi.LUMPED, multi.with_axon(), D):
+            multi.membrane(-68.0, morph=morph)
+            _run(morph=morph)
+            msoaxon.run(msoaxon.Multi(morph=morph), "EPSG", 1, 2, 9.0, 3)
+        a = multi.membrane(-68.0, ih_density_scale=2.0, ais_cap_scale=1.5)
+        multi.membrane(-68.0, morph=unpickled(a.morph))
+
+
+def test_an_old_cell_runs_like_its_morphology():
+    old = from_main(multi.with_dendrites())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        a = msoaxon.run(msoaxon.Multi(morph=old), "EPSG", 1, 2, 30.0, 3)
+    b = msoaxon.run(msoaxon.Multi(morph=D), "EPSG", 1, 2, 30.0, 3)
+    for x, y in zip(a, b, strict=True):
         np.testing.assert_array_equal(x, y)
 
 

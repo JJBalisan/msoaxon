@@ -106,7 +106,7 @@ def _membrane(
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
 ) -> multi.Membrane:
-    return multi.membrane(v0, morph=morph, **dict(knobs))
+    return multi._silent_membrane(v0, morph=morph, **dict(knobs))
 
 
 def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
@@ -118,6 +118,10 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
 
     Raises:
         TypeError: If cell is neither a Multi nor a Two.
+
+    Warns:
+        UserWarning: If the settings that a Multi's morph holds are not
+            known (multi.warn_if_unknown).
     """
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
@@ -125,10 +129,15 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
-        if cell.membrane is not None:
-            contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane, contents)
+        morph = cell.morph or multi.LUMPED
+        # an unknown morph's default membrane is built here too: each run
+        # would build, and warn, by itself
+        if cell.membrane is not None or morph.applied is None:
+            contents = multi._contents(morph)
+            knobs = cell.membrane or ()
+            kw["mem"] = _membrane(cell.v0, cell.morph, knobs, contents)
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
+            multi.warn_if_unknown(morph)
         return "multi", cell.v0, cell.node, kw
     return "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
