@@ -113,3 +113,58 @@ def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
     # the steps before the stop are the event-free run's
     got, _ = go("native", **stop)
     np.testing.assert_array_equal(got[:-1], t[:k])
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
+    """diffsol 0.18 searches on from before the skipped root's step.
+
+    Native mode then put the stop back inside that step, with the state
+    interpolated there: not a spike.
+    """
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+
+    def go(mode, **stop):
+        return multi.mso_axon(
+            "step", 0.0003, 0.0003, 0.0, 5, "active-full", 1.0003, -60.0,
+            1, mode=mode, **stop,
+        )  # fmt: skip
+
+    stop = {"stop_on_spike": 0.0005, "stop_when_settled": True}
+    native, exact = (go(m, **stop, _decide=True) for m in ("native", "exact"))
+    assert native.spiked and exact.spiked
+    assert native.t_last == pytest.approx(exact.t_last, abs=1e-6)
+    (t, x), (free, _) = go("native", **stop), go("native")
+    assert (np.diff(t) > 0).all()
+    np.testing.assert_array_equal(t[:-1], free[: len(t) - 1])
+    assert t[-2] < t[-1] <= free[len(t) - 1]
+    assert x[-1, 4] - x[-1, 0] == pytest.approx(0.0005, abs=1e-12)
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+@pytest.mark.parametrize("model", AXON)
+def test_native_times_increase_whatever_the_criterion(model, monkeypatch):
+    """Tiny criteria, so that the two events fall and rise steps apart."""
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+    rng = np.random.default_rng(262)
+    for i in range(600):
+        # the first half is dense in falls: the margin passes 0 at ~1 us
+        early = i < 300
+        v0 = float(rng.choice([-60, -58] if early else [-80, -68, -55, -40]))
+        start = float(rng.uniform(0, 1e-3 if early else 3))
+        stop = start + float(rng.choice([0.0, 0.0 if early else 0.5]))
+        amp = float(rng.choice([-3000, 0, 300, 5000]))
+        node = int(rng.choice([5, 9] if early else [2, 3, 5, 9]))
+        criterion = float(10 ** rng.uniform(-4.5, -3 if early else -0.5))
+        t, x = model(
+            "step", start, stop, amp, node, "active-full", start + 3.0, v0,
+            1, mode="native", tol=float(rng.choice([1e-8, 1e-6, 1e-4])),
+            stop_on_spike=criterion, stop_when_settled=True,
+        )  # fmt: skip
+        case = (v0, start, stop, amp, node, criterion)
+        assert (np.diff(t) > 0).all(), case
+        assert np.isfinite(x).all(), case

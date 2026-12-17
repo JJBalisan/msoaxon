@@ -874,7 +874,8 @@ impl<R: Model> Integrator<R> {
     /// t_bound); an event ends it at the root, with the state interpolated
     /// there (the root lies inside the last accepted step, whose end is not
     /// output), and sets `stopped`. A falling crossing does not stop it, nor
-    /// hide the other event's rise later in the same step.
+    /// hide the other event's rise later in the same step or misplace the next
+    /// step's.
     /// A step that starts on the spike criterion and does not fall below it
     /// ends the run at that start, as solve_ivp does, but with no second
     /// row there. No output time is past t1.
@@ -967,6 +968,8 @@ impl<R: Model> Integrator<R> {
             row.for_each_batch_host([y], |_, [y], _| out.y.extend_from_slice(y));
         };
         let mut g_prev = [0.0; 2];
+        // whether the last step had a root that did not end the run
+        let mut skipped = false;
         loop {
             if let Some(c) = cap {
                 // the next step is h * factor with factor <= the growth
@@ -1000,17 +1003,20 @@ impl<R: Model> Integrator<R> {
                 let start = &out.y[out.y.len() - n..];
                 let t_start = out.t[out.t.len() - 1];
                 problem.eqn.roots(start, t_start, &mut g_prev);
+                let mut rise = (g_prev[idx] < 0.0 && !skipped).then_some((t_root, idx));
                 // diffsol names only the step's first root: when that one
                 // falls, the other function may still rise in this step, and
-                // its next sign test starts after it (#262)
-                let other = 1 - idx;
-                let rise = if g_prev[idx] < 0.0 {
-                    Some((t_root, idx))
-                } else if g_prev[other] < 0.0 {
-                    rise_in_step(&solver, &problem.eqn, other, t_start)?.map(|t| (t, other))
-                } else {
-                    None
-                };
+                // its next sign test starts after it. And after a root that
+                // did not end the run, diffsol 0.18 still searches from the
+                // start of that root's step, so its next root can lie before
+                // this step: only that the signs changed holds (#262)
+                if rise.is_none() {
+                    for (i, _) in g_prev.iter().enumerate().filter(|(_, g)| **g < 0.0) {
+                        let t = rise_in_step(&solver, &problem.eqn, i, t_start)?;
+                        let first = t.filter(|t| rise.is_none_or(|(r, _)| *t < r));
+                        rise = first.map(|t| (t, i)).or(rise);
+                    }
+                }
                 if let Some((t_root, idx)) = rise {
                     // diffsol may step past t1 by the distance it cannot
                     // step, and find the root there: the run ends on t1,
@@ -1035,6 +1041,7 @@ impl<R: Model> Integrator<R> {
                 return Ok(out);
             }
             push(&mut out, &mut row, tt, solver.state().y);
+            skipped = root;
             // a RootFound step returns before diffsol checks the stop time,
             // so the next step could pass it (StopTimeBeforeCurrentTime, a
             // panic inside diffsol): re-arm it after every root
@@ -2578,6 +2585,47 @@ mod tests {
                 assert!(r.stopped, "{cap} {k} {t1}: ran to {t}");
                 assert!((t - settled).abs() < 1e-14, "{t} {settled}");
                 assert_eq!((&r.t[..k], r.t.len()), (&free.t[..k], k + 1));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rise_after_a_skipped_fall_stops_the_run_in_its_own_step() {
+        // diffsol keeps the start of the skipped root's step as the lower end
+        // of its next search: the rise used to be found before its own step
+        let r = line(
+            &RISES,
+            0.0,
+            &[0.0, 1e-5],
+            1e-6,
+            2e-6,
+            &both_events(1.1e-6, 0.0, 0.55e-6),
+        );
+        assert!(r.stopped && (end(&r).0 - 1.1e-6).abs() < 1e-15, "{:?}", r.t);
+        // the fall at every tenth of a step, the rise up to three steps on
+        let cap = 1e-6;
+        for (rhs, m0) in [(&RISES, 0.0), (&FALLS, 1e-5)] {
+            let free = line(rhs, m0, &[0.0, 1e-5], cap, 2e-6, &Events::default());
+            for fall in 1..30 {
+                for later in 1..30 {
+                    let (a, b) = (0.1 * f64::from(fall), 0.1 * f64::from(later));
+                    let (a, b) = ((a + 0.03) * cap, (a + b + 0.05) * cap);
+                    // RISES: settled falls at a, the margin rises at b; FALLS:
+                    // the margin falls at a, settled rises at b
+                    let ev = if m0 == 0.0 {
+                        both_events(b, 0.0, a)
+                    } else {
+                        both_events(m0 - a, 0.0, m0 - b)
+                    };
+                    let r = line(rhs, m0, &[0.0, 1e-5], cap, 2e-6, &ev);
+                    let (t, margin) = end(&r);
+                    let k = r.t.len() - 1;
+                    assert!(r.stopped && (t - b).abs() < 1e-15, "{a} {b}: {:?}", r.t);
+                    assert!((margin - (m0 + if m0 == 0.0 { b } else { -b })).abs() < 1e-15);
+                    assert!(r.t.windows(2).all(|w| w[0] < w[1]), "{:?}", r.t);
+                    assert_eq!(r.t[..k], free.t[..k]);
+                    assert!(free.t[k - 1] < b && b <= free.t[k]);
+                }
             }
         }
     }
