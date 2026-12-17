@@ -98,6 +98,32 @@ def test_a_run_that_fails_is_reported_and_the_mode_put_back(rs, monkeypatch):
     assert found["failed"][0]["error"] == "native: Step size is too small"
 
 
+def test_a_trace_that_is_not_finite_fails_the_sweep(rs, tmp_path, monkeypatch):
+    """Its nan was neither past the tolerance nor within it."""
+    real = rs.msoaxon.run
+
+    def run(*args, **kw):
+        t, x = real(*args, **kw)
+        x[:, 0] = np.nan
+        return t, x
+
+    monkeypatch.setattr(rs.msoaxon, "run", run)
+    status, found = _main(rs, tmp_path, "--runs", "2")
+    assert status == 1
+    assert found["stable"] == 0
+    assert [x["error"] for x in found["failed"]] == [
+        "a trace is not finite"
+    ] * 2
+
+
+def test_a_fallback_to_exact_mode_is_an_error(rs, monkeypatch):
+    """It would compare exact mode with itself and find no difference."""
+    monkeypatch.setattr(_fast, "_ext", None)
+    drawn = rs.Run(rs.Two(), "EPSGpair", 20.0, 1, 0)
+    with pytest.raises(UserWarning, match="running mode"):
+        rs.compare(drawn, np.arange(1.0, 20.0), 1e-3, 1e-3)
+
+
 def test_an_unstable_rest_counts_in_every_run_of_the_cell(rs):
     """The cell's membrane is cached, and only its building warns."""
     cell = rs.Multi(-58.0, membrane=rs.MEMBRANES[2])
