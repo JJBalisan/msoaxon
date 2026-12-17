@@ -1042,15 +1042,16 @@ same bits as before.
 They are validated before any run. The coupling plane of Goldwyn et al. 2019 is
 a sweep of `couple12` and `couple21`; searches take them in the cell's
 `params` (`coincident_threshold(Two(params={"couple12": 0.5}), 0.1)`). Jing et al.
-2025 give their soma-axon coupling as gax = 56.4 nS; read as `gC`, on node 3's
-constants, that is `two_cpt(..., 3, "active-full", ..., gC=56.4)`. That figure
-comes from issue #84; the paper was not read here, so whether their gax is this
-`gC` is unconfirmed.
+2025 ([doi](https://doi.org/10.1007/s10827-025-00902-9)) connect their soma and
+AIS by an axial conductance g_ax of 56.4 nS, which multiplies the voltage
+difference as `gC` does here. On node 3's constants that is
+`two_cpt(..., 3, "active-full", ..., gC=56.4)`.
 
 `uv run scripts/coupling_plane.py` runs that sweep (#84);
 `figures/coupling_plane/` gets the figure and a JSON, and `--quick` is a smoke
-test with a coarse grid. The row of results over the plane is proposed in the
-pull request and not published here until it is approved. The protocol:
+test with a coarse grid. This sweep holds g_Na at node 3's value, and its results
+are not published here: the published row, further down, sets g_Na anew at every
+point. The sweep's protocol:
 
 - the plane is Goldwyn et al.'s: forward coupling not weaker than backward
   (their Fig 3 leaves the upper left half empty) and the ratio of the two at
