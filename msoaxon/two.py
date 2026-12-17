@@ -117,9 +117,9 @@ RTOL = 1e-8
 ATOL = 1e-8
 MAX_STEP = 0.1  # [ms]
 
-# _warn_if_unstable's leading eigenvalues [1/ms], by the parameters' values,
-# oldest dropped first. The warning's text is made per run, since two nodes
-# can share parameter values.
+# _warn_if_unstable's leading eigenvalues [1/ms], by _fast.backend and the
+# parameters' values, oldest dropped first. The warning's text is made per run,
+# since two nodes can share parameter values.
 _STABILITY: dict[tuple[object, ...], float] = {}
 _STABILITY_SIZE = 64
 # A leading eigenvalue above this counts as unstable [1/ms]. Stable rests lead
@@ -1440,7 +1440,9 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
     )
 
 
-def _leading_eigenvalue(P: TwoCptParams, s: _common.Stimulus) -> float:
+def _leading_eigenvalue(
+    P: TwoCptParams, s: _common.Stimulus, mode: str | None = None
+) -> float:
     """Returns the largest real part of the rest's eigenvalues [1/ms].
 
     Central differences of the quiet right-hand side at the starting
@@ -1450,40 +1452,46 @@ def _leading_eigenvalue(P: TwoCptParams, s: _common.Stimulus) -> float:
     Args:
         P: The parameters.
         s: The stimulus settings, which a quiet right-hand side ignores.
+        mode: The run's mode, which selects the right-hand side; None
+            follows MSOAXON_MODE.
     """
     x0 = initial_state(P)
+    rhs = _fast.quiet_two(P, mode) or (lambda x: _rhs(0.0, x, P, "none", s))
     J = np.empty((x0.size, x0.size))
     for j in range(x0.size):
         h = 1e-6 * max(1.0, abs(x0[j]))
         up, down = x0.copy(), x0.copy()
         up[j] += h
         down[j] -= h
-        diff = np.subtract(
-            _rhs(0.0, up, P, "none", s), _rhs(0.0, down, P, "none", s)
-        )
-        J[:, j] = diff / (2 * h)
+        J[:, j] = np.subtract(rhs(up), rhs(down)) / (2 * h)
     return float(np.linalg.eigvals(J).real.max())
 
 
 def _warn_if_unstable(
-    P: TwoCptParams, s: _common.Stimulus, node: int, v0: float
+    P: TwoCptParams,
+    s: _common.Stimulus,
+    node: int,
+    v0: float,
+    mode: str | None = None,
 ) -> None:
     """Issues UnstableRestWarning if two_cpt's starting state is unstable.
 
-    The verdict is cached by the parameters' values, so a search's runs
-    skip the eigenvalue problem; an unstable rest still warns every time.
+    The verdict is cached by the parameters' values and by whose right-hand
+    side gave it, so a search's runs skip the eigenvalue problem; an
+    unstable rest still warns every time.
 
     Args:
         P: The parameters.
         s: The stimulus settings.
         node: The node the axon compartment stands for.
         v0: The resting potential [mV].
+        mode: The run's mode, or None (_leading_eigenvalue).
     """
-    key = tuple(vars(P).values())
+    key = (_fast.backend(mode), *vars(P).values())
     if key not in _STABILITY:
         if len(_STABILITY) >= _STABILITY_SIZE:
             _STABILITY.pop(next(iter(_STABILITY)))
-        _STABILITY[key] = _leading_eigenvalue(P, s)
+        _STABILITY[key] = _leading_eigenvalue(P, s, mode)
     lead = _STABILITY[key]
     if lead > _UNSTABLE_ABOVE:
         warnings.warn(
@@ -1509,7 +1517,7 @@ def warn_rest(
         v0: The resting potential [mV].
         node: The node the axon compartment stands for.
         input_node: Where the stimulus enters, 1-indexed.
-        model_kw: two_cpt's other keywords.
+        model_kw: two_cpt's other keywords; its mode selects the verdict.
     """
     P = get_params(
         v0,
@@ -1519,7 +1527,7 @@ def warn_rest(
         **{k: v for k, v in model_kw.items() if k in _REST_KW},
     )
     s = _common.stimulus("step", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
-    _warn_if_unstable(P, s, node, v0)
+    _warn_if_unstable(P, s, node, v0, model_kw.get("mode"))
 
 
 def two_cpt(
@@ -1792,8 +1800,8 @@ def two_cpt(
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
-    _warn_if_unstable(P, s, node, v0)
     mode = _fast.resolve(mode)
+    _warn_if_unstable(P, s, node, v0, mode)
     if mode in ("fast", "native"):
         build = _fast.build_two if mode == "fast" else _fast.build_two_native
         rhs = build(stim_type, s, P)

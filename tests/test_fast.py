@@ -589,9 +589,10 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 19
+    assert len(got) == 21
 
 
+@pytest.mark.repository("rust/")
 def test_no_shared_constant_literal_outside_consts():
     """The plan's grep check: the crates' code (not tests, not comments)
     spells none of the shared constants' values outside consts.rs, except

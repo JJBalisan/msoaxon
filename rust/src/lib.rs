@@ -1018,8 +1018,8 @@ type Spikes<'py> = (Vec<usize>, Vec<f64>, Bound<'py, PyArray2<f64>>);
 
 /// One spike per row: `initiation.find_spikes`'s (0-indexed site, time,
 /// every compartment's time), from a run's t and its first `n` columns of
-/// x (`initiation::find_spikes`; the solver's repeated times are dropped
-/// here, as Python drops them).
+/// x (`initiation::find_spikes`; samples that are too close are left out
+/// here, as in Python).
 #[pyfunction]
 #[pyo3(signature = (t, x, n, eligible, reference, soma, rise, lead))]
 #[allow(clippy::too_many_arguments)]
@@ -1050,9 +1050,7 @@ fn find_spikes<'py>(
             "compartments must be below n = {n}"
         )));
     }
-    let keep: Vec<usize> = (0..t.len())
-        .filter(|&i| i == 0 || t[i] > t[i - 1])
-        .collect();
+    let keep = initiation::spaced(t.iter().copied());
     let tk: Vec<f64> = keep.iter().map(|&i| t[i]).collect();
     let v: Vec<Vec<f64>> = (0..n)
         .map(|c| keep.iter().map(|&i| x[[i, c]]).collect())
