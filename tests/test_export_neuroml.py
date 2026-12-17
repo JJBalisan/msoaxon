@@ -594,6 +594,7 @@ TWO_SETTINGS = {
     "kht_slope": 30.0,
     "kht_power": 2,
     "kht_tau": 0.8,
+    "gh": 70.17,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
