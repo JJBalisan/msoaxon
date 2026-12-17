@@ -1,16 +1,20 @@
 """Recomputes the numbers in PYTHON.md's running text that no table has (#28).
 
     uv run scripts/text_numbers.py --out-dir figures/text_numbers
-    uv run scripts/text_numbers.py --only unstable_rests jing
+    uv run scripts/text_numbers.py --only unstable_rests coupling
 
 Each section below quotes the page with a kind in braces where a number
-stands, and computes those numbers in the same order. The script finds the
-quotes in PYTHON.md, so no published value is repeated here, and prints every
-number that the models now print differently. A number may differ from the
-computed one by its kind's tolerance (KINDS) plus half a unit of its last
-digit; the exit status is 1 if one is further off, or if a quote is no longer
-on the page. KNOWN names the numbers that are further off and wait for a
-decision.
+stands, and computes those numbers in the same order. The numbers compared
+are read from PYTHON.md; only KNOWN, and the fixed numbers inside the quotes,
+repeat any. It prints every number that the models now print differently. A
+number may differ from the computed one by its kind's tolerance (KINDS) plus
+half a unit of its last digit; a bound is taken literally. The exit status is
+1 if one is further off, and the script stops if a quote is not on the page.
+KNOWN holds the numbers that are further off and wait for a decision, each for
+one printed and one computed value only.
+
+What it does not notice: an edit within the tolerance (it is listed, but the
+exit status stays 0), a bound made looser, and a number outside the quotes.
 
 Not here, because another script writes them or a table repeats them: what
 scripts/publish_tables.py, resonance.py, dendrites.py, coincidence_window.py,
@@ -23,13 +27,14 @@ import argparse
 import dataclasses
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
 import sys
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -48,22 +53,37 @@ from msoaxon import (
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-# (relative, absolute) tolerance by kind; "<" is a bound that the value obeys
+# (relative, absolute) tolerance by kind: P3 in docs/design/rust-port.md; the
+# kinds without a row there must print the same
 KINDS = {
-    "nS": (2e-4, 0.0),
-    "pA": (2e-4, 0.0),
-    "us": (0.0, 1.0),
-    "mV": (0.0, 0.06),
-    "MOhm": (1e-3, 0.0),
-    "Hz": (0.0, 2.0),
-    "train Hz": (0.0, 6.0),
-    "~": (0.01, 0.0),  # read off a coarse grid by interpolation
-    "=": (0.0, 0.0),  # must print the same
-    "<": (0.0, 0.0),
+    "nS": (2e-4, 0.0),  # P3c
+    "pA": (2e-4, 0.0),  # P3a
+    "us": (0.0, 0.5),  # P3d
+    "mV": (0.0, 0.06),  # P3e
+    "MOhm": (1e-3, 0.0),  # P3f
+    "=": (0.0, 0.0),
+    "<": (0.0, 0.0),  # "under": the value is below the number
+    "<=": (0.0, 0.0),  # "at most", "within"
 }
-# (section, number from 1): why it is further off
+
+
+class Known(NamedTuple):
+    """A number outside its tolerance: what it must print and compute."""
+
+    printed: str
+    computed: float
+    tolerance: float  # of computed, absolute
+    why: str
+
+
+# (section, number from 1)
+_GRID = "interpolated between points of a grid"
 KNOWN = {
-    ("axonal_na", 6): "the table is exact mode's; the text under it has native",
+    ("axonal_na", 6): Known(
+        "78.91", 78.932, 0.016, "exact mode's; the text under it has native"
+    ),
+    ("coupling", 6): Known("237", 237.54, 0.05, _GRID),
+    ("coupling", 7): Known("4511", 4528.1, 0.9, _GRID),
 }
 
 REB = {"rebalance_rest": True}
@@ -71,15 +91,19 @@ GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 MYOGA = (0.1, 0.3)  # ms
-Numbers = Sequence[float]
+# a tuple where one printed number stands for several computed ones
+Numbers = Sequence[float | tuple[float, ...]]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
+NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
 
-def quotes(*texts: str) -> Callable[..., Any]:
+def quotes(*texts: str, native: bool = False) -> Callable[..., Any]:
     """Registers a section: its quotes, and the function that computes them."""
 
     def register(fn: Callable[[], Numbers]) -> Callable[[], Numbers]:
         SECTIONS[fn.__name__] = fn, texts
+        if native:
+            NATIVE_ONLY.add(fn.__name__)
         return fn
 
     return register
@@ -172,6 +196,7 @@ def deprived_ais() -> Numbers:
     "{MOhm} at rtol 1e-10",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
     "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}.",
+    native=True,
 )
 def native_digits() -> Numbers:
     """Native mode's side of the comparison with exact mode."""
@@ -188,7 +213,8 @@ def native_digits() -> Numbers:
         window(cell, epsg_tau=MYOGA, criterion=HALF),
         somatic.rheobase_current(goldwyn),
         *(x.rin_peak for x in fine[1:]),
-        *(passive(tol, 20001).tau for tol in (1e-6, 1e-8)),
+        passive(1e-6, 20001).tau,
+        tuple(passive(tol, 20001).tau for tol in (1e-8, 1e-10)),
         *(x.tau for x in fine),
     ]
 
@@ -202,6 +228,7 @@ def native_digits() -> Numbers:
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
     "native is at {mV} mV by 15 ms",
+    native=True,
 )
 def unstable_rests() -> Numbers:
     """The two-compartment rests: leading eigenvalues by v0 and node."""
@@ -217,7 +244,8 @@ def unstable_rests() -> Numbers:
     t, x = msoaxon.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
     return [
         lead[-68.0, 45],
-        *(min(n for v, n in grows if v == at) for at in (-65, -62, -60)),
+        *(min(n for v, n in grows if v == at) for at in (-65, -62)),
+        tuple(min(n for v, n in grows if v == at) for at in (-60, -58)),
         *(lead[-58.0, n] for n in (6, 13, 45)),
         *(lead[v, 4] for v in (-55.0, -50.0)),
         *(max(steady), min(steady), least[1], grows[least]),
@@ -256,7 +284,7 @@ def two_parameters() -> Numbers:
     "| 4 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
     "| 5 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
     "the digits shown except at node 4, {nS} nS against exact's 78.91",
-    "within {<}% of the target here",
+    "within {<=}% of the target here",
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
     "{nS} nS, which about {nS} nS would match",
@@ -307,7 +335,7 @@ def axonal_na() -> Numbers:
     "(at 1e4 nS it is {nS} and {nS} nS)",
     "the threshold at (0.1, 0.1) does fall ({nS} nS at 2e4 nS)",
     "runs from `couple12` {=} at `couple21` 0.1 to {=} at 0.775, with "
-    "g_Na^ref from {~} to {~} nS along it",
+    "g_Na^ref from {=} to {=} nS along it",
 )
 def coupling() -> Numbers:
     """The coupling plane's ends, and the contour of the 45-cpt window."""
@@ -343,7 +371,11 @@ def coupling() -> Numbers:
 # --- comparing -------------------------------------------------------------
 
 SLOT = re.compile(r"\{(.+?)\}")
-NUMBER = "([-\N{MINUS SIGN}]?[0-9]+(?:\\.[0-9]+)?)"
+# a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
+NUMBER = (
+    r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
+    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?×\s?10)"
+)
 
 
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
@@ -363,31 +395,51 @@ def printed(page: str, quote: str) -> list[tuple[str, str]]:
 
 
 def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
-    """Whether new prints as old does, and whether it is within tolerance."""
-    digits = len(old.partition(".")[2])
+    """Whether new prints as old does, and whether it is within tolerance.
+
+    A bound is compared as it stands, without the half digit.
+    """
     value = float(old)
+    if not math.isfinite(new):
+        return False, False
+    if kind in ("<", "<="):
+        return (new < value if kind == "<" else new <= value,) * 2
+    digits = len(old.partition(".")[2])
     relative, absolute = KINDS[kind]
-    if kind == "<":
-        return (new <= value + 0.5 * 10**-digits,) * 2
     same = float(f"{new:.{digits}f}") == value
     limit = max(relative * abs(value), absolute)
     margin = (limit + 0.5 * 10**-digits) * (1 + 1e-9) if limit else 0.0
     return same, same or abs(new - value) <= margin
 
 
-def compute(name: str) -> list[float]:
+def verdict(
+    where: tuple[str, int], kind: str, old: str, new: float
+) -> tuple[bool, bool, str]:
+    """compare(), and the note to print; KNOWN excuses only its own values."""
+    same, within = compare(kind, old, new)
+    known = KNOWN.get(where)
+    if within or known is None:
+        return same, within, "within tolerance" if within else "OUTSIDE"
+    if old == known.printed and abs(new - known.computed) <= known.tolerance:
+        return same, True, known.why
+    return same, False, f"OUTSIDE, and not KNOWN's {known.computed:g}"
+
+
+def compute(name: str) -> list[tuple[float, ...]]:
     """One section's numbers (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
-        return [float(x) for x in SECTIONS[name][0]()]
+        numbers = SECTIONS[name][0]()
+        return [tuple(float(y) for y in np.atleast_1d(x)) for x in numbers]
 
 
 def main(argv: list[str] | None = None) -> None:
     """Computes the sections, compares them with the page and saves both.
 
     Raises:
-        SystemExit: 1 if a number is outside its tolerance and not in KNOWN.
+        SystemExit: 1 if a number is outside its tolerance and is not what
+            KNOWN has for it.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -404,6 +456,10 @@ def main(argv: list[str] | None = None) -> None:
     if a.mode is not None:  # the models read it; pool workers inherit it
         os.environ[_fast.MODE_ENV] = a.mode
     names = a.only or (["two_parameters"] if a.quick else list(SECTIONS))
+    mode = _fast.effective(a.mode)
+    if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
+        print(f"skipped, about native mode only: {', '.join(left)}")
+        names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     shown = {
         n: [x for q in SECTIONS[n][1] for x in printed(page, q)] for n in names
@@ -413,20 +469,24 @@ def main(argv: list[str] | None = None) -> None:
     bad = total = 0
     for name, new in zip(names, results, strict=True):
         record[name] = []
-        for i, ((kind, old), value) in enumerate(
+        for i, ((kind, old), values) in enumerate(
             zip(shown[name], new, strict=True), 1
         ):
-            same, within = compare(kind, old, value)
-            why = KNOWN.get((name, i))
-            total += 1
-            bad += not within and why is None
-            record[name].append(
-                {"kind": kind, "printed": old, "computed": value, "same": same}
-            )
-            if not same:
-                note = "within tolerance" if within else why or "OUTSIDE"
-                print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
-    mode = _fast.effective(a.mode)
+            for value in values:
+                same, passes, note = verdict((name, i), kind, old, value)
+                total += 1
+                bad += not passes
+                record[name].append(
+                    {
+                        "number": i,
+                        "kind": kind,
+                        "printed": old,
+                        "computed": value,
+                        "same": same,
+                    }
+                )
+                if not same:
+                    print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
     print(f"{total} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
