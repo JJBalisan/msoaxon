@@ -237,16 +237,30 @@ def _check_site(
     input_node2: int | None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
+    *,
+    events: synaptic.EventsLike | None = None,
+    criterion: Criterion = FACTOR,
 ) -> None:
     """Rejects a stimulus site the call would ignore (#281).
 
     dt_inh and inh build their own pair of EPSGs, at input_node and
     input_node2, in place of `stim`. An explicit "EPSGpair" cannot be told
-    from the default, and it names what is run, so it passes.
+    from the default, and it names what is run, so it passes. events bring
+    their own compartments; the site is then only that of the spike a
+    Relative criterion is measured against.
+
+    Args:
+        stim: The call's.
+        input_node2: The call's.
+        dt_inh: The call's.
+        inh: The call's.
+        events: The call's.
+        criterion: The call's, if it measures a Relative one's spike at
+            this site.
 
     Raises:
         ValueError: If stim is given with dt_inh or inh, or input_node2
-            with neither them nor "EPSGbilateral".
+            where nothing uses it.
     """
     if dt_inh is not None or inh is not None:
         if stim != "EPSGpair":
@@ -255,6 +269,15 @@ def _check_site(
                 "their own pair of EPSGs: leave stim out (input_node2 puts "
                 "the second EPSG at another site)"
             )
+    elif (
+        input_node2 is not None
+        and events is not None
+        and not isinstance(criterion, Relative)
+    ):
+        raise ValueError(
+            f"input_node2={input_node2} does not apply with events, which "
+            "bring their own compartments"
+        )
     elif input_node2 is not None and stim != "EPSGbilateral":
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral" (or with dt_inh '
@@ -321,7 +344,8 @@ def threshold(
             spikes; `delay` goes to the source (a plain tuple has none:
             pass 0.0), and stim, input_node, input_node2 and epsg_tau do
             not apply to it. A Relative criterion's spike height is still
-            measured with the EPSG pair they name.
+            measured with the EPSG pair they name; without one,
+            input_node2 is an error.
 
     Returns:
         The threshold amplitude, to rel_tol, or inf if nothing up to
@@ -330,13 +354,14 @@ def threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             (checked before any run, a Relative criterion's included),
-            if input_node2 is given without stim "EPSGbilateral", or if
-            events is a plain tuple and delay is not 0.
+            if input_node2 is given without stim "EPSGbilateral" or
+            where events replace it, or if events is a plain tuple and
+            delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
-    _check_site(stim, input_node2)
+    _check_site(stim, input_node2, events=events, criterion=criterion)
     source = _source(events)
     _check_delay(source, delay)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
@@ -666,17 +691,18 @@ def threshold_curve(
 
     Raises:
         ValueError: If rel_tol is not > 0, input_node2 is given without
-            stim "EPSGbilateral", or events is a plain tuple and a delay
-            is not 0.
+            stim "EPSGbilateral" or where events replace it, or events is
+            a plain tuple and a delay is not 0.
     """
     _bisect.check_positive("rel_tol", rel_tol)
-    _check_site(stim, input_node2)
+    _check_site(stim, input_node2, events=events, criterion=criterion)
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     site["criterion"] = resolve_criterion(
         criterion, model, node, v0, epsg_tau, model_kw or {}, **site
     )
-    if events is not None:
-        site["events"] = events = synaptic.as_source(events)
+    if events is not None:  # the site was the criterion's alone
+        events = synaptic.as_source(events)
+        site = {"criterion": site["criterion"], "events": events}
         for d in delays:
             _check_delay(events, float(d))
     tasks = [
@@ -845,14 +871,14 @@ def window(
             (checked before any run), if threshold0 is given with events,
             dt_inh or inh, or if an argument would be ignored: a stim
             other than "EPSGpair" with dt_inh or inh, or input_node2 with
-            neither them nor "EPSGbilateral".
+            neither them nor "EPSGbilateral", or with events.
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
-    _check_site(stim, input_node2, dt_inh, inh)
+    _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -1332,9 +1358,10 @@ def probability_trials(
 
     Raises:
         ValueError: If a stim other than "EPSGpair" is given with dt_inh
-            or inh, or input_node2 with neither them nor "EPSGbilateral".
+            or inh, or input_node2 with neither them nor "EPSGbilateral",
+            or with events.
     """
-    _check_site(stim, input_node2, dt_inh, inh)
+    _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )

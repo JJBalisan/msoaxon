@@ -61,12 +61,47 @@ def test_the_old_names_follow_the_rule(name, no_runs):
         OLD[name](input_node2=20)
 
 
-@pytest.mark.parametrize(
-    "name", ["coincident_threshold", "coincidence_window", "spike_probability"]
+EVENTS = (
+    "coincident_threshold",
+    "coincident_threshold_curve",
+    "coincidence_window",
+    "spike_probability",
 )
-def test_input_node2_is_ignored_by_events_too(name, no_runs):
+
+
+@pytest.mark.parametrize("stim", [{}, {"stim": "EPSGbilateral"}])
+@pytest.mark.parametrize("name", EVENTS)
+def test_events_do_not_use_input_node2(name, stim, no_runs):
+    """They bring their own compartments, whatever stim says."""
+    with pytest.raises(ValueError, match="input_node2.*events"):
+        SITED[name](MULTI, input_node2=999, events=PAIR, **stim)
+
+
+@pytest.mark.parametrize("name", EVENTS[2:])
+def test_window_and_probability_measure_no_reference_at_the_site(name, no_runs):
+    """With events their Relative criterion uses the one-site pair."""
+    site = {"stim": "EPSGbilateral", "input_node2": 20}
+    with pytest.raises(ValueError, match="input_node2.*events"):
+        SITED[name](MULTI, events=PAIR, criterion=co.Relative(0.5), **site)
+
+
+@pytest.mark.parametrize("name", EVENTS[:2])
+def test_a_relative_criterion_still_takes_the_bilateral_site(name, monkeypatch):
+    """Its reference spike is the one the two sites give."""
+    asked = []
+
+    def height(*_a, **kw):
+        asked.append((kw["stim"], kw["input_node"], kw["input_node2"]))
+        return 20.0
+
+    monkeypatch.setattr(co, "spike_height", height)
+    site = {"stim": "EPSGbilateral", "input_node": 2, "input_node2": 20}
+    half = co.Relative(0.5)
+    got = SITED[name](MULTI, events=PAIR, criterion=half, **site)
+    assert asked == [("EPSGbilateral", 2, 20)]
+    assert got == SITED[name](MULTI, events=PAIR, criterion=10.0)
     with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
-        SITED[name](MULTI, input_node2=20, events=PAIR)
+        SITED[name](MULTI, events=PAIR, criterion=half, input_node2=20)
 
 
 @pytest.mark.parametrize("stim", ["step", "EPSGpair", "Synaptic"])

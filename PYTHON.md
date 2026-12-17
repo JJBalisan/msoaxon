@@ -466,7 +466,10 @@ length.
 
 A stimulus site a call would not use is an error (#281). `input_node2` needs
 `EPSGbilateral`, or `dt_inh` / `inh` in `coincidence_window` and
-`spike_probability`, whose pair it splits over two sites. `dt_inh` and `inh` run
+`spike_probability`, whose pair it splits over two sites. With `events=`, which
+bring their own compartments, it raises too, unless the criterion of
+`coincident_threshold` or its curve is a `Relative` one, whose reference spike
+is measured with the pair. `dt_inh` and `inh` run
 that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
 raises with them.
 
