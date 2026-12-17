@@ -4,6 +4,7 @@ Each row must hold exactly what calling the quantity on its cell returns,
 whatever the workers, with seeds spawned from one base seed.
 """
 
+import itertools
 import pickle
 from concurrent import futures
 from typing import NamedTuple
@@ -147,7 +148,7 @@ def test_a_row_is_one_call_of_the_quantity(
 
 @pytest.mark.parametrize("environment", ["native", "exact"])
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
-@pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
+@pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 1}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])
 def test_the_pool_arguments_reach_map_tasks(
     seeded, base, given, environment, monkeypatch
@@ -167,21 +168,23 @@ def test_the_pool_arguments_reach_map_tasks(
 
     quantity = takes_seed if seeded else takes_none
     monkeypatch.setattr(_parallel, "map_tasks", map_tasks)
-    kw = {"amp": 0.0, "guess": sentinel.guess}
-    kw = {k: kw[k] for k in given}
     spawned = np.random.SeedSequence(base.get("seed", 0)).spawn(len(CELLS))
     seeds = [int(s.generate_state(1)[0]) if seeded else None for s in spawned]
-    want = [(c, s, kw) for c, s in zip(CELLS, seeds, strict=True)]
-    for workers in (None, 0, 1, 2, sentinel.workers):
-        for executor in (None, sentinel.executor):
-            pools = {"workers": workers, "executor": executor}
-            pools = {k: v for k, v in pools.items() if v is not None}
-            for n in (0, 1, 5):
-                calls.clear()
-                rows = msoaxon.batch(quantity, CELLS[:n], **pools, **base, **kw)
-                assert calls == [(workers, executor, 1)]
-                assert [r["value"] for r in rows] == want[:n]
-                assert [r["seed"] for r in rows] == seeds[:n]
+    for value, workers, executor, n in itertools.product(
+        (sentinel.value, 0.0, 1),
+        (None, 0, 1, 2, sentinel.workers),
+        (None, sentinel.executor),
+        (0, 1, 5),
+    ):
+        kw = dict.fromkeys(given, value)
+        want = [(c, s, kw) for c, s in zip(CELLS, seeds, strict=True)]
+        pools = {"workers": workers, "executor": executor}
+        pools = {k: v for k, v in pools.items() if v is not None}
+        calls.clear()
+        rows = msoaxon.batch(quantity, CELLS[:n], **pools, **base, **kw)
+        assert calls == [(workers, executor, 1)]
+        assert [r["value"] for r in rows] == want[:n]
+        assert [r["seed"] for r in rows] == seeds[:n]
 
 
 def test_workers_and_pools_do_not_change_stand_in_rows():
