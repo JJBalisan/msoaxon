@@ -1,10 +1,12 @@
 """EPSG kinetics, 2-compartment recalibration and the coincidence windows."""
 
+import math
+
 import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, coincidence, measure, synaptic, two
+from msoaxon import _fast, _solve, coincidence, measure, synaptic, two
 
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 
@@ -73,3 +75,52 @@ def test_half_width_on_a_known_curve():
         atol=2e-3,
     )
     assert np.isnan(coincidence.half_width(delays, thresholds, 5.0))
+
+
+INF = math.inf
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
+@pytest.mark.parametrize(
+    "thresholds, margin, width",
+    [
+        # nothing fires at 0.1 ms: the crossing is somewhere before it
+        ([80.0, INF, INF, INF], 0.5, math.nan),
+        ([80.0, INF, 130.0, 140.0], 0.5, math.nan),
+        ([80.0, 82.0, INF, 140.0], 0.5, math.nan),
+        ([80.0, 82.0, 100.0, INF], 0.5, math.nan),
+        # at the level on a sample: the curve crosses it after that sample
+        ([80.0, 120.0, INF, INF], 0.5, math.nan),
+        ([80.0, INF, INF, INF], 0.0, math.nan),
+        ([INF, 80.0, 90.0, 100.0], 0.5, math.nan),
+        ([INF, INF, INF, INF], 0.5, math.nan),
+        ([-INF, 80.0, 90.0, 100.0], 0.5, math.nan),
+        # inf after the crossing does not matter
+        ([80.0, 100.0, 140.0, INF], 0.5, 0.3),
+        ([80.0, 160.0, INF, 140.0], 0.5, 0.1),
+        # nan next to the crossing, and after it
+        ([80.0, math.nan, 160.0, 170.0], 0.5, math.nan),
+        ([math.nan, 80.0, 90.0, 100.0], 0.5, math.nan),
+        ([80.0, 160.0, math.nan, INF], 0.5, 0.1),
+        # the level is never reached
+        ([80.0, 85.0, 90.0, 100.0], 0.5, math.nan),
+    ],
+)
+def test_half_width_needs_finite_thresholds_around_the_crossing(
+    thresholds, margin, width, mode
+):
+    """Interpolating towards inf gave the last finite delay (#277)."""
+    if mode != "exact" and not _fast.available():
+        pytest.skip("the msoaxon_fast extension is not built")
+    delays = [0.0, 0.1, 0.2, 0.3]
+    got = coincidence.half_width(delays, thresholds, margin, mode=mode)
+    np.testing.assert_allclose(got, width, rtol=1e-12)  # nan equals nan
+
+
+def test_a_curve_with_no_spike_at_a_delay_has_no_width():
+    """#277's cell: its width was 0, where coincidence_window has 0.193 ms."""
+    cell = msoaxon.Two(params={"gNa2": 43.0})
+    delays = [0.0, 0.1]
+    curve = coincidence.coincident_threshold_curve(cell, delays, workers=1)
+    assert np.isfinite(curve[0]) and curve[1] == np.inf
+    assert np.isnan(coincidence.threshold_curve_width(delays, curve, 0.5))
