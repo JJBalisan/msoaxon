@@ -22,8 +22,8 @@ uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the rep
 `making_threshold_graphs.py` takes `--points N`. The same code runs in seconds
 instead of minutes; the numbers are for smoke tests, not results.
 `tests/test_scripts.py` runs every script this way; those tests are marked
-`slow` (`uv run pytest -m "not slow"` skips them), and CI runs them on Python
-3.12 only.
+`slow` (`uv run pytest -m "not slow"` skips them), and CI runs them on one
+Python version only.
 
 | MATLAB | Python |
 |---|---|
