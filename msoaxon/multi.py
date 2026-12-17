@@ -59,8 +59,10 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _warn_if_unstable's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key, digest), oldest dropped first
+# (Membrane.key, morph_key), oldest dropped first, and the Membrane.digest each
+# was reached for
 _STABILITY: dict[tuple[Any, ...], str | None] = {}
+_STABILITY_OF: dict[tuple[Any, ...], bytes] = {}
 _STABILITY_SIZE = 64
 
 
@@ -1771,8 +1773,8 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
 def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
     """Issues UnstableRestWarning if mem's rebalanced rest is unstable.
 
-    The verdict is cached by the membrane's settings (key and morph_key)
-    and its contents, so rebuilding a
+    The verdict is cached by the membrane's settings (key and morph_key),
+    for one digest of its contents at a time, so rebuilding a
     membrane, as _fast.self_check does on each call, skips the
     eigenvalue problem; an unstable rest still warns every time.
 
@@ -1781,11 +1783,14 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
-    key = (mem.key, mem.morph_key, mem.digest)
-    if key not in _STABILITY:
-        if len(_STABILITY) >= _STABILITY_SIZE:
-            _STABILITY.pop(next(iter(_STABILITY)))
+    key = (mem.key, mem.morph_key)
+    if key not in _STABILITY or _STABILITY_OF.get(key) != mem.digest:
+        if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
+            oldest = next(iter(_STABILITY))
+            del _STABILITY[oldest]
+            _STABILITY_OF.pop(oldest, None)
         _STABILITY[key] = _instability(mem, v0, axon_rest)
+        _STABILITY_OF[key] = mem.digest
     message = _STABILITY[key]
     if message is not None:
         # membrane's caller, past _plain_numbers
