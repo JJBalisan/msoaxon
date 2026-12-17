@@ -16,9 +16,11 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 """
 
 import dataclasses
+import functools
 import math
 import types
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -360,6 +362,36 @@ LUMPED = Morphology(
 )
 
 
+def _plain(value: Any) -> Any:
+    """Returns a numpy number as a Python one, and anything else as it is."""
+    if isinstance(value, np.floating):  # longdouble's item() is itself
+        return float(value)
+    if isinstance(value, np.generic) or (
+        isinstance(value, np.ndarray) and value.ndim == 0
+    ):
+        return value.item()
+    return value
+
+
+def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
+    """Makes a cell builder compute in double precision, whatever it is given.
+
+    The keys hold Python numbers, but a float32 length used to give
+    float32 arithmetic: arrays a little off those of the same length in
+    double, under the same key, so the two shared a pre-stimulus cache
+    entry (#282). Python numbers are passed on untouched.
+    """
+
+    @functools.wraps(build)
+    def wrapper(*args: Any, **kw: Any) -> Any:
+        return build(
+            *map(_plain, args), **{k: _plain(v) for k, v in kw.items()}
+        )
+
+    return wrapper
+
+
+@_plain_numbers
 def with_dendrites(
     length: float = 200.0,
     diameter: float = 5.0,
@@ -527,6 +559,7 @@ def _pairs(name: str, scale: np.ndarray | float | None) -> np.ndarray:
     return out
 
 
+@_plain_numbers
 def with_axon(
     internode_length: float = _INTERNODE_LEN,
     diameter: float = _AXON_DIAM,
@@ -1080,6 +1113,7 @@ def _scale_channels(
     )
 
 
+@_plain_numbers
 def membrane(
     v0: float,
     soma_klt_scale: float = 1.0,
@@ -1711,7 +1745,8 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         _STABILITY[key] = _instability(mem, v0, axon_rest)
     message = _STABILITY[key]
     if message is not None:
-        warnings.warn(message, UnstableRestWarning, stacklevel=3)
+        # membrane's caller, past _plain_numbers
+        warnings.warn(message, UnstableRestWarning, stacklevel=4)
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:

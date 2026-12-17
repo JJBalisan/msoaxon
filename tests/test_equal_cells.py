@@ -85,6 +85,95 @@ def test_the_number_types_do_not_matter():
     assert a == multi.with_dendrites(length=200.0, n_seg=5)
 
 
+def as_type(kind, settings):
+    """settings with each float, and array of them, converted by kind."""
+    return {
+        name: kind(value) if isinstance(value, float | np.ndarray) else value
+        for name, value in settings.items()
+    }
+
+
+def as_python(settings):
+    """The same values as Python numbers."""
+    return {
+        name: float(value) if np.ndim(value) == 0 and np.size(value) else value
+        for name, value in settings.items()
+        if not isinstance(value, bool | int | str | multi.Morphology)
+    }
+
+
+KINDS = [np.float16, np.float32, np.float64, np.longdouble, np.asarray]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    ("build", "settings"),
+    [
+        (multi.with_axon, AXON),
+        (multi.with_dendrites, DENDRITES),
+        (leaky, MEMBRANE),
+        (
+            lambda **kw: leaky(**kw, morph=multi.with_dendrites()),
+            {"dendrite_klt_scale": 0.3, "dendrite_kht_scale": 0.054},
+        ),
+    ],
+    ids=["axon", "dendrites", "leak", "channels"],
+)
+def test_equal_numbers_of_any_type_give_the_same_contents(
+    build, settings, kind
+):
+    """The arrays were computed in the type given, under one key."""
+    for some in [settings, *({k: v} for k, v in settings.items())]:
+        given = as_type(kind, some)
+        a, b = build(**given), build(**{**given, **as_python(given)})
+        assert contents(a) == contents(b)
+        assert a == b and hash(a) == hash(b)
+
+
+def test_numpy_integers_and_bools_are_numbers_too():
+    for build, kw in (
+        (multi.with_dendrites, {"length": 150, "n_seg": 4}),
+        (multi.with_axon, {"internode_length": 120, "diameter": 1}),
+    ):
+        flag = "hold_ld" if build is multi.with_axon else "conserve_totals"
+        a = build(**{k: np.int16(v) for k, v in kw.items()}, **{flag: np.True_})
+        b = build(
+            **{k: float(v) for k, v in kw.items() if k != "n_seg"},
+            **{k: v for k, v in kw.items() if k == "n_seg"},
+            **{flag: True},
+        )
+        assert contents(a) == contents(b) and a == b
+
+
+@pytest.mark.parametrize("kind", [np.float16, np.float32, np.longdouble])
+def test_a_membrane_does_not_depend_on_the_number_type(kind):
+    given = as_type(kind, {"v0": -60.3, **MEMBRANE, "rebalance_rest": True})
+    a, b = (
+        multi.membrane(**kw) for kw in (given, {**given, **as_python(given)})
+    )
+    assert a.key == b.key and a.morph_key == b.morph_key
+    for name in ("g_na", "g_klt", "na_vhalf", "vlk", "g_m"):
+        np.testing.assert_array_equal(getattr(a, name), getattr(b, name))
+
+
+def test_a_lower_precision_setting_does_not_get_another_cells_cache(
+    fresh_quiet_cache,
+):
+    def run(**kw):
+        mem = multi.membrane(-60.0, morph=multi.with_dendrites(**kw))
+        t, x = multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -60.0, 1), mem=mem
+        )
+        return np.interp(np.linspace(0, 8, 81), t, x[:, 0])
+
+    want = run(length=np.float16(200), diameter=np.float16(5))
+    _solve.clear_quiet_cache()
+    plain = run(length=200.0, diameter=5.0)
+    got = run(length=np.float16(200), diameter=np.float16(5))
+    np.testing.assert_array_equal(got, want)
+    np.testing.assert_array_equal(got, plain)
+
+
 def contents(morph):
     """Everything in a morphology but its key."""
     return [
