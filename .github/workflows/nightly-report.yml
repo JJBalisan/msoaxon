@@ -1,0 +1,123 @@
+name: nightly report
+
+# A red night opens an issue: one per workflow and branch, and a comment on it
+# while it is open. Covers nightly.yml (a run started by hand on a branch too)
+# and the scheduled runs of wheels.yml and wheels-macos.yml, never a pull
+# request, a push or a tag (#230).
+#
+# A workflow of its own, not a job in those three: wheels.yml calls
+# wheels-macos.yml with a read-only token, and GitHub refuses a called
+# workflow whose jobs ask for more, so a job with `issues: write` there would
+# stop the release run of a tag. It also sees a run that never started a job.
+# GitHub runs main's copy of this file, whatever branch the red run was on.
+on:
+  workflow_run:
+    # names, not files: a renamed one no longer starts a report by itself
+    workflows: [nightly, wheels, "wheels (macOS)"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    # after a green night too: each report also makes up for the ones of the
+    # last 7 days that failed
+    if: >-
+      ${{ github.event.workflow_run.event == 'schedule'
+      || (github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.name == 'nightly') }}
+    # One report at a time, so that two cannot each find no issue and open
+    # one. `queue: max` keeps up to 100 waiting; by default GitHub keeps only
+    # the newest. actionlint 1.7.12 does not know the key yet: the exception
+    # is in .github/actionlint.yaml.
+    concurrency:
+      group: nightly-report
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open or update the issues
+        shell: bash
+        run: |
+          set -euo pipefail
+          api() { gh api --paginate "repos/$GH_REPO/$1" --jq "$2"; }
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          # this run as its event has it, then every attempt of the last 7 days'
+          # runs (a list of runs shows only the latest attempt, so a green rerun
+          # would hide a red night). What cannot be read turns this job red, but
+          # does not stop the rest.
+          jq -r ".workflow_run | $RED" "$GITHUB_EVENT_PATH" > red.tsv
+          : > attempts.txt
+          status=0
+          for q in "nightly.yml/runs?" "wheels.yml/runs?event=schedule&" "wheels-macos.yml/runs?event=schedule&"; do
+            api "actions/workflows/${q}per_page=100&created=%3E%3D$since" "$ATTEMPTS" >> attempts.txt || status=1
+          done
+          while read -r attempt; do
+            api "$attempt" "$RED" >> red.tsv || status=1
+          done < attempts.txt
+          # the runs reported already, in open and closed issues
+          {
+            api "issues?state=all&per_page=100&since=$since" ".[] | $REPORTED"
+            api "issues/comments?per_page=100&since=$since" ".[] | $REPORTED"
+          } > reported.txt
+          # the open issue of each workflow and branch, the oldest if several
+          declare -A issue
+          api "issues?state=open&direction=asc&per_page=100" ".[] | $OPEN" > open.tsv
+          while IFS=$'\t' read -r key number; do
+            issue[$key]=${issue[$key]:-$number}
+          done < open.tsv
+
+          while IFS=$'\t' read -r id attempt conclusion key workflow branch sha url; do
+            if grep -qxF "$id/$attempt" reported.txt; then continue; fi
+            jobs=$(api "actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$FAILED") \
+              || jobs="(the jobs could not be listed)"
+            {
+              echo "<!-- nightly-report: $key -->"
+              echo "<!-- nightly-report run: $id/$attempt -->"
+              echo "Run $id of \`$workflow\`, attempt $attempt, on \`$branch\` at $sha: $conclusion. <$url/attempts/$attempt>"
+              echo
+              echo "${jobs:-(no failed job: see the run)}"
+              echo
+              echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. Rerun with \`gh run rerun $id --failed\`, and close this issue by hand once a run is green."
+            } > body.md
+            if [ -n "${issue[$key]:-}" ]; then
+              gh issue comment "${issue[$key]}" --body-file body.md || { status=1; continue; }
+            else
+              title="Red nightly run: $workflow on $branch"  # GitHub allows 256
+              new=$(gh issue create --title "${title:0:250}" --body-file body.md) || { status=1; continue; }
+              issue[$key]=${new##*/}
+            fi
+            echo "$id/$attempt" >> reported.txt
+          done < red.tsv
+          exit "$status"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ATTEMPTS: >-
+            .workflow_runs[] | .id as $id | range(1; .run_attempt + 1)
+            | "actions/runs/\($id)/attempts/\(.)"
+          # An attempt that is not green, as one line. `cancelled` counts: a job
+          # that hits its time limit makes the whole run `cancelled`, as by hand.
+          # `skipped` by hand is nightly.yml on a tag; on a schedule it is a
+          # mistake, so it counts. The key is percent-encoded, so
+          # no branch name can end the HTML comment it is written in; the names
+          # shown go in code spans, so they lose their backticks.
+          RED: >-
+            select(.status == "completed" and .conclusion != "success")
+            | select(.event == "schedule" or (.event == "workflow_dispatch" and .conclusion != "skipped"))
+            | [.id, .run_attempt, .conclusion // "no conclusion", "\(.name | @uri)/\(.head_branch | @uri)",
+            (.name | gsub("`"; "'")), (.head_branch | gsub("`"; "'")), .head_sha, .html_url] | @tsv
+          # only what this workflow wrote counts: its author and its markers
+          REPORTED: >-
+            select(.user.login == "github-actions[bot]") | (.body // "")
+            | scan("<!-- nightly-report run: ([0-9]+/[0-9]+) -->")[0]
+          OPEN: >-
+            select(.user.login == "github-actions[bot]" and .pull_request == null)
+            | .number as $n | (.body // "")
+            | scan("<!-- nightly-report: ([^ ]+) -->") | "\(.[0])\t\($n)"
+          FAILED: >-
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            | "- [`\(.name | gsub("`"; "'"))`](\(.html_url)): \(.conclusion)"
