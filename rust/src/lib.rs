@@ -246,6 +246,7 @@ impl MultiRhs {
     /// segment.
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
+            nv: integrate::Model::nv(&self.inner),
             inner: Mutex::new(AnyIntegrator::Multi(
                 integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
             )),
@@ -345,6 +346,7 @@ impl TwoCptRhs {
     /// Returns a BDF integrator over this right-hand side (`Integrator`).
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
+            nv: integrate::Model::nv(&self.inner),
             inner: Mutex::new(AnyIntegrator::Two(
                 integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
             )),
@@ -560,6 +562,9 @@ type Columns = (
 #[pyclass(frozen, module = "msoaxon_fast")]
 struct Integrator {
     inner: Mutex<AnyIntegrator>,
+    /// The number of voltages, the first states: the events' columns are
+    /// among them. Held here so that checking them waits for no run.
+    nv: usize,
 }
 
 #[pymethods]
@@ -647,7 +652,7 @@ impl Integrator {
         rel_tol: f64,
         descent: f64,
     ) -> PyResult<f64> {
-        let (y0, events) = Self::checked(y0, &edges, Some(spike), settled)?;
+        let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
         let found = py.allow_threads(|| {
             let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let tols = (rtol, atol, max_step);
@@ -677,7 +682,7 @@ impl Integrator {
         max_i: f64,
         zoom: f64,
     ) -> PyResult<f64> {
-        let (y0, events) = Self::checked(y0, &edges, Some(spike), settled)?;
+        let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
         let found = py.allow_threads(|| {
             let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let tols = (rtol, atol, max_step);
@@ -710,7 +715,7 @@ impl Integrator {
         max_delay: f64,
         delay_tol: f64,
     ) -> PyResult<Option<(f64, f64)>> {
-        let (y0, events) = Self::checked(y0, &[edges.0, edges.1], Some(spike), None)?;
+        let (y0, events) = self.checked(y0, &[edges.0, edges.1], Some(spike), None)?;
         let spike = events.spike.expect("given");
         let found = py.allow_threads(|| {
             let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -745,7 +750,7 @@ impl Integrator {
         trials: Vec<(f64, f64, f64)>,
         quiet: Bound<'py, Integrator>,
     ) -> PyResult<Vec<(bool, f64)>> {
-        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
         if std::ptr::eq(quiet, self) {
@@ -819,7 +824,7 @@ impl Integrator {
         settled: bool,
         tables: Vec<Columns>,
     ) -> PyResult<Vec<(bool, f64)>> {
-        let (y0, events) = Self::checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
         let hits = py.allow_threads(|| {
@@ -902,7 +907,7 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events)> {
-        let (y0, events) = Self::checked(y0, edges, spike, settled)?;
+        let (y0, events) = self.checked(y0, edges, spike, settled)?;
         let run = py.allow_threads(|| {
             let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             it.run_segments(&y0, edges, rtol, atol, max_step, &events)
@@ -912,15 +917,16 @@ impl Integrator {
     }
 
     /// A run's arguments checked: the events from `_solve`'s specs, their
-    /// columns checked against y0, and two edges or more.
+    /// columns checked to be voltages, and two edges or more.
     fn checked(
+        &self,
         y0: PyReadonlyArray1<'_, f64>,
         edges: &[f64],
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(Vec<f64>, integrate::Events)> {
         let y0 = to_vec(&y0);
-        let n = y0.len();
+        let n = self.nv.min(y0.len());
         let events = integrate::Events {
             spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
             settled: settled.map(|(t_off, axon_col, threshold)| integrate::Settled {
@@ -929,19 +935,9 @@ impl Integrator {
                 threshold,
             }),
         };
-        for col in [
-            events.spike.map(|s| s.axon_col),
-            events.settled.map(|s| s.axon_col),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if col >= n {
-                return Err(PyValueError::new_err(format!(
-                    "axon_col={col} is not in 0..{n}"
-                )));
-            }
-        }
+        events
+            .check(n)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         if edges.len() < 2 {
             return Err(PyValueError::new_err(format!(
                 "need two edges or more, got {}",

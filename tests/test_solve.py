@@ -195,6 +195,20 @@ def test_settled_event_needs_every_voltage_falling(dv, expected):
     assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
 
 
+@pytest.mark.parametrize(
+    "dv,expected",
+    [
+        ([-2.0, -1.0, -3.0], -1.0),  # the soma falls faster: the gap grows
+        ([-1.0, -2.0, -3.0], 1.0),
+        ([-1.0, -1.0, -3.0], 1.0),  # the gap is level
+        ([-2.0, -3.0, -1.0], 1.0),  # only the compared compartment counts
+    ],
+)
+def test_settled_event_waits_while_the_axon_gap_grows(dv, expected):
+    event = _solve.settled_event(_dv_of(dv), 5.0, 1, 10.0)
+    assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
+
+
 def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
     calls = []
 

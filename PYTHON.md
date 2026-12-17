@@ -783,7 +783,8 @@ the step length is bounded; the tolerances are never changed.
 reads; Rust evaluates the same functions as root functions, stops on a rising
 crossing only (solve_ivp's `direction = 1`) and returns the state interpolated
 at the root, which lies inside the last accepted step (that step's end is not
-output, as in solve_ivp). The settled stop keeps the strict "every dV < 0".
+output, as in solve_ivp). The settled stop keeps the strict "every dV < 0",
+and asks that axon − soma does not grow (#279).
 With no input it can therefore fire right at `t_off` in a run that scipy
 integrated to `t_end`: the same answer, an earlier stop.
 
@@ -1014,9 +1015,10 @@ reference these are history; they are not reverted.
   smoothly through 10 mV like the EPSG pairs, so it takes 10–11 runs instead of
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
-- **Settled stop:** searches end a non-spiking run once the input is over and no
-  spike can follow (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`; the
-  single-run models leave it off). It stays: in the search benchmark it changed
+- **Settled stop:** searches end a non-spiking run once the input is over, every
+  voltage falls and axon − soma is small and does not grow (`STOP_WHEN_SETTLED`
+  in `msoaxon/_dispatch.py`; the single-run models leave it off). That is a
+  heuristic: a late rebound after a strong step can escape it (#293). It stays: in the search benchmark it changed
   0 of 365 spike decisions, for about 6% less solver time.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB

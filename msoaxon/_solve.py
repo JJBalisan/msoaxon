@@ -245,18 +245,21 @@ def spike_event(axon_col: int, factor: float) -> Event:
 
 
 def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
-    """Returns a terminal event: after t_off, stop once no spike can follow.
+    """Returns a terminal event: after t_off, stop once the run has settled.
 
     Fires at the first time after t_off when axon - soma is below
-    SETTLED_FRACTION * factor (factor / 2) and every compartment's
-    voltage is falling. t_off (input_end) guarantees the input has
-    stopped driving the cell; all voltages falling guarantees its
-    response has peaked everywhere, a
-    stronger condition than axon - soma falling (which also passed the
-    benchmark's --check, but stops later). With no input and every
-    compartment repolarising, the run's yes/no is decided; the searches,
-    which only need that answer, stop here instead of integrating the
-    return to rest (scripts/benchmark_search.py measures the saving).
+    SETTLED_FRACTION * factor (factor / 2), every compartment's voltage
+    is falling, and axon - soma is not growing. t_off (input_end)
+    guarantees the input has stopped driving the cell. Falling voltages
+    alone are not enough: the soma can fall faster than the axon, and
+    axon - soma then still grows, past a criterion below 10 mV (#279).
+
+    This is a heuristic for "no spike will follow", not a proof: a
+    strong step on a cell without KLT can make axon - soma fall for a
+    moment and then climb to a second peak milliseconds later (#293).
+    The searches, which only need a run's yes/no, stop here instead of
+    integrating the return to rest (scripts/benchmark_search.py measures
+    the saving and checks the answers).
 
     The event is -1 until then and only switches sign when the condition
     holds, so it never alters the solver's steps: a run that doesn't
@@ -283,7 +286,8 @@ def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
     def event(t: float, x: np.ndarray) -> float:
         if t < t_off or x[axon_col] - x[0] >= factor * SETTLED_FRACTION:
             return -1.0
-        return 1.0 if np.all(np.asarray(dv(t, x)) < 0) else -1.0
+        d = np.asarray(dv(t, x))
+        return 1.0 if d[axon_col] <= d[0] and np.all(d < 0) else -1.0
 
     event.terminal = True
     event.direction = 1
