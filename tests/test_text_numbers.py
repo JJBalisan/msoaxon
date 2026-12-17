@@ -9,6 +9,7 @@ import pathlib
 import re
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -69,7 +70,15 @@ def test_compare(tn, kind, old, new, same, within):
 
 @pytest.mark.parametrize(
     "shown",
-    ["62.76e3", "62.76e-3", "62.76.1", "62.76,100", "62.76 × 10^3"],
+    [
+        "62.76e3",
+        "62.76e-3",
+        "62.76.1",
+        "62.76,100",
+        "62.76 × 10^3",
+        "62.76 x 10^3",
+        "62.76x10^3",
+    ],
 )
 def test_a_slot_takes_whole_numbers_only(tn, shown):
     for quote in ("gives {nS}", "gives {nS} nS"):
@@ -131,10 +140,25 @@ def test_a_known_number_passes_with_its_own_values_only(tn, run):
         assert (status, "OUTSIDE" in out) == (1, True), (old, new)
 
 
+def test_a_known_point_does_not_excuse_its_neighbours(tn, run):
+    """One number for several computed ones: each exception names its own."""
+    known = {("one", 1, "b"): tn.Known("48.01", 50.0, 0.01, "waits")}
+    ok = 48.01
+    for values, expected in (
+        ({"a": ok, "b": 50.0}, 0),
+        ({"a": 50.0, "b": ok}, 1),
+        ({"a": 50.0, "b": 50.0}, 1),
+    ):
+        assert run("48.01", values, known=known)[0] == expected
+    # an entry without a point excuses none of several
+    known = {("one", 1): tn.Known("48.01", 50.0, 0.01, "waits")}
+    assert run("48.01", (ok, 50.0), known=known)[0] == 1
+
+
 def test_every_known_entry_is_needed_and_names_the_page(tn):
     """An entry goes when its number is corrected on the page."""
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    for (name, i), known in tn.KNOWN.items():
+    for (name, i, *_), known in tn.KNOWN.items():
         numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
         if i > len(numbers):  # implied, so not on the page
             assert known.printed == "0"
@@ -161,15 +185,18 @@ def test_the_quick_run_agrees_with_the_page(tn, tmp_path):
 
 
 def test_what_the_text_implies_is_compared_too(tn, run):
-    """One point that moves fails, and KNOWN excuses that point alone."""
-    known = {("one", 2): tn.Known("0", 3.2, 0.05, "waits")}
-    for values, excuse, expected in (
-        ((0.0, 0.04), None, 0),
-        ((0.0, 3.2), None, 1),
-        ((0.0, 3.2), known, 0),
-        ((1.0, 3.2), known, 1),
-        ((0.0, 3.3), known, 1),
+    """KNOWN excuses the point it names, and no other that falls as much."""
+    known = {("one", 2, "sine 150"): tn.Known("0", 3.2, 0.05, "waits")}
+    for sine, epsg, excuse, expected in (
+        (0.0, 0.04, None, 0),
+        (3.2, 0.0, None, 1),
+        (3.2, 0.0, known, 0),
+        (3.2, 1.0, known, 1),
+        (3.3, 0.0, known, 1),
+        (3.2, 3.2, known, 1),
+        (0.0, 3.2, known, 1),
     ):
+        values = {"sine 150": sine, "EPSG 200": epsg}
         implied = tn.Implied("do not move", "0", values)
         numbers = [48.01, implied, tn.Implied("a note")]
         section = {"one": (lambda numbers=numbers: numbers, ("is {nS} nS",))}
@@ -190,15 +217,13 @@ def test_what_the_text_says_at_most_is_a_bound(tn):
     assert not tn.compare(kind, old, 1.7)[1]
 
 
-def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
-    """Another point's fall must not stand for it, nor go unnoticed."""
-    falls = {(1, "sine", 100.0): 0.1, (1, "EPSG", 200.0): 5.4}
-    falls[0, "sine", 100.0] = 6.0
+def _trains(tn, monkeypatch, falls):
+    """Replaces the scans: falls has (cell, stimulus, rate) -> fall [%]."""
 
     def scan(name):
         def fn(cell, workers, dur):
             i = tn.CELLS.index(cell)
-            freqs = (100.0, 200.0)
+            freqs = (100.0, 150.0, 200.0, 650.0)
             fall = [falls.get((i, name, f), 0.0) for f in freqs]
             thresholds = [1 - x / 100 * (dur > 50) for x in fall]
             return SimpleNamespace(
@@ -209,9 +234,66 @@ def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
 
     monkeypatch.setattr(tn.resonance, "spike_resonance_scan", scan("sine"))
     monkeypatch.setattr(tn.resonance, "epsg_resonance_scan", scan("EPSG"))
-    least, most, at_100, *_, others, note = tn.train_length()
-    assert (least, most) == (0.0, pytest.approx(6.0))
+
+
+def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
+    """Another point's fall must not stand for it, nor go unnoticed."""
+    falls = {(1, "sine", 100.0): 0.1, (1, "EPSG", 200.0): 5.4}
+    _trains(tn, monkeypatch, {**falls, (0, "sine", 100.0): 6.0})
+    least, most, at_100, *_, others, _ = tn.train_length()
+    assert least == {"multi sine 150 Hz": 0.0}
+    assert most == {"multi sine 100 Hz": pytest.approx(6.0)}
     assert at_100 == pytest.approx(0.1)
-    assert max(others.values) == pytest.approx(5.4)
-    assert "EPSG 200 Hz 5.4%" in others.text
-    assert "most at ('sine', 100.0)" in note.text
+    assert others.values["two EPSG 200 Hz"] == pytest.approx(5.4)
+    assert "two sine 100 Hz" not in others.values
+
+
+@pytest.mark.parametrize(
+    ("moved", "expected"),
+    [
+        ({}, 0),
+        ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the known 150 Hz sine
+        ({(0, "EPSG", 200.0): 11.86}, 1),  # the largest is another's
+    ],
+)
+def test_a_second_train_that_falls_fails_the_run(
+    tn, tmp_path, monkeypatch, moved, expected
+):
+    falls = dict.fromkeys(
+        [(0, n, f) for n in ("sine", "EPSG") for f in (150.0, 200.0)], 4.0
+    )
+    falls |= {(0, "EPSG", f): 4.0 for f in (100.0, 650.0)}
+    falls |= {(0, "sine", 100.0): 11.85, (1, "sine", 100.0): 5.4}
+    falls |= {(1, "sine", 150.0): 3.2, **moved}
+    _trains(tn, monkeypatch, falls)
+    # the minima are the 4th to 7th numbers; only the falls are faked here
+    real = tn.train_length
+
+    def section():
+        found = list(real())
+        return [*found[:3], 428.0, 424.0, 430.0, 424.0, *found[7:]]
+
+    quotes = tn.SECTIONS["train_length"][1]
+    monkeypatch.setitem(tn.SECTIONS, "train_length", (section, quotes))
+    monkeypatch.setattr(tn, "NATIVE_ONLY", set())
+    args = ["--only", "train_length", "--workers", "1"]
+    if expected:
+        with pytest.raises(SystemExit, match="1"):
+            tn.main([*args, "--out-dir", str(tmp_path)])
+    else:
+        tn.main([*args, "--out-dir", str(tmp_path)])
+
+
+def test_a_rise_no_faster_than_the_somas_is_not_the_ais_s(tn):
+    """The page's rule: at 1.02x the AIS follows the soma, and at 1.05x only
+    its second compartment fires."""
+    cell = tn.CELLS[0]
+    late = []
+    for factor in (1.02, 1.05):
+        run = tn.pair(cell, factor * tn.threshold(cell))
+        spikes = tn.initiation.spike_sites(*run)
+        (ais,) = tn.ais_rises(*run, spikes)
+        late.append(1e3 * (ais - spikes[0].times[4]))
+        assert np.isfinite(spikes[0].times[2])
+    assert np.isnan(late[0])
+    assert late[1] == pytest.approx(2.65, abs=0.05)
