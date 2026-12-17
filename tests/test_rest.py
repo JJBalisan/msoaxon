@@ -13,11 +13,15 @@ import warnings
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import (
     _common,
     _fast,
     _parallel,
+    coincidence,
     constants as C,
+    measure,
+    models,
     multi,
     synaptic,
     two,
@@ -409,3 +413,112 @@ def test_ripple_watches_every_compartment():
     steady = multi.membrane(-58.0, rebalance_rest=True)
     rip = script.ripple("multi", -58.0, {"mem": steady, "mode": "native"})
     assert rip < script.RIPPLE_MAX
+
+
+# an unstable Multi: its nodes of Ranvier fire with no input
+UNSTABLE = models.Multi(
+    v0=-58.0, membrane={"rebalance_rest": True, "soma_klt_scale": 0.0}
+)
+USES = {
+    "run": lambda cell: msoaxon.run(cell, "EPSG", 1, 2, 1.0, 3),
+    "run-again": lambda cell: msoaxon.run(cell, "EPSG", 1, 2, 2.0, 3),
+    "passive": lambda cell: measure.passive_response(cell, n_grid=2001),
+}
+
+
+def _warnings_of(use, cell):
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        use(cell)
+    return [w for w in record if w.category is multi.UnstableRestWarning]
+
+
+def test_an_unstable_multi_warns_at_every_use(monkeypatch):
+    """It warned at the first only, at a line of models.py (#317)."""
+    solved = []
+    instability = multi._instability
+    monkeypatch.setattr(
+        multi,
+        "_instability",
+        lambda *args: solved.append(args) or instability(*args),
+    )
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    models._membrane.cache_clear()
+    for use in USES.values():
+        (w,) = _warnings_of(use, UNSTABLE)
+        assert w.filename == __file__
+        assert w.lineno == use.__code__.co_firstlineno
+        assert "soma -58.0 mV, axon -68.0 mV" in str(w.message)
+    assert len(solved) == 1
+
+
+def test_an_unstable_multi_is_an_error_at_every_use():
+    models._membrane.cache_clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", multi.UnstableRestWarning)
+        for use in USES.values():
+            with pytest.raises(multi.UnstableRestWarning, match="soma -58"):
+                use(UNSTABLE)
+
+
+def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
+    """Not once per run. The verdict is made up, so that the search ends."""
+    monkeypatch.setattr(multi, "_instability", lambda *args: "unstable")
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    models._membrane.cache_clear()
+    cell = models.Multi(membrane={"rebalance_rest": True})
+    for workers in (1, 1, 2):
+        (w,) = _warnings_of(
+            lambda cell, n=workers: coincidence.coincident_threshold_curve(
+                cell, [0.0, 0.1], rel_tol=0.01, workers=n
+            ),
+            cell,
+        )
+        assert w.filename == __file__
+    models._membrane.cache_clear()  # holds the made-up verdict
+
+
+def test_batch_fails_each_row_of_an_unstable_multi():
+    """Only the first failed: the others had the membrane from the cache."""
+    models._membrane.cache_clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", multi.UnstableRestWarning)
+        for workers in (1, 2):
+            rows = msoaxon.batch(
+                measure.passive_response, [UNSTABLE] * 4, workers=workers
+            )
+            assert [r["error"][:19] for r in rows] == [
+                "UnstableRestWarning"
+            ] * 4
+
+
+def test_a_stable_multi_does_not_warn():
+    cell = models.Multi(v0=-58.0, membrane={"rebalance_rest": True})
+    for use in USES.values():
+        assert not _warnings_of(use, cell)
+
+
+def test_membrane_warns_at_its_caller():
+    with pytest.warns(multi.UnstableRestWarning) as record:
+        multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
+    assert [w.filename for w in record] == [__file__]
+
+
+def test_a_cached_spike_height_still_warns(monkeypatch):
+    """A Two's height came from the cache without its runs' warning (#317)."""
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    monkeypatch.setattr(two, "_STABILITY", {})
+    monkeypatch.setattr(two, "_leading_eigenvalue", lambda *args: 1.0)
+    cell = models.Two(params={"gNa2": 200.0, "ih_vhalf": -81.0})
+    for _ in range(2):
+        with pytest.warns(multi.UnstableRestWarning, match="node 3, is"):
+            coincidence.axon_spike_height(cell)
+    assert len(two._STABILITY) == 1  # a run's own parameters
+
+
+def test_a_cached_spike_height_still_names_the_proximal_ais(monkeypatch):
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    cell = models.Multi(morph=multi.with_axon(ais_start=10.0))
+    for _ in range(2):
+        with pytest.warns(UserWarning, match="node 3 is the proximal AIS"):
+            coincidence.axon_spike_height(cell)

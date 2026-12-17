@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import multi, two
+from msoaxon import _common, multi, two
 
 
 def _frozen(
@@ -103,8 +103,14 @@ def _membrane(
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
-) -> multi.Membrane:
-    return multi.membrane(v0, morph=morph, **dict(knobs))
+) -> tuple[multi.Membrane, str | None]:
+    """Returns the membrane and, if its rest is unstable, the warning due.
+
+    The build itself is silent: _args warns on every use of the cell, also
+    when the membrane comes from the cache (#317).
+    """
+    mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
+    return mem, multi._unstable_rest(mem)
 
 
 def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
@@ -116,6 +122,10 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
 
     Raises:
         TypeError: If cell is neither a Multi nor a Two.
+
+    Warns:
+        UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
+            the first caller outside msoaxon. A Two's runs warn themselves.
     """
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
@@ -125,7 +135,11 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane, contents)
+            kw["mem"], unstable = _membrane(
+                cell.v0, cell.morph, cell.membrane, contents
+            )
+            if unstable is not None:
+                _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
         return "multi", cell.v0, cell.node, kw

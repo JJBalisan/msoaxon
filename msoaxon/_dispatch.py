@@ -43,6 +43,21 @@ def _warn_if_proximal_ais(
         )
 
 
+def warn_again(
+    model: str, node: int, v0: float, input_node: int, model_kw: dict[str, Any]
+) -> None:
+    """Issues the warnings of a run whose result comes from a cache (#317).
+
+    A Multi's unstable rest is not among them: its membrane's builder, or
+    models._args, has warned.
+    """
+    _warn_if_proximal_ais(
+        model, node, model_kw.get("mem"), model_kw.get("morph")
+    )
+    if model == "two":
+        two.warn_rest(v0, node, input_node, model_kw)
+
+
 @_deprecate.renamed("msoaxon.run")
 def run_model(
     model: str,

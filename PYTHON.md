@@ -839,8 +839,10 @@ arrives: with no input at node 13 at −58 mV, exact stays at −58 mV and nativ
 at −71.7 mV by 15 ms, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in
 exact mode and never rises in native. Neither is a resting cell's response, so
 `two_cpt` issues `UnstableRestWarning` in every mode, as `multi.membrane` does
-for a rest it rebalances. The check is a Jacobian by central differences, cached
-by the parameters' values. Searches that run in a worker pool warn in the
+for a rest it rebalances. A function that takes a `Two` warns for each of its
+runs, and one that takes a `Multi` once a call, at the line that calls it. The
+check is a Jacobian by central differences, cached by the parameters' values.
+Searches that run in a worker pool warn in the
 workers; `process_pool` hands them the filters for msoaxon's warnings that are
 set when the pool is made, so `warnings.simplefilter("ignore",
 msoaxon.UnstableRestWarning)` before it silences them too.
@@ -1764,7 +1766,8 @@ than the spike.
   the steady state with a root solver (the soma's leak reversal holds it at
   `v0` exactly) and the run starts there. It also linearises the model at that
   rest and issues `multi.UnstableRestWarning` when the leading eigenvalue has
-  a positive real part, naming the compartments the growing mode lives in.
+  a positive real part, naming the compartments the growing mode lives in. A
+  `Multi` with such a membrane warns each time a function uses it.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
 - Gate knobs (#82), for the cell-to-cell diversity along the frequency map

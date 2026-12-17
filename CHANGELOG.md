@@ -25,6 +25,18 @@ same version as the package, bumped in the same release PR.
   It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
   (#227).
 
+### Fixed
+
+- A `Multi` whose rebalanced rest is unstable issues `UnstableRestWarning` in
+  every call that uses it, at the caller's line. It warned only the first time
+  that a process used the cell, at a line inside msoaxon, so a later search gave
+  its result without the warning, and `warnings.simplefilter("error")` stopped
+  only the first call. A call warns once, however many runs it makes, and the
+  check is still made once per cell. `coincidence.axon_spike_height`,
+  `spike_criterion` and their old names repeat a run's warnings when the height
+  comes from their cache: an unstable `Two`, and node 3 of a cell with a hillock
+  (#317).
+
 ### Added
 
 - A nightly run of the full test matrix. A red nightly run, of the tests or of

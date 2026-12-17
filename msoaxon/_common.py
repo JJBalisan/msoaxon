@@ -18,7 +18,8 @@ class UnstableRestWarning(UserWarning):
 
     The leading eigenvalue of the right-hand side at rest has a positive
     real part. multi.membrane(rebalance_rest=True) issues this for the
-    rest it builds (#128), and two.two_cpt for its starting state.
+    rest it builds (#128), every function that takes a models.Multi once a
+    call (#317), and two.two_cpt for its starting state, on each run.
     """
 
 
@@ -212,10 +213,15 @@ def _outside() -> tuple[int, types.FrameType]:
     return level, frame
 
 
+def warn_outside(message: str, category: type[Warning]) -> None:
+    """Issues a warning at the first caller outside msoaxon."""
+    level, _ = _outside()
+    warnings.warn(message, category, stacklevel=level)
+
+
 def issue_short_input() -> None:
     """Issues ShortInputWarning at the first caller outside msoaxon."""
-    level, _ = _outside()
-    warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
+    warn_outside(_SHORT_INPUT, ShortInputWarning)
 
 
 def active_filters() -> list[tuple[Any, ...]]:

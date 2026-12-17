@@ -1600,6 +1600,7 @@ def spike_height(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
     if key in _HEIGHTS:
+        _dispatch.warn_again(model, node, v0, input_node, model_kw)
         return _HEIGHTS[key]
     try:
         th = threshold(

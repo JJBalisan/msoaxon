@@ -9,8 +9,10 @@ Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 """
 
 import dataclasses
+import inspect
 import math
 import warnings
+from typing import Any
 
 import numpy as np
 
@@ -1369,6 +1371,33 @@ def _warn_if_unstable(
             _common.UnstableRestWarning,
             stacklevel=3,
         )
+
+
+def warn_rest(
+    v0: float, node: int, input_node: int, model_kw: dict[str, Any]
+) -> None:
+    """Issues the UnstableRestWarning that a run would, without the run.
+
+    Args:
+        v0: The resting potential [mV].
+        node: The node the axon compartment stands for.
+        input_node: Where the stimulus enters, 1-indexed.
+        model_kw: two_cpt's other keywords.
+    """
+    names = inspect.signature(get_params).parameters
+    P = get_params(
+        v0,
+        node,
+        input_node,
+        model_kw.get("model_type", "active-full"),
+        **{
+            k: v
+            for k, v in model_kw.items()
+            if k in names and k != "model_type"
+        },
+    )
+    s = _common.stimulus("step", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    _warn_if_unstable(P, s, node, v0)
 
 
 def two_cpt(
