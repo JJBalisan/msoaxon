@@ -2,12 +2,13 @@
 
     python tests/check_durations.py junit.xml
 
-junit.xml is pytest's --junitxml of a run with -m "not slow" (#230). Split a
-test that fails here, or mark it slow.
+junit.xml is pytest's --junitxml of a run with -m "not slow" (#230), made in
+the same directory. Split a test that fails here, or mark it slow.
 
 GitHub's runners are not equally fast, and the suite's workers share the CPUs,
 so one long time proves little. A test over the limit is therefore run again,
-alone, up to AGAIN times, and only its best time counts.
+alone, up to AGAIN times, and only its best time counts. That forgives a
+passing slowdown, not a runner that is slow throughout.
 """
 
 import argparse
@@ -22,9 +23,17 @@ AGAIN = 2
 
 
 def node_id(case: ET.Element) -> str:
-    """Returns a testcase's node id: pytest writes tests.test_x as its class."""
-    path = pathlib.PurePosixPath(*case.attrib["classname"].split("."))
-    return f"{path}.py::{case.attrib['name']}"
+    """Returns a testcase's node id.
+
+    Its classname is the module and any test classes, as in
+    tests.test_x.TestY: the module is the longest part that is a file.
+    """
+    parts = case.attrib["classname"].split(".")
+    for n in range(len(parts), 0, -1):
+        path = "/".join(parts[:n]) + ".py"
+        if pathlib.Path(path).is_file():
+            return "::".join([path, *parts[n:], case.attrib["name"]])
+    raise FileNotFoundError(f"no test file for {case.attrib['classname']}")
 
 
 def durations(junit: pathlib.Path) -> dict[str, float]:

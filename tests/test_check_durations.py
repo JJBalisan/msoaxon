@@ -20,15 +20,26 @@ def test_long():
         time.sleep(0.8)
 """
 NEVER = "def test_long():\n    pass\n"
+IN_CLASSES = """
+class TestOuter:
+    class TestInner:
+        def test_long(self):
+            time.sleep(0.8)
+"""
 
 
 @pytest.mark.parametrize(
-    ("body", "code", "runs_again"),
-    [(ALWAYS, 1, True), (ONCE, 0, True), (NEVER, 0, False)],
-    ids=["always", "once", "never"],
+    ("body", "test", "code", "runs_again"),
+    [
+        (ALWAYS, "test_long", 1, True),
+        (ONCE, "test_long", 0, True),
+        (NEVER, "test_long", 0, False),
+        (IN_CLASSES, "TestOuter::TestInner::test_long", 1, True),
+    ],
+    ids=["always", "once", "never", "in classes"],
 )
 def test_only_a_test_that_is_slow_every_time_fails(
-    body, code, runs_again, tmp_path
+    body, test, code, runs_again, tmp_path
 ):
     (tmp_path / "tests").mkdir()
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
@@ -52,7 +63,7 @@ def test_only_a_test_that_is_slow_every_time_fails(
     assert suite.returncode == 0, suite.stdout
     r = python(str(SCRIPT), "junit.xml", "--limit", str(LIMIT))
     assert r.returncode == code, r.stdout + r.stderr
-    assert ("tests/test_x.py::test_long: " in r.stdout) == runs_again
+    assert (f"tests/test_x.py::{test}: " in r.stdout) == runs_again
     assert ("split it, or mark it slow" in r.stdout) == bool(code)
 
 
