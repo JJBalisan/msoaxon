@@ -267,7 +267,8 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
     run_model = _dispatch.run_model
 
     def counted(*args, **kwargs):
-        counts[-1] += 1
+        # the cell's one check before a search (#280) is no run
+        counts[-1] += kwargs.get("_decide") != "search"
         return run_model(*args, **kwargs)
 
     monkeypatch.setattr(_dispatch, "run_model", counted)

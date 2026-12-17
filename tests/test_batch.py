@@ -267,6 +267,34 @@ def test_seeds_spawned_and_rerunnable():
     assert same[0]["mean"] != same[1]["mean"]
 
 
+@pytest.mark.parametrize(
+    ("quantity", "at"),
+    [
+        (coincidence.fibre_window, "delays"),
+        (coincidence.itd_tuning, "itds"),
+    ],
+)
+def test_window_and_tuning_rows_are_seeded(quantity, at, monkeypatch):
+    # they took seed= through a ** that batch cannot see: one seed for all
+    def drawn(model, delays, *args, seed=0, **kw):
+        """Stands in for the runs: one draw per delay."""
+        return np.random.default_rng(seed).random((1, len(delays)))
+
+    monkeypatch.setattr(coincidence, "bilateral_probability", drawn)
+    kw = {at: [-0.2, -0.1, 0.0, 0.1, 0.2]}
+    cells = [Two(), Two()]
+    rows = [
+        *msoaxon.batch(quantity, cells, seed=1, workers=1, **kw),
+        *msoaxon.batch(quantity, cells, seed=2, workers=1, **kw),
+    ]
+    assert [r["error"] for r in rows] == [None] * 4
+    assert len({r["seed"] for r in rows}) == 4
+    assert len({r["probability"].tobytes() for r in rows}) == 4
+    for row in rows:
+        alone = quantity(Two(), seed=row["seed"], **kw)
+        assert np.array_equal(row["probability"], alone.probability)
+
+
 def test_spike_probability_rows_rerun_alone_whatever_the_workers():
     # #219: a real seeded quantity. Under 17 trials a row is one task, so
     # spike_probability opens no pool of its own inside a row

@@ -284,16 +284,18 @@ TABLE = {
     ),
     "coincidence.fibre_window": Row(
         "coincidence.fibre_window_trials",
-        "cell delays * n_fibres jitter n_trials repeats ** seed workers "
+        "cell delays * n_fibres jitter n_trials repeats seed ** workers "
         "executor criterion g g_sd release_p nodes tau rate duration t0",
+        defaults={"seed": 0},  # the old one takes it through its **
         result=co.FibreWindow,
         fields="probability summaries",
         spread=False,
     ),
     "coincidence.itd_tuning": Row(
         "coincidence.itd_sweep",
-        "cell itds * n_trials n_syn release_p g jitter ** seed workers "
+        "cell itds * n_trials n_syn release_p g jitter seed ** workers "
         "executor criterion g_sd nodes tau rate duration t0",
+        defaults={"seed": 0},
         result=co.ItdTuning,
         fields="probability summary",
         spread=False,
@@ -693,6 +695,32 @@ def test_refusals():
         ini.initiation_fractions(Two())
     with pytest.raises(TypeError, match="needs a Two"):
         co.calibrated_gna2(45.0, Multi())
+
+
+# cheap arguments for each new name that takes a **
+FEW = {"n_trials": 1, "workers": 1}
+STARRED = {
+    "msoaxon.run": (["step", 5.0, 6.0, 1.0, 7.0], {}),
+    "coincidence.bilateral_spike_probability": ([[0.0]], FEW),
+    "coincidence.fibre_window": ([[0.0]], {**FEW, "repeats": 1}),
+    "coincidence.itd_tuning": ([[0.0]], {**FEW, "n_syn": 1, "release_p": 1.0}),
+    "resonance.subthreshold_resonance_scan": ([], {"workers": 1}),
+    "resonance.spike_resonance_scan": ([], {"workers": 1}),
+    "resonance.epsg_resonance_scan": ([], {"workers": 1}),
+}
+
+
+@pytest.mark.parametrize(
+    "name", [k for k, row in TABLE.items() if "**" in row.params]
+)
+def test_no_name_takes_a_seed_its_signature_hides(name):
+    # batch passes a seed only to a quantity whose signature has one
+    args, kw = STARRED[name]
+    if "seed" in parameters(resolve(name)):
+        resolve(name)(Two(), *args, seed=1, **kw)
+    else:
+        with pytest.raises(TypeError, match="seed"):
+            resolve(name)(Two(), *args, seed=1, **kw)
 
 
 # without a mode, the old functions take MSOAXON_MODE's: exact runs must not
