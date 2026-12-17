@@ -450,7 +450,7 @@ pub(crate) mod tests {
             for h in [None, Some(khurana())] {
                 let plain = MultiRhs::new(p.clone(), &StimSpec::default())
                     .unwrap()
-                    .with_two_gate_h(h.clone());
+                    .with_two_gate_h(h);
                 let rhs = plain
                     .clone()
                     .with_axon_h(Some((stop, KO_AXON.0, KO_AXON.1)));
@@ -502,9 +502,7 @@ pub(crate) mod tests {
                         ih_k2: g2.ainf_k,
                         ..p.clone()
                     };
-                    TwoCptRhs::new(p, g.clone(), &s)
-                        .unwrap()
-                        .with_two_gate_h(h.clone())
+                    TwoCptRhs::new(p, g.clone(), &s).unwrap().with_two_gate_h(h)
                 };
                 let rhs = build(&soma, &axon);
                 let ns = rhs.nstates();
