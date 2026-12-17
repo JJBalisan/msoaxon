@@ -741,8 +741,9 @@ their peaks while each probe sets the pair's (`Integrator.hold_events`).
 (`Integrator.event_trials`): each sets its event list on one run and rebuilds
 the edges, quiet prefix and settled stop as Python would.
 `initiation.spike_sites`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`) with numpy's spikes to the bit, and so
-does `coincidence.threshold_curve_width` (`half_width`, numpy's width or
+traces, runs in Rust too (`find_spikes`), with Python's spikes to the bit where
+scipy's spline is the crate's (Windows and Linux on x86_64), and so does
+`coincidence.threshold_curve_width` (`half_width`, numpy's width or
 error) for a float margin and one-dimensional curves; any other input stays in
 numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
@@ -1521,9 +1522,10 @@ cannot use a fraction of each compartment's own peak: the input enters at the
 soma, so the EPSP half-rises before the AIS has fired (60 nS pair: soma 5.15 ms,
 AIS 5.33 ms). Instead each spike gets the time of the steepest rise (peak dV/dt)
 of every AIS and node compartment, taken just before the steepest rise of the
-last node, and the site is the earliest. A compartment that rises no faster than
-the soma did is following the EPSP and does not count. The AIS leads node 1 by
-about 20 µs when it initiates.
+last node, and the site is the earliest. The slopes are those of a cubic spline
+through the solver's samples, so the site does not depend on where its steps fall
+(#314). A compartment that rises no faster than the soma did is following the EPSP
+and does not count. The AIS leads node 1 by about 20 µs when it initiates.
 
 Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 200 ms; `uv run scripts/initiation_site.py`):
@@ -1547,7 +1549,7 @@ AIS by under 10 µs. Node 1 and node 2 are not told apart that finely. The pair 
 1.02–1.05× node 1 leads the AIS by 0–11 µs, a tie at the criterion's resolution.
 
 The 36% (350 Hz, 0.65e7) depends on how far ahead of the last node's upstroke
-the others are searched: 38% for 0.4 ms, 36% for 0.6 ms (used), 24% for 0.8 ms
+the others are searched: 38% for 0.4 ms, 36% for 0.6 ms (used), 15% for 0.8 ms
 and 5% for 1.0 ms. The AIS leads the last node by 0.35–0.4 ms, and past that an
 EPSP's own peak in the AIS starts to pass for its upstroke. The share does not
 move with the other settings tried (the 60 mV rise that marks a spike, 40–80 mV;
@@ -2430,18 +2432,18 @@ AIS in every geometry on this page:
 | Geometry | `lead` (ms) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | default | 0.60 | 80 | 38% | 36% | 1% | 165 | 8% | 8% | 1% |
-| AIS 14 µm | 0.60 | 56 | 43% | 39% | 4% | 157 | 13% | 11% | 1% |
+| AIS 14 µm | 0.60 | 56 | 39% | 36% | 4% | 157 | 11% | 10% | 1% |
 | AIS 18.8 µm | 0.60 | 76 | 37% | 26% | 11% | 164 | 10% | 9% | 1% |
 | AIS 24 µm | 0.60 | 96 | 14% | 10% | 3% | 174 | 5% | 5% | 0% |
 | first internode 50 µm | 0.60 | 84 | 40% | 35% | 6% | 166 | 11% | 10% | 1% |
-| first internode 150 µm | 0.60 | 76 | 26% | 18% | 8% | 164 | 4% | 4% | 1% |
+| first internode 150 µm | 0.60 | 76 | 24% | 16% | 8% | 164 | 4% | 3% | 1% |
 | all internodes 50 µm | 0.42 | 90 | 52% | 30% | 22% | 172 | 17% | 12% | 5% |
-| all internodes 150 µm | 0.79 | 70 | 20% | 19% | 1% | 163 | 4% | 3% | 1% |
-| diameter 0.5 µm | 0.66 | 84 | 32% | 30% | 2% | 166 | 5% | 5% | 0% |
+| all internodes 150 µm | 0.79 | 70 | 17% | 16% | 1% | 163 | 4% | 3% | 1% |
+| diameter 0.5 µm | 0.66 | 84 | 31% | 29% | 2% | 166 | 5% | 5% | 0% |
 | diameter 0.6 µm | 0.62 | 80 | 38% | 36% | 1% | 166 | 7% | 7% | 1% |
-| diameter 0.8 µm | 0.56 | 79 | 37% | 25% | 11% | 164 | 10% | 9% | 1% |
+| diameter 0.8 µm | 0.56 | 79 | 35% | 24% | 11% | 164 | 10% | 9% | 1% |
 | diameter 1.5 µm | 0.46 | 77 | 43% | 21% | 22% | 164 | 13% | 9% | 4% |
-| AIS 14, internodes 50 µm | 0.41 | 76 | 72% | 37% | 36% | 164 | 35% | 26% | 9% |
+| AIS 14, internodes 50 µm | 0.41 | 76 | 71% | 36% | 36% | 164 | 34% | 25% | 9% |
 | AIS 14, internodes 150 µm | 0.79 | 49 | 37% | 35% | 2% | 152 | 12% | 12% | 0% |
 | AIS 24, internodes 50 µm | 0.42 | 107 | 36% | 23% | 13% | 175 | 9% | 6% | 2% |
 | AIS 24, internodes 150 µm | 0.79 | 89 | 7% | 7% | 0% | 169 | 1% | 1% | 0% |
@@ -2471,7 +2473,7 @@ Against Lehnert et al., who report that 5–60% of spikes start at node 1 or 2 u
 sustained input:
 
 - **The share at node 1 or 2** is 4 to 46% at the weak drive and 1 to 74% at the
-  default one by their detector, and 7 to 39% and 1 to 26% by this repository's. At
+  default one by their detector, and 7 to 36% and 1 to 25% by this repository's. At
   the default drive many geometries are below 5%: 8 of the 16 by theirs, 4 by this
   repository's.
 - **Internode length: reproduced.** They find more distal spikes with shorter
@@ -2489,10 +2491,10 @@ sustained input:
 
 | Diameter (µm) | Lehnert's: weak, any node | node 1 or 2 | beyond | Lehnert's: default, any node | node 1 or 2 | beyond | This repository's: weak, any node | default, any node |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.5 | 24% | 23% | 1% | 2% | 2% | 0% | 32% | 5% |
+| 0.5 | 24% | 23% | 1% | 2% | 2% | 0% | 31% | 5% |
 | 0.6 | 22% | 22% | 0% | 4% | 4% | 1% | 38% | 7% |
 | 0.66 (default) | 25% | 24% | 1% | 4% | 4% | 0% | 38% | 8% |
-| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 37% | 10% |
+| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |
 | 0.83 (L/d 120) | 27% | 24% | 3% | 7% | 7% | 0% | 37% | 10% |
 | 1.5 | 32% | 18% | 14% | 10% | 9% | 2% | 43% | 13% |
 | 1.67 (L/d 60) | 40% | 26% | 14% | 12% | 10% | 2% | 45% | 13% |
@@ -2508,36 +2510,36 @@ How far to trust the shares:
 - **The shares of the short AIS and the long internodes are not settled.** They
   depend on how far back this repository's detector looks. The table gives its
   share at node 1 or 2 at the weak drive for three margins added to the conduction
-  time. With a 14 µm AIS and 150 µm internodes it goes from 49% to 16%. The share
+  time. With a 14 µm AIS and 150 µm internodes it goes from 47% to 14%. The share
   beyond node 2 is the same at all three margins. With a long margin, an EPSP's
   own peak in the AIS starts to pass for its upstroke. Lehnert et al.'s detector
   does not use `lead`.
 
 | Geometry | margin 0.122 ms (`--lead 0.5`) | 0.222 ms (0.6, used) | 0.322 ms (0.7) |
 | --- | --- | --- | --- |
-| default | 36% | 36% | 29% |
-| AIS 14 µm | 46% | 39% | 27% |
-| AIS 18.8 µm | 26% | 26% | 21% |
+| default | 36% | 36% | 28% |
+| AIS 14 µm | 45% | 36% | 20% |
+| AIS 18.8 µm | 26% | 26% | 20% |
 | AIS 24 µm | 10% | 10% | 9% |
-| first internode 50 µm | 35% | 35% | 30% |
-| first internode 150 µm | 21% | 18% | 14% |
+| first internode 50 µm | 35% | 35% | 29% |
+| first internode 150 µm | 21% | 16% | 11% |
 | all internodes 50 µm | 30% | 30% | 30% |
-| all internodes 150 µm | 21% | 19% | 14% |
-| diameter 0.5 µm | 31% | 30% | 27% |
+| all internodes 150 µm | 21% | 16% | 11% |
+| diameter 0.5 µm | 31% | 29% | 25% |
 | diameter 0.6 µm | 36% | 36% | 30% |
-| diameter 0.8 µm | 25% | 25% | 22% |
-| diameter 1.5 µm | 21% | 21% | 18% |
-| AIS 14, internodes 50 µm | 39% | 37% | 28% |
-| AIS 14, internodes 150 µm | 49% | 35% | 16% |
+| diameter 0.8 µm | 25% | 24% | 18% |
+| diameter 1.5 µm | 21% | 21% | 17% |
+| AIS 14, internodes 50 µm | 39% | 36% | 24% |
+| AIS 14, internodes 150 µm | 47% | 35% | 14% |
 | AIS 24, internodes 50 µm | 23% | 23% | 23% |
 | AIS 24, internodes 150 µm | 7% | 7% | 4% |
 | L/d 60 by length | 32% | 32% | 32% |
-| L/d 120 by length | 34% | 34% | 28% |
+| L/d 120 by length | 34% | 34% | 27% |
 | L/d 60 by diameter | 21% | 21% | 18% |
-| L/d 120 by diameter | 24% | 24% | 22% |
+| L/d 120 by diameter | 24% | 24% | 16% |
 
 - **With a 14 µm AIS and 50 µm internodes the detectors disagree**: at the default
-  drive theirs puts 74% at node 1 or 2 and this repository's 26%, and only 37 of 164
+  drive theirs puts 74% at node 1 or 2 and this repository's 25%, and only 39 of 164
   spikes get the same place (AIS, node 1, node 2 or beyond). In 96 of them the AIS
   has the earlier steepest rise (by 6.5 µs, median) and node 1 the earlier peak (by
   5.6 µs). Differences that small do not settle which of the two is the site. At the
@@ -2710,9 +2712,8 @@ not from its output.
 `mode="exact"` was run for five geometries (default, all internodes 50 µm, diameter
 0.5 and 1.5 µm, AIS 14 µm with 50 µm internodes), with the same tolerances and
 seeds. Both thresholds, the spike height, the rheobase and the window agree to
-0.005%, and the conduction time to 0.2%. Every share is the same but one spike of 164
-(this repository's detector, AIS 14 µm with 50 µm internodes, default drive). The
-somatic spike agrees to 0.001 mV.
+0.005%, and the conduction time to 0.2%. Every share is the same, by both detectors.
+The somatic spike agrees to 0.001 mV.
 
 ## Dendrites
 
