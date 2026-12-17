@@ -3,7 +3,7 @@
 //! repeats its arithmetic operation for operation, so the times are
 //! Python's to the bit.
 
-use crate::consts::{LAG, PAD, PEAK_FRAC, REACH};
+use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, STAND_OUT};
 use crate::spline::Spline;
 
 /// One spike: the 0-indexed initiation site, its time of steepest rise
@@ -42,37 +42,68 @@ fn window(t: &[f64], lo: f64, hi: f64) -> std::ops::Range<usize> {
     a..b.max(a)
 }
 
+/// `_prominence`: how far the slope peak `top` between samples k and k + 1
+/// stands out from the slopes around it.
+fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
+    let top = top.max(slopes[k]).max(slopes[k + 1]);
+    let low = |side: &mut dyn Iterator<Item = &f64>| {
+        side.take_while(|&&s| s <= top)
+            .fold(f64::INFINITY, |a, &s| a.min(s))
+    };
+    let left = low(&mut slopes[..=k].iter().rev());
+    let right = low(&mut slopes[k + 1..].iter());
+    (top - left).min(top - right)
+}
+
 /// `_steepest`: the time and slope of a steep rise of v(t) in [lo, hi], read
-/// from the spline through the samples there and `PAD` on each side.
-fn steepest(t: &[f64], v: &[f64], lo: f64, hi: f64, last: bool) -> Result<(f64, f64), String> {
+/// from the spline through the samples there and `PAD` on each side. `last`
+/// is None for the steepest anywhere, and for the last peak the least a peak
+/// must stand out.
+fn steepest(
+    t: &[f64],
+    v: &[f64],
+    lo: f64,
+    hi: f64,
+    last: Option<f64>,
+) -> Result<(f64, f64), String> {
     let w = window(t, lo, hi);
     let w = w.start.saturating_sub(PAD)..(w.end + PAD).min(t.len());
     let (t, v) = (&t[w.clone()], &v[w]);
     let spline = Spline::not_a_knot(t, v)?;
     let bend: Vec<f64> = t.iter().map(|&s| spline.eval(s, 2)).collect();
-    let mut at: Vec<f64> = (0..t.len() - 1)
+    let with_slope = |s: f64| (s, spline.eval(s, 1));
+    let found = (0..t.len() - 1)
         .filter(|&k| bend[k] > 0.0 && bend[k + 1] <= 0.0)
-        .map(|k| t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k]))
-        .filter(|&s| s >= lo && s <= hi)
-        .collect();
-    if !last {
-        at.insert(0, lo.max(t[0]));
-        at.push(hi.min(t[t.len() - 1]));
-    }
-    let peaks: Vec<(f64, f64)> = at.iter().map(|&s| (s, spline.eval(s, 1))).collect();
+        .map(|k| {
+            let s = t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k]);
+            (k, with_slope(s))
+        })
+        .filter(|&(_, (s, _))| s >= lo && s <= hi);
+    let peaks: Vec<(f64, f64)> = if let Some(least) = last {
+        let every: Vec<f64> = t.iter().map(|&s| spline.eval(s, 1)).collect();
+        found
+            .filter(|&(k, (_, top))| top > 0.0 && prominence(&every, k, top) > least)
+            .map(|(_, p)| p)
+            .collect()
+    } else {
+        std::iter::once(with_slope(lo.max(t[0])))
+            .chain(found.map(|(_, p)| p))
+            .chain(std::iter::once(with_slope(hi.min(t[t.len() - 1]))))
+            .collect()
+    };
     // np.argmax: the first maximum
     let top = peaks
         .iter()
         .copied()
         .reduce(|a, p| if p.1 > a.1 { p } else { a });
     Ok(match top {
-        Some(top) if !last => top,
-        Some(top) if top.1 > 0.0 => *peaks
+        Some(top) if last.is_none() => top,
+        Some(top) => *peaks
             .iter()
             .rev()
             .find(|p| p.1 >= PEAK_FRAC * top.1)
             .expect("the top qualifies"),
-        _ => (f64::NAN, f64::NEG_INFINITY),
+        None => (f64::NAN, f64::NEG_INFINITY),
     })
 }
 
@@ -82,7 +113,7 @@ fn steepest(t: &[f64], v: &[f64], lo: f64, hi: f64, last: bool) -> Result<(f64, 
 ///
 /// # Errors
 ///
-/// A voltage that is not finite.
+/// A voltage that a slope is read from is not finite.
 pub fn find_spikes(
     t: &[f64],
     v: &[Vec<f64>],
@@ -105,17 +136,17 @@ pub fn find_spikes(
         if window(t, lo, hi).len() < 3 {
             continue;
         }
-        let t_ref = steepest(t, reference, lo, hi, false)?.0;
+        let (t_ref, steep) = steepest(t, reference, lo, hi, None)?;
         let (start, end) = (lo.max(t_ref - lead), hi.min(t_ref + LAG));
         if window(t, start, end).len() < 3 {
             continue;
         }
         let found: Vec<(f64, f64)> = v
             .iter()
-            .map(|c| steepest(t, c, start, end, true))
+            .map(|c| steepest(t, c, start, end, Some(STAND_OUT * steep)))
             .collect::<Result<_, _>>()?;
         let floor = match sites.soma {
-            Some(s) => steepest(t, &v[s], lo, hi, false)?.1,
+            Some(s) => steepest(t, &v[s], lo, hi, None)?.1,
             None => f64::NEG_INFINITY,
         };
         // np.argmin over the firing sites: the first of the earliest
@@ -148,7 +179,7 @@ mod tests {
     }
 
     /// `steepest` over the whole trace.
-    fn whole(v: &[f64], last: bool) -> (f64, f64) {
+    fn whole(v: &[f64], last: Option<f64>) -> (f64, f64) {
         let t: Vec<f64> = (0..v.len()).map(|i| i as f64).collect();
         steepest(&t, v, f64::NEG_INFINITY, f64::INFINITY, last).unwrap()
     }
@@ -157,7 +188,7 @@ mod tests {
     fn steepest_finds_the_inflection_of_a_cubic() {
         // v = 3 t^2 - t^3 + 2 t: steepest at t = 1, where its slope is 5
         let v = [0.0, 4.0, 8.0, 6.0];
-        for last in [false, true] {
+        for last in [None, Some(0.0)] {
             let (time, slope) = whole(&v, last);
             assert!((time - 1.0).abs() < 1e-14 && (slope - 5.0).abs() < 1e-14);
         }
@@ -165,8 +196,17 @@ mod tests {
 
     #[test]
     fn steepest_last_needs_a_peak() {
-        let (time, slope) = whole(&[0.0, 1.0, 3.0, 6.0], true); // climbing
+        let (time, slope) = whole(&[0.0, 1.0, 3.0, 6.0], Some(0.0)); // climbing
         assert!(time.is_nan() && slope == f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn a_peak_stands_out_from_the_lower_of_its_two_sides() {
+        // the peak 5 falls to 1 on the left, and to 4 before the 6
+        let slopes = [3.0, 1.0, 4.5, 4.9, 4.0, 6.0, 0.0];
+        assert_eq!(prominence(&slopes, 2, 5.0), 1.0);
+        assert_eq!(prominence(&slopes[..5], 2, 5.0), 1.0);
+        assert_eq!(prominence(&slopes, 4, 6.0), 5.0);
     }
 
     #[test]

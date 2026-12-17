@@ -58,10 +58,13 @@ pub const PEAK_FRAC: f64 = 0.5;
 /// `initiation.PAD`: the samples on each side of a window that its spline
 /// goes through.
 pub const PAD: usize = 8;
+/// `initiation.STAND_OUT`: a slope peak stands out by at least this share of
+/// the reference's steepest rise.
+pub const STAND_OUT: f64 = 1e-7;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 18] = [
+pub const ALL: [(&str, f64); 19] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -80,4 +83,5 @@ pub const ALL: [(&str, f64); 18] = [
     ("initiation.LAG", LAG),
     ("initiation.PEAK_FRAC", PEAK_FRAC),
     ("initiation.PAD", PAD as f64),
+    ("initiation.STAND_OUT", STAND_OUT),
 ];

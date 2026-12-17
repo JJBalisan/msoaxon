@@ -235,7 +235,9 @@ def test_the_cells_node_reaches_the_sustained_run():
 @pytest.mark.parametrize(
     "inside, site", [(0.003, AIS[1]), (-0.003, NODES[0])], ids=["in", "out"]
 )
-def test_the_site_does_not_depend_on_where_the_samples_fall(inside, site, step):
+def test_the_site_holds_with_samples_further_apart_or_shifted(
+    inside, site, step
+):
     # #314: the AIS rises 3 us inside the search window's opening, or 3 us
     # before it, and node 1 later. Samples further apart, or shifted, must not
     # change which of them is the site.
@@ -245,6 +247,53 @@ def test_the_site_does_not_depend_on_where_the_samples_fall(inside, site, step):
         t, x = synthetic([spike], t=np.arange(shift, 20.0, step))
         (found,) = initiation.find_spikes(t, x)
         assert found.compartment == site, shift
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "exact",
+        pytest.param(
+            "native",
+            marks=pytest.mark.skipif(
+                not _fast.available(),
+                reason="needs the fast extra (msoaxon_fast)",
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda s: 16 * s,
+        lambda s: 16 * s + 1e-3 * s**2,
+        lambda s: 16 * s - 1e-3 * s**2,
+        lambda s: 16 * s + 1e-6 * np.sin(20 * s),
+        lambda s: 0 * s,
+        lambda s: 1e-13 * np.sin(1e3 * s),
+    ],
+    ids=["straight", "steepening", "easing", "wavy", "flat", "flat, rounded"],
+)
+def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
+    # #314: rounding in the spline gave the AIS's straight rise a slope peak,
+    # and it won the spike from the upstroke of node 1
+    t = np.arange(18) / 32
+    x = np.full((18, multi.LUMPED.n), -68.0)
+    x[:, AIS[1] - 1] += shape(t)
+    for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
+        x[:, c - 1] += 100 * special.expit(100 * (t - t0))
+    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    assert spike.compartment == NODES[0]
+    assert spike.time == pytest.approx(0.4375, abs=1e-3)
+    assert math.isnan(spike.times[AIS[1] - 1])
+
+
+def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
+    # the slope's peak has two tops: the lower one does not stand out, the
+    # higher one does
+    slope = np.array([0.0, 4.0, 9.0, 10.0, 9.999, 9.9995, 5.0, 0.0])
+    assert initiation._prominence(slope, 2, 10.0) == 10.0
+    assert initiation._prominence(slope, 4, 9.9995) == pytest.approx(5e-4)
 
 
 @pytest.mark.skipif(
