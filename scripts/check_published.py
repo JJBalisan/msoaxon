@@ -264,14 +264,36 @@ def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
     ]
 
 
-def record_counts(out: pathlib.Path) -> None:
+def other_mode(results: Results, mode: str) -> list[str]:
+    """The runs whose file does not say that they ran in this mode.
+
+    initiation_site.py does not save its mode, so it is never among them.
+    """
+    said = {
+        name: x.get(
+            "mode", x.get("mode_requested", x.get("meta", {}).get("mode"))
+        )
+        for name, x in results.items()
+        if name in COUNTED and name != "initiation_site"
+    }
+    return [f"{name} ({got})" for name, got in said.items() if got != mode]
+
+
+def record_counts(out: pathlib.Path, reuse: bool = False) -> None:
     """Writes COUNTS from exact-mode runs of the scripts that count spikes.
 
+    Args:
+        out: The folder for the scripts' results.
+        reuse: Take the results that out holds instead of running.
+
     Raises:
-        SystemExit: If a script fails.
+        SystemExit: If a script fails, or a result is not exact mode's.
     """
-    if failed := run_scripts(out, COUNTED, "exact"):
+    if not reuse and (failed := run_scripts(out, COUNTED, "exact")):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
+    results = load(out, COUNTED)
+    if wrong := other_mode(results, "exact"):
+        sys.exit(f"not from exact mode: {', '.join(wrong)}")
     reference = {
         "provenance": {
             "mode": "exact",
@@ -289,7 +311,7 @@ def record_counts(out: pathlib.Path) -> None:
                 for p in ("msoaxon", "numpy", "scipy")
             },
         },
-        "counts": counts(load(out, COUNTED)),
+        "counts": counts(results),
     }
     lines = [
         f" {json.dumps(k)}: {json.dumps(v)}"
@@ -993,7 +1015,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.record_counts:
         out = pathlib.Path(a.out_dir).resolve()
         out.mkdir(parents=True, exist_ok=True)
-        record_counts(out)
+        record_counts(out, a.reuse)
         return
     if _fast.effective("native") != "native":
         print("native mode cannot run here: uv sync --extra fast")
@@ -1004,6 +1026,8 @@ def main(argv: list[str] | None = None) -> None:
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)
+    if wrong := other_mode(results, "native"):
+        sys.exit(f"not from native mode: {', '.join(wrong)}")
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]

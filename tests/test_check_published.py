@@ -244,9 +244,10 @@ def jing_rows():
 def test_jings_spike_counts_are_checked(check, run, fault):
     rows = jing_rows()
     tables = only(check, "Jing et al.")
-    assert run(tables, {"jing_deprivation": {"rows": rows}}) == 0
+    saved = {"jing_deprivation": {"mode_requested": "native", "rows": rows}}
+    assert run(tables, saved) == 0
     rows[1] |= fault
-    assert run(tables, {"jing_deprivation": {"rows": rows}}) == 1
+    assert run(tables, saved) == 1
 
 
 def resonance_arms():
@@ -368,3 +369,25 @@ def test_a_failed_script_fails_the_check(check, monkeypatch, tmp_path):
     )
     assert check.run_scripts(tmp_path, ["good", "bad"]) == ["bad"]
     assert "fine" in (tmp_path / "good.txt").read_text()
+
+
+def test_results_of_another_mode_are_refused(check, run):
+    saved = {"axon_geometry": {"meta": {"mode": "native"}}}
+    assert run([], saved) == 0
+    saved["axon_geometry"]["meta"]["mode"] = "exact"
+    assert run([], saved) == "not from native mode: axon_geometry (exact)"
+
+
+def test_counts_are_only_recorded_from_exact_mode(check, monkeypatch, tmp_path):
+    results = {"event_protocols": {"mode": "native"}, "initiation_site": {}}
+    monkeypatch.setattr(check, "COUNTS", tmp_path / "counts.json")
+    monkeypatch.setattr(check, "load", lambda *_: results)
+    monkeypatch.setattr(check, "counts", lambda _: {"a": [1]})
+    args = ["--record-counts", "--reuse", "--out-dir", str(tmp_path)]
+    assert exits(check, args) == "not from exact mode: event_protocols (native)"
+    assert not check.COUNTS.exists()
+    results["event_protocols"]["mode"] = "exact"
+    assert exits(check, args) == 0
+    saved = json.loads(check.COUNTS.read_text(encoding="utf-8"))
+    assert saved["counts"] == {"a": [1]}
+    assert saved["provenance"]["mode"] == "exact"

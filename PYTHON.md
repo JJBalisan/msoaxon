@@ -36,11 +36,19 @@ hands every argument and default on to its old function and the result back; a
 new public function in those modules needs a row in its table.
 
 `nightly.yml` also runs `scripts/check_published.py`: the scripts behind this
-page's tables in native mode, each number against the one printed here (#28). It
-fails on a number outside the tolerance approved for it and lists those that
-would print differently. It takes about 7 minutes with two workers; `--reuse`
-compares the results of an earlier run again. Numbers in the running text are
-not checked.
+page's tables in native mode, each number against the one printed here (#28):
+1412 comparisons, 1396 of numbers and 16 of places that print "none" or the like.
+A number may be off by the tolerance approved for its quantity plus half a unit
+of its last printed digit; one without an approved tolerance has that half
+alone. Three printed numbers are further off and are listed in the script
+(`KNOWN`), each with its reason and the narrow range it may lie in: the
+soma-density dendrites' spike at twice rheobase, 26.1 mV, in two tables, and the
+EPSP ratio 1.02 at 200 Ω cm. Spike counts at fixed seeds have to equal those that
+exact mode gave (`tests/published_counts.json`). The script fails on anything
+else, and lists the numbers that would print differently. It takes about 7
+minutes with two workers; `--reuse` compares the results of an earlier run
+again. It does not check the running text, row and column labels, other
+authors' numbers, timings and the tables it does not name.
 
 | MATLAB | Python |
 |---|---|
