@@ -4,9 +4,12 @@ import datetime
 import pathlib
 import re
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.repository("CITATION.cff")
 def test_citation_names_the_latest_release():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     version, day = re.search(
