@@ -25,9 +25,12 @@ COARSE = (20.0, 200.0, 350.0, 500.0)
 FAST = {"dur": 20.0, "rel_tol": 1e-2}  # short trains, coarse thresholds
 
 
-@pytest.fixture(params=["native", "exact"])
+EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
+
+
+@pytest.fixture(params=["native", EXACT])
 def mode(request, monkeypatch):
-    """Sets MSOAXON_MODE; the old functions get the same mode= explicitly."""
+    """As test_api.py's: CI runs the exact half nightly (#228)."""
     if request.param == "native" and _fast.effective("native") != "native":
         pytest.skip("no native extension")
     monkeypatch.setenv("MSOAXON_MODE", request.param)
