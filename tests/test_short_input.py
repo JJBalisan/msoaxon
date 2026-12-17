@@ -113,6 +113,40 @@ def test_a_pool_the_caller_made_warns_in_the_parent_too():
     assert not quiet
 
 
+def peak(cell):
+    """A run whose input is cut short, for the cells at node 3 only."""
+    if cell.node == 3:
+        _, x = msoaxon.run(cell, **BATCH)
+    else:
+        _, x = msoaxon.run(cell, "step", 1.0, 2.0, 50.0, 3.0)
+    return float(x.max())
+
+
+@pytest.mark.parametrize("where", [{"workers": 2}, "executor"])
+def test_as_an_error_it_fails_its_own_rows_wherever_they_run(where):
+    """With a pool it used to raise here, and the whole batch was lost."""
+    cells = [CELL, dataclasses.replace(CELL, node=5), CELL]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.ShortInputWarning)
+        want = msoaxon.batch(peak, cells, workers=1)
+        if where == "executor":
+            with msoaxon.process_pool(2) as pool:
+                got = msoaxon.batch(peak, cells, executor=pool)
+        else:
+            got = msoaxon.batch(peak, cells, **where)
+    assert got == want
+    assert [bool(row["error"]) for row in got] == [True, False, True]
+    assert got[0]["error"].startswith("ShortInputWarning: the synaptic input")
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_as_an_error_it_raises_from_map_tasks(workers):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.ShortInputWarning)
+        with pytest.raises(msoaxon.ShortInputWarning, match="t_end="):
+            _parallel.map_tasks(peak, [CELL, CELL], workers=workers)
+
+
 def test_pool_workers_get_the_filters_for_it():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", msoaxon.ShortInputWarning)

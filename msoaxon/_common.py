@@ -148,7 +148,7 @@ def check_times(
             raise ValueError(f"tol must be finite, got {tol!r}")
 
 
-# set in a pool worker's task (_parallel._Deferred): [whether it was due]
+# set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
 _deferred = threading.local()
 
 
@@ -161,7 +161,8 @@ def warn_short_input(
     both the stimulus and the run. The warning names the first caller
     outside msoaxon; its text is fixed, so that Python's default filter
     shows it once per call site. In a pool worker's task it is only noted:
-    _parallel.map_tasks issues it in the parent.
+    _parallel.map_tasks issues it in the parent, or, where that makes it
+    an error, runs the task again to raise it here.
 
     Args:
         stim_type: The stimulus name.
@@ -176,10 +177,23 @@ def warn_short_input(
     ):
         return
     noted = getattr(_deferred, "noted", None)
-    if noted is not None:
+    if noted is None:
+        issue_short_input()
+    elif noted == "raise":
+        raise ShortInputWarning(_SHORT_INPUT)
+    else:
         noted.append(True)
-        return
-    issue_short_input()
+
+
+_SHORT_INPUT = (
+    "the synaptic input ends before the stimulus and the run do: "
+    f"SynParams was given no t_end, so its conductance table is "
+    f"{synaptic.SynParams.t_end:g} ms long, and there is no input after "
+    "it. Pass SynParams(t_end=...) with the run's length to cover the "
+    "run, or with the length you mean to silence this (or use "
+    'warnings.filterwarnings("ignore", '
+    "category=msoaxon.ShortInputWarning))."
+)
 
 
 def issue_short_input() -> None:
@@ -189,17 +203,7 @@ def issue_short_input() -> None:
         frame.f_globals.get("__name__", "")
     ):
         level, frame = level + 1, frame.f_back
-    warnings.warn(
-        "the synaptic input ends before the stimulus and the run do: "
-        f"SynParams was given no t_end, so its conductance table is "
-        f"{synaptic.SynParams.t_end:g} ms long, and there is no input after "
-        "it. Pass SynParams(t_end=...) with the run's length to cover the "
-        "run, or with the length you mean to silence this (or use "
-        'warnings.filterwarnings("ignore", '
-        "category=msoaxon.ShortInputWarning)).",
-        ShortInputWarning,
-        stacklevel=level,
-    )
+    warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)

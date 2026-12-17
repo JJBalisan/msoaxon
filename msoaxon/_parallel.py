@@ -150,14 +150,18 @@ class _Deferred:
 
     Attributes:
         fn: The function to apply.
+        error: Raise it inside fn instead, as a filter that makes it an
+            error does in-process.
     """
 
     fn: Callable[[Any], Any]
+    error: bool = False
 
     def __call__(self, task: Any) -> tuple[Any, bool]:
         """Returns (fn(task), whether a ShortInputWarning was due)."""
         outer = getattr(_common._deferred, "noted", None)
-        _common._deferred.noted = noted = []
+        noted: list[bool] = []
+        _common._deferred.noted = "raise" if self.error else noted
         try:
             return self.fn(task), bool(noted)
         finally:
@@ -170,11 +174,25 @@ def _map(
     tasks: Sequence[Any],
     chunksize: int,
 ) -> list[Any]:
-    """Runs map_tasks on a pool, issuing the workers' ShortInputWarning."""
+    """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
+
+    Where the caller's filters make it an error, the tasks it was due in
+    run again and raise it themselves, so that fn can handle it: batch
+    then loses those rows only, as it does in-process.
+    """
     done = list(pool.map(_Deferred(fn), tasks, chunksize=chunksize))
-    if any(due for _, due in done):
-        _common.issue_short_input()
-    return [result for result, _ in done]
+    results = [result for result, _ in done]
+    again = [i for i, (_, due) in enumerate(done) if due]
+    if again:
+        try:
+            _common.issue_short_input()
+        except _common.ShortInputWarning:
+            redo = pool.map(
+                _Deferred(fn, error=True), [tasks[i] for i in again]
+            )
+            for i, (result, _) in zip(again, redo, strict=True):
+                results[i] = result
+    return results
 
 
 def map_tasks(
