@@ -186,6 +186,29 @@ def test_the_stability_check_sees_it(monkeypatch):
     assert [f.ih_axon for f in seen] == [AXON]
 
 
+@pytest.mark.parametrize(
+    "curve",
+    [
+        *("12", b"12", ("-64", "10"), -64.4, (None, 2), (-64.4, None)),
+        *((-64.4,), (-64.4, 10.0, 1.0), (np.nan, 10.0), (-64.4, np.inf)),
+        *((-64.4, 0.0), (-64.4, -10.0), (-64.4, 1e-320), (10**400, 10.0)),
+    ],
+    ids=repr,
+)
+def test_anything_but_two_numbers_is_refused(curve):
+    for build in (multi.membrane, params):
+        with pytest.raises(ValueError, match="ih_axon_curve must be two fin"):
+            build(-68.0, ih_axon_curve=curve)
+
+
+def test_a_numpy_midpoint_opens_both_compartments_alike():
+    """In float32 the soma's share at rest is 1e-7 off the float's."""
+    P = params(ih_vhalf=np.float32(-65.7), ih_slope=8.7)
+    Q = params()
+    assert P.gh2 / P.gh1 == pytest.approx(Q.gh2 / Q.gh1, rel=1e-13)
+    assert P.Ih0_2 / P.gh2 == pytest.approx(P.Ih0_1 / P.gh1, rel=1e-13)
+
+
 def test_two_names_an_axon_curve_shut_at_rest():
     with pytest.raises(ValueError, match=r"ih_axon_curve=\(-300.0, 8.0\).*sh"):
         params(**SOMA, ih_axon_curve=(-300.0, 8.0))

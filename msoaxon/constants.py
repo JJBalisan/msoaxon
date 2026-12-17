@@ -250,7 +250,13 @@ def h_axon_curve(
     """
     if ih_axon_curve is None:
         return None
-    curve = tuple(float(x) for x in ih_axon_curve)
+    pair = () if isinstance(ih_axon_curve, str | bytes) else ih_axon_curve
+    try:
+        curve = tuple(
+            np.nan if isinstance(x, str | bytes) else float(x) for x in pair
+        )
+    except (TypeError, OverflowError):  # not a pair, or not of numbers
+        curve = ()
     if (
         len(curve) != 2
         or not np.all(np.isfinite(curve))
@@ -258,7 +264,7 @@ def h_axon_curve(
     ):
         raise ValueError(
             "ih_axon_curve must be two finite numbers, the midpoint and the "
-            f"slope factor > 0 [mV], got {ih_axon_curve}"
+            f"slope factor > 0 [mV], got {ih_axon_curve!r}"
         )
     return curve
 

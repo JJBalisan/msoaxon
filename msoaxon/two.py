@@ -613,7 +613,9 @@ def _h_current(
     )
     with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
         a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
-        a_rest2 = C.ainf(Vr, ih_vhalf2, ih_k2)
+        # without an axon curve the same number, to the bit for a numpy
+        # ih_vhalf too, which the float above would round differently
+        a_rest2 = a_rest if own is None else C.ainf(Vr, ih_vhalf2, ih_k2)
     if gh is None:
         knobs = f"ih_vhalf={ih_vhalf} and ih_slope={1 / fits.ih_k:.6g}"
         _check_open("h", knobs, a_rest, Vr)
