@@ -157,7 +157,7 @@ pub const H0: f64 = 1e-6;
 /// 0.18's default, which counted them over a whole solve.
 const MAX_NEWTON_FAILS: usize = 50;
 
-/// The shortest step before a run fails [ms]: diffsol 0.20's default. 0.21's,
+/// The shortest step before a run fails [ms]: diffsol 0.18's default. 0.19's,
 /// 2.2e-16, is too short to move t past a few ms: a solve that cannot go on
 /// then adds rows until memory runs out, where it should fail.
 const MIN_STEP: f64 = 1e-13;
