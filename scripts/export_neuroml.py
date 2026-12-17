@@ -94,7 +94,7 @@ EXPORTED = {
         "y0_gates",  # only checked: NeuroML starts gates at steady state
         "fits",  # its own fields are checked, as GateFits's
     },
-    "GateFits": set(),
+    "GateFits": {"e_h"},  # h's reversal; None is multi.V_H
     "Morphology": {
         *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
         *("parent", "child", "g_ax", "labels"),
@@ -584,6 +584,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
     if not np.allclose(axial, morph.g_ax, rtol=1e-12, atol=0):
         raise ValueError("these lengths do not give the axial conductances")
     g_m = np.zeros(morph.n) if mem.g_m is None else mem.g_m
+    e_h = multi.V_H if mem.fits.e_h is None else mem.fits.e_h
     cells = []
     for k, region in enumerate(morph.labels):
         channels = {
@@ -593,7 +594,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
             "klt": (mem.g_klt[k] * Z_FLOOR, multi.V_K),
             "klt_inactivating": (mem.g_klt[k] * (1 - Z_FLOOR), multi.V_K),
             "kht": (morph.g_kht[k], multi.V_K),
-            "ih": (morph.g_h[k], multi.V_H),
+            "ih": (morph.g_h[k], e_h),
             "kv7": (g_m[k], multi.V_K),
         }
         cells.append(

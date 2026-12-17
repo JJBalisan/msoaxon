@@ -601,6 +601,7 @@ TWO_SETTINGS = {
     "kht_tau": 0.8,
     "gh": 70.17,
     "ih_two_gate": TWO_GATES,
+    "ih_reversal": -38.0,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
@@ -634,6 +635,7 @@ MULTI_SETTINGS = {
     "kht_tau": {"kht_tau": 0.8},
     "soma_kht_density": {"soma_kht_density": 0.2},
     "ih_two_gate": {"ih_two_gate": TWO_GATES},
+    "ih_reversal": {"ih_reversal": -38.0, "rebalance_rest": True},
 }
 
 
@@ -850,7 +852,7 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
             if is_refused(ex, tmp_path, changed):
                 refused.add(name)
     for name in field_names(C.GateFits):
-        new = TWO_GATES if name == "two_gate" else None
+        new = {"two_gate": TWO_GATES, "e_h": -38.0}.get(name)  # None there
         fits = mem.fits._replace(
             **{name: new or nudged(getattr(mem.fits, name))}
         )
