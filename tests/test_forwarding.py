@@ -14,6 +14,8 @@ exact_equivalence) by nightly.yml.
 import dataclasses
 import inspect
 import itertools
+import types
+import typing
 from typing import Any
 from unittest.mock import sentinel
 
@@ -39,6 +41,16 @@ from msoaxon import (
 # the modules whose every public function is a new name with a row in TABLE
 MODULES = (co, ini, measure, R, somatic, threshold)
 HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
+
+# where the keywords for a ** end up
+TAKES_STAR = (
+    multi.mso_axon,
+    R.impedance,
+    R.epsg_train_threshold,
+    co.bilateral_probability,
+    synaptic.bilateral_events,
+    synaptic.fibre_events,
+)
 
 MORPH = multi.with_axon(ais_start=4.0)
 KNOBS = {"soma_na_vhalf": -70.0}
@@ -446,6 +458,8 @@ def expected(row, cell, given):
         spread = row.spread and "model_kw" not in old
         want |= kw if spread else {"model_kw": kw}
     for k, value in given.items():
+        if value is None and k in row.sent:
+            continue  # as if left out
         if row.to.get(k, k) is not None:
             want[row.to.get(k, k)] = value
     return want
@@ -464,13 +478,30 @@ class Falsy:
         return f"Falsy({self.name})"
 
 
-def marker(name, default, truth):
-    """Returns the value to pass for an argument: a bool for a bool."""
-    if isinstance(default, bool):
+def annotation(name, k):
+    """Returns a parameter's type; one for a ** has it further down."""
+    for fn in (resolve(name), OLD[TABLE[name].old], *TAKES_STAR):
+        if k in parameters(fn):
+            return parameters(fn)[k].annotation
+    return None
+
+
+def marker(k, kind, truth=True):
+    """Returns the value to pass for k: a bool for a bool."""
+    if kind is bool:
         return truth
-    if truth or name == "morph":  # a Morphology is never false
-        return getattr(sentinel, name)
-    return Falsy(name)
+    # a Morphology is never false
+    return getattr(sentinel, k) if truth or k == "morph" else Falsy(k)
+
+
+def others(k, kind):
+    """Returns the values worth passing for k beside its true marker."""
+    union = isinstance(kind, types.UnionType)
+    kinds = typing.get_args(kind) if union else (kind,)
+    real = {int: [0, 1], float: [0.0, 1.0], str: [""], type(None): [None]}
+    return [marker(k, kind, False)] + [
+        x for t in kinds for x in real.get(t, [])
+    ]
 
 
 def spread_names(name):
@@ -489,21 +520,23 @@ def choices(options):
         yield from itertools.combinations(options, k)
 
 
-def check(name, cell, spied, options=(), truth=True):
+def check(name, cell, spied, options=(), truth=True, values=None):
     """Calls a new name with a marker per argument; checks the old call.
 
     options are the optional arguments to pass; truth says whether the
-    markers, the old result's too, are true.
+    markers, the old result's too, are true; values are passed instead of
+    the markers of their names.
     """
     row, (calls, results), new = TABLE[name], spied, resolve(name)
     names = spread_names(name)
     defaults = {k: p.default for k, p in parameters(new).items()}
     given = {
-        k: marker(k, defaults.get(k), truth)
+        k: marker(k, annotation(name, k), truth)
         for k in names
         if k not in ("cell", "*", "**")
         and (k in options or defaults.get(k) is inspect.Parameter.empty)
     }
+    given |= values or {}
     values = {**given, "cell": cell and CELLS[cell][0]}
     n = names.index("*") if "*" in names else len(names)
     first = list(itertools.takewhile(values.__contains__, names[:n]))
@@ -517,7 +550,7 @@ def check(name, cell, spied, options=(), truth=True):
     results[row.old] = raw
     calls.clear()
     got = new(*args, **kw)
-    assert calls == [(row.old, expected(row, cell, given))], list(given)
+    assert calls == [(row.old, expected(row, cell, given))], given
     if row.result is None:
         assert got is raw
         return
@@ -563,6 +596,30 @@ def test_every_argument_reaches_the_old_function(name, cell, spied):
 def test_left_out_arguments_get_the_old_defaults(name, cell, spied):
     check(name, cell, spied)
     check(name, cell, spied, truth=False)
+
+
+@pytest.mark.parametrize("name", TABLE)
+def test_every_value_reaches_the_old_function(name, spied):
+    # one argument at a time with its other values (False, 0, 1, None, ...)
+    # and the others true, then one true and the others false: so a fault
+    # shows that depends on the value of the argument or of another one
+    row = TABLE[name]
+    cell = row.cells.split()[0] if "cell" in row.params.split() else None
+    every = optional(name)
+    kinds = {
+        k: annotation(name, k)
+        for k in spread_names(name)
+        if k not in ("cell", "*", "**")
+    }
+    required = [k for k in kinds if k not in every]
+    for options in ((), *choices(every)):
+        # the required ones too, but not for each two
+        vary = options if 0 < len(options) < len(every) else required + every
+        for k in (k for k in vary if k in options or k in required):
+            for value in others(k, kinds[k]):
+                check(name, cell, spied, options, values={k: value})
+            true = {k: marker(k, kinds[k])}
+            check(name, cell, spied, options, truth=False, values=true)
 
 
 @pytest.mark.parametrize(
