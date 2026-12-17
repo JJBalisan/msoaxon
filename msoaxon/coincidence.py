@@ -692,8 +692,12 @@ def half_width(
             a float margin and 1-D inputs; the other modes in numpy.
 
     Returns:
-        The width [ms], or nan if the crossing lies beyond the delays
-        given.
+        The width [ms], or nan if the curve does not bracket the level
+        with finite thresholds: the crossing lies beyond the delays
+        given, or a threshold on either side of it is inf (nothing fires
+        at that delay, so the crossing is somewhere before it) or nan.
+        An inf after the crossing does not matter. Two samples at the
+        same delay around the level give that delay, nan or not.
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
@@ -714,8 +718,19 @@ def half_width(
     if len(above) == 0:
         return np.nan
     j = above[0]
-    d = np.interp(level, thresholds[j - 1 : j + 1], delays[j - 1 : j + 1])
-    return 2 * d
+    around = thresholds[j - 1 : j + 1]
+    d = np.interp(level, around, delays[j - 1 : j + 1])
+    # towards inf the line is flat and would give the last finite delay (#277)
+    return np.nan if np.isinf(around).any() else 2 * d
+
+
+def _check_max_delay(max_delay: float) -> None:
+    """Raises ValueError unless max_delay is finite.
+
+    The searches halve from it, so from inf they never end (#278).
+    """
+    if not math.isfinite(max_delay):
+        raise ValueError(f"max_delay must be finite, got {max_delay!r}")
 
 
 @_deprecate.renamed("coincidence.coincidence_window")
@@ -796,13 +811,15 @@ def window(
 
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
-            > 0 when th0 is searched for (checked before any run), or if
-            threshold0 is given with events, dt_inh or inh.
+            > 0 when th0 is searched for, or max_delay is not finite
+            (checked before any run), or if threshold0 is given with
+            events, dt_inh or inh.
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
+    _check_max_delay(max_delay)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -1041,10 +1058,12 @@ def window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0.
+        ValueError: If margin, delay_tol or rel_tol is not > 0, or
+            max_delay is not finite.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
+    _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
     source = synaptic.as_source(events)
     model_kw = model_kw or {}
@@ -1909,7 +1928,11 @@ def threshold_curve_width(
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
 ) -> float:
-    """The window width [ms] read off a threshold curve: half_width()."""
+    """The window width [ms] read off a threshold curve: half_width().
+
+    nan if the curve does not bracket the level with finite thresholds
+    (see half_width for samples at equal delays).
+    """
     return half_width(delays, thresholds, margin)
 
 

@@ -1,4 +1,4 @@
-"""ode15s stand-in: scipy BDF, split at stimulus breakpoints."""
+"""ode15s stand-in: scipy's or Rust's BDF, split at stimulus breakpoints."""
 
 from collections.abc import Callable, Hashable
 from typing import Any, NamedTuple
