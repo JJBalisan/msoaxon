@@ -2487,18 +2487,19 @@ conduction to fail once and for good as the capacitance rises:
   is lost. Under sustained input 159 spikes arrive at 3×, against 165, but that
   counts arrivals only, not whether every spike that started arrived. They give no
   criterion or input for their failures, so their exact case is not tested.
-- **What 3× costs is speed**: conduction takes 0.69 ms against 0.38 ms.
+- **What 3× costs is speed**: conduction takes 0.69 ms, against 0.39 ms at
+  their 0.0111 µF/cm².
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
 
 ### Provenance of the #81 tables
 
-`uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables`
+`uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
 ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers, mode asked and
 mode ran both `native`, in 55.6 s: commit `f4d8900` on the branch
 `docs/issue-81-geometry-rows`, tree `5b4113f6605b058e9005676fc090340701ce84f6`.
-Two more runs with `-- --rows lehnert ld --lead 0.5` and `--lead 0.7` gave the
-table of margins. No run had to be repeated at a finer tolerance.
+Two more runs, with `-- --workers 3 --rows lehnert ld --lead 0.5` and the same
+with `--lead 0.7`, gave the table of margins. No run had to be repeated at a finer tolerance.
 
 The counts by seed, the comparison of the two detectors spike by spike and the
 changes when a choice is varied come from the script's functions on the same runs,
@@ -2509,8 +2510,8 @@ not from its output.
 seeds. Both thresholds, the spike height, the rheobase and the window agree to
 0.005%, and the conduction time to 0.2%. Every share is the same but one spike of 164
 (this repository's detector, AIS 14 µm with 50 µm internodes, default drive). The
-somatic spike agrees to 0.001 mV but for that geometry's at 2× rheobase: 13.55 mV
-in exact mode against 13.40 mV.
+somatic spike agrees to 0.001 mV but for that geometry's at 2× rheobase: 13.40 mV
+in exact mode against 13.55 mV in native mode.
 
 ## Dendrites
 
