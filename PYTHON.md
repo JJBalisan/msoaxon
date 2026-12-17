@@ -23,7 +23,17 @@ uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the rep
 instead of minutes; the numbers are for smoke tests, not results.
 `tests/test_scripts.py` runs every script this way; those tests are marked
 `slow` (`uv run pytest -m "not slow"` skips them), and CI runs them on one
-Python version only.
+Python version only. Most scripts start one worker per CPU. To keep memory
+down, set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` and, on Python 3.13 or
+later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
+
+The tests that compare the new API's names with the old ones run every model
+twice. Their exact-mode half, marked `exact_equivalence`, takes minutes, so on
+a pull request or a push CI leaves it out (`--skip-exact-equivalence`) and
+`nightly.yml` runs it (#228). `uv run pytest` still runs it. On a pull request
+`tests/test_forwarding.py` checks, without running a model, that each new name
+hands every argument and default on to its old function and the result back; a
+new public function in those modules needs a row in its table.
 
 | MATLAB | Python |
 |---|---|
@@ -329,7 +339,6 @@ papers' full text (PubMed Central).
 | default | -80.4, 10 | 79 + 417 exp(-(V + 61.5)² / 800) | Gerbil P22, dorsal, 32 °C | Baumann et al. 2013 ([doi](https://doi.org/10.3389/fncir.2013.00117)), Methods, "Modeling" |
 | `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
 | `KHURANA_2012_H` | -60, 7.5 | the default's | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
-| `KO_2016_H` | -65.7, 8.7 | the default's | Gerbil P18-23, soma, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2e |
 
 What each preset sets in `mso_axon`, and the leak reversal the soma needs to
 rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
@@ -340,38 +349,35 @@ at -68 mV in both):
 | default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
 | `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
 | `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
-| `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
 | `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
 
 - **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
   P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
   give no separate dendritic part. The shipped density gives 175 nS over the
   soma, and the same over the soma and dendrites of `with_dendrites()`, so one
-  scale serves both. The presets' 70 nS is over those; the AIS has h too, and
-  the model's total is 70.455 nS. Ko et al. 2016's preset borrows it: it is not
-  their number.
+  scale serves both. The preset's 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS.
 - **The leak reversals are an artificial balancing current, not a measured
   leak.** They are what holds the soma at v0 with the leak conductance as it
   is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
   Khurana's and Baumann's curves, and at -58 mV every row, the default's too.
-- **The time constant of `KHURANA_2012_H` and `KO_2016_H` does not match their
-  cells.** Neither paper gives a τ(V), so the presets keep the default. At
+- **The time constant of `KHURANA_2012_H` does not match their cells.** The
+  paper gives no τ(V), so the preset keeps the default. At
   -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
   components, 26 ms (74%) and 190 ms (their Fig. 5C).
 - No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
   and no midpoint is corrected for temperature.
-- **In `two_cpt`, `KHURANA_2012_H` and `KO_2016_H` set the same 70 nS**
-  (`gh=70`), at every v0. It is a whole-cell value, so it is the soma's and the
+- **In `two_cpt`, `KHURANA_2012_H` sets the same 70 nS** (`gh=70`),
+  at every v0. It is a whole-cell value, so it is the soma's and the
   axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at
   node 5, whose axon has no h, 70 and 0.
 - **That moves the two-compartment model off its calibration.** It otherwise
   shares a fixed resting conductance out between the currents; `gh` stands
   outside it. At node 3 the soma's resting conductance is 99 nS by default; it
-  becomes 114 nS with Khurana's preset at -68 mV and 92 at -58, and 101 and 82
-  with Ko's. Input resistance, time constant, threshold and spike height move
-  with it; rest stays at v0, because the resting current is subtracted. `r1`
-  and `tau_est` are then no longer the passive model's input resistance and
-  time constant.
+  becomes 114 nS with Khurana's preset at -68 mV and 92 at -58. Input
+  resistance, time constant, threshold and spike height move with it; rest
+  stays at v0, because the resting current is subtracted. `r1` and `tau_est`
+  are then no longer the passive model's input resistance and time constant.
 - **`BAUMANN_2013_VENTRAL_H` is gating only in `two_cpt`:** the h fractions
   stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
   resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`

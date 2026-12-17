@@ -22,7 +22,7 @@ needs_ext = pytest.mark.skipif(
 )
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
-H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
+H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H")
 PRESETS = (*H, "NABEL_2019_KHT")
 V = np.array([-110.0, -80.0, -68.0, -58.0, -30.0])
 REST = -60.0
@@ -31,7 +31,6 @@ REST = -60.0
 A_INF = {
     "BAUMANN_2013_VENTRAL_H": lambda v: 1 / (1 + np.exp(0.095 * (v + 75.5))),
     "KHURANA_2012_H": lambda v: 1 / (1 + np.exp((v + 60) / 7.5)),
-    "KO_2016_H": lambda v: 1 / (1 + np.exp((v + 65.7) / 8.7)),
 }
 
 
@@ -229,22 +228,21 @@ def test_multi_preset_holds_the_rest_it_is_rebalanced_to(name, v0):
     )
 
 
-def test_only_khurana_and_ko_set_a_conductance():
+def test_only_khurana_sets_a_conductance():
     """70 nS of h over the soma, or over the soma and the dendrites."""
     assert (
         multi.membrane(REST, **multi.BAUMANN_2013_VENTRAL_H).morph
         is multi.LUMPED
     )
-    for name in ("KHURANA_2012_H", "KO_2016_H"):
-        for morph in (multi.LUMPED, multi.with_dendrites()):
-            mem = multi.membrane(REST, morph=morph, **getattr(multi, name))
-            g = mem.morph.g_h * mem.morph.sa
-            whole = g[0] + g[multi.N :].sum()
-            assert whole == pytest.approx(70.0, rel=1e-12)
-            for field in ("g_na", "g_kht", "g_klt", "g_lk"):
-                np.testing.assert_array_equal(
-                    getattr(mem.morph, field), getattr(morph, field)
-                )
+    for morph in (multi.LUMPED, multi.with_dendrites()):
+        mem = multi.membrane(REST, morph=morph, **multi.KHURANA_2012_H)
+        g = mem.morph.g_h * mem.morph.sa
+        whole = g[0] + g[multi.N :].sum()
+        assert whole == pytest.approx(70.0, rel=1e-12)
+        for field in ("g_na", "g_kht", "g_klt", "g_lk"):
+            np.testing.assert_array_equal(
+                getattr(mem.morph, field), getattr(morph, field)
+            )
 
 
 # the leak reversals PYTHON.md gives, "Whole-cell h and KHT presets" [mV], for
@@ -253,7 +251,6 @@ VLK = {
     "": (-63, 2053),
     "BAUMANN_2013_VENTRAL_H": (-201, 1995),
     "KHURANA_2012_H": (-159, 1982),
-    "KO_2016_H": (-65, 2034),
     "NABEL_2019_KHT": (-41, 2088),
 }
 
@@ -284,7 +281,7 @@ def test_membrane_still_takes_g_m_by_position():
 
 @pytest.mark.parametrize("name", H)
 def test_two_gating_alone_keeps_the_resting_h_conductance(name):
-    """The fixed gh of Khurana's and Ko's is in test_two_fixed_h.py."""
+    """The fixed gh of Khurana's is in test_two_fixed_h.py."""
     base = two.get_params(REST, 3, 1, "active-full")
     knobs = {k: v for k, v in getattr(two, name).items() if k != "gh"}
     assert (knobs == getattr(two, name)) == name.startswith("BAUMANN")

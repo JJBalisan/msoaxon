@@ -123,9 +123,7 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane)
-            if cell.morph is not None:
-                # a density knob copies the morphology, and the run takes
-                # only the one its membrane was built for
+            if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
         return "multi", cell.v0, cell.node, kw
     return "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}

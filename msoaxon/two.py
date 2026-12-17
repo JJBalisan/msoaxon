@@ -48,9 +48,9 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # h; two_cpt(**KHURANA_2012_H). Rest holds at v0 without a
 # rebalance, as above.
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
-# 2012 and Ko et al 2016 publish no tau(V), so their presets keep the default
-# one (Baumann's dorsal fit), slow for them (see multi.KHURANA_2012_H).
-# Those two also set the h conductance, as multi's do: gh, the 70 nS Khurana
+# 2012 publish no tau(V), so their preset keeps the default one (Baumann's
+# dorsal fit), slow for it (see multi.KHURANA_2012_H).
+# It also sets the h conductance, as multi's does: gh, the 70 nS Khurana
 # et al measured over the whole cell, so here over both compartments. It
 # stands outside the shared resting conductance, which moves input resistance,
 # time constant and threshold (get_params). Baumann's is gating only: the h
@@ -65,11 +65,6 @@ BAUMANN_2013_VENTRAL_H = {
 KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
-    "gh": GH_KHURANA_2012,
-}
-KO_2016_H = {
-    "ih_vhalf": C.IH_KO_2016[0],
-    "ih_slope": C.IH_KO_2016[1],
     "gh": GH_KHURANA_2012,
 }
 
@@ -1602,11 +1597,11 @@ def two_cpt(
             and h2, the soma's and the axon's together (#246; default None).
             It stands outside the shared resting conductance, so rest stays
             at v0 but input resistance, time constant, threshold and spike
-            height move (get_params). KHURANA_2012_H and KO_2016_H set 70.
+            height move (get_params). KHURANA_2012_H sets 70.
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
-            these three, KHURANA_2012_H and KO_2016_H the first two.
+            these three, KHURANA_2012_H the first two.
         kht_vhalf: The KHT activation midpoint [mV] (#246; see
             get_params). NABEL_2019_KHT sets this and the next three.
         kht_slope: Its slope factor [mV].

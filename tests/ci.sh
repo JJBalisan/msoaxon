@@ -5,6 +5,8 @@
 # run it: the workflows spread these checks over a Python 3.11-3.14 matrix,
 # macOS, Windows and the Rust `fast` builds, which one script on one
 # machine cannot stand in for (dev-toolchain#34). Keep the two in step.
+# One thing more than a pull request gets: the tests marked exact_equivalence,
+# which GitHub runs nightly (nightly.yml).
 
 set -euo pipefail
 
