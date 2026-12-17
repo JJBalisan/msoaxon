@@ -175,7 +175,8 @@ def test_a_known_number_is_bound_to_its_values(check, run, monkeypatch):
     monkeypatch.setattr(check, "KNOWN", {("t", 1, 1): known})
     assert status(49.0) == 0
     assert status(49.2) == 1  # the crate moved on
-    assert status(math.nan) == 1
+    for wrong in (99_999.0, math.inf, -math.inf, math.nan):
+        assert status(wrong) == 1
     assert status(49.0, PAGE.replace("48.01", "999.1")) == 1
 
 
