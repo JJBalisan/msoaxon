@@ -456,6 +456,20 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
 | `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `multi.external_current`) |
 
+The conductance table of `Synaptic` and `SynapticPair` ends at
+`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+run's length: if it then ends before both the stimulus and the run, the run
+issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
+for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
+you mean, to silence it. A run with no `syn` at all gets a table of its own
+length.
+
+A stimulus site a call would not use is an error (#281). `input_node2` needs
+`EPSGbilateral`, or `dt_inh` / `inh` in `coincidence_window` and
+`spike_probability`, whose pair it splits over two sites. `dt_inh` and `inh` run
+that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
+raises with them.
+
 ## Fast mode: the 45-compartment right-hand side in Rust
 
 `multi._rhs` spends nearly all of its time in numpy's per-call overhead on
@@ -2608,7 +2622,7 @@ How to use it:
   their meaning. Numbers 46–50 are the lateral (ipsilateral) dendrite, 51–55 the
   medial (contralateral), proximal to distal.
 - New stimulus `EPSGbilateral`: one EPSG at `input_node` at `start`, the other
-  at `input_node2` at `stop`.
+  at `input_node2` at `stop`. `input_node2` with any other stimulus raises.
 - `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
 - `uv run scripts/dendrites.py` runs every check below.
 

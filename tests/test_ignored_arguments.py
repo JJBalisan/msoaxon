@@ -1,0 +1,120 @@
+"""Arguments a call would ignore raise instead (#281)."""
+
+import pytest
+
+import msoaxon
+from msoaxon import Multi, Two, coincidence as co, multi, synaptic
+
+TWO, MULTI = Two(tol=1e-4), Multi(tol=1e-4)
+INH = {"dt_inh": {"dt_inh": -0.2}, "inh": {"inh": synaptic.Inhibition(-0.2)}}
+PAIR = synaptic.PairSource()
+
+# the new names that take a stimulus site, each with the rest of its arguments
+SITED = {
+    "coincident_threshold": co.coincident_threshold,
+    "coincident_threshold_curve": lambda c, **kw: co.coincident_threshold_curve(
+        c, [0.0], workers=1, **kw
+    ),
+    "coincidence_window": lambda c, **kw: co.coincidence_window(c, 0.1, **kw),
+    "axon_spike_height": co.axon_spike_height,
+    "spike_criterion": lambda c, **kw: co.spike_criterion(10.0, c, **kw),
+    "spike_probability": lambda c, **kw: co.spike_probability(
+        c, [0.0], 50.0, n_trials=1, workers=1, **kw
+    ),
+}
+# their deprecated old names
+OLD = {
+    "threshold": lambda **kw: co.threshold("multi", 0.0, **kw),
+    "threshold_curve": lambda **kw: co.threshold_curve(
+        "multi", [0.0], workers=1, **kw
+    ),
+    "window": lambda **kw: co.window("multi", 0.1, **kw),
+    "spike_height": lambda **kw: co.spike_height("multi", **kw),
+    "resolve_criterion": lambda **kw: co.resolve_criterion(10.0, "multi", **kw),
+    "probability_trials": lambda **kw: co.probability_trials(
+        "multi", [0.0], 50.0, n_trials=1, workers=1, **kw
+    ),
+}
+
+
+@pytest.fixture
+def no_runs(monkeypatch):
+    """Fails the test if a model runs: the checks come first."""
+
+    def run(*_a, **_kw):
+        pytest.fail("a model ran before the arguments were checked")
+
+    for name in ("run_model", "response", "search"):
+        monkeypatch.setattr(co._dispatch, name, run)
+
+
+@pytest.mark.parametrize("name", SITED)
+def test_input_node2_needs_a_bilateral_stimulus(name, no_runs):
+    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
+        SITED[name](MULTI, input_node2=20)
+
+
+@pytest.mark.parametrize("name", OLD)
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_the_old_names_follow_the_rule(name, no_runs):
+    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
+        OLD[name](input_node2=20)
+
+
+@pytest.mark.parametrize(
+    "name", ["coincident_threshold", "coincidence_window", "spike_probability"]
+)
+def test_input_node2_is_ignored_by_events_too(name, no_runs):
+    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
+        SITED[name](MULTI, input_node2=20, events=PAIR)
+
+
+@pytest.mark.parametrize("stim", ["step", "EPSGpair", "Synaptic"])
+def test_one_run_rejects_input_node2_too(stim):
+    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
+        msoaxon.run(MULTI, stim, 5.0, 6.0, 1.0, 8.0, input_node2=20)
+    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
+        multi.mso_axon(
+            stim, 5.0, 6.0, 1.0, 3, "active-full", 8.0, -68.0, 1, input_node2=20
+        )
+
+
+@pytest.mark.parametrize("stim", ["nonsense", "EPSGbilateral", "step"])
+@pytest.mark.parametrize("inh", INH)
+@pytest.mark.parametrize("name", ["coincidence_window", "spike_probability"])
+def test_stim_with_inhibition_raises(name, inh, stim, no_runs):
+    with pytest.raises(ValueError, match="stim.*dt_inh"):
+        SITED[name](TWO, stim=stim, **INH[inh])
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_the_old_names_check_stim_too(no_runs):
+    for name in ("window", "probability_trials"):
+        with pytest.raises(ValueError, match="stim.*dt_inh"):
+            OLD[name](stim="nonsense", dt_inh=-0.2)
+
+
+def test_batch_reports_the_error_per_row():
+    (row,) = msoaxon.batch(
+        co.coincident_threshold, [MULTI], workers=1, input_node2=20
+    )
+    assert "input_node2" in row["error"]
+
+
+@pytest.mark.parametrize("stim", [{}, {"stim": "EPSGpair"}])
+def test_two_sites_with_inhibition_stay_allowed(stim, monkeypatch):
+    """dt_inh's pair enters at input_node2 too, with no stim needed.
+
+    "EPSGpair" is let through: it cannot be told from the default.
+    """
+    ran = []
+
+    def edges(*_a, events, **_kw):
+        ran.append(events)
+        return co.WindowEdges(-0.1, 0.1, 0.0, 50.0)
+
+    monkeypatch.setattr(co, "window_edges", edges)
+    sites = {"input_node": 2, "input_node2": 20}
+    co.coincidence_window(MULTI, 0.1, dt_inh=-0.2, **sites, **stim)
+    inh = synaptic.Inhibition(-0.2)
+    assert ran == [synaptic.PairSource(node=2, node2=20, inh=inh)]

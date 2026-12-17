@@ -169,8 +169,10 @@ def run(
         amp: Stimulus amplitude (pA for a step).
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed.
-        syn: Synaptic waveform settings (SynParams), or None.
+        syn: Synaptic waveform settings (SynParams), or None. Give its
+            t_end: left out, a synaptic input ends at 20 ms.
         input_node2: Second input site for "EPSGbilateral"; Multi only.
+            An error with any other stimulus.
         **kw: Further model keywords (max_step, stop_on_spike, ...).
 
     Returns:
@@ -179,6 +181,11 @@ def run(
 
     Raises:
         TypeError: If kw holds mode.
+        ValueError: As mso_axon and two_cpt.
+
+    Warns:
+        msoaxon.ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     if "mode" in kw:
         raise TypeError("run takes no mode; MSOAXON_MODE selects it")

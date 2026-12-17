@@ -1,10 +1,13 @@
 """Stimulus and argument handling shared by both models (from TwoCpt.m)."""
 
 import dataclasses
+import sys
+import threading
+import warnings
 
 import numpy as np
 
-from msoaxon import _solve, constants as C, synaptic
+from msoaxon import _deprecate, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -13,6 +16,15 @@ class UnstableRestWarning(UserWarning):
     The leading eigenvalue of the right-hand side at rest has a positive
     real part. multi.membrane(rebalance_rest=True) issues this for the
     rest it builds (#128), and two.two_cpt for its starting state.
+    """
+
+
+class ShortInputWarning(UserWarning):
+    """A synaptic input ends early because SynParams' t_end was left out.
+
+    The conductance table of "Synaptic" and "SynapticPair" is then 20 ms
+    long, whatever the run's length, and there is no input after it.
+    Giving t_end silences this, also when it is the same 20 ms.
     """
 
 
@@ -121,6 +133,60 @@ def check_times(t_end: float, max_step: float | None) -> None:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
     if max_step is not None and not max_step > 0:
         raise ValueError(f"max_step must be > 0, got {max_step!r}")
+
+
+# set in a pool worker's task (_parallel._Deferred): [whether it was due]
+_deferred = threading.local()
+
+
+def warn_short_input(
+    stim_type: str, stop: float, t_end: float, syn: synaptic.SynParams
+) -> None:
+    """Issues ShortInputWarning if a default table cuts the input short.
+
+    That is, if SynParams' t_end was left out and its table ends before
+    both the stimulus and the run. The warning names the first caller
+    outside msoaxon; its text is fixed, so that Python's default filter
+    shows it once per call site. In a pool worker's task it is only noted:
+    _parallel.map_tasks issues it in the parent.
+
+    Args:
+        stim_type: The stimulus name.
+        stop: Stimulus stop [ms].
+        t_end: End of the run [ms].
+        syn: The run's SynParams.
+    """
+    if (
+        stim_type not in ("Synaptic", "SynapticPair")
+        or not isinstance(syn.t_end, synaptic.DefaultTEnd)
+        or not syn.t_end < min(stop, t_end)
+    ):
+        return
+    noted = getattr(_deferred, "noted", None)
+    if noted is not None:
+        noted.append(True)
+        return
+    issue_short_input()
+
+
+def issue_short_input() -> None:
+    """Issues ShortInputWarning at the first caller outside msoaxon."""
+    level, frame = 1, sys._getframe()
+    while frame.f_back is not None and _deprecate.internal(
+        frame.f_globals.get("__name__", "")
+    ):
+        level, frame = level + 1, frame.f_back
+    warnings.warn(
+        "the synaptic input ends before the stimulus and the run do: "
+        f"SynParams was given no t_end, so its conductance table is "
+        f"{synaptic.SynParams.t_end:g} ms long, and there is no input after "
+        "it. Pass SynParams(t_end=...) with the run's length to cover the "
+        "run, or with the length you mean to silence this (or use "
+        'warnings.filterwarnings("ignore", '
+        "category=msoaxon.ShortInputWarning)).",
+        ShortInputWarning,
+        stacklevel=level,
+    )
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
