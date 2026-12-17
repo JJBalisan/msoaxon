@@ -412,7 +412,8 @@ def copied(how, make):
 
 
 def unpickled(x):
-    return pickle.loads(pickle.dumps(x))  # noqa: S301
+    # protocol 5, the default from Python 3.14, keeps read-only arrays read-only
+    return pickle.loads(pickle.dumps(x, protocol=4))  # noqa: S301
 
 
 CHANGED = {
