@@ -7,6 +7,7 @@ simulator that shares no code with msoaxon) against mode="exact", need the
 uv run --group neuroml pytest tests/test_export_neuroml.py
 """
 
+import collections
 import dataclasses
 import functools
 import importlib.util
@@ -660,6 +661,16 @@ def test_the_exporter_knows_every_field_and_setting(ex):
         has[build.__name__] = set(inspect.signature(build).parameters)
     untold = {k: told[k] ^ has[k] for k in has if told[k] != has[k]}
     assert untold == {}
+
+
+def test_a_gate_field_without_a_default_counts_as_changed(ex, monkeypatch):
+    """_field_defaults does not name such a field of a NamedTuple."""
+    later = collections.namedtuple(
+        "GateFits", ("new", *C.GateFits._fields), defaults=C.GATE_FITS
+    )
+    monkeypatch.setattr(C, "GateFits", later)
+    with pytest.raises(ValueError, match=r": new \(unknown to the exporter\)$"):
+        ex.refuse_changed(later(0.0))
 
 
 def is_refused(ex, folder, model, node=3):
