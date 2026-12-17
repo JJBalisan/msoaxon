@@ -805,6 +805,9 @@ def fake_ext(monkeypatch, no_env):
     monkeypatch.setattr(_fast, "build_native", builder("native"))
     monkeypatch.setattr(_fast, "build_two", two_builder("fast"))
     monkeypatch.setattr(_fast, "build_two_native", two_builder("native"))
+    # two_cpt's check of its rest builds no port of the fake extension
+    monkeypatch.setattr(_fast, "quiet_two", lambda params, mode=None: None)
+    monkeypatch.setattr(two, "_STABILITY", {})
     return built
 
 
