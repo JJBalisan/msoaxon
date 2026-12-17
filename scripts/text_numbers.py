@@ -77,14 +77,7 @@ class Known(NamedTuple):
 
 
 # (section, number from 1), and the point where one number stands for several
-_GRID = "interpolated between points of a grid"
-KNOWN = {
-    ("axonal_na", 6): Known(
-        "78.91", 78.932, 0.016, "exact mode's; the text under it has native"
-    ),
-    ("coupling", 6): Known("237", 237.54, 0.05, _GRID),
-    ("coupling", 7): Known("4511", 4528.1, 0.9, _GRID),
-}
+KNOWN: dict[tuple[str | int, ...], Known] = {}
 
 REB = {"rebalance_rest": True}
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
@@ -147,8 +140,10 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
 @quotes(
     "somatic.rheobase_current(Two()) # {pA} pA",
     "Multi(tol=1e-11)).rin_peak # {MOhm} MΩ",
-    "{MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak rebalanced at −68 mV",
-    "{MOhm} / {MOhm} MΩ for the default membrane, which settles at {mV} mV",
+    "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
+    "rebalanced at −68 mV",
+    "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
+    "which settles at {mV} mV",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
 )
 def cell_values() -> Numbers:
@@ -195,7 +190,8 @@ def deprived_ais() -> Numbers:
     "(`passive_step`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both give "
     "{MOhm} at rtol 1e-10",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
-    "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}.",
+    "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}. The golden "
+    "tolerance",
     native=True,
 )
 def native_digits() -> Numbers:
@@ -254,10 +250,11 @@ def unstable_rests() -> Numbers:
 
 
 @quotes(
-    "({=}%): at node 3 and 10 MΩ, {=} nS at −68 mV, close to that soma's {=} "
+    "soma's resting conductance ({=}%): at node 3 and 10 MΩ, {=} nS at −68 mV, "
+    "close to that soma's {=} "
     "nS, and {=} nS at −58 mV",
     "at the {=} nS default, −58 mV, 8.5 MΩ",
-    "`gNa1` {=} against {=} nS, {=}×; `gKLT1` {=}×; `gh1` {=}×)",
+    "`gNa1` {=} against {=} nS, {=}×; `gKLT1` {=}×; `gh1` {=}×), so its",
     "this one is {=} pF against {=} pF, coupled by {=} nS",
     "about {=}× the available somatic Na that was measured",
 )
@@ -288,11 +285,13 @@ def two_parameters() -> Numbers:
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
     "{nS} nS, which about {nS} nS would match",
-    "coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2 # {nS}",
+    "coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2 # {nS} ``` The "
+    "table",
     "−58 mV ({nS} nS) gives about {nS} nS for `TwoCpt.m` at −58 mV ({nS} nS, "
     '"Quirks kept on purpose"), and {nS} nS with',
     "where 119 nS gives a pair threshold of {nS} nS",
-    "({nS} nS and {pA} pA at `gKHT=0` against {nS} nS and {pA} pA at the",
+    "barely matters ({nS} nS and {pA} pA at `gKHT=0` against {nS} nS and {pA} "
+    "pA at the",
 )
 def axonal_na() -> Numbers:
     """The calibrated axonal Na, and the thresholds around it."""
@@ -371,27 +370,41 @@ def coupling() -> Numbers:
 # --- comparing -------------------------------------------------------------
 
 SLOT = re.compile(r"\{(.+?)\}")
-# a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
-NUMBER = (
-    r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
-    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?[×x]\s?10)"
-)
+NUMBER = r"([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
+
+
+def pattern(quote: str) -> str:
+    """The regular expression of a quote, whose numbers are its groups.
+
+    What stands beside a number is not guessed: it is the quote's own text,
+    on both sides, so 1e38, 62.76*10**3 or 1,234 match no quote.
+
+    Raises:
+        ValueError: If the quote has no words before its first number or
+            after its last one, or a number's own characters beside one.
+    """
+    texts = SLOT.split(quote)[::2]
+    ends = all(re.search(r"[^\W\d_]", x) for x in (texts[0], texts[-1]))
+    before = any(re.search(r"[0-9.,eE]$", x) for x in texts[:-1])
+    after = any(re.match(r"[.,]?[0-9]", x) for x in texts[1:])
+    if not ends or before or after or not all(texts):
+        raise ValueError(f"a number needs the page's words beside it: {quote}")
+    return NUMBER.join(re.escape(x) for x in texts)
 
 
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
     """The (kind, number) pairs of a quote, as PYTHON.md prints them.
 
     Raises:
-        ValueError: If the quote is not on the page exactly once.
+        ValueError: If the quote is not on the page exactly once, or as
+            pattern().
     """
-    texts = SLOT.split(quote)
-    pattern = NUMBER.join(re.escape(x) for x in texts[::2])
-    found = re.findall(pattern, " ".join(page.split()))
+    found = re.findall(pattern(quote), " ".join(page.split()))
     if len(found) != 1:
         raise ValueError(f"{len(found)} times on the page: {quote}")
     numbers = (found[0],) if isinstance(found[0], str) else found[0]
     shown = [x.replace("\N{MINUS SIGN}", "-") for x in numbers]
-    return list(zip(texts[1::2], shown, strict=True))
+    return list(zip(SLOT.findall(quote), shown, strict=True))
 
 
 def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:

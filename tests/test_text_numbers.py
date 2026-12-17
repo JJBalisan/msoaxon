@@ -1,11 +1,13 @@
 """scripts/text_numbers.py: its quotes are on the page, and it compares (#28).
 
-The nightly run computes every section; here only the cheapest one is.
+No workflow computes every section: run the script for that. Here only the
+cheapest one is computed.
 """
 
 import importlib.util
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -65,25 +67,58 @@ def test_compare(tn, kind, old, new, same, within):
     assert tn.compare(kind, old, new) == (same, within)
 
 
+# what a number is not: {} is the one that the page has
+MALFORMED = (
+    "{}e3",
+    "{}e-3",
+    "1e{}",
+    "1.2e{}",
+    "1.2e+{}",
+    "1,{}",
+    "{},100",
+    "{}.1.2",
+    "{}*10**3",
+    "{} * 10**3",
+    "{} × 10^3",
+    "{} x 10^3",
+    "{} X 10^3",
+    "{}x10^3",
+    "{}·10³",
+    "{}³",
+)
+
+
+@pytest.mark.parametrize("form", MALFORMED)
+def test_a_slot_takes_whole_numbers_only(tn, form):
+    """In every sentence of the page that a section quotes."""
+    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    for _, quotes in tn.SECTIONS.values():
+        for quote in quotes:
+            found = re.search(tn.pattern(quote), page)
+            text = page[found.start() - 40 : found.end() + 40]
+            first = found.start() - 40
+            for k, number in enumerate(found.groups(), 1):
+                a, b = (x - first for x in found.span(k))
+                broken = text[:a] + form.format(number) + text[b:]
+                with pytest.raises(ValueError, match="0 times on the page"):
+                    tn.printed(broken, quote)
+
+
 @pytest.mark.parametrize(
-    "shown",
+    "quote",
     [
-        "62.76e3",
-        "62.76e-3",
-        "62.76.1",
-        "62.76,100",
-        "62.76 × 10^3",
-        "62.76 x 10^3",
-        "62.76x10^3",
+        "gives {nS}",
+        "{=}% for 0.4 ms",
+        "+{=}% for 0.4 ms",
+        "({nS})",
+        "gives 2.{nS} nS",
+        "gives {nS}.5 nS",
+        "gives {nS}{nS} nS",
     ],
 )
-def test_a_slot_takes_whole_numbers_only(tn, shown):
-    for quote in ("gives {nS}", "gives {nS} nS"):
-        with pytest.raises(ValueError, match="0 times on the page"):
-            tn.printed(f"it gives {shown} nS", quote)
-    with pytest.raises(ValueError, match="0 times on the page"):
-        tn.printed("it gives 162.76 nS", "2.{nS} nS")
-    assert tn.printed("it gives 62.765.", "gives {nS}") == [("nS", "62.765")]
+def test_a_quote_has_the_page_s_words_beside_its_numbers(tn, quote):
+    with pytest.raises(ValueError, match="words beside it"):
+        tn.printed("gives 38% for 0.4 ms", quote)
 
 
 @pytest.fixture
