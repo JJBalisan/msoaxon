@@ -734,7 +734,7 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
 
 
 # #246's whole-cell presets change gates that the channel file does not have
-PRESETS = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
+PRESETS = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H")
 
 
 @pytest.mark.parametrize("name", PRESETS)

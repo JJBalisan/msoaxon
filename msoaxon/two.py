@@ -43,10 +43,10 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # h; two_cpt(**KHURANA_2012_H). Rest holds at v0 without a
 # rebalance, as above.
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
-# 2012 and Ko et al 2016 publish no tau(V), so their presets keep the default
-# one (Baumann's dorsal fit), slow for them (see multi.KHURANA_2012_H). All
-# three are gating only here, unlike multi's: the h fractions h1 and h2 stay,
-# so gh1 and gh2 fall as the resting open fraction rises.
+# 2012 publish no tau(V), so their preset keeps the default one (Baumann's
+# dorsal fit), slow for it (see multi.KHURANA_2012_H). Both are gating only
+# here, unlike multi's: the h fractions h1 and h2 stay, so gh1 and gh2 fall as
+# the resting open fraction rises.
 BAUMANN_2013_VENTRAL_H = {
     "ih_vhalf": C.IH_VENTRAL_BAUMANN_2013[0],
     "ih_slope": C.IH_VENTRAL_BAUMANN_2013[1],
@@ -55,10 +55,6 @@ BAUMANN_2013_VENTRAL_H = {
 KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
-}
-KO_2016_H = {
-    "ih_vhalf": C.IH_KO_2016[0],
-    "ih_slope": C.IH_KO_2016[1],
 }
 
 # TwoCptParams's fields of GateFits.ih_tau, in its order
@@ -1395,7 +1391,7 @@ def two_cpt(
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
-            these three, KHURANA_2012_H and KO_2016_H the first two.
+            these three, KHURANA_2012_H the first two.
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
