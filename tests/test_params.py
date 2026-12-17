@@ -350,6 +350,9 @@ def test_describe_names_every_membrane_setting():
         "kht_vhalf": -20.0,
         "kht_power": 2,
         "kht_tau": 1.0,
+        "ih_two_gate": multi.KHURANA_2011_H["ih_two_gate"],
+        "ih_reversal": -38.0,
+        "ih_axon_curve": (-64.4, 10.0),
     }
     knobs = inspect.signature(multi.membrane).parameters
     d = multi.with_dendrites()
