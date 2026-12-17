@@ -2,7 +2,8 @@
 > diffsol 0.18.0 and rustc 1.99.1. CI does not build it and nothing promises
 > it still builds. `rust/src/integrate.rs` is the source of truth;
 > `src/pattern.rs` here is a verbatim copy of `core.rs`'s sparsity code at
-> that commit and will drift. New measurements belong in `../diffsol-real`.
+> that commit and will drift. The measurements on the real model were in
+> [`diffsol-real`](https://github.com/JJBalisan/msoaxon/tree/bb25be1e31accb13250c7d61a248de2909323a6c/prototype/diffsol-real), since removed.
 
 # diffsol-probe
 

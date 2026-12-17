@@ -11,6 +11,7 @@
 
 pub use msoaxon_core::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
+    two_gate_h,
 };
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
@@ -103,6 +104,15 @@ fn event_table(
     }
 }
 
+/// The core's two-gate h current from the `two_gate_h` keyword.
+fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::TwoGateH {
+    two_gate_h::TwoGateH {
+        fast_share,
+        fast: fast.into(),
+        slow: slow.into(),
+    }
+}
+
 /// The right-hand side of one `mso_axon` run: f(t, x) -> dx/dt.
 #[pyclass(frozen, module = "msoaxon_fast")]
 struct MultiRhs {
@@ -123,11 +133,16 @@ impl MultiRhs {
     /// (`synaptic.event_arrays`; `ev_k` 0-based), with `amp` the run's `I`.
     /// `g_m` is the M-type K density per compartment (`Membrane.g_m`), or
     /// None: no M current, and the state is 7n long instead of 8n.
+    /// `two_gate_h` is the two-gate h current as (fast share, fast, slow),
+    /// each time constant the seven numbers of `constants.HTau` with the
+    /// first divided by the rate factor; None: one gate. It adds n states.
+    /// `axon_h` is the axon's own h activation curve as (one past its last
+    /// compartment, `ainf`'s v, its k); None: the one in `gating`.
     #[new]
     #[pyo3(signature = (
         *, g_na, g_kht, g_klt, g_h, g_lk, vlk, na_vhalf, cap, sa, g_ax,
-        parent, child, active, gating, stim_type, g_m=None, start=0.0,
-        stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
+        parent, child, active, gating, stim_type, g_m=None, two_gate_h=None, axon_h=None,
+        start=0.0, stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
         t_syn=None, g_syn=None, vsyn=0.0, diff=None, ev_t=None, ev_k=None,
         ev_g=None, ev_rise=None, ev_decay=None, ev_inv_peak=None, ev_e_rev=None
     ))]
@@ -149,6 +164,8 @@ impl MultiRhs {
         gating: HashMap<String, f64>,
         stim_type: &str,
         g_m: Option<PyReadonlyArray1<'_, f64>>,
+        two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
+        axon_h: Option<(usize, f64, f64)>,
         start: f64,
         stop: f64,
         amp: f64,
@@ -202,7 +219,10 @@ impl MultiRhs {
             events,
         };
         Ok(MultiRhs {
-            inner: core::MultiRhs::new(params, &spec).map_err(py_err)?,
+            inner: core::MultiRhs::new(params, &spec)
+                .map_err(py_err)?
+                .with_two_gate_h(two_gate_h.map(two_gate))
+                .with_axon_h(axon_h),
         })
     }
 
@@ -252,10 +272,11 @@ impl TwoCptRhs {
     /// `TwoCptParams`, `gating` as for `MultiRhs`. The stimulus keywords
     /// are the fields of `_common.stimulus` that `two.applied_current`
     /// reads, with `epsg` = (1 / peak, decay, rise); "Events" takes its table as `MultiRhs` does
-    /// (`ev_k` 0 is the soma, any other the axon compartment).
+    /// (`ev_k` 0 is the soma, any other the axon compartment), and
+    /// `two_gate_h` as `MultiRhs` does (2 more states).
     #[new]
     #[pyo3(signature = (
-        *, params, gating, stim_type, start=0.0, stop=0.0, amp=0.0,
+        *, params, gating, stim_type, two_gate_h=None, start=0.0, stop=0.0, amp=0.0,
         t_end=0.0, slope=0.0, t_top=0.0, two_pi_f=0.0,
         epsg=(1.0, 1.0, 1.0), t_syn=None, g_syn=None, vsyn=0.0, diff=None,
         ev_t=None, ev_k=None, ev_g=None, ev_rise=None, ev_decay=None,
@@ -266,6 +287,7 @@ impl TwoCptRhs {
         params: HashMap<String, f64>,
         gating: HashMap<String, f64>,
         stim_type: &str,
+        two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
         start: f64,
         stop: f64,
         amp: f64,
@@ -309,7 +331,8 @@ impl TwoCptRhs {
                 core::Gating::from_map(&gating).map_err(py_err)?,
                 &spec,
             )
-            .map_err(py_err)?,
+            .map_err(py_err)?
+            .with_two_gate_h(two_gate_h.map(two_gate)),
         })
     }
 
@@ -914,10 +937,8 @@ impl Integrator {
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
             spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
-            settled: settled.map(|(t_off, axon_col, threshold)| integrate::Settled {
-                t_off,
-                axon_col,
-                threshold,
+            settled: settled.map(|(t_off, axon_col, threshold)| {
+                integrate::Settled::new(t_off, axon_col, threshold)
             }),
         };
         events
