@@ -3,7 +3,7 @@
 //! repeats its arithmetic operation for operation, so the times are
 //! Python's to the bit.
 
-use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, STAND_OUT};
+use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, SPACING, STAND_OUT};
 use crate::spline::Spline;
 
 /// One spike: the 0-indexed initiation site, its time of steepest rise
@@ -21,6 +21,23 @@ pub struct Sites<'a> {
     pub eligible: &'a [usize],
     pub reference: usize,
     pub soma: Option<usize>,
+}
+
+/// `_spaced`: the samples to read, the first and each `SPACING` after the
+/// last one kept.
+pub fn spaced(t: impl IntoIterator<Item = f64>) -> Vec<usize> {
+    let mut last = f64::NEG_INFINITY;
+    t.into_iter()
+        .enumerate()
+        .filter(|&(_, s)| {
+            let keep = s - last >= SPACING;
+            if keep {
+                last = s;
+            }
+            keep
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// `_crossings`: the times `v` rises through `level`, linearly
@@ -108,8 +125,7 @@ fn steepest(
 }
 
 /// `find_spikes` on a run: `t` its times and `v` its voltages, one
-/// `Vec` per compartment, both with the solver's repeated times already
-/// dropped; `rise` and `lead` as the Python arguments.
+/// `Vec` per compartment, both of the samples that [`spaced`] keeps; `rise` and `lead` as the Python arguments.
 ///
 /// # Errors
 ///
@@ -176,6 +192,23 @@ mod tests {
         let t = [0.0, 1.0, 2.0, 3.0];
         let v = [0.0, 10.0, 0.0, 10.0];
         assert_eq!(crossings(&t, &v, 5.0), vec![0.5, 2.5]);
+    }
+
+    #[test]
+    fn close_samples_are_left_out_after_the_one_kept() {
+        // repeated, close, and a run of close ones that adds up
+        let t = [
+            0.0,
+            0.0,
+            1e-12,
+            1.0,
+            1.0 + 6e-6,
+            1.0 + 12e-6,
+            1.0 + 18e-6,
+            2.0,
+        ];
+        assert_eq!(spaced(t), vec![0, 3, 5, 7]);
+        assert_eq!(spaced([]), Vec::<usize>::new());
     }
 
     /// `steepest` over the whole trace.

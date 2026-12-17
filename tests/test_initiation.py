@@ -301,6 +301,35 @@ def test_only_voltages_a_slope_is_read_from_must_be_finite(mode):
         initiation.find_spikes(t, x, mode=mode)
 
 
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_close_samples_give_a_straight_rise_no_peak(mode):
+    # #314: rounding, over a step this short, is a slope of its own; at either
+    # end of the run the spline carries it over the long step there
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    grid = np.arange(18) / 32
+    for gap in (1e-15, 1e-12, 1e-9, 1e-7, 1e-6, 9e-6, 2e-5):
+        for close in (gap * np.arange(1, 2), gap * np.arange(1, 6)):
+            for k in (0, 1, 8, 12, 14, 16, 17):
+                t = np.unique(np.r_[grid, grid[k] + close, grid[k] - close])
+                t = t[t >= 0]
+                x = np.full((len(t), multi.LUMPED.n), -68.0)
+                x[:, AIS[1] - 1] += 16 * t
+                for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
+                    x[:, c - 1] += 100 * special.expit(100 * (t - t0))
+                (spike,) = initiation.find_spikes(t, x, mode=mode)
+                where = (gap, len(close), k)
+                assert spike.compartment == NODES[0], where
+                assert spike.time == pytest.approx(0.4375, abs=2e-3), where
+                assert math.isnan(spike.times[AIS[1] - 1]), where
+
+
+def test_the_samples_read_are_spaced():
+    # repeated, close, and a run of close ones that adds up
+    t = np.array([0.0, 0.0, 1e-12, 1.0, 1 + 6e-6, 1 + 12e-6, 1 + 18e-6, 2.0])
+    assert initiation._spaced(t) == [0, 3, 5, 7]
+
+
 def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
     # the slope's peak has two tops: the lower one does not stand out, the
     # higher one does

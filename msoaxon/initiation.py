@@ -37,6 +37,7 @@ the solver's samples, including samples outside the window. This makes the site
 less sensitive to where the steps fall (issue #314). A peak of the slope counts
 only if it stands out by more than STAND_OUT of the reference's steepest rise:
 a straight rise has no peak, but rounding in the spline makes tiny ones.
+Samples closer than SPACING to the last one read are left out.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
@@ -67,11 +68,17 @@ LAG = 0.1
 PEAK_FRAC = 0.5  # see _steepest
 PAD = 8  # samples on each side of a window that its spline goes through
 # A slope peak must stand out by this share of the reference's steepest rise
-# (2000-2900 mV/ms in the published runs). Rounding in the spline gives a
-# straight rise, sampled at the solver's own steps, peaks of up to 1e-10 of
-# that at a tolerance of 1e-8, and 2e-8 at 1e-10, where steps are as short as
-# 1e-8 ms. A limit of 1e-6 would already lose real peaks of the published runs.
+# (2000-2900 mV/ms in the published runs). Rounding in the spline gives even a
+# straight rise tiny peaks: up to 2e-8 of that, at the steps of those runs. This
+# does not bound the solver's own error. 1e-7 moves no spike of the published
+# runs; 1e-6 moves some.
 STAND_OUT = 1e-7
+# Samples less than this [ms] after the last one read are left out: rounding of
+# the voltage, 1.4e-14 mV, over a tiny step is a steep slope. It is worst at an
+# end of the spline, where a short step next to a long one h sets the curve over
+# both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against the
+# 2e-4 that STAND_OUT asks for.
+SPACING = 1e-5
 # the groups group_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
 
@@ -122,6 +129,20 @@ def _sites(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
     return np.array(
         [i for i, name in enumerate(morph.labels) if name in labels], dtype=int
     )
+
+
+def _spaced(t: np.ndarray) -> list[int]:
+    """Returns the samples to read: the first, and each SPACING after the last.
+
+    Chosen on the whole run, before any window, so that a window's edge does
+    not decide which of several close samples is read.
+    """
+    keep, last = [], -math.inf
+    for i, s in enumerate(np.asarray(t, float).tolist()):
+        if s - last >= SPACING:
+            keep.append(i)
+            last = s
+    return keep
 
 
 def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
@@ -268,8 +289,7 @@ def find_spikes(
             Spike(c + 1, time, row)
             for c, time, row in zip(sites, times, every, strict=True)
         ]
-    # the solver repeats a time at a restart; a slope needs distinct times
-    keep = np.concatenate([[True], np.diff(t) > 0])
+    keep = _spaced(t)
     t, v = np.asarray(t)[keep], np.asarray(x)[keep, :n]
     onsets = _crossings(t, v[:, ref], v[0, ref] + rise)
     if len(onsets) == 0:
