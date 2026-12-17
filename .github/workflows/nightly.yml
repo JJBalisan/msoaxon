@@ -21,6 +21,8 @@ jobs:
     if: github.ref_type != 'tag'
     uses: ./.github/workflows/test.yml
 
+  # Nightly-only jobs go here, each with the same `if`.
+
   # The tests marked exact_equivalence, which test.yml leaves out on a pull
   # request or a push (#228). `tests` above runs them too, on every platform;
   # this job fails if none is left to run (pytest's exit status 5), so they
@@ -35,11 +37,45 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run pytest -q -m exact_equivalence
         env:
           MPLBACKEND: Agg
 
-  # Nightly-only jobs go here (#86's NeuroML export is the first), each with
-  # the same `if`.
+  # The NeuroML export (#86) against the schema and in the EDEN simulator,
+  # which compiles each model with gcc. Nowhere else: without the `neuroml`
+  # group these tests skip. So a skip fails this job, as does a run without
+  # tests: only a summary of nothing but passed tests is accepted.
+  # In AlmaLinux 8 for its glibc, 2.28. eden-simulator 0.2.3 has that version
+  # built in and crashes when it loads the compiled model with another, as on
+  # Ubuntu 24.04.
+  neuroml:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    # almalinux:8 of 17 Dec 2026, by digest; the new one is the RepoDigest after
+    # `docker pull almalinux:8`
+    container: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    timeout-minutes: 10  # 72 s in all on a local machine
+    steps:
+      - run: dnf -y install gcc git
+      - uses: actions/checkout@v7
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: false  # the key is the test jobs', the packages are not
+          python-version: "3.12"
+      - run: uv sync --locked --group neuroml
+      - name: NeuroML export, no test skipped
+        shell: bash  # with pipefail
+        run: |
+          uv run --locked --group neuroml pytest -q -rs -n 4 tests/test_export_neuroml.py | tee neuroml.txt
+          if ! grep -qE '^[1-9][0-9]* passed(, [0-9]+ warnings?)? in ' <<< "$(tail -n 1 neuroml.txt)"; then
+            echo "a test was skipped, or none ran: see the summary above" >&2
+            exit 1
+          fi
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
