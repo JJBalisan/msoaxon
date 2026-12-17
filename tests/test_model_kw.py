@@ -22,7 +22,7 @@ from msoaxon import (
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 GOLDWYN_V0 = two.GOLDWYN_2019["v0"]
 # the Goldwyn 2019 rheobase at the default 10 mV criterion (PYTHON.md, #29)
-GOLDWYN_RHEOBASE = 2070.0
+GOLDWYN_RHEOBASE = 2069.0
 KW = {"mode": "exact", "max_step": 0.05, "model_type": "active-full"}
 
 

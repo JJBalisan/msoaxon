@@ -394,3 +394,48 @@ def test_workers_and_pools_do_not_change_rows(mode):
         )
         assert msoaxon.batch(noisy, cells, seed=3, executor=pool) == seeded
     assert pickle.loads(pickle.dumps(serial)) == serial  # noqa: S301
+
+
+def nested(cell):
+    """A quantity that maps tasks of its own; a node of 9 raises after it."""
+    total = sum(_parallel.map_tasks(abs, [-1, -2]))
+    if cell.node == 9:
+        raise RuntimeError("node 9")
+    return total
+
+
+def test_one_worker_means_no_pool_by_default(monkeypatch):
+    """The quantity's own trials opened one pool per cell (#303)."""
+    made = []
+
+    def pool(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    monkeypatch.setattr(_parallel.os, "cpu_count", lambda: 2)
+    rows = msoaxon.batch(nested, [Two(), Two(node=9)], workers=1)
+    assert rows[0]["value"] == 3 and "node 9" in rows[1]["error"]
+    assert made == []
+    with pytest.raises(RuntimeError):
+        _parallel.map_tasks(nested, [Two(node=9)], workers=1)
+    assert made == []
+    assert nested(Two()) == 3
+    assert made == [2]  # outside batch a quantity keeps its own pool
+
+
+def two_workers(cell):
+    return sum(_parallel.map_tasks(abs, [-1, -2], workers=2))
+
+
+def test_a_quantity_that_asks_for_workers_gets_them(monkeypatch):
+    """Only the default follows an outer workers=1 (#303)."""
+    made = []
+
+    def pool(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    rows = msoaxon.batch(two_workers, [Two()], workers=1)
+    assert rows[0]["value"] == 3 and made == [2]
