@@ -76,16 +76,23 @@ def fields(row, cell):
     return {k: v for k, v in row.items() if k not in head}
 
 
+@pytest.mark.parametrize("environment", ["native", "exact"])
+@pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
+@pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])
-def test_a_row_is_one_call_of_the_quantity(seeded):
+def test_a_row_is_one_call_of_the_quantity(
+    seeded, base, given, environment, monkeypatch
+):
     # no model runs: what each call gets, and the whole row made of it
+    monkeypatch.setenv("MSOAXON_MODE", environment)
     cells = [
         Multi(-60.0, 5, "passive", None, {"soma_na_vhalf": -70.0}, 1e-6),
         Two(-61.0, 7, "passive", {"gC": 56.4}, 1e-5),
         Two(),
         Two(node=4),
+        Two(node=5),
     ]
-    results = [Draws(1.0, 2.0), sentinel.result, None, KeyError("k")]
+    results = [Draws(1.0, 2.0), sentinel.result, None, KeyError("k"), 0.0]
     calls = []
 
     def answer(cell, **kw):
@@ -95,22 +102,19 @@ def test_a_row_is_one_call_of_the_quantity(seeded):
             raise r
         return r
 
-    def takes_seed(cell, *, seed, amp=0.0, guess=0.0):
-        return answer(cell, seed=seed, amp=amp, guess=guess)
+    def takes_seed(cell, *, seed, **kw):
+        return answer(cell, seed=seed, **kw)
 
-    def takes_none(cell, *, amp=0.0, guess=0.0):
-        return answer(cell, amp=amp, guess=guess)
-
-    quantity = takes_seed if seeded else takes_none
-    base = {"seed": 7} if seeded else {}
-    kw = {"amp": sentinel.amp, "guess": sentinel.guess}
+    quantity = takes_seed if seeded else answer
+    kw = {"amp": sentinel.amp, "guess": 0.0}  # 0.0: not to be dropped
+    kw = {k: kw[k] for k in given}
     # by name: the signature is public
     rows = msoaxon.batch(
         quantity=quantity, cells=cells, workers=1, **base, **kw
     )
-    seeds = [None] * 4
-    if seeded:
-        spawned = np.random.SeedSequence(7).spawn(4)
+    seeds = [None] * 5
+    if seeded:  # from 0 without a seed
+        spawned = np.random.SeedSequence(base.get("seed", 0)).spawn(5)
         seeds = [int(s.generate_state(1)[0]) for s in spawned]
     assert calls == [
         (c, {**kw, "seed": s} if seeded else kw)
@@ -124,12 +128,14 @@ def test_a_row_is_one_call_of_the_quantity(seeded):
         ("two", two_fields, [-61.0, 7, "passive", params, 1e-5]),
         ("two", two_fields, [-68.0, 3, "active-full", None, 1e-8]),
         ("two", two_fields, [-68.0, 4, "active-full", None, 1e-8]),
+        ("two", two_fields, [-68.0, 5, "active-full", None, 1e-8]),
     ]
     tails = [
         {"first": 1.0, "mean": 2.0, "error": None},
         {"value": sentinel.result, "error": None},
         {"value": None, "error": None},
         {"error": "KeyError: 'k'"},
+        {"value": 0.0, "error": None},
     ]
     for row, (model, names, values), seed, tail in zip(
         rows, heads, seeds, tails, strict=True
@@ -139,21 +145,37 @@ def test_a_row_is_one_call_of_the_quantity(seeded):
         assert list(row.items()) == list(want.items())
 
 
-def test_the_pool_arguments_reach_map_tasks(monkeypatch):
+@pytest.mark.parametrize("environment", ["native", "exact"])
+@pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
+@pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
+def test_the_pool_arguments_reach_map_tasks(
+    base, given, environment, monkeypatch
+):
+    monkeypatch.setenv("MSOAXON_MODE", environment)
     calls = []
 
     def map_tasks(fn, tasks, workers=None, executor=None, chunksize=1):
-        calls.append((len(tasks), workers, executor, chunksize))
-        return sentinel.rows
+        calls.append((workers, executor, chunksize))
+        return [fn(t) for t in tasks]
+
+    def quantity(cell, *, seed, **kw):
+        return cell, seed, kw
 
     monkeypatch.setattr(_parallel, "map_tasks", map_tasks)
-    pools = {"workers": sentinel.workers, "executor": sentinel.executor}
-    assert msoaxon.batch(noisy, CELLS, **pools) is sentinel.rows
-    assert msoaxon.batch(noisy, CELLS[:2]) is sentinel.rows
-    assert calls == [
-        (5, sentinel.workers, sentinel.executor, 1),
-        (2, None, None, 1),
-    ]
+    kw = {"amp": 0.0, "guess": sentinel.guess}
+    kw = {k: kw[k] for k in given}
+    spawned = np.random.SeedSequence(base.get("seed", 0)).spawn(len(CELLS))
+    seeds = [int(s.generate_state(1)[0]) for s in spawned]
+    want = [(c, s, kw) for c, s in zip(CELLS, seeds, strict=True)]
+    for workers in (None, 0, 1, 2, sentinel.workers):
+        for executor in (None, sentinel.executor):
+            pools = {"workers": workers, "executor": executor}
+            pools = {k: v for k, v in pools.items() if v is not None}
+            for n in (0, 1, 5):
+                calls.clear()
+                rows = msoaxon.batch(quantity, CELLS[:n], **pools, **base, **kw)
+                assert calls == [(workers, executor, 1)]
+                assert [r["value"] for r in rows] == want[:n]
 
 
 def test_workers_and_pools_do_not_change_stand_in_rows():
