@@ -104,3 +104,39 @@ def test_initiation(mode):
     assert initiation.group_fractions(spikes, morph) == old
     with pytest.raises(TypeError, match="needs a Multi"):
         initiation.initiation_fractions(Two())
+
+
+# guards a bug fix (#272), so the exact half runs on a pull request too: these
+# modes replace the fixture's, whose "exact" is marked exact_equivalence
+@pytest.mark.parametrize("mode", ["native", "exact"], indirect=True)
+@pytest.mark.parametrize(
+    ("morph", "knobs"),
+    [
+        (multi.LUMPED, {"ih_density_scale": 2.0}),
+        (multi.with_axon(internode_length=90.0), {"ih_density_scale": 2.0}),
+        (multi.with_axon(), {"temperature": 36.0}),
+        (multi.LUMPED, {"klt_to_leak": "chord"}),
+        (multi.LUMPED, {"ais_cap_scale": 0.5}),
+        (multi.with_axon(), {"ais_leak_scale": 2.0}),
+        (multi.with_dendrites(), {"dendrite_kht_scale": 0.05}),
+        (multi.with_dendrites(), {"rebalance_rest": True}),
+    ],
+)
+def test_a_morphology_goes_with_any_membrane(morph, knobs, mode):
+    """Such knobs put their densities in the membrane's own morphology."""
+    cell = Multi(morph=morph, membrane=knobs)
+    args = ("step", 1.0, 2.0, 5000.0)
+    mem = multi.membrane(-68.0, morph=morph, **knobs)
+    old = _dispatch.run_model(
+        "multi", *args, 3, 3.0, -68.0, 1, mode=mode, mem=mem
+    )
+    equal(msoaxon.run(cell, *args, 3.0), old)
+    plain = msoaxon.run(Multi(morph=morph), *args, 3.0)
+    assert not np.array_equal(plain[1], old[1])  # the knob did something
+
+
+def test_initiation_takes_the_membranes_morphology():
+    knobs, kw = {"ih_density_scale": 2.0}, {"t_end": 20.0, "g_e": 1.04e8}
+    new = initiation.initiation_fractions(Multi(membrane=knobs), **kw)
+    cell = Multi(morph=multi.LUMPED, membrane=knobs)
+    assert initiation.initiation_fractions(cell, **kw) == new
