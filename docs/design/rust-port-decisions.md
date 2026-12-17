@@ -52,7 +52,7 @@ Each passes or fails on a named command. "Status" is today, on this branch.
 
 Integrator acceptance (hold under any D1 answer): P1 including
 `t_last == t_end`; P6; the random sweep (`scripts/random_sweep.py`) no worse
-than native: at most 4 of 376 runs past the golden tolerance, none past 2.9x,
+than native: at most 4 of 364 runs past the golden tolerance, none past 2.9x,
 no failures (a different set of runs from the 12 of 392, 2.25x and 1 of 423
 first written here, whose script was not kept);
 `UnstableRestWarning` still raised in every mode.
