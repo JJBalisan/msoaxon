@@ -66,7 +66,7 @@ def _divisible(a: float, b: float) -> bool:
     """Whether a value lies between a and b: a bracket can still narrow.
 
     Every bisection here stops where none does, so that a tolerance below
-    the spacing of floats ends too (#305).
+    the spacing of floats ends too (#337).
     """
     return min(a, b) < (a + b) / 2 < max(a, b)
 
@@ -432,6 +432,13 @@ def lowest_crossing(
     found up to the ceiling, it scans down from there once. The scan's
     points depend on neither guess nor rel_tol; a smaller rel_tol only
     narrows the edge further, which can show a gap just above it.
+
+    Where nothing spikes at all, that last scan is the extra cost: one run
+    if the peak at the ceiling is low (under SCAN_END of `level`) and
+    rising, and up to SCAN_STEPS runs (68) if it is higher or does not
+    rise, as in a passive cell: 73 runs there from a train's default guess
+    and ceiling, instead of 5 to 7 (5 s for 45 compartments in native mode).
+    No amplitude is run twice.
 
     It can still miss a wide range inside a step the scan passed over, or
     one below where the scan ended (5.3% below the lowest value it saw

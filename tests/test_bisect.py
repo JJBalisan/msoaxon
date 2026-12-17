@@ -6,12 +6,14 @@ fails instead of hanging.
 """
 
 import math
+import subprocess
+import sys
 import warnings
 
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _dispatch, coincidence, somatic
+from msoaxon import _bisect, _dispatch, _fast, coincidence, somatic
 
 LEVEL = 10.0  # the searches' spike criterion, axon - soma [mV]
 MAX_CALLS = 200
@@ -618,6 +620,63 @@ def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
         respond, 40.0, 50.0, lambda no, yes: 1e-20, LEVEL, [], False
     )
     assert got == 48.1
+
+
+# one public function per search: rel_tol or delay_tol, 1e-9 and then 1e-20
+ENDLESS = """
+import sys
+from msoaxon import coincidence, resonance, somatic
+kw = {"mode": sys.argv[1]}
+for tol in (1e-9, 1e-20):
+    print(
+        coincidence.threshold("two", 0.1, rel_tol=tol, model_kw=kw),
+        somatic.rheobase("two", rel_tol=tol, model_kw=kw),
+        coincidence.window("two", 0.2, delay_tol=tol, model_kw=kw)[0],
+        resonance.sine_threshold("two", 300.0, 5.0, rel_tol=tol, model_kw=kw),
+    )
+"""
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
+def test_public_searches_end_at_any_tolerance(mode):
+    """#337: they never returned; a process of its own can be stopped.
+
+    The first two use smallest_crossing, the window crossing, the train
+    lowest_crossing. No public function uses smallest_firing.
+    """
+    if mode != "exact" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, mode]
+    r = subprocess.run(  # noqa: S603  (this interpreter on the code above)
+        cmd, capture_output=True, text=True, timeout=120, check=True
+    )
+    usual, finest = (
+        [float(x) for x in line.split()] for line in r.stdout.splitlines()
+    )
+    assert all(0 < x < math.inf for x in usual)
+    assert finest == pytest.approx(usual, rel=1e-7)
+
+
+@pytest.mark.parametrize("rust", [False, True])
+@pytest.mark.parametrize(
+    ("peak", "extra"),
+    [(lambda x: 3 * x / (x + 50), 1), (lambda x: 5.0, 68)],
+)
+def test_a_silent_cell_costs_one_scan(rust, peak, extra):
+    """What the scan below a silent ceiling adds where nothing spikes."""
+    search = pytest.importorskip("msoaxon_fast") if rust else _bisect
+    runs = []
+
+    def respond(x):
+        runs.append(x)
+        return False, peak(x)
+
+    assert search.smallest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
+    before = len(runs)
+    runs.clear()
+    assert search.lowest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
+    assert before < len(runs) <= before + extra
+    assert len(set(runs)) == len(runs)
 
 
 def random_ranges(rng):
