@@ -30,7 +30,7 @@ PYTHON.md, "Fast mode").
 | `scripts/dendrites.py` | The dendritic 45-compartment variant vs the lumped model |
 | `scripts/somatic_spike.py` | Somatic spike size vs Scott et al. 2005 |
 | `scripts/benchmark_search.py` | Simulation counts and timings of the threshold searches |
-| `scripts/export_neuroml.py` | The two-compartment model as NeuroML 2 files |
+| `scripts/export_neuroml.py` | Both models, the dendritic variant and their settings as NeuroML 2 files |
 
 ## The MATLAB files
 
