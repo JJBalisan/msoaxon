@@ -8,6 +8,10 @@ import pytest
 
 from msoaxon import _solve
 
+# Only an unpacked source package has this file. Not a check for the files
+# themselves: one missing from the repository must still fail its test.
+IN_SOURCE_PACKAGE = (pathlib.Path(__file__).parents[1] / "PKG-INFO").exists()
+
 # Tests that build a forkserver context directly. Windows has no forkserver
 # (the pool there spawns), so they cannot run; the other tests cover the
 # spawn path.
@@ -30,14 +34,20 @@ def pytest_addoption(parser):
 
 
 def pytest_collection_modifyitems(config, items):
-    """Drops what --skip-exact-equivalence leaves out, skips forkserver tests.
+    """Drops what --skip-exact-equivalence leaves out, skips what cannot run.
 
-    The tests that need a forkserver context are skipped on Windows.
+    That is, the tests marked `repository` in an unpacked source package, and
+    those that need a forkserver context on Windows.
     """
     if config.getoption("--skip-exact-equivalence"):
         marked = [i for i in items if i.get_closest_marker("exact_equivalence")]
         config.hook.pytest_deselected(items=marked)
         items[:] = [i for i in items if i not in marked]
+    if IN_SOURCE_PACKAGE:
+        for item in items:
+            if marker := item.get_closest_marker("repository"):
+                reason = f"needs the repository: {marker.args[0]}"
+                item.add_marker(pytest.mark.skip(reason=reason))
     if sys.platform != "win32":
         return
     skip = pytest.mark.skip(reason="Windows has no forkserver start method")

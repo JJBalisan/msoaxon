@@ -143,8 +143,16 @@ with `workers=1` the rows run in-process, and so do the quantity's own trials
 unless the quantity itself asks for more than one worker.
 
 ```python
-rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
+import msoaxon
+from msoaxon import Two, somatic
+
+if __name__ == "__main__":
+    cells = [Two(), Two(node=5)]
+    rows = msoaxon.batch(somatic.rheobase_current, cells, workers=2)
 ```
+
+In a script, the `if __name__ == "__main__":` line is needed: the worker
+processes load the script again, and without it each would start `batch` too.
 
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts and in the same way in every mode. Times, amplitudes, potentials and time
@@ -632,18 +640,33 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11 and later). Download the one for your machine, or
-all of them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). A wheel works only with the msoaxon of
+the same version, so check out the release's tag too. In an empty folder:
 
 ```bash
-gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
+git clone --branch v1.13.0 https://github.com/JJBalisan/msoaxon
+cd msoaxon
+gh release download v1.13.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
 uv sync
-uv pip install --find-links wheels msoaxon-fast
+uv pip install --no-index --find-links wheels msoaxon-fast
 ```
 
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
-(use `uv sync --inexact`). The path source stays for development: it is what
+(use `uv sync --inexact`). `main` is ahead of the last release and its version
+ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
+wheel of another version msoaxon warns on import and runs in exact mode, as
+without the wheel (#325). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
+
+**From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
+--sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_fast-X.Y.Z.tar.gz`.
+Installing both compiles the crate, for a platform without a wheel; it needs
+cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
+`sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
+and runs msoaxon's tests from its unpacked package on 3.14.
+msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
+prototypes or the workflows. Tests marked `repository` need such files, or the
+git history, and skip there. Neither package is on a release or on PyPI.
 
 **On PyPI (prepared, not yet enabled).** The `publish` job in
 `.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
@@ -678,9 +701,9 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `mode` | Right-hand side |
 |---|---|
 | `"exact"` | `multi._rhs`, the numpy reference |
-| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing |
-| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing |
-| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed, else `"exact"` (silently) |
+| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing or of another version |
+| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing or of another version |
+| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed and of msoaxon's own version, else `"exact"` (silently; importing msoaxon warned if the versions differ) |
 
 `MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
 worker processes included (pools hand their workers the parent's setting).
