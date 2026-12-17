@@ -1,14 +1,16 @@
-"""Equal settings give equal cells: morphologies compare by key (#282)."""
+"""Equal settings give equal cells, and share caches; others don't (#282)."""
 
 import copy
 import dataclasses
 import itertools
 import pickle
+import warnings
 
 import numpy as np
 import pytest
+from scipy import sparse
 
-from msoaxon import Multi, _solve, models, multi
+from msoaxon import Multi, _fast, _solve, coincidence, models, multi
 
 # every builder argument, at a value that is not its default
 AXON = {
@@ -260,3 +262,127 @@ def test_the_leak_of_another_rest_is_not_served_from_the_cache(
     _solve.clear_quiet_cache()
     run(plain)
     np.testing.assert_array_equal(run(balanced), want)
+
+
+MODES = ["exact"] + [
+    pytest.param(
+        mode,
+        marks=pytest.mark.skipif(
+            not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+        ),
+    )
+    for mode in ("fast", "native")
+]
+
+
+def leakier_copy(kind):
+    """(the mso_axon keyword, a cell, a copy of it that kept its key)."""
+    if kind == "morph":
+        cell = multi.with_dendrites()
+        copied = dataclasses.replace(cell, g_lk=cell.g_lk * 2)
+    else:
+        cell = multi.membrane(-68.0)
+        copied = dataclasses.replace(cell, vlk=cell.vlk + 3.0)
+    assert copied.key == cell.key
+    return cell, copied
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("kind", ["morph", "mem"])
+def test_a_copy_that_kept_its_key_gets_its_own_pre_stimulus_run(
+    fresh_quiet_cache, kind, mode
+):
+    """It was given the original's, up to 0.24 mV off (#294)."""
+
+    def run(x):
+        return multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+            mode=mode,
+            **{kind: x},
+        )
+
+    cell, copied = leakier_copy(kind)
+    want = run(copied)
+    _solve.clear_quiet_cache()
+    run(cell)
+    for got, expected in zip(run(copied), want, strict=True):
+        np.testing.assert_array_equal(got, expected)
+    assert _solve.quiet_cache_len() == 2
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_equal_cells_built_separately_share_a_pre_stimulus_run(
+    fresh_quiet_cache, mode
+):
+    for _ in range(2):
+        morph = multi.with_dendrites()
+        for kw in (
+            {"morph": morph},
+            {"mem": multi.membrane(-68.0, morph=morph)},
+            {"morph": pickle.loads(pickle.dumps(morph))},  # noqa: S301
+        ):
+            multi.mso_axon(
+                *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+                mode=mode,
+                **kw,
+            )
+            assert _solve.quiet_cache_len() == 1
+
+
+@pytest.mark.parametrize("kind", ["morph", "mem"])
+def test_a_copy_that_kept_its_key_gets_its_own_spike_height(kind):
+    def key(x):
+        return coincidence._height_key(
+            "multi", 3, -68.0, (0.1, 0.18), {kind: x}
+        )
+
+    cell, copied = leakier_copy(kind)
+    again, _ = leakier_copy(kind)
+    assert key(cell) == key(again) != key(copied)
+    if kind == "mem":  # a membrane brings its morphology
+        morph = dataclasses.replace(cell.morph, g_lk=cell.morph.g_lk * 2)
+        assert key(cell) != key(dataclasses.replace(cell, morph=morph))
+
+
+def test_a_copy_that_kept_its_key_gets_its_own_stability_verdict(monkeypatch):
+    """The unstable rest of the copy (#128) went without its warning."""
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    rest = {"rebalance_rest": True, "axon_rest": -64.0}
+    cell = multi.LUMPED
+    copied = dataclasses.replace(cell, g_na=cell.g_na * 2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        multi.membrane(-60.0, morph=cell, **rest)
+    with pytest.warns(multi.UnstableRestWarning):
+        multi.membrane(-60.0, morph=copied, **rest)
+
+
+def changed(x):
+    """A field's value, changed a little."""
+    if x is None:
+        return np.ones(3)
+    if isinstance(x, tuple):
+        return (*x[:-1], changed(x[-1]))
+    if isinstance(x, list):
+        return [*x[:-1], "tip"]
+    if isinstance(x, multi.Morphology):
+        return dataclasses.replace(x, cap=changed(x.cap))
+    if isinstance(x, bool):
+        return not x
+    if isinstance(x, np.ndarray):
+        return np.r_[x[:-1], x[-1] + 1]
+    return x * 2 if sparse.issparse(x) else x + 1
+
+
+def test_every_field_counts_in_the_digest():
+    mem = multi.membrane(
+        -60.0, rebalance_rest=True, axon_rest=-64.0, ais_m_density=0.5
+    )
+    for cell in (multi.LUMPED, multi.with_dendrites(), mem):
+        assert dataclasses.replace(cell).digest == cell.digest
+        for field in dataclasses.fields(cell):
+            if field.name in ("key", "morph_key"):
+                continue  # in the cache keys themselves
+            new = changed(getattr(cell, field.name))
+            copied = dataclasses.replace(cell, **{field.name: new})
+            assert copied.digest != cell.digest, field.name

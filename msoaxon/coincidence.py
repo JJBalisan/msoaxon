@@ -1451,7 +1451,11 @@ def _height_key(
         stim,
         int(input_node),
         input_node2,
-        tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
+        tuple(
+            # the digest tells a copy that kept its key apart (#294)
+            (k, _frozen(k, model_kw[k]), getattr(model_kw[k], "digest", None))
+            for k in sorted(model_kw)
+        ),
     )
 
 
@@ -1477,8 +1481,8 @@ def spike_height(
     calibration (model EPSG). It costs one threshold search plus one run,
     and is cached per configuration: the model, node, v0, EPSG kinetics,
     stimulus sites and every model keyword (a morphology or membrane by
-    its key, not by identity), since variants such as dendrites or a KLT
-    block change the spike.
+    its key and contents, not by identity), since variants such as dendrites
+    or a KLT block change the spike.
 
     Args:
         model: "multi" or "two".

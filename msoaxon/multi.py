@@ -17,6 +17,7 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 
 import dataclasses
 import functools
+import hashlib
 import math
 import types
 import warnings
@@ -58,7 +59,7 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _warn_if_unstable's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first
+# (Membrane.key, morph_key, digest), oldest dropped first
 _STABILITY: dict[tuple[Any, ...], str | None] = {}
 _STABILITY_SIZE = 64
 
@@ -168,9 +169,10 @@ class Morphology:
     the ndarray fields from a generated __eq__.
     The arrays are read-only once built
     (_freeze): a Morphology is shared by every run that uses it and the
-    quiet-prefix cache and spike heights are keyed by `key`, so a
-    mutated bundle would serve stale results. So would a copy made with
-    dataclasses.replace that keeps its key: give it one of its own.
+    quiet-prefix cache and spike heights are keyed by `key` and `digest`,
+    so a mutated bundle would serve stale results. A copy made with
+    dataclasses.replace has its own digest, also under the old key
+    (#294).
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
@@ -244,6 +246,11 @@ class Morphology:
         """Hashes the settings, as __eq__ compares them."""
         return hash(self.key)
 
+    @functools.cached_property
+    def digest(self) -> bytes:
+        """The contents, hashed: what tells a copy under the old key apart."""
+        return _digest(self)
+
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class Membrane:
@@ -306,6 +313,11 @@ class Membrane:
         """Freezes the arrays (see Morphology)."""
         _freeze(self)
 
+    @functools.cached_property
+    def digest(self) -> bytes:
+        """The contents, its morphology's too, hashed (see Morphology)."""
+        return _digest(self)
+
     @property
     def blocks(self) -> int:
         """The state's blocks: V and the six gates, then u if g_m is set."""
@@ -319,6 +331,36 @@ def _same(a: object, b: object) -> bool:
     if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
         return a is not None and b is not None and np.array_equal(a, b)
     return bool(a == b)
+
+
+def _digest(bundle: object) -> bytes:
+    """Hashes every field of a Morphology or a Membrane but its keys.
+
+    For the cache keys: bundles with equal contents, built separately
+    too, give equal digests in one process.
+    """
+    h = hashlib.blake2b(digest_size=16)
+
+    def add(value: object) -> None:
+        if sparse.issparse(value):
+            add((value.shape, value.indptr, value.indices, value.data))
+        elif isinstance(value, np.ndarray):
+            h.update(f"{value.dtype.str}{value.shape}".encode())
+            h.update(value.tobytes())
+        elif isinstance(value, tuple):
+            h.update(f"({len(value)}".encode())
+            for item in value:
+                add(item)
+        elif isinstance(value, Morphology):
+            h.update(value.digest)
+        else:
+            h.update(f"{value!r};".encode())
+
+    for field in dataclasses.fields(bundle):
+        if field.name not in ("key", "morph_key"):
+            h.update(f"{field.name}=".encode())
+            add(getattr(bundle, field.name))
+    return h.digest()
 
 
 def _freeze(bundle: object) -> None:
@@ -1729,8 +1771,8 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
 def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
     """Issues UnstableRestWarning if mem's rebalanced rest is unstable.
 
-    The verdict is cached by the membrane's settings (key and morph_key,
-    which carry everything the rest is built from), so rebuilding a
+    The verdict is cached by the membrane's settings (key and morph_key)
+    and its contents, so rebuilding a
     membrane, as _fast.self_check does on each call, skips the
     eigenvalue problem; an unstable rest still warns every time.
 
@@ -1739,7 +1781,7 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
-    key = (mem.key, mem.morph_key)
+    key = (mem.key, mem.morph_key, mem.digest)
     if key not in _STABILITY:
         if len(_STABILITY) >= _STABILITY_SIZE:
             _STABILITY.pop(next(iter(_STABILITY)))
@@ -2099,10 +2141,14 @@ def mso_axon(
     # t > start (the EPSG waveforms are zero at onset), so the equations at
     # t == start are still stimulus-free. The mode is part of the key: the two
     # right-hand sides need not agree in the last bits.
+    # The digests tell a copy that kept its key apart (#294).
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
-            ("mso", model_type, float(v0), mem.key, morph.key, mode),
+            (
+                *("mso", model_type, float(v0), mem.key, morph.key),
+                *(mem.digest, morph.digest, mode),
+            ),
             quiet_rhs,
         )
     return _solve.integrate(
