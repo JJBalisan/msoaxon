@@ -10,9 +10,12 @@ MATLAB code (1-indexed) is index k-1 here.
 
 import json
 import pathlib
-from typing import NamedTuple
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
 import numpy as np
+
+from msoaxon import _checks
 
 N_CPT = 45  # 1 soma, 2 AIS, 21 internodes, 21 nodes
 V_REST_REF = -68.0  # resting potential used to compute the fractions [mV]
@@ -172,18 +175,25 @@ def ainf(
 # Whole-cell h activation curves of gerbil MSO cells, off by default (#246):
 # midpoint and slope factor [mV], power 1, each corrected for its liquid
 # junction potential by its authors. Select them with the presets of multi
-# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H).
+# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H, KO_2016_H).
 # - Baumann et al 2013, Methods, "Modeling": the ventral (high-frequency) fit,
 #   printed as exp(0.095 (V + 75.5)); P22, 32 C. The default above is their
 #   dorsal fit.
 # - Khurana et al 2012, Fig 5B: mature cells (older than P18), 35 C. Their
-#   Results text also gives -61 mV.
+#   Results text also gives -61 mV. Their conductances were taken with a
+#   reversal potential of -38 mV (Methods), measured in their 2011 study.
+# - Ko et al 2016, Results (Fig 2d-e): P18-23, at room temperature. The soma's
+#   curve, and the axon's own, measured in the axon initial segment only; the
+#   two do not differ significantly (p = 0.74 and 0.16).
 IH_VENTRAL_BAUMANN_2013 = (-75.5, 1 / 0.095)
 IH_KHURANA_2012 = (-60.0, 7.5)
+E_H_KHURANA_2012 = -38.0
+IH_KO_2016 = (-65.7, 8.7)
+IH_AXON_KO_2016 = (-64.4, 10.0)
 
 # taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and
 # get_params's ih_tau_fit takes them: c + a exp(-(V - v)^2 / w). Both are
-# Baumann et al 2013's; Khurana et al 2012 give no tau(V).
+# Baumann et al 2013's; neither Khurana et al 2012 nor Ko gives a tau(V).
 IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 
@@ -201,6 +211,119 @@ KHT_TAU_NABEL_2019 = 0.8
 G_KHT_NABEL_2019 = 0.005449
 
 
+# The h reversal potential of both models [mV]. ih_reversal changes it (#248).
+E_H = -35.0
+
+
+def _floats(values: Iterable[Any]) -> tuple[float, ...]:
+    """Returns the values as floats, and raises TypeError for a string.
+
+    float("0.5") would take a string for the number in it.
+    """
+    if isinstance(values, str | bytes):
+        raise TypeError("a string")
+    values = tuple(map(_checks.scalar, values))
+    if any(isinstance(x, str | bytes) for x in values):
+        raise TypeError("a string among the values")
+    return tuple(map(float, values))
+
+
+def h_reversal(ih_reversal: float) -> float | None:
+    """Checks ih_reversal of membrane() and get_params (#248).
+
+    Args:
+        ih_reversal: The h reversal potential [mV].
+
+    Returns:
+        It as a float, or None if it is the default, E_H.
+
+    Raises:
+        ValueError: If it is not a number between E_K (-90 mV) and E_Na
+            (69 mV): h is a mixed Na and K current.
+    """
+    _checks.check_number(ih_reversal=ih_reversal)
+    if not -90.0 < ih_reversal < 69.0:
+        raise ValueError(
+            "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
+            f"{ih_reversal}"
+        )
+    return None if ih_reversal == E_H else float(ih_reversal)
+
+
+def h_axon_curve(
+    ih_axon_curve: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    """Checks ih_axon_curve of membrane() and get_params (#246).
+
+    Args:
+        ih_axon_curve: The axon's h activation midpoint and slope factor
+            [mV], or None: the soma's.
+
+    Returns:
+        The curve as floats, or None.
+
+    Raises:
+        ValueError: If it is not two finite numbers, the second > 0.
+    """
+    if ih_axon_curve is None:
+        return None
+    try:
+        curve = _floats(ih_axon_curve)
+    except (TypeError, OverflowError):  # not a pair, or not of numbers
+        curve = ()
+    if (
+        len(curve) != 2
+        or not np.all(np.isfinite(curve))
+        or not (curve[1] > 0 and 1 / curve[1] < np.inf)
+    ):
+        raise ValueError(
+            "ih_axon_curve must be two finite numbers, the midpoint and the "
+            f"slope factor > 0 [mV], got {ih_axon_curve!r}"
+        )
+    return curve
+
+
+class HTau(NamedTuple):
+    """One time constant of the two-gate h current, as printed (#248).
+
+    tau(V) = num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a))
+    + b exp(-(V - v_b) / k_b)) [ms], at 35 C; v_a, k_a, v_b, k_b in mV.
+    """
+
+    num: float
+    a: float
+    v_a: float
+    k_a: float
+    b: float
+    v_b: float
+    k_b: float
+
+
+class TwoGateH(NamedTuple):
+    """Two h gates with one steady state: membrane()'s ih_two_gate (#248)."""
+
+    fast_share: float  # the fast gate's part of the conductance, 0 to 1
+    fast: HTau
+    slow: HTau
+
+
+# The two-gate h current of Khurana et al 2011, Methods, "Computational
+# modeling" (J Neurosci 31:8936), off by default (#248): 65% fast, 35% slow,
+# fitted to their voltage clamp of gerbil MSO cells (P18-22, 35 C, 9 mV
+# junction potential corrected). They print neither the fitted data nor its
+# errors, nor a Q10. Their maximal conductance is 70 nS and their reversal
+# potential -37 mV. At -100 mV the time constants are 22.7 and 115 ms; Khurana
+# et al 2012 measured 26.3 ms (74% of the current) and 190 ms. Select it with
+# KHURANA_2011_H of multi or two; KHURANA_2012_H has the two gates too.
+IH_KHURANA_2011 = (-60.3, 7.3)
+E_H_KHURANA_2011 = -37.0
+IH_TWO_GATE_KHURANA_2011 = TwoGateH(
+    0.65,
+    HTau(1e4, 7.4, -60.0, 0.8, 65.0, -56.0, 23.0),
+    HTau(1e6, 56.0, -59.0, 0.8, 0.24, 68.0, 16.0),
+)
+
+
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 
@@ -213,6 +336,10 @@ class GateFits(NamedTuple):
     kht_k: float = 6.0  # pinf's k [mV]
     kht_power: float = 1.0  # p_open's power, 1 or 2
     kht_tau: float = 0.0  # a constant time constant [ms]; 0: taup's
+    two_gate: TwoGateH | None = None  # replaces ih_tau by two gates (#248)
+    e_h: float | None = None  # multi's h reversal [mV]; None: its V_H (#248)
+    # multi's h midpoint and slope factor [mV] in the axon; None: the soma's
+    ih_axon: tuple[float, float] | None = None
 
 
 GATE_FITS = GateFits()  # the default
@@ -234,13 +361,20 @@ def gate_fits(
         The GateFits, in the form the gating functions take.
 
     Raises:
-        ValueError: If a value is not finite, or a slope, c, w or kht_tau
-            is not > 0, or a is negative (a time constant must be > 0), or
-            kht_power is not 1 or 2.
+        ValueError: If a value is not a finite number, or a slope, c, w or
+            kht_tau is not > 0, or a is negative (a time constant must be
+            > 0), or kht_power is not 1 or 2.
     """
+    vhalf, slope, power, tau = kht
+    _checks.check_number(ih_slope=ih_slope, kht_vhalf=vhalf, kht_slope=slope)
+    if tau is not None:
+        _checks.check_number(kht_tau=tau)
     if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
-    fit = tuple(float(x) for x in ih_tau_fit)
+    try:
+        fit = _floats(ih_tau_fit)
+    except (TypeError, OverflowError):  # not four values, or not numbers
+        fit = ()
     if (
         len(fit) != 4
         or not np.all(np.isfinite(fit))
@@ -251,7 +385,6 @@ def gate_fits(
             "ih_tau_fit must be four finite numbers (c, a, v, w) with c and w "
             f"> 0 and a >= 0, got {ih_tau_fit}"
         )
-    vhalf, slope, power, tau = kht
     if not np.isfinite(vhalf):
         raise ValueError(f"kht_vhalf must be finite, got {vhalf}")
     if not (np.isfinite(slope) and slope > 0):
@@ -269,6 +402,88 @@ def gate_fits(
         float(power),
         float(tau or 0.0),
     )
+
+
+# What two_gate_h accepts in an HTau: several decades around the numbers of
+# Khurana et al 2011, so that no step of tau_ih, or of its slope in Rust, meets
+# a float's limits from -200 to +100 mV, or the time constant is refused as out
+# of its own range (an extreme rate factor). Midpoints inside that range and
+# slope factors of at least 0.5 mV keep both exponents within 600. Each term of
+# the sum that is not 0 is then between 1e-270 and 1e267, and num over the sum
+# between 1e-270 and 1e279; normal floats are 1e-307 to 1e308. Between two whole
+# mV a term moves by at most a factor of e from the nearer one, so a time
+# constant checked at whole mV cannot have a pole between them.
+_HTAU_LIMITS = {
+    "num": (1e-3, 1e9),
+    "a": (1e-9, 1e6),
+    "v_a": (-200.0, 100.0),
+    "k_a": (0.5, 100.0),
+    "b": (1e-9, 1e6),
+    "v_b": (-200.0, 100.0),
+    "k_b": (0.5, 100.0),
+}
+
+
+def two_gate_h(
+    two_gate: TwoGateH | None, ih_tau_fit: tuple[float, ...], q: float = 1.0
+) -> TwoGateH | None:
+    """Checks ih_two_gate of membrane() and get_params, and returns it (#248).
+
+    Args:
+        two_gate: The setting, or None: one gate.
+        ih_tau_fit: The single gate's time constant, which two_gate replaces.
+        q: The h gates' rate factor.
+
+    Returns:
+        The setting as floats, or None.
+
+    Raises:
+        ValueError: If two_gate does not have the form of TwoGateH, if
+            ih_tau_fit is not its default too, if fast_share is outside [0,
+            1], or if either time constant has a number outside
+            _HTAU_LIMITS (a or b may also be 0), or is not between 1e-9 and
+            1e12 ms at every whole mV from -200 to +100.
+    """
+    if two_gate is None:
+        return None
+    if tuple(ih_tau_fit) != IH_TAU_DORSAL_BAUMANN_2013:
+        raise ValueError(
+            "pass ih_two_gate or ih_tau_fit, not both: ih_two_gate has its own "
+            "time constants"
+        )
+    try:
+        share, *taus = two_gate
+        fast, slow = (HTau(*_floats(tau)) for tau in taus)
+        out = TwoGateH(*_floats([share]), fast, slow)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(
+            "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
+            "slow), fast and slow each the seven finite numbers of HTau, got "
+            f"{two_gate!r}"
+        ) from None
+    if not 0.0 <= out.fast_share <= 1.0:
+        raise ValueError(
+            f"ih_two_gate's fast_share must be in [0, 1], got {out.fast_share}"
+        )
+    v = np.arange(-200.0, 101.0)
+    for name, tau in (("fast", fast), ("slow", slow)):
+        what = f"ih_two_gate's {name} time constant"
+        for key, (low, high) in _HTAU_LIMITS.items():
+            x = getattr(tau, key)
+            zero = x == 0 and key in ("a", "b")
+            if not (zero or low <= x <= high):
+                raise ValueError(
+                    f"{what}: {key} must be {'0 or ' * (key in ('a', 'b'))}"
+                    f"between {low:g} and {high:g}, got {x}"
+                )
+        with np.errstate(all="ignore"):
+            ms = tau_ih(v, q, tau)
+        if not np.all((ms >= 1e-9) & (ms <= 1e12)):
+            raise ValueError(
+                f"{what} must be between 1e-9 and 1e12 ms at every whole mV "
+                f"from -200 to +100 (rate factor {q}), got {tau}"
+            )
+    return out
 
 
 # --- Gating time constants [ms] at 35 C, shared by both models ---------------
@@ -385,6 +600,53 @@ def taua(
     """
     c, a, v, w = fit
     return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
+
+
+# Where tau_ih's exponents stop growing: beyond any from -200 to +100 mV
+# (_HTAU_LIMITS). Else a run that leaves that range could meet 0 * inf in a
+# term that is off. two_gate_h.rs has the same number.
+_MAX_EXP = 650.0
+
+
+def _linoid(x: np.ndarray | float) -> np.ndarray | float:
+    """Returns x / (1 - exp(-x)): 1 at x = 0, and no overflow anywhere."""
+    y = np.abs(x)
+    with np.errstate(invalid="ignore"):
+        r = (
+            y
+            * np.exp(np.maximum(np.minimum(x, 0.0), -_MAX_EXP))
+            / -np.expm1(-y)
+        )
+    return np.where(y == 0.0, 1.0, r)[()]
+
+
+def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
+    """A time constant of the two-gate h current (#248; see HTau).
+
+    Args:
+        V: Membrane potential [mV].
+        q: The rate factor, as taua's; the numbers are at 35 C, so there is
+            no temperature factor of its own.
+        tau: Its numbers.
+
+    Returns:
+        The time constant [ms].
+    """
+    return (tau.num / q) / (
+        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
+        + tau.b * np.exp(np.minimum(-(V - tau.v_b) / tau.k_b, _MAX_EXP))
+    )
+
+
+def h_open(
+    a: np.ndarray | float, b: np.ndarray | float, fast_share: float
+) -> np.ndarray | float:
+    """The h open fraction: fast_share a + (1 - fast_share) b (#248).
+
+    In a form that is exactly a when the slow gate b equals the fast gate a,
+    so at rest the two-gate current is the steady state's to the last bit.
+    """
+    return b + fast_share * (a - b)
 
 
 # --- M-type (Kv7) K current, off by default (#85) ----------------------------
