@@ -35,8 +35,8 @@ that to LAG after it, so neither the EPSP ahead of the spike nor the next
 input is mistaken for the upstroke. Slopes are those of a cubic spline through
 the solver's samples, including samples outside the window. This makes the site
 less sensitive to where the steps fall (issue #314). A peak of the slope counts
-only if it stands out by STAND_OUT of the reference's steepest rise: a straight
-rise has no peak, but rounding in the spline makes tiny ones.
+only if it stands out by more than STAND_OUT of the reference's steepest rise:
+a straight rise has no peak, but rounding in the spline makes tiny ones.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
@@ -67,10 +67,10 @@ LAG = 0.1
 PEAK_FRAC = 0.5  # see _steepest
 PAD = 8  # samples on each side of a window that its spline goes through
 # A slope peak must stand out by this share of the reference's steepest rise
-# (2000-2900 mV/ms in the published runs). On a straight rise, sampled at the
-# solver's own steps, rounding makes peaks of a share of 2e-8 at most, where the
-# steps are shortest (1e-8 ms, at a tolerance of 1e-10); 1e-10 at 1e-8. From
-# 1e-6 on, real peaks of the published runs would be lost.
+# (2000-2900 mV/ms in the published runs). Rounding in the spline gives a
+# straight rise, sampled at the solver's own steps, peaks of up to 1e-10 of
+# that at a tolerance of 1e-8, and 2e-8 at 1e-10, where steps are as short as
+# 1e-8 ms. A limit of 1e-6 would already lose real peaks of the published runs.
 STAND_OUT = 1e-7
 # the groups group_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
@@ -142,7 +142,7 @@ def _prominence(slopes: np.ndarray, k: int, top: float) -> float:
         k: The peak lies between samples k and k + 1.
         top: Its slope.
     """
-    top = max(top, slopes[k], slopes[k + 1])  # at a sample, rounding
+    top = max(top, slopes[k], slopes[k + 1])  # rounding may put it below
     falls = []
     for side in (slopes[k::-1], slopes[k + 1 :]):
         higher = np.flatnonzero(side > top)

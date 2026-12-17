@@ -288,6 +288,19 @@ def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
     assert math.isnan(spike.times[AIS[1] - 1])
 
 
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_only_voltages_a_slope_is_read_from_must_be_finite(mode):
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    t = np.arange(18) / 32
+    x = np.full((18, multi.LUMPED.n), -68.0)
+    assert initiation.find_spikes(t, x * math.nan, mode=mode) == []
+    x[:, -1] += 100 * special.expit(100 * (t - 0.5))
+    x[9, AIS[1] - 1] = math.nan
+    with pytest.raises(ValueError, match="finite"):
+        initiation.find_spikes(t, x, mode=mode)
+
+
 def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
     # the slope's peak has two tops: the lower one does not stand out, the
     # higher one does

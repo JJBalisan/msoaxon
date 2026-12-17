@@ -60,8 +60,8 @@ pub const PEAK_FRAC: f64 = 0.5;
 /// `initiation.PAD`: the samples on each side of a window that its spline
 /// goes through.
 pub const PAD: usize = 8;
-/// `initiation.STAND_OUT`: a slope peak stands out by at least this share of
-/// the reference's steepest rise.
+/// `initiation.STAND_OUT`: a slope peak counts if it stands out by more than
+/// this share of the reference's steepest rise.
 pub const STAND_OUT: f64 = 1e-7;
 
 /// Every constant above as (Python's module.name, value), for the binding's
