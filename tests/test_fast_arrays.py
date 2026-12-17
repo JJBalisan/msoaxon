@@ -1,8 +1,9 @@
 """The arrays the Rust binding returns: their layout, and short memory (#265).
 
-numpy takes the binding's vectors over, so no result is copied on its way to
-Python. A copy that is still needed (the quiet prefix: its cache keeps the
-original) raises MemoryError when it does not fit; it used to panic.
+numpy takes the binding's vectors over, so a result needs no copy on its way
+to Python. One copy only trims spare capacity, and is skipped when it does not
+fit. The copy that is needed (the quiet prefix: its cache keeps the original)
+raises MemoryError when it does not fit; it used to panic.
 """
 
 import ctypes
