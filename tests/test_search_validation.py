@@ -1,0 +1,229 @@
+"""The searches and measures name a value they could not use (#281).
+
+As in test_input_validation.py the solver is patched to fail the test, so
+each error also arrives before the first run.
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+from msoaxon import (
+    Multi,
+    Two,
+    _dispatch,
+    _solve,
+    coincidence,
+    initiation,
+    measure,
+    resonance,
+    somatic,
+    synaptic,
+    threshold,
+)
+
+INF, NAN = math.inf, math.nan
+HALF = coincidence.Relative(0.5)  # its reference spike is a run of its own
+ONE = {"n_trials": 1, "workers": 1}
+CELLS = pytest.mark.parametrize("cell", [Multi(), Two()], ids=["multi", "two"])
+
+
+@pytest.fixture
+def no_solver(monkeypatch):
+    """Fails the test if a run gets past the checks."""
+
+    def reached(*args, **kw):
+        raise AssertionError("the solver was reached before the check")
+
+    monkeypatch.setattr(_solve, "integrate", reached)
+    coincidence._HEIGHTS.clear()
+
+
+SEARCHES = [
+    (coincidence.coincident_threshold, (NAN,), {}, "delay"),
+    (coincidence.coincident_threshold, (), {"guess": INF}, "guess"),
+    (coincidence.coincident_threshold, (), {"rel_tol": INF}, "rel_tol"),
+    (coincidence.coincident_threshold, (), {"ceiling": NAN}, "ceiling"),
+    (
+        coincidence.coincident_threshold,
+        (),
+        {"criterion": INF},
+        "criterion",
+    ),
+    (
+        coincidence.coincident_threshold,
+        (),
+        {"epsg_tau": (0.1, INF)},
+        "epsg_tau",
+    ),
+    (coincidence.coincidence_window, (INF,), {}, "margin"),
+    (coincidence.coincidence_window, (0.03,), {"max_delay": -1.0}, "max_delay"),
+    (coincidence.coincidence_window, (0.03,), {"max_delay": NAN}, "max_delay"),
+    (coincidence.lowest_threshold, (), {"delay_tol": -1.0}, "delay_tol"),
+    (coincidence.lowest_threshold, (), {"span": NAN}, "span"),
+    (
+        coincidence.lowest_threshold,
+        (),
+        {"criterion": HALF, "rel_tol": INF},
+        "rel_tol",
+    ),
+    (coincidence.coincident_threshold, (), {"ceiling": -INF}, "ceiling"),
+    (
+        coincidence.coincident_threshold_curve,
+        ([0.0, NAN],),
+        {"workers": 1},
+        "delays",
+    ),
+    (
+        coincidence.prepulse_coincident_thresholds,
+        (),
+        {"pre_dts": (-1.0, NAN), "criterion": HALF, "workers": 1},
+        "pre_dts",
+    ),
+    (
+        coincidence.prepulse_coincident_thresholds,
+        (),
+        {"g_pre": NAN, "criterion": HALF, "workers": 1},
+        "g_pre",
+    ),
+    (coincidence.bilateral_spike_probability, ([0.0, -INF],), ONE, "delays"),
+    (
+        coincidence.bilateral_spike_probability,
+        ([0.0],),
+        {"jitter": INF, **ONE},
+        "jitter",
+    ),
+    (
+        coincidence.fibre_window,
+        ([-INF, 0.0],),
+        {"repeats": 1, **ONE},
+        "delays",
+    ),
+    (coincidence.itd_tuning, (), {"itds": [0.0, NAN], **ONE}, "delays"),
+    (coincidence.itd_tuning, (), {"g": NAN, **ONE}, "g"),
+    (
+        coincidence.spike_probability,
+        ([0.0], 60.0),
+        {"events": synaptic.PairSource(start=-INF), **ONE},
+        "event onsets",
+    ),
+    (resonance.spike_resonance_scan, (), {"freqs": (100.0, NAN)}, "freqs"),
+    (coincidence.spike_probability, ([0.0, NAN], 60.0), {}, "delays"),
+    (coincidence.spike_probability, ([0.0], NAN), {}, "amplitude"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"amp_cv": NAN}, "amp_cv"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"jitter": NAN}, "jitter"),
+    (somatic.rheobase_current, (), {"guess": INF}, "guess"),
+    (somatic.rheobase_current, (), {"rel_tol": INF}, "rel_tol"),
+    (somatic.rheobase_current, (), {"criterion": INF}, "criterion"),
+    (somatic.step_fires, (NAN,), {}, "I"),
+    (measure.passive_response, (), {"amp": NAN}, "I"),
+    (measure.train_resistance, (), {"rate": NAN}, "rate"),
+    (measure.train_resistance, (), {"amp": NAN}, "amp"),
+    (measure.train_resistance, (), {"probe": NAN}, "probe"),
+    (measure.train_resistance, (), {"probe_tau": (2.0, INF)}, "probe_tau"),
+    (resonance.soma_impedance, (INF,), {}, "f"),
+    (resonance.soma_impedance, (200.0,), {"amp": INF}, "amp"),
+    (resonance.sine_threshold_current, (INF,), {}, "f"),
+    (resonance.sine_threshold_current, (200.0,), {"ceiling": NAN}, "ceiling"),
+    (resonance.epsg_train_threshold_conductance, (INF,), {}, "rate"),
+    (
+        resonance.epsg_train_threshold_conductance,
+        (200.0,),
+        {"dur": INF},
+        "dur",
+    ),
+]
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+@pytest.mark.parametrize(
+    ("fn", "args", "kw", "named"),
+    SEARCHES,
+    ids=[f"{f.__name__}-{name}" for f, _, _, name in SEARCHES],
+)
+@CELLS
+def test_searches_and_measures_name_a_bad_argument(
+    no_solver, monkeypatch, cell, fn, args, kw, named, mode
+):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    want = rf"^{named} must be "
+    with pytest.raises(ValueError, match=want):
+        fn(cell, *args, **kw)
+
+
+def test_a_max_delay_of_zero_still_runs():
+    width = coincidence.coincidence_window(Two(), 0.03, max_delay=0.0)[0]
+    assert math.isnan(width)  # it still spikes there: documented
+
+
+@pytest.mark.parametrize("name", ["factor", "max_I", "epsg_pair_dt"])
+def test_halving_threshold_names_a_bad_argument(no_solver, name):
+    args = {"factor": 10.0, "max_I": 100.0, name: NAN}
+    with pytest.raises(ValueError, match=f"^{name} must be finite, got nan"):
+        threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
+
+
+def test_train_and_sample_times_need_finite_numbers():
+    with pytest.raises(ValueError, match="^rate must be finite"):
+        resonance.epsg_train_events(NAN)
+    with pytest.raises(ValueError, match="^f must be finite"):
+        resonance.impedance_times(NAN)
+    with pytest.raises(ValueError, match="^input_node must be a whole"):
+        resonance.epsg_train_events(300.0, input_node=1.5)
+
+
+def test_a_search_still_takes_an_infinite_ceiling():
+    free = coincidence.coincident_threshold(Two(), ceiling=INF)
+    assert free == coincidence.coincident_threshold(Two())
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+@pytest.mark.parametrize("three", [3.0, np.int64(3), np.array(3)], ids=repr)
+def test_searches_take_any_whole_number(three, mode, monkeypatch):
+    """The old names take the node itself, and a site that enters a key."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    sites = {"stim": "EPSGbilateral", "input_node": 1, "input_node2": 3}
+    for kw in ({}, {"criterion": HALF, **sites}):
+        want, got = (
+            coincidence.threshold.__wrapped__(
+                "multi",
+                0.0,
+                node=n,
+                rel_tol=1e-2,
+                model_kw={"tol": 1e-3},
+                **(kw | ({"input_node2": n} if kw else {})),
+            )
+            for n in (3, three)
+        )
+        assert got == want
+    assert _dispatch.axon_column("multi", three) == 2
+
+
+def test_threshold_curve_width_needs_finite_delays_and_margin():
+    curve = ([0.0, 0.1, 0.2], [80.0, 90.0, 120.0])
+    with pytest.raises(ValueError, match="^delays must be finite, got nan"):
+        coincidence.threshold_curve_width([0.0, NAN, 0.2], curve[1], 0.03)
+    with pytest.raises(ValueError, match="^margin must be finite, got inf"):
+        coincidence.threshold_curve_width(*curve, INF)
+    # an infinite threshold is one the search did not find (#277)
+    assert math.isnan(
+        coincidence.threshold_curve_width([0.0, 0.1], [80.0, INF], 0.03)
+    )
+
+
+def test_calibrated_gna2_needs_finite_numbers(no_solver):
+    for kw in ({"delay": NAN}, {"bracket": (1.0, INF)}, {"ceiling": INF}):
+        (name,) = kw
+        with pytest.raises(ValueError, match=f"^{name} must be finite"):
+            coincidence.calibrated_gna2(50.0, Two(), **kw)
+
+
+def test_reading_a_run_needs_numbers():
+    t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
+    with pytest.raises(ValueError, match="^t1 must be finite, got nan"):
+        measure.soma_voltage(t, x, v0=0.0, t0=0.0, t1=NAN)
+    for kw in ({"rise": NAN}, {"lead": NAN}, {"reference": 2.5}):
+        (name,) = kw
+        with pytest.raises(ValueError, match=f"^{name} must be "):
+            initiation.spike_sites(t, x, **kw)

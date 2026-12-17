@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 from scipy import optimize, sparse
 
-from msoaxon import _common, _fast, _solve, constants as C, synaptic
+from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
 
 N = C.N_CPT
 
@@ -383,6 +383,7 @@ def with_dendrites(
             number, klt_lambda is nan (inf gives a uniform density), or
             the dendrites need more membrane than the lumped soma has.
     """
+    n_seg = _checks.whole("n_seg", n_seg)
     for name, value in (
         ("length", length),
         ("diameter", diameter),
@@ -390,11 +391,10 @@ def with_dendrites(
     ):
         if not value > 0:
             raise ValueError(f"{name} must be > 0, got {value!r}")
-    _common.check_finite(
+    _checks.check_finite(
         length=length, diameter=diameter, dendrite_ra=dendrite_ra
     )
-    _common.check_whole("n_seg", n_seg)
-    _common.check_not_nan(klt_lambda=klt_lambda)
+    _checks.check_finite_or_inf(klt_lambda=klt_lambda)
     n_d = 2 * n_seg
     n = N + n_d
     seg = length / n_seg
@@ -1981,7 +1981,7 @@ def mso_axon(
             SynParams' t_end was left out.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
-    _common.check_args(
+    node, input_node = _common.check_args(
         stim_type,
         model_type,
         node,
@@ -1994,6 +1994,8 @@ def mso_axon(
         node_max=C.N_CPT + ("hillock" in morph.labels),
     )
     _common.check_times(t_end, max_step, tol)
+    if input_node2 is not None:
+        input_node2 = _checks.whole("input_node2", input_node2)
     if stim_type == "EPSGbilateral" and not (
         input_node2 and 1 <= input_node2 <= morph.n
     ):
@@ -2001,9 +2003,7 @@ def mso_axon(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
             f"got {input_node2}"
         )
-    if stim_type == "EPSGbilateral":
-        _common.check_whole("input_node2", input_node2)
-    elif input_node2 is not None:
+    if stim_type != "EPSGbilateral" and input_node2 is not None:
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral", got '
             f"input_node2={input_node2} with {stim_type!r}"

@@ -41,6 +41,7 @@ import numpy as np
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -122,7 +123,7 @@ def sample_times(
     Returns:
         The sample times, cycles * STEPS_PER_CYCLE of them.
     """
-    _common.check_finite(f=f, settle=settle)
+    _checks.check_finite(f=f, settle=settle)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -278,7 +279,7 @@ def _threshold(
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
-    _common.check_not_nan(ceiling=ceiling)
+    _checks.check_finite_or_inf(ceiling=ceiling)
     model, stim, start, stop = run
     node, t_end, v0, syn = where
     args = (model, stim, start, stop, guess, node, t_end, v0, 1, syn)
@@ -314,7 +315,7 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
     Raises:
         ValueError: If rate or dur is not finite.
     """
-    _common.check_finite(rate=rate, dur=dur)
+    _checks.check_finite(rate=rate, dur=dur)
     n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
     return tuple(
         synaptic.Event(START + k * 1000.0 / rate, node, 1.0) for k in range(n)
@@ -443,6 +444,7 @@ def scan(
     """
     kw = kw or {}
     freqs = np.asarray(freqs, dtype=float)
+    _checks.check_all_finite("freqs", freqs)  # before the first run
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, model, float(f), kw) for f in fs]
@@ -737,6 +739,7 @@ def epsg_train_events(
 
     input_node is the compartment every event enters (epsg_train's node).
     """
+    input_node = _checks.whole("input_node", input_node)
     return epsg_train(rate, dur, input_node)
 
 

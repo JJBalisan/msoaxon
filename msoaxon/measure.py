@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _common, _deprecate, _dispatch, models, synaptic
+from msoaxon import _checks, _deprecate, _dispatch, models, synaptic
 
 
 @_deprecate.renamed("measure.soma_voltage")
@@ -31,7 +31,11 @@ def soma_on_grid(
 
     Returns:
         (grid, soma voltage relative to v0 on it).
+
+    Raises:
+        ValueError: If v0, t0, t1 or dt is not finite.
     """
+    _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     g = np.arange(t0, t1, dt)
     return g, np.interp(g, t, x[:, 0]) - v0
 
@@ -223,9 +227,11 @@ def train_rin(
 
     Raises:
         ValueError: If probe is zero, the train is too short to hold
-            the probe's peak, or rate is not finite.
+            the probe's peak, or rate, amp, probe or probe_tau is not
+            finite (checked before any run).
     """
-    _common.check_finite(rate=rate)
+    _checks.check_finite(rate=rate, amp=amp, probe=probe)
+    _checks.check_all_finite("probe_tau", probe_tau)
     if probe == 0:
         raise ValueError("train_rin needs a nonzero probe current")
     rise, decay = probe_tau

@@ -46,7 +46,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _common, _deprecate, _fast, models, multi, synaptic
+from msoaxon import _checks, _common, _deprecate, _fast, models, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -197,9 +197,13 @@ def find_spikes(
 
     Raises:
         ValueError: If no compartment has a label in `labels`, or
-            `reference` is out of range.
+            `reference` is out of range or not a whole number, or rise
+            or lead is nan.
     """
     n = morph.n
+    _checks.check_finite_or_inf(rise=rise, lead=lead)
+    if reference is not None:
+        reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)
     if len(eligible) == 0:
         raise ValueError(f"no compartment is labelled any of {tuple(labels)}")

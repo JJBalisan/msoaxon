@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from msoaxon import _checks
+
 EPSG_TAU = (
     0.1,
     0.18,
@@ -46,6 +48,15 @@ class Event:
     g: float = 1.0
     tau: tuple[float, float] = EPSG_TAU
     e_rev: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Keeps node as a Python int.
+
+        Raises:
+            ValueError: If node is not a whole number.
+        """
+        if type(self.node) is not int:
+            object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 # The unitary inhibitory waveform of the in vitro MSO papers: rise 0.28 ms
@@ -290,9 +301,15 @@ def fibre_events(
         clipped to be at least 0.
 
     Raises:
-        ValueError: If n is negative, release_p is outside [0, 1], or
-            rate is given with a duration that is not positive.
+        ValueError: If n is negative, release_p is outside [0, 1], rate
+            is given with a duration that is not positive, or a time,
+            peak, rate or time constant is not finite.
     """
+    # before the onsets are clipped at 0, which makes one at -inf valid
+    _checks.check_finite(
+        t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
+    )
+    _checks.check_all_finite("tau", tau)
     if n < 0 or not 0 <= release_p <= 1:
         raise ValueError(
             f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
@@ -348,7 +365,11 @@ def bilateral_events(
 
     Returns:
         The events of both sides, sorted by onset.
+
+    Raises:
+        ValueError: If delay is not finite, or see fibre_events.
     """
+    _checks.check_finite(delay=delay)
     rng = np.random.default_rng(rng)
     first = fibre_events(n, rng, t0, node=nodes[0], **kw)
     second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
@@ -367,11 +388,10 @@ def check_events(
         t_end: End of the run [ms].
 
     Raises:
-        ValueError: If there is no event, a node is out of range or not
-            a whole number, an onset is before 0 or not before t_end,
-            rise is not below decay (epsg_inv_peak divides by their
-            difference) or either is not positive, or decay, g or e_rev
-            is not finite.
+        ValueError: If there is no event, a node is out of range, an
+            onset is before 0 or not before t_end, rise is not below
+            decay (epsg_inv_peak divides by their difference) or either
+            is not positive, or decay, g or e_rev is not finite.
     """
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
@@ -380,10 +400,6 @@ def check_events(
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
-            )
-        if e.node % 1 != 0:
-            raise ValueError(
-                f"events[{i}].node must be a whole number, got {e.node}"
             )
         if not 0 <= e.t < t_end:
             raise ValueError(

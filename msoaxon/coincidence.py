@@ -46,6 +46,7 @@ from scipy import optimize
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -361,8 +362,8 @@ def threshold(
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
-    _common.check_finite(delay=delay)
-    _common.check_not_nan(ceiling=ceiling)
+    _checks.check_finite(delay=delay)
+    _checks.check_finite_or_inf(ceiling=ceiling)
     _check_site(stim, input_node2, events=events, criterion=criterion)
     source = _source(events)
     _check_delay(source, delay)
@@ -529,7 +530,8 @@ def calibrate_gna2(
         The gNa2 found and the threshold there.
 
     Raises:
-        ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
+        ValueError: If target, rel_tol or ceiling is not > 0 and finite,
+            or delay or the bracket is not finite, ceiling is
             not above target, the bracket is not 0 < low < high, samples
             is not an int >= 2, model_kw has gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
@@ -547,6 +549,7 @@ def calibrate_gna2(
     lo, hi = bracket
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+    _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
     if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
         raise ValueError(f"samples must be an int >= 2, got {samples!r}")
     model_kw = dict(model_kw or {})
@@ -697,6 +700,7 @@ def threshold_curve(
             a plain tuple and a delay is not 0.
     """
     _bisect.check_positive("rel_tol", rel_tol)
+    _checks.check_all_finite("delays", delays)
     _check_site(stim, input_node2, events=events, criterion=criterion)
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     site["criterion"] = resolve_criterion(
@@ -793,7 +797,7 @@ def _check_max_delay(max_delay: float) -> None:
     The searches halve from it, so from inf they never end (#278), and
     from a negative one they gave a negative width (#281).
     """
-    _common.check_finite(max_delay=max_delay)
+    _checks.check_finite(max_delay=max_delay)
     if max_delay < 0:
         raise ValueError(f"max_delay must be >= 0, got {max_delay!r}")
 
@@ -1050,11 +1054,13 @@ def best_delay(
         at delay 0 is not finite.
 
     Raises:
-        ValueError: If span is not finite, or delay_tol is not > 0 and
-            finite (checked before any run); see also threshold().
+        ValueError: If span is not finite, or delay_tol or rel_tol is
+            not > 0 and finite (checked before any run); see also
+            threshold().
     """
-    _common.check_finite(span=span)
+    _checks.check_finite(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
+    _bisect.check_positive("rel_tol", rel_tol)
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
 
     def th(d: float) -> float:
@@ -1379,9 +1385,8 @@ def probability_trials(
             "EPSGpair" is given with dt_inh or inh, or input_node2 with
             neither them nor "EPSGbilateral", or with events.
     """
-    for d in delays:
-        _common.check_finite(delays=d)
-    _common.check_finite(
+    _checks.check_all_finite("delays", delays)
+    _checks.check_finite(
         amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
     )
     _check_site(stim, input_node2, dt_inh, inh, events=events)
@@ -1458,6 +1463,9 @@ def _probability_events(
         _check_delay(source, float(d))
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
+            events = source(float(d), amp)
+            # before the clip at 0, which makes an onset at -inf valid
+            _checks.check_all_finite("event onsets", [e.t for e in events])
             trials.append(
                 tuple(
                     dataclasses.replace(
@@ -1473,7 +1481,7 @@ def _probability_events(
                             0.0,
                         ),
                     )
-                    for e in source(float(d), amp)
+                    for e in events
                 )
             )
     hits = trial_spikes(
@@ -1591,6 +1599,13 @@ def spike_height(
     _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
+    # whole before they enter the key
+    node = _checks.whole("node", node)
+    site |= {
+        name: _checks.whole(name, value)
+        for name, value in site.items()
+        if name != "stim" and value is not None
+    }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
     if key in _HEIGHTS:
         return _HEIGHTS[key]
@@ -1752,7 +1767,12 @@ def bilateral_probability(
 
     Returns:
         An array of spike probabilities, shape (repeats, len(delays)).
+
+    Raises:
+        ValueError: If a delay or a drive argument is not finite (checked
+            before any run; see synaptic.fibre_events).
     """
+    _checks.check_all_finite("delays", delays)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     rng = np.random.default_rng(seed)
     trials = [
@@ -1921,7 +1941,14 @@ def prepulse_thresholds(
         (th0, thresholds): the pair's threshold amplitude with no
         pre-pulse, and with each pre-pulse (so the rise, in nS, is
         thresholds - th0).
+
+    Raises:
+        ValueError: If rel_tol is not > 0 and finite, or a pre_dt, g_pre
+            or delay is not finite (checked before any run).
     """
+    _bisect.check_positive("rel_tol", rel_tol)
+    _checks.check_all_finite("pre_dts", pre_dts)
+    _checks.check_finite(g_pre=g_pre, delay=delay)
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
@@ -2023,7 +2050,13 @@ def threshold_curve_width(
 
     nan if the curve does not bracket the level with finite thresholds
     (see half_width for samples at equal delays).
+
+    Raises:
+        ValueError: If a delay is not finite, or margin is not finite
+            and >= 0.
     """
+    _checks.check_all_finite("delays", delays)
+    _checks.check_finite(margin=margin)
     return half_width(delays, thresholds, margin)
 
 

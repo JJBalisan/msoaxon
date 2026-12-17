@@ -6,6 +6,7 @@ from typing import Any
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -232,7 +233,7 @@ def binary_search(
             epsg_pair_dt is not finite (checked before any run).
     """
     _bisect.check_positive("zoom", zoom)
-    _common.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
+    _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps

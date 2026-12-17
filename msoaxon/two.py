@@ -14,7 +14,7 @@ import warnings
 
 import numpy as np
 
-from msoaxon import _common, _fast, _solve, constants as C, synaptic
+from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -684,11 +684,14 @@ def get_params(
             klt_to_leak,
         ),
     )
+    node, input_node = (
+        _checks.whole("node", node),
+        _checks.whole("input_node", input_node),
+    )
     # every conductance and capacitance below is a multiple of 1 / r1 and
     # tau_est, so a zero or an infinity in either leaves nothing to run
-    _finite("v0", v0)
-    _finite("r1", r1, "> 0")
-    _finite("tau_est", tau_est, "> 0")
+    for known in (("v0", v0), ("r1", r1, "> 0"), ("tau_est", tau_est, "> 0")):
+        _finite(*known)
     if gC is not None and r1 != R1_DEFAULT:
         raise ValueError(
             "pass gC or r1, not both: gC fixes the input resistance"
@@ -1299,7 +1302,7 @@ def two_cpt(
             SynParams' t_end was left out.
     """
     _common.check_times(t_end, max_step, tol)
-    _common.check_args(
+    node, input_node = _common.check_args(
         stim_type,
         model_type,
         node,
