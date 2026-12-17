@@ -476,30 +476,33 @@ class Falsy:
         return f"Falsy({self.name})"
 
 
-def annotation(name, k):
-    """Returns a parameter's type; one for a ** has it further down."""
+def parameter(name, k):
+    """Returns a parameter by name; one for a ** is further down."""
     for fn in (resolve(name), OLD[TABLE[name].old], *TAKES_STAR):
         if k in parameters(fn):
-            return parameters(fn)[k].annotation
-    return None
+            return parameters(fn)[k]
+    return inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY)
 
 
-def marker(k, kind, truth=True):
-    """Returns the value to pass for k: a bool for a bool."""
-    if kind is bool:
-        return truth
+def marker(k, p=None, truth=True):
+    """Returns the value to pass for k, whose parameter is p.
+
+    For a bool whose default is True, truth gives False: passing the default
+    would hide that the argument is dropped.
+    """
+    if p and p.annotation is bool:
+        return truth != (p.default is True)
     # a Morphology is never false
     return getattr(sentinel, k) if truth or k == "morph" else Falsy(k)
 
 
-def others(k, kind):
+def others(k, p):
     """Returns the values worth passing for k beside its true marker."""
+    kind = p.annotation
     union = isinstance(kind, types.UnionType)
     kinds = typing.get_args(kind) if union else (kind,)
     real = {int: [0, 1], float: [0.0, 1.0], str: [""], type(None): [None]}
-    return [marker(k, kind, False)] + [
-        x for t in kinds for x in real.get(t, [])
-    ]
+    return [marker(k, p, False)] + [x for t in kinds for x in real.get(t, [])]
 
 
 def spread_names(name):
@@ -529,7 +532,7 @@ def check(name, cell, spied, options=(), truth=True, values=None):
     names = spread_names(name)
     defaults = {k: p.default for k, p in parameters(new).items()}
     given = {
-        k: marker(k, annotation(name, k), truth)
+        k: marker(k, parameter(name, k), truth)
         for k in names
         if k not in ("cell", "*", "**")
         and (k in options or defaults.get(k) is inspect.Parameter.empty)
@@ -541,8 +544,8 @@ def check(name, cell, spied, options=(), truth=True, values=None):
     args = [values.pop(k) for k in first]
     kw = {k: v for k, v in values.items() if k in given}
 
-    fields = {k: marker(f"old_{k}", None, truth) for k in row.fields.split()}
-    raw = marker("old_result", None, truth)
+    fields = {k: marker(f"old_{k}", truth=truth) for k in row.fields.split()}
+    raw = marker("old_result", truth=truth)
     if row.result:
         raw = fields if row.raw is dict else tuple(fields.values())
     results[row.old] = raw
@@ -604,19 +607,19 @@ def test_every_value_reaches_the_old_function(name, spied):
     row = TABLE[name]
     cell = row.cells.split()[0] if "cell" in row.params.split() else None
     every = optional(name)
-    kinds = {
-        k: annotation(name, k)
+    ps = {
+        k: parameter(name, k)
         for k in spread_names(name)
         if k not in ("cell", "*", "**")
     }
-    required = [k for k in kinds if k not in every]
+    required = [k for k in ps if k not in every]
     for options in ((), *choices(every)):
         # the required ones too, but not for each two
         vary = options if 0 < len(options) < len(every) else required + every
         for k in (k for k in vary if k in options or k in required):
-            for value in others(k, kinds[k]):
+            for value in others(k, ps[k]):
                 check(name, cell, spied, options, values={k: value})
-            true = {k: marker(k, kinds[k])}
+            true = {k: marker(k, ps[k])}
             check(name, cell, spied, options, truth=False, values=true)
 
 
