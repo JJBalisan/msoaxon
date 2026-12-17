@@ -4,8 +4,7 @@ golden_traces.json and parity_fixtures.json hold the stimuli, the model types
 and a few membranes. They leave out most keywords of multi.membrane,
 with_axon, with_dendrites, two.get_params, SynParams and Event. These cases
 set each of them at least once (test_settings_fixtures.py checks that none is
-missing), so that the results of mode="exact" outlive it (#28, exit
-conditions and D3a).
+missing), so that what mode="exact" gives is on record for each (#28).
 
 Add cases, but change none: the committed values belong to these names, and
 fingerprint() tells when a name no longer means what was recorded.
