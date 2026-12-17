@@ -6,6 +6,7 @@ import sys
 import threading
 import types
 import warnings
+from typing import Any
 
 import numpy as np
 
@@ -136,13 +137,14 @@ def check_stimulus(
     A nan time dropped the stimulus and returned a resting run; the
     others failed in the solver, with a different error in each mode
     (#281). "Events" ignores start and stop (check_events has its
-    onsets), the synaptic inputs ignore I, and only they and "sine" read
-    syn's fields. stop may be inf, an input that stays on, except for the
-    ramps, whose slope it sets.
+    onsets), the synaptic inputs ignore I, and only they, "sine" and the
+    EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
+    stays on, except for the ramps, whose slope it sets.
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
-            +inf in stop and stop_on_spike.
+            +inf in stop and stop_on_spike, or see
+            synaptic.check_epsg_tau.
     """
     _checks.check_finite(v0=v0)
     _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
@@ -151,6 +153,8 @@ def check_stimulus(
         _checks.check_finite_or_inf(stop=stop)
     if stim_type in ("ramp", "ramp2"):
         _checks.check_finite(stop=stop)
+    if stim_type.startswith("EPSG"):
+        synaptic.check_epsg_tau(syn.epsg_tau)  # it may have been set since
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
         fields = ("t_end", "freq", "gE", "VsynE")
@@ -265,6 +269,19 @@ def issue_short_input() -> None:
     warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
 
 
+def active_filters() -> list[tuple[Any, ...]]:
+    """Returns the warning filters in force here, the first match deciding.
+
+    Python 3.14 can keep those of a catch_warnings() block in a context
+    of its own (-X context_aware_warnings, the default without the GIL);
+    warnings.filters then holds only the global ones, which
+    warnings.warn doesn't read inside the block. The function that reads
+    the right list is private, so without it this is warnings.filters.
+    """
+    read = getattr(warnings, "_get_filters", None)
+    return warnings.filters if read is None else read()
+
+
 def short_input_is_error() -> bool:
     """Returns whether issue_short_input() would raise, called from here.
 
@@ -274,7 +291,7 @@ def short_input_is_error() -> bool:
     """
     _, frame = _outside()
     module = frame.f_globals.get("__name__", "<string>")
-    for action, message, category, where, lineno in warnings.filters:
+    for action, message, category, where, lineno in active_filters():
         if (
             issubclass(ShortInputWarning, category)
             and (message is None or message.match(_SHORT_INPUT))
