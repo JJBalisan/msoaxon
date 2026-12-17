@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, constants, synaptic
+from msoaxon import _common, _version, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -90,8 +90,13 @@ def _import_ext(
 
 
 def _mismatch(version: Callable[[str], str]) -> str | None:
-    """Returns what to do if the two packages don't match, or None."""
-    ours = version("msoaxon")
+    """Returns what to do if the two packages don't match, or None.
+
+    Ours is the version of the source that runs. Theirs can only come from the
+    metadata: the released extensions don't tell the version they were built
+    as. They are installed as a whole, so theirs is not out of date.
+    """
+    ours = _version.__version__
     try:
         theirs = version("msoaxon-fast")
     except importlib.metadata.PackageNotFoundError:

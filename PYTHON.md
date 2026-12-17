@@ -142,6 +142,9 @@ in-process by default, so `batch` starts one pool, not one more per worker;
 with `workers=1`, `batch` runs the rows in turn and each keeps its own pool.
 
 ```python
+import msoaxon
+from msoaxon import Two, somatic
+
 if __name__ == "__main__":
     cells = [Two(), Two(node=5)]
     rows = msoaxon.batch(somatic.rheobase_current, cells, workers=2)

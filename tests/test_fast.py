@@ -962,12 +962,13 @@ def test_a_broken_extension_warns_and_falls_back(error):
 
 
 @pytest.mark.parametrize("theirs", ["1.13.0", "1.14.0.dev0", None])
-def test_an_extension_of_another_version_warns_and_is_not_used(theirs):
+def test_an_extension_of_another_version_warns_and_is_not_used(
+    monkeypatch, theirs
+):
     """The released wheel beside main's package gave a ValueError (#325)."""
+    monkeypatch.setattr(_fast._version, "__version__", "1.14.0")
 
     def version(package):
-        if package == "msoaxon":
-            return "1.14.0"
         if theirs is None:
             raise importlib.metadata.PackageNotFoundError(package)
         return theirs
@@ -991,7 +992,16 @@ def test_workers_do_not_repeat_the_version_warning(monkeypatch):
     assert ext is None
 
 
-def test_an_extension_of_the_same_version_is_used_silently():
+def test_stale_metadata_does_not_let_an_old_extension_in(monkeypatch):
+    """1.13.0 and its wheel installed, then newer source checked out."""
+    monkeypatch.setattr(_fast._version, "__version__", "1.14.0.dev0")
+    with pytest.warns(UserWarning, match=r"msoaxon 1\.14\.0\.dev0 cannot use"):
+        ext = _fast._import_ext(lambda name: object(), lambda package: "1.13.0")
+    assert ext is None
+
+
+def test_an_extension_of_the_same_version_is_used_silently(monkeypatch):
+    monkeypatch.setattr(_fast._version, "__version__", "1.14.0")
     ext = object()
     with warnings.catch_warnings():
         warnings.simplefilter("error")

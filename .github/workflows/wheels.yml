@@ -78,6 +78,7 @@ jobs:
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
           # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
           for w in "${wheels[@]}"; do
             [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
           done
@@ -120,6 +121,7 @@ jobs:
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
           # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
           for w in "${wheels[@]}"; do
             [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
           done

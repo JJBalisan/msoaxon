@@ -1,6 +1,8 @@
 """The package version matches pyproject.toml, the changelog and the crate."""
 
 import pathlib
+import subprocess
+import sys
 import tomllib
 
 import msoaxon
@@ -11,6 +13,26 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def test_version_matches_pyproject():
     with (ROOT / "pyproject.toml").open("rb") as f:
         assert msoaxon.__version__ == tomllib.load(f)["project"]["version"]
+
+
+def test_version_is_the_source_s_not_the_metadata_s():
+    """An editable install without a sync had an old one, or had none (#325)."""
+    code = (
+        "import importlib.metadata as m\n"
+        "def version(name):\n"
+        "    raise m.PackageNotFoundError(name)\n"
+        "m.version = version\n"
+        "import msoaxon\n"
+        "print(msoaxon.__version__)"
+    )
+    r = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=ROOT,
+    )
+    assert r.stdout.strip() == msoaxon.__version__
 
 
 def test_changelog_has_an_entry_for_this_version():
