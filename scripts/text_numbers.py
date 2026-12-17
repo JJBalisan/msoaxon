@@ -84,7 +84,8 @@ class Known(NamedTuple):
     why: str
 
 
-# (section, number from 1)
+# (section, number from 1), and the point where one number stands for several
+_RISE = "it counts rises no faster than the soma's"
 _GRID = "interpolated between points of a grid"
 KNOWN = {
     ("axonal_na", 6): Known(
@@ -92,15 +93,22 @@ KNOWN = {
     ),
     ("coupling", 6): Known("237", 237.54, 0.05, _GRID),
     ("coupling", 7): Known("4511", 4528.1, 0.9, _GRID),
+    ("initiation_sites", 5): Known("14", 26, 0, _RISE),
+    ("initiation_sites", 6): Known("12", 6, 0, _RISE),
+    ("initiation_sites", 7): Known("25", 13, 0, _RISE),
     ("initiation_sites", 10): Known("23", 23.75, 0.001, "19 of 80 spikes"),
     ("somatic_range", 1): Known("1.35", 1.4, 0.001, "in steps of 0.05"),
     ("somatic_range", 2): Known("4.5", 4.6, 0.001, "in steps of 0.05"),
     ("resonance_text", 5): Known(
         "327", 328.57, 0.05, "'about'; the slope at exactly -68 mV"
     ),
-    ("train_length", 1): Known("2", 0.0, 0.02, "some do not move"),
-    ("train_length", 2): Known("6", 11.85, 0.05, "the 100 Hz sine"),
-    ("train_length", 8): Known("0", 3.2, 0.05, "the 150 Hz sine falls too"),
+    ("train_length", 1, "multi sine 650 Hz"): Known(
+        "2", 0.0, 0.02, "does not move"
+    ),
+    ("train_length", 2, "multi sine 100 Hz"): Known(
+        "6", 11.85, 0.05, "falls by more"
+    ),
+    ("train_length", 8, "two sine 150 Hz"): Known("0", 3.2, 0.05, "falls too"),
 }
 
 REB = {"rebalance_rest": True}
@@ -114,14 +122,14 @@ SLOW = ("train_length",)  # run only if --only names it
 class Implied(NamedTuple):
     """What the text says without printing a number, or a note if no values."""
 
-    text: str  # for the record: which run gave which value
+    text: str  # for the record
     printed: str = ""  # the number the words stand for; must print the same
-    values: tuple[float, ...] = ()
+    values: dict[str, float] | None = None  # by point
 
 
-# a tuple where one printed number stands for several computed ones
+# a tuple, or a dict by point, where one printed number stands for several;
 # then what is implied
-Numbers = Sequence[float | tuple[float, ...] | Implied]
+Numbers = Sequence[float | tuple[float, ...] | dict[str, float] | Implied]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
@@ -550,6 +558,19 @@ def rest_at_58() -> Numbers:
     ]
 
 
+def ais_rises(t: Any, x: Any, spikes: Sequence[Any]) -> list[float]:
+    """When the AIS rises steepest in each spike [ms]; nan if it has none.
+
+    The page's rule for a site holds here too: a compartment that rises no
+    faster than the soma did is following the EPSP and does not count.
+    """
+    own = {
+        s.times[44]: s.time
+        for s in initiation.spike_sites(t, x, reference=45, labels=("AIS",))
+    }
+    return [own.get(s.times[44], math.nan) for s in spikes]
+
+
 @quotes(
     "(60 nS pair: soma {=} ms, AIS {=} ms)",
     "The AIS leads node 1 by about {=} µs when it initiates",
@@ -567,7 +588,9 @@ def initiation_sites() -> Numbers:
         initiation._crossings(t, v, (v[0] + v.max()) / 2)[0]
         for v in (x[:, 0], x[:, 2])
     ]
-    (first,) = initiation.spike_sites(*pair(cell, 1.25 * threshold(cell)))
+    near = pair(cell, 1.25 * threshold(cell))
+    first = initiation.spike_sites(*near)
+    ((node,), (ais,)) = [s.times[4] for s in first], ais_rises(*near, first)
 
     def sustained(freq: float, g_e: float, seed: int) -> Any:
         syn = synaptic.SynParams(t_end=200.0, freq=freq, gE=g_e, random_in=seed)
@@ -577,21 +600,19 @@ def initiation_sites() -> Numbers:
     weak = [sustained(350.0, 0.65e7, seed) for seed in seeds]
     others = [sustained(500.0, 1.3e7, seed) for seed in seeds]
     others.append(sustained(200.0, 0.65e7, seeds[0]))
-    spikes = [s for r in weak + others for s in initiation.spike_sites(*r)]
-    beyond = [s for s in spikes if s.compartment > 3]
-    # the AIS is compartments 2 and 3; nan where it has no upstroke
-    ais = [s.times[1:3][~np.isnan(s.times[1:3])] for s in beyond]
-    leads = [
-        v.min() - s.time for s, v in zip(beyond, ais, strict=True) if len(v)
-    ]
+    leads = []  # of a site beyond the AIS
+    for run in weak + others:
+        beyond = [s for s in initiation.spike_sites(*run) if s.compartment > 3]
+        rises = ais_rises(*run, beyond)
+        leads += [x - s.time for s, x in zip(beyond, rises, strict=True)]
+    own = [x for x in leads if not math.isnan(x)]
     shares = []
     for lead in (0.4, 0.6, 0.8, 1.0):
         found = [s for r in weak for s in initiation.spike_sites(*r, lead=lead)]
         shares.append(100 * initiation.site_fractions(found).distal)
     return [
-        *(*half, 1e3 * (first.times[4] - np.nanmin(first.times[1:3]))),
-        *(len(beyond), len(beyond) - len(leads)),
-        *(sum(x < 0.01 for x in leads), len(leads), *shares),
+        *(*half, 1e3 * (node - ais), len(leads), len(leads) - len(own)),
+        *(sum(x < 0.01 for x in own), len(own), *shares),
     ]
 
 
@@ -752,41 +773,35 @@ def detectors() -> Numbers:
 )
 def train_length() -> Numbers:
     """Trains of 50 and of 500 ms. Minutes: only with --only."""
-    falls: dict[tuple[int, str, float], float] = {}
+    falls: dict[str, dict[str, float]] = {"multi": {}, "two": {}}
     best = []
     scans = {
         "sine": resonance.spike_resonance_scan,
         "EPSG": resonance.epsg_resonance_scan,
     }
-    for i, cell in enumerate(CELLS[:2]):
+    for model, cell in zip(falls, CELLS[:2], strict=True):
         for name, fn in scans.items():
             short, long = (fn(cell, workers=1, dur=d) for d in (50.0, 500.0))
             after = dict(zip(long.freqs, long.thresholds, strict=True))
             for f, x in zip(short.freqs, short.thresholds, strict=True):
                 if f in after:  # the fine scans differ
-                    falls[i, name, float(f)] = -percent(after[f], x)
-            if i == 0:
+                    point = f"{model} {name} {f:g} Hz"
+                    falls[model][point] = -percent(after[f], x)
+            if model == "multi":
                 best += [short.f_best, long.f_best]
-    first = {k: x for k, x in falls.items() if k[0] == 0}
-    exception = falls.pop((1, "sine", 100.0))
-    second = {k: x for k, x in falls.items() if k[0] == 1}
-    least, most = (f(first, key=first.__getitem__) for f in (min, max))
-
-    def show(points: Any) -> str:
-        return ", ".join(f"{n} {f:g} Hz {x:.2g}%" for (_, n, f), x in points)
-
+    first, second = falls.values()
+    # the first of those that do not move, whatever the solver's last digits
+    least = min(first, key=lambda point: round(first[point], 1))
+    most = max(first, key=first.__getitem__)
+    points = ", ".join(f"{k} {x:.2g}%" for k, x in first.items())
     return [
-        *(first[least], first[most], exception, *best),
-        # "do not move", where the page gives whole percents
-        Implied(
-            f"2 compartments, the others: {show(second.items())}",
-            "0",
-            tuple(second.values()),
-        ),
-        Implied(
-            f"45 compartments: {show(first.items())}; least at {least[1:]}, "
-            f"most at {most[1:]}"
-        ),
+        {least: first[least]},
+        {most: first[most]},
+        second.pop("two sine 100 Hz"),
+        *best,
+        # where the page gives whole percents
+        Implied("the other 2-compartment trains do not move", "0", second),
+        Implied(f"the 45-compartment thresholds fall: {points}"),
     ]
 
 
@@ -796,7 +811,7 @@ SLOT = re.compile(r"\{(.+?)\}")
 # a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
 NUMBER = (
     r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
-    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?×\s?10)"
+    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?[×x]\s?10)"
 )
 
 
@@ -835,7 +850,7 @@ def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
 
 
 def verdict(
-    where: tuple[str, int], kind: str, old: str, new: float
+    where: tuple[str | int, ...], kind: str, old: str, new: float
 ) -> tuple[bool, bool, str]:
     """compare(), and the note to print; KNOWN excuses only its own values."""
     same, within = compare(kind, old, new)
@@ -847,15 +862,23 @@ def verdict(
     return same, False, f"OUTSIDE, and not KNOWN's {known.computed:g}"
 
 
-def compute(name: str) -> tuple[list[tuple[float, ...]], list[Implied]]:
+def by_point(value: Any) -> dict[str, float]:
+    """The computed values of one printed number; "" names a single one."""
+    if isinstance(value, tuple):
+        value = {f"value {k}": x for k, x in enumerate(value, 1)}
+    elif not isinstance(value, dict):
+        value = {"": value}
+    return {point: float(x) for point, x in value.items()}
+
+
+def compute(name: str) -> tuple[list[dict[str, float]], list[Implied]]:
     """One section's numbers, and what is implied (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
         found = SECTIONS[name][0]()
     implied = [x for x in found if isinstance(x, Implied)]
-    numbers = found[: len(found) - len(implied)]
-    return [tuple(map(float, np.atleast_1d(x))) for x in numbers], implied
+    return [by_point(x) for x in found[: len(found) - len(implied)]], implied
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -896,16 +919,18 @@ def main(argv: list[str] | None = None) -> None:
         record[name] = [{"note": x.text} for x in implied]
         old_new = [
             *zip(shown[name], new, strict=True),
-            *((("=", x.printed), x.values) for x in implied),
+            *((("=", x.printed), x.values or {}) for x in implied),
         ]
         for i, ((kind, old), values) in enumerate(old_new, 1):
-            for value in values:
-                same, passes, note = verdict((name, i), kind, old, value)
+            for point, value in values.items():
+                where = (name, i, point) if point else (name, i)
+                same, passes, note = verdict(where, kind, old, value)
                 total += 1
                 bad += not passes
                 record[name].append(
                     {
                         "number": i,
+                        "point": point,
                         "kind": kind,
                         "printed": old,
                         "computed": value,
@@ -913,7 +938,8 @@ def main(argv: list[str] | None = None) -> None:
                     }
                 )
                 if not same:
-                    print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
+                    at = " ".join(map(str, where))
+                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
     print(f"{total} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
