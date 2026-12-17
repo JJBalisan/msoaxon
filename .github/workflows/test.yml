@@ -360,7 +360,9 @@ jobs:
         run: |
           echo "## Coverage (pure Python + native, Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
-      - run: uv run coverage report --fail-under=95
+      # rerun-dropped.yml knows this step by its name
+      - name: Coverage is at least 95%
+        run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
         run: |
           echo "pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
