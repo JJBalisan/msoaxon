@@ -329,6 +329,50 @@ for compartments 1 to 45 except as listed here. Arguments and defaults:
 | `dendrite_klt_scale` | 1.0 | Multiplies dendritic g_KLT (`membrane`) |
 | New stimulus `EPSGbilateral` | EPSG at `input_node` at `start`, at `input_node2` at `stop`; also runs on the lumped 45-compartment model, but `two_cpt` rejects it | code |
 
+### NeuroML export (`scripts/export_neuroml.py`)
+
+`uv run scripts/export_neuroml.py --out-dir neuroml` writes the
+two-compartment model at its defaults (`"active-full"`, -68 mV, node 3, or
+`--node 5`) as NeuroML 2.3.1, with LEMS files for rest, a 1000 pA step and
+coincident EPSG pairs of 45 and 50 nS (#86). Every number and every time
+constant's formula is read from `constants.py` and `two.get_params`. The soma
+and the axon compartment are the two segments of one cell. Four rewrites, all
+exact in real arithmetic, fit the model to NeuroML's own types, so that only
+the five time constants need ComponentTypes: Na is two channels (m⁴h and m⁴);
+the frozen z is a factor of the KLT density; the resting currents move into
+the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
+(166.5 Ω·cm at node 3; 22,900 at node 5, where it is no real cytoplasm's). The
+M current, the axonal KHT, shifted Na midpoints and axonal input are not
+exported. The exporter raises `ValueError` for any field of `TwoCptParams` that
+it does not export and that is not at its default, including one it does not
+know. The exception is the six fields that the model's equations do not use
+(`couple12`, `couple21`, `gTot1`, `gTot2`, `tau1`, `tau2`), which it ignores. It
+also raises where a compartment's leak cannot carry its resting currents, as
+when it has none. A test fails
+when the model gains a field or a setting until the exporter is told about it.
+
+`tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
+1e-10 at random states, and the model's EPSG. With the `neuroml` dependency
+group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
+checks the schema and runs the files in EDEN 0.2.3, an independent simulator
+with a fixed time step, a first-order method and single precision. Largest
+difference from `mode="exact"` in the axon [mV]:
+
+| Node, protocol | 1 µs | 0.5 µs | 0.25 µs |
+|---|---|---|---|
+| 3, rest | 0.0013 | 0 | 0.0048 |
+| 3, 1000 pA step | 0.013 | 0.006 | 0.009 |
+| 3, pair of 45 nS, no spike | 0.26 | 0.13 | 0.07 |
+| 3, pair of 50 nS, spike | 5.7 | 2.9 | 1.5 |
+| 5, 1000 pA step | 0.011 | 0.005 | 0.008 |
+| 5, pair of 45 nS, spike | 17.5 | 9.2 | 4.9 |
+
+The spikes' differences shrink about in step with the time step, as a
+first-order method's do; they sit on the spike's steep rise. Rest and the step
+do not: they stay under 0.02 mV at every step, but both at node 3, and the step
+at node 5, grow again at 0.25 µs, which is consistent with single-precision
+rounding. The soma's largest is 0.24 mV at 1 µs.
+
 ### Stimuli
 
 | Stimulus | Parameters | Source |
