@@ -120,8 +120,8 @@ IRRELEVANT = {
         *("lateral", "medial"),
     },
 }
-# #246's gates are refused, and so are the presets that set them: CHANNELS
-# has constants' default gates only
+# #246's and #248's gates are refused, and so are the presets that set them:
+# CHANNELS has constants' default gates only
 REFUSED = {  # field: why, for the message
     "TwoCptParams": {
         "ih_vhalf": "shifted gates",
@@ -134,6 +134,7 @@ REFUSED = {  # field: why, for the message
         "kht_k": "another KHT slope",
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
+        "ih_two_gate": "two h gates",  # the subclass TwoGateParams's own
     },
     "Membrane": {
         "v_rest": "a rest that is not uniform",
@@ -150,6 +151,7 @@ REFUSED = {  # field: why, for the message
         "kht_k": "another KHT slope",
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
+        "two_gate": "two h gates",
     },
     "Morphology": {},
 }
@@ -162,7 +164,9 @@ def refuse_changed(x: object) -> None:
         x: A TwoCptParams, Membrane, Morphology or GateFits. A field that
             declares no default value counts as changed.
     """
-    kind = type(x).__name__
+    kind = next(  # TwoGateParams is checked as the TwoCptParams that it is
+        c.__name__ for c in type(x).__mro__ if c.__name__ in EXPORTED
+    )
     if isinstance(x, constants.GateFits):  # a NamedTuple
         defaults = x._field_defaults
     else:
