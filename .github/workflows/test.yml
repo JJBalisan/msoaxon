@@ -299,6 +299,14 @@ jobs:
         with:
           pattern: coverage-*
           path: coverage-data
+      # combine only warns about a file it can't read and skips an empty one, and
+      # two files alone can pass the gate: so each must hold data by itself
+      - name: Each data file can be read
+        run: |
+          for d in pure slow fast; do
+            echo "$d"
+            uv run coverage report --data-file="coverage-data/coverage-$d/.coverage" > /dev/null
+          done
       - run: uv run coverage combine coverage-data/coverage-{pure,slow,fast}/.coverage
       - name: Coverage summary
         run: |
