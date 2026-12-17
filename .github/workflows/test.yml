@@ -18,17 +18,21 @@ env:
 permissions:
   contents: read
 
-# A push to a pull request cancels the run of the commit it replaces (#230).
-# Every other run has a group of its own, so it is never cancelled, nor
-# dropped while it waits: GitHub keeps one waiting run per group, so a shared
-# key (a branch, a commit) would lose runs. A pull request's key is its ref
-# (refs/pull/N/merge), not github.event.pull_request.number: GitHub documents
-# that payload as empty for a pull request from a fork. The name is spelled
-# out because github.workflow is the caller's name in a called workflow. Keep
-# the four workflows with such a block in step.
+# A push to a pull request, and one to main, cancels the run of the commit it
+# replaces (#230). Every other run (nightly, or by hand, both through
+# nightly.yml) has a group of its own, so it is never cancelled, nor dropped
+# while it waits: GitHub keeps one waiting run per group, so a shared key would
+# lose runs. A pull request's key is its ref (refs/pull/N/merge), not
+# github.event.pull_request.number: GitHub documents that payload as empty for
+# a pull request from a fork. The name is spelled out because github.workflow,
+# like every github.* value, is the caller's in a called workflow.
+# parity-fixtures.yml, wheels.yml and wheels-macos.yml have the same block
+# without main, where they do not run on a push.
+# Don't rerun an older commit of main by hand: that cancels the newest one's
+# run.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   lint:
