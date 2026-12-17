@@ -901,7 +901,7 @@ def _dv(
 ) -> list[float]:
     """Computes the voltage derivatives alone: _rhs's first two entries.
 
-    For the settled stop, which needs only their signs. A copy of _rhs's
+    For the settled stop, which needs only these. A copy of _rhs's
     current terms in the same float order (see multi._dv for why not a
     shared helper); tests/test_settled.py checks the two agree bit for
     bit, so keep them in step.

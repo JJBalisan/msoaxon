@@ -1,6 +1,6 @@
 """The settled stop's voltage-only derivatives (multi._dv, two._dv).
 
-_solve.settled_event only needs the sign of every dV/dt, so the models give
+_solve.settled_event only needs every dV/dt, so the models give
 it a function that computes the voltage derivatives alone. It must return
 exactly the leading entries of the full right-hand side, bit for bit (same
 code, same float order), so the event and the stop time do not move.
@@ -221,7 +221,7 @@ def _old_settled_event(monkeypatch, n_v, calls):
 
     settled_event as it was before _dv: the event ignores the dv it is
     given and calls the rhs that _solve.integrate receives, keeping its
-    first n_v entries. Counts those calls in calls["n"].
+    first n_v entries (with #279's condition, as settled_event has it). Counts those calls in calls["n"].
     """
     holder = {}
     integrate = _solve.integrate
@@ -232,7 +232,7 @@ def _old_settled_event(monkeypatch, n_v, calls):
                 return -1.0
             calls["n"] += 1
             d = np.asarray(holder["rhs"](t, x)[:n_v])
-            return 1.0 if np.all(d < 0) else -1.0
+            return 1.0 if d[axon_col] <= d[0] and np.all(d < 0) else -1.0
 
         event.terminal = True
         event.direction = 1
