@@ -75,6 +75,7 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 "msoaxon/measure.py" = ["N803", "E741"]
 "msoaxon/coincidence.py" = ["N803", "E741"]
 "msoaxon/plotting.py" = ["N803", "N806"]
+"docs/quickstart.py" = ["T20"]  # an example for users: it prints
 # Scripts: the same MATLAB names, plus dendrites.py's per-check results named
 # after the docstring's checks A-G. They import matplotlib inside run(): pool
 # workers re-import the script, and only the main process draws
@@ -87,3 +88,4 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 "tests/**" = [
   "D", "ANN", "S101", "PLR", "ARG", "N806", "N812", "E741", "S603", "T20",
 ]
+"tests/reference/**" = ["N803"]

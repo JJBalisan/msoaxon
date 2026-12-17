@@ -122,9 +122,9 @@ _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
-# _warn_if_unstable's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, and the _contents of the
-# membrane each was reached for
+# _unstable_rest's verdicts (None or the warning's message), by
+# (Membrane.key, morph_key), oldest dropped first, and the _fast.backend and
+# the _contents of the membrane each was reached for
 _STABILITY: dict[tuple[Any, ...], str | None] = {}
 _STABILITY_OF: dict[tuple[Any, ...], tuple[Any, ...]] = {}
 _STABILITY_SIZE = 64
@@ -569,19 +569,21 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _warns_if_unknown(
-    build: Callable[..., "Membrane"],
-) -> Callable[..., "Membrane"]:
-    """Makes membrane() warn when it can't know what its morphology holds.
+def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
+    """Makes membrane() warn of what it built, at the caller's line.
 
+    That is an unstable rest, or a morphology whose settings are not known.
     Apart from membrane() itself, so that models can build a cell's
-    membrane once and warn each time the cell is used.
+    membrane once and warn each time the cell is used (#317).
     """
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> "Membrane":
         mem = build(*args, **kw)
         warn_if_unknown(mem.morph)
+        message = _unstable_rest(mem)
+        if message is not None:
+            _common.warn_outside(message, UnstableRestWarning)
         return mem
 
     return wrapper
@@ -1410,7 +1412,7 @@ def _scale_channels(
     )
 
 
-@_warns_if_unknown
+@_warns
 @_plain_numbers
 def membrane(
     v0: float,
@@ -1800,7 +1802,7 @@ def membrane(
             ),
             v_rest=v_rest,
         )
-    mem = Membrane(
+    return Membrane(
         # v0 is in the key because the leak reversals (vlk) are built from
         # it: without it, membrane(-60) and membrane(-68) would share a
         # pre-stimulus cache entry; axon_rest likewise
@@ -1857,12 +1859,9 @@ def membrane(
         fits=fits,
         g_m=g_m,
     )
-    if rebalance_rest:
-        _warn_if_unstable(mem, float(v0), axon_rest)
-    return mem
 
 
-# membrane() without its warning
+# membrane() without its warnings
 _silent_membrane = membrane.__wrapped__
 
 
@@ -2111,7 +2110,10 @@ def _solve_rest(
     def residual(u: np.ndarray) -> np.ndarray:
         """Returns dV/dt at the state the unknowns u describe."""
         x, mem = unpack(u)
-        return _dv(0.0, x, "none", None, 1, mem, morph)
+        rhs = _fast.quiet(mem, morph)
+        if rhs is None:
+            return _dv(0.0, x, "none", None, 1, mem, morph)
+        return rhs(x)[: morph.n]
 
     sol = optimize.root(
         residual,
@@ -2120,13 +2122,27 @@ def _solve_rest(
         options={"xtol": 1e-14},
     )
     x, mem = unpack(sol.x)
-    worst = np.abs(_rhs(0.0, x, "none", None, 1, (True,) * 6, mem, morph)).max()
+    worst = np.abs(_quiet_rhs(mem, morph)(x)).max()
     if not worst <= _REST_RESIDUAL:
         raise RuntimeError(
             f"no steady state for a rebalanced rest at v0={v0} mV "
             f"({sol.message}; largest derivative {worst:.3g})"
         )
     return x[: morph.n], mem.vlk
+
+
+def _quiet_rhs(
+    mem: Membrane | types.SimpleNamespace, morph: Morphology
+) -> Callable[[np.ndarray], np.ndarray]:
+    """Returns f(x) -> dx/dt with no input and every gate evolving.
+
+    The crate's where runs use it, else _rhs.
+    """
+    rhs = _fast.quiet(mem, morph)
+    if rhs is not None:
+        return rhs
+    active = (True,) * 6
+    return lambda x: _rhs(0.0, x, "none", None, 1, active, mem, morph)
 
 
 def _column_groups(pattern: sparse.csc_matrix) -> list[np.ndarray]:
@@ -2170,7 +2186,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     """
     morph = mem.morph
     x = initial_state(morph, mem, mem.key[0])
-    active = (True,) * 6
+    rhs = _quiet_rhs(mem, morph)
     pattern = sparse.csc_matrix(jac_sparsity(morph, mem))
     J = np.zeros((x.size, x.size))
     for cols in _column_groups(pattern):
@@ -2178,29 +2194,30 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
         up, down = x.copy(), x.copy()
         up[cols] += h
         down[cols] -= h
-        diff = _rhs(0.0, up, "none", None, 1, active, mem, morph) - _rhs(
-            0.0, down, "none", None, 1, active, mem, morph
-        )
+        diff = rhs(up) - rhs(down)
         for j, hj in zip(cols, h, strict=True):
             rows = pattern.indices[pattern.indptr[j] : pattern.indptr[j + 1]]
             J[rows, j] = diff[rows] / (2 * hj)
     return J, x
 
 
-def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
-    """Issues UnstableRestWarning if mem's rebalanced rest is unstable.
+def _unstable_rest(mem: Membrane) -> str | None:
+    """Returns UnstableRestWarning's message for mem, or None if none is due.
 
     The verdict is cached by the membrane's settings (key and morph_key),
-    for one state of its contents at a time, so rebuilding a
-    membrane, as _fast.self_check does on each call, skips the
-    eigenvalue problem; an unstable rest still warns every time.
+    for one state of its contents and one right-hand side (the crate's or
+    numpy's, _fast.backend) at a time, so rebuilding a membrane, as
+    _fast.self_check does on each call, skips the eigenvalue problem; an
+    unstable rest still warns every time.
 
     Args:
-        mem: A membrane built with rebalance_rest.
-        v0: The soma's rest [mV].
-        axon_rest: The axon's [mV].
+        mem: A membrane as membrane() built it, with the key it gave.
     """
-    key, contents = (mem.key, mem.morph_key), _contents(mem, jac=True)
+    v0, _, _, _, rebalanced, _, axon_rest, *_ = mem.key
+    if not rebalanced:
+        return None
+    key = mem.key, mem.morph_key
+    contents = (_fast.backend(), *_contents(mem, jac=True))
     if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
         if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
             oldest = next(iter(_STABILITY))
@@ -2208,9 +2225,7 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
             _STABILITY_OF.pop(oldest, None)
         _STABILITY[key] = _instability(mem, v0, axon_rest)
         _STABILITY_OF[key] = contents
-    message = _STABILITY[key]
-    if message is not None:
-        _common.warn_outside(message, UnstableRestWarning)
+    return _STABILITY[key]
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:

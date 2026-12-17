@@ -143,8 +143,16 @@ with `workers=1` the rows run in-process, and so do the quantity's own trials
 unless the quantity itself asks for more than one worker.
 
 ```python
-rows = msoaxon.batch(somatic.rheobase_current, [Two(), Two(node=5)], workers=2)
+import msoaxon
+from msoaxon import Two, somatic
+
+if __name__ == "__main__":
+    cells = [Two(), Two(node=5)]
+    rows = msoaxon.batch(somatic.rheobase_current, cells, workers=2)
 ```
+
+In a script, the `if __name__ == "__main__":` line is needed: the worker
+processes load the script again, and without it each would start `batch` too.
 
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts and in the same way in every mode. Times, amplitudes, potentials and time
@@ -632,18 +640,33 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11 and later). Download the one for your machine, or
-all of them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). A wheel works only with the msoaxon of
+the same version, so check out the release's tag too. In an empty folder:
 
 ```bash
-gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
+git clone --branch v1.13.0 https://github.com/JJBalisan/msoaxon
+cd msoaxon
+gh release download v1.13.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
 uv sync
-uv pip install --find-links wheels msoaxon-fast
+uv pip install --no-index --find-links wheels msoaxon-fast
 ```
 
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
-(use `uv sync --inexact`). The path source stays for development: it is what
+(use `uv sync --inexact`). `main` is ahead of the last release and its version
+ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
+wheel of another version msoaxon warns on import and runs in exact mode, as
+without the wheel (#325). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
+
+**From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
+--sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_fast-X.Y.Z.tar.gz`.
+Installing both compiles the crate, for a platform without a wheel; it needs
+cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
+`sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
+and runs msoaxon's tests from its unpacked package on 3.14.
+msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
+prototypes or the workflows. Tests marked `repository` need such files, or the
+git history, and skip there. Neither package is on a release or on PyPI.
 
 **On PyPI (prepared, not yet enabled).** The `publish` job in
 `.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
@@ -678,9 +701,9 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `mode` | Right-hand side |
 |---|---|
 | `"exact"` | `multi._rhs`, the numpy reference |
-| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing |
-| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing |
-| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed, else `"exact"` (silently) |
+| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing or of another version |
+| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing or of another version |
+| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed and of msoaxon's own version, else `"exact"` (silently; importing msoaxon warned if the versions differ) |
 
 `MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
 worker processes included (pools hand their workers the parent's setting).
@@ -896,8 +919,10 @@ arrives: with no input at node 13 at −58 mV, exact stays at −58 mV and nativ
 at −71.7 mV by 15 ms, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in
 exact mode and never rises in native. Neither is a resting cell's response, so
 `two_cpt` issues `UnstableRestWarning` in every mode, as `multi.membrane` does
-for a rest it rebalances. The check is a Jacobian by central differences, cached
-by the parameters' values. Searches that run in a worker pool warn in the
+for a rest it rebalances. A function that takes a `Two` warns for each of its
+runs, and one that takes a `Multi` once a call, at the line that calls it. The
+check is a Jacobian by central differences, cached by the parameters' values.
+Searches that run in a worker pool warn in the
 workers; `process_pool` hands them the filters for msoaxon's warnings that are
 set when the pool is made, so `warnings.simplefilter("ignore",
 msoaxon.UnstableRestWarning)` before it silences them too.
@@ -976,6 +1001,14 @@ the published ones.
 through scipy, so they become a right-hand-side-only comparison;
 `tests/test_golden.py`'s exact `t_last ==` holds because native lands on
 `t_end`.
+
+**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays when the
+exact paths go: both models' equations in numpy and a short scipy loop, for the
+tests alone. `tests/test_reference.py` compares native mode with it: rates,
+rests, leaks and eigenvalues to the last bit, runs and thresholds within the
+tolerances above. A new model setting is written in both; a test names any
+setting that the reference lacks. On Linux x86_64 the bitwise tests need
+numpy's AVX-512 functions off (the test file says how).
 
 **Reproduced from Python, to the bit where it is tested:** the not-a-knot
 `CubicSpline` of `spike_amplitude` (scipy's `dgtsv` slopes and libm `pow`
@@ -1824,7 +1857,8 @@ than the spike.
   the steady state with a root solver (the soma's leak reversal holds it at
   `v0` exactly) and the run starts there. It also linearises the model at that
   rest and issues `multi.UnstableRestWarning` when the leading eigenvalue has
-  a positive real part, naming the compartments the growing mode lives in.
+  a positive real part, naming the compartments the growing mode lives in. A
+  `Multi` with such a membrane warns each time a function uses it.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
 - Gate knobs (#82), for the cell-to-cell diversity along the frequency map
@@ -2643,8 +2677,8 @@ input resistances and is not used.
 
 #### L/d 60 against 120
 
-L/d is internode length over the axon's inner diameter; the default is 152. Issue
-#81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
+L/d is internode length over the axon's inner diameter; the default is 152.
+Issue #81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
 [doi](https://doi.org/10.1073/pnas.1702290114), of which only the abstract was read
 here). Each value is reached in two ways: by the length at the default diameter,
 and by the diameter at the default length.
