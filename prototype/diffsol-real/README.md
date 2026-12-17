@@ -3,7 +3,8 @@
 Experiment E1 of #28 (PR #104): replays a captured `mso_axon` case under
 diffsol 0.18 and times the integrator alone, with no pyo3. It includes
 `rust/msoaxon-core/src/core.rs` by `#[path]`, so every change to `core.rs` compiles into
-it; `REPORT.md` has the findings and the method.
+it, and the files it needs in the same way; `REPORT.md` has the findings and the
+method.
 
 ## In CI
 

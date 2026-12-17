@@ -14,7 +14,7 @@ needs_ext = pytest.mark.skipif(
 )
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
-FIXED = ("KHURANA_2012_H",)
+FIXED = ("KHURANA_2012_H", "KO_2016_H")
 NONE = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
 
 
@@ -72,7 +72,7 @@ def test_the_documented_resting_conductances():
             P = _params(v0, **(getattr(two, name) if name else {}))
             h = P.gh1 * C.ainf(v0, P.ih_vhalf, P.ih_k)
             got[name, v0] = round((1 - C.H_FRAC[0]) * P.gTot1 + h)
-    assert list(got.values()) == [99, 99, 114, 92]
+    assert list(got.values()) == [99, 99, 114, 92, 101, 82]
 
 
 @pytest.mark.parametrize("name", FIXED)

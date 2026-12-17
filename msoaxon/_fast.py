@@ -297,6 +297,8 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     if mem is None:
         return gating
     _set_fits(gating, mem)
+    if mem.fits.e_h is not None:
+        gating["v_h"] = mem.fits.e_h
     q, qa = float(mem.rate), float(mem.ih_rate)
     gating["minf_v"] = float(mem.na_act_vhalf)
     gating["minf_k"] = float(mem.na_act_k)
@@ -336,6 +338,35 @@ def _set_fits(
         gating["kht_power"] = fits.kht_power
     if fits.kht_tau:  # tau * (0 / (...) + 1), constants.taup's constant
         gating.update(taup_temp=fits.kht_tau, taup_num=0.0, taup_c=1.0)
+
+
+def _axon_h(
+    curve: tuple[float, float] | None,
+) -> dict[str, tuple[int, float, float]]:
+    """Returns the axon's own h curve for the Rust side, or nothing (#246).
+
+    Args:
+        curve: GateFits.ih_axon.
+
+    Returns:
+        {"axon_h": (multi.N, constants.ainf's vhalf, its k)}: the axon is
+        compartments 1 to N - 1, 0-based.
+    """
+    if curve is None:
+        return {}
+    n = importlib.import_module("msoaxon.multi").N
+    return {"axon_h": (n, -curve[0], 1.0 / curve[1])}
+
+
+def _two_gate(
+    two_gate: constants.TwoGateH | None, q: float = 1.0
+) -> dict[str, tuple[object, ...]]:
+    """Returns Rust's two_gate_h keyword (#248): none for one h gate."""
+    if two_gate is None:
+        return {}
+    share, *taus = two_gate
+    taus = [(tau.num / q, *tau[1:]) for tau in taus]
+    return {"two_gate_h": (share, *taus)}
 
 
 def build(
@@ -916,6 +947,8 @@ def _build(
         active=tuple(bool(a) for a in active),
         gating=_gating(mem),
         g_m=None if mem.g_m is None else _f64(mem.g_m),
+        **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
+        **_axon_h(mem.fits.ih_axon),
         **stim,
     )
 
@@ -993,9 +1026,12 @@ def _build_two(
         )
     gating = _gating()
     _set_fits(gating, params)
+    numbers = dataclasses.asdict(params)
+    numbers.pop("ih_two_gate", None)  # two.TwoGateParams: a keyword instead
     return _ext.TwoCptRhs(
-        params={k: float(v) for k, v in dataclasses.asdict(params).items()},
+        params={k: float(v) for k, v in numbers.items()},
         gating=gating,
+        **_two_gate(params.ih_two_gate),
         **stim,
     )
 
