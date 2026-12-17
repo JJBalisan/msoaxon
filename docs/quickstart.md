@@ -55,7 +55,7 @@ peak: soma -51.1 mV, axon -22.1 mV
 small part of it reaches the soma. That is why msoaxon looks at the axon: it
 counts a spike when the axon rises 10 mV above the soma.
 
-**Units** are mV, ms, pA and nS everywhere.
+**Units** are mV, ms, pA and nS. Lengths of the axon are in µm.
 
 **Counting:** compartments count from 1, as in MATLAB, but Python counts the
 columns of `x` from 0. So compartment 3 is `x[:, 2]`, where MATLAB has `x(:, 3)`.
@@ -118,12 +118,13 @@ print(f"rheobase, changed cell: {somatic.rheobase_current(changed):.0f} pA")
 ```
 
 ```text
-rheobase, changed cell: XXXX pA
+rheobase, changed cell: 1957 pA
 ```
 
-`"rebalance_rest": True` keeps the resting voltage at -68 mV. Without it, a
-change of the channels can also move the resting voltage, and then you would see
-two effects at once.
+This cell fires at about half the current. `"rebalance_rest": True` keeps the
+resting voltage at -68 mV. Without it, a change of the channels can also move the
+resting voltage (here to about -66 mV), and then you would see two effects at
+once.
 
 ## Where to go next
 

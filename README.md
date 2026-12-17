@@ -43,13 +43,10 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 2956 pA
 ```
 
-The [quickstart](docs/quickstart.md) explains this step by step, also if you only
-know MATLAB. [PYTHON.md](PYTHON.md) has the details: validation, the Rust modes,
-calibration presets, the somatic spike, the coincidence window and benchmarks.
-
-The comparison of the two models began in 2019 as MATLAB code. In 2026 it was
-ported to Python, the `msoaxon` package, which is now the reference: its results
-are pinned by the golden traces in `tests/`. The `.m` files stay as the history.
+The [quickstart](docs/quickstart.md) goes through a first spike, the thresholds
+and a changed cell step by step; you need no Python experience.
+[PYTHON.md](PYTHON.md) has the details: validation, the Rust modes, calibration
+presets, the somatic spike, the coincidence window and benchmarks.
 
 ## Installing and testing
 
@@ -79,7 +76,11 @@ GitHub release instead of using cargo, is under "Fast mode" there.
 
 ## The MATLAB files
 
-They are unchanged from 2019 and no longer have to match the Python.
+The comparison of the two models began in 2019 as MATLAB code (`msoAxon.m` and
+`TwoCpt.m`). In 2026 it was ported to Python, the `msoaxon` package, which is
+now the reference: its results are pinned by the golden traces in `tests/`. The
+MATLAB files stay as the history. They are unchanged from 2019 and no longer
+have to match the Python.
 
 | File | What it did | Python |
 |---|---|---|

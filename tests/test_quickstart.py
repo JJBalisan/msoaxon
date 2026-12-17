@@ -1,9 +1,11 @@
 """docs/quickstart and README's example run and print what the pages show."""
 
+import ast
 import pathlib
 import re
 
 import matplotlib.pyplot as plt
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -13,32 +15,47 @@ def blocks(page, language):
     return re.findall(rf"^```{language}\n(.*?)^```$", text, re.M | re.S)
 
 
-def printed_by(code, capsys):
-    exec(compile(code, "example", "exec"), {})  # noqa: S102 -- our own page
-    return capsys.readouterr().out
+def quickstart():
+    """The file's code, and the output the page shows for each print."""
+    code = (ROOT / "docs" / "quickstart.py").read_text(encoding="utf-8")
+    return code, blocks("docs/quickstart.md", "text")
 
 
-def test_the_quickstart_prints_what_its_page_shows(
-    capsys, monkeypatch, tmp_path
+def readme():
+    (code,) = blocks("README.md", "python")
+    (shown,) = blocks("README.md", "text")
+    return code, shown.splitlines(keepends=True)
+
+
+def prints(node):
+    calls = (n.func for n in ast.walk(node) if isinstance(n, ast.Call))
+    return any(isinstance(f, ast.Name) and f.id == "print" for f in calls)
+
+
+# One result per test: without Rust a whole example takes 20 s or more, and a
+# test may take 30 (check_durations.py).
+@pytest.mark.parametrize("number", range(4))
+@pytest.mark.parametrize("example", [quickstart, readme])
+def test_an_example_prints_what_its_page_shows(
+    example, number, capsys, monkeypatch
 ):
-    monkeypatch.chdir(tmp_path)
+    code, shown = example()
+    tree = ast.parse(code)
+    results = [node for node in tree.body if prints(node)]
+    assert len(results) == len(shown) == 4
+    results.remove(results[number])  # leave out the others
+    tree.body = [node for node in tree.body if node not in results]
     drawn = []
     monkeypatch.setattr(plt, "savefig", drawn.append)
-    code = (ROOT / "docs" / "quickstart.py").read_text(encoding="utf-8")
-    shown = "".join(blocks("docs/quickstart.md", "text"))
-    assert printed_by(code, capsys) == shown
-    assert drawn == ["first_spike.png"]
-    plt.close()
+    plt.switch_backend("agg")  # no window
+    exec(compile(tree, "example", "exec"), {})  # noqa: S102 -- our own page
+    plt.close("all")
+    assert capsys.readouterr().out == shown[number]
+    assert drawn == (["first_spike.png"] if example is quickstart else [])
 
 
 def test_the_quickstarts_page_and_file_have_the_same_code():
-    file = (ROOT / "docs" / "quickstart.py").read_text(encoding="utf-8")
+    code, _ = quickstart()
     page = "".join(blocks("docs/quickstart.md", "python"))
-    lines = [line for line in file.splitlines() if line]
+    lines = [line for line in code.splitlines() if line]
     assert lines[1:] == [line for line in page.splitlines() if line]
-
-
-def test_readmes_example_prints_what_it_shows(capsys):
-    (code,) = blocks("README.md", "python")
-    (shown,) = blocks("README.md", "text")
-    assert printed_by(code, capsys) == shown
