@@ -125,11 +125,11 @@ def test_a_quote_has_the_page_s_words_beside_its_numbers(tn, quote):
 def run(tn, tmp_path, monkeypatch, capsys):
     """Runs main() on a page with one number; (exit status, printed)."""
 
-    def go(old, new, kind="nS", known=None, args=(), native=()):
+    def go(old, new, kind="nS", known=None, args=(), native=(), sections=None):
         (tmp_path / "PYTHON.md").write_text(f"It is {old} nS.", "utf-8")
         monkeypatch.setattr(tn, "REPO", tmp_path)
         section = {"one": (lambda: [new], (f"is {{{kind}}} nS",))}
-        monkeypatch.setattr(tn, "SECTIONS", section)
+        monkeypatch.setattr(tn, "SECTIONS", sections or section)
         monkeypatch.setattr(tn, "KNOWN", known or {})
         monkeypatch.setattr(tn, "NATIVE_ONLY", set(native))
         status = 0
@@ -201,10 +201,72 @@ def test_native_only_sections_are_skipped_by_name_in_exact_mode(
     run, monkeypatch
 ):
     monkeypatch.setenv("MSOAXON_MODE", "exact")
-    status, out = run("48.01", 99.0, args=["--mode", "exact"], native=["one"])
+    quote = ("is {nS} nS",)
+    both = {"one": (lambda: [99.0], quote), "two": (lambda: [48.01], quote)}
+    exact = ["--mode", "exact"]
+    status, out = run("48.01", None, args=exact, native=["one"], sections=both)
     assert status == 0
     assert "skipped, about native mode only: one" in out
-    assert run("48.01", 99.0, args=["--mode", "exact"])[0] == 1
+    assert "1 numbers, 0 outside" in out
+    assert run("48.01", 99.0, args=exact)[0] == 1
+    # a run that skips all it has compared nothing
+    status, out = run("48.01", 48.01, args=exact, native=["one"])
+    assert status == 1
+    assert "nothing was compared" in out
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast"])
+def test_a_section_the_mode_cannot_run_is_refused_by_name(tn, mode, capsys):
+    """It was skipped, and the run ended with 0 numbers and exit 0."""
+    for names in (["native_digits"], ["cell_values", "unstable_rests"]):
+        with pytest.raises(SystemExit, match="2"):
+            tn.main(["--mode", mode, "--only", *names])
+        assert "native mode only" in capsys.readouterr().err
+
+
+def test_a_section_compares_its_count(tn, run, monkeypatch):
+    assert set(tn.COUNTS) == set(tn.SECTIONS)
+    for count, expected in ((2, 0), (1, 1), (3, 1)):
+        monkeypatch.setattr(tn, "COUNTS", {"one": count})
+        status, out = run("48.01", (48.01, 48.01))
+        assert status == expected
+        assert ("one: 2 values compared, not" in out) == bool(expected)
+
+
+def test_a_number_without_a_value_fails_the_run(run):
+    for nothing in ({}, ()):
+        status, out = run("48.01", nothing)
+        assert status == 1
+        assert "one 1: nothing computed: OUTSIDE" in out
+
+
+def test_extremes_refuse_a_missing_value(tn):
+    """min() and max() pass over a nan that is not the first."""
+    assert (tn.smallest([2, 1, 3]), tn.largest(x for x in (2, 1, 3))) == (1, 3)
+    for values in ([], [1.0, float("nan")], [float("inf"), 1.0]):
+        for fn in (tn.finite, tn.smallest, tn.largest):
+            with pytest.raises(ValueError, match="missing"):
+                fn(values)
+
+
+def test_crossing_needs_a_curve_through_the_value(tn):
+    assert tn.crossing(1.5, [1, 2], [10, 20], [3, 5]) == [15, 4]
+    for x in ([1, 1.4], [2, 1], [1, 3, 2]):
+        with pytest.raises(ValueError, match="no single crossing"):
+            tn.crossing(1.5, x, x)
+    with pytest.raises(ValueError, match="missing"):
+        tn.crossing(1.5, [1, 2], [1, float("nan")])
+
+
+def test_a_rest_that_could_not_be_computed_stops_the_section(tn, monkeypatch):
+    """A nan is neither above 0 nor at most 0, so it was in no list."""
+    monkeypatch.setattr(tn, "params", lambda v0=-68.0, node=3, **_: (v0, node))
+    values = {(-62.0, 30): float("nan")}
+    monkeypatch.setattr(
+        tn.two, "_leading_eigenvalue", lambda p, _: values.get(p, p[1] - 20.0)
+    )
+    with pytest.raises(ValueError, match="missing"):
+        tn.unstable_rests()
 
 
 def test_the_quick_run_agrees_with_the_page(tn, tmp_path):

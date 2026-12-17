@@ -9,7 +9,9 @@ are read from PYTHON.md; only KNOWN, and the fixed numbers inside the quotes,
 repeat any. It prints every number that the models now print differently. A
 number may differ from the computed one by its kind's tolerance (KINDS) plus
 half a unit of its last digit; a bound is taken literally. The exit status is
-1 if one is further off, and the script stops if a quote is not on the page.
+1 if one is further off, if nothing was computed for one, or if a section
+compares more or fewer than its count; the script stops if a quote is not on
+the page, or if a value that a smallest or a largest is taken of is missing.
 KNOWN holds the numbers that are further off and wait for a decision, each for
 one printed and one computed value only.
 
@@ -33,7 +35,7 @@ import pathlib
 import re
 import sys
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -87,19 +89,67 @@ MYOGA = (0.1, 0.3)  # ms
 # a tuple, or a dict by point, where one printed number stands for several
 Numbers = Sequence[float | tuple[float, ...] | dict[str, float]]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
+COUNTS: dict[str, int] = {}  # how many values each section compares
 NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
 
-def quotes(*texts: str, native: bool = False) -> Callable[..., Any]:
-    """Registers a section: its quotes, and the function that computes them."""
+def quotes(*texts: str, count: int, native: bool = False) -> Callable[..., Any]:
+    """Registers a section: its quotes, and the function that computes them.
+
+    Args:
+        *texts: The quotes.
+        count: How many values it compares, all points of a number counted.
+        native: Whether its text is about native mode alone.
+    """
 
     def register(fn: Callable[[], Numbers]) -> Callable[[], Numbers]:
         SECTIONS[fn.__name__] = fn, texts
+        COUNTS[fn.__name__] = count
         if native:
             NATIVE_ONLY.add(fn.__name__)
         return fn
 
     return register
+
+
+def finite(values: Iterable[float]) -> list[float]:
+    """The values, if there are any and none is missing.
+
+    min(), max() and a comparison pass over a nan without a word, so every
+    value that one of them decides on comes through here.
+
+    Raises:
+        ValueError: If there are none, or one is not finite.
+    """
+    found = list(values)
+    if not found or not all(math.isfinite(x) for x in found):
+        raise ValueError(f"a value is missing: {found}")
+    return found
+
+
+def smallest(values: Iterable[float]) -> float:
+    """The smallest of finite()."""
+    return min(finite(values))
+
+
+def largest(values: Iterable[float]) -> float:
+    """The largest of finite()."""
+    return max(finite(values))
+
+
+def crossing(
+    at: float, x: Sequence[float], *curves: Sequence[float]
+) -> list[float]:
+    """Each curve where x is `at`.
+
+    Raises:
+        ValueError: If a value is missing, or x does not rise through `at`;
+            np.interp would give an end or any number then.
+    """
+    x, *curves = (finite(values) for values in (x, *curves))
+    if not (x[0] <= at <= x[-1] and (np.diff(x) > 0).all()):
+        raise ValueError(f"no single crossing of {at} in {x}")
+    return [float(np.interp(at, x, y)) for y in curves]
 
 
 def script(name: str) -> Any:
@@ -145,6 +195,7 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
     "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
     "which settles at {mV} mV",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
+    count=9,
 )
 def cell_values() -> Numbers:
     """The code examples' values, and the default cell's drift from v0."""
@@ -166,6 +217,7 @@ def cell_values() -> Numbers:
     "as in `scripts/kv7_deprivation.py` | +{mV} mV | {pA} pA |",
     "Jing et al. 2025, Table 1 | {mV} mV | {pA} pA |",
     "The rebalanced control has {mV} mV and {pA} pA (native mode",
+    count=6,
 )
 def deprived_ais() -> Numbers:
     """The exporter's Kv7 variants: the AIS's leak reversal, the rheobase."""
@@ -193,6 +245,7 @@ def deprived_ais() -> Numbers:
     "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}. The golden "
     "tolerance",
     native=True,
+    count=13,
 )
 def native_digits() -> Numbers:
     """Native mode's side of the comparison with exact mode."""
@@ -225,6 +278,7 @@ def native_digits() -> Numbers:
     "{=} at −65 mV, at +{=} /ms",
     "native is at {mV} mV by 15 ms",
     native=True,
+    count=15,
 )
 def unstable_rests() -> Numbers:
     """The two-compartment rests: leading eigenvalues by v0 and node."""
@@ -233,6 +287,7 @@ def unstable_rests() -> Numbers:
         for v in (-68.0, -65.0, -62.0, -60.0, -58.0, -55.0, -50.0)
         for node in range(2, 46)
     }
+    finite(lead.values())
     grows = {k: x for k, x in lead.items() if x > 0}
     steady = [x for x in lead.values() if x <= 0]
     least = min(grows, key=grows.__getitem__)
@@ -240,11 +295,11 @@ def unstable_rests() -> Numbers:
     t, x = msoaxon.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
     return [
         lead[-68.0, 45],
-        *(min(n for v, n in grows if v == at) for at in (-65, -62)),
-        tuple(min(n for v, n in grows if v == at) for at in (-60, -58)),
+        *(smallest(n for v, n in grows if v == at) for at in (-65, -62)),
+        tuple(smallest(n for v, n in grows if v == at) for at in (-60, -58)),
         *(lead[-58.0, n] for n in (6, 13, 45)),
         *(lead[v, 4] for v in (-55.0, -50.0)),
-        *(max(steady), min(steady), least[1], grows[least]),
+        *(largest(steady), smallest(steady), least[1], grows[least]),
         np.interp(15.0, t, x[:, 1]),
     ]
 
@@ -257,6 +312,7 @@ def unstable_rests() -> Numbers:
     "`gNa1` {=} against {=} nS, {=}×; `gKLT1` {=}×; `gh1` {=}×), so its",
     "this one is {=} pF against {=} pF, coupled by {=} nS",
     "about {=}× the available somatic Na that was measured",
+    count=14,
 )
 def two_parameters() -> Numbers:
     """Conductances and capacitances that two.get_params derives."""
@@ -292,6 +348,7 @@ def two_parameters() -> Numbers:
     "where 119 nS gives a pair threshold of {nS} nS",
     "barely matters ({nS} nS and {pA} pA at `gKHT=0` against {nS} nS and {pA} "
     "pA at the",
+    count=24,
 )
 def axonal_na() -> Numbers:
     """The calibrated axonal Na, and the thresholds around it."""
@@ -317,7 +374,7 @@ def axonal_na() -> Numbers:
         *(
             *out,
             out[5],
-            max(miss),
+            largest(miss),
             out[1],
             threshold(at58),
             high,
@@ -335,6 +392,7 @@ def axonal_na() -> Numbers:
     "the threshold at (0.1, 0.1) does fall ({nS} nS at 2e4 nS)",
     "runs from `couple12` {=} at `couple21` 0.1 to {=} at 0.775, with "
     "g_Na^ref from {=} to {=} nS along it",
+    count=7,
 )
 def coupling() -> Numbers:
     """The coupling plane's ends, and the contour of the 45-cpt window."""
@@ -358,10 +416,8 @@ def coupling() -> Numbers:
             width = window(Two(params={**knobs, "gNa2": g_na}))
             points.append((width, forward, np.log(g_na)))
         width, forward, log_g = zip(*points, strict=True)
-        at = reference.MULTI_WINDOW_US
-        contour.append(
-            (np.interp(at, width, forward), np.exp(np.interp(at, width, log_g)))
-        )
+        c12, log_g = crossing(reference.MULTI_WINDOW_US, width, forward, log_g)
+        contour.append((c12, math.exp(log_g)))
     (c_low, g_low), (c_high, g_high) = contour
     ends = [weak(0.1, 1e4), weak(0.2, 1e4), weak(0.1, 2e4)]
     return [*ends, c_low, c_high, g_low, g_high]
@@ -455,12 +511,27 @@ def compute(name: str) -> list[dict[str, float]]:
         return [by_point(x) for x in SECTIONS[name][0]()]
 
 
+def incomplete(name: str, compared: list[dict[str, Any]]) -> int:
+    """Prints and counts what a section should have compared and did not."""
+    _, texts = SECTIONS[name]
+    slots = range(1, 1 + sum(len(SLOT.findall(q)) for q in texts))
+    gaps = sorted(set(slots) - {x.get("number") for x in compared})
+    for i in gaps:
+        print(f"{name} {i}: nothing computed: OUTSIDE")
+    values = sum("computed" in x for x in compared)
+    if values == COUNTS.get(name, values):
+        return len(gaps)
+    print(f"{name}: {values} values compared, not {COUNTS[name]}: OUTSIDE")
+    return len(gaps) + 1
+
+
 def main(argv: list[str] | None = None) -> None:
     """Computes the sections, compares them with the page and saves both.
 
     Raises:
         SystemExit: 1 if a number is outside its tolerance and is not what
-            KNOWN has for it.
+            KNOWN has for it, or if a section did not compare its COUNTS;
+            2 if --only names a section that the mode cannot run.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -479,6 +550,8 @@ def main(argv: list[str] | None = None) -> None:
     names = a.only or (["two_parameters"] if a.quick else list(SECTIONS))
     mode = _fast.effective(a.mode)
     if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
+        if a.only:
+            ap.error(f"mode={mode} cannot run {left}: native mode only")
         print(f"skipped, about native mode only: {', '.join(left)}")
         names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
@@ -511,6 +584,10 @@ def main(argv: list[str] | None = None) -> None:
                 if not same:
                     at = " ".join(map(str, where))
                     print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
+        bad += incomplete(name, record[name])
+    if not total:
+        print("nothing was compared")
+        bad += 1
     print(f"{total} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
