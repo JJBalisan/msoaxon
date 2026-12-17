@@ -88,3 +88,4 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 "tests/**" = [
   "D", "ANN", "S101", "PLR", "ARG", "N806", "N812", "E741", "S603", "T20",
 ]
+"tests/reference/**" = ["N803"]

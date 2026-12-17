@@ -180,7 +180,7 @@ def test_the_stability_check_sees_it(monkeypatch):
     )
     seen = []
     monkeypatch.setattr(
-        multi, "_warn_if_unstable", lambda mem, *_: seen.append(mem.fits)
+        multi, "_unstable_rest", lambda mem: seen.append(mem.fits)
     )
     multi.membrane(-68.0, rebalance_rest=True, **BOTH)
     assert [f.ih_axon for f in seen] == [AXON]

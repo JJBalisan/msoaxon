@@ -202,7 +202,8 @@ pub fn crossing<E>(
 /// `_bisect.smallest_crossing`: `smallest_firing` with the bisection
 /// replaced by prediction. Steps down from `guess` (`descent` first, then
 /// halving) while everything spikes, up (to the prediction, between
-/// `MIN_STEP_UP` and 2x) while nothing does, inf past `ceiling`, then
+/// `MIN_STEP_UP` and 2x) while nothing does, trying `ceiling` itself before
+/// giving up with inf (#299; a `guess` above it gives inf at once), then
 /// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
 /// spikes.
 pub fn smallest_crossing<E>(
@@ -224,7 +225,11 @@ pub fn smallest_crossing<E>(
     let (lo, hi) = loop {
         match (lo, hi) {
             (Some(l), Some(h)) => break (l, h),
-            _ if x > ceiling => return Ok(f64::INFINITY),
+            _ if x > ceiling => match lo {
+                // the threshold may lie between lo and the ceiling
+                Some(l) if l < ceiling => x = ceiling,
+                _ => return Ok(f64::INFINITY),
+            },
             _ => {}
         }
         let (spiked, peak) = respond(x)?;

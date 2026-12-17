@@ -12,14 +12,15 @@ Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 
 import dataclasses
 import functools
+import inspect
 import math
 import warnings
 from collections.abc import Callable
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 
-from msoaxon import _common, _fast, _solve, constants as C, synaptic
+from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -116,9 +117,9 @@ RTOL = 1e-8
 ATOL = 1e-8
 MAX_STEP = 0.1  # [ms]
 
-# _warn_if_unstable's leading eigenvalues [1/ms], by the parameters' values,
-# oldest dropped first. The warning's text is made per run, since two nodes
-# can share parameter values.
+# _warn_if_unstable's leading eigenvalues [1/ms], by _fast.backend and the
+# parameters' values, oldest dropped first. The warning's text is made per run,
+# since two nodes can share parameter values.
 _STABILITY: dict[tuple[object, ...], float] = {}
 _STABILITY_SIZE = 64
 # A leading eigenvalue above this counts as unstable [1/ms]. Stable rests lead
@@ -1017,11 +1018,14 @@ def get_params(
         ),
         h=(gh, h1, h2, model_type),
     )
+    node, input_node = (
+        _checks.whole("node", node),
+        _checks.whole("input_node", input_node),
+    )
     # every conductance and capacitance below is a multiple of 1 / r1 and
     # tau_est, so a zero or an infinity in either leaves nothing to run
-    _finite("v0", v0)
-    _finite("r1", r1, "> 0")
-    _finite("tau_est", tau_est, "> 0")
+    for known in (("v0", v0), ("r1", r1, "> 0"), ("tau_est", tau_est, "> 0")):
+        _finite(*known)
     if gC is not None and r1 != R1_DEFAULT:
         raise ValueError(
             "pass gC or r1, not both: gC fixes the input resistance"
@@ -1436,7 +1440,9 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
     )
 
 
-def _leading_eigenvalue(P: TwoCptParams, s: _common.Stimulus) -> float:
+def _leading_eigenvalue(
+    P: TwoCptParams, s: _common.Stimulus, mode: str | None = None
+) -> float:
     """Returns the largest real part of the rest's eigenvalues [1/ms].
 
     Central differences of the quiet right-hand side at the starting
@@ -1446,40 +1452,46 @@ def _leading_eigenvalue(P: TwoCptParams, s: _common.Stimulus) -> float:
     Args:
         P: The parameters.
         s: The stimulus settings, which a quiet right-hand side ignores.
+        mode: The run's mode, which selects the right-hand side; None
+            follows MSOAXON_MODE.
     """
     x0 = initial_state(P)
+    rhs = _fast.quiet_two(P, mode) or (lambda x: _rhs(0.0, x, P, "none", s))
     J = np.empty((x0.size, x0.size))
     for j in range(x0.size):
         h = 1e-6 * max(1.0, abs(x0[j]))
         up, down = x0.copy(), x0.copy()
         up[j] += h
         down[j] -= h
-        diff = np.subtract(
-            _rhs(0.0, up, P, "none", s), _rhs(0.0, down, P, "none", s)
-        )
-        J[:, j] = diff / (2 * h)
+        J[:, j] = np.subtract(rhs(up), rhs(down)) / (2 * h)
     return float(np.linalg.eigvals(J).real.max())
 
 
 def _warn_if_unstable(
-    P: TwoCptParams, s: _common.Stimulus, node: int, v0: float
+    P: TwoCptParams,
+    s: _common.Stimulus,
+    node: int,
+    v0: float,
+    mode: str | None = None,
 ) -> None:
     """Issues UnstableRestWarning if two_cpt's starting state is unstable.
 
-    The verdict is cached by the parameters' values, so a search's runs
-    skip the eigenvalue problem; an unstable rest still warns every time.
+    The verdict is cached by the parameters' values and by whose right-hand
+    side gave it, so a search's runs skip the eigenvalue problem; an
+    unstable rest still warns every time.
 
     Args:
         P: The parameters.
         s: The stimulus settings.
         node: The node the axon compartment stands for.
         v0: The resting potential [mV].
+        mode: The run's mode, or None (_leading_eigenvalue).
     """
-    key = tuple(vars(P).values())
+    key = (_fast.backend(mode), *vars(P).values())
     if key not in _STABILITY:
         if len(_STABILITY) >= _STABILITY_SIZE:
             _STABILITY.pop(next(iter(_STABILITY)))
-        _STABILITY[key] = _leading_eigenvalue(P, s)
+        _STABILITY[key] = _leading_eigenvalue(P, s, mode)
     lead = _STABILITY[key]
     if lead > _UNSTABLE_ABOVE:
         warnings.warn(
@@ -1491,6 +1503,31 @@ def _warn_if_unstable(
             _common.UnstableRestWarning,
             stacklevel=3,
         )
+
+
+_REST_KW = frozenset(inspect.signature(get_params).parameters) - {"model_type"}
+
+
+def warn_rest(
+    v0: float, node: int, input_node: int, model_kw: dict[str, Any]
+) -> None:
+    """Issues the UnstableRestWarning that a run would, without the run.
+
+    Args:
+        v0: The resting potential [mV].
+        node: The node the axon compartment stands for.
+        input_node: Where the stimulus enters, 1-indexed.
+        model_kw: two_cpt's other keywords; its mode selects the verdict.
+    """
+    P = get_params(
+        v0,
+        node,
+        input_node,
+        model_kw.get("model_type", "active-full"),
+        **{k: v for k, v in model_kw.items() if k in _REST_KW},
+    )
+    s = _common.stimulus("step", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    _warn_if_unstable(P, s, node, v0, model_kw.get("mode"))
 
 
 def two_cpt(
@@ -1694,7 +1731,9 @@ def two_cpt(
             its range, an r1, tau_est, t_end, max_step or tol that is
             not > 0, a t_end, tol, v0, r1, tau_est, gC, area_ratio, gNa2
             or gKHT that is not finite, klt_to_leak not None, "chord" or
-            "slope", or an unknown mode.
+            "slope", an unknown mode, a compartment that is not a whole
+            number, or a value the stimulus uses that is not finite
+            (stop may be inf, except for a ramp: the input stays on).
 
     Warns:
         UnstableRestWarning: If the starting state is unstable, where
@@ -1703,7 +1742,7 @@ def two_cpt(
             SynParams' t_end was left out.
     """
     _common.check_times(t_end, max_step, tol)
-    _common.check_args(
+    node, input_node = _common.check_args(
         stim_type,
         model_type,
         node,
@@ -1713,6 +1752,7 @@ def two_cpt(
         stop=stop,
     )
     syn = syn or synaptic.SynParams(t_end=t_end)
+    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(
@@ -1760,8 +1800,8 @@ def two_cpt(
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
-    _warn_if_unstable(P, s, node, v0)
     mode = _fast.resolve(mode)
+    _warn_if_unstable(P, s, node, v0, mode)
     if mode in ("fast", "native"):
         build = _fast.build_two if mode == "fast" else _fast.build_two_native
         rhs = build(stim_type, s, P)

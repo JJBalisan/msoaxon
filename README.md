@@ -105,6 +105,11 @@ have to match the Python.
 `EPSGpair_Thresholds*.jpg` are the 2019 threshold graphs that the Python is
 compared with.
 
+## Contributing
+
+Questions, error reports and small fixes are welcome:
+[CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
 ## Licence
 
 GNU General Public License v3.0; see [LICENSE](LICENSE).

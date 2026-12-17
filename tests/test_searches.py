@@ -185,6 +185,13 @@ def test_the_models_searches_probe_as_python(spy, model):
     assert {name for name, _ in spy} == {"smallest_crossing", "crossing"}
 
 
+@pytest.mark.parametrize("respond", RESPONSES)
+@pytest.mark.parametrize("ceiling", [49.0, 60.0, 1.2e3])
+def test_a_search_stopped_by_the_ceiling_probes_as_python(respond, ceiling):
+    xs = assert_same("smallest_crossing", respond, 30.0, ceiling, 1e-4, 10.0)
+    assert max(xs) <= ceiling
+
+
 def test_a_search_that_reaches_the_ceiling_probes_as_python():
     for guess in (1.0, 40.0):
         assert_same("smallest_crossing", flat(10.0), guess, 2e3, 1e-4, 10.0)
