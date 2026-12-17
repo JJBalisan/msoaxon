@@ -50,7 +50,8 @@ class Multi:
         node: The readout compartment, 1-indexed.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
-            is LUMPED.
+            is LUMPED. Two built with the same settings are equal, so
+            the cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs; None is the default membrane.
         tol: The BDF's rtol = atol (multi.RTOL).
