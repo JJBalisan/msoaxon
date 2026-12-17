@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # nightly.yml runs all of it
+  workflow_call:
 
 # CI only reads the code; keep the token read-only even though the repo
 # default is write and the actions are pinned to moving tags.
@@ -135,15 +137,56 @@ jobs:
         env:
           MPLBACKEND: Agg
 
+  # pytest-fast's platforms for this run. A matrix cannot leave out an entry
+  # by itself, so the list is here. macos-15-intel, the slowest runner, runs on
+  # main, nightly and by hand, and on a pull request only if it touches rust/
+  # or this file (#230, D-1): other pull requests have the same architecture on
+  # ubuntu-24.04 and the same system on macos-26. If this job fails,
+  # pytest-fast is skipped and `coverage` fails.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      fast: ${{ steps.fast.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2  # a pull request's merge commit and its two parents
+      - id: fast
+        # leaves Intel out only when git says that neither path changed; any
+        # doubt (no merge commit, a git error) keeps it
+        run: |
+          intel=true
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 \
+            && git diff --quiet HEAD^1 HEAD -- rust .github/workflows/test.yml; then
+            intel=false
+          fi
+          echo "macos-15-intel: $intel" | tee -a "$GITHUB_STEP_SUMMARY"
+          matrix=$(jq -c --argjson intel "$intel" 'map(select($intel or .os != "macos-15-intel"))' <<< "$FAST")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          # the slow script tests are OS-independent (see pytest-windows).
+          # macos-15-intel is the runner most likely to disappear; it is built
+          # and smoke-tested in wheels-macos.yml too
+          FAST: |
+            [
+              {"os": "ubuntu-24.04", "timeout": 25, "lint": true, "pytest-args": ""},
+              {"os": "macos-26", "timeout": 25, "lint": true, "pytest-args": ""},
+              {"os": "windows-2025-vs2026", "timeout": 25, "lint": false, "pytest-args": "-m \"not slow\""},
+              {"os": "ubuntu-24.04-arm", "timeout": 25, "lint": false, "pytest-args": ""},
+              {"os": "macos-15-intel", "timeout": 35, "lint": false, "pytest-args": "-m \"not slow\""}
+            ]
+
   # the Rust right-hand side (rust/, the `fast` extra): lint the crate, build
   # it, and run the suite with mode="fast" as the default. The jobs above
   # never install it, so they keep testing the pure-Python fallback.
   # Windows and linux-aarch64 are here so native mode has run on every wheel
-  # target (#106); macOS x86_64 is here too, not gating (#28 D7). fmt and
-  # clippy do not depend on the platform, so only the first two entries run
-  # them; the diffsol-real prototype crate is built
-  # once, on ubuntu-24.04.
+  # target (#106); macOS x86_64 is here too, where `changes` asks for it. fmt
+  # and clippy do not depend on the platform, so only the first two entries run
+  # them; the diffsol-real prototype crate is built once, on ubuntu-24.04.
   pytest-fast:
+    needs: changes
     runs-on: ${{ matrix.os }}
     # room for a build from scratch: a pull request that changes the compiler
     # or a dependency cannot save a cache for its next push
@@ -154,15 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, timeout: 25, lint: true, pytest-args: ""}
-          - {os: macos-26, timeout: 25, lint: true, pytest-args: ""}
-          # the slow script tests are OS-independent (see pytest-windows)
-          - {os: windows-2025-vs2026, timeout: 25, lint: false, pytest-args: '-m "not slow"'}
-          - {os: ubuntu-24.04-arm, timeout: 25, lint: false, pytest-args: ""}
-          # the runner most likely to disappear; built and smoke-tested in
-          # wheels-macos.yml too
-          - {os: macos-15-intel, timeout: 35, lint: false, pytest-args: '-m "not slow"'}
+        include: ${{ fromJSON(needs.changes.outputs.fast) }}
     steps:
       - uses: actions/checkout@v7
       # the toolchain is pinned (rust/rust-toolchain.toml says why); the
