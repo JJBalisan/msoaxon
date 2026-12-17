@@ -1075,16 +1075,14 @@ def _leading_eigenvalue(P: TwoCptParams, s: _common.Stimulus) -> float:
         s: The stimulus settings, which a quiet right-hand side ignores.
     """
     x0 = initial_state(P)
+    rhs = _fast.quiet_two(s, P) or (lambda x: _rhs(0.0, x, P, "none", s))
     J = np.empty((x0.size, x0.size))
     for j in range(x0.size):
         h = 1e-6 * max(1.0, abs(x0[j]))
         up, down = x0.copy(), x0.copy()
         up[j] += h
         down[j] -= h
-        diff = np.subtract(
-            _rhs(0.0, up, P, "none", s), _rhs(0.0, down, P, "none", s)
-        )
-        J[:, j] = diff / (2 * h)
+        J[:, j] = np.subtract(rhs(up), rhs(down)) / (2 * h)
     return float(np.linalg.eigvals(J).real.max())
 
 

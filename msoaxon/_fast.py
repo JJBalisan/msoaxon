@@ -345,6 +345,39 @@ def build(
     return _build(stim_type, s, input_node, active, mem, morph, input_node2)
 
 
+def quiet(
+    mem: 'multi.Membrane', morph: 'multi.Morphology'
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """The Rust right-hand side with no input, for the rest of a membrane.
+
+    multi.membrane() solves the rest and tests its stability before any run
+    has a mode, so this follows MSOAXON_MODE alone, and it does not issue the
+    DriftWarning: the run does.
+
+    Args:
+        mem: The membrane, or what _solve_rest stands in for it.
+        morph: The morphology.
+
+    Returns:
+        f(x) -> dx/dt with every gate evolving, or None where the mode is
+        "exact" or the extension is missing.
+    """
+    if effective(None) == "exact":
+        return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    rhs = _build("none", s, 1, (True,) * 6, mem, morph)
+    return functools.partial(rhs, 0.0)
+
+
+def quiet_two(
+    s: _common.Stimulus, params: 'two.TwoCptParams'
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """As quiet(), for two_cpt's right-hand side."""
+    if effective(None) == "exact":
+        return None
+    return functools.partial(_build_two("none", s, params), 0.0)
+
+
 def build_native(
     stim_type: str,
     s: _common.Stimulus,

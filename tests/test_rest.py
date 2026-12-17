@@ -409,3 +409,65 @@ def test_ripple_watches_every_compartment():
     steady = multi.membrane(-58.0, rebalance_rest=True)
     rip = script.ripple("multi", -58.0, {"mem": steady, "mode": "native"})
     assert rip < script.RIPPLE_MAX
+
+
+# --- on the crate's right-hand side (#28) ----------------------------------
+
+# membrane's arguments: a uniform rest, root-found ones, an unstable one
+RESTS = (
+    {"v0": -68.0, "soma_klt_scale": 3.0},
+    {"v0": -60.0},
+    {"v0": -64.0, "axon_rest": -64.0},
+    {"v0": -62.0, "axon_rest": -66.0, **multi.SCOTT_2010_NA},
+    {"v0": -60.0, "soma_m_density": 0.2, "temperature": 25.0},
+    {"v0": -60.0, "klt_to_leak": "slope", "ih_tau_scale": 0.1},
+    {"v0": -60.0, "morph": D, "dendrite_klt_scale": 1.5},
+    {"v0": -60.0, "axon_rest": -58.0},
+)
+
+
+def _rest(kw):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", multi.UnstableRestWarning)
+        mem = multi.membrane(**{"rebalance_rest": True, **kw})
+    J, x = multi.rest_jacobian(mem)
+    return x, mem.vlk, np.linalg.eigvals(J).real.max()
+
+
+@needs_ext
+@pytest.mark.parametrize("kw", RESTS, ids=str)
+def test_the_crates_rest_is_numpys(kw, monkeypatch):
+    monkeypatch.setenv(_fast.MODE_ENV, "exact")
+    x, vlk, lead = _rest(kw)
+    monkeypatch.setenv(_fast.MODE_ENV, "native")
+    got_x, got_vlk, got_lead = _rest(kw)
+    # the residual at either root is below 1e-9 mV/ms
+    np.testing.assert_allclose(got_x, x, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(got_vlk, vlk, rtol=0, atol=1e-8)
+    # a central difference of 1e-6
+    assert got_lead == pytest.approx(lead, rel=1e-5, abs=1e-7)
+
+
+@needs_ext
+def test_rests_and_their_stability_run_without_numpys_right_hand_side(
+    monkeypatch,
+):
+    def gone(*args, **kw):
+        raise AssertionError("numpy's right-hand side was called")
+
+    for mode in ("native", "fast"):
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        for module in (multi, two):
+            monkeypatch.setattr(module, "_STABILITY", {})
+            monkeypatch.setattr(module, "_rhs", gone)
+            monkeypatch.setattr(module, "_dv", gone)
+        for kw in RESTS:
+            _rest(kw)
+        P = two.get_params(-68.0, 3, 1, "active-full")
+        s = _common.stimulus("none", 0, 0, 0.0, 1, synaptic.SynParams())
+        assert two._leading_eigenvalue(P, s) < 0
+        monkeypatch.setenv(_fast.MODE_ENV, "exact")
+        with pytest.raises(AssertionError, match="numpy's"):
+            two._leading_eigenvalue(P, s)
+        with pytest.raises(AssertionError, match="numpy's"):
+            _rest(RESTS[0])

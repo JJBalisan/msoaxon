@@ -19,6 +19,7 @@ import dataclasses
 import math
 import types
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -1580,7 +1581,10 @@ def _solve_rest(
     def residual(u: np.ndarray) -> np.ndarray:
         """Returns dV/dt at the state the unknowns u describe."""
         x, mem = unpack(u)
-        return _dv(0.0, x, "none", None, 1, mem, morph)
+        rhs = _fast.quiet(mem, morph)
+        if rhs is None:
+            return _dv(0.0, x, "none", None, 1, mem, morph)
+        return rhs(x)[: morph.n]
 
     sol = optimize.root(
         residual,
@@ -1589,13 +1593,27 @@ def _solve_rest(
         options={"xtol": 1e-14},
     )
     x, mem = unpack(sol.x)
-    worst = np.abs(_rhs(0.0, x, "none", None, 1, (True,) * 6, mem, morph)).max()
+    worst = np.abs(_quiet_rhs(mem, morph)(x)).max()
     if not worst <= _REST_RESIDUAL:
         raise RuntimeError(
             f"no steady state for a rebalanced rest at v0={v0} mV "
             f"({sol.message}; largest derivative {worst:.3g})"
         )
     return x[: morph.n], mem.vlk
+
+
+def _quiet_rhs(
+    mem: Membrane | types.SimpleNamespace, morph: Morphology
+) -> Callable[[np.ndarray], np.ndarray]:
+    """Returns f(x) -> dx/dt with no input and every gate evolving.
+
+    The crate's where runs use it, else _rhs.
+    """
+    rhs = _fast.quiet(mem, morph)
+    if rhs is not None:
+        return rhs
+    active = (True,) * 6
+    return lambda x: _rhs(0.0, x, "none", None, 1, active, mem, morph)
 
 
 def _column_groups(pattern: sparse.csc_matrix) -> list[np.ndarray]:
@@ -1639,7 +1657,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     """
     morph = mem.morph
     x = initial_state(morph, mem, mem.key[0])
-    active = (True,) * 6
+    rhs = _quiet_rhs(mem, morph)
     pattern = sparse.csc_matrix(jac_sparsity(morph, mem))
     J = np.zeros((x.size, x.size))
     for cols in _column_groups(pattern):
@@ -1647,9 +1665,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
         up, down = x.copy(), x.copy()
         up[cols] += h
         down[cols] -= h
-        diff = _rhs(0.0, up, "none", None, 1, active, mem, morph) - _rhs(
-            0.0, down, "none", None, 1, active, mem, morph
-        )
+        diff = rhs(up) - rhs(down)
         for j, hj in zip(cols, h, strict=True):
             rows = pattern.indices[pattern.indptr[j] : pattern.indptr[j + 1]]
             J[rows, j] = diff[rows] / (2 * hj)
