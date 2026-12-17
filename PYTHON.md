@@ -644,9 +644,9 @@ platform covers Python 3.11 and later). A wheel works only with the msoaxon of
 the same version, so check out the release's tag too. In an empty folder:
 
 ```bash
-git clone --branch v1.13.0 https://github.com/JJBalisan/msoaxon
+git clone --branch v1.14.0 https://github.com/JJBalisan/msoaxon
 cd msoaxon
-gh release download v1.13.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
+gh release download v1.14.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
 uv sync
 uv pip install --no-index --find-links wheels msoaxon-fast
 ```
