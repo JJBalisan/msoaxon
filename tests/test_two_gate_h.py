@@ -11,6 +11,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _solve,
     coincidence,
     constants as C,
     multi,
