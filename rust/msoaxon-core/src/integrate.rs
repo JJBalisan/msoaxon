@@ -250,6 +250,38 @@ fn arm<'a, R: Model>(
     }
 }
 
+/// Where root function `idx`, below zero at `t0`, rises in the step from
+/// there that `solver` has just taken; None if it is below zero at the
+/// step's end. solve_ivp's test and bracket: the two ends of the step.
+/// Bisection, since the settled function only takes the values -1 and 1;
+/// the time returned is on the upper side, where the event holds.
+fn rise_in_step<'a, R: Model>(
+    solver: &impl OdeSolverMethod<'a, Eqn<R>>,
+    eqn: &Eqn<R>,
+    idx: usize,
+    t0: f64,
+) -> Result<Option<f64>, CoreError> {
+    let mut g = V::zeros(2, eqn.ctx);
+    let mut has_risen = |y: &V, t: f64| {
+        Root(eqn).call_inplace(y, t, &mut g);
+        g.get_index(idx) >= 0.0
+    };
+    let (mut lo, mut hi) = (t0, solver.state().t);
+    if !has_risen(solver.state().y, hi) {
+        return Ok(None);
+    }
+    // brentq's tolerance in solve_ivp
+    while hi - lo > 4.0 * f64::EPSILON * (1.0 + hi.abs()) {
+        let mid = f64::midpoint(lo, hi);
+        if has_risen(&solver.interpolate(mid).map_err(err)?, mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Ok(Some(hi))
+}
+
 /// The equations diffsol solves: the right-hand side, its pattern, and the
 /// events of the current run.
 struct Eqn<R: Model> {
@@ -841,7 +873,9 @@ impl<R: Model> Integrator<R> {
     /// exactly (the last stop time is snapped to t1, as solve_ivp clips to
     /// t_bound); an event ends it at the root, with the state interpolated
     /// there (the root lies inside the last accepted step, whose end is not
-    /// output), and sets `stopped`. A falling crossing does not stop it.
+    /// output), and sets `stopped`. A falling crossing does not stop it, nor
+    /// hide the other event's rise later in the same step or misplace the next
+    /// step's.
     /// A step that starts on the spike criterion and does not fall below it
     /// ends the run at that start, as solve_ivp does, but with no second
     /// row there. No output time is past t1.
@@ -934,6 +968,8 @@ impl<R: Model> Integrator<R> {
             row.for_each_batch_host([y], |_, [y], _| out.y.extend_from_slice(y));
         };
         let mut g_prev = [0.0; 2];
+        // whether the last step had a root that did not end the run
+        let mut skipped = false;
         loop {
             if let Some(c) = cap {
                 // the next step is h * factor with factor <= the growth
@@ -965,10 +1001,23 @@ impl<R: Model> Integrator<R> {
                 // the step started at the last row; a rising crossing is
                 // one that started below zero
                 let start = &out.y[out.y.len() - n..];
-                problem
-                    .eqn
-                    .roots(start, out.t[out.t.len() - 1], &mut g_prev);
-                if g_prev[idx] < 0.0 {
+                let t_start = out.t[out.t.len() - 1];
+                problem.eqn.roots(start, t_start, &mut g_prev);
+                let mut rise = (g_prev[idx] < 0.0 && !skipped).then_some((t_root, idx));
+                // diffsol names only the step's first root: when that one
+                // falls, the other function may still rise in this step, and
+                // its next sign test starts after it. And after a root that
+                // did not end the run, diffsol 0.18 still searches from the
+                // start of that root's step, so its next root can lie before
+                // this step: only that the signs changed holds (#262)
+                if rise.is_none() {
+                    for (i, _) in g_prev.iter().enumerate().filter(|(_, g)| **g < 0.0) {
+                        let t = rise_in_step(&solver, &problem.eqn, i, t_start)?;
+                        let first = t.filter(|t| rise.is_none_or(|(r, _)| *t < r));
+                        rise = first.map(|t| (t, i)).or(rise);
+                    }
+                }
+                if let Some((t_root, idx)) = rise {
                     // diffsol may step past t1 by the distance it cannot
                     // step, and find the root there: the run ends on t1,
                     // stopped if it has crossed by then, else with the state
@@ -992,6 +1041,7 @@ impl<R: Model> Integrator<R> {
                 return Ok(out);
             }
             push(&mut out, &mut row, tt, solver.state().y);
+            skipped = root;
             // a RootFound step returns before diffsol checks the stop time,
             // so the next step could pass it (StopTimeBeforeCurrentTime, a
             // panic inside diffsol): re-arm it after every root
@@ -2406,6 +2456,224 @@ mod tests {
                 // a crossing after t1 is the next segment's
                 let r = run(&[t0, t1, t0 + 0.2], &ev);
                 assert!(r.stopped && (r.t.last().unwrap() - t1).abs() < 1e-8);
+            }
+        }
+        assert!(past > 0 && past < 12, "{past}");
+    }
+
+    // --- a falling root that hides the other function's rise (#262) ----------
+
+    /// Two voltages at constant negative rates: axon - soma is a straight
+    /// line, so every crossing is known, and a run starts settled below the
+    /// threshold. solve_ivp stops at the crossings the tests name.
+    #[derive(Clone)]
+    struct Line([f64; 2]);
+
+    impl Model for Line {
+        type Ls = FaerSparseLU<f64>;
+        fn nstates(&self) -> usize {
+            2
+        }
+        fn nv(&self) -> usize {
+            2
+        }
+        fn eval(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
+            out.copy_from_slice(&self.0);
+        }
+        fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+            self.eval(t, x, dv);
+        }
+        fn jacobian(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
+            out.fill(0.0);
+        }
+        fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
+            (vec![0, 1], vec![0, 1])
+        }
+        fn set_amp(&mut self, _amp: f64) -> Result<(), CoreError> {
+            Ok(())
+        }
+        fn set_pair(&mut self, _start: f64, _stop: f64) -> Result<(), CoreError> {
+            Ok(())
+        }
+        fn hold_events(&mut self, _n: usize) -> Result<(), CoreError> {
+            Ok(())
+        }
+        fn set_events(&mut self, _table: &EventTable) -> Result<(), CoreError> {
+            Ok(())
+        }
+    }
+
+    /// axon - soma rises, or falls, by 1 mV/ms.
+    const RISES: Line = Line([-2.0, -1.0]);
+    const FALLS: Line = Line([-1.0, -2.0]);
+
+    /// (max_step, h0, t_end, k): step k is the first, a later one, or a hop
+    /// to a stop time one max_step ahead.
+    const STEPS: [(f64, f64, f64, usize); 3] =
+        [(0.0, H0, 1.0, 1), (0.0, H0, 1.0, 5), (1e-6, 2e-6, 1e-5, 1)];
+
+    /// A run from soma = 0, axon = `m0` over `edges`.
+    fn line(rhs: &Line, m0: f64, edges: &[f64], cap: f64, h0: f64, ev: &Events) -> Run {
+        let mut it = Integrator::new(rhs.clone()).unwrap();
+        it.run_segments(&[0.0, m0], edges, TOL, TOL, cap, h0, ev)
+            .unwrap()
+    }
+
+    /// The spike event at `factor`, and the settled one from `t_off` on.
+    fn both_events(factor: f64, t_off: f64, threshold: f64) -> Events {
+        let axon_col = 1;
+        let settled = Settled {
+            t_off,
+            axon_col,
+            threshold,
+        };
+        Events {
+            spike: Some(Spike { axon_col, factor }),
+            settled: Some(settled),
+        }
+    }
+
+    /// The event-free run of [`RISES`] whose margin passes 0 where step k
+    /// starts (nearly: the first step depends on y0), with its m0.
+    fn from_zero_at(k: usize, edges: &[f64], cap: f64, h0: f64) -> (f64, Run) {
+        let free = |m0: f64| line(&RISES, m0, edges, cap, h0, &Events::default());
+        let m0 = edges[0] - free(0.0).t[k - 1];
+        (m0, free(m0))
+    }
+
+    /// The last time and axon - soma there.
+    fn end(r: &Run) -> (f64, f64) {
+        (r.t[r.t.len() - 1], r.y[r.y.len() - 1] - r.y[r.y.len() - 2])
+    }
+
+    #[test]
+    fn a_spike_hidden_by_the_settled_functions_fall_stops_the_run() {
+        for (cap, h0, t_end, k) in STEPS {
+            let (m0, free) = from_zero_at(k, &[0.0, t_end], cap, h0);
+            let (a, b) = (free.t[k - 1], free.t[k]);
+            let at_b = free.y[2 * k + 1] - free.y[2 * k];
+            assert!(a + m0 < 0.1 * at_b);
+            // the crossing: inside step k, and on its last time
+            for factor in [0.7 * at_b, at_b] {
+                let ev = both_events(factor, 0.0, 0.5 * factor);
+                // the step ends inside the segment, and on t1
+                for t1 in [t_end, b] {
+                    let r = line(&RISES, m0, &[0.0, t1], cap, h0, &ev);
+                    let (t, margin) = end(&r);
+                    assert!(r.stopped, "{cap} {k} {factor} {t1}: ran to {t}");
+                    assert!((t - (factor - m0)).abs() < 1e-15, "{t} {m0} {factor}");
+                    assert!((margin - factor).abs() < 1e-15);
+                    assert_eq!((&r.t[..k], r.t.len()), (&free.t[..k], k + 1));
+                    assert!(r.decision(2, &ev.spike.unwrap(), 2.0).0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn settling_hidden_by_the_margins_fall_stops_the_run() {
+        for (cap, h0, t_end, k) in STEPS {
+            let free = line(&FALLS, 1.0, &[0.0, t_end], cap, h0, &Events::default());
+            let (a, b) = (free.t[k - 1], free.t[k]);
+            // the margin, 1 - t, passes the criterion a quarter into step k
+            // and the settled threshold three quarters into it
+            let (spike, settled) = (0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b);
+            let ev = both_events(1.0 - spike, 0.0, 1.0 - settled);
+            for t1 in [t_end, b] {
+                let r = line(&FALLS, 1.0, &[0.0, t1], cap, h0, &ev);
+                let t = end(&r).0;
+                assert!(r.stopped, "{cap} {k} {t1}: ran to {t}");
+                assert!((t - settled).abs() < 1e-14, "{t} {settled}");
+                assert_eq!((&r.t[..k], r.t.len()), (&free.t[..k], k + 1));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rise_after_a_skipped_fall_stops_the_run_in_its_own_step() {
+        // diffsol keeps the start of the skipped root's step as the lower end
+        // of its next search: the rise used to be found before its own step
+        let r = line(
+            &RISES,
+            0.0,
+            &[0.0, 1e-5],
+            1e-6,
+            2e-6,
+            &both_events(1.1e-6, 0.0, 0.55e-6),
+        );
+        assert!(r.stopped && (end(&r).0 - 1.1e-6).abs() < 1e-15, "{:?}", r.t);
+        // the fall at every tenth of a step, the rise up to three steps on
+        let cap = 1e-6;
+        for (rhs, m0) in [(&RISES, 0.0), (&FALLS, 1e-5)] {
+            let free = line(rhs, m0, &[0.0, 1e-5], cap, 2e-6, &Events::default());
+            for fall in 1..30 {
+                for later in 1..30 {
+                    let (a, b) = (0.1 * f64::from(fall), 0.1 * f64::from(later));
+                    let (a, b) = ((a + 0.03) * cap, (a + b + 0.05) * cap);
+                    // RISES: settled falls at a, the margin rises at b; FALLS:
+                    // the margin falls at a, settled rises at b
+                    let ev = if m0 == 0.0 {
+                        both_events(b, 0.0, a)
+                    } else {
+                        both_events(m0 - a, 0.0, m0 - b)
+                    };
+                    let r = line(rhs, m0, &[0.0, 1e-5], cap, 2e-6, &ev);
+                    let (t, margin) = end(&r);
+                    let k = r.t.len() - 1;
+                    assert!(r.stopped && (t - b).abs() < 1e-15, "{a} {b}: {:?}", r.t);
+                    assert!((margin - (m0 + if m0 == 0.0 { b } else { -b })).abs() < 1e-15);
+                    assert!(r.t.windows(2).all(|w| w[0] < w[1]), "{:?}", r.t);
+                    assert_eq!(r.t[..k], free.t[..k]);
+                    assert!(free.t[k - 1] < b && b <= free.t[k]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_falling_root_that_hides_nothing_changes_no_step() {
+        for (cap, h0, t_end, k) in STEPS {
+            let free = line(&RISES, 0.0, &[0.0, t_end], cap, h0, &Events::default());
+            // the settled function falls in step k, the criterion is past t1
+            let ev = both_events(3.0, 0.0, 0.5 * (free.t[k - 1] + free.t[k]));
+            assert_eq!(line(&RISES, 0.0, &[0.0, t_end], cap, h0, &ev), free);
+        }
+    }
+
+    #[test]
+    fn the_first_of_two_rises_in_one_step_stops_the_run() {
+        let free = line(&RISES, 0.0, &[0.0, 1.0], 0.0, H0, &Events::default());
+        let (a, b) = (free.t[4], free.t[5]);
+        let (first, second) = (0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b);
+        // the settled function rises at t_off; its threshold is never passed
+        for (factor, t_off) in [(first, second), (second, first)] {
+            let ev = both_events(factor, t_off, 1e9);
+            let r = line(&RISES, 0.0, &[0.0, 1.0], 0.0, H0, &ev);
+            assert!(r.stopped && (end(&r).0 - first).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_hidden_crossing_just_past_t1_is_the_next_segments() {
+        // as in a_crossing_just_past_t1_is_not_output_there
+        let (t0, k) = (1e5, 20);
+        let (m0, free) = from_zero_at(k, &[t0, t0 + 1.0], 0.0, H0);
+        let at_b = free.y[2 * k + 1] - free.y[2 * k];
+        let mut past = 0;
+        for over in [1.2e-9, 1.6e-9, 2.0e-9] {
+            let t1 = free.t[k] - over;
+            // the crossing: before t1, and after it inside the step
+            for at in [-0.5, 0.2, 0.5, 0.9] {
+                let factor = at_b - over * (1.0 - at);
+                let ev = both_events(factor, 0.0, 0.5 * factor);
+                let r = line(&RISES, m0, &[t0, t1], 0.0, H0, &ev);
+                assert_eq!(r.t[..k], free.t[..k]);
+                let (t, margin) = end(&r);
+                assert!(t <= t1, "{over} {at}: {t}");
+                assert_eq!(r.stopped, margin >= factor, "{over} {at}: {margin}");
+                past += usize::from(!r.stopped);
+                let r = line(&RISES, m0, &[t0, t1, t0 + 1.0], 0.0, H0, &ev);
+                assert!(r.stopped && (end(&r).0 - t1).abs() < 1e-8, "{over} {at}");
             }
         }
         assert!(past > 0 && past < 12, "{past}");
