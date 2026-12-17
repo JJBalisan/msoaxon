@@ -30,6 +30,11 @@ EPSG_TAIL = 20
 # runs as spikes.
 SETTLED_FRACTION = 0.5
 SPIKE_TEST_FRACTION = 0.75
+# The largest step of the numerical Jacobian, relative to the state (_BDF).
+# Columns that are not zero stayed under 2e-3 in 2865 random runs; num_jac
+# tries ten times the factor it is given, and a gate's fourth power still
+# fits a float at 1e31.
+JAC_FACTOR_MAX = 1e30
 
 
 class Decision(NamedTuple):
@@ -134,6 +139,34 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
     return bool(cuts) and cuts[0] <= min(start, stop)
 
 
+class _BDF(scipy_integrate.BDF):
+    """scipy's BDF with the steps of its numerical Jacobian kept finite.
+
+    num_jac perturbs each state by jac_factor times its size, and raises
+    the factor tenfold at every Jacobian while the state's column is
+    zero. A gate that the model type switches off always has a zero
+    column, so after some 90 Jacobians in one segment its perturbation
+    overflowed, the Jacobian held nan and the run failed with "Factor is
+    exactly singular" (#276). BDF keeps the factors in self.jac_factor
+    between Jacobians; here they stop at JAC_FACTOR_MAX. A zero column is
+    zero at any finite factor, so nothing else changes.
+
+    jac_factor is not public scipy. A scipy that keeps its factors
+    elsewhere would never set this property: every run would be as without
+    the cap, and tests/test_solve.py would fail.
+    """
+
+    @property
+    def jac_factor(self) -> np.ndarray | None:
+        return self._jac_factor
+
+    @jac_factor.setter
+    def jac_factor(self, factor: np.ndarray | None) -> None:
+        if factor is not None:
+            factor = np.minimum(factor, JAC_FACTOR_MAX)
+        self._jac_factor = factor
+
+
 def _segment(
     rhs: Rhs,
     a: float,
@@ -160,7 +193,7 @@ def _segment(
         rhs,
         (a, b),
         y,
-        method="BDF",
+        method=_BDF,
         rtol=rtol,
         atol=atol,
         max_step=max_step,
