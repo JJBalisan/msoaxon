@@ -471,8 +471,8 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11-3.13). Download the one for your machine, or all of
-them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). Download the one for your machine, or
+all of them, from the release's assets and install it next to `uv sync`:
 
 ```bash
 gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page

@@ -7,20 +7,24 @@ same stimuli (steps, ramps, sines, EPSGs and EPSG pairs) to compare their
 spiking thresholds. The comparison began in 2019 as MATLAB code. In 2026 it was
 ported to Python, the `msoaxon` package, which is now the reference: its
 results are pinned by the golden traces in `tests/`. The `.m` files stay as the
-history. [PYTHON.md](PYTHON.md) has the details: validation, fast mode,
+history. [PYTHON.md](PYTHON.md) has the details: validation, the Rust modes,
 calibration presets, the somatic spike, the coincidence window and benchmarks.
 
 ## Quick start
 
 ```bash
 uv sync                  # numpy/scipy only
-uv sync --extra fast     # also builds the Rust right-hand side (needs cargo)
+uv sync --extra fast     # also builds the Rust extension (needs cargo)
 uv run pytest            # the tests, in parallel
 ```
 
-Fast mode makes the 45-compartment runs about 2.7 times faster. Without cargo,
-install a prebuilt wheel from the assets of a GitHub release (steps in
-PYTHON.md, "Fast mode").
+With the extension installed, runs use native mode by default: the whole
+integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
+then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
+reference (exact mode) runs. The two agree within the solver tolerance, with the
+few exceptions that PYTHON.md lists under "Native mode", where it also explains
+how to choose a mode. To install a prebuilt wheel from a GitHub release instead
+of using cargo, see "Fast mode" there.
 
 | Script | Produces |
 |---|---|
