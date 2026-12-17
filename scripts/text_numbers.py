@@ -743,6 +743,117 @@ def detectors() -> Numbers:
     return out
 
 
+@quotes("**Spikes driven by EPSG pairs** measure {=}–{=} mV at 2× threshold")
+def pair_spikes() -> Numbers:
+    """somatic.spike_amplitude's inflection, on a pair at 2x threshold (#4)."""
+    out = []
+    for i, cell in enumerate(CELLS[:2]):
+        amp = 2 * threshold(cell)
+        t, x = pair(cell, amp)
+        above = x[:, 1 if i else 2] - x[:, 0] >= co.FACTOR
+        fires = t[np.argmax(above)]
+        end = fires + 2.0
+        t, x = msoaxon.run(cell, "EPSGpair", 5.0, 5.0, amp, end, max_step=0.005)
+        grid = np.arange(5.001, end, 0.001)
+        keep = (t > 5) & np.r_[True, np.diff(t) > 0]
+        v, bend = somatic._spline(t[keep], x[keep, 0], grid, None)
+        peak = np.argmax(np.where(grid > fires - 0.3, v, -np.inf))
+        first = max(5.0 + somatic.CHARGING, fires - somatic.LOOKBACK)
+        search = (grid >= first) & (np.arange(len(grid)) < peak)
+        out.append(v[peak] - v[np.argmax(np.where(search, bend, -np.inf))])
+    return [min(out), max(out)]
+
+
+@quotes(
+    "goes from {=} of {=} to {=} of {=} spikes at the weak drive (+{=} "
+    "points, standard error about {=}) and from {=} of {=} to {=} of {=} at "
+    "the default drive (+{=}, about {=})",
+    "| {=} points with the conduction time of the pair at 2× threshold; {=} "
+    "with a time 25% longer and {=} with one 20% shorter |",
+    "| {=} points if the search stops there |",
+    native=True,
+)
+def detector_choices() -> Numbers:
+    """peak_sites on every geometry: other readings, diameters, seeds (#81)."""
+    geometry = script("axon_geometry")
+    # (geometry, drive, reading) -> per seed (spikes, at node 1 or 2, beyond)
+    counts: dict[tuple[str, float, str], list[tuple[int, int, int]]] = {}
+    points = {**geometry.LEHNERT, **geometry.LD}
+    # what the table says changes nothing
+    nothing: dict[str, dict[str, Any]] = {
+        "rise 40 mV": {"rise": 40.0},
+        "rise 80 mV": {"rise": 80.0},
+        "first peak": {"pick": "first"},
+        "nearest peak": {"pick": "nearest"},
+        "without regrowth": {"regrowth": False},
+        "floor on the sample": {"sampled": True},
+    }
+    for label, knobs in points.items():
+        cell = geometry.make_cell(knobs)
+        morph = cell.morph
+        step = geometry.node_step_ms(cell, somatic.rheobase_current(cell))
+        run = geometry.pair_run(cell, geometry.PAIR_AT * threshold(cell))
+        steps = morph.labels.count("node") - 1
+        readings = {
+            "taken": {},
+            "pair": {"step_ms": geometry.conduction_ms(*run, morph) / steps},
+            "longer": {"step_ms": 1.25 * step},
+            "shorter": {"step_ms": 0.8 * step},
+            "stop": {"stop": True},
+            **nothing,
+        }
+        for g_e in geometry.DRIVES:
+            for seed in geometry.SEEDS:
+                t, x, _ = geometry.sustained_run(
+                    knobs, g_e, seed, geometry.T_END
+                )
+                for name, kw in readings.items():
+                    found = geometry.peak_sites(
+                        t, x, morph, **{"step_ms": step, **kw}
+                    )
+                    at = initiation.site_fractions(found, morph)
+                    n = at.n_spikes
+                    counts.setdefault((label, g_e, name), []).append(
+                        (n, round(n * at.distal), round(n * at.other))
+                    )
+
+    def shares(label: str, g_e: float, name: str) -> Any:
+        n, near, beyond = np.sum(counts[label, g_e, name], axis=0)
+        return 100 * np.array([near, beyond, near + beyond]) / n
+
+    def change(name: str) -> float:
+        return max(
+            abs(shares(a, g, name) - shares(a, g, "taken")).max()
+            for a in points
+            for g in geometry.DRIVES
+        )
+
+    out: list[Any] = []
+    for g_e in geometry.DRIVES:
+        pooled = [
+            np.sum(counts[label, g_e, "taken"], axis=0)
+            for label in (geometry.DEFAULT, "diameter 1.5 um")
+        ]
+        (n0, k0), (n1, k1) = ((n, a + b) for n, a, b in pooled)
+        p0, p1 = k0 / n0, k1 / n1
+        error = np.sqrt(p0 * (1 - p0) / n0 + p1 * (1 - p1) / n1)
+        out += [k0, n0, k1, n1, 100 * (p1 - p0), 100 * error]
+    out += [change(name) for name in ("pair", "longer", "shorter", "stop")]
+    for name in nothing:
+        out.append(Implied(f"{name}: no change", "0", (change(name),)))
+    falls = [  # "there in every noise seed"
+        float((a + b) / n <= (c + d) / m)
+        for g_e in geometry.DRIVES
+        for (n, a, b), (m, c, d) in zip(
+            counts["all internodes 50 um", g_e, "taken"],
+            counts["all internodes 150 um", g_e, "taken"],
+            strict=True,
+        )
+    ]
+    text = "seeds without a rise from 150 to 50 um"
+    return [*out, Implied(text, "0", (sum(falls),))]
+
+
 @quotes(
     "the 45-compartment thresholds fall {=}–{=}% (the 2-compartment ones do "
     "not move, except the 100 Hz sine, down {=}%) and its minima move from "
