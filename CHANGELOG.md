@@ -97,8 +97,6 @@ model:
 - `CONTRIBUTING.md` says which contributions are welcome and how to set up, test
   and send one. `CITATION.cff` gives GitHub's "Cite this repository" the latest
   release, and a test compares it with this file. There is an issue template.
-- `scripts/text_numbers.py` computes the numbers in PYTHON.md's text that no
-  other script writes, and compares them with the page (#28).
 - Presets for the h current measured in gerbil MSO cells, in `multi` and `two`
   (#246, #248):
   - `BAUMANN_2013_VENTRAL_H`: the activation curve and time constant of Baumann
@@ -281,6 +279,15 @@ model:
 
 - `prototype/diffsol-real`, an experiment from the Rust port, and its CI steps.
   The source package no longer contains it (#28).
+
+### Known faults, not fixed yet
+
+- Near resonance the 45-compartment cell fires in separate ranges of train
+  amplitude, and a train threshold can be up to 1.4% above the lowest one that
+  fires (#305). PYTHON.md's resonance numbers are from the same searches.
+- A search with a `rel_tol` below about 1e-16 does not end (#337).
+- In native mode, `rheobase_current` of some two-compartment `active-H` cells
+  that cannot fire stops with a solver error instead of returning inf (#339).
 
 ## 1.13.0 (16 Dec 2026)
 
