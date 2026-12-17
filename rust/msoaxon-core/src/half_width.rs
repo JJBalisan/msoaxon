@@ -26,7 +26,7 @@ fn around(a: &[f64], j: usize) -> &[f64] {
 
 /// Twice the delay where `thresholds` first rises above
 /// `(1 + margin) * thresholds[0]`, interpolated linearly; NaN if it
-/// never does.
+/// never does, or if a threshold on either side is infinite (#277).
 pub fn half_width(delays: &[f64], thresholds: &[f64], margin: f64) -> Result<f64, HalfWidthError> {
     // `not margin >= 0`, so NaN is refused too
     if margin.partial_cmp(&0.0).is_none_or(|o| o.is_lt()) {
@@ -43,6 +43,9 @@ pub fn half_width(delays: &[f64], thresholds: &[f64], margin: f64) -> Result<f64
     }
     if fp.len() != xp.len() {
         return Err(HalfWidthError::Lengths);
+    }
+    if xp.iter().any(|t| t.is_infinite()) {
+        return Ok(f64::NAN);
     }
     // one point: numpy gives fp[0] on either side. Two: level is below
     // xp[1] and not below xp[0] (which may be NaN), so numpy's search
@@ -87,6 +90,18 @@ mod tests {
         assert!(half_width(&[0.0, 0.1], &[0.0, 1.0], f64::INFINITY)
             .unwrap()
             .is_nan());
+    }
+
+    /// #277: towards an infinite threshold the line gave the last finite delay.
+    #[test]
+    fn a_crossing_next_to_an_infinite_threshold_is_nan() {
+        let inf = f64::INFINITY;
+        let width = |t: [f64; 4]| half_width(&[0.0, 0.1, 0.2, 0.3], &t, 0.5).unwrap();
+        assert!(width([80.0, inf, inf, inf]).is_nan());
+        assert!(width([80.0, 82.0, inf, 140.0]).is_nan());
+        assert!(width([80.0, 120.0, inf, inf]).is_nan()); // at the level
+        assert!(width([-inf, 80.0, 90.0, 100.0]).is_nan());
+        assert_eq!(width([80.0, 160.0, inf, 140.0]), 0.1); // after it
     }
 
     #[test]
