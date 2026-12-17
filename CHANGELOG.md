@@ -8,27 +8,244 @@ same version as the package, bumped in the same release PR.
 
 ## Unreleased
 
+### What changes for you
+
+No default setting and no golden trace moves, and every new model setting is
+off by default. These results can differ from 1.13.0's:
+
+- **Spike amplitudes** (`somatic.ap_amplitude`, `spike_amplitude`), by up to
+  0.23 mV in the cells tried (#28).
+- **Thresholds from a search.** Where 1.13.0 stopped a run too early and missed
+  its spike, the change is large: a rheobase of 9577 pA is now 9352 pA (#279),
+  and one of inf is now 619 pA (#293). Other thresholds can move within the
+  search's tolerance.
+- **Thresholds just below a search's ceiling**: found, where the search gave inf
+  (#299).
+- **`coincidence.lowest_threshold` with inhibition or an event source of your
+  own**, and `coincidence_window(dt_inh=...)`, which uses it: they can find a
+  lower threshold at another delay. One of 73.80 nS is now 54.59 nS, and one of
+  inf is now 123.30 nS (#300).
+- **Native mode's yes or no**, where axon minus soma meets the spike criterion
+  in the step in which a run starts or stops being settled. A change was seen
+  only with criteria below 1 mV; the default is 10 mV (#262).
+- **`msoaxon.batch` over `coincidence.fibre_window` or
+  `coincidence.itd_tuning`**: each row now has its own seed, so the numbers are
+  different. Direct calls return the same as before (#263).
+- **`coincidence.threshold_curve_width`** (and the deprecated `half_width`) next
+  to an infinite threshold: nan, not 0 or a width that is too small (#277).
+- **Copied or changed cells** that kept their old `key`: voltages were off by
+  up to 0.24 mV in the example tried (#294). Two `klt_to_leak` morphologies run
+  without their membrane could also share a cached run, up to 0.16 mV off
+  (#282).
+- **Cells built from numpy scalars of lower precision**, such as
+  `np.float32(200)`: they are now computed in double. The change was at most
+  6e-4 mV in an example with `np.float16` (#282).
+
+These calls now raise an error:
+
+- a value that is not finite, a compartment that is not a whole number, or a
+  value without a meaning, such as `stop` before `start`, a negative channel
+  scale or `n_trials=0`. The `ValueError` names the argument and comes before the
+  run. `inf` is still allowed where it has a meaning, such as `stop` (the input
+  stays on) (#281);
+- `membrane()` with `klt_to_leak`, `ais_cap_scale` or `ais_leak_scale` on a
+  morphology that already holds it, also a copy with a `key` of its own (#304);
+- an infinite `t_end`, a `tol` that is not finite and above 0, or a `max_delay`
+  that is not finite (#278);
+- an argument that was ignored before: a `stim` other than `"EPSGpair"` with
+  `dt_inh` or `inh`; `input_node2` without `"EPSGbilateral"`, `dt_inh` or `inh`;
+  and `input_node2` with `events`, unless a `Relative` criterion uses it (#281);
+- a search on a cell that fires before its input starts (#280);
+- `mso_axon` with a `mem` and a changed copy of its morphology as `morph`
+  (#294).
+
+**Old pickles.** A `Morphology` pickled by 1.13.0 or older, also inside a pickled
+`Multi`, still loads, but it does not say which settings its arrays hold (#304):
+
+- A membrane built from it issues a `UserWarning`. The results are wrong only if
+  the arrays hold the densities of a temperature other than 35 °C.
+- `membrane()` refuses to apply a setting to it that lives in the morphology:
+  the h and KHT densities, a temperature, the AIS scales and `klt_to_leak`.
+  Build the morphology again with this version.
+- A pickled `Membrane` passed as `mem=` runs as before, without a warning.
+
+Numbers published in PYTHON.md that move, none of them by a change to the
+model:
+
+- 32 of the 87 spike amplitudes print 0.1 or 0.2 mV differently, by at most
+  0.19 mV unrounded. The 45-compartment model at 3× rheobase has 18.0 mV, not
+  18.2 (#28).
+- 15 table cells and 27 values in the text print differently, because the page
+  now gives native mode's numbers. 15 of these 42 were out of date in exact mode
+  too. No conclusion changes (#28).
+- Seven sentences have numbers that a script reproduces, with their settings: the
+  EPSP half-width, the AIS's lead, the AIS upstrokes, the tie near threshold, the
+  impedance's settings, node 3 behind a hillock, and the random sweep of native
+  against exact mode, which is a new one (#28).
+
+### Added
+
+- Presets for the h current measured in gerbil MSO cells, in `multi` and `two`
+  (#246, #248):
+  - `BAUMANN_2013_VENTRAL_H`: the activation curve and time constant of Baumann
+    et al. 2013's ventral cells, at the model's own h conductance.
+  - `KHURANA_2011_H`: the two-gate current of Khurana et al. 2011 (65% fast, 35%
+    slow), with 70 nS and a reversal potential of -37 mV. Use it for responses
+    slower than about 10 ms.
+  - `KHURANA_2012_H`: the activation curve of Khurana et al. 2012, with the same
+    two gates, 70 nS and -38 mV.
+  - `KO_2016_H`: the curves of Ko et al. 2016, the soma's and, in the axon, the
+    axon initial segment's. The 70 nS is Khurana et al. 2012's; the time
+    constant and the reversal potential stay the model's.
+- `NABEL_2019_KHT` in `multi` and `two`: the KHT gate that Nabel et al. 2019
+  fitted in mature gerbil MSO cells. In `multi` it also sets their density on
+  the soma (#246).
+- The settings behind these presets, in `multi.membrane`, `two.get_params` and
+  `two_cpt`:
+  - `ih_slope` and `ih_tau_fit`, and in `two_cpt` also `ih_vhalf` (#246);
+  - `ih_axon_curve`, the h midpoint and slope factor of the axon alone (#246);
+  - `ih_reversal`, the h reversal potential, -35 mV by default (#248);
+  - `ih_two_gate`, a fast and a slow h gate with a time constant each, as a
+    `constants.TwoGateH`. The state then has the slow gate as its last block (45
+    compartments) or its last two entries (`two_cpt`) (#248);
+  - `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau`, and in `membrane()`
+    also `soma_kht_density` (#246);
+  - `gh`, in `two_cpt` and `two.get_params` only: the maximal h conductance in
+    nS, the same at every v0. The rest stays at v0, but input resistance, time
+    constant, threshold and spike height change with it (#246).
+- `scripts/axon_geometry.py` sweeps the axon geometry of the 45-compartment
+  model over Lehnert et al. 2014's ranges and at L/d 60 and 120: initiation
+  site (by `initiation.spike_sites` and by Lehnert et al.'s own detector),
+  threshold, somatic spike and window. It also gives the Goethals-Brette
+  threshold slope with hillock KLT on and off, and the myelin capacitance at
+  which conduction fails. The tables are in PYTHON.md, "Sweeps of the axon
+  geometry" (#81).
+- `scripts/export_neuroml.py` writes 16 variants of the models as NeuroML 2: the
+  two-compartment model, and the 45-compartment model with and without
+  dendrites. The files are checked against each model's right-hand side, the
+  NeuroML schema and, in the EDEN simulator, `mode="exact"`. The tools are in an
+  optional `neuroml` dependency group (#86).
+- `scripts/random_sweep.py` compares native with exact mode over 400 random runs
+  (#28).
+- `Morphology.applied` records the settings that a morphology's arrays hold;
+  `key` is only a label now. A copy that is given fresh arrays must say so with
+  `applied=multi.Applied()` (#304).
+- `msoaxon.ShortInputWarning`, when a `SynParams` has no `t_end` and its 20 ms
+  conductance table ends before both the stimulus and the run. Give `t_end` to
+  silence it (#281).
+- A nightly run of the full test matrix. A red nightly run, of the tests or of
+  the wheels, opens an issue (#230).
+- A test that `input_node2` reaches `coincident_threshold`,
+  `coincident_threshold_curve`, `coincidence_window` and `spike_probability`
+  (#240).
+
 ### Changed
 
+- `somatic.ap_amplitude` and `spike_amplitude` place the spike's start between
+  the solver's samples, not on a 1 µs grid. The start is still the peak of the
+  soma's d²V/dt², and what counts as `distinct` is the same. Before, the result
+  could depend on the mode and the tolerance: 26.1 or 25.8 mV for dendrites at
+  the soma's channel density at 2× rheobase, now 25.9 (#28).
+- PYTHON.md publishes the numbers of native mode, the default with the
+  extension, not those of exact mode (#28).
+- `Multi` cells, and morphologies, built with the same settings are equal and
+  hash alike, also after pickling (#282).
+- Whole numbers of any type (`3.0`, `np.int64(3)`) work as compartments in every
+  mode (#281).
+- `import msoaxon` no longer imports `scipy.integrate`. Only `mode="exact"` and
+  `"fast"`, which run scipy's solver, do (#28).
 - `_parallel.map_tasks` runs in-process by default inside a worker process,
   so `msoaxon.batch` over a quantity with a pool of its own
   (`coincidence.spike_probability` with more than 16 trials in total, over
   all its delays) no longer starts a pool of all CPUs in each worker (#241).
   An explicit positive `workers=`, or an `executor=`, is honoured as before,
-  and so are calls in the main process. A batch of few cells with many trials
-  may be faster with `batch(..., workers=1)`, which runs the rows in turn,
-  each with its own pool. No result moves.
-
+  and so are calls in the main process. With `batch(..., workers=1)` the rows
+  run in-process, and so do the quantity's own trials, unless the quantity
+  itself asks for more than one worker (#303). No result moves.
 - The 95% coverage gate is in CI's coverage job only
   (`coverage report --fail-under=95`), no longer in `pyproject.toml`, so a
   local `pytest --cov` without the Rust extension reports and does not fail.
   It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
-  (#227).
+  (#227). The job also fails when a test job did not succeed (#230).
+- CI: a new push cancels the test run of the commit it replaces, on a pull
+  request and on main; runs for tags, nightly runs and runs started by hand are
+  never cancelled. A pull request runs on the Macs only if it changes the crate,
+  `uv.lock`, `_parallel.py`, `_fast.py` or `test.yml`. Lint is part of the
+  required check, jobs that GitHub dropped start again by themselves, and main
+  builds the wheels only when `rust/` or a wheel workflow changed (#230).
 
-### Added
+### Fixed
 
-- A nightly run of the full test matrix. A red nightly run, of the tests or of
-  the wheels, opens an issue (#230).
+- Searches no longer stop a run while axon minus soma still grows. The spike
+  could be missed, mostly with criteria below 10 mV. The 9577 pA above is
+  `Two(node=9, model_type="active-KLT+H")` at 5 mV in native mode; exact mode
+  gave inf, and now 9351 pA (#279).
+- Searches no longer miss a spike that comes milliseconds after a strong step in
+  a cell left depolarised: a run stops early only once every voltage is below
+  -50 mV. The 619 pA above is `rheobase_current` of
+  `Multi(model_type="active-sodium", node=9)` with `guess=20949.6`,
+  `criterion=27.11` and `rel_tol=0.01`. Pair and window searches on
+  45-compartment `active-sodium` cells can take twice the solver steps (#293).
+- A threshold search tries its ceiling before it returns inf. It missed a
+  threshold between the last amplitude tried and the ceiling (#299).
+- `lowest_threshold` finds a lower minimum away from delay 0, by one run at each
+  of 21 delays, when there is inhibition or an event source of your own. In
+  native mode `lowest_threshold` with inhibition takes 68% longer, and
+  `coincidence_window(dt_inh=...)` 57% (#300).
+- `bilateral_spike_probability`, `fibre_window` and `itd_tuning` count a trial in
+  which no fibre releases as one without input. It stopped them with an error
+  (#301).
+- A search on a cell that fires before its input starts raises
+  `_bisect.FiresWithoutInputError`. It returned a threshold for the cell as that
+  spike had left it, such as a rheobase of 562 pA for
+  `Multi(v0=-63.0, node=10, model_type="active-sodium")`. Single runs and trials
+  with an absolute criterion do not raise; a `Relative` one is measured by a
+  search, which may (#280). The message shows every setting that is off its
+  default, also those that the morphology already held (#302).
+- Native mode tests a spike crossing and the settled check between the ends of
+  each solver step, as exact mode does. It could miss a crossing, or date it
+  inside the step before, so that the output times went backwards (#262).
+- Native mode stops a run whose axon minus soma is exactly on the spike
+  criterion where a solver step starts, as exact mode does, unless the margin
+  then falls; it used to run on. A crossing found just past the end of a run
+  (up to 2e-9 ms at t = 1e5 ms) is no longer output after `t_end`. Every other
+  run keeps its steps bit for bit (#242).
+- `msoaxon.batch` gives each row of `fibre_window` and `itd_tuning` its own seed
+  and reports it. Every row ran with seed 0, so equal cells gave equal rows and
+  `seed=` had no effect. Both functions now show `seed` (default 0) in their
+  signature (#263).
+- A morphology or membrane copied with `dataclasses.replace` under its old
+  `key`, or changed after a run, no longer gets a cached pre-stimulus run, spike
+  height or stability verdict of other contents (#294).
+- The key of a `klt_to_leak` morphology holds `rebalance_rest`, `soma_na_vhalf`
+  and the M densities, so two that differ only in these no longer share a cached
+  pre-stimulus run (#282).
+- A `Multi` cell with both `morph=` and a setting that changes channel densities
+  or the AIS membrane (`ih_density_scale`, `temperature`, `dendrite_kht_scale`,
+  `klt_to_leak`, `ais_cap_scale`, `ais_leak_scale`) can be run. It raised "mem
+  was built for a different morphology", and so did `initiation_fractions` with
+  such a setting and no `morph=` (#272).
+- Some invalid values gave a wrong result without an error: a nan time dropped
+  the stimulus, `bilateral_spike_probability` at a delay of `-inf` gave 1.0, a
+  `max_delay` of -1 gave a negative width, and `Multi(node=2.5)` ran (#281).
+- An infinite `t_end` used up the memory or never returned, and a negative `tol`
+  gave wrong numbers in native mode. Both models now refuse them (#278).
+- Exact and fast mode no longer stop a search with "f(a) and f(b) must have
+  different signs" when scipy cannot locate the moment a run has settled: the
+  run ends at that step. They also finish long runs of model types with channels
+  switched off, which failed with "Factor is exactly singular". Runs that
+  finished before are unchanged to the bit (#275, #276).
+- When there is no memory left to hand a native run's result to numpy, the run
+  raises `MemoryError`. It ended in a Rust panic, which `except Exception` does
+  not catch and which a process pool reported as a `PicklingError`. The returned
+  times now have `flags.owndata` False, as the voltages already had (#265).
+- `_dispatch.describe`, which error messages use, no longer raises for a
+  membrane with the M current (#85).
+
+### Removed
+
+- `prototype/diffsol-real`, an experiment from the Rust port, and its CI steps.
+  The source package no longer contains it (#28).
 
 ## 1.13.0 (16 Dec 2026)
 
