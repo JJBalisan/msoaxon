@@ -267,18 +267,21 @@ TABLE = {
     ),
     "coincidence.bilateral_spike_probability": Row(
         "coincidence.bilateral_probability",
-        "cell delays * n_trials repeats seed workers executor criterion **",
+        "cell delays * n_trials repeats seed workers executor criterion ** "
+        "n g g_sd jitter release_p nodes tau rate duration t0",
     ),
     "coincidence.fibre_window": Row(
         "coincidence.fibre_window_trials",
-        "cell delays * n_fibres jitter n_trials repeats **",
+        "cell delays * n_fibres jitter n_trials repeats ** seed workers "
+        "executor criterion g g_sd release_p nodes tau rate duration t0",
         result=co.FibreWindow,
         fields="probability summaries",
         spread=False,
     ),
     "coincidence.itd_tuning": Row(
         "coincidence.itd_sweep",
-        "cell itds * n_trials n_syn release_p g jitter **",
+        "cell itds * n_trials n_syn release_p g jitter ** seed workers "
+        "executor criterion g_sd nodes tau rate duration t0",
         result=co.ItdTuning,
         fields="probability summary",
         spread=False,
@@ -318,7 +321,7 @@ TABLE = {
     ),
     "resonance.subthreshold_resonance_scan": Row(
         "resonance.subthreshold",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** amp settle cycles",
         defaults={"freqs": None},
         sent={"freqs": R.IMPEDANCE_FREQS},
         result=R.SubthresholdResonance,
@@ -327,7 +330,7 @@ TABLE = {
     ),
     "resonance.spike_resonance_scan": Row(
         "resonance.spike_resonance",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
         defaults={"freqs": None},
         sent={"freqs": R.SINE_FREQS},
         result=R.ThresholdResonance,
@@ -336,7 +339,7 @@ TABLE = {
     ),
     "resonance.epsg_resonance_scan": Row(
         "resonance.epsg_resonance",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
         to={"freqs": "rates"},
         defaults={"freqs": None},
         sent={"freqs": R.EPSG_RATES},
