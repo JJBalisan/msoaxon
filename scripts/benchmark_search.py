@@ -132,7 +132,9 @@ def instrument(stats: dict[str, float], check: bool) -> None:
 
     def counted(*a: Any, **kw: Any) -> Any:
         out = run_model(*a, **kw)  # (t, x), a _solve.Decision or a Search
-        if callable(out):  # a whole search in Rust: its runs are not seen
+        # a whole search in Rust, whose runs are not seen, or None, where
+        # only the cell was checked before a search from Python (#280)
+        if out is None or callable(out):
             return out
         stats["runs"] += 1
         decided = isinstance(out, _solve.Decision)

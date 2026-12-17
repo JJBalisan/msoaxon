@@ -75,8 +75,8 @@ Code that isn't a port of a MATLAB file:
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
-Both are frozen and hashable; their defaults are today's (-68 mV, node 3,
-`"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+Both are frozen and hashable, and equal when their settings are (#282); their
+defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
 `two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
 solver's rtol = atol for that call, in place of patching `multi.RTOL`.
@@ -567,6 +567,23 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
 | `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `multi.external_current`) |
+
+The conductance table of `Synaptic` and `SynapticPair` ends at
+`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+run's length: if it then ends before both the stimulus and the run, the run
+issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
+for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
+you mean, to silence it. A run with no `syn` at all gets a table of its own
+length.
+
+A stimulus site a call would not use is an error (#281). `input_node2` needs
+`EPSGbilateral`, or `dt_inh` / `inh` in `coincidence_window` and
+`spike_probability`, whose pair it splits over two sites. With `events=`, which
+bring their own compartments, it raises too, unless the criterion of
+`coincident_threshold` or its curve is a `Relative` one, whose reference spike
+is measured with the pair. `dt_inh` and `inh` run
+that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
+raises with them.
 
 ## Fast mode: the 45-compartment right-hand side in Rust
 
@@ -1313,12 +1330,13 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
   search stops at 1e4 nS. The row above is native mode, where no point
-  fails. `mode="exact"` fails at 8 of the 46 points with the bracket's
+  fails. `mode="exact"` failed at 8 of the 46 points with the bracket's
   upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
   (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
-  2e4 nS: each time a run raises inside scipy's event location
+  2e4 nS: each time a run raised inside scipy's event location
   (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
-  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Node 3's
+  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Since #275
+  no point fails in exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
   threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
   none in the bracket.
@@ -1428,6 +1446,17 @@ mode, `rel_tol` 1e-4; the windows were not re-measured. The 45-compartment
 this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
 offset of the same kind; the soma-only rebalance did not change it.
+
+A cell that does not start at rest can pass the criterion before its input
+starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
+search, and `axon_spike_height()`) look at that stretch, once for each first
+onset they meet, and raise `_bisect.FiresWithoutInputError` if it holds a spike
+(#280); they used to return a threshold for the cell as the spike left it.
+Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
+`spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
+from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
+above the criterion with `spiked` False shows an early spike. With a `Relative`
+criterion they first measure the spike height, a search, and that may raise.
 
 The criterion is an option (issue #21). `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
@@ -2255,10 +2284,13 @@ and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
 JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
 `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
-not the published row: 8 of its 46 points fail (listed under the row).
+not the published row: 8 of its 46 points failed (listed under the row).
 At the 36 points where both modes fire, its g_Na^ref is the native row's
 to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
-(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing is known of it.
+(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
+Since #275 exact mode runs all 46 points (17 Dec, scipy 1.18.1, Windows
+x86-64): every status is the native row's, g_Na^ref is within 1.9e-6
+relative at all 44 points that fire, and the window within 0.1 µs.
 
 Rerun in native mode after `calibrate_gna2` began sampling its bracket for
 the first crossing (`samples=`, 6 Dec): every published cell, node 3's
@@ -2723,7 +2755,7 @@ How to use it:
   their meaning. Numbers 46–50 are the lateral (ipsilateral) dendrite, 51–55 the
   medial (contralateral), proximal to distal.
 - New stimulus `EPSGbilateral`: one EPSG at `input_node` at `start`, the other
-  at `input_node2` at `stop`.
+  at `input_node2` at `stop`. `input_node2` with any other stimulus raises.
 - `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
 - `uv run scripts/dendrites.py` runs every check below.
 

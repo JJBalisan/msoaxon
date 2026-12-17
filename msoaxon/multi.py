@@ -19,9 +19,11 @@ gate, and the slow gate b is one more block, the last.
 """
 
 import dataclasses
+import functools
 import math
 import types
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -188,8 +190,8 @@ def _tree_jac_sparsity(
     return sparse.bmat(blocks).tocsc()
 
 
-# jac_sparsity's patterns with more than six gates, by morphology (identity:
-# eq=False) and gate count
+# jac_sparsity's patterns with more than six gates, by morphology (the object
+# itself) and gate count
 _M_JAC: dict[tuple[int, int], tuple["Morphology", sparse.csc_matrix]] = {}
 
 
@@ -218,15 +220,18 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
 class Morphology:
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
 
-    eq=False keeps identity equality and hashing, so the ndarray fields
-    never reach a generated __eq__. The arrays are read-only once built
+    Two built with the same settings are equal and hash alike (#282), also
+    after pickling: the same `key` and the same contents. eq=False keeps
+    the ndarray fields from a generated __eq__.
+    The arrays are read-only once built
     (_freeze): a Morphology is shared by every run that uses it and the
     quiet-prefix cache and spike heights are keyed by `key`, so a
-    mutated bundle would serve stale results.
+    mutated bundle would serve stale results. So would a copy made with
+    dataclasses.replace that keeps its key: give it one of its own.
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
-            cache key.
+            cache key and what hashing goes by.
         n: Number of compartments (45 for LUMPED).
         sa: Membrane area per compartment [um^2].
         cap: Capacitance per compartment [ms nS/um^2].
@@ -276,6 +281,25 @@ class Morphology:
 
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
+
+    def __eq__(self, other: object) -> bool:
+        """Whether the two were built from the same settings (`key`).
+
+        With equal keys the contents are compared too: a copy made with
+        dataclasses.replace may have kept the key of the original.
+        """
+        if self is other:
+            return True
+        if not isinstance(other, Morphology):
+            return NotImplemented
+        return self.key == other.key and all(
+            _same(getattr(self, f.name), getattr(other, f.name))
+            for f in dataclasses.fields(self)
+        )
+
+    def __hash__(self) -> int:
+        """Hashes the settings, as __eq__ compares them."""
+        return hash(self.key)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -355,6 +379,15 @@ def _blocks(g_m: np.ndarray | None, fits: C.GateFits) -> int:
     return 7 + (g_m is not None) + (fits.two_gate is not None)
 
 
+def _same(a: object, b: object) -> bool:
+    """Returns whether two fields of a Morphology hold the same values."""
+    if sparse.issparse(a) and sparse.issparse(b):
+        return a.shape == b.shape and (a != b).nnz == 0
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return a is not None and b is not None and np.array_equal(a, b)
+    return bool(a == b)
+
+
 def _freeze(bundle: object) -> None:
     """Sets every ndarray field of a dataclass bundle read-only.
 
@@ -397,6 +430,36 @@ LUMPED = Morphology(
 )
 
 
+def _plain(value: Any) -> Any:
+    """Returns a numpy number as a Python one, and anything else as it is."""
+    if isinstance(value, np.floating):  # longdouble's item() is itself
+        return float(value)
+    if isinstance(value, np.generic) or (
+        isinstance(value, np.ndarray) and value.ndim == 0
+    ):
+        return value.item()
+    return value
+
+
+def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
+    """Makes a cell builder compute in double precision, whatever it is given.
+
+    The keys hold Python numbers, but a float32 length used to give
+    float32 arithmetic: arrays a little off those of the same length in
+    double, under the same key, so the two shared a pre-stimulus cache
+    entry (#282). Python numbers are passed on untouched.
+    """
+
+    @functools.wraps(build)
+    def wrapper(*args: Any, **kw: Any) -> Any:
+        return build(
+            *map(_plain, args), **{k: _plain(v) for k, v in kw.items()}
+        )
+
+    return wrapper
+
+
+@_plain_numbers
 def with_dendrites(
     length: float = 200.0,
     diameter: float = 5.0,
@@ -564,6 +627,7 @@ def _pairs(name: str, scale: np.ndarray | float | None) -> np.ndarray:
     return out
 
 
+@_plain_numbers
 def with_axon(
     internode_length: float = _INTERNODE_LEN,
     diameter: float = _AXON_DIAM,
@@ -950,7 +1014,7 @@ def _klt_to_leak(
     morph: Morphology,
     vlk: np.ndarray,
     v0: float,
-    key: tuple[float, ...],
+    key: tuple[float | bool, ...],
     v_rest: np.ndarray | None = None,
 ) -> tuple[np.ndarray, Morphology, np.ndarray]:
     """Moves KLT into the leak (membrane's klt_to_leak).
@@ -961,9 +1025,8 @@ def _klt_to_leak(
         morph: The morphology whose leak grows.
         vlk: The leak reversal before the substitution [mV].
         v0: The resting potential [mV].
-        key: The scale factors g_klt was built with and the axon's
-            rest, for the new morphology's key (the leak depends on all
-            of them).
+        key: Every setting g_klt and v_rest were built with, for the new
+            morphology's key (the leak depends on all of them).
         v_rest: Each compartment's own rest (Membrane.v_rest), where the
             substitution is made instead of v0; None: v0 everywhere.
 
@@ -1129,6 +1192,7 @@ def _scale_channels(
     )
 
 
+@_plain_numbers
 def membrane(
     v0: float,
     soma_klt_scale: float = 1.0,
@@ -1483,8 +1547,14 @@ def membrane(
                 float(soma_klt_scale),
                 float(ais_klt_scale),
                 float(dendrite_klt_scale),
-                axon_rest,  # sets v_rest, where the leak is built
-                # the gates the rest is found with
+                # what sets v_rest, where the leak is built
+                bool(rebalance_rest),
+                axon_rest,
+                # the gates and M densities the rest is found with
+                float(soma_na_vhalf),
+                float(soma_m_density),
+                float(ais_m_density),
+                float(node_m_density),
                 na_act[0],
                 na_act[1],
                 ih_vh,
@@ -1860,7 +1930,8 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         _STABILITY[key] = _instability(mem, v0, axon_rest)
     message = _STABILITY[key]
     if message is not None:
-        warnings.warn(message, UnstableRestWarning, stacklevel=3)
+        # membrane's caller, past _plain_numbers
+        warnings.warn(message, UnstableRestWarning, stacklevel=4)
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:
@@ -2138,7 +2209,8 @@ def mso_axon(
             mem's morphology, else LUMPED.
         input_node2: Second input site for "EPSGbilateral" (first EPSG
             at input_node at `start`, second at input_node2 at `stop`),
-            e.g. the middle compartment of each dendrite.
+            e.g. the middle compartment of each dendrite; an error with
+            any other stimulus.
         stop_when_settled: With stop_on_spike, also stop once the input
             is over and no spike can follow (_solve.settled_event), for
             callers that only need yes/no.
@@ -2165,9 +2237,14 @@ def mso_axon(
 
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
-            ramp with stop <= start, a missing input_node2, a mem built
-            for another morphology, an unknown mode, a t_end, max_step
-            or tol that is not > 0, or an infinite t_end or tol.
+            ramp with stop <= start, an input_node2 that is missing or
+            that the stimulus does not use, a mem built for another
+            morphology, an unknown mode, a t_end, max_step or tol that is
+            not > 0, or an infinite t_end or tol.
+
+    Warns:
+        msoaxon.ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     _common.check_args(
@@ -2190,12 +2267,18 @@ def mso_axon(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
             f"got {input_node2}"
         )
+    if stim_type != "EPSGbilateral" and input_node2 is not None:
+        raise ValueError(
+            'input_node2 is only used by stim "EPSGbilateral", got '
+            f"input_node2={input_node2} with {stim_type!r}"
+        )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
+    _common.warn_short_input(stim_type, stop, t_end, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

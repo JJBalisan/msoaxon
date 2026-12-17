@@ -169,8 +169,10 @@ def run(
         amp: Stimulus amplitude (pA for a step).
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed.
-        syn: Synaptic waveform settings (SynParams), or None.
+        syn: Synaptic waveform settings (SynParams), or None. Give its
+            t_end: left out, a synaptic input ends at 20 ms.
         input_node2: Second input site for "EPSGbilateral"; Multi only.
+            An error with any other stimulus.
         **kw: Further model keywords (max_step, stop_on_spike, ...).
 
     Returns:
@@ -179,6 +181,11 @@ def run(
 
     Raises:
         TypeError: If kw holds mode.
+        ValueError: As mso_axon and two_cpt.
+
+    Warns:
+        msoaxon.ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     if "mode" in kw:
         raise TypeError("run takes no mode; MSOAXON_MODE selects it")
@@ -244,6 +251,7 @@ def _margin_run(
     syn: synaptic.SynParams | None,
     factor: float,
     kw: dict[str, Any],
+    decide: bool | str = True,
 ) -> tuple[bool, float]:
     """Runs spikes()'s and response()'s model run and reads it out.
 
@@ -266,7 +274,7 @@ def _margin_run(
         syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
-        _decide=True,
+        _decide=decide,
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
@@ -289,6 +297,7 @@ def response(
     syn: synaptic.SynParams | None = None,
     *,
     factor: float,
+    check_quiet: bool = False,
     **kw: Any,
 ) -> tuple[bool, float]:
     """Runs one stimulus and reports whether it spiked and how close it came.
@@ -311,12 +320,19 @@ def response(
         input_node: Where the stimulus enters, 1-indexed.
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
+        check_quiet: For a search's probe: raise if the cell fires before
+            this run's first onset (#280). The run has the peak of that
+            stretch at hand, so the check costs nothing.
         **kw: Further run_model keywords.
 
     Returns:
         (spiked, peak): whether compartment `node` rose `factor` mV
         above the soma before t_end (as in spikes()), and the largest
         axon - soma of the run [mV].
+
+    Raises:
+        _bisect.FiresWithoutInputError: With check_quiet, if axon - soma
+            reaches `factor` before the first onset.
     """
     return _margin_run(
         model,
@@ -331,6 +347,7 @@ def response(
         syn,
         factor,
         kw,
+        "checked" if check_quiet else True,
     )
 
 
@@ -347,6 +364,7 @@ def search(
     syn: synaptic.SynParams | None = None,
     *,
     factor: float,
+    decide: str = "search",
     **kw: Any,
 ) -> _solve.Search | None:
     """response()'s runs as one search over the amplitude, all in Rust.
@@ -354,11 +372,22 @@ def search(
     Takes response()'s arguments (I is any amplitude: each probe sets its
     own) and, in native mode, returns a _solve.Search, (guess, ceiling,
     rel_tol) -> _bisect.smallest_crossing over response() at `factor`,
-    with no run leaving Rust. In the other modes (before running
-    anything), or under a run_model stand-in, returns None: search with
-    response() then.
+    with no run leaving Rust. In the other modes, or under a run_model
+    stand-in, returns None: search with response() then.
+
+    Every search whose first onset stays put calls this first, in every
+    mode, because it also checks the cell once: in the stretch before the
+    input starts, which the probes share and no probe's spike test sees,
+    axon - soma must stay below `factor` (#280). Only that stretch is run
+    here, and it is cached for the probes. A search whose first onset may
+    move asks response() to check each probe instead. `decide` is
+    "search", or "pairs" for the Search without the check, for trials.
+
+    Raises:
+        _bisect.FiresWithoutInputError: If the cell fires before the
+            input starts.
     """
-    if _fast.effective(kw.get("mode")) != "native":
+    if decide == "pairs" and _fast.effective(kw.get("mode")) != "native":
         return None
     out = run_model(
         model,
@@ -373,7 +402,7 @@ def search(
         syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
-        _decide="search",
+        _decide=decide,
         **kw,
     )
     return out if callable(out) else None
