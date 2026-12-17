@@ -200,7 +200,7 @@ def test_settled_event_needs_every_voltage_falling(dv, expected):
     [
         ([-2.0, -1.0, -3.0], -1.0),  # the soma falls faster: the gap grows
         ([-1.0, -2.0, -3.0], 1.0),
-        ([-1.0, -1.0, -3.0], 1.0),  # the gap is at its peak
+        ([-1.0, -1.0, -3.0], 1.0),  # the gap is level
         ([-2.0, -3.0, -1.0], 1.0),  # only the compared compartment counts
     ],
 )

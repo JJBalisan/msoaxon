@@ -2000,7 +2000,7 @@ def mso_axon(
             at input_node at `start`, second at input_node2 at `stop`),
             e.g. the middle compartment of each dendrite.
         stop_when_settled: With stop_on_spike, also stop once the input
-            is over and no spike can follow (_solve.settled_event), for
+            is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
         mode: "exact" runs the numpy right-hand side (_rhs, the
             reference); "fast" runs its Rust port (the `fast` extra)

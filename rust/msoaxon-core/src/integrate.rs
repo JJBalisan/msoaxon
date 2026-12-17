@@ -173,7 +173,8 @@ impl Spike {
 /// `_solve.settled_event`: stop at the first time after `t_off` when
 /// x[axon_col] - x[0] is below `threshold` (factor * SETTLED_FRACTION, which
 /// Python computes), every dV/dt is negative, and the axon's is not above the
-/// soma's: axon - soma does not grow (#279).
+/// soma's: axon - soma does not grow (#279). `axon_col` is a voltage: below
+/// the model's `nv()`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settled {
     pub t_off: f64,
@@ -2554,12 +2555,12 @@ mod tests {
     #[test]
     fn a_run_does_not_settle_while_axon_minus_soma_grows() {
         // both V fall from the start; the settled function asks for more (#279)
-        let ev = both_events(0.5, 0.0, 0.25);
+        let ev = both_events(0.5, 0.1, 0.25);
         let grows = Line([-2.0, -1.0], [-2.0, -1.0]);
         let r = line(&grows, 0.0, &[0.0, 1.0], 0.0, H0, &ev);
         assert!(r.stopped && (end(&r).0 - 0.5).abs() < 1e-12);
         assert!(r.decision(2, &ev.spike.unwrap(), 1.0).0);
-        // at its peak, or falling, it settles: here once t_off has passed
+        // level, or falling, it settles: here once t_off has passed
         let ev = both_events(0.5, 0.3, 0.25);
         for dv in [[-1.0, -1.0], [-1.0, -2.0]] {
             let r = line(&Line(dv, dv), 0.0, &[0.0, 1.0], 0.0, H0, &ev);

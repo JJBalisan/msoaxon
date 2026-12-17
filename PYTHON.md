@@ -908,10 +908,10 @@ reference these are history; they are not reverted.
   smoothly through 10 mV like the EPSG pairs, so it takes 10–11 runs instead of
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
-- **Settled stop:** searches end a non-spiking run once the input is over and no
-  spike can follow: every voltage falls and axon − soma does not grow
-  (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`; the
-  single-run models leave it off). It stays: in the search benchmark it changed
+- **Settled stop:** searches end a non-spiking run once the input is over, every
+  voltage falls and axon − soma is small and does not grow (`STOP_WHEN_SETTLED`
+  in `msoaxon/_dispatch.py`; the single-run models leave it off). That is a
+  heuristic: a late rebound after a strong step can escape it (#293). It stays: in the search benchmark it changed
   0 of 365 spike decisions, for about 6% less solver time.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
