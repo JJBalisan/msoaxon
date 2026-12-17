@@ -1388,7 +1388,7 @@ Values are for the Python port.
 | EPSP half-width at soma | 523–549 µs | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
 | Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
 | Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, which settles at −68.13 mV where the conductances differ a little (`measure.passive_step`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
-| Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.2 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
+| Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
 | Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |
 | EPSG-train threshold minimum: rate with the lowest threshold | 430 Hz (2-compartment: 420 Hz) | 317 Hz (same model, EPSC train) |
@@ -1468,14 +1468,14 @@ threshold, growing with the stimulus. Blocking Kv1 (KLT) with dendrotoxin in
 P20–21 cells raised it **from 15 to 37 mV**.
 
 `msoaxon/somatic.py` measures the model the same way. The inflection is the peak
-of d²V/dt² (of a cubic spline through the solver's samples) after the first 0.15
-ms of charging: MSO neurons fire at step onset, while the membrane is still
+of d²V/dt², placed between the solver's samples, after the first 0.15 ms of
+charging: MSO neurons fire at step onset, while the membrane is still
 charging at 50–80 mV/ms, so fixed dV/dt criteria pick up the charging rather
 than the spike.
 
 | Somatic spike amplitude | 1.5× rheobase | 2× | 3× |
 |---|---|---|---|
-| 45-compartment (`msoAxon.m`) | 7.4 mV | 13.3 mV | 18.2 mV |
+| 45-compartment (`msoAxon.m`) | 7.4 mV | 13.3 mV | 18.0 mV |
 | 45-compartment, KLT removed at soma + AIS, rest rebalanced (dendrotoxin) | 25.4 mV | 28.2 mV | 31.7 mV |
 | 2-compartment (`TwoCpt.m`) | 6.3 mV | 12.9 mV | 17.4 mV |
 
@@ -1496,22 +1496,20 @@ than the spike.
   the old picker returned ≈0 mV from the upstroke next to the peak at 10×
   rheobase. The limits move with the membrane: with KLT removed every step from
   1.05× to 10× is distinct.
-- **How stable the numbers are:** the pick is the maximum of the spline's
-  d²V/dt², which lies on a solver sample, so it depends on where the solver put
-  its steps. Rerunning with `max_step` 3, 4, 6 and 7 µs instead of 5 moves the
-  dendrotoxin row by 0.00 mV and the multi rows by 0.00 mV; the 2-compartment
-  rows moved by up to 0.06 mV (1.5×), 0.11 (2×) and 0.00 mV (3×) at the old
-  rtol 1e-6 (remeasured in exact mode: 6.349–6.410 and 12.855–12.967 mV; the
-  other rows move by under 0.0001 mV) and by 0.00 mV at the 1e-8 `two_cpt` now
-  runs at (6.349, 12.855 and 17.419 mV at every step size).
-  `tests/test_somatic.py` gives each table point a tolerance of 0.06 mV. Before
-  issue #56 the pick was the argmax of d²V/dt² of the linearly interpolated
-  trace, a comb with a tooth at every solver step. The dendrotoxin row then
-  moved 0.6–1.9 mV under the same changes (25.08 mV on macOS against 25.97 mV on
-  Linux CI at 1.5×), and so did the controls (2-compartment 2× spread 12.8–17.6
-  mV). The old control values (7.6 / 13.4 / 19.4 and 6.2 / 15.6 / 17.6 mV) were
-  single teeth of that comb: the 2-compartment 2× value was 13.0 mV, not 15.6.
-  That is before the `gKHT` correction, which moved it to 12.9 mV.
+- **How stable the numbers are:** the start is placed between the solver's
+  samples, so it still moves a little with them. Rerunning this table with
+  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV in
+  native mode and 0.0001 mV in exact mode. Over every amplitude on this page,
+  native, fast and exact mode at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
+  to 0.0017 mV. At much looser tolerances the start can come out before the
+  search window; it is then the sharpest point of a 1 µs grid, as it was for
+  every spike until #28's change. The soma rises by up to 0.5 mV per µs there:
+  those values were up to 0.2 mV off, and one cell gave 25.8 or 26.1 mV
+  depending on mode and tolerance (25.9 now). Before issue #56 the start was the
+  argmax of d²V/dt² of the linearly interpolated trace, a comb with a tooth at
+  every solver step, and moved by 0.6–1.9 mV. `tests/test_somatic.py` gives the
+  points of the two control rows a tolerance of 0.06 mV, and the dendrotoxin
+  row's 1.5× and 3× one of 0.1 mV.
 - **Spikes driven by EPSG pairs** measure 9–11 mV at 2× threshold, against 8.5 ±
   1.3 mV in vivo (van der Heijden et al. 2013). Near threshold the EPSP and
   spike merge and the inflection is ambiguous.
@@ -1559,8 +1557,8 @@ than the spike.
   rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
   45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
   True)` throughout, so its default cell differs a little from the published
-  `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.8
-  against 7.4 / 13.3 / 18.2 mV). The EPSP is one somatic EPSG of a quarter of
+  `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
+  against 7.4 / 13.3 / 18.0 mV). The EPSP is one somatic EPSG of a quarter of
   that cell's coincident threshold; the window is at 3% above that threshold.
   The 45-compartment −58 mV rows are the soma-only rebalance of #128 (the
   script's `rebalance_rest=True` today; before it the whole cable moved to
@@ -1571,7 +1569,7 @@ than the spike.
 
   | 45-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
   |---|---|---|---|---|---|---|
-  | −68, −62.5 | 33% | 3793 pA | 2.43 MΩ | 572 µs | 200 µs | 7.2 / 13.1 / 17.8 mV |
+  | −68, −62.5 | 33% | 3793 pA | 2.43 MΩ | 572 µs | 200 µs | 7.2 / 13.1 / 17.9 mV |
   | −68, −77 | 76% | 4405 pA | 2.39 MΩ | 561 µs | 193 µs | no inflection (peak 23.8 / 30.1 / 38.9) |
   | −58, −62.5 | 64% | 5602 pA | 0.57 MΩ | 328 µs | 132 µs | no inflection (peak 15.8 / 21.0 / 29.2) |
   | −58, −77 | 92% | 6835 pA | 0.56 MΩ | 317 µs | 127 µs | no inflection (peak 15.0 / 19.1 / 26.2) |
@@ -2267,25 +2265,25 @@ alone and together with the other 20.
 
 | Geometry | AIS threshold (nS) | Conducted threshold (nS) | Spike height (mV) | Rheobase (pA) | Somatic spike at 1.5 / 2 / 3× rheobase (mV) | 3% window (µs) | Conduction (ms) | Speed (m/s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.2 | 201.2 | 0.378 | 5.35 |
-| AIS 14 µm | 59.11 | 50.37 | 20.6 | 4614 | 9.8 / 14.2 / 19.8 | 189.1 | 0.374 | 5.40 |
-| AIS 18.8 µm | 49.81 | 46.44 | 34.7 | 3918 | 7.7 / 13.4 / 18.3 | 199.2 | 0.377 | 5.36 |
-| AIS 24 µm | 42.78 | 41.75 | 50.4 | 3400 | 6.9 / 13.6 / 17.9 | 206.7 | 0.381 | 5.31 |
-| first internode 50 µm | 47.14 | 44.66 | 39.3 | 3712 | 7.0 / 13.2 / 17.8 | 201.9 | 0.378 | 5.35 |
-| first internode 150 µm | 48.60 | 46.44 | 37.7 | 3850 | 7.9 / 13.5 / 18.4 | 200.6 | 0.377 | 5.36 |
+| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.0 | 201.2 | 0.378 | 5.35 |
+| AIS 14 µm | 59.11 | 50.37 | 20.6 | 4614 | 9.8 / 14.3 / 19.7 | 189.1 | 0.374 | 5.40 |
+| AIS 18.8 µm | 49.81 | 46.44 | 34.7 | 3918 | 7.7 / 13.3 / 18.2 | 199.2 | 0.377 | 5.36 |
+| AIS 24 µm | 42.78 | 41.75 | 50.4 | 3400 | 6.9 / 13.6 / 18.0 | 206.7 | 0.381 | 5.31 |
+| first internode 50 µm | 47.14 | 44.66 | 39.3 | 3712 | 7.0 / 13.1 / 17.9 | 201.9 | 0.378 | 5.35 |
+| first internode 150 µm | 48.60 | 46.44 | 37.7 | 3850 | 7.9 / 13.6 / 18.3 | 200.6 | 0.377 | 5.36 |
 | all internodes 50 µm | 45.88 | 43.05 | 39.9 | 3589 | 6.0 / 12.5 / 17.4 | 203.4 | 0.194 | 5.25 |
-| all internodes 150 µm | 48.54 | 46.88 | 37.8 | 3854 | 8.0 / 13.6 / 18.3 | 200.7 | 0.566 | 5.33 |
-| diameter 0.5 µm | 46.59 | 44.47 | 41.9 | 3689 | 6.4 / 12.7 / 17.6 | 202.6 | 0.442 | 4.57 |
-| diameter 0.6 µm | 47.57 | 45.10 | 39.5 | 3756 | 7.1 / 13.1 / 17.8 | 201.7 | 0.399 | 5.06 |
-| diameter 0.8 µm | 48.75 | 45.86 | 36.3 | 3831 | 8.1 / 13.7 / 18.3 | 200.4 | 0.339 | 5.96 |
-| diameter 1.5 µm | 50.31 | 46.97 | 30.4 | 3917 | 10.4 / 15.2 / 19.7 | 199.0 | 0.233 | 8.66 |
-| AIS 14, internodes 50 µm | 55.76 | 46.77 | 22.0 | 4345 | 8.4 / 13.6 / 18.8 | 193.0 | 0.189 | 5.39 |
-| AIS 14, internodes 150 µm | 60.58 | 53.06 | 19.9 | 4735 | 10.3 / 14.6 / 20.1 | 187.3 | 0.564 | 5.36 |
-| AIS 24, internodes 50 µm | 41.50 | 40.25 | 51.6 | 3268 | 5.9 / 12.8 / 17.6 | 207.8 | 0.198 | 5.15 |
-| AIS 24, internodes 150 µm | 42.93 | 42.58 | 49.8 | 3432 | 7.1 / 13.8 / 18.1 | 206.4 | 0.568 | 5.31 |
+| all internodes 150 µm | 48.54 | 46.88 | 37.8 | 3854 | 7.9 / 13.6 / 18.3 | 200.7 | 0.566 | 5.33 |
+| diameter 0.5 µm | 46.59 | 44.47 | 41.9 | 3689 | 6.4 / 12.7 / 17.5 | 202.6 | 0.442 | 4.57 |
+| diameter 0.6 µm | 47.57 | 45.10 | 39.5 | 3756 | 7.1 / 13.1 / 17.9 | 201.7 | 0.399 | 5.06 |
+| diameter 0.8 µm | 48.75 | 45.86 | 36.3 | 3831 | 8.1 / 13.7 / 18.4 | 200.4 | 0.339 | 5.96 |
+| diameter 1.5 µm | 50.31 | 46.97 | 30.4 | 3917 | 10.4 / 15.1 / 19.7 | 199.0 | 0.233 | 8.66 |
+| AIS 14, internodes 50 µm | 55.76 | 46.77 | 22.0 | 4345 | 8.4 / 13.5 / 18.9 | 193.0 | 0.189 | 5.39 |
+| AIS 14, internodes 150 µm | 60.58 | 53.06 | 19.9 | 4735 | 10.3 / 14.7 / 20.0 | 187.3 | 0.564 | 5.36 |
+| AIS 24, internodes 50 µm | 41.50 | 40.25 | 51.6 | 3268 | 5.9 / 12.9 / 17.6 | 207.8 | 0.198 | 5.15 |
+| AIS 24, internodes 150 µm | 42.93 | 42.58 | 49.8 | 3432 | 7.1 / 13.7 / 18.1 | 206.4 | 0.568 | 5.31 |
 
 The somatic spike stays small throughout: 5.9 to 10.4 mV at 1.5× rheobase and 17.4
-to 20.1 mV at 3×.
+to 20.0 mV at 3×.
 
 Two detectors read where the sustained spikes start, from the same runs. Both find
 the same number of spikes in every row.
@@ -2447,11 +2445,11 @@ and by the diameter at the default length.
 
 | Geometry | AIS threshold (nS) | Conducted threshold (nS) | Spike height (mV) | Rheobase (pA) | Somatic spike at 1.5 / 2 / 3× rheobase (mV) | 3% window (µs) | Conduction (ms) | Speed (m/s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.2 | 201.2 | 0.378 | 5.35 |
+| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.0 | 201.2 | 0.378 | 5.35 |
 | L/d 60 by length | 44.86 | 42.29 | 40.4 | 3499 | 5.3 / 12.1 / 17.1 | 204.6 | 0.156 | 5.21 |
 | L/d 120 by length | 47.43 | 44.54 | 38.9 | 3729 | 7.0 / 13.1 / 17.9 | 201.8 | 0.301 | 5.33 |
 | L/d 60 by diameter | 50.50 | 47.10 | 29.4 | 3926 | 10.9 / 15.4 / 20.0 | 198.9 | 0.219 | 9.22 |
-| L/d 120 by diameter | 48.88 | 45.95 | 35.9 | 3840 | 8.3 / 13.8 / 18.4 | 200.2 | 0.331 | 6.11 |
+| L/d 120 by diameter | 48.88 | 45.95 | 35.9 | 3840 | 8.2 / 13.8 / 18.5 | 200.2 | 0.331 | 6.11 |
 
 By this repository's detector:
 
@@ -2588,8 +2586,7 @@ not from its output.
 seeds. Both thresholds, the spike height, the rheobase and the window agree to
 0.005%, and the conduction time to 0.2%. Every share is the same but one spike of 164
 (this repository's detector, AIS 14 µm with 50 µm internodes, default drive). The
-somatic spike agrees to 0.001 mV but for that geometry's at 2× rheobase: 13.40 mV
-in exact mode against 13.55 mV in native mode.
+somatic spike agrees to 0.001 mV.
 
 ## Dendrites
 
@@ -2636,7 +2633,7 @@ Two things the paper doesn't state:
 | Bilateral / summed unilateral EPSP | — | 0.98 | 1.00 | linear in vivo |
 | Coincidence window at 3%, model EPSG / Myoga EPSG | 201 / 219 µs (soma input) | 165 / 181 µs | 223 / 249 µs | 221 µs (Myoga 2014) |
 | EPSG-pair threshold curve at the soma vs lumped (max difference) | — | 12% | 50% | "almost identical" (Lehnert) |
-| Somatic spike at 1.5 / 2 / 3× rheobase | 7.4 / 13.3 / 18.2 mV | 16.7 / 20.9 / 25.9 mV | 21.1 / 26.1 / 30.8 mV | 17 ± 2 mV mature |
+| Somatic spike at 1.5 / 2 / 3× rheobase | 7.4 / 13.3 / 18.0 mV | 16.7 / 20.8 / 25.9 mV | 21.0 / 25.9 / 30.9 mV | 17 ± 2 mV mature |
 
 Conserving the totals is the default because it reproduces what Lehnert et al.
 reported for their own dendritic variant: tuning almost identical to the lumped
@@ -2677,7 +2674,7 @@ Values below are for Ra = 100 → 200.
 | Bilateral / summed unilateral EPSP | 0.98 → 1.00 | 1.00 → 1.02 |
 | Coincidence window at 3%, model / Myoga EPSG | 165 / 181 → 139 / 149 µs | 223 / 249 → 209 / 230 µs |
 | Pair threshold curve at the soma vs lumped (max difference) | 12% → 24% | 50% → 54% |
-| Somatic spike at 1.5 / 2 / 3× rheobase | 16.7 / 20.9 / 25.9 → 19.8 / 24.5 / 29.5 mV | 21.1 / 26.1 / 30.8 → 25.8 / 30.9 / 35.4 mV |
+| Somatic spike at 1.5 / 2 / 3× rheobase | 16.7 / 20.8 / 25.9 → 19.8 / 24.5 / 29.6 mV | 21.0 / 25.9 / 30.9 → 25.9 / 30.7 / 35.4 mV |
 
 What the higher resistivity does:
 

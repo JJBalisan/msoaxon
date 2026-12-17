@@ -43,6 +43,10 @@ LOOKBACK = 0.5  # ms before the spike-detection time searched for the takeoff
 # 1.3x, 105-129 at 1.35x, 240-327 at 1.5x and 1600-1950 at 3x. 100 sits between
 # 1.3x and 1.35x, 2.4x below the weakest published point (two, 1.5x).
 D2_MIN = 100.0
+# _sharpest() fits seven samples only if no two are closer than this times the
+# widest gap between neighbours: a closer pair turns the solver's error into a
+# wild polynomial. In the published spikes the smallest ratio is 0.66.
+MIN_GAP = 0.01
 
 
 def _merge_kw(
@@ -326,33 +330,50 @@ def _spline(
 
 
 def _sharpest(
-    t: np.ndarray, v: np.ndarray, d2: np.ndarray, near: float
-) -> tuple[float, float]:
+    t: np.ndarray,
+    v: np.ndarray,
+    d2: np.ndarray,
+    near: float,
+    window: tuple[float, float],
+) -> tuple[float, float] | None:
     """Finds where d2V/dt2 peaks, between the samples and not at one.
 
     The spline's d2V/dt2 is linear between samples, so its own peak is always
     at a sample. This takes the polynomial of degree 6 through the sharpest
-    sample and the three on each side, and solves for d3V/dt3 = 0.
+    sample and the three on each side, and solves for d3V/dt3 = 0 between
+    that sample's neighbours.
 
     Args:
         t: The sample times [ms], strictly increasing.
         v: The soma's voltage there [mV].
         d2: The spline's d2V/dt2 there [mV/ms^2].
         near: The peak's time on the 1 us grid [ms].
+        window: The first and last time [ms] the peak may lie at.
 
     Returns:
-        (time [ms], V [mV]) of the peak.
+        (time [ms], V [mV]) of the peak. None where the polynomial does not
+        settle it, and near is the answer: fewer than three samples on a
+        side, two samples much closer together than the rest, the step's
+        onset or end among the seven, not exactly one root, or a root
+        outside the window.
     """
     # the grid's pick is within one grid step of the sharpest sample
     k = int(np.argmax(np.where(np.abs(t - near) < 0.002, d2, -np.inf)))
+    if k < 3 or k + 4 > len(t):
+        return None
     i = slice(k - 3, k + 4)
+    gap = np.diff(t[i])
+    if gap.min() < MIN_GAP * gap.max() or any(
+        t[k - 3] < at < t[k + 3] for at in (START, STOP)
+    ):
+        return None
     fit = np.polynomial.Polynomial.fit(t[i] - t[k], v[i], 6)
     at = fit.deriv(3).roots()
     at = at[np.isreal(at)].real
     at = at[(at > t[k - 1] - t[k]) & (at < t[k + 1] - t[k])]
-    at = np.append(at, 0.0)  # the sample itself, should no root be near
-    at = at[np.argmax(fit.deriv(2)(at))]
-    return float(t[k] + at), float(fit(at))
+    if len(at) != 1 or not window[0] <= t[k] + at[0] <= window[1]:
+        return None
+    return float(t[k] + at[0]), float(fit(at[0]))
 
 
 @_deprecate.renamed("somatic.ap_amplitude")
@@ -475,7 +496,11 @@ def spike_amplitude(
         or d2[i_inf] < D2_MIN
     ):
         return result
-    t_inf, v_inf = _sharpest(tk, vk, d2k, grid[i_inf])
+    window = grid[win[0]], grid[win[-1]]
+    t_inf, v_inf = _sharpest(tk, vk, d2k, grid[i_inf], window) or (
+        grid[i_inf],
+        V[i_inf],
+    )
     result.update(
         amplitude=V[i_pk] - v_inf,
         distinct=True,
