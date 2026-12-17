@@ -48,8 +48,9 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # h; two_cpt(**KHURANA_2012_H). Rest holds at v0 without a
 # rebalance, as above.
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
-# 2012 and Ko et al 2016 publish no tau(V), so their presets keep the default
-# one (Baumann's dorsal fit), slow for them (see multi.KHURANA_2012_H).
+# 2012 and Ko et al 2016 publish no tau(V). KHURANA_2012_H takes Khurana et al
+# 2011's two gates (#248) and KO_2016_H keeps the default single one
+# (Baumann's dorsal fit); see multi.KHURANA_2012_H.
 # Those two also set the h conductance, as multi's do: gh, the 70 nS Khurana
 # et al measured over the whole cell, so here over both compartments. It
 # stands outside the shared resting conductance, which moves input resistance,
@@ -65,6 +66,7 @@ BAUMANN_2013_VENTRAL_H = {
 KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
     "gh": GH_KHURANA_2012,
 }
 KO_2016_H = {
@@ -74,11 +76,12 @@ KO_2016_H = {
 }
 
 # Khurana et al 2011's h current (#248): a fast gate (65%) and a slow one with
-# their own time constants, and the 70 nS of their model, as gh.
+# their own time constants, and the 70 nS (gh) and -37 mV of their model.
 KHURANA_2011_H = {
     "ih_vhalf": C.IH_KHURANA_2011[0],
     "ih_slope": C.IH_KHURANA_2011[1],
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": C.E_H_KHURANA_2011,
     "gh": GH_KHURANA_2012,
 }
 
@@ -1621,11 +1624,12 @@ def two_cpt(
             and h2, the soma's and the axon's together (#246; default None).
             It stands outside the shared resting conductance, so rest stays
             at v0 but input resistance, time constant, threshold and spike
-            height move (get_params). KHURANA_2012_H and KO_2016_H set 70.
+            height move (get_params). KHURANA_2012_H,
+            KHURANA_2011_H and KO_2016_H set 70.
         ih_vhalf: The h activation midpoint [mV] (#246; see get_params).
         ih_slope: Its slope factor [mV].
         ih_tau_fit: Its time constant's fit. BAUMANN_2013_VENTRAL_H sets
-            these three, KHURANA_2012_H and KO_2016_H the first two.
+            these three, and the other h presets the first two.
         kht_vhalf: The KHT activation midpoint [mV] (#246; see
             get_params). NABEL_2019_KHT sets this and the next three.
         kht_slope: Its slope factor [mV].
@@ -1634,6 +1638,7 @@ def two_cpt(
         ih_two_gate: A fast and a slow h gate in place of one (#248; see
             get_params). KHURANA_2012_H and KHURANA_2011_H set it.
         ih_reversal: The h reversal potential [mV] (#248; default -35).
+            KHURANA_2011_H sets -37.
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return

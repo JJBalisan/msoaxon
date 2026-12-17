@@ -1,9 +1,10 @@
-"""KHURANA_2011_H (#248) against the paper's own equations and cells.
+"""The Khurana presets (#248) against the papers' own equations and cells.
 
 The equations below are typed from Khurana et al 2011 (J Neurosci 31:8936),
 Methods, "Computational modeling", as printed, and share nothing with
-msoaxon's. The clamp is a real run of each model and solver: the capacitance
-is so large that V stays at the test potential while the gates move.
+msoaxon's. KHURANA_2012_H has the same time constants on its own curve. The
+clamp is a real run of each model and solver: the capacitance is so large that
+V stays at the test potential while the gates move.
 """
 
 import dataclasses
@@ -28,8 +29,14 @@ MODES = [
 ]
 
 
-def r_inf(v):
-    return 1 / (1 + np.exp((v + 60.3) / 7.3))
+# midpoint and slope [mV]: 2011, Methods; 2012, Fig 5B
+CURVES = {"KHURANA_2011_H": (-60.3, 7.3), "KHURANA_2012_H": (-60.0, 7.5)}
+NAMES = sorted(CURVES)
+
+
+def r_inf(v, name="KHURANA_2011_H"):
+    vhalf, slope = CURVES[name]
+    return 1 / (1 + np.exp((v - vhalf) / slope))
 
 
 def tau_fast(v):
@@ -42,11 +49,12 @@ def tau_slow(v):
     return 1e6 / (a + 0.24 * np.exp(-(v - 68) / 16))
 
 
-def paper(t, hold=HOLD, step=STEP):
-    """The open fraction after a step of the clamp from hold to step."""
+def paper(t, name, step):
+    """The open fraction after a step of the clamp from HOLD to step."""
     left = 0.65 * np.exp(-t / tau_fast(step))
     left = left + 0.35 * np.exp(-t / tau_slow(step))
-    return r_inf(step) + (r_inf(hold) - r_inf(step)) * left
+    end = r_inf(step, name)
+    return end + (r_inf(HOLD, name) - end) * left
 
 
 def clamp_multi(mode, preset, step):
@@ -85,11 +93,11 @@ def clamp_two(mode, preset, step, monkeypatch):
     return t, y[:, 0], y[:, 9], y[:, -2]
 
 
-def clamp(model, mode, monkeypatch, step=STEP):
+def clamp(model, mode, monkeypatch, step=STEP, name="KHURANA_2011_H"):
     if model == "multi":
-        out = clamp_multi(mode, multi.KHURANA_2011_H, step)
+        out = clamp_multi(mode, getattr(multi, name), step)
     else:
-        out = clamp_two(mode, two.KHURANA_2011_H, step, monkeypatch)
+        out = clamp_two(mode, getattr(two, name), step, monkeypatch)
     t, v, a, b = out
     assert np.abs(v - step).max() < 1e-6  # it is a clamp
     return t, 0.65 * a + 0.35 * b
@@ -97,15 +105,16 @@ def clamp(model, mode, monkeypatch, step=STEP):
 
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize("name", NAMES)
 def test_the_voltage_clamp_is_the_papers_equations(
-    model, mode, monkeypatch, fresh_quiet_cache
+    name, model, mode, monkeypatch, fresh_quiet_cache
 ):
     # on (-100) and off (-40) steps
     for step in (STEP, -40.0):
         with monkeypatch.context() as m:
-            t, got = clamp(model, mode, m, step)
+            t, got = clamp(model, mode, m, step, name)
         assert t[-1] == T_END and t.size > 20
-        np.testing.assert_allclose(got, paper(t, step=step), atol=1e-6)
+        np.testing.assert_allclose(got, paper(t, name, step), atol=1e-6)
 
 
 def test_it_activates_as_the_2012_cells_did_and_the_single_gate_does_not(
@@ -114,8 +123,9 @@ def test_it_activates_as_the_2012_cells_did_and_the_single_gate_does_not(
     """Khurana et al 2012, Fig 1E, 5C: 26.3 ms (74%) and 190 ms at -100 mV.
 
     Another study's cells, so independent of the 2011 numbers: the preset
-    stays within 3.1% of full activation of them; the single gate that
-    KHURANA_2012_H keeps does not come closer than 31%.
+    stays within about 3% of full activation of them; the default's single
+    gate, which KO_2016_H keeps, is up to 31% away. Their own 74% share with
+    the 2011 time constants, both shorter than theirs, would be 6% away.
     """
     t, got = clamp("multi", "exact", monkeypatch)
     cells = 1 - 0.74 * np.exp(-t / 26.3) - 0.26 * np.exp(-t / 190)
@@ -127,12 +137,21 @@ def test_it_activates_as_the_2012_cells_did_and_the_single_gate_does_not(
     assert gap(got) == pytest.approx(0.030, abs=1e-3)
     one = r_inf(STEP) + (r_inf(HOLD) - r_inf(STEP)) * np.exp(-t / C.taua(STEP))
     assert gap(one) > 0.30
+    left = 0.74 * np.exp(-t / tau_fast(STEP))
+    left = left + 0.26 * np.exp(-t / tau_slow(STEP))
+    mixed = r_inf(STEP) + (r_inf(HOLD) - r_inf(STEP)) * left
+    assert gap(mixed) == pytest.approx(0.062, abs=1e-3)
 
 
 def test_the_numbers_and_the_conductance():
     for module in (multi, two):
-        preset = module.KHURANA_2011_H
-        assert (preset["ih_vhalf"], preset["ih_slope"]) == (-60.3, 7.3)
+        for name in NAMES:
+            preset = getattr(module, name)
+            assert (preset["ih_vhalf"], preset["ih_slope"]) == CURVES[name]
+            assert preset["ih_two_gate"] == C.IH_TWO_GATE_KHURANA_2011
+        # 2011's model has -37 mV; 2012's preset keeps the model's -35
+        assert module.KHURANA_2011_H["ih_reversal"] == -37.0
+        assert "ih_reversal" not in module.KHURANA_2012_H
     V = np.arange(-120.5, 40.0)
     share, fast, slow = C.IH_TWO_GATE_KHURANA_2011
     assert share == 0.65
@@ -147,12 +166,18 @@ def test_the_numbers_and_the_conductance():
         assert P.gh1 + P.gh2 == pytest.approx(70.0, rel=1e-12)
 
 
-def test_the_documented_leak_reversals():
+def test_the_documented_leak_reversals_and_resting_conductances():
     got = [
         round(multi.membrane(v0, **multi.KHURANA_2011_H).vlk[0])
         for v0 in (-68.0, -58.0)
     ]
-    assert got == [-158, 1986]  # PYTHON.md, "Whole-cell h presets"
+    assert got == [-134, 2000]  # PYTHON.md, "Whole-cell h and KHT presets"
+    total = []  # the soma's resting conductance in two_cpt [nS]
+    for v0 in (-68.0, -58.0):
+        P = two.get_params(v0, 3, 1, "active-full", **two.KHURANA_2011_H)
+        h = P.gh1 * C.ainf(v0, P.ih_vhalf, P.ih_k)
+        total.append(round((1 - C.H_FRAC[0]) * P.gTot1 + h))
+    assert total == [114, 91]
 
 
 def test_both_models_rest_at_v0():
@@ -165,3 +190,30 @@ def test_both_models_rest_at_v0():
         P = two.get_params(v0, 3, 1, "active-full", **two.KHURANA_2011_H)
         x = two.initial_state(P)
         assert np.abs(two._rhs(0, x, P, "none", none)).max() < 1e-12
+
+
+@pytest.mark.parametrize("mode", MODES[1:])
+@pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize("name", NAMES)
+def test_with_nabels_kht_gate_the_three_modes_agree(name, model, mode):
+    """Both presets in one cell, at rest and through an EPSG pair."""
+    module, v0 = {"multi": multi, "two": two}[model], -60.0
+    knobs = {**getattr(module, name), **module.NABEL_2019_KHT}
+    args = ("EPSGpair", 5, 5.2, 120.0, 3, "active-full", 15, v0, 1)
+    if model == "multi":
+        mem = multi.membrane(v0, **knobs)
+        assert mem.fits.two_gate == C.IH_TWO_GATE_KHURANA_2011
+        assert (mem.fits.kht_power, mem.fits.kht_tau) == (2.0, 0.8)
+        run, kw = multi.mso_axon, {"mem": mem}
+    else:
+        P = two.get_params(v0, 3, 1, "active-full", **knobs)
+        assert P.ih_two_gate == C.IH_TWO_GATE_KHURANA_2011
+        assert (P.kht_power, P.kht_tau) == (2.0, 0.8)
+        run, kw = two.two_cpt, knobs
+    grid, out = np.linspace(0, 15, 301), []
+    for m in ("exact", mode):
+        t, y = run(*args, mode=m, **kw)
+        out.append(np.interp(grid, t, y[:, 0]))
+    np.testing.assert_allclose(out[0][grid < 5], v0, atol=1e-6)
+    assert out[0].max() > v0 + 10
+    np.testing.assert_allclose(out[1], out[0], rtol=1e-4, atol=5e-3)

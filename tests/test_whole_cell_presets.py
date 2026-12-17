@@ -36,7 +36,10 @@ A_INF = {
 
 
 def _tau_a(name, v):
-    """The h time constant at 35 C; only Baumann's ventral fit has its own."""
+    """The (last) h gate's time constant at 35 C; Ko's is the default one."""
+    if name == "KHURANA_2012_H":  # the slow gate of Khurana et al 2011 (#248)
+        a = -56 * (v + 59) / (np.exp(-(v + 59) / 0.8) - 1)
+        return 1e6 / (a + 0.24 * np.exp(-(v - 68) / 16))
     q = 3 ** ((32 - 35) / 10)
     if name == "BAUMANN_2013_VENTRAL_H":
         return q * (65 + 292 * np.exp(-((v + 62.5) ** 2) / 722))
@@ -68,8 +71,8 @@ def test_h_gate_follows_the_published_curve(name):
         rate = (A_INF[name](v) - 0.25) / _tau_a(name, v)
         d = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
         np.testing.assert_allclose(d[-multi.N :], rate, rtol=1e-12)
-        x = [v, v, *[0.25] * 9]
-        got = two._rhs(0.0, np.array(x), P, "none", none)[9:11]
+        x = [v, v, *[0.25] * (two.initial_state(P).size - 2)]
+        got = two._rhs(0.0, np.array(x), P, "none", none)[-2:]
         np.testing.assert_allclose(got, rate, rtol=1e-12)
 
 
@@ -323,12 +326,16 @@ def test_rust_right_hand_sides_match_numpy(name):
     fast2 = _fast._build_two("EPSGpair", s, P)
     for _ in range(5):
         x = np.concatenate(
-            [rng.uniform(-100, 30, multi.N), rng.uniform(0, 1, 6 * multi.N)]
+            [
+                rng.uniform(-100, 30, multi.N),
+                rng.uniform(0, 1, (mem.blocks - 1) * multi.N),
+            ]
         )
         np.testing.assert_allclose(
             fast(5.1, x), multi._rhs(5.1, x, *args), rtol=1e-9, atol=1e-12
         )
-        x = np.concatenate([rng.uniform(-100, 30, 2), rng.uniform(0, 1, 12)])
+        n = two.initial_state(P).size
+        x = np.concatenate([rng.uniform(-100, 30, 2), rng.uniform(0, 1, n - 2)])
         np.testing.assert_allclose(
             fast2(5.1, x),
             two._rhs(5.1, x, P, "EPSGpair", s),
@@ -366,6 +373,8 @@ KNOBS = {
     "kht_slope": 30.0,
     "kht_power": 2,
     "kht_tau": 0.8,
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": -37.0,
 }
 
 

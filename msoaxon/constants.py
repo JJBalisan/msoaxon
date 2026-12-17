@@ -187,7 +187,7 @@ IH_KO_2016 = (-65.7, 8.7)
 
 # taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and
 # get_params's ih_tau_fit takes them: c + a exp(-(V - v)^2 / w). Both are
-# Baumann et al 2013's; neither Khurana nor Ko gives a tau(V).
+# Baumann et al 2013's; neither Khurana et al 2012 nor Ko gives a tau(V).
 IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 
@@ -258,11 +258,12 @@ class TwoGateH(NamedTuple):
 # modeling" (J Neurosci 31:8936), off by default (#248): 65% fast, 35% slow,
 # fitted to their voltage clamp of gerbil MSO cells (P18-22, 35 C, 9 mV
 # junction potential corrected). They print neither the fitted data nor its
-# errors, nor a Q10. Their maximal conductance is 70 nS; their reversal, -37
-# mV, is not taken over (V_H is -35). At -100 mV the time constants are 22.7
-# and 115 ms; Khurana et al 2012 measured 26.3 (74% of the current) and 190.
-# Select it with KHURANA_2011_H of multi or two.
+# errors, nor a Q10. Their maximal conductance is 70 nS and their reversal
+# potential -37 mV. At -100 mV the time constants are 22.7 and 115 ms; Khurana
+# et al 2012 measured 26.3 ms (74% of the current) and 190 ms. Select it with
+# KHURANA_2011_H of multi or two; KHURANA_2012_H has the two gates too.
 IH_KHURANA_2011 = (-60.3, 7.3)
+E_H_KHURANA_2011 = -37.0
 IH_TWO_GATE_KHURANA_2011 = TwoGateH(
     0.65,
     HTau(1e4, 7.4, -60.0, 0.8, 65.0, -56.0, 23.0),
