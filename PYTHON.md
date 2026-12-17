@@ -248,7 +248,7 @@ to this model; the two-compartment model reads them (below).
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
 | `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2012_H`, `KHURANA_2011_H`) |
-| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248; `KHURANA_2011_H` sets -37) |
+| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248; `KHURANA_2012_H` sets -38, `KHURANA_2011_H` -37) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
@@ -341,7 +341,7 @@ at -68 mV in both):
 |---|---|---|---|---|
 | default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
 | `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
-| `KHURANA_2012_H` | gating, two gates, and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
+| `KHURANA_2012_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-38`) | 70, 875 nS | -124 mV | +2003 mV |
 | `KO_2016_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
 | `KHURANA_2011_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-37`) | 70, 875 nS | -134 mV | +2000 mV |
 | `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
@@ -376,7 +376,11 @@ at -68 mV in both):
   about 3% of full activation; the default's single gate is up to 31% off.
 - **What `KHURANA_2011_H` takes from the paper is the h current only**, with
   its 70 nS (`gh=70` in `two_cpt`) and its E_h of -37 mV; the other currents
-  and the capacitance stay this model's. The other presets keep E_h at -35 mV.
+  and the capacitance stay this model's.
+- **`KHURANA_2012_H` sets E_h to -38 mV**, the value Khurana et al. 2012 used to
+  turn their h current into conductance (Methods), so the one their 70 nS goes
+  with. The other presets keep -35 mV, `KO_2016_H` included, which borrows the
+  70 nS.
 - **In `two_cpt`, both Khurana presets and `KO_2016_H` set the same 70 nS**
   (`gh=70`), at every v0. It is a whole-cell value, so it is the soma's and the
   axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at

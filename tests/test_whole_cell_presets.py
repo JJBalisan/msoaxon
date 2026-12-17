@@ -255,7 +255,7 @@ def test_only_khurana_and_ko_set_a_conductance():
 VLK = {
     "": (-63, 2053),
     "BAUMANN_2013_VENTRAL_H": (-201, 1995),
-    "KHURANA_2012_H": (-159, 1982),
+    "KHURANA_2012_H": (-124, 2003),
     "KO_2016_H": (-65, 2034),
     "NABEL_2019_KHT": (-41, 2088),
 }

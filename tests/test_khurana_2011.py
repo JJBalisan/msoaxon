@@ -149,9 +149,9 @@ def test_the_numbers_and_the_conductance():
             preset = getattr(module, name)
             assert (preset["ih_vhalf"], preset["ih_slope"]) == CURVES[name]
             assert preset["ih_two_gate"] == C.IH_TWO_GATE_KHURANA_2011
-        # 2011's model has -37 mV; 2012's preset keeps the model's -35
+        # 2011: the model's; 2012: Methods, the conductances' I / (V - E_h)
         assert module.KHURANA_2011_H["ih_reversal"] == -37.0
-        assert "ih_reversal" not in module.KHURANA_2012_H
+        assert module.KHURANA_2012_H["ih_reversal"] == -38.0
     V = np.arange(-120.5, 40.0)
     share, fast, slow = C.IH_TWO_GATE_KHURANA_2011
     assert share == 0.65

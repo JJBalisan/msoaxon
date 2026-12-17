@@ -67,6 +67,7 @@ SCOTT_2010_NA = {
 #   AIS brings the model's total to 70.455 nS. Neither paper gives a tau(V).
 #   KHURANA_2012_H takes Khurana et al 2011's two gates (#248): 22.7 ms (65%)
 #   and 115 ms at -100 mV, where the 2012 cells had 26 ms (74%) and 190 ms.
+#   Its reversal, -38 mV, is the one their 70 nS was worked out with.
 #   KO_2016_H keeps the default single gate, Baumann's dorsal fit: 104 ms.
 IH_SCALE_70_NS = 0.4
 BAUMANN_2013_VENTRAL_H = {
@@ -79,6 +80,7 @@ KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": C.E_H_KHURANA_2012,
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
@@ -1243,8 +1245,8 @@ def membrane(
             (KHURANA_2012_H, KO_2016_H; #246). Holding the soma at v0 with
             these curves takes an artificial balancing current, not a
             measured leak: the soma's leak reversal goes from -63 mV (the
-            default, rebalanced) to -201 (Baumann), -159 (Khurana) or -65
-            (Ko) at v0 = -68, and from +2053 to +1995, +1982 or +2034 at
+            default, rebalanced) to -201 (Baumann), -124 (Khurana) or -65
+            (Ko) at v0 = -68, and from +2053 to +1995, +2003 or +2034 at
             -58. KHURANA_2011_H's are -134 and +2000, and
             NABEL_2019_KHT's -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
@@ -1332,7 +1334,7 @@ def membrane(
         ih_reversal: The h reversal potential [mV], in every compartment
             (#248; default -35), between E_K and E_Na. A rebalanced
             rest's leak balances the h current it gives.
-            KHURANA_2011_H sets -37.
+            KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,

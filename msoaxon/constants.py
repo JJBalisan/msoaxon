@@ -177,12 +177,14 @@ def ainf(
 #   printed as exp(0.095 (V + 75.5)); P22, 32 C. The default above is their
 #   dorsal fit.
 # - Khurana et al 2012, Fig 5B: mature cells (older than P18), 35 C. Their
-#   Results text also gives -61 mV.
+#   Results text also gives -61 mV. Their conductances were taken with a
+#   reversal potential of -38 mV (Methods), measured in their 2011 study.
 # - Ko et al 2016, Results (Fig 2e): the soma's curve, P18-23, at room
 #   temperature. The AIS's (-64.4, 10.0) does not differ from it
 #   significantly (p = 0.74 and 0.16).
 IH_VENTRAL_BAUMANN_2013 = (-75.5, 1 / 0.095)
 IH_KHURANA_2012 = (-60.0, 7.5)
+E_H_KHURANA_2012 = -38.0
 IH_KO_2016 = (-65.7, 8.7)
 
 # taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and

@@ -50,7 +50,7 @@ SCOTT_2010_NA = {"soma_na_vhalf": C.NA_VHALF_SCOTT_2010}
 # Baumann et al 2013's ventral fit has its own time constant; Khurana et al
 # 2012 and Ko et al 2016 publish no tau(V). KHURANA_2012_H takes Khurana et al
 # 2011's two gates (#248) and KO_2016_H keeps the default single one
-# (Baumann's dorsal fit); see multi.KHURANA_2012_H.
+# (Baumann's dorsal fit); see multi.KHURANA_2012_H, also for its -38 mV.
 # Those two also set the h conductance, as multi's do: gh, the 70 nS Khurana
 # et al measured over the whole cell, so here over both compartments. It
 # stands outside the shared resting conductance, which moves input resistance,
@@ -67,6 +67,7 @@ KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": C.E_H_KHURANA_2012,
     "gh": GH_KHURANA_2012,
 }
 KO_2016_H = {
@@ -1638,7 +1639,7 @@ def two_cpt(
         ih_two_gate: A fast and a slow h gate in place of one (#248; see
             get_params). KHURANA_2012_H and KHURANA_2011_H set it.
         ih_reversal: The h reversal potential [mV] (#248; default -35).
-            KHURANA_2011_H sets -37.
+            KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
