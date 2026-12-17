@@ -337,7 +337,11 @@ BAD = {
     "rates overflow": (replaced(a=1e308), "fast time constant"),
     "tau overflows": (replaced(num=1e308, a=1e-9, b=1e-9), "fast time"),
     "tau underflows": (replaced(num=5e-324), "fast time constant"),
-    "k below 0.001": (replaced(a=0.0, b=1.0, k_b=9e-4), "fast time constant"),
+    # nothing else is wrong with it: a (V + 250), and no second term
+    "k below 0.001": (
+        PAIR._replace(fast=C.HTau(1.0, 1.0, -250.0, 9e-4, 0.0, 0.0, 1.0)),
+        "fast time constant",
+    ),
     "tau too long": (replaced(num=1e17), "fast time constant"),
     "tau too short": (replaced(num=1e-5), "fast time constant"),
     # infinite at -59.5 mV and finite at every whole mV (#248's review)
@@ -347,6 +351,16 @@ BAD = {
     ),
     "the same, k allowed": (
         PAIR._replace(fast=C.HTau(1e4, 1, -59, 0.001, 1, -200, 0.2)),
+        "fast time constant",
+    ),
+    # 1e20 ms at -198.5 mV, and at most 3e11 at every whole mV
+    "too long between": (
+        PAIR._replace(fast=C.HTau(1, 1, -198, 0.01, 1e6, -200, 0.025)),
+        "fast time constant",
+    ),
+    # 1e-10 ms at -200 mV only
+    "too short at the end": (
+        PAIR._replace(fast=C.HTau(1, 1, -150, 10, 1e10, -200, 0.1)),
         "fast time constant",
     ),
     "past a float": (replaced(a=10**400), "seven finite numbers"),
