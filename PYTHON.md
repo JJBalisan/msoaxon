@@ -1482,10 +1482,10 @@ default):
 - At 50% `GOLDWYN_2019`'s criterion is today's, so its results don't move. The
   other two models' criterion moves onto the steep upstroke, which raises their
   coincident thresholds 1.1–1.7% and rheobases 0.8–1.7%, and narrows their 3%
-  windows by at most 0.74%: about 2 µs on 200, inside the 0.5% vs 3% margin
+  windows by at most 0.75%: about 2 µs on 200, inside the 0.5% vs 3% margin
   ambiguity above. `GOLDWYN_2019` still narrows the
   window by 16–17% (−16.9% at 10 mV, −16.3% at 50%).
-- At 25% or 75% of the height, the 3% windows change by at most 1.7% (4% for
+- At 25% or 75% of the height, the 3% windows change by at most 1.8% (4% for
   `GOLDWYN_2019`). The coincident thresholds move more: up to 3%, and
   `GOLDWYN_2019`'s by −13% at 25%, where the criterion is below its takeoff.
 - `GOLDWYN_2019`'s rheobase is the same 100 ms step run with the preset
