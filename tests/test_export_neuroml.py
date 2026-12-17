@@ -587,6 +587,9 @@ TWO_SETTINGS = {
     "axon_leak_scale": 1.5,
     "soma_klt_to_m": True,
     "gKHT2": 150.0,
+    "ih_vhalf": -60.0,
+    "ih_slope": 7.5,
+    "ih_tau_fit": C.IH_TAU_VENTRAL_BAUMANN_2013,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
@@ -612,10 +615,14 @@ MULTI_SETTINGS = {
     "node_m_density": {"node_m_density": 1.0},
     "ais_cap_scale": {"ais_cap_scale": 1.5},
     "ais_leak_scale": {"ais_leak_scale": 1.5},
+    "ih_slope": {"ih_slope": 7.5},
+    "ih_tau_fit": {"ih_tau_fit": C.IH_TAU_VENTRAL_BAUMANN_2013},
 }
 
 
 def field_names(cls):
+    if cls is C.GateFits:  # a NamedTuple
+        return list(cls._fields)
     return [f.name for f in dataclasses.fields(cls)]
 
 
@@ -627,7 +634,10 @@ def test_the_exporter_knows_every_field_and_setting(ex):
     MULTI_SETTINGS. The tests below check what is then written.
     """
     told, has = {}, {}
-    for cls in (two.TwoCptParams, multi.Membrane, multi.Morphology):
+    for cls in (
+        *(two.TwoCptParams, multi.Membrane, multi.Morphology),
+        C.GateFits,
+    ):
         kind = cls.__name__
         told[kind] = {*ex.EXPORTED[kind], *ex.IRRELEVANT[kind]}
         told[kind] |= set(ex.REFUSED[kind])
@@ -706,7 +716,23 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
         kw = plain | {name: changed}
         if is_refused(ex, tmp_path, two.get_params(**kw), kw["node"]):
             refused.add(name)
-    assert refused == {"soma_na_vhalf", "input_node"}  # input to the soma only
+    assert refused == {
+        *("soma_na_vhalf", "input_node"),  # input to the soma only
+        *("ih_vhalf", "ih_slope", "ih_tau_fit"),
+    }
+
+
+# #246's whole-cell presets change gates that the channel file does not have
+PRESETS = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_the_whole_cell_presets_are_refused(ex, name):
+    P = two.get_params(-68.0, 3, 1, "active-full", **getattr(two, name))
+    with pytest.raises(ValueError, match="ih_k .another h slope"):
+        ex.two_cell(P, 3)
+    with pytest.raises(ValueError, match="ih_vhalf .shifted gates"):
+        ex.multi_cell(multi_model(**getattr(multi, name)))
 
 
 NO_LEAK = {
@@ -764,7 +790,8 @@ def test_the_leak_carries_the_resting_current(load_script):
 def nudged(x):
     """A field, changed; None where a change alone would make no sense."""
     if isinstance(x, tuple):
-        return tuple(nudged(y) if nudged(y) is not None else y for y in x)
+        ys = [nudged(y) if nudged(y) is not None else y for y in x]
+        return getattr(x, "_make", tuple)(ys)
     if isinstance(x, (bool, str)):
         return not x if isinstance(x, bool) else f"{x}, changed"
     if isinstance(x, sparse.csc_matrix):
@@ -777,7 +804,10 @@ def nudged(x):
 
 
 def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
-    """As for two, on the dendritic cell with every current on."""
+    """As for two, on the dendritic cell with every current on.
+
+    And one field of Membrane.fits at a time.
+    """
     mem = multi_model(DENDRITES, soma_m_density=0.01, node_m_density=1.0, **KV7)
     refused, left = set(), set()
     for x in (mem, mem.morph):
@@ -795,8 +825,14 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
                 changed = dataclasses.replace(mem, morph=changed)
             if is_refused(ex, tmp_path, changed):
                 refused.add(name)
+    for name in field_names(C.GateFits):
+        fits = mem.fits._replace(**{name: nudged(getattr(mem.fits, name))})
+        if is_refused(ex, tmp_path, dataclasses.replace(mem, fits=fits)):
+            refused.add(f"fits.{name}")
     assert refused == {
         *ex.REFUSED["Membrane"],
+        "fits",
+        *(f"fits.{name}" for name in ex.REFUSED["GateFits"]),
         "na_vhalf",  # only two midpoints
         *("sa", "g_ax", "key"),  # the cylinders no longer give g_ax
         *("y0_gates", "chain"),
@@ -852,7 +888,7 @@ def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
     copies = {"klt_to_leak", "ih_density_scale", "dendrite_kht_scale"}
     assert refused == {
         *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
-        *("na_act_vhalf", "na_act_slope"),
+        *("na_act_vhalf", "na_act_slope", "ih_slope", "ih_tau_fit"),
         *("temperature", "q10", "q10_conductance"),
         *(copies if dendrites else ()),
     }

@@ -409,13 +409,14 @@ repository's cell, not a reproduction: their AIS is a much larger compartment
 The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
 without dendrites). The leak reversals follow from rebalancing and are not
 measured values. The two-compartment `klt_to_m` variants only swap the channel.
-Channel shifts, temperatures and a rest that is not uniform are refused.
+Channel shifts, temperatures, a rest that is not uniform and the whole-cell h
+presets (above) are refused.
 
-The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane` or
-`Morphology` that it does not export and that is not at its default, including
-one it does not know. The exception is a list of fields that it ignores, with
-the reason for each in the script: `couple12`, `couple21`, `gTot1`, `gTot2`,
-`tau1` and `tau2`, which the model's equations do not use,
+The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
+`Morphology` or `constants.GateFits` that it does not export and that is not at
+its default, including one it does not know. The exception is a list of fields
+that it ignores, with the reason for each in the script: `couple12`, `couple21`,
+`gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
 `Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral` and
 `medial`. It also raises where a compartment's leak cannot carry its resting
 currents, as when it has none. A test fails
