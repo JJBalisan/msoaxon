@@ -366,15 +366,13 @@ def test_rest_jacobian_equals_column_by_column_differences(morph):
     mem = multi.membrane(-58.0, rebalance_rest=True, morph=morph)
     J, x = multi.rest_jacobian(mem)
     want = np.empty_like(J)
+    rhs = multi._quiet_rhs(mem, morph)  # rest_jacobian's own
     for j in range(x.size):
         h = 1e-6 * max(1.0, abs(x[j]))
         up, down = x.copy(), x.copy()
         up[j] += h
         down[j] -= h
-        want[:, j] = (
-            multi._rhs(0.0, up, "none", None, 1, (True,) * 6, mem, morph)
-            - multi._rhs(0.0, down, "none", None, 1, (True,) * 6, mem, morph)
-        ) / (2 * h)
+        want[:, j] = (rhs(up) - rhs(down)) / (2 * h)
     assert np.array_equal(J, want)
 
 
