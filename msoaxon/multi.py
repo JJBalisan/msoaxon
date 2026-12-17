@@ -80,6 +80,19 @@ KHURANA_2012_H = {
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
+# Nabel et al 2019's KHT gate, measured in MSO cells (#246): X^2, part open
+# near rest, with their constant time constant, and the density of their model
+# (0.005449 nS/um^2, 1/18 of the default 0.1) at the soma. Theirs is the same
+# in every compartment: for the dendrites of with_dendrites() too, add
+# dendrite_kht_scale=0.05449.
+NABEL_2019_KHT = {
+    "kht_vhalf": C.KHT_NABEL_2019[0],
+    "kht_slope": C.KHT_NABEL_2019[1],
+    "kht_power": C.KHT_NABEL_2019[2],
+    "kht_tau": C.KHT_TAU_NABEL_2019,
+    "soma_kht_density": C.G_KHT_NABEL_2019,
+    "rebalance_rest": True,
+}
 _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
@@ -311,7 +324,8 @@ class Membrane:
             no M current and no M gate, the state's seven blocks as
             msoAxon.m has them. Set, the state has an eighth block, the
             M activation u (#85).
-        fits: The h slope and time-constant fit (C.GateFits, #246).
+        fits: The h slope and time-constant fit and the KHT gate
+            (C.GateFits, #246).
     """
 
     key: tuple[float | bool, ...]
@@ -1047,7 +1061,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             "dendrite_kht_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
         )
-    nonneg = ("ih_density_scale", "dendrite_kht_scale")
+    nonneg = ("ih_density_scale", "dendrite_kht_scale", "soma_kht_density")
     positive = ("ih_tau_scale", "na_act_slope", "q10", "q10_conductance")
     for name, value in knobs.items():
         if not math.isfinite(value):
@@ -1078,13 +1092,19 @@ def _applied_scales(key: Any) -> tuple[float, float]:
     return ih, conductance
 
 
+def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
+    """Returns what soma_kht_density adds to a key: nothing if None."""
+    return () if density is None else (("soma_kht_density", float(density)),)
+
+
 def _scale_channels(
     morph: Morphology,
     ih_density_scale: float,
     dendrite_kht_scale: float,
     conductance: float = 1.0,
+    soma_kht_density: float | None = None,
 ) -> Morphology:
-    """Returns morph with gh scaled and the dendrites given KHT.
+    """Returns morph with gh scaled, and KHT set at the soma and dendrites.
 
     The densities live in the morphology, as klt_to_leak's leak does: a
     copy with its own key, so every path that reads morph.g_h or
@@ -1094,10 +1114,11 @@ def _scale_channels(
     Args:
         morph: The morphology.
         ih_density_scale: Multiplies gh everywhere.
-        dendrite_kht_scale: The dendrites' gKHT as a multiple of the
-            soma's.
+        dendrite_kht_scale: The dendrites' gKHT as a multiple of 0.1
+            nS/um^2, the default soma's.
         conductance: Multiplies every voltage-gated density (the Q10
             factor of membrane()'s temperature); the leak keeps its own.
+        soma_kht_density: The soma's gKHT [nS/um^2]; None: morph's.
 
     Returns:
         morph, or the copy.
@@ -1122,11 +1143,14 @@ def _scale_channels(
         ih_density_scale == 1.0
         and dendrite_kht_scale == 0.0
         and conductance == 1.0
+        and soma_kht_density is None
     ):
         return morph
     g_h, g_kht = morph.g_h * ih_density_scale, morph.g_kht.copy()
     if dendrite_kht_scale != 0.0:  # else keep any KHT morph already has
         g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
+    if soma_kht_density is not None:
+        g_kht[0] = soma_kht_density
     return dataclasses.replace(
         morph,
         key=(
@@ -1135,6 +1159,7 @@ def _scale_channels(
             float(ih_density_scale),
             float(dendrite_kht_scale),
             float(conductance),
+            *_kht_key(soma_kht_density),
         ),
         g_na=morph.g_na * conductance,
         g_klt=morph.g_klt * conductance,
@@ -1170,6 +1195,11 @@ def membrane(
     ais_leak_scale: float = 1.0,
     ih_slope: float = 10.0,
     ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
+    kht_vhalf: float = -23.0,
+    kht_slope: float = 6.0,
+    kht_power: float = 1,
+    kht_tau: float | None = None,
+    soma_kht_density: float | None = None,
 ) -> Membrane:
     """Builds per-compartment channel overrides for the multi model.
 
@@ -1246,7 +1276,7 @@ def membrane(
             artificial balancing current, not a measured leak: the soma's
             leak reversal goes from -63 mV (the default, rebalanced) to
             -201 (Baumann) or -159 (Khurana) at v0 = -68, and from +2053
-            to +1995 or +1982 at -58.
+            to +1995 or +1982 at -58. NABEL_2019_KHT's are -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
             high-frequency cells.
@@ -1260,15 +1290,16 @@ def membrane(
             (default: 11).
         dendrite_kht_scale: gKHT in the dendrite compartments
             (with_dendrites only), the same along them, as a multiple of
-            the somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
+            the default somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
             and Lehnert et al 2014's: KHT at the soma only. Nabel et al
             2019 (Front Cell Neurosci 13:38) found high-voltage-activated
             K channels more evenly spread than KLT, with clear expression
             at distal dendrites, and modelled KHT with equal conductance
             in every compartment: 0.5449 mS/cm^2 alongside KLT, which is
-            0.00545 nS/um^2, a scale of about 0.054. The gate here stays
-            C.pinf (Rothman & Manis), closed near rest; Nabel's own gate
-            activates near rest and is not modelled.
+            0.00545 nS/um^2, a scale of about 0.054. The gate stays
+            C.pinf (Rothman & Manis), closed near rest, unless the kht_*
+            settings change it; NABEL_2019_KHT is Nabel's own gate,
+            which is part open near rest (#246).
         temperature: The temperature [C]. Every gate's time constant is
             divided by q10 ** ((temperature - 35) / 10), on top of the
             Q10 factors constants.py already holds for taup and taua,
@@ -1311,6 +1342,16 @@ def membrane(
             v)^2 / w) at 32 C [ms, ms, mV, mV^2] (default: Baumann et
             al 2013's dorsal fit, C.IH_TAU_DORSAL_BAUMANN_2013). The
             temperature factor from 32 C and ih_tau_scale act on top.
+        kht_vhalf: The KHT activation midpoint [mV], in every
+            compartment with KHT (default -23, Rothman & Manis 2003).
+        kht_slope: Its slope factor [mV], > 0 (default 6).
+        kht_power: The power of the gate in the KHT current, 1 (default)
+            or 2 (Nabel et al 2019).
+        kht_tau: A constant KHT time constant [ms] at 35 C, in place of
+            Rothman & Manis 2003's C.taup (None, the default).
+        soma_kht_density: The soma's gKHT [nS/um^2] before any Q10 (None,
+            the default: 0.1, or what morph holds). dendrite_kht_scale
+            stays a multiple of 0.1.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
@@ -1333,8 +1374,9 @@ def membrane(
             ih_vhalf, na_act_vhalf or temperature is not finite, or
             temperature and q10 give a rate factor that overflows or
             underflows to zero, an M density is negative or not finite,
-            or an AIS scale is not finite and > 0, or ih_slope or
-            ih_tau_fit is out of range (C.gate_fits).
+            an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
+            a kht_* setting is out of range (C.gate_fits), or
+            soma_kht_density is negative or not finite.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1367,6 +1409,7 @@ def membrane(
             "ih_vhalf": ih_vhalf,
             "na_act_vhalf": na_act_vhalf,
             "temperature": temperature,
+            "soma_kht_density": soma_kht_density or 0.0,
         },
         morph,
     )
@@ -1384,14 +1427,23 @@ def membrane(
         )
     morph, g_m = _kv7(
         _scale_channels(
-            morph, ih_density_scale, dendrite_kht_scale, conductance
+            morph,
+            ih_density_scale,
+            dendrite_kht_scale,
+            conductance,
+            soma_kht_density,
         ),
         (soma_m_density, ais_m_density, node_m_density),
         conductance,
         (ais_cap_scale, ais_leak_scale),
     )
     na_act = (-float(na_act_vhalf), -float(na_act_slope))
-    ih_vh, fits = -float(ih_vhalf), C.gate_fits(ih_slope, ih_tau_fit)
+    ih_vh, fits = (
+        -float(ih_vhalf),
+        C.gate_fits(
+            ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
+        ),
+    )
     try:
         rate = float(q10) ** ((float(temperature) - 35.0) / 10)
     except OverflowError:
@@ -1417,7 +1469,10 @@ def membrane(
         # each compartment balanced on its own, as if V were uniform: exact
         # when it is (no axial current flows), else the starting guess
         gates = _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None, fits)
-        vlk = V + _ionic(V, gates, morph.g_na, g_klt, morph, g_m) / morph.g_lk
+        vlk = (
+            V
+            + _ionic(V, gates, morph.g_na, g_klt, morph, g_m, fits) / morph.g_lk
+        )
         if axon_rest != v0:
             V, vlk = _solve_rest(
                 V,
@@ -1501,6 +1556,7 @@ def membrane(
             if g_m is not None
             else ()
         )
+        + _kht_key(soma_kht_density)
         + _fits_key(fits),
         morph_key=morph.key,
         morph=morph,
@@ -1612,7 +1668,7 @@ def _gates_at(
     gates = (
         C.minf(V, *na_act),
         C.hinf(V, na_vhalf),
-        C.pinf(V),
+        C.pinf(V, fits.kht_vhalf, fits.kht_k),
         C.winf(V),
         C.zinf(V),
         C.ainf(V, ih_vhalf, fits.ih_k),
@@ -1627,6 +1683,7 @@ def _ionic(
     g_klt: np.ndarray,
     morph: Morphology,
     g_m: np.ndarray | None = None,
+    fits: C.GateFits = C.GATE_FITS,
 ) -> np.ndarray:
     """Returns the ionic current density but the leak [pA/um^2].
 
@@ -1636,7 +1693,7 @@ def _ionic(
     mi, hi, pi, wi, zi, ai = gates[:6]
     current = (
         C.na_open(mi, hi, g_na) * (V - V_NA)
-        + morph.g_kht * pi * (V - V_K)
+        + morph.g_kht * C.p_open(pi, fits.kht_power) * (V - V_K)
         + g_klt * wi**4 * zi * (V - V_K)
         + morph.g_h * ai * (V - V_H)
     )
@@ -1867,7 +1924,7 @@ def _dv(
     blocks = x.reshape(mem.blocks, morph.n)
     V, m, h, p, w, z, a = blocks[:7]
     INa = C.na_open(m, h, mem.g_na) * (V - V_NA)
-    IKHT = morph.g_kht * p * (V - V_K)
+    IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
     IKLT = mem.g_klt * w**4 * z * (V - V_K)
     Ih = morph.g_h * a * (V - V_H)
     Ilk = morph.g_lk * (V - mem.vlk)
@@ -1911,7 +1968,7 @@ def _rhs(
     d = out.reshape(mem.blocks, n)
 
     INa = C.na_open(m, h, mem.g_na) * (V - V_NA)
-    IKHT = morph.g_kht * p * (V - V_K)
+    IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
     IKLT = mem.g_klt * w**4 * z * (V - V_K)
     # linear in activation, as in RM03 (no power given in Lehnert or Baumann)
     Ih = morph.g_h * a * (V - V_H)
@@ -1947,12 +2004,17 @@ def _rhs(
     d[2] = (
         (C.hinf(V, mem.na_vhalf) - h) / C.tauh(V, q) if act_h else 0.0
     )  # per-compartment midpoint
-    d[3] = (C.pinf(V) - p) / C.taup(V, q) if act_p else 0.0
+    fits = mem.fits
+    d[3] = (
+        (C.pinf(V, fits.kht_vhalf, fits.kht_k) - p) / C.taup(V, q, fits.kht_tau)
+        if act_p
+        else 0.0
+    )
     d[4] = (C.winf(V) - w) / C.tauw(V, q) if act_w else 0.0
     d[5] = (C.zinf(V) - z) / C.tauz(V, q) if act_z else 0.0
     d[6] = (
-        (C.ainf(V, mem.ih_vhalf, mem.fits.ih_k) - a)
-        / C.taua(V, mem.ih_rate, mem.fits.ih_tau)
+        (C.ainf(V, mem.ih_vhalf, fits.ih_k) - a)
+        / C.taua(V, mem.ih_rate, fits.ih_tau)
         if act_a
         else 0.0
     )
@@ -2063,7 +2125,8 @@ def mso_axon(
             mem's morphology, else LUMPED.
         input_node2: Second input site for "EPSGbilateral" (first EPSG
             at input_node at `start`, second at input_node2 at `stop`),
-            e.g. the middle compartment of each dendrite.
+            e.g. the middle compartment of each dendrite; an error with
+            any other stimulus.
         stop_when_settled: With stop_on_spike, also stop once the input
             is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
@@ -2090,9 +2153,14 @@ def mso_axon(
 
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
-            ramp with stop <= start, a missing input_node2, a mem built
-            for another morphology, an unknown mode, a t_end, max_step
-            or tol that is not > 0, or an infinite t_end or tol.
+            ramp with stop <= start, an input_node2 that is missing or
+            that the stimulus does not use, a mem built for another
+            morphology, an unknown mode, a t_end, max_step or tol that is
+            not > 0, or an infinite t_end or tol.
+
+    Warns:
+        msoaxon.ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     _common.check_args(
@@ -2115,12 +2183,18 @@ def mso_axon(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
             f"got {input_node2}"
         )
+    if stim_type != "EPSGbilateral" and input_node2 is not None:
+        raise ValueError(
+            'input_node2 is only used by stim "EPSGbilateral", got '
+            f"input_node2={input_node2} with {stim_type!r}"
+        )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
+    _common.warn_short_input(stim_type, stop, t_end, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
