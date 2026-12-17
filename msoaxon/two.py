@@ -1634,6 +1634,8 @@ def two_cpt(
     Warns:
         UnstableRestWarning: If the starting state is unstable, where
             exact and native results can differ by tens of mV.
+        ShortInputWarning: If a synaptic input ends early because
+            SynParams' t_end was left out.
     """
     _common.check_times(t_end, max_step, tol)
     _common.check_args(
@@ -1686,6 +1688,7 @@ def two_cpt(
         kht_tau=kht_tau,
         ih_two_gate=ih_two_gate,
     )
+    _common.warn_short_input(stim_type, stop, t_end, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
