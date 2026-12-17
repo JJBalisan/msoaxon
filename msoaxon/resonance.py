@@ -219,7 +219,10 @@ def sine_threshold(
 
     The sine is on for `dur` ms from START and the run lasts TAIL ms
     longer; a spike is `node` rising FACTOR mV above the soma. Near
-    resonance there can be several firing ranges; see _threshold.
+    resonance the cell can fire in several ranges of the current; this is
+    the lower edge of the lowest one at least 0.1% wide. Narrower ranges
+    can exist below it and are left out on purpose, and a range almost
+    exactly 0.1% wide can tip either way (_bisect.lowest_crossing).
 
     Args:
         model: "multi" or "two".
@@ -228,7 +231,8 @@ def sine_threshold(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         model_kw: Further model keywords, e.g. mem or mode.
-        rel_tol: The relative tolerance of the threshold.
+        rel_tol: The relative tolerance of the threshold. It does not
+            decide which range is found; above 1e-4 it acts as 1e-4.
         guess: The first amplitude tried [pA].
         ceiling: The largest amplitude worth trying [pA].
 
@@ -259,13 +263,14 @@ def _threshold(
     ceiling: float,
     rel_tol: float,
 ) -> float:
-    """The smallest amplitude of a run that makes `node` spike.
+    """The lowest amplitude from which a run makes `node` spike.
 
     In native mode the whole search runs in Rust on one run's setup
     (_dispatch.search); otherwise _bisect.lowest_crossing over
     _dispatch.response, with the same values to the bit. Near resonance a
     train fires in several ranges of the amplitude with gaps between them;
-    lowest_crossing looks for the lowest, and says what it can miss (#305).
+    this is the edge of the lowest that is at least _bisect.MIN_WIDTH wide.
+    lowest_crossing defines that, and says what it can miss (#305).
 
     Args:
         run: (model, stim, start, stop) of _dispatch.response.
@@ -273,7 +278,8 @@ def _threshold(
         kw: Further model keywords.
         guess: The first amplitude tried.
         ceiling: The largest amplitude worth trying.
-        rel_tol: The relative tolerance of the threshold.
+        rel_tol: The relative tolerance of the threshold. It does not
+            decide which range is found; above 1e-4 it acts as 1e-4.
 
     Returns:
         The threshold, or inf if nothing up to `ceiling` spikes.
@@ -332,8 +338,11 @@ def epsg_train_threshold(
 
     The events are epsg_train(rate, dur) at the soma, all of one peak
     conductance (the waveform of the Events stimulus, rise and decay
-    0.1 and 0.18 ms, reversal 0 mV). Near resonance there can be several
-    firing ranges; see _threshold.
+    0.1 and 0.18 ms, reversal 0 mV). Near resonance the cell can fire in
+    several ranges of the conductance; this is the lower edge of the lowest
+    one at least 0.1% wide. Narrower ranges can exist below it and are left
+    out on purpose, and a range almost exactly 0.1% wide can tip either way
+    (_bisect.lowest_crossing).
 
     Args:
         model: "multi" or "two".
@@ -342,7 +351,8 @@ def epsg_train_threshold(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         model_kw: Further model keywords, e.g. mem or mode.
-        rel_tol: The relative tolerance of the threshold.
+        rel_tol: The relative tolerance of the threshold. It does not
+            decide which range is found; above 1e-4 it acts as 1e-4.
         guess: The first peak conductance tried [nS].
         ceiling: The largest peak conductance worth trying [nS].
 
@@ -718,8 +728,9 @@ def sine_threshold_current(
 ) -> float:
     """The smallest rectified-sine train that fires [pA]: sine_threshold().
 
-    Searches; the spike is cell.node rising FACTOR mV above the soma. See
-    sine_threshold() for the arguments, inf and the errors.
+    Searches; the spike is cell.node rising FACTOR mV above the soma. Firing
+    ranges narrower than 0.1% can exist below the value and are left out.
+    See sine_threshold() for that, the arguments, inf and the errors.
     """
     model, v0, node, kw = models._args(cell)
     return sine_threshold(model, f, dur, node, v0, kw, rel_tol, guess, ceiling)
@@ -747,8 +758,9 @@ def epsg_train_threshold_conductance(
     """The smallest EPSG train at one rate that fires [nS per event].
 
     epsg_train_threshold() on cell: searches; the spike is cell.node
-    rising FACTOR mV above the soma. See it for the arguments, inf and
-    the errors.
+    rising FACTOR mV above the soma. Firing ranges narrower than 0.1% can
+    exist below the value and are left out; see it for that, the
+    arguments, inf and the errors.
     """
     model, v0, node, kw = models._args(cell)
     return epsg_train_threshold(

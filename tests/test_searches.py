@@ -213,6 +213,8 @@ def firing_ranges(*ranges, quiet=False):
     [
         *RESPONSES,
         firing_ranges((82.3, 82.39), (82.9, 83.1), (83.4, 1e9)),
+        firing_ranges((82.3, 82.33), (82.95, 83.02), (83.4, 1e9)),  # narrow
+        firing_ranges((82.3, 82.33), (82.95, 83.02)),  # nothing wide
         firing_ranges((81.0, 81.1), (78.0, 78.2), (83.4, 1e9)),
         firing_ranges((83.4, 1e9), quiet=True),
         firing_ranges((1e-3, 1e9)),

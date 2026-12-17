@@ -396,11 +396,13 @@ def test_smallest_crossing_climbs_a_flat_response_to_the_ceiling_quietly():
     assert got == np.inf
 
 
-# --- lowest_crossing: a train's lower firing ranges (#305) -------------------
+# --- lowest_crossing: a train's firing ranges (#305) --------------------------
+
+W = _bisect.MIN_WIDTH
 
 
 class Ranges:
-    """Spikes from `top` up and in each of `ranges`; counts the runs.
+    """Spikes from `top` up and in each [a, b) of `ranges`; counts the runs.
 
     The peak rises as x^17, to 60% of the level 3% below `top` as a train's
     does, and is 0.9 of it in the 2% below where the ranges lie.
@@ -418,22 +420,46 @@ class Ranges:
         return False, 0.9 * LEVEL if x > 0.998 * low else peak
 
 
-def lowest(fake, rel_tol=1e-3):
-    return _bisect.lowest_crossing(fake, 50.0, 2000.0, rel_tol, LEVEL)
+def wide(a, width):
+    """A range from a, `width` times the least width that counts."""
+    return a, a * (1 + width * W)
+
+
+def lowest(fake, rel_tol=1e-3, guess=50.0, ceiling=2000.0):
+    return _bisect.lowest_crossing(fake, guess, ceiling, rel_tol, LEVEL)
 
 
 @pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 7))
-def test_a_lower_range_a_thousandth_wide_is_found(shift):
+def test_a_lower_range_just_wide_enough_is_found(shift):
     a = 82.3 * (1 + shift)
-    fake = Ranges(83.4, (a, a * 1.001), (82.9, 83.1))
+    fake = Ranges(83.4, wide(a, 1.12), (82.9, 83.1))
     assert _bisect.smallest_crossing(fake, 50.0, 2000.0, 1e-3, LEVEL) > 82.8
-    assert a <= lowest(fake) <= a * 1.001
+    assert a <= lowest(fake) <= a * (1 + _bisect.EDGE_TOL)
 
 
-def test_a_lower_range_is_searched_to_the_tolerance():
-    fake = Ranges(83.4, (82.3, 82.5))
-    got = lowest(fake, 1e-5)
-    assert 82.3 <= got <= 82.3 * (1 + 1e-5)
+@pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 7))
+@pytest.mark.parametrize("width", [0.05, 0.3, 0.7, 0.98])
+def test_a_range_too_narrow_is_left_out(width, shift):
+    a = 82.3 * (1 + shift)
+    got = lowest(Ranges(83.4, wide(a, width), (82.9, 83.1)))
+    assert 82.9 <= got <= 82.9 * (1 + _bisect.EDGE_TOL)
+
+
+def test_a_range_with_a_gap_is_two_ranges():
+    """A gap above a fifth of the width is seen, wherever it lies."""
+    for at in np.linspace(0.05, 0.75, 8):
+        a, b = wide(82.3, at)
+        fake = Ranges(83.4, (a, b), (b * (1 + 0.21 * W), 82.3 * (1 + 1.1 * W)))
+        assert lowest(fake) >= 83.4
+
+
+@pytest.mark.parametrize("rel_tol", [0.5, 1e-2, 1e-3, 1e-4, 1e-6])
+@pytest.mark.parametrize("guess", [20.0, 82.31, 82.95, 83.2, 300.0])
+def test_neither_tolerance_nor_guess_decides_the_range(guess, rel_tol):
+    """guess 82.31 and 82.95 lie in narrow ranges."""
+    fake = Ranges(83.4, wide(82.3, 0.5), wide(82.6, 1.5), wide(82.9, 0.7))
+    got = lowest(fake, rel_tol, guess)
+    assert 82.6 <= got <= 82.6 * (1 + min(rel_tol, _bisect.EDGE_TOL))
 
 
 def test_a_range_below_a_lower_range_is_found():
@@ -442,12 +468,28 @@ def test_a_range_below_a_lower_range_is_found():
     assert 92.0 <= lowest(fake) <= 92.2
 
 
-def test_one_threshold_stays_to_the_bit_and_costs_few_more_runs():
+def test_only_narrow_ranges_below_the_ceiling_give_inf():
+    fake = Ranges(3000.0, wide(82.3, 0.5), wide(82.9, 0.5))
+    assert lowest(fake, guess=82.31) == math.inf
+    assert max(fake.calls) <= 2000.0
+    # and above all of them the search goes on upwards
+    assert 3000.0 <= lowest(fake, guess=82.31, ceiling=1e4) <= 3000.3
+
+
+def test_a_range_is_tested_past_the_ceiling():
+    """Its edge is below the ceiling; its width may reach over it."""
+    fake = Ranges(83.4)
+    got = lowest(fake, guess=83.42, ceiling=83.43)
+    assert 83.4 <= got <= 83.41 and 83.43 < max(fake.calls) < 83.43 * (1 + W)
+
+
+def test_one_threshold_costs_few_more_runs():
     old, new = Ranges(83.4), Ranges(83.4)
     th = _bisect.smallest_crossing(old, 50.0, 2000.0, 1e-3, LEVEL)
-    assert lowest(new) == th
+    assert lowest(new) == pytest.approx(th, rel=1e-3)
     assert new.calls[: len(old.calls)] == old.calls
-    assert len(new.calls) - len(old.calls) <= 20
+    assert len(new.calls) - len(old.calls) <= 32
+    assert len(set(new.calls)) == len(new.calls)  # nothing is run twice
 
 
 def test_a_response_that_never_spikes_is_not_scanned():
@@ -457,14 +499,14 @@ def test_a_response_that_never_spikes_is_not_scanned():
 
 
 def test_a_flat_peak_ends_the_scan_at_its_span():
+    runs = []
+
     def respond(x):
         runs.append(x)
         return x >= 83.4, 0.9 * LEVEL
 
-    runs = []
-    th = _bisect.smallest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL)
-    n, runs = len(runs), []
-    assert _bisect.lowest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL) == th
-    scan = runs[n:]
-    assert len(scan) == _bisect.SCAN_STEPS
-    assert 0.945 * th < min(scan) < 0.95 * th and max(scan) < th
+    got = _bisect.lowest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL)
+    assert 83.4 <= got <= 83.4 * (1 + _bisect.EDGE_TOL)
+    scan = [x for x in runs if 77 < x < 83.3]
+    assert _bisect.SCAN_STEPS - 4 <= len(scan) <= _bisect.SCAN_STEPS + 4
+    assert 0.94 * got < min(scan) < 0.95 * got

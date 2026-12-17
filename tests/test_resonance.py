@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from msoaxon import (
+    _bisect,
     _dispatch,
     _fast,
     measure,
@@ -372,37 +373,91 @@ def test_a_flat_response_is_not_called_resonant():
     assert not R._dip({**flat, "freqs": [1, 2, 3], "f_best": 2.0})["resonant"]
 
 
+def _rebalanced():
+    return {"mem": multi.membrane(-68.0, rebalance_rest=True)}
+
+
+def _fires(g, f, kw):
+    """Whether the rebalanced cell fires to an EPSG train of g nS at f Hz."""
+    ev = R.epsg_train(f)
+    t_end = ev[-1].t + R.TAIL
+    syn = synaptic.SynParams(t_end=t_end, events=ev)
+    run = ("multi", "Events", R.START, t_end, g, 3, t_end, -68.0, 1, syn)
+    return bool(_dispatch.spikes(*run, factor=R.FACTOR, **kw))
+
+
+# the rebalanced cell's threshold [nS], an amplitude in a narrower range
+# below it and one between the two (0: none), native mode, mapped at steps of
+# 0.01% (#305)
+TRAINS = {
+    420.0: (83.4246, 82.320, 82.40),
+    425.0: (83.3286, 82.101, 82.20),
+    430.0: (82.2283, 0.0, 82.20),
+}
+
+
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
-def test_a_lower_firing_range_of_a_train_is_found(monkeypatch):
-    """At 430 Hz this cell fires at 82.3 nS, not at 82.4 (#305).
-
-    The search used to return 83.4 nS, the edge of the range its first
-    steps met. Native only: exact mode takes minutes.
-    """
+@pytest.mark.parametrize("f", TRAINS)
+def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
+    """420, 425: narrow ranges are left out. 430: a wide one is kept."""
     monkeypatch.setenv("MSOAXON_MODE", "native")
-    kw = {"mem": multi.membrane(-68.0, rebalance_rest=True)}
-    th = R.epsg_train_threshold("multi", 430.0, model_kw=kw)
-    assert 82.2 < th < 82.35
+    kw = _rebalanced()
+    want, narrow, silent = TRAINS[f]
+    th = R.epsg_train_threshold("multi", f, model_kw=kw)
+    assert th == pytest.approx(want, rel=2e-4)
+    width = th * _bisect.MIN_WIDTH
+    assert all(_fires(th + j / 5 * width, f, kw) for j in range(6))
+    assert not _fires(th * (1 - 1.1 * _bisect.EDGE_TOL), f, kw)
+    assert not _fires(silent, f, kw)
+    if narrow:
+        assert _fires(narrow, f, kw)
 
-    def fires(g):
-        ev = R.epsg_train(430.0)
-        t_end = ev[-1].t + R.TAIL
-        syn = synaptic.SynParams(t_end=t_end, events=ev)
-        run = ("multi", "Events", R.START, t_end, g, 3, t_end, -68.0, 1, syn)
-        return _dispatch.spikes(*run, factor=R.FACTOR, **kw)
 
-    assert [fires(g) for g in (th, th * (1 - 1.1 * R.REL_TOL))] == [1, 0]
+@pytest.mark.slow
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
+    """rel_tol=1e-4 gave 82.99 nS, the default 82.53, guess=82.33 that."""
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    for kw in ({"rel_tol": 1e-4}, {"guess": 82.33}, {"rel_tol": 1e-2}):
+        th = R.epsg_train_threshold(
+            "multi", 420.0, model_kw=_rebalanced(), **kw
+        )
+        assert th == pytest.approx(TRAINS[420.0][0], rel=2e-4), kw
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+def test_fast_finds_the_same_range_of_a_train(monkeypatch):
+    """The search used to give 82.10 nS here in fast mode, 82.32 in native."""
+    monkeypatch.setenv("MSOAXON_MODE", "fast")
+    th = R.epsg_train_threshold("multi", 425.0, model_kw=_rebalanced())
+    assert th == pytest.approx(TRAINS[425.0][0], rel=2e-4)
 
 
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 @pytest.mark.parametrize(
-    ("threshold", "f"),
-    [(R.epsg_train_threshold, 430.0), (R.sine_threshold, 430.0)],
+    ("model", "threshold", "f"),
+    [
+        ("two", R.epsg_train_threshold, 430.0),
+        ("two", R.sine_threshold, 430.0),
+        ("multi", R.epsg_train_threshold, 430.0),
+        pytest.param(
+            *("multi", R.epsg_train_threshold, 425.0), marks=pytest.mark.slow
+        ),
+    ],
 )
 def test_the_rust_scan_gives_the_python_one_to_the_bit(
-    threshold, f, monkeypatch
+    model, threshold, f, monkeypatch
 ):
+    """On "multi" the plain smallest_crossing gives another value."""
     monkeypatch.setenv("MSOAXON_MODE", "native")
-    whole = threshold("two", f)
+    kw = _rebalanced() if model == "multi" else {}
+    whole = threshold(model, f, model_kw=kw)
     monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)
-    assert threshold("two", f) == whole
+    assert threshold(model, f, model_kw=kw) == whole
+    if model == "multi":
+        plain = _bisect.smallest_crossing
+        monkeypatch.setattr(_bisect, "lowest_crossing", plain)
+        assert threshold(model, f, model_kw=kw) != pytest.approx(
+            whole, rel=2e-4
+        )

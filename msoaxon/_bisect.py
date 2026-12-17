@@ -33,11 +33,19 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
-# lowest_crossing's scan below a threshold (#305): its finest step, over the
-# threshold, so that a firing range 0.1% wide cannot lie between two probes
-SCAN_STEP = 0.00095
+# lowest_crossing's threshold is the lower edge of a firing range at least this
+# wide, over that edge; narrower ranges are left out (#305)
+MIN_WIDTH = 1e-3
+# a range counts as that wide if it also fires at this many points spread evenly
+# over the width above its edge, so a gap of a fifth of the width is seen
+WIDTH_PROBES = 5
+# the bracket of a range's edge when its width is tested, over the edge
+EDGE_TOL = 1e-4
+# the scan for lower ranges probes at exp(k * SCAN_STEP), k whole: steps of
+# 0.08%, so a range MIN_WIDTH wide cannot lie between two of them
+SCAN_STEP = 8e-4
 SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
-SCAN_STEPS = 56  # fine steps scanned below the lowest range found: 5.3%
+SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.3%
 # the peak, over the level, below which a rise towards the threshold is taken
 # to hide no firing range, and below which the scan ends
 SCAN_QUIET = 0.8
@@ -376,57 +384,114 @@ def lowest_crossing(
     rel_tol: float,
     level: float,
 ) -> float:
-    """smallest_crossing, then a look for a lower range that spikes (#305).
+    """The lower edge of the lowest wide firing range, for trains (#305).
 
     A train's response need not have one threshold: near resonance the cell
     fires in several ranges of the amplitude, with gaps between them, and
-    smallest_crossing returns the lower edge of any one. So this scans down
-    from the edge found, in steps of SCAN_COARSE * SCAN_STEP of it. Where
-    the two ends of a step are silent and the peak rises from the lower to
-    the upper, to less than SCAN_QUIET of `level`, the step is passed over;
-    otherwise it is halved, down to SCAN_STEP. The scan ends SCAN_STEPS fine
-    steps below the lowest probe that spiked, or sooner where a passed step
-    ends with a peak below SCAN_END of `level`.
+    smallest_crossing returns the edge of any one. The ranges get narrower
+    without end (one measured is 0.0005% wide), and which of the narrow ones
+    fire differs between solvers. So this returns the lowest range that is
+    at least MIN_WIDTH (0.1%) wide. **Narrower ranges can exist below the
+    value returned; they are left out on purpose.**
 
-    It can still miss a range narrower than SCAN_STEP, one inside a step
-    passed over, one below where the scan ended, and every range if
-    smallest_crossing finds none.
+    Wide means: with x the range's lower edge, known to EDGE_TOL, x and the
+    WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
+    ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
+    can go unseen, and a range almost exactly MIN_WIDTH wide can tip
+    either way.
+
+    The search: smallest_crossing to MIN_WIDTH, then a scan down from the
+    silent end of its bracket (_scan), then the ranges seen are tested from
+    the lowest up. If all are narrow, the one smallest_crossing found
+    included, it starts again from the highest silent point, so a guess
+    inside a narrow range does no harm. The scan's points depend on neither
+    guess nor rel_tol, which only narrows the edge at the end.
+
+    It can still miss a wide range inside a step the scan passed over, one
+    below where the scan ended, and every range if smallest_crossing steps
+    over it on the way up.
 
     Args:
         respond: As for smallest_crossing.
         guess: As for smallest_crossing.
-        ceiling: As for smallest_crossing.
-        rel_tol: As for smallest_crossing.
+        ceiling: As for smallest_crossing. The points that test a range's
+            width may lie up to MIN_WIDTH above it.
+        rel_tol: The relative width of the final bracket; a value above
+            EDGE_TOL acts as EDGE_TOL.
         level: As for smallest_crossing.
 
     Returns:
-        The lowest value found that spikes, with a non-spiking one within
-        rel_tol of it, or inf.
+        A value that spikes, at the lower edge of a wide range, with a
+        non-spiking one within rel_tol of it; inf if there is no wide range
+        up to the ceiling, also if there are narrow ones.
 
     Raises:
         As smallest_crossing.
     """
-    silent: list[tuple[float, float]] = []
+    check_positive("guess", guess)
+    check_positive("rel_tol", rel_tol)
+    seen: dict[float, tuple[bool, float]] = {}
 
     def probe(x: float) -> tuple[bool, float]:
-        spiked, peak = respond(x)
-        if not spiked:
-            silent.append((x, peak))
-        return spiked, peak
+        if x not in seen:
+            seen[x] = respond(x)
+        return seen[x]
 
-    found = smallest_crossing(probe, guess, ceiling, rel_tol, level)
-    if found == math.inf:
-        return found
-    # found's bracket: the scan starts from its silent end
-    top, peak = max(p for p in silent if p[0] < found)
-    step = SCAN_STEP * top
-    lowest: int | None = None
+    def edge(no: float, yes: float, tol: float) -> tuple[float, float]:
+        while yes - no > tol * yes:
+            middle = (no + yes) / 2
+            no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
+        return no, yes
+
+    floor = 0.0  # silent, and no range below it is wide
+    while True:
+        found = smallest_crossing(probe, guess, ceiling, MIN_WIDTH, level)
+        if found == math.inf:
+            return found
+        _scan(probe, max(_silent(seen, found)), floor, level)
+        while fires := [x for x in seen if floor < x <= found and seen[x][0]]:
+            yes = min(fires)
+            no, yes = edge(max(_silent(seen, yes)), yes, EDGE_TOL)
+            for j in range(1, WIDTH_PROBES + 1):
+                x = yes * (1 + j / WIDTH_PROBES * MIN_WIDTH)
+                if not probe(x)[0]:
+                    floor = x
+                    break
+            else:
+                return edge(no, yes, rel_tol)[1]
+        guess = floor
+
+
+def _silent(seen: dict[float, tuple[bool, float]], below: float) -> list[float]:
+    """The probed values under `below` that did not spike."""
+    return [x for x, (spiked, _) in seen.items() if x < below and not spiked]
+
+
+def _scan(
+    probe: Callable[[float], tuple[bool, float]],
+    top: float,
+    floor: float,
+    level: float,
+) -> None:
+    """lowest_crossing's scan down from `top`, which is silent.
+
+    In steps of SCAN_COARSE points of its grid. Where the two ends of a
+    step are silent and the peak rises from the lower to the upper, to less
+    than SCAN_QUIET of `level`, the step is passed over; otherwise it is
+    halved, down to neighbouring points. The scan ends SCAN_STEPS points
+    below the lowest that spiked, at `floor`, or where a passed step ends
+    with a peak below SCAN_END of `level`.
+    """
+    lowest = k = SCAN_COARSE * math.ceil(
+        math.log(top) / SCAN_STEP / SCAN_COARSE
+    )
 
     def at(k: int) -> tuple[bool, float]:
         nonlocal lowest
-        spiked, peak = respond(top - k * step)
-        if spiked and (lowest is None or k > lowest):
-            lowest = k
+        x = _exp(k * SCAN_STEP)
+        spiked, peak = probe(min(x, top))
+        if spiked:
+            lowest = min(lowest, k)
         return spiked, peak
 
     def passes(below: tuple[bool, float], above: tuple[bool, float]) -> bool:
@@ -437,23 +502,16 @@ def lowest_crossing(
     def halve(
         k: int, above: tuple[bool, float], n: int, below: tuple[bool, float]
     ) -> None:
-        """Probes between steps k and k + n, whose responses are known."""
+        """Probes between points k and k - n, whose responses are known."""
         if n > 1 and not passes(below, above):
-            middle = at(k + n // 2)
+            middle = at(k - n // 2)
             halve(k, above, n // 2, middle)
-            halve(k + n // 2, middle, n // 2, below)
+            halve(k - n // 2, middle, n // 2, below)
 
-    k, above = 0, (False, peak)
-    while k < (lowest or 0) + SCAN_STEPS and top - (k + SCAN_COARSE) * step > 0:
-        below = at(k + SCAN_COARSE)
+    above = at(k)
+    while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
+        below = at(k - SCAN_COARSE)
         halve(k, above, SCAN_COARSE, below)
         if passes(below, above) and below[1] < SCAN_END * level:
             break
-        k, above = k + SCAN_COARSE, below
-    if lowest is None:
-        return found
-    # the step below the lowest probe that spiked was halved, so it is silent
-    no, yes = top - (lowest + 1) * step, top - lowest * step
-    return crossing(
-        respond, no, yes, lambda _, x: rel_tol * x, level, log=True
-    )[1]
+        k, above = k - SCAN_COARSE, below

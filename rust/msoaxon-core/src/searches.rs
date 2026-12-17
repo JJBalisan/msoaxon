@@ -8,6 +8,7 @@
 //! arithmetic follows Python's order and its `min`/`max` tie rules, so the
 //! probes agree to the bit.
 
+use crate::consts::{EDGE_TOL, MIN_WIDTH, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
 use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
 
@@ -257,28 +258,81 @@ pub fn smallest_crossing<E>(
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
 }
 
-/// A scan's state: the response, its grid (`top - k * step`), the level and
-/// the lowest step that spiked.
-struct Scan<F> {
+/// `lowest_crossing`'s probes: the response, and every answer so far.
+struct Probes<F> {
     respond: F,
-    top: f64,
-    step: f64,
-    level: f64,
-    lowest: Option<usize>,
+    seen: Vec<(f64, (bool, f64))>,
 }
 
-impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<F> {
-    fn x(&self, k: usize) -> f64 {
-        self.top - k as f64 * self.step
+impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
+    /// The response at x, run once only.
+    fn at(&mut self, x: f64) -> Result<(bool, f64), E> {
+        if let Some(p) = self.seen.iter().find(|p| p.0 == x) {
+            return Ok(p.1);
+        }
+        let got = (self.respond)(x)?;
+        self.seen.push((x, got));
+        Ok(got)
     }
 
-    fn at(&mut self, k: usize) -> Result<(bool, f64), E> {
-        let x = self.x(k);
-        let (spiked, peak) = (self.respond)(x)?;
-        if spiked {
-            self.lowest = Some(self.lowest.map_or(k, |l| l.max(k)));
+    /// The largest value under `below` that did not spike.
+    fn silent(&self, below: f64) -> f64 {
+        let silent = self.seen.iter().filter(|p| p.0 < below && !p.1 .0);
+        silent.map(|p| p.0).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// The lowest value in (floor, found] that spiked.
+    fn lowest(&self, floor: f64, found: f64) -> Option<f64> {
+        let inside = |p: &&(f64, (bool, f64))| floor < p.0 && p.0 <= found && p.1 .0;
+        self.seen
+            .iter()
+            .filter(inside)
+            .map(|p| p.0)
+            .reduce(f64::min)
+    }
+
+    /// Halves a bracket until it is `tol` of its spiking end wide.
+    fn edge(&mut self, mut no: f64, mut yes: f64, tol: f64) -> Result<(f64, f64), E> {
+        while yes - no > tol * yes {
+            let middle = (no + yes) / 2.0;
+            if self.at(middle)?.0 {
+                yes = middle;
+            } else {
+                no = middle;
+            }
         }
-        Ok((spiked, peak))
+        Ok((no, yes))
+    }
+
+    /// The first of `WIDTH_PROBES` points over `MIN_WIDTH` above `yes` that
+    /// does not spike; none if the range is wide.
+    fn gap(&mut self, yes: f64) -> Result<Option<f64>, E> {
+        for j in 1..=WIDTH_PROBES {
+            let x = yes * (1.0 + j as f64 / WIDTH_PROBES as f64 * MIN_WIDTH);
+            if !self.at(x)?.0 {
+                return Ok(Some(x));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// `_bisect._scan`: a scan down from `top`, which is silent, over the points
+/// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked.
+struct Scan<'a, F> {
+    probes: &'a mut Probes<F>,
+    top: f64,
+    level: f64,
+    lowest: i64,
+}
+
+impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
+    fn at(&mut self, k: i64) -> Result<(bool, f64), E> {
+        let got = self.probes.at(py_min(grid(k), self.top))?;
+        if got.0 {
+            self.lowest = self.lowest.min(k);
+        }
+        Ok(got)
     }
 
     /// Whether the step between two responses is passed over: both silent,
@@ -287,77 +341,83 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<F> {
         !(below.0 || above.0) && below.1 < above.1 && above.1 < SCAN_QUIET * self.level
     }
 
-    /// Probes between steps k and k + n, whose responses are known.
-    fn halve(
-        &mut self,
-        k: usize,
-        above: (bool, f64),
-        n: usize,
-        below: (bool, f64),
-    ) -> Result<(), E> {
+    /// Probes between points k and k - n, whose responses are known.
+    fn halve(&mut self, k: i64, above: (bool, f64), n: i64, below: (bool, f64)) -> Result<(), E> {
         if n > 1 && !self.passes(below, above) {
-            let middle = self.at(k + n / 2)?;
+            let middle = self.at(k - n / 2)?;
             self.halve(k, above, n / 2, middle)?;
-            self.halve(k + n / 2, middle, n / 2, below)?;
+            self.halve(k - n / 2, middle, n / 2, below)?;
+        }
+        Ok(())
+    }
+
+    /// Scans until `SCAN_STEPS` points below the lowest that spiked, to
+    /// `floor`, or to a passed step with a peak below `SCAN_END`.
+    fn run(&mut self, floor: f64) -> Result<(), E> {
+        let mut k = self.lowest;
+        let mut above = self.at(k)?;
+        while k > self.lowest - SCAN_STEPS && grid(k) > floor {
+            let below = self.at(k - SCAN_COARSE)?;
+            self.halve(k, above, SCAN_COARSE, below)?;
+            if self.passes(below, above) && below.1 < SCAN_END * self.level {
+                break;
+            }
+            (k, above) = (k - SCAN_COARSE, below);
         }
         Ok(())
     }
 }
 
-/// `_bisect.lowest_crossing`: [`smallest_crossing`] (its first step down the
-/// default 1.25x), then a scan below the edge found for a lower range that
-/// spikes (#305). A coarse step is passed over where the peak rises quietly
-/// and halved down to `SCAN_STEP` elsewhere; the scan ends `SCAN_STEPS`
-/// below the lowest probe that spiked, or where a passed step's peak is
-/// below `SCAN_END` of the level.
+/// The scan's point k.
+fn grid(k: i64) -> f64 {
+    (k as f64 * SCAN_STEP).exp()
+}
+
+/// `_bisect.lowest_crossing`: the lower edge of the lowest firing range at
+/// least `MIN_WIDTH` wide (#305). [`smallest_crossing`] (its first step down
+/// the default 1.25x) to that width, a scan below the edge found, then the
+/// ranges seen are tested from the lowest up; if all are narrow it starts
+/// again from the highest silent point. Narrower ranges are left out on
+/// purpose.
 pub fn lowest_crossing<E>(
-    mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
-    guess: f64,
+    respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    mut guess: f64,
     ceiling: f64,
     rel_tol: f64,
     level: f64,
 ) -> Result<f64, SearchError<E>> {
-    let mut silent: Vec<(f64, f64)> = Vec::new();
-    let probe = |x: f64| {
-        let (spiked, peak) = respond(x)?;
-        if !spiked {
-            silent.push((x, peak));
+    check_positive("guess", guess)?;
+    check_positive("rel_tol", rel_tol)?;
+    let mut probes = Probes {
+        respond,
+        seen: Vec::new(),
+    };
+    let mut floor = 0.0; // silent, and no range below it is wide
+    loop {
+        let probe = |x: f64| probes.at(x);
+        let found = smallest_crossing(probe, guess, ceiling, MIN_WIDTH, level, DESCENT)?;
+        if found == f64::INFINITY {
+            return Ok(found);
         }
-        Ok((spiked, peak))
-    };
-    let found = smallest_crossing(probe, guess, ceiling, rel_tol, level, DESCENT)?;
-    // found's bracket: the scan starts from its silent end
-    let start = silent
-        .into_iter()
-        .filter(|p| p.0 < found)
-        .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let (top, peak) = match start {
-        Some(p) if found < f64::INFINITY => p,
-        _ => return Ok(found),
-    };
-    let mut scan = Scan {
-        respond: &mut respond,
-        top,
-        step: SCAN_STEP * top,
-        level,
-        lowest: None,
-    };
-    let (mut k, mut above) = (0, (false, peak));
-    while k < scan.lowest.unwrap_or(0) + SCAN_STEPS && scan.x(k + SCAN_COARSE) > 0.0 {
-        let below = scan.at(k + SCAN_COARSE)?;
-        scan.halve(k, above, SCAN_COARSE, below)?;
-        if scan.passes(below, above) && below.1 < SCAN_END * level {
-            break;
+        let top = probes.silent(found);
+        let coarse = SCAN_COARSE as f64;
+        let start = SCAN_COARSE * (top.ln() / SCAN_STEP / coarse).ceil() as i64;
+        let mut scan = Scan {
+            probes: &mut probes,
+            top,
+            level,
+            lowest: start,
+        };
+        scan.run(floor)?;
+        while let Some(yes) = probes.lowest(floor, found) {
+            let (no, yes) = probes.edge(probes.silent(yes), yes, EDGE_TOL)?;
+            match probes.gap(yes)? {
+                Some(x) => floor = x,
+                None => return Ok(probes.edge(no, yes, rel_tol)?.1),
+            }
         }
-        (k, above) = (k + SCAN_COARSE, below);
+        guess = floor;
     }
-    let Some(l) = scan.lowest else {
-        return Ok(found);
-    };
-    // the step below the lowest probe that spiked was halved, so it is silent
-    let (no, yes) = (scan.x(l + 1), scan.x(l));
-    let tol = |_: f64, y: f64| Ok(rel_tol * y);
-    Ok(crossing(respond, no, yes, tol, level, &[], true)?.1)
 }
 
 /// `threshold._search`: BinarySearch.m's halving search. From `max_i`,

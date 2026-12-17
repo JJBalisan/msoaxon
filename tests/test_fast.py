@@ -589,7 +589,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 22
+    assert len(got) == 25
 
 
 def test_no_shared_constant_literal_outside_consts():
@@ -1647,3 +1647,31 @@ def test_two_quiet_cache_key_has_the_mode(
     modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
     assert modes == ["exact", "fast"]  # native's is cached in Rust
     assert _fast._ext.quiet_cache_len() == 1
+
+
+class _OldIntegrator:
+    """An extension built before the train scan: no `scan` keyword (#305)."""
+
+    def smallest_crossing(self, *args, descent=1.25):
+        return descent
+
+
+def _old_search():
+    return _fast.NativeSearch(
+        _OldIntegrator(),
+        np.zeros(1),
+        [0.0, 1.0],
+        (1e-6, 1e-6, 0.1),
+        (),
+        None,
+        0.0,
+    )
+
+
+def test_an_older_extension_still_runs_the_other_searches():
+    assert _old_search()(1.0, 2.0, 1e-3, descent=2.0) == 2.0
+
+
+def test_an_older_extension_is_named_when_a_train_needs_the_scan():
+    with pytest.raises(RuntimeError, match="older than this.*--reinstall"):
+        _old_search()(1.0, 2.0, 1e-3, scan=True)
