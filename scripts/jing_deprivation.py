@@ -125,7 +125,8 @@ def spikes(kw: dict[str, Any], amp: float, mode: str | None) -> int:
         mode=mode,
         **kw,
     )
-    t, x = checked.whole(*trace, t_end)
+    cell = two.get_params(V0, NODE, 1, "active-full", **kw)
+    t, x = checked.whole(*trace, t_end, two.initial_state(cell).size)
     return count_spikes(x[:, 1], t)
 
 
