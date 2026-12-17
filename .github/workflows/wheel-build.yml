@@ -19,23 +19,23 @@ jobs:
   build:
     name: wheel (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25  # room for a build from scratch
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.platforms) }}
     steps:
       - uses: actions/checkout@v7
-      # diffsol makes a clean build ~100 s (#109). rust-cache hashes
-      # rust/Cargo.lock into its key; the explicit key repeats it so a lock
-      # bump visibly misses, and the wheel name keeps the five targets apart.
+      # As in test.yml's pytest-fast, which says why: no hash of Cargo.lock in
+      # the key, saved from main only, never half-built. The wheel name keeps
+      # the five targets apart.
       # On Linux maturin builds in a manylinux container: only rust/target
       # (mounted from the checkout) is reused there.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: rust
-          key: ${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}
-          cache-on-failure: true
+          key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust/Cargo.toml builds pyo3 with abi3-py311 (a stable-ABI wheel,
       # tagged cp311-abi3), so one wheel per platform covers Python 3.11
       # and later (3.14 too): the smoke test below installs it on 3.11 and 3.13.
@@ -47,9 +47,15 @@ jobs:
           args: --release --out dist
           # manylinux on Linux (the default), ignored elsewhere
           manylinux: auto
+      # the cache is whole from here on: save it even if the smoke test fails
+      - name: The Rust build is done
+        shell: bash
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       # A fresh venv per Python: msoaxon from this checkout plus the wheel
       # that was just built (not the path source, which would rebuild it),
       # then import, the self-check and a fast run. The script lives outside
