@@ -148,8 +148,9 @@ def test_a_row_is_one_call_of_the_quantity(
 @pytest.mark.parametrize("environment", ["native", "exact"])
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
 @pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
+@pytest.mark.parametrize("seeded", [True, False])
 def test_the_pool_arguments_reach_map_tasks(
-    base, given, environment, monkeypatch
+    seeded, base, given, environment, monkeypatch
 ):
     monkeypatch.setenv("MSOAXON_MODE", environment)
     calls = []
@@ -158,14 +159,18 @@ def test_the_pool_arguments_reach_map_tasks(
         calls.append((workers, executor, chunksize))
         return [fn(t) for t in tasks]
 
-    def quantity(cell, *, seed, **kw):
+    def takes_seed(cell, *, seed, **kw):
         return cell, seed, kw
 
+    def takes_none(cell, **kw):
+        return cell, None, kw
+
+    quantity = takes_seed if seeded else takes_none
     monkeypatch.setattr(_parallel, "map_tasks", map_tasks)
     kw = {"amp": 0.0, "guess": sentinel.guess}
     kw = {k: kw[k] for k in given}
     spawned = np.random.SeedSequence(base.get("seed", 0)).spawn(len(CELLS))
-    seeds = [int(s.generate_state(1)[0]) for s in spawned]
+    seeds = [int(s.generate_state(1)[0]) if seeded else None for s in spawned]
     want = [(c, s, kw) for c, s in zip(CELLS, seeds, strict=True)]
     for workers in (None, 0, 1, 2, sentinel.workers):
         for executor in (None, sentinel.executor):
@@ -176,6 +181,7 @@ def test_the_pool_arguments_reach_map_tasks(
                 rows = msoaxon.batch(quantity, CELLS[:n], **pools, **base, **kw)
                 assert calls == [(workers, executor, 1)]
                 assert [r["value"] for r in rows] == want[:n]
+                assert [r["seed"] for r in rows] == seeds[:n]
 
 
 def test_workers_and_pools_do_not_change_stand_in_rows():
