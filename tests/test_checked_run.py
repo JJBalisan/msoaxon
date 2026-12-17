@@ -98,6 +98,21 @@ def test_a_nan_in_jing_s_axon_is_not_one_spike_less(load_script, monkeypatch):
         script.spikes(kw, 4000.0, None)
 
 
+def test_a_spike_s_first_sample_cannot_go_missing(load_script, monkeypatch):
+    """A nan is not above the criterion, so the spike seemed to fire later."""
+    tn = load_script("text_numbers")
+
+    def damage(t, x):
+        if t[-1] == 20.0:  # the run that the firing time is read from
+            axon = 1 if x.shape[1] < 45 else 2
+            x[np.argmax(x[:, axon] - x[:, 0] >= tn.co.FACTOR), 0] = np.nan
+        return t, x
+
+    _damaged(monkeypatch, msoaxon, "run", damage)
+    with pytest.raises(RuntimeError, match="missing"):
+        tn.pair_spikes()
+
+
 def test_a_nan_in_the_geometry_s_pair_is_refused(load_script, monkeypatch):
     script = load_script("axon_geometry")
 

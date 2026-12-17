@@ -989,7 +989,7 @@ def pair_spikes() -> Numbers:
         above = x[:, 1 if i else 2] - x[:, 0] >= co.FACTOR
         fires = smallest(t[above])
         end = fires + 2.0
-        t, x = msoaxon.run(cell, "EPSGpair", 5.0, 5.0, amp, end, max_step=0.005)
+        t, x = checked.run(cell, "EPSGpair", 5.0, 5.0, amp, end, max_step=0.005)
         grid = np.arange(5.001, end, 0.001)
         keep = (t > 5) & np.r_[True, np.diff(t) > 0]
         tk, vk = t[keep], x[keep, 0]
