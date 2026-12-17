@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, multi, somatic
+from msoaxon import _fast, _solve, multi, somatic
 
 DTX = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
 ARGS = ("EPSGpair", 5, 5.2, 60, 3, "active-full", 12, -68.0, 1)
@@ -171,3 +171,45 @@ def test_somatic_spike_does_not_depend_on_solver_steps(monkeypatch, k):
         assert r["distinct"]
         amps.append(r["amplitude"])
     assert amps[0] == pytest.approx(amps[1], abs=0.1)
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.2, 0.5, 0.9])
+@pytest.mark.parametrize("step", [0.0004, 0.0012, 0.004])
+def test_the_spikes_start_lies_between_the_samples(step, shift):
+    """On a curve whose d2V/dt2 peaks at a known time, however sampled."""
+    tau, peak = 0.03, 5.3665  # ms; midway between two 1 us grid points
+    # V' is a logistic's rise, so V'' peaks at its middle
+    t = 5.0 + step * (shift + np.arange(2000))
+    t = t[t < 6.0] + 0.2 * step * np.sin(np.arange(np.sum(t < 6.0)))
+
+    def volts(t):
+        return 600 * tau * np.logaddexp(0, (t - peak) / tau)
+
+    u = (t - peak) / tau
+    d2 = 600 / tau / (2 + np.exp(u) + np.exp(-u))
+    for near in (5.366, 5.367):
+        at, v = somatic._sharpest(t, volts(t), d2, near)
+        assert at == pytest.approx(peak, abs=2e-6)
+        assert v == pytest.approx(volts(peak), abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "mode, tol",
+    [("native", t) for t in (1e-8, 1e-9, 1e-10)]
+    + [("exact", 1e-8), ("exact", 1e-9), ("fast", 1e-8)],
+)
+def test_a_spike_start_between_two_grid_points_has_one_amplitude(mode, tol):
+    """Dendrites at the soma's density, 2x rheobase: 26.1 or 25.8 mV before.
+
+    d2V/dt2 peaks midway between two points of the 1 us grid, 0.31 mV apart.
+    25.936 mV is the value at a tolerance of 1e-11 and steps of 0.5 us.
+    """
+    if mode != "exact" and not _fast.available():
+        pytest.skip("needs the msoaxon-fast extension")
+    kw = {
+        "morph": multi.with_dendrites(conserve_totals=False),
+        "mode": mode,
+        "tol": tol,
+    }
+    r = somatic.spike_amplitude("multi", 2 * 2057.3684, model_kw=kw)
+    assert r["amplitude"] == pytest.approx(25.936, abs=0.002)

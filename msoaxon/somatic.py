@@ -325,6 +325,36 @@ def _spline(
     return spline(grid), spline(grid, 2)
 
 
+def _sharpest(
+    t: np.ndarray, v: np.ndarray, d2: np.ndarray, near: float
+) -> tuple[float, float]:
+    """Finds where d2V/dt2 peaks, between the samples and not at one.
+
+    The spline's d2V/dt2 is linear between samples, so its own peak is always
+    at a sample. This takes the polynomial of degree 6 through the sharpest
+    sample and the three on each side, and solves for d3V/dt3 = 0.
+
+    Args:
+        t: The sample times [ms], strictly increasing.
+        v: The soma's voltage there [mV].
+        d2: The spline's d2V/dt2 there [mV/ms^2].
+        near: The peak's time on the 1 us grid [ms].
+
+    Returns:
+        (time [ms], V [mV]) of the peak.
+    """
+    # the grid's pick is within one grid step of the sharpest sample
+    k = int(np.argmax(np.where(np.abs(t - near) < 0.002, d2, -np.inf)))
+    i = slice(k - 3, k + 4)
+    fit = np.polynomial.Polynomial.fit(t[i] - t[k], v[i], 6)
+    at = fit.deriv(3).roots()
+    at = at[np.isreal(at)].real
+    at = at[(at > t[k - 1] - t[k]) & (at < t[k + 1] - t[k])]
+    at = np.append(at, 0.0)  # the sample itself, should no root be near
+    at = at[np.argmax(fit.deriv(2)(at))]
+    return float(t[k] + at), float(fit(at))
+
+
 @_deprecate.renamed("somatic.ap_amplitude")
 def spike_amplitude(
     model: str,
@@ -349,8 +379,12 @@ def spike_amplitude(
     number from the wrong feature. The limits move with the membrane and the
     criterion: with KLT removed the inflection stays distinct up to 10x.
 
-    The inflection is the argmax of the second derivative of a cubic spline
-    through the solver's own samples, evaluated on a 1 us grid. Differentiating
+    The inflection is where the second derivative of the soma's voltage
+    peaks. A cubic spline through the solver's own samples, evaluated on a
+    1 us grid, finds the peak and decides whether it is distinct; _sharpest()
+    then places it between the samples. The soma rises by up to 0.5 mV per us
+    there, so a pick on the grid itself was up to 0.2 mV off, and flipped by a
+    whole step when the peak lay midway between two grid points. Differentiating
     a linear interpolant of the trace twice (the rule before issue #56) turns
     every solver step into a tooth of d2V/dt2 and the argmax into a lottery
     over the teeth, so a different platform's step placement moved a steep
@@ -415,7 +449,9 @@ def spike_amplitude(
     )
     grid = np.arange(START + 0.001, ts + 2.0, 0.001)
     keep = (t > START) & np.r_[True, np.diff(t) > 0]
-    V, d2 = _spline(t[keep], x[keep, 0], grid, kw.get("mode"))
+    tk, vk = t[keep], x[keep, 0]
+    V, d2 = _spline(tk, vk, np.r_[grid, tk], kw.get("mode"))
+    V, d2, d2k = V[: len(grid)], d2[: len(grid)], d2[len(grid) :]
     i_pk = int(np.argmax(np.where(grid > ts - 0.3, V, -np.inf)))
     lo = max(START + CHARGING, ts - LOOKBACK)
     win = np.flatnonzero((grid >= lo) & (np.arange(len(grid)) < i_pk))
@@ -439,11 +475,12 @@ def spike_amplitude(
         or d2[i_inf] < D2_MIN
     ):
         return result
+    t_inf, v_inf = _sharpest(tk, vk, d2k, grid[i_inf])
     result.update(
-        amplitude=V[i_pk] - V[i_inf],
+        amplitude=V[i_pk] - v_inf,
         distinct=True,
-        t_inflection=grid[i_inf],
-        v_inflection=V[i_inf],
+        t_inflection=t_inf,
+        v_inflection=v_inf,
     )
     return result
 
