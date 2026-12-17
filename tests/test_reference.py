@@ -33,6 +33,7 @@ from numpy._core._multiarray_umath import __cpu_features__ as cpu
 from reference import cases, inputs, solve
 from reference.cases import CASES, T_END
 from reference.sites import spike_sites
+from test_initiation import SAME_BITS
 
 import msoaxon
 from msoaxon import (
@@ -374,19 +375,64 @@ def test_the_references_solver_gets_both_tolerances(monkeypatch):
     assert set(given) == {(1e-10, 1e-10, 0.05), (1e-8, 1e-8, 0.1)}
 
 
+def same_sites(t, x, morph, monkeypatch):
+    """Holds the sites to the package's and returns how many there are.
+
+    Its Python and Rust detectors give the reference's times to the bit where
+    scipy's spline is the crate's (test_initiation.SAME_BITS).
+    """
+    sites = spike_sites(t, x, morph.labels)
+    for mode in ["exact"] + ["native"] * _fast.available():
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        found = initiation.spike_sites(t, x, morph)
+        assert [f.compartment for f in found] == [c for c, _ in sites]
+        np.testing.assert_allclose(
+            [f.time for f in found],
+            [at for _, at in sites],
+            rtol=0,
+            atol=0 if SAME_BITS else 1e-9,
+        )
+    return len(sites)
+
+
 @NEEDS_EXT
-def test_spike_sites_are_identical_on_one_trace():
+def test_spike_sites_are_identical_on_one_trace(monkeypatch):
     count = 0
     for case in CASES.values():
         if case.model == "two":
             continue
-        morph = case.built[1].morph
         t, x = package_run(case, "native")
-        found = initiation.spike_sites(t, x, morph)
-        sites = [(f.compartment, f.time) for f in found]
-        assert spike_sites(t, x, morph.labels) == sites
-        count += len(sites)
+        count += same_sites(t, x, case.built[1].morph, monkeypatch)
     assert count > 30
+
+
+@pytest.mark.parametrize("gap", [None, 1e-12, 1e-9, 9e-6, 2e-5])
+@pytest.mark.parametrize("slope", [0, 16, 100])
+def test_spike_sites_are_identical_past_a_straight_rise(
+    gap, slope, monkeypatch
+):
+    # rounding gives the AIS's rise a peak that must not count (#314), above
+    # all where two samples are close
+    t = np.arange(18) / 32
+    if gap is not None:
+        t = np.insert(t, [2, 10], t[[1, 9]] + gap)
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    x[:, 2] += slope * t
+    for c, t0 in ((4, 0.4375), (-1, 0.5)):
+        x[:, c] += 100 / (1 + np.exp(-100 * (t - t0)))
+    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    assert spike_sites(t, x, multi.LUMPED.labels)[0][0] == 5
+
+
+@pytest.mark.parametrize("share, at", [(0.4, 0.3), (0.6, 0.42), (1.2, 0.42)])
+def test_the_last_rise_half_as_steep_is_the_upstroke(share, at, monkeypatch):
+    t = np.arange(0, 1, 0.002)
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    for c, t0, height in ((2, 0.3, 50), (2, 0.42, 50 * share), (-1, 0.5, 100)):
+        x[:, c] += height / (1 + np.exp(-100 * (t - t0)))
+    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    ((site, time),) = spike_sites(t, x, multi.LUMPED.labels)
+    assert (site, time) == (3, pytest.approx(at, abs=1e-3))
 
 
 @NEEDS_EXT
