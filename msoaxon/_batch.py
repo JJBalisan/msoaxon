@@ -69,7 +69,8 @@ def batch(
         seed: The base seed rows' seeds are spawned from.
         workers: Without an executor, the size of a pool made for this
             call (default: all CPUs, or 1 in a process that
-            multiprocessing started); 1 runs in-process (see map_tasks).
+            multiprocessing started); 1 runs in-process, and so by
+            default do the quantity's own trials (see map_tasks).
         executor: An existing pool, e.g. msoaxon.process_pool().
         **kw: Keywords for every call of quantity.
 
