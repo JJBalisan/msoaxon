@@ -142,7 +142,7 @@ def test_an_integration_failure_anywhere_in_the_point_is_failed(
 
 def _scipy_value_error():
     # the ValueError scipy's root finding raises when solve_ivp locates an
-    # event (as mode="exact" does at 8 of the 46 points); raised by scipy
+    # event (as mode="exact" did at 8 of 46 points before #275); from scipy
     try:
         brentq(lambda x: x, 1.0, 2.0)
     except ValueError as e:
