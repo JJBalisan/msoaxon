@@ -1220,7 +1220,7 @@ def two_cpt(
         syn: Synaptic waveform settings (SynParams).
         stop_on_spike: If given (mV), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
-            t_end.
+            t_end, at the crossing to within rounding (see mso_axon).
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:
             10; Goldwyn et al 2019: 8.5, with v0 = -58, see GOLDWYN_2019).
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:

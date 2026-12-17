@@ -1918,7 +1918,9 @@ def mso_axon(
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
             default MaxStep.
         stop_on_spike: If given (mV), stop as soon as compartment `node`
-            rises that far above the soma; t then ends before t_end.
+            rises that far above the soma; t then ends before t_end. The
+            last sample is the crossing to within rounding, so its
+            difference can be a hair under the criterion.
         mem: Channel overrides from membrane() (default: msoAxon.m's
             own).
         morph: LUMPED, with_dendrites() or with_axon(); defaults to

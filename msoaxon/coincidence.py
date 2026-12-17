@@ -753,8 +753,12 @@ def half_width(
             a float margin and 1-D inputs; the other modes in numpy.
 
     Returns:
-        The width [ms], or nan if the crossing lies beyond the delays
-        given.
+        The width [ms], or nan if the curve does not bracket the level
+        with finite thresholds: the crossing lies beyond the delays
+        given, or a threshold on either side of it is inf (nothing fires
+        at that delay, so the crossing is somewhere before it) or nan.
+        An inf after the crossing does not matter. Two samples at the
+        same delay around the level give that delay, nan or not.
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
@@ -775,8 +779,10 @@ def half_width(
     if len(above) == 0:
         return np.nan
     j = above[0]
-    d = np.interp(level, thresholds[j - 1 : j + 1], delays[j - 1 : j + 1])
-    return 2 * d
+    around = thresholds[j - 1 : j + 1]
+    d = np.interp(level, around, delays[j - 1 : j + 1])
+    # towards inf the line is flat and would give the last finite delay (#277)
+    return np.nan if np.isinf(around).any() else 2 * d
 
 
 def _check_max_delay(max_delay: float) -> None:
@@ -1996,7 +2002,11 @@ def threshold_curve_width(
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
 ) -> float:
-    """The window width [ms] read off a threshold curve: half_width()."""
+    """The window width [ms] read off a threshold curve: half_width().
+
+    nan if the curve does not bracket the level with finite thresholds
+    (see half_width for samples at equal delays).
+    """
     return half_width(delays, thresholds, margin)
 
 
