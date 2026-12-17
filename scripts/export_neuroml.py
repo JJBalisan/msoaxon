@@ -92,7 +92,9 @@ EXPORTED = {
         *("morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"),
         "key",  # its first entry is the resting potential, the files' start
         "y0_gates",  # only checked: NeuroML starts gates at steady state
+        "fits",  # its own fields are checked, as GateFits's
     },
+    "GateFits": set(),
     "Morphology": {
         *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
         *("parent", "child", "g_ax", "labels"),
@@ -107,6 +109,7 @@ IRRELEVANT = {
     },
     # mso_axon compares it with morph.key, and caches use it
     "Membrane": {"morph_key"},
+    "GateFits": set(),
     "Morphology": {
         # membrane() copies them into its own, which the model runs on
         *("g_na", "g_klt"),
@@ -117,8 +120,17 @@ IRRELEVANT = {
         *("lateral", "medial"),
     },
 }
+# #246's gates are refused, and so are the presets that set them: CHANNELS
+# has constants' default gates only
 REFUSED = {  # field: why, for the message
-    "TwoCptParams": {},
+    "TwoCptParams": {
+        "ih_vhalf": "shifted gates",
+        "ih_k": "another h slope",
+        **dict.fromkeys(
+            ("ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w"),
+            "another h time constant",
+        ),
+    },
     "Membrane": {
         "v_rest": "a rest that is not uniform",
         "na_act_vhalf": "shifted gates",
@@ -126,6 +138,10 @@ REFUSED = {  # field: why, for the message
         "ih_vhalf": "shifted gates",
         "rate": "temperatures",
         "ih_rate": "temperatures and scaled time constants",
+    },
+    "GateFits": {
+        "ih_k": "another h slope",
+        "ih_tau": "another h time constant",
     },
     "Morphology": {},
 }
@@ -135,21 +151,28 @@ def refuse_changed(x: object) -> None:
     """Raises ValueError for a changed field of x that is not exported.
 
     Args:
-        x: A TwoCptParams, Membrane or Morphology. A field that declares no
-            default value counts as changed.
+        x: A TwoCptParams, Membrane, Morphology or GateFits. A field that
+            declares no default value counts as changed.
     """
     kind = type(x).__name__
+    if isinstance(x, constants.GateFits):  # a NamedTuple
+        defaults = {
+            name: x._field_defaults.get(name, dataclasses.MISSING)
+            for name in x._fields
+        }
+    else:
+        defaults = {f.name: f.default for f in dataclasses.fields(x)}
     changed = []
-    for f in dataclasses.fields(x):
-        value = getattr(x, f.name)
+    for name, default in defaults.items():
+        value = getattr(x, name)
         same = (
-            value is f.default
+            value is default
             if isinstance(value, np.ndarray)
-            else bool(value == f.default)
+            else bool(value == default)
         )
-        if f.name not in EXPORTED[kind] | IRRELEVANT[kind] and not same:
-            why = REFUSED[kind].get(f.name, "unknown to the exporter")
-            changed.append(f"{f.name} ({why})")
+        if name not in EXPORTED[kind] | IRRELEVANT[kind] and not same:
+            why = REFUSED[kind].get(name, "unknown to the exporter")
+            changed.append(f"{name} ({why})")
     if changed:
         raise ValueError(
             f"not exported, and not at the default of {kind}: "
@@ -508,8 +531,8 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
             chain's, or whose lengths it cannot read or do not give the
             axial conductances.
     """
-    refuse_changed(mem)
-    refuse_changed(mem.morph)
+    for x in (mem, mem.fits, mem.morph):
+        refuse_changed(x)
     morph = mem.morph
     _check_start(mem)
     for k in np.flatnonzero(~(np.abs(mem.vlk) < MAX_REVERSAL)):

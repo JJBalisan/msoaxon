@@ -1,0 +1,315 @@
+"""The whole-cell h presets measured in MSO cells (#246), off by default."""
+
+import dataclasses
+import math
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import (
+    _common,
+    _dispatch,
+    _fast,
+    constants as C,
+    multi,
+    synaptic,
+    two,
+)
+
+needs_ext = pytest.mark.skipif(
+    not _fast.available(), reason="needs the msoaxon-fast extension"
+)
+pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
+
+H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H")
+PRESETS = H
+V = np.array([-110.0, -80.0, -68.0, -58.0, -30.0])
+REST = -60.0
+
+# the curves as the papers print them, written out apart from constants.py
+A_INF = {
+    "BAUMANN_2013_VENTRAL_H": lambda v: 1 / (1 + np.exp(0.095 * (v + 75.5))),
+    "KHURANA_2012_H": lambda v: 1 / (1 + np.exp((v + 60) / 7.5)),
+}
+
+
+def _tau_a(name, v):
+    """The h time constant at 35 C; only Baumann's ventral fit has its own."""
+    q = 3 ** ((32 - 35) / 10)
+    if name == "BAUMANN_2013_VENTRAL_H":
+        return q * (65 + 292 * np.exp(-((v + 62.5) ** 2) / 722))
+    return q * (79 + 417 * np.exp(-((v + 61.5) ** 2) / 800))
+
+
+def _state(mem, v, gate):
+    """A state with every V at v and every gate at `gate`."""
+    n = mem.morph.n
+    return np.concatenate([np.full(n, v), np.full((mem.blocks - 1) * n, gate)])
+
+
+def _multi_args(mem, stim="none"):
+    s = _common.stimulus(stim, 5.0, 5.2, 60.0, 12.0, synaptic.SynParams())
+    return stim, s, 1, (True,) * 6, mem, mem.morph
+
+
+@pytest.mark.parametrize("name", H)
+def test_h_gate_follows_the_published_curve(name):
+    mem = multi.membrane(REST, **getattr(multi, name))
+    P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
+    none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
+    for v in V:
+        rate = (A_INF[name](v) - 0.25) / _tau_a(name, v)
+        d = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
+        np.testing.assert_allclose(d[-multi.N :], rate, rtol=1e-12)
+        x = [v, v, *[0.25] * 9]
+        got = two._rhs(0.0, np.array(x), P, "none", none)[9:11]
+        np.testing.assert_allclose(got, rate, rtol=1e-12)
+
+
+def test_the_defaults_are_the_dorsal_fit_and_add_nothing_to_a_key():
+    mem = multi.membrane(-68.0)
+    same = multi.membrane(
+        -68.0, ih_slope=10.0, ih_tau_fit=C.IH_TAU_DORSAL_BAUMANN_2013
+    )
+    assert mem.fits == same.fits == C.GATE_FITS == C.GateFits()
+    assert mem.key == same.key and len(mem.key) == len(_dispatch._MEMBRANE_KEY)
+    P = two.get_params(-68.0, 3, 1, "active-full")
+    assert (P.ih_vhalf, P.fits) == (mem.ih_vhalf, C.GATE_FITS)
+
+
+# -68 mV is the axon's rest too: balanced in closed form, not root-found
+@pytest.mark.parametrize("v0", [REST, multi.AXON_REST])
+@pytest.mark.parametrize("name", PRESETS)
+def test_multi_preset_holds_the_rest_it_is_rebalanced_to(name, v0):
+    mem = multi.membrane(v0, **getattr(multi, name))
+    x = multi.initial_state(mem.morph, mem, v0)
+    assert x[0] == v0
+    quiet = multi._rhs(0.0, x, *_multi_args(mem))
+    assert np.abs(quiet).max() < multi._REST_RESIDUAL
+    if name in H:
+        assert x[6 * multi.N] == pytest.approx(A_INF[name](v0), rel=1e-12)
+    np.testing.assert_array_equal(
+        mem.g_klt, multi.membrane(v0, rebalance_rest=True).g_klt
+    )
+
+
+def test_only_khurana_sets_a_conductance():
+    """70 nS of h over the soma, or over the soma and the dendrites."""
+    assert (
+        multi.membrane(REST, **multi.BAUMANN_2013_VENTRAL_H).morph
+        is multi.LUMPED
+    )
+    for morph in (multi.LUMPED, multi.with_dendrites()):
+        mem = multi.membrane(REST, morph=morph, **multi.KHURANA_2012_H)
+        g = mem.morph.g_h * mem.morph.sa
+        whole = g[0] + g[multi.N :].sum()
+        assert whole == pytest.approx(70.0, rel=1e-12)
+        for field in ("g_na", "g_kht", "g_klt", "g_lk"):
+            np.testing.assert_array_equal(
+                getattr(mem.morph, field), getattr(morph, field)
+            )
+
+
+# the leak reversals PYTHON.md gives, "Whole-cell h presets" [mV], for the soma
+# at rest at -68 and at -58 mV
+VLK = {
+    "": (-63, 2053),
+    "BAUMANN_2013_VENTRAL_H": (-201, 1995),
+    "KHURANA_2012_H": (-159, 1982),
+}
+
+
+@pytest.mark.parametrize("name", VLK)
+def test_the_documented_leak_reversals(name):
+    kw = getattr(multi, name) if name else {"rebalance_rest": True}
+    got = [round(multi.membrane(v0, **kw).vlk[0]) for v0 in (-68.0, -58.0)]
+    assert tuple(got) == VLK[name]
+
+
+def test_the_ais_adds_to_the_70_ns():
+    mem = multi.membrane(REST, **multi.KHURANA_2012_H)
+    assert (mem.morph.g_h * mem.morph.sa).sum() == pytest.approx(
+        70.455, abs=5e-4
+    )
+
+
+def test_membrane_still_takes_g_m_by_position():
+    """`fits` is the last field: g_m keeps the place it had before #246."""
+    mem = multi.membrane(REST, soma_m_density=0.01)
+    names = [f.name for f in dataclasses.fields(mem)]
+    assert names[-2:] == ["g_m", "fits"]
+    old = multi.Membrane(*(getattr(mem, n) for n in names[:-1]))
+    np.testing.assert_array_equal(old.g_m, mem.g_m)
+    assert old.fits == C.GATE_FITS and old.blocks == 8
+
+
+@pytest.mark.parametrize("name", H)
+def test_two_preset_keeps_the_resting_h_conductance(name):
+    base = two.get_params(REST, 3, 1, "active-full")
+    P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
+    a = A_INF[name](REST)
+    for g in ("gh1", "gh2"):
+        want = getattr(base, g) * C.ainf(REST)
+        assert getattr(P, g) * a == pytest.approx(want, rel=1e-12)
+    changed = {"gh1", "gh2"}
+    for f in dataclasses.fields(P):
+        if f.name not in changed and not f.name.startswith("ih_"):
+            assert getattr(P, f.name) == pytest.approx(
+                getattr(base, f.name), rel=1e-12
+            ), f.name
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_two_preset_holds_rest(name):
+    P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
+    none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
+    d = two._rhs(0.0, two.initial_state(P), P, "none", none)
+    assert np.abs(d).max() < 1e-9
+
+
+@needs_ext
+@pytest.mark.parametrize("name", PRESETS)
+def test_rust_right_hand_sides_match_numpy(name):
+    rng = np.random.default_rng(246)
+    mem = multi.membrane(REST, **getattr(multi, name))
+    args = _multi_args(mem, "EPSGpair")
+    fast = _fast._build(*args)
+    P = two.get_params(
+        REST, 3, 1, "active-full", gKHT2=3.0, **getattr(two, name)
+    )
+    s = args[1]
+    fast2 = _fast._build_two("EPSGpair", s, P)
+    for _ in range(5):
+        x = np.concatenate(
+            [rng.uniform(-100, 30, multi.N), rng.uniform(0, 1, 6 * multi.N)]
+        )
+        np.testing.assert_allclose(
+            fast(5.1, x), multi._rhs(5.1, x, *args), rtol=1e-9, atol=1e-12
+        )
+        x = np.concatenate([rng.uniform(-100, 30, 2), rng.uniform(0, 1, 12)])
+        np.testing.assert_allclose(
+            fast2(5.1, x),
+            two._rhs(5.1, x, P, "EPSGpair", s),
+            rtol=1e-9,
+            atol=1e-12,
+        )
+
+
+@needs_ext
+@pytest.mark.parametrize("name", PRESETS)
+@pytest.mark.parametrize("model", [multi, two])
+def test_native_and_fast_runs_match_exact(model, name):
+    """Within the golden traces' tolerance, through a spike."""
+    preset = getattr(model, name)
+    args = ("EPSGpair", 5, 5.2, 120.0, 3, "active-full", 15, REST, 1)
+    if model is multi:
+        run, kw = multi.mso_axon, {"mem": multi.membrane(REST, **preset)}
+    else:
+        run, kw = two.two_cpt, preset
+    grid = np.linspace(0, 15, 301)
+    te, xe = run(*args, mode="exact", **kw)
+    want = np.interp(grid, te, xe[:, 0])
+    assert want.max() > REST + 10
+    for mode in ("fast", "native"):
+        t, x = run(*args, mode=mode, **kw)
+        got = np.interp(grid, t, x[:, 0])
+        np.testing.assert_allclose(got, want, rtol=1e-4, atol=5e-3)
+
+
+KNOBS = {
+    "ih_vhalf": -70.0,
+    "ih_slope": 8.0,
+    "ih_tau_fit": (79.0, 300.0, -61.5, 800.0),
+}
+
+
+@pytest.mark.parametrize("knob", KNOBS)
+@pytest.mark.parametrize("klt_to_leak", [None, "slope"])
+def test_each_knob_is_in_the_cache_keys(knob, klt_to_leak):
+    kw = {"rebalance_rest": True, "klt_to_leak": klt_to_leak}
+    a = multi.membrane(REST, **kw)
+    b = multi.membrane(REST, **kw, **{knob: KNOBS[knob]})
+    assert a.key != b.key
+    # a KLT leak is built from the rest these gates give
+    assert (a.morph_key != b.morph_key) == (klt_to_leak is not None)
+    P, Q = (
+        two.get_params(REST, 3, 1, "active-full", **k)
+        for k in ({}, {knob: KNOBS[knob]})
+    )
+    assert dataclasses.astuple(P) != dataclasses.astuple(Q)
+
+
+@pytest.mark.parametrize("knob", KNOBS)
+def test_two_cpt_passes_each_knob_on(knob, monkeypatch):
+    seen, get_params = [], two.get_params
+
+    def spy(*a, **k):
+        seen.append(get_params(*a, **k))
+        return seen[-1]
+
+    monkeypatch.setattr(two, "get_params", spy)
+    kw = {knob: KNOBS[knob]}
+    two.two_cpt("step", 0, 1, 0, 3, "active-full", 0.1, REST, 1, **kw)
+    want = get_params(REST, 3, 1, "active-full", **kw)
+    assert dataclasses.astuple(seen[0]) == dataclasses.astuple(want)
+
+
+@pytest.mark.parametrize(
+    ("kw", "match"),
+    [
+        ({"ih_slope": 0.0}, "ih_slope"),
+        ({"ih_slope": math.nan}, "ih_slope"),
+        ({"ih_slope": 1e-310}, "ih_slope"),
+        ({"ih_vhalf": math.inf}, "ih_vhalf"),
+        ({"ih_tau_fit": (79.0, 417.0, -61.5)}, "ih_tau_fit"),
+        ({"ih_tau_fit": (0.0, 417.0, -61.5, 800.0)}, "ih_tau_fit"),
+        ({"ih_tau_fit": (79.0, -1.0, -61.5, 800.0)}, "ih_tau_fit"),
+        ({"ih_tau_fit": (79.0, 417.0, math.nan, 800.0)}, "ih_tau_fit"),
+        ({"ih_tau_fit": (79.0, 417.0, -61.5, 0.0)}, "ih_tau_fit"),
+    ],
+)
+def test_bad_fits_are_rejected(kw, match):
+    with pytest.raises(ValueError, match=match):
+        multi.membrane(REST, **kw)
+    with pytest.raises(ValueError, match=match):
+        two.get_params(REST, 3, 1, "active-full", **kw)
+
+
+@pytest.mark.parametrize("model_type", ["active-full", "passive"])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"ih_slope": 0.01},  # the open fraction underflows to 0
+        {"ih_slope": 0.02},  # 1e-269: finite conductances, 7e270 nS
+        {"ih_slope": 0.67},  # 9e-9, just below the solver's tolerance
+        {"ih_vhalf": -300.0},
+    ],
+)
+def test_two_rejects_an_h_gate_shut_at_rest(kw, model_type):
+    with pytest.raises(ValueError, match="ih_vhalf=.* and ih_slope=.* shut"):
+        two.get_params(-68.0, 3, 1, model_type, **kw)
+
+
+def test_two_takes_an_h_gate_nearly_shut_at_rest():
+    P = two.get_params(-68.0, 3, 1, "active-full", ih_slope=0.68)
+    assert np.isfinite([P.gh1, P.gh2, P.Ih0_1, P.Ih0_2]).all()
+
+
+def test_describe_names_a_changed_fit():
+    mem = multi.membrane(REST, **multi.KHURANA_2012_H)
+    text = _dispatch.describe("multi", 3, REST, mem)
+    assert "ih_vhalf=-60.0" in text and f", fits=({1 / 7.5}, " in text
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_the_model_objects_take_the_presets(name):
+    knobs = getattr(multi, name)
+    cell = msoaxon.Multi(REST, membrane=knobs)
+    assert hash(cell) == hash(msoaxon.Multi(REST, membrane=dict(knobs)))
+    _, _, _, kw = msoaxon.models._args(cell)
+    assert kw["mem"].key == multi.membrane(REST, **knobs).key
+    _, _, _, kw = msoaxon.models._args(
+        msoaxon.Two(REST, params=getattr(two, name))
+    )
+    assert kw.items() >= getattr(two, name).items()

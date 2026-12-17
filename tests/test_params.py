@@ -207,6 +207,14 @@ def test_keys_feed_the_caches():
     )
 
 
+def test_describe_names_the_m_densities():
+    """Their entry makes the key longer, which used to raise."""
+    m = multi.membrane(-68.0, soma_m_density=0.01)
+    assert _dispatch.describe("multi", 3, -68.0, mem=m).endswith(
+        "q10_conductance=2.0, kv7=(0.01, 0.0, 0.0), klt_to_leak=None)"
+    )
+
+
 @pytest.mark.parametrize("kind", ["chord", "slope"])
 def test_describe_names_klt_to_leak(kind):
     # the setting lives in the morphology's key, not in Membrane.key

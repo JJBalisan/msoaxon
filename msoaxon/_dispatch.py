@@ -519,8 +519,11 @@ def describe(
     parts += [f"{k}={v!r}" for k, v in settings.items()]
     if mem is not None:
         knobs = ", ".join(
-            f"{k}={v}" for k, v in zip(_MEMBRANE_KEY, mem.key, strict=True)
+            f"{k}={v}" for k, v in zip(_MEMBRANE_KEY, mem.key, strict=False)
         )
+        # the entries a key has only when set, as the M densities (#85)
+        for name, *values in mem.key[len(_MEMBRANE_KEY) :]:
+            knobs += f", {name}={tuple(values)}"
         # klt_to_leak lives in the morphology's key (multi._klt_to_leak)
         mk = mem.morph_key
         moved = isinstance(mk, tuple) and mk[0] == "klt_to_leak"
