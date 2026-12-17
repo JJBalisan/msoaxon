@@ -367,10 +367,11 @@ def check_events(
         t_end: End of the run [ms].
 
     Raises:
-        ValueError: If there is no event, a node is out of range, an
-            onset is before 0 or not before t_end, rise is not below
-            decay (epsg_inv_peak divides by their difference) or either
-            is not positive, or g or e_rev is not finite.
+        ValueError: If there is no event, a node is out of range or not
+            a whole number, an onset is before 0 or not before t_end,
+            rise is not below decay (epsg_inv_peak divides by their
+            difference) or either is not positive, or decay, g or e_rev
+            is not finite.
     """
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
@@ -380,6 +381,10 @@ def check_events(
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
+        if e.node % 1 != 0:
+            raise ValueError(
+                f"events[{i}].node must be a whole number, got {e.node}"
+            )
         if not 0 <= e.t < t_end:
             raise ValueError(
                 f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
@@ -388,6 +393,8 @@ def check_events(
             raise ValueError(
                 f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
+        if not np.isfinite(decay):
+            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
                 f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
@@ -535,9 +542,9 @@ class SynParams:
         """Checks the EPSG kinetics.
 
         Raises:
-            ValueError: If either time constant is not > 0 or the two
-                are equal: epsg_inv_peak divides by their difference,
-                so either gives NaN conductances.
+            ValueError: If either time constant is not > 0 or not
+                finite, or the two are equal: epsg_inv_peak divides by
+                their difference, so each gives NaN conductances.
         """
         rise, decay = self.epsg_tau
         if not (rise > 0 and decay > 0 and rise != decay):
@@ -545,6 +552,8 @@ class SynParams:
                 "epsg_tau needs two different positive time constants, "
                 f"got {self.epsg_tau!r}"
             )
+        if not np.isfinite(rise + decay):
+            raise ValueError(f"epsg_tau must be finite, got {self.epsg_tau!r}")
 
 
 def event_syn(

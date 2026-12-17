@@ -122,6 +122,7 @@ def sample_times(
     Returns:
         The sample times, cycles * STEPS_PER_CYCLE of them.
     """
+    _common.check_finite(f=f, settle=settle)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -163,15 +164,13 @@ def impedance(
         current.
 
     Raises:
-        ValueError: If f, amp, settle or cycles is not positive.
+        ValueError: If f, amp, settle or cycles is not positive and
+            finite.
     """
-    for name, value in (
-        ("f", f),
-        ("amp", amp),
-        ("settle", settle),
-        ("cycles", cycles),
-    ):
+    for name, value in (("f", f), ("amp", amp), ("cycles", cycles)):
         _bisect.check_positive(name, value)
+    if not settle > 0:  # an infinite one is an infinite t_end to the model
+        raise ValueError(f"settle must be > 0, got {settle!r}")
     period = 1000.0 / f
     t0 = START + settle
     t_end = t0 + cycles * period
@@ -236,11 +235,13 @@ def sine_threshold(
         `ceiling` spikes.
 
     Raises:
-        ValueError: If f or dur is not positive.
+        ValueError: If f, dur, rel_tol or guess is not positive and
+            finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("f", f)
-    _bisect.check_positive("dur", dur)
+    if not dur > 0:  # an infinite one is an infinite t_end to the model
+        raise ValueError(f"dur must be > 0, got {dur!r}")
     stop = START + dur
     t_end = stop + TAIL
     syn = synaptic.SynParams(t_end=t_end, f=f)
@@ -275,6 +276,9 @@ def _threshold(
     Returns:
         The threshold, or inf if nothing up to `ceiling` spikes.
     """
+    _bisect.check_positive("rel_tol", rel_tol)
+    _bisect.check_positive("guess", guess)
+    _common.check_not_nan(ceiling=ceiling)
     model, stim, start, stop = run
     node, t_end, v0, syn = where
     args = (model, stim, start, stop, guess, node, t_end, v0, 1, syn)
@@ -306,7 +310,11 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
     Returns:
         A tuple of synaptic.Event, each of peak 1 nS (the `I` of the
         run scales them).
+
+    Raises:
+        ValueError: If rate or dur is not finite.
     """
+    _common.check_finite(rate=rate, dur=dur)
     n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
     return tuple(
         synaptic.Event(START + k * 1000.0 / rate, node, 1.0) for k in range(n)
@@ -347,7 +355,8 @@ def epsg_train_threshold(
         up to `ceiling` spikes.
 
     Raises:
-        ValueError: If rate or dur is not positive.
+        ValueError: If rate, dur, rel_tol or guess is not positive and
+            finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rate", rate)

@@ -1288,7 +1288,9 @@ def two_cpt(
             its range, an r1, tau_est, t_end, max_step or tol that is
             not > 0, a t_end, tol, v0, r1, tau_est, gC, area_ratio, gNa2
             or gKHT that is not finite, klt_to_leak not None, "chord" or
-            "slope", or an unknown mode.
+            "slope", an unknown mode, a compartment that is not a whole
+            number, or a value the stimulus uses that is not finite
+            (stop may be inf, except for a ramp: the input stays on).
 
     Warns:
         UnstableRestWarning: If the starting state is unstable, where
@@ -1305,6 +1307,7 @@ def two_cpt(
         stop=stop,
     )
     syn = syn or synaptic.SynParams(t_end=t_end)
+    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(

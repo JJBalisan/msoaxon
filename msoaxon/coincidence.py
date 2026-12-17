@@ -298,12 +298,15 @@ def threshold(
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
-            (checked before any run, a Relative criterion's included),
-            or if events is a plain tuple and delay is not 0.
+            and finite (checked before any run, a Relative criterion's
+            included), delay is not finite, ceiling is nan, or events is
+            a plain tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
+    _common.check_finite(delay=delay)
+    _common.check_not_nan(ceiling=ceiling)
     source = _source(events)
     _check_delay(source, delay)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
@@ -719,12 +722,14 @@ def half_width(
 
 
 def _check_max_delay(max_delay: float) -> None:
-    """Raises ValueError unless max_delay is finite.
+    """Raises ValueError unless max_delay is finite and >= 0.
 
-    The searches halve from it, so from inf they never end (#278).
+    The searches halve from it, so from inf they never end (#278), and
+    from a negative one they gave a negative width (#281).
     """
-    if not math.isfinite(max_delay):
-        raise ValueError(f"max_delay must be finite, got {max_delay!r}")
+    _common.check_finite(max_delay=max_delay)
+    if max_delay < 0:
+        raise ValueError(f"max_delay must be >= 0, got {max_delay!r}")
 
 
 @_deprecate.renamed("coincidence.coincidence_window")
@@ -806,8 +811,8 @@ def window(
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
             > 0 when th0 is searched for, or max_delay is not finite
-            (checked before any run), or if threshold0 is given with
-            events, dt_inh or inh.
+            and >= 0 (checked before any run), or if threshold0 is given
+            with events, dt_inh or inh.
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
@@ -972,7 +977,13 @@ def best_delay(
     Returns:
         (delay, threshold) at the minimum; (nan, inf) if the threshold
         at delay 0 is not finite.
+
+    Raises:
+        ValueError: If span is not finite, or delay_tol is not > 0 and
+            finite (checked before any run); see also threshold().
     """
+    _common.check_finite(span=span)
+    _bisect.check_positive("delay_tol", delay_tol)
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
 
     def th(d: float) -> float:
@@ -1053,7 +1064,7 @@ def window_edges(
 
     Raises:
         ValueError: If margin, delay_tol or rel_tol is not > 0, or
-            max_delay is not finite.
+            max_delay is not finite and >= 0.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
@@ -1290,7 +1301,16 @@ def probability_trials(
 
     Returns:
         An array with the fraction of trials that spiked, per delay.
+
+    Raises:
+        ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
+            is not finite (checked before any run).
     """
+    for d in delays:
+        _common.check_finite(delays=d)
+    _common.check_finite(
+        amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
+    )
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )

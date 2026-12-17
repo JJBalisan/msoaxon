@@ -378,8 +378,10 @@ def with_dendrites(
         `medial` holding each dendrite's 1-indexed compartment numbers.
 
     Raises:
-        ValueError: If length, diameter or n_seg is not > 0, or the
-            dendrites need more membrane than the lumped soma has.
+        ValueError: If length, diameter or n_seg is not > 0, length,
+            diameter or dendrite_ra is not finite, n_seg is not a whole
+            number, klt_lambda is nan (inf gives a uniform density), or
+            the dendrites need more membrane than the lumped soma has.
     """
     for name, value in (
         ("length", length),
@@ -388,6 +390,11 @@ def with_dendrites(
     ):
         if not value > 0:
             raise ValueError(f"{name} must be > 0, got {value!r}")
+    _common.check_finite(
+        length=length, diameter=diameter, dendrite_ra=dendrite_ra
+    )
+    _common.check_whole("n_seg", n_seg)
+    _common.check_not_nan(klt_lambda=klt_lambda)
     n_d = 2 * n_seg
     n = N + n_d
     seg = length / n_seg
@@ -941,7 +948,7 @@ def _klt_to_leak(
 
 
 def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
-    """Validates membrane()'s Ih, Na activation, KHT and Q10 knobs.
+    """Validates membrane()'s numbers but axon_rest and the M and AIS ones.
 
     Args:
         knobs: name -> value of every one of them.
@@ -1221,10 +1228,11 @@ def membrane(
             rebalance_rest or is not finite, ih_density_scale or
             dendrite_kht_scale is negative or not finite, ih_tau_scale,
             na_act_slope or q10 is not positive and finite, or
-            ih_vhalf, na_act_vhalf or temperature is not finite, or
-            temperature and q10 give a rate factor that overflows or
-            underflows to zero, an M density is negative or not finite,
-            or an AIS scale is not finite and > 0.
+            ih_vhalf, na_act_vhalf, temperature, v0, soma_na_vhalf or a
+            KLT scale is not finite, or temperature and q10 give a rate
+            factor that overflows or underflows to zero, an M density is
+            negative or not finite, or an AIS scale is not finite and
+            > 0.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1248,6 +1256,11 @@ def membrane(
         )
     _check_channel_knobs(
         {
+            "v0": v0,
+            "soma_klt_scale": soma_klt_scale,
+            "ais_klt_scale": ais_klt_scale,
+            "soma_na_vhalf": soma_na_vhalf,
+            "dendrite_klt_scale": dendrite_klt_scale,
             "ih_density_scale": ih_density_scale,
             "dendrite_kht_scale": dendrite_kht_scale,
             "ih_tau_scale": ih_tau_scale,
@@ -1954,7 +1967,10 @@ def mso_axon(
         ValueError: For unknown names, out-of-range compartments, a
             ramp with stop <= start, a missing input_node2, a mem built
             for another morphology, an unknown mode, a t_end, max_step
-            or tol that is not > 0, or an infinite t_end or tol.
+            or tol that is not > 0, an infinite t_end or tol, a
+            compartment that is not a whole number, or a value the
+            stimulus uses that is not finite (stop may be inf, except
+            for a ramp: the input then stays on).
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     _common.check_args(
@@ -1977,9 +1993,12 @@ def mso_axon(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
             f"got {input_node2}"
         )
+    if stim_type == "EPSGbilateral":
+        _common.check_whole("input_node2", input_node2)
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
+    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 

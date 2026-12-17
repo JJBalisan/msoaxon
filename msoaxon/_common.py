@@ -50,6 +50,29 @@ T_END = 20.0
 FACTOR = 10.0
 
 
+def check_finite(**values: float | None) -> None:
+    """Raises ValueError unless every value is finite (None is skipped).
+
+    The message names the argument, which the solver's own errors don't.
+    """
+    for name, value in values.items():
+        if value is not None and not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {value!r}")
+
+
+def check_not_nan(**values: float | None) -> None:
+    """Raises ValueError for a nan; for arguments inf has a meaning in."""
+    for name, value in values.items():
+        if value is not None and math.isnan(value):
+            raise ValueError(f"{name} must not be nan")
+
+
+def check_whole(name: str, value: float) -> None:
+    """Raises ValueError unless value is a whole number (3 or 3.0)."""
+    if value % 1 != 0:
+        raise ValueError(f"{name} must be a whole number, got {value!r}")
+
+
 def check_args(
     stim_type: str,
     model_type: str,
@@ -79,8 +102,9 @@ def check_args(
         node_max: The last compartment `node` may name.
 
     Raises:
-        ValueError: If any argument is out of range or unknown, or a
-            ramp doesn't end after it starts.
+        ValueError: If any argument is out of range or unknown, a
+            compartment is not a whole number, or a ramp doesn't end
+            after it starts.
     """
     if stim_type not in stim_types:
         raise ValueError(f"unknown stimType {stim_type!r}")
@@ -96,10 +120,49 @@ def check_args(
         raise ValueError(
             f"input_node must be 1..{n_max} (1-indexed), got {input_node}"
         )
+    check_whole("node", node)
+    check_whole("input_node", input_node)
     if stim_type in ("ramp", "ramp2") and not stop > start:
         raise ValueError(
             f"ramp needs stop > start, got start={start}, stop={stop}"
         )
+
+
+def check_stimulus(
+    stim_type: str,
+    start: float,
+    stop: float,
+    I: float,
+    v0: float,
+    stop_on_spike: float | None,
+    syn: synaptic.SynParams,
+) -> None:
+    """Rejects a run's values that are not finite, if the stimulus uses them.
+
+    A nan time dropped the stimulus and returned a resting run; the
+    others failed in the solver, with a different error in each mode
+    (#281). "Events" ignores start and stop (check_events has its
+    onsets), the synaptic inputs ignore I, and only they and "sine" read
+    syn's fields. stop may be inf, an input that stays on, except for the
+    ramps, whose slope it sets.
+
+    Raises:
+        ValueError: If a value the run uses is nan, or is infinite and
+            may not be.
+    """
+    check_finite(v0=v0)
+    check_not_nan(stop_on_spike=stop_on_spike)
+    if stim_type != "Events":
+        check_finite(start=start)
+        check_not_nan(stop=stop)
+    if stim_type in ("ramp", "ramp2"):
+        check_finite(stop=stop)
+    fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
+    if stim_type in ("Synaptic", "SynapticPair"):
+        fields = ("t_end", "freq", "gE", "VsynE", "diff")
+    else:
+        check_finite(I=I)
+    check_finite(**{f"syn.{name}": getattr(syn, name) for name in fields})
 
 
 def check_times(

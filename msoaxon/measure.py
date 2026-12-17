@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _deprecate, _dispatch, models, synaptic
+from msoaxon import _common, _deprecate, _dispatch, models, synaptic
 
 
 @_deprecate.renamed("measure.soma_voltage")
@@ -222,9 +222,10 @@ def train_rin(
         the probe's peak).
 
     Raises:
-        ValueError: If probe is zero or the train is too short to hold
-            the probe's peak.
+        ValueError: If probe is zero, the train is too short to hold
+            the probe's peak, or rate is not finite.
     """
+    _common.check_finite(rate=rate)
     if probe == 0:
         raise ValueError("train_rin needs a nonzero probe current")
     rise, decay = probe_tau

@@ -19,10 +19,13 @@ from msoaxon import (
     _dispatch,
     _solve,
     coincidence,
+    measure,
     multi,
     resonance,
+    somatic,
     spiking,
     synaptic,
+    threshold,
     two,
 )
 
@@ -339,3 +342,235 @@ def test_matlab_round_is_unchanged_for_the_digits_callers_use():
     for digits in (0, -1):
         for x in xs:
             assert spiking.matlab_round(x, digits).hex() == old(x, digits).hex()
+
+
+# --- finite values and whole compartment numbers (#281) ---
+#
+# A nan time dropped the stimulus and returned a resting run, a compartment
+# of 2.5 ran, and the rest failed in the solver with errors that differ
+# between the modes and name no argument.
+
+NAN = math.nan
+CELLS = pytest.mark.parametrize("cell", [Multi(), Two()], ids=["multi", "two"])
+MODELS = pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+
+
+def _run(model, stim="step", mode=None, **change):
+    """One 10 ms run of a model with some arguments changed."""
+    args = {"start": 2.0, "stop": 8.0, "I": 50.0, "node": 3, "t_end": 10.0}
+    args |= {"v0": -68.0, "input_node": 1, "model_type": "active-full"}
+    return model(stim, **(args | change), mode=mode)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"start": NAN}, "start must be finite, got nan"),
+        ({"start": -math.inf}, "start must be finite, got -inf"),
+        ({"stop": NAN}, "stop must not be nan"),
+        ({"I": NAN}, "I must be finite, got nan"),
+        ({"I": math.inf}, "I must be finite, got inf"),
+        ({"v0": NAN}, "v0 must be finite, got nan"),
+        ({"stop_on_spike": NAN}, "stop_on_spike must not be nan"),
+        ({"node": 2.5}, "node must be a whole number, got 2.5"),
+        ({"input_node": 1.5}, "input_node must be a whole number, got 1.5"),
+    ],
+)
+@MODELS
+def test_models_name_a_bad_argument(no_solver, model, change, message, mode):
+    for stim in ("step", "EPSGpair"):
+        with pytest.raises(ValueError, match=f"^{message}"):
+            _run(model, stim, mode, **change)
+
+
+@MODELS
+def test_a_ramp_needs_a_finite_stop(no_solver, model):
+    for stim in ("ramp", "ramp2"):
+        with pytest.raises(ValueError, match="^stop must be finite, got inf"):
+            _run(model, stim, stop=math.inf)
+
+
+@pytest.mark.parametrize(
+    ("stim", "field"),
+    [
+        ("sine", "f"),
+        ("Synaptic", "t_end"),
+        ("Synaptic", "freq"),
+        ("Synaptic", "gE"),
+        ("SynapticPair", "VsynE"),
+        ("SynapticPair", "diff"),
+    ],
+)
+@MODELS
+def test_models_check_the_syn_fields_their_stimulus_uses(
+    no_solver, model, stim, field
+):
+    for bad in (NAN, math.inf):
+        syn = synaptic.SynParams(**{field: bad})
+        with pytest.raises(ValueError, match=rf"^syn\.{field} must be finite"):
+            _run(model, stim, syn=syn)
+
+
+def test_input_node2_is_a_whole_number(no_solver):
+    with pytest.raises(ValueError, match="^input_node2 must be a whole"):
+        _run(multi.mso_axon, "EPSGbilateral", input_node2=2.5)
+
+
+@pytest.mark.parametrize(
+    ("event", "message"),
+    [
+        (synaptic.Event(5.0, node=1.5), r"node must be a whole number"),
+        (synaptic.Event(5.0, tau=(0.1, math.inf)), r"tau must be finite"),
+    ],
+)
+@MODELS
+def test_events_are_checked(no_solver, model, event, message):
+    syn = synaptic.SynParams(events=(event,))
+    with pytest.raises(ValueError, match=rf"^events\[0\]\.{message}"):
+        _run(model, "Events", syn=syn)
+
+
+def test_what_a_stimulus_ignores_is_not_checked():
+    """SynParams asks only for the fields in use; Events has its own times."""
+    syn = synaptic.SynParams(f=NAN, gE=NAN, events=(synaptic.Event(2.0),))
+    for model in (multi.mso_axon, two.two_cpt):
+        for stim, bad in (
+            ("step", {}),
+            ("Events", {"start": NAN, "stop": NAN}),
+        ):
+            got = _run(model, stim, syn=syn, **bad)[1]
+            want = _run(model, stim, syn=synaptic.SynParams(events=syn.events))
+            np.testing.assert_array_equal(got, want[1])
+
+
+@MODELS
+def test_what_works_at_infinity_still_does(model):
+    """An input that stays on: stop=inf is a stop after the run's end."""
+    for stim in ("step", "sine", "EPSG"):
+        on, late = (_run(model, stim, stop=s)[1] for s in (math.inf, 1e6))
+        np.testing.assert_array_equal(on, late)
+    whole = _run(model, node=np.int64(3), input_node=np.int64(1))[1]
+    np.testing.assert_array_equal(whole, _run(model)[1])
+
+
+def test_searches_and_builders_still_take_infinity():
+    cell = Two()
+    free = coincidence.coincident_threshold(cell, ceiling=math.inf)
+    assert free == coincidence.coincident_threshold(cell)
+    flat = multi.with_dendrites(klt_lambda=math.inf).g_klt[-5:]
+    assert np.ptp(flat) == 0.0
+
+
+SEARCHES = [
+    (coincidence.coincident_threshold, (NAN,), {}, "delay"),
+    (coincidence.coincident_threshold, (), {"guess": math.inf}, "guess"),
+    (coincidence.coincident_threshold, (), {"rel_tol": math.inf}, "rel_tol"),
+    (coincidence.coincident_threshold, (), {"ceiling": NAN}, "ceiling"),
+    (
+        coincidence.coincident_threshold,
+        (),
+        {"criterion": math.inf},
+        "criterion",
+    ),
+    (
+        coincidence.coincident_threshold,
+        (),
+        {"epsg_tau": (0.1, math.inf)},
+        "epsg_tau",
+    ),
+    (coincidence.coincidence_window, (math.inf,), {}, "margin"),
+    (coincidence.coincidence_window, (0.03,), {"max_delay": -1.0}, "max_delay"),
+    (coincidence.coincidence_window, (0.03,), {"max_delay": NAN}, "max_delay"),
+    (coincidence.lowest_threshold, (), {"delay_tol": -1.0}, "delay_tol"),
+    (coincidence.lowest_threshold, (), {"span": NAN}, "span"),
+    (coincidence.spike_probability, ([0.0, NAN], 60.0), {}, "delays"),
+    (coincidence.spike_probability, ([0.0], NAN), {}, "amplitude"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"amp_cv": NAN}, "amp_cv"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"jitter": NAN}, "jitter"),
+    (somatic.rheobase_current, (), {"guess": math.inf}, "guess"),
+    (somatic.rheobase_current, (), {"rel_tol": math.inf}, "rel_tol"),
+    (somatic.rheobase_current, (), {"criterion": math.inf}, "criterion"),
+    (somatic.step_fires, (NAN,), {}, "I"),
+    (measure.passive_response, (), {"amp": NAN}, "I"),
+    (measure.train_resistance, (), {"rate": NAN}, "rate"),
+    (resonance.soma_impedance, (math.inf,), {}, "f"),
+    (resonance.soma_impedance, (200.0,), {"amp": math.inf}, "amp"),
+    (resonance.sine_threshold_current, (math.inf,), {}, "f"),
+    (resonance.sine_threshold_current, (200.0,), {"ceiling": NAN}, "ceiling"),
+    (resonance.epsg_train_threshold_conductance, (math.inf,), {}, "rate"),
+    (
+        resonance.epsg_train_threshold_conductance,
+        (200.0,),
+        {"dur": math.inf},
+        "dur",
+    ),
+]
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+@pytest.mark.parametrize(
+    ("fn", "args", "kw", "named"),
+    SEARCHES,
+    ids=[f"{f.__name__}-{name}" for f, _, _, name in SEARCHES],
+)
+@CELLS
+def test_searches_and_measures_name_a_bad_argument(
+    no_solver, monkeypatch, cell, fn, args, kw, named, mode
+):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    want = rf"^{named} (must (be|not be) |needs )"
+    with pytest.raises(ValueError, match=want):
+        fn(cell, *args, **kw)
+
+
+def test_a_max_delay_of_zero_still_runs():
+    width = coincidence.coincidence_window(Two(), 0.03, max_delay=0.0)[0]
+    assert math.isnan(width)  # it still spikes there: documented
+
+
+@pytest.mark.parametrize("name", ["factor", "max_I", "epsg_pair_dt"])
+def test_halving_threshold_names_a_bad_argument(no_simulation, name):
+    args = {"factor": 10.0, "max_I": 100.0, name: NAN}
+    with pytest.raises(ValueError, match=f"^{name} must be finite, got nan"):
+        threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "v0",
+        "soma_klt_scale",
+        "ais_klt_scale",
+        "soma_na_vhalf",
+        "dendrite_klt_scale",
+    ],
+)
+def test_membrane_names_a_value_that_is_not_finite(name):
+    for bad in (NAN, math.inf):
+        kw = {"v0": -68.0, "morph": multi.with_dendrites(), name: bad}
+        with pytest.raises(ValueError, match=f"^{name} must be finite"):
+            multi.membrane(**kw)
+
+
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        ("length", math.inf),
+        ("diameter", math.inf),
+        ("n_seg", 2.5),
+        ("klt_lambda", NAN),
+        ("dendrite_ra", NAN),
+        ("dendrite_ra", math.inf),
+    ],
+)
+def test_with_dendrites_names_a_bad_argument(name, bad):
+    with pytest.raises(ValueError, match=f"^{name} must (be|not be) "):
+        multi.with_dendrites(**{name: bad})
+
+
+def test_train_and_sample_times_need_finite_numbers():
+    with pytest.raises(ValueError, match="^rate must be finite"):
+        resonance.epsg_train_events(NAN)
+    with pytest.raises(ValueError, match="^f must be finite"):
+        resonance.impedance_times(NAN)
