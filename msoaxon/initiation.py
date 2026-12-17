@@ -32,8 +32,13 @@ midpoint to the previous spike to the midpoint to the next, at most REACH
 either side of the reference's rise. The reference's steepest rise in it is
 the spike's; each compartment's steepest rise is then sought from LEAD before
 that to LAG after it, so neither the EPSP ahead of the spike nor the next
-input is mistaken for the upstroke. Times are the solver's samples, with the
-vertex of the parabola through the three samples around the maximum.
+input is mistaken for the upstroke. Slopes are those of a cubic spline through
+the solver's samples, including samples outside the window. This makes the site
+less sensitive to where the steps fall (issue #314). A peak of the slope counts
+only if it stands out by more than STAND_OUT of the reference's steepest rise:
+a straight rise has no peak, but rounding in the spline makes tiny ones.
+The splines leave out samples closer than SPACING to the last one they read; a
+spike itself is found on all samples.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
@@ -45,6 +50,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+from scipy import interpolate
 
 from msoaxon import _checks, _common, _deprecate, _fast, models, multi, synaptic
 
@@ -61,6 +67,19 @@ REACH = 1.5
 LEAD = 0.6
 LAG = 0.1
 PEAK_FRAC = 0.5  # see _steepest
+PAD = 8  # samples on each side of a window that its spline goes through
+# A slope peak must stand out by this share of the reference's steepest rise
+# (2000-2900 mV/ms in the published runs). Rounding in the spline gives even a
+# straight rise tiny peaks: up to 2e-8 of that, at the steps of those runs. This
+# does not bound the solver's own error. 1e-7 moves no spike of the published
+# runs; 1e-6 moves some.
+STAND_OUT = 1e-7
+# A spline leaves out samples less than this [ms] after its last one: rounding
+# of the voltage, 1.4e-14 mV, over a tiny step is a steep slope. It is worst at
+# an end of the spline, where a short step next to a long one h sets the curve
+# over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
+# the 2e-4 that STAND_OUT asks for.
+SPACING = 1e-5
 # the groups group_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
 
@@ -113,6 +132,20 @@ def _sites(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
     )
 
 
+def _spaced(t: np.ndarray) -> list[int]:
+    """Returns the samples for the splines: the first, and each SPACING later.
+
+    Chosen on the whole run, before any window, so that a window's edge does
+    not decide which of several close samples is read.
+    """
+    keep, last = [], -math.inf
+    for i, s in enumerate(np.asarray(t, float).tolist()):
+        if s - last >= SPACING:
+            keep.append(i)
+            last = s
+    return keep
+
+
 def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     """Returns the times v rises through `level`, interpolated linearly."""
     i = np.flatnonzero((v[:-1] < level) & (v[1:] >= level))
@@ -120,44 +153,77 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
+def _prominence(slopes: np.ndarray, k: int, top: float) -> float:
+    """Returns how far a slope peak stands out from the slopes around it.
+
+    On each side, the fall from the peak to the lowest slope before one that
+    is higher than the peak, or before the end; the smaller of the two falls.
+
+    Args:
+        slopes: The slope at the samples.
+        k: The peak lies between samples k and k + 1.
+        top: Its slope.
+    """
+    top = max(top, slopes[k], slopes[k + 1])  # rounding may put it below
+    falls = []
+    for side in (slopes[k::-1], slopes[k + 1 :]):
+        higher = np.flatnonzero(side > top)
+        falls.append(top - (side[: higher[0]] if len(higher) else side).min())
+    return min(falls)
+
+
 def _steepest(
-    t: np.ndarray, v: np.ndarray, last: bool = False
+    t: np.ndarray,
+    v: np.ndarray,
+    lo: float = -math.inf,
+    hi: float = math.inf,
+    last: bool = False,
+    least: float = 0.0,
 ) -> tuple[float, float]:
     """Returns the time [ms] and slope [mV/ms] of a steep rise of v(t).
 
-    The slope on each interval sits at the interval's midpoint; the time is
-    the vertex of the parabola through the slope's peak and its two
-    neighbours (the peak itself at either end of the window).
+    The slope is that of a cubic spline through the samples, PAD of them
+    beyond each end of the window. So a peak near an end is found or not by
+    its own time, as the spline has it (issue #314).
 
     Args:
         t: Strictly increasing times.
         v: The voltage at t.
-        last: False takes the steepest rise anywhere. True takes the last
-            interior peak of the slope that reaches PEAK_FRAC of the
-            highest: the upstroke after an EPSP's own, and never the
-            rise that is still climbing at the window's edge. (nan, -inf)
-            if there is no interior peak.
+        lo: The window's start [ms].
+        hi: Its end [ms].
+        last: False takes the steepest rise anywhere, the window's ends
+            included. True takes the last peak of the slope that reaches
+            PEAK_FRAC of the highest: the upstroke after an EPSP's own, and
+            never the rise that is still climbing at the window's edge.
+            (nan, -inf) if there is no peak.
+        least: With last=True, only peaks that stand out by more than this
+            [mV/ms] count (_prominence).
     """
-    slope = np.diff(v) / np.diff(t)
-    tm = (t[:-1] + t[1:]) / 2
-    k = int(np.argmax(slope))
+    a = max(int(np.searchsorted(t, lo)) - PAD, 0)
+    b = int(np.searchsorted(t, hi, "right")) + PAD
+    t, v = t[a:b], v[a:b]
+    spline = interpolate.CubicSpline(t, v)
+    bend = spline(t, 2)  # linear between samples
+    k = np.flatnonzero((bend[:-1] > 0) & (bend[1:] <= 0))
+    at = t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k])
+    inside = (at >= lo) & (at <= hi)
+    k, at = k[inside], at[inside]
+    if not last:
+        at = np.array([max(lo, t[0]), *at, min(hi, t[-1])])
+    slope = spline(at, 1)
     if last:
-        inner = np.arange(1, len(slope) - 1)
-        up = (slope[inner] > slope[inner - 1]) & (
-            slope[inner] >= slope[inner + 1]
-        )
-        peaks = inner[up & (slope[inner] > 0)]
-        if len(peaks) == 0:
+        every = spline(t, 1)
+        real = [
+            s > 0 and _prominence(every, i, s) > least
+            for i, s in zip(k, slope, strict=True)
+        ]
+        at, slope = at[real], slope[real]
+        if len(at) == 0:
             return math.nan, -math.inf
-        k = int(peaks[slope[peaks] >= PEAK_FRAC * slope[peaks].max()][-1])
-    if k == 0 or k == len(slope) - 1:
-        return float(tm[k]), float(slope[k])
-    # the vertex of the parabola through three unevenly spaced points; den is
-    # positive because y1 > y0 and y1 >= y2
-    (x0, x1, x2), (y0, y1, y2) = tm[k - 1 : k + 2], slope[k - 1 : k + 2]
-    num = (x1 - x0) ** 2 * (y1 - y2) - (x1 - x2) ** 2 * (y1 - y0)
-    den = (x1 - x0) * (y1 - y2) - (x1 - x2) * (y1 - y0)
-    return float(np.clip(x1 - num / (2 * den), x0, x2)), float(y1)
+        j = np.flatnonzero(slope >= PEAK_FRAC * slope.max())[-1]
+    else:
+        j = np.argmax(slope)
+    return float(at[j]), float(slope[j])
 
 
 @_deprecate.renamed("initiation.spike_sites")
@@ -184,13 +250,14 @@ def find_spikes(
             most distal compartment whose label is in `labels`.
         rise: A spike is the reference rising this far above its resting
             level, its first sample [mV].
-        labels: The labels of the compartments eligible as the site.
+        labels: The labels of the compartments eligible as the site. The
+            soma never is: a site must rise faster than it.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
         mode: As in mso_axon: native mode (the default with the fast
             extension) reads the run in Rust (msoaxon_fast.find_spikes,
-            the same arithmetic, so the same spikes to the bit); the
-            other modes in numpy.
+            the same arithmetic with the crate's spline, which is
+            scipy's to the bit on x86_64); the other modes in Python.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
@@ -199,7 +266,10 @@ def find_spikes(
         ValueError: If no compartment has a label in `labels`, or
             `reference` is out of range or not a whole number, rise or
             lead is nan, t is empty or falls anywhere, or x is not one
-            row per time with a column for each compartment of morph.
+            row per time with a column for each compartment of morph. Also
+            if a voltage that a slope is read from is not finite. The rest
+            of the run is not checked: a run whose reference never rises
+            gives no spikes, NaN or not.
     """
     n = morph.n
     _checks.check_run(t, x, n)
@@ -228,31 +298,38 @@ def find_spikes(
             Spike(c + 1, time, row)
             for c, time, row in zip(sites, times, every, strict=True)
         ]
-    # the solver repeats a time at a restart; a slope needs distinct times
-    keep = np.concatenate([[True], np.diff(t) > 0])
-    t, v = np.asarray(t)[keep], np.asarray(x)[keep, :n]
+    # the solver repeats a time at a restart
+    new = np.concatenate([[True], np.diff(t) > 0])
+    t, v = np.asarray(t)[new], np.asarray(x)[new, :n]
     onsets = _crossings(t, v[:, ref], v[0, ref] + rise)
-    if len(onsets) == 0:
+    keep = _spaced(t)
+    if len(onsets) == 0 or len(keep) < 2:
         return []
+    ts, vs = t[keep], v[keep]
     edges = np.concatenate([[t[0]], (onsets[:-1] + onsets[1:]) / 2, [t[-1]]])
     spikes = []
     for onset, left, right in zip(onsets, edges[:-1], edges[1:], strict=True):
         lo, hi = max(left, onset - REACH), min(right, onset + REACH)
-        wide = (t >= lo) & (t <= hi)
-        if wide.sum() < 3:
+        if ((t >= lo) & (t <= hi)).sum() < 3:
             continue
         # the reference sits far from the input, so its steepest rise is the
         # spike's; the others' are sought just before it
-        t_ref = _steepest(t[wide], v[wide, ref])[0]
-        w = (t >= max(lo, t_ref - lead)) & (t <= min(hi, t_ref + LAG))
-        if w.sum() < 3:
+        t_ref, steepest = _steepest(ts, vs[:, ref], lo, hi)
+        start, end = max(lo, t_ref - lead), min(hi, t_ref + LAG)
+        if ((t >= start) & (t <= end)).sum() < 3:
             continue
-        found = [_steepest(t[w], v[w, c], last=True) for c in range(n)]
+        least = STAND_OUT * steepest
+        found = [
+            _steepest(ts, vs[:, c], start, end, last=True, least=least)
+            for c in range(n)
+        ]
         times, slopes = (np.array(a) for a in zip(*found, strict=True))
         # a compartment that rises no faster than the soma did, anywhere in
-        # the wide window, is following the EPSP and not firing
-        floor = _steepest(t[wide], v[wide, soma[0]])[1] if soma else -np.inf
-        firing = eligible[slopes[eligible] > floor]
+        # the wide window, is following the EPSP and not firing; the soma is
+        # never faster than itself, whatever rounding says
+        floor = _steepest(ts, vs[:, soma[0]], lo, hi)[1] if soma else -np.inf
+        faster = (slopes > floor) & ~np.isin(np.arange(n), soma[:1])
+        firing = eligible[faster[eligible]]
         if len(firing) == 0:  # only if `reference` is not itself eligible
             continue
         first = firing[np.argmin(times[firing])]

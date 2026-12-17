@@ -590,7 +590,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 18
+    assert len(got) == 21
 
 
 @pytest.mark.repository("rust/")
