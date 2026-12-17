@@ -221,7 +221,8 @@ def _old_settled_event(monkeypatch, n_v, calls):
 
     settled_event as it was before _dv: the event ignores the dv it is
     given and calls the rhs that _solve.integrate receives, keeping its
-    first n_v entries (with #279's condition, as settled_event has it). Counts those calls in calls["n"].
+    first n_v entries (with #279's condition, as settled_event has it).
+    Counts those calls in calls["n"].
     """
     holder = {}
     integrate = _solve.integrate

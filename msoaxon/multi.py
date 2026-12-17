@@ -1721,11 +1721,12 @@ def _dv(
     """Computes the voltage derivatives alone: _rhs's first n entries.
 
     For the settled stop, which needs only these: it skips the gates'
-    derivatives, most of _rhs's exp calls. A copy of _rhs's voltage block in the same float order rather than a helper
-    _rhs calls, which would cost every right-hand side call about a
-    microsecond; tests/test_settled.py checks the two agree bit for bit,
-    so keep them in step. Which gates evolve doesn't matter here: the
-    currents use every gate's value.
+    derivatives, most of _rhs's exp calls. A copy of _rhs's voltage
+    block in the same float order rather than a helper _rhs calls, which
+    would cost every right-hand side call about a microsecond;
+    tests/test_settled.py checks the two agree bit for bit, so keep them
+    in step. Which gates evolve doesn't matter here: the currents use
+    every gate's value.
 
     Returns:
         dV/dt per compartment [mV/ms].
