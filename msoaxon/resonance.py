@@ -313,9 +313,11 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
         run scales them).
 
     Raises:
-        ValueError: If rate or dur is not finite.
+        ValueError: If rate or dur is not finite, or node (the new
+            name's input_node) is not a whole number.
     """
     _checks.check_finite(rate=rate, dur=dur)
+    node = _checks.whole("input_node", node)
     n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
     return tuple(
         synaptic.Event(START + k * 1000.0 / rate, node, 1.0) for k in range(n)
@@ -739,7 +741,6 @@ def epsg_train_events(
 
     input_node is the compartment every event enters (epsg_train's node).
     """
-    input_node = _checks.whole("input_node", input_node)
     return epsg_train(rate, dur, input_node)
 
 

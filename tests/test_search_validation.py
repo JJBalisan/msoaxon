@@ -200,12 +200,12 @@ def test_searches_take_any_whole_number(three, mode, monkeypatch):
     assert _dispatch.axon_column("multi", three) == 2
 
 
-def test_threshold_curve_width_needs_finite_delays_and_margin():
+def test_threshold_curve_width_needs_finite_delays():
     curve = ([0.0, 0.1, 0.2], [80.0, 90.0, 120.0])
     with pytest.raises(ValueError, match="^delays must be finite, got nan"):
         coincidence.threshold_curve_width([0.0, NAN, 0.2], curve[1], 0.03)
-    with pytest.raises(ValueError, match="^margin must be finite, got inf"):
-        coincidence.threshold_curve_width(*curve, INF)
+    # no crossing below an infinite level: nan, as in test_fast.py
+    assert math.isnan(coincidence.threshold_curve_width(*curve, INF))
     # an infinite threshold is one the search did not find (#277)
     assert math.isnan(
         coincidence.threshold_curve_width([0.0, 0.1], [80.0, INF], 0.03)

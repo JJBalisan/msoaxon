@@ -768,10 +768,12 @@ def half_width(
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
-            threshold has no crossing on the rising curve).
+            threshold has no crossing on the rising curve), or a delay
+            is not finite. Thresholds and margin may be inf.
     """
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
+    _checks.check_all_finite("delays", delays)
     delays, thresholds = (
         np.asarray(delays, float),
         np.asarray(thresholds, float),
@@ -2050,13 +2052,7 @@ def threshold_curve_width(
 
     nan if the curve does not bracket the level with finite thresholds
     (see half_width for samples at equal delays).
-
-    Raises:
-        ValueError: If a delay is not finite, or margin is not finite
-            and >= 0.
     """
-    _checks.check_all_finite("delays", delays)
-    _checks.check_finite(margin=margin)
     return half_width(delays, thresholds, margin)
 
 
