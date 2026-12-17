@@ -1406,24 +1406,22 @@ def _probability_events(
 
 # spike_height() results, keyed on _height_key(); failures are not stored
 _HEIGHTS: dict[tuple[Any, ...], float] = {}
+_HEIGHTS_SIZE = 256  # oldest dropped first: the keys hold whole cells
 
 
-def _frozen(name: str, value: object, *, jac: bool = True) -> object:
+def _frozen(name: str, value: object) -> object:
     """Returns a hashable stand-in for one model keyword's value.
 
     A morphology or membrane (a dataclass whose ndarray fields are
     unhashable) stands in as its `key`, which names every setting it was built
-    from, plus a membrane's morph_key, and its contents: a copy or a later
-    change may have kept the key (#294). jac: see multi._contents.
+    from, plus a membrane's morph_key.
 
     Raises:
         TypeError: If the value is neither keyed nor hashable.
     """
     key = getattr(value, "key", None)
     if key is not None:
-        bundle = isinstance(value, multi.Morphology | multi.Membrane)
-        contents = multi._contents(value, jac=jac) if bundle else None
-        return ("key", key, getattr(value, "morph_key", None), contents)
+        return ("key", key, getattr(value, "morph_key", None))
     try:
         hash(value)
     except TypeError:
@@ -1448,7 +1446,12 @@ def _height_key(
     # the mode the runs will use, not the one asked for
     mode = _fast.effective(model_kw.get("mode"))
     model_kw = {**model_kw, "mode": mode}
-    jac = mode != "native"
+    # a copy, or a cell changed since, may have kept its key (#294)
+    contents = [
+        (k, multi._contents(v, jac=mode != "native"))
+        for k, v in model_kw.items()
+        if isinstance(v, multi.Morphology | multi.Membrane)
+    ]
     return (
         model,
         int(node),
@@ -1457,7 +1460,8 @@ def _height_key(
         stim,
         int(input_node),
         input_node2,
-        tuple(sorted((k, _frozen(k, v, jac=jac)) for k, v in model_kw.items())),
+        tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
+        tuple(sorted(contents)),
     )
 
 
@@ -1552,6 +1556,8 @@ def spike_height(
         **kw,
     )
     axon = _dispatch.axon_column(model, node)
+    if len(_HEIGHTS) >= _HEIGHTS_SIZE:
+        _HEIGHTS.pop(next(iter(_HEIGHTS)))
     _HEIGHTS[key] = float((x[:, axon] - x[:, 0]).max())
     return _HEIGHTS[key]
 

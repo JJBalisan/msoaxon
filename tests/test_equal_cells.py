@@ -543,3 +543,14 @@ def test_every_field_counts_in_the_contents():
             copied = dataclasses.replace(cell, **{field.name: new})
             assert contents(copied) != contents(cell), field.name
             hash(contents(copied))
+
+
+def test_the_spike_heights_are_bounded(monkeypatch):
+    """Their keys hold the cells' arrays, so a long scan would add up."""
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    monkeypatch.setattr(coincidence, "_HEIGHTS_SIZE", 2)
+    heights = [
+        coincidence.spike_height("two", model_kw={"gNa2": g})
+        for g in (2600.0, 2800.0, 3000.0)
+    ]
+    assert list(coincidence._HEIGHTS.values()) == heights[1:]

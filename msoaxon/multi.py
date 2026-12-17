@@ -2162,8 +2162,9 @@ def mso_axon(
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
             (
-                *("mso", model_type, float(v0), mem.key, morph.key, mode),
+                *("mso", model_type, float(v0), mem.key, morph.key),
                 _contents(mem, jac=mode != "native"),
+                mode,
             ),
             quiet_rhs,
         )
