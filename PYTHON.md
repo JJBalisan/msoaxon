@@ -1535,9 +1535,10 @@ soma, so the EPSP half-rises before the AIS has fired (60 nS pair: soma 5.15 ms,
 AIS 5.33 ms). Instead each spike gets the time of the steepest rise (peak dV/dt)
 of every AIS and node compartment, taken just before the steepest rise of the
 last node, and the site is the earliest. The slopes are those of a cubic spline
-through the solver's samples, so the site does not depend on where its steps fall
-(#314). A compartment that rises no faster than the soma did is following the EPSP
-and does not count. The AIS leads node 1 by about 20 µs when it initiates.
+through the solver's samples, including samples outside the window. This makes
+the site less sensitive to where the steps fall (#314). A compartment that rises
+no faster than the soma did is following the EPSP and does not count. The AIS
+leads node 1 by about 20 µs when it initiates.
 
 Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 200 ms; `uv run scripts/initiation_site.py`):
