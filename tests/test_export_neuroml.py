@@ -591,6 +591,10 @@ TWO_SETTINGS = {
     "ih_vhalf": -60.0,
     "ih_slope": 7.5,
     "ih_tau_fit": C.IH_TAU_VENTRAL_BAUMANN_2013,
+    "kht_vhalf": -44.9,
+    "kht_slope": 30.0,
+    "kht_power": 2,
+    "kht_tau": 0.8,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
@@ -618,6 +622,11 @@ MULTI_SETTINGS = {
     "ais_leak_scale": {"ais_leak_scale": 1.5},
     "ih_slope": {"ih_slope": 7.5},
     "ih_tau_fit": {"ih_tau_fit": C.IH_TAU_VENTRAL_BAUMANN_2013},
+    "kht_vhalf": {"kht_vhalf": -44.9},
+    "kht_slope": {"kht_slope": 30.0},
+    "kht_power": {"kht_power": 2},
+    "kht_tau": {"kht_tau": 0.8},
+    "soma_kht_density": {"soma_kht_density": 0.2},
 }
 
 
@@ -730,19 +739,25 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
     assert refused == {
         *("soma_na_vhalf", "input_node"),  # input to the soma only
         *("ih_vhalf", "ih_slope", "ih_tau_fit"),
+        *("kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
     }
 
 
 # #246's whole-cell presets change gates that the channel file does not have
-PRESETS = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H")
+PRESETS = {
+    "BAUMANN_2013_VENTRAL_H": "ih",
+    "KHURANA_2012_H": "ih",
+    "NABEL_2019_KHT": "kht",
+}
 
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_the_whole_cell_presets_are_refused(ex, name):
     P = two.get_params(-68.0, 3, 1, "active-full", **getattr(two, name))
-    with pytest.raises(ValueError, match="ih_k .another h slope"):
+    why = rf"\b{PRESETS[name]}_vhalf .shifted gates"
+    with pytest.raises(ValueError, match=why):
         ex.two_cell(P, 3)
-    with pytest.raises(ValueError, match="ih_vhalf .shifted gates"):
+    with pytest.raises(ValueError, match=why):
         ex.multi_cell(multi_model(**getattr(multi, name)))
 
 
@@ -897,9 +912,11 @@ def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
             refused.add(name)
     # with dendrites, a copy of the morphology hides their lengths
     copies = {"klt_to_leak", "ih_density_scale", "dendrite_kht_scale"}
+    copies |= {"soma_kht_density"}
     assert refused == {
         *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
         *("na_act_vhalf", "na_act_slope", "ih_slope", "ih_tau_fit"),
+        *("kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
         *("temperature", "q10", "q10_conductance"),
         *(copies if dendrites else ()),
     }

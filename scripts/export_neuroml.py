@@ -130,6 +130,10 @@ REFUSED = {  # field: why, for the message
             ("ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w"),
             "another h time constant",
         ),
+        "kht_vhalf": "shifted gates",
+        "kht_k": "another KHT slope",
+        "kht_power": "another KHT power",
+        "kht_tau": "another KHT time constant",
     },
     "Membrane": {
         "v_rest": "a rest that is not uniform",
@@ -142,6 +146,10 @@ REFUSED = {  # field: why, for the message
     "GateFits": {
         "ih_k": "another h slope",
         "ih_tau": "another h time constant",
+        "kht_vhalf": "shifted gates",
+        "kht_k": "another KHT slope",
+        "kht_power": "another KHT power",
+        "kht_tau": "another KHT time constant",
     },
     "Morphology": {},
 }
