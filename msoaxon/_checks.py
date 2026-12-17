@@ -24,6 +24,14 @@ def check_all_finite(name: str, values: Any) -> None:
             raise ValueError(f"{name} must be finite, got {float(value)!r}")
 
 
+def check_tau(name: str, tau: Any) -> None:
+    """Raises ValueError unless tau is (rise, decay) with 0 < rise < decay."""
+    check_all_finite(name, tau)
+    rise, decay = tau
+    if not 0 < rise < decay:
+        raise ValueError(f"{name} must be 0 < rise < decay, got {tuple(tau)}")
+
+
 def check_finite_or_inf(**values: float | None) -> None:
     """Raises ValueError for nan and -inf, where +inf has a meaning."""
     for name, value in values.items():
@@ -75,6 +83,7 @@ def check_increasing(name: str, values: Any) -> None:
     """Raises ValueError for an empty, 2-D or anywhere falling sequence.
 
     Interpolation over a falling one gives wrong numbers, not an error.
+    A nan passes, as it compares false: see check_finite_increasing.
     Repeated values pass: the solver repeats a time where it restarts.
     """
     values = np.asarray(values, float)
@@ -87,9 +96,16 @@ def check_increasing(name: str, values: Any) -> None:
         raise ValueError(f"{name} must be in increasing order")
 
 
+def check_finite_increasing(name: str, values: Any) -> None:
+    """check_increasing, and ValueError for a value that is not finite."""
+    array = np.asarray(values, float)
+    check_all_finite(name, array[~np.isfinite(array)])
+    check_increasing(name, array)
+
+
 def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
     """Raises ValueError unless y has one value at each of increasing x."""
-    check_increasing(x_name, x)
+    check_finite_increasing(x_name, x)
     if np.shape(y) != np.shape(x):
         raise ValueError(
             f"{y_name} must be one value for each of {x_name}, got shapes "
@@ -105,7 +121,7 @@ def check_run(t: Any, x: Any, n: int = 1) -> None:
         x: The state, a row for each time.
         n: The number of columns that are read.
     """
-    check_increasing("t", t)
+    check_finite_increasing("t", t)
     shape = np.shape(x)
     if len(shape) != 2 or shape[0] != len(t) or shape[1] < n:
         raise ValueError(

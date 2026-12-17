@@ -244,16 +244,12 @@ def train_rin(
             probe_tau is not 0 < rise < decay (checked before any run).
     """
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
-    _checks.check_all_finite("probe_tau", probe_tau)
+    _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("rate", rate)
     n = _checks.count("n", n)
     if probe == 0:
         raise ValueError("train_rin needs a nonzero probe current")
     rise, decay = probe_tau
-    if not 0 < rise < decay:
-        raise ValueError(
-            f"probe_tau must be 0 < rise < decay, got {tuple(probe_tau)}"
-        )
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     dt = 1000.0 / rate
     t0 = synaptic.T0

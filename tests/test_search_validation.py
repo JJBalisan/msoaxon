@@ -307,6 +307,26 @@ def test_halving_threshold_names_a_bad_argument(no_solver, name):
         threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
 
 
+@pytest.mark.parametrize("bad", [0.0, -1.0, -INF])
+def test_a_windows_reference_threshold_is_positive(no_solver, bad):
+    """As threshold0: a negative one gave nan edges."""
+    source = synaptic.PairSource()
+    for criterion in (coincidence.FACTOR, HALF):
+        with pytest.raises(ValueError, match=r"^reference\[1\] must be > 0"):
+            coincidence.coincidence_window_edges(
+                Two(),
+                0.1,
+                events=source,
+                reference=(0.0, bad),
+                criterion=criterion,
+            )
+    for none in (INF, NAN):  # where nothing fires: nan edges, as before
+        edges = coincidence.coincidence_window_edges(
+            Two(), 0.1, events=source, reference=(NAN, none)
+        )
+        assert math.isnan(edges.lo) and math.isnan(edges.hi)
+
+
 def test_train_and_sample_times_need_finite_numbers():
     with pytest.raises(ValueError, match="^rate must be finite"):
         resonance.epsg_train_events(NAN)
@@ -420,6 +440,8 @@ def test_trains_and_sample_times_need_a_train():
 
 BAD_CURVES = [
     ([0.2, 0.1, 0.0], [80.0, 90.0, 120.0], "{x} must be in increasing"),
+    ([0.0, NAN, 1.0], [80.0, 90.0, 120.0], "{x} must be finite, got nan"),
+    ([0.0, 0.1, INF], [80.0, 90.0, 120.0], "{x} must be finite, got inf"),
     ([], [], "{x} must be one-dimensional and not empty"),
     ([[0.0, 0.1]], [[80.0, 90.0]], "{x} must be one-dimensional"),
     ([0.0, 0.1], [80.0, 90.0, 120.0], "{y} must be one value for each"),
@@ -445,6 +467,7 @@ def test_reading_a_run_needs_a_run(monkeypatch, mode):
     t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
     for times, state, message in (
         (t[::-1], x, "t must be in increasing order"),
+        ([0.0, NAN, 0.5, 0.7, 1.0], x, "t must be finite, got nan"),
         ([], x[:0], "t must be one-dimensional and not empty"),
         (t, x[:4], "x must be a run's state, 5 times by"),
         (t, x[:, 0], "x must be a run's state"),

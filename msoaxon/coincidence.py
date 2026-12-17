@@ -1194,16 +1194,20 @@ def window_edges(
 
     Raises:
         ValueError: If margin, delay_tol or rel_tol is not > 0,
-            max_delay is not finite and >= 0, or the delay of a
-            reference with a finite threshold is not finite.
+            max_delay is not finite and >= 0, the threshold of a
+            reference is not > 0 (inf and nan give nan edges), or its
+            delay is not finite where its threshold is.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
-    if reference is not None and math.isfinite(reference[1]):
-        # best_delay gives (nan, inf) where nothing fires
-        _checks.check_finite(**{"reference[0]": reference[0]})
+    if reference is not None:
+        if reference[1] <= 0:
+            raise ValueError(f"reference[1] must be > 0, got {reference[1]!r}")
+        if math.isfinite(reference[1]):
+            # best_delay gives (nan, inf) where nothing fires
+            _checks.check_finite(**{"reference[0]": reference[0]})
     source = _source(events)
     _check_source(source)
     model_kw = model_kw or {}

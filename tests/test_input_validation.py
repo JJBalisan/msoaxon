@@ -577,6 +577,46 @@ def test_a_fibres_compartment_is_checked_when_nothing_is_released():
             assert rng.random() == np.random.default_rng(0).random()  # undrawn
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"tau": (0, 1)}, "tau must be 0 < rise < decay, got"),
+        ({"tau": (0.2, 0.1)}, "tau must be 0 < rise < decay, got"),
+        ({"nodes": (1,)}, "nodes must be two compartments, got"),
+        ({"nodes": (1, 2, 3)}, "nodes must be two compartments, got"),
+        ({"nodes": 1}, "nodes must be two compartments, got"),
+    ],
+)
+def test_random_events_are_checked_before_any_draw(change, message):
+    """A draw before the error would change the caller's next trial."""
+    rng = np.random.default_rng(0)
+    with pytest.raises(ValueError, match=f"^{message}"):
+        synaptic.bilateral_events(0.0, rng, jitter=0.1, **change)
+    if "tau" in change:
+        with pytest.raises(ValueError, match=f"^{message}"):
+            synaptic.fibre_events(1, rng, jitter=0.1, **change)
+    assert rng.random() == np.random.default_rng(0).random()
+
+
+@pytest.mark.parametrize(
+    ("n", "rate", "message"),
+    [
+        (-1, 200.0, "n must be >= 1, got -1"),
+        (0, 200.0, "n must be >= 1, got 0"),
+        (1.5, 200.0, "n must be a whole number, got 1.5"),
+        (2, 0.0, "rate must be > 0, got 0.0"),
+        (2, -5.0, "rate must be > 0, got -5.0"),
+        (2, NAN, "rate must be finite, got nan"),
+        (2, math.inf, "rate must be finite, got inf"),
+    ],
+)
+def test_an_epsc_train_needs_pulses_and_a_rate(n, rate, message):
+    """They gave no events, or a ZeroDivisionError."""
+    with pytest.raises(ValueError, match=f"^{message}"):
+        synaptic.epsc_train(n, rate, 1.0)
+    assert len(synaptic.epsc_train(np.int64(2), 200.0, 1.0)) == 2
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(
     "tau", [(0.1, math.inf), (NAN, 0.18), (0.1, 0.1), (-0.1, 0.18)]
