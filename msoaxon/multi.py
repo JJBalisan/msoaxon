@@ -354,19 +354,28 @@ def _same(a: object, b: object) -> bool:
     return bool(a == b)
 
 
+def _plain_label(label: object) -> str:
+    """Returns a label as a plain str: a subclass need not be hashable."""
+    if type(label) is str:
+        return label
+    return str.__str__(label) if isinstance(label, str) else repr(label)
+
+
 def _contents(
     bundle: "Morphology | Membrane", *, jac: bool = False
 ) -> tuple[Any, ...]:
     """Returns the contents of a bundle, hashable, as part of a cache key.
 
-    Every field but the keys, a membrane's morphology included. Built anew
+    Every field of Morphology and Membrane but the keys, a membrane's
+    morphology included; not the fields a subclass adds. Built anew
     for each key and not kept on the bundle: the arrays can change under
     it (through a view taken before it was built, in an unpickled copy),
     and no flag shows it.
 
     Args:
         bundle: The Morphology or Membrane.
-        jac: Include Morphology.jac, which only scipy's BDF reads.
+        jac: Include Morphology.jac, which scipy's BDF and rest_jacobian
+            read, and native runs don't.
 
     Returns:
         The other values and the arrays' types and shapes, then all the
@@ -379,25 +388,26 @@ def _contents(
         if isinstance(value, np.ndarray):
             values.append((value.dtype.str, value.shape))
             arrays.append(value.tobytes())
-        elif isinstance(value, tuple):
+        elif isinstance(value, tuple | list):
             values.append(len(value))
             for item in value:
                 add(item)
         elif isinstance(value, Morphology):
-            fields(value)
-        elif isinstance(value, list):
-            values.append(tuple(value))
+            fields(value, Morphology)
         elif not sparse.issparse(value):
             values.append(value)
         elif jac:
-            add((value.shape, value.indptr, value.indices, value.data))
+            csc = value if value.format == "csc" else value.tocsc()
+            add((csc.shape, csc.indptr, csc.indices, csc.data))
 
-    def fields(value: object) -> None:
-        for name in value.__dataclass_fields__:
-            if name not in ("key", "morph_key"):
+    def fields(value: object, base: type) -> None:
+        for name in base.__dataclass_fields__:
+            if name == "labels":
+                values.append(tuple(map(_plain_label, value.labels)))
+            elif name not in ("key", "morph_key"):
                 add(getattr(value, name))
 
-    fields(bundle)
+    fields(bundle, Morphology if isinstance(bundle, Morphology) else Membrane)
     return (*values, b"".join(arrays))
 
 
@@ -1852,7 +1862,7 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
-    key, contents = (mem.key, mem.morph_key), _contents(mem)
+    key, contents = (mem.key, mem.morph_key), _contents(mem, jac=True)
     if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
         if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
             oldest = next(iter(_STABILITY))
@@ -2182,7 +2192,12 @@ def mso_axon(
     mem = mem or membrane(v0, morph=morph)
     if mem.morph_key != morph.key or (
         # under the same key: a copy with other contents (#294)
-        mem.morph is not morph and mem.morph != morph
+        mem.morph is not morph
+        and not all(
+            # a subclass may have an equality of its own
+            _same(getattr(mem.morph, name), getattr(morph, name))
+            for name in Morphology.__dataclass_fields__
+        )
     ):
         raise ValueError(
             "mem was built for a different morphology; pass morph= to "

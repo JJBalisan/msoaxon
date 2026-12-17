@@ -554,3 +554,93 @@ def test_the_spike_heights_are_bounded(monkeypatch):
         for g in (2600.0, 2800.0, 3000.0)
     ]
     assert list(coincidence._HEIGHTS.values()) == heights[1:]
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class Annotated(multi.Morphology):
+    """A subclass with an unhashable field no run reads."""
+
+    metadata: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class GeneratedEq(multi.Morphology):
+    """A subclass whose own == compares arrays, and raises."""
+
+
+class Label(str):
+    """A label that can't be hashed."""
+
+    __slots__ = ()
+    __hash__ = None
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_subclass_still_runs(fresh_quiet_cache, mode):
+    """Its extra fields, its labels and its == are its own business."""
+
+    def run(**kw):
+        return multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
+            mode=mode,
+            **kw,
+        )
+
+    parts = fields_of(multi.LUMPED)
+    want = run()
+    mem = multi.membrane(-68.0, morph=GeneratedEq(**parts))
+    labels = [Label(x) for x in parts["labels"]]
+    for kw in (
+        {"morph": Annotated(**parts, metadata={"by": "me"})},
+        {"morph": dataclasses.replace(multi.LUMPED, labels=labels)},
+        {"morph": GeneratedEq(**parts), "mem": mem},
+    ):
+        for got, expected in zip(run(**kw), want, strict=True):
+            np.testing.assert_array_equal(got, expected)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("form", ["coo", "csr", "lil"])
+def test_a_jac_in_another_format_still_runs(fresh_quiet_cache, form, mode):
+    cell = dataclasses.replace(
+        multi.LUMPED, jac=multi.LUMPED.jac.asformat(form)
+    )
+    args = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
+    want = multi.mso_axon(*args, mode=mode)
+    for got, expected in zip(
+        multi.mso_axon(*args, mode=mode, morph=cell), want, strict=True
+    ):
+        np.testing.assert_array_equal(got, expected)
+    assert multi._contents(cell, jac=True) == multi._contents(
+        multi.LUMPED, jac=True
+    )
+
+
+def test_a_pattern_and_its_transpose_differ():
+    """As CSC and CSR the two have the same three arrays."""
+    upper = sparse.csc_matrix(np.triu(np.ones((3, 3))))
+    other = sparse.csr_matrix(upper.T)
+    np.testing.assert_array_equal(upper.indices, other.indices)
+    a, b = (
+        multi._contents(dataclasses.replace(multi.LUMPED, jac=x), jac=True)
+        for x in (upper, other)
+    )
+    assert a != b
+
+
+def test_the_stability_verdict_counts_the_jac(monkeypatch):
+    """rest_jacobian reads it."""
+    monkeypatch.setattr(multi, "_STABILITY", {})
+    monkeypatch.setattr(multi, "_STABILITY_OF", {})
+    asked = []
+    monkeypatch.setattr(
+        multi, "_instability", lambda mem, *_: asked.append(mem)
+    )
+    full = sparse.csc_matrix(np.ones(multi.LUMPED.jac.shape))
+    for cell in (
+        multi.LUMPED,
+        multi.LUMPED,
+        dataclasses.replace(multi.LUMPED, jac=full),
+    ):
+        multi.membrane(-68.0, morph=cell, rebalance_rest=True, axon_rest=-64.0)
+    assert len(asked) == 2
