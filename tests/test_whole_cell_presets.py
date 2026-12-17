@@ -289,7 +289,8 @@ def test_membrane_still_takes_g_m_by_position():
 def test_two_gating_alone_keeps_the_resting_h_conductance(name):
     """The fixed gh of Khurana's and Ko's is in test_two_fixed_h.py."""
     base = two.get_params(REST, 3, 1, "active-full")
-    knobs = {k: v for k, v in getattr(two, name).items() if k != "gh"}
+    other = ("gh", "ih_reversal")  # not gating
+    knobs = {k: v for k, v in getattr(two, name).items() if k not in other}
     assert (knobs == getattr(two, name)) == name.startswith("BAUMANN")
     P = two.get_params(REST, 3, 1, "active-full", **knobs)
     a = A_INF[name](REST)
