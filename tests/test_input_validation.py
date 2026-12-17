@@ -14,10 +14,13 @@ import numpy as np
 import pytest
 
 from msoaxon import (
+    Multi,
+    Two,
     _dispatch,
     _solve,
     coincidence,
     multi,
+    resonance,
     spiking,
     synaptic,
     two,
@@ -35,6 +38,16 @@ def no_simulation(monkeypatch):
 
     for name in ("run_model", "response", "spikes"):
         monkeypatch.setattr(_dispatch, name, reached)
+    monkeypatch.setattr(_solve, "integrate", reached)
+
+
+@pytest.fixture
+def no_solver(monkeypatch):
+    """Fails the test if a run gets past the models' own checks."""
+
+    def reached(*args, **kw):
+        raise AssertionError("the solver was reached before the check")
+
     monkeypatch.setattr(_solve, "integrate", reached)
 
 
@@ -126,6 +139,64 @@ def test_models_reject_a_max_step_that_is_not_positive(
 ):
     with pytest.raises(ValueError, match=r"max_step must be > 0"):
         model(*EPSG, 20.0, -68.0, 1, max_step=bad)
+
+
+MODES = ["exact", "fast", "native"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+def test_models_reject_an_infinite_t_end(no_simulation, model, mode):
+    """Native allocated until memory ran out, exact never returned (#278)."""
+    with pytest.raises(ValueError, match=r"^t_end must be finite, got inf$"):
+        model(*EPSG, math.inf, -68.0, 1, mode=mode)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("bad", [*BAD, math.inf])
+@pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+def test_models_reject_a_tol_that_is_not_positive_and_finite(
+    no_simulation, model, bad, mode
+):
+    """A negative tol gave wrong numbers in native mode (#278)."""
+    want = r"^tol must be (> 0|finite), got "
+    with pytest.raises(ValueError, match=want):
+        model(*EPSG, 20.0, -68.0, 1, tol=bad, mode=mode)
+
+
+@pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
+def test_a_tol_of_none_is_the_models_own(model):
+    run = (*EPSG, 8.0, -68.0, 1)
+    own = {multi.mso_axon: multi, two.two_cpt: two}[model]
+    assert own.RTOL == own.ATOL
+    (t, x), (t_own, x_own) = model(*run, tol=None), model(*run, tol=own.RTOL)
+    np.testing.assert_array_equal(t, t_own)
+    np.testing.assert_array_equal(x, x_own)
+
+
+@pytest.mark.parametrize(
+    ("fn", "arg", "kw", "named"),
+    [
+        (coincidence.coincidence_window, 0.03, {"max_delay": math.inf}, None),
+        (
+            coincidence.coincidence_window,
+            0.03,
+            {"max_delay": math.inf, "dt_inh": -0.1},
+            None,
+        ),
+        (resonance.soma_impedance, 200.0, {"settle": math.inf}, "t_end"),
+        (resonance.sine_threshold_current, 200.0, {"dur": math.inf}, "t_end"),
+    ],
+    ids=["window", "window-inhibition", "impedance", "sine"],
+)
+@pytest.mark.parametrize("cell", [Multi(), Two()], ids=["multi", "two"])
+def test_searches_and_measures_reject_an_infinite_time(
+    cell, fn, arg, kw, named, no_solver
+):
+    """Each of these hung (#278). The solver is patched, so none can here."""
+    named = named or "max_delay"
+    with pytest.raises(ValueError, match=rf"^{named} must be finite, got inf"):
+        fn(cell, arg, **kw)
 
 
 @pytest.mark.parametrize("bad", BAD)
