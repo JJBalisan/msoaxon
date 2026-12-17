@@ -437,7 +437,7 @@ The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
 without dendrites). The leak reversals follow from rebalancing and are not
 measured values. The two-compartment `klt_to_m` variants only swap the channel.
 Channel shifts, temperatures, a rest that is not uniform and the whole-cell h
-presets (above) are refused.
+and KHT presets (above) are refused.
 
 The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
 `Morphology` or `constants.GateFits` that it does not export and that is not at
