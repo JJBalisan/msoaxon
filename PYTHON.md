@@ -75,8 +75,8 @@ Code that isn't a port of a MATLAB file:
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
-Both are frozen and hashable; their defaults are today's (-68 mV, node 3,
-`"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+Both are frozen and hashable, and equal when their settings are (#282); their
+defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
 `two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
 solver's rtol = atol for that call, in place of patching `multi.RTOL`.
