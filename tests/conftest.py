@@ -17,8 +17,27 @@ NO_FORKSERVER_ON_WINDOWS = {
 }
 
 
+def pytest_addoption(parser):
+    """Adds --skip-exact-equivalence, which CI sets outside nightly runs.
+
+    An option and not `-m`: a second -m would replace the jobs' own.
+    """
+    parser.addoption(
+        "--skip-exact-equivalence",
+        action="store_true",
+        help="leave out the tests marked exact_equivalence (#228)",
+    )
+
+
 def pytest_collection_modifyitems(config, items):
-    """Skips the tests that need a forkserver context on Windows."""
+    """Drops what --skip-exact-equivalence leaves out, skips forkserver tests.
+
+    The tests that need a forkserver context are skipped on Windows.
+    """
+    if config.getoption("--skip-exact-equivalence"):
+        marked = [i for i in items if i.get_closest_marker("exact_equivalence")]
+        config.hook.pytest_deselected(items=marked)
+        items[:] = [i for i in items if i not in marked]
     if sys.platform != "win32":
         return
     skip = pytest.mark.skip(reason="Windows has no forkserver start method")
