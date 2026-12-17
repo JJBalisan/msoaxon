@@ -1,16 +1,20 @@
 """Recomputes the numbers in PYTHON.md's running text that no table has (#28).
 
     uv run scripts/text_numbers.py --out-dir figures/text_numbers
-    uv run scripts/text_numbers.py --only unstable_rests jing
+    uv run scripts/text_numbers.py --only unstable_rests coupling
 
 Each section below quotes the page with a kind in braces where a number
-stands, and computes those numbers in the same order. The script finds the
-quotes in PYTHON.md, so no published value is repeated here, and prints every
-number that the models now print differently. A number may differ from the
-computed one by its kind's tolerance (KINDS) plus half a unit of its last
-digit; the exit status is 1 if one is further off, or if a quote is no longer
-on the page. KNOWN names the numbers that are further off and wait for a
-decision.
+stands, and computes those numbers in the same order. The numbers compared
+are read from PYTHON.md; only KNOWN, and the fixed numbers inside the quotes,
+repeat any. It prints every number that the models now print differently. A
+number may differ from the computed one by its kind's tolerance (KINDS) plus
+half a unit of its last digit; a bound is taken literally. The exit status is
+1 if one is further off, and the script stops if a quote is not on the page.
+KNOWN holds the numbers that are further off and wait for a decision, each for
+one printed and one computed value only.
+
+What it does not notice: an edit within the tolerance (it is listed, but the
+exit status stays 0), a bound made looser, and a number outside the quotes.
 
 Not here, because another script writes them or a table repeats them: what
 scripts/publish_tables.py, resonance.py, dendrites.py, coincidence_window.py,
@@ -23,13 +27,14 @@ import argparse
 import dataclasses
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
 import sys
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -51,28 +56,50 @@ from msoaxon import (
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-# (relative, absolute) tolerance by kind; "<" is a bound that the value obeys
+# (relative, absolute) tolerance by kind: P3 in docs/design/rust-port.md; the
+# kinds without a row there must print the same
 KINDS = {
-    "nS": (2e-4, 0.0),
-    "pA": (2e-4, 0.0),
-    "us": (0.0, 1.0),
-    "mV": (0.0, 0.06),
-    "MOhm": (1e-3, 0.0),
-    "Hz": (0.0, 2.0),
+    "nS": (2e-4, 0.0),  # P3c
+    "pA": (2e-4, 0.0),  # P3a
+    "us": (0.0, 0.5),  # P3d
+    "mV": (0.0, 0.06),  # P3e
+    "MOhm": (1e-3, 0.0),  # P3f
+    "Hz": (0.0, 2.0),  # P9, as the next
     "train Hz": (0.0, 6.0),
-    "~": (0.01, 0.0),  # read off a coarse grid by interpolation
-    "x": (0.0, 0.1),  # a multiple of rheobase, stepped by 0.05
-    "% us": (0.0, 1.0),  # the ratio of two windows
-    "=": (0.0, 0.0),  # must print the same
-    "<": (0.0, 0.0),
+    # the change of one window against another: 0.5 us on each is up to 0.6
+    # points for windows of 167 us and more, so this is the stricter
+    "% us": (0.0, 0.5),
+    "=": (0.0, 0.0),
+    "<": (0.0, 0.0),  # "under": the value is below the number
+    "<=": (0.0, 0.0),  # "at most", "within"
 }
-# (section, number from 1): why it is further off
+
+
+class Known(NamedTuple):
+    """A number outside its tolerance: what it must print and compute."""
+
+    printed: str
+    computed: float
+    tolerance: float  # of computed, absolute
+    why: str
+
+
+# (section, number from 1)
+_GRID = "interpolated between points of a grid"
 KNOWN = {
-    ("axonal_na", 6): "the table is exact mode's; the text under it has native",
-    ("initiation_sites", 10): "19 of 80 spikes, 23.75%",
-    ("resonance_text", 5): "'about'; the slope at exactly -68 mV",
-    ("train_length", 1): "some thresholds do not move",
-    ("train_length", 2): "the 100 Hz sine",
+    ("axonal_na", 6): Known(
+        "78.91", 78.932, 0.016, "exact mode's; the text under it has native"
+    ),
+    ("coupling", 6): Known("237", 237.54, 0.05, _GRID),
+    ("coupling", 7): Known("4511", 4528.1, 0.9, _GRID),
+    ("initiation_sites", 10): Known("23", 23.75, 0.001, "19 of 80 spikes"),
+    ("somatic_range", 1): Known("1.35", 1.4, 0.001, "in steps of 0.05"),
+    ("somatic_range", 2): Known("4.5", 4.6, 0.001, "in steps of 0.05"),
+    ("resonance_text", 5): Known(
+        "327", 328.57, 0.05, "'about'; the slope at exactly -68 mV"
+    ),
+    ("train_length", 1): Known("2", 0.0, 0.02, "some do not move"),
+    ("train_length", 2): Known("6", 11.85, 0.05, "the 100 Hz sine"),
 }
 
 REB = {"rebalance_rest": True}
@@ -81,15 +108,29 @@ CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 MYOGA = (0.1, 0.3)  # ms
 SLOW = ("train_length",)  # run only if --only names it
-Numbers = Sequence[float]
+
+
+class Claim(NamedTuple):
+    """A statement of the text without a number of its own."""
+
+    text: str  # with what was computed
+    holds: bool
+
+
+# a tuple where one printed number stands for several computed ones
+# then the claims
+Numbers = Sequence[float | tuple[float, ...] | Claim]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
+NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
 
-def quotes(*texts: str) -> Callable[..., Any]:
+def quotes(*texts: str, native: bool = False) -> Callable[..., Any]:
     """Registers a section: its quotes, and the function that computes them."""
 
     def register(fn: Callable[[], Numbers]) -> Callable[[], Numbers]:
         SECTIONS[fn.__name__] = fn, texts
+        if native:
+            NATIVE_ONLY.add(fn.__name__)
         return fn
 
     return register
@@ -182,6 +223,7 @@ def deprived_ais() -> Numbers:
     "{MOhm} at rtol 1e-10",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
     "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}.",
+    native=True,
 )
 def native_digits() -> Numbers:
     """Native mode's side of the comparison with exact mode."""
@@ -198,7 +240,8 @@ def native_digits() -> Numbers:
         window(cell, epsg_tau=MYOGA, criterion=HALF),
         somatic.rheobase_current(goldwyn),
         *(x.rin_peak for x in fine[1:]),
-        *(passive(tol, 20001).tau for tol in (1e-6, 1e-8)),
+        passive(1e-6, 20001).tau,
+        tuple(passive(tol, 20001).tau for tol in (1e-8, 1e-10)),
         *(x.tau for x in fine),
     ]
 
@@ -212,6 +255,7 @@ def native_digits() -> Numbers:
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
     "native is at {mV} mV by 15 ms",
+    native=True,
 )
 def unstable_rests() -> Numbers:
     """The two-compartment rests: leading eigenvalues by v0 and node."""
@@ -227,7 +271,8 @@ def unstable_rests() -> Numbers:
     t, x = msoaxon.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
     return [
         lead[-68.0, 45],
-        *(min(n for v, n in grows if v == at) for at in (-65, -62, -60)),
+        *(min(n for v, n in grows if v == at) for at in (-65, -62)),
+        tuple(min(n for v, n in grows if v == at) for at in (-60, -58)),
         *(lead[-58.0, n] for n in (6, 13, 45)),
         *(lead[v, 4] for v in (-55.0, -50.0)),
         *(max(steady), min(steady), least[1], grows[least]),
@@ -266,7 +311,7 @@ def two_parameters() -> Numbers:
     "| 4 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
     "| 5 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
     "the digits shown except at node 4, {nS} nS against exact's 78.91",
-    "within {<}% of the target here",
+    "within {<=}% of the target here",
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
     "{nS} nS, which about {nS} nS would match",
@@ -317,7 +362,7 @@ def axonal_na() -> Numbers:
     "(at 1e4 nS it is {nS} and {nS} nS)",
     "the threshold at (0.1, 0.1) does fall ({nS} nS at 2e4 nS)",
     "runs from `couple12` {=} at `couple21` 0.1 to {=} at 0.775, with "
-    "g_Na^ref from {~} to {~} nS along it",
+    "g_Na^ref from {=} to {=} nS along it",
 )
 def coupling() -> Numbers:
     """The coupling plane's ends, and the contour of the 45-cpt window."""
@@ -357,8 +402,8 @@ def coupling() -> Numbers:
     "10 mV is about {=}% of its spike ({=} mV)",
     "grows smoothly from {mV} to {mV} mV between 0.9× and 1.5× threshold",
     "moves its coincident threshold by −{=}% or +{=}%. Its windows are "
-    "robust, though: they move by at most {<}%",
-    "The height is flat (within {<}%) from 1.5× to 3× threshold",
+    "robust, though: they move by at most {<=}%",
+    "The height is flat (within {<=}%) from 1.5× to 3× threshold",
 )
 def spike_criterion() -> Numbers:
     """What 10 mV means in each model."""
@@ -381,7 +426,9 @@ def spike_criterion() -> Numbers:
     ]
     return [
         *(peak(1, 1 + x) for x in (-0.01, -0.001, 0.0, 0.001, 0.01)),
-        *(1000 / heights[0], heights[0], 1000 / heights[2], heights[2]),
+        tuple(1000 / x for x in heights[:2]),  # "their": both default models
+        tuple(heights[:2]),
+        *(1000 / heights[2], heights[2]),
         *(peak(2, 0.9), peak(2, 1.5)),
         -percent(threshold(goldwyn, 5.0), thresholds[2]),
         percent(threshold(goldwyn, 15.0), thresholds[2]),
@@ -396,10 +443,10 @@ def spike_criterion() -> Numbers:
     "1e-10 (`TwoCpt.m`'s: {us}, {us}, {us})",
     "0.0114 nS or 0 gives {us} µs either way at rtol 1e-9",
     "raises their coincident thresholds {=}–{=}% and rheobases {=}–{=}%, and "
-    "narrows their 3% windows by at most {% us}%",
+    "narrows their 3% windows by at most {<=}%",
     "(−{% us}% at 10 mV, −{% us}% at 50%)",
-    "the 3% windows change by at most {% us}% ({% us}% for `GOLDWYN_2019`)",
-    "up to {=}%, and `GOLDWYN_2019`'s by −{=}% at 25%",
+    "the 3% windows change by at most {<=}% ({<=}% for `GOLDWYN_2019`)",
+    "up to {<=}%, and `GOLDWYN_2019`'s by −{=}% at 25%",
 )
 def relative_criteria() -> Numbers:
     """The criteria relative to the spike's height, and the solver's jitter."""
@@ -432,6 +479,7 @@ def relative_criteria() -> Numbers:
         )
         for c in CELLS[:2]
     ]
+    without = dataclasses.replace(goldwyn, tol=1e-9)  # its gKHT is 0
     tiny = Two(-58.0, params={**GOLDWYN, "gKHT": 0.0114}, tol=1e-9)
     return [
         *(*out, min(narrow), max(narrow)),
@@ -440,7 +488,7 @@ def relative_criteria() -> Numbers:
             for c in (goldwyn, CELLS[1])
             for tol in (1e-8, 1e-9, 1e-10)
         ),
-        window(tiny),
+        (window(tiny), window(without)),
         *(min(half), max(half), min(rheobase), max(rheobase)),
         max(-moves(i, HALF, 1) for i in (0, 1)),
         *(-percent(at[2, k][1], at[0, k][1]) for k in criteria),
@@ -545,7 +593,7 @@ def initiation_sites() -> Numbers:
     ]
 
 
-@quotes("**Valid range: about {x}× to {x}× rheobase** (multi and two models")
+@quotes("**Valid range: about {=}× to {=}× rheobase** (multi and two models")
 def somatic_range() -> Numbers:
     """The steps, x rheobase, where both models' spike has an inflection."""
     steps = np.arange(20, 121) / 20
@@ -568,7 +616,7 @@ def somatic_range() -> Numbers:
     "ms, and KLT is {=}% of its resting conductance",
     "brings the resonance to {Hz}–260 Hz",
     "resonates at {Hz} Hz, so the KLT fractions",
-    "within {<}% of its minimum over 420–450 Hz (sine) and 430–450 Hz (EPSG)",
+    "within {<=}% of its minimum over 420–450 Hz (sine) and 430–450 Hz (EPSG)",
 )
 def resonance_text() -> Numbers:
     """The impedance at 20 Hz, why the model resonates so high, the minima."""
@@ -623,10 +671,9 @@ def jing() -> Numbers:
 @quotes(
     "a 4 µm hillock adds about {=}% to the AIS's KLT",
     "at node 4 falls from {nS} to {nS} nS",
-    "which changes threshold by {=}% and spike height by {=}%",
 )
 def hillock() -> Numbers:
-    """A 4 um hillock and its KLT; the proximal AIS against the distal."""
+    """A 4 um hillock and its KLT."""
     morphs = [
         multi.with_axon(ais_start=4.0, hillock_klt=klt) for klt in (True, False)
     ]
@@ -634,14 +681,7 @@ def hillock() -> Numbers:
     with_klt, without = (
         threshold(Multi(node=4, morph=m, membrane=REB)) for m in morphs
     )
-    # the AIS's two compartments, on the default axon
-    proximal, distal = Multi(node=2), CELLS[0]
-    heights = [co.axon_spike_height(c) for c in (proximal, distal)]
-    return [
-        *(100 * klt[1] / klt[2:4].sum(), with_klt, without),
-        percent(threshold(proximal), threshold(distal)),
-        -percent(*heights),
-    ]
+    return [100 * klt[1] / klt[2:4].sum(), with_klt, without]
 
 
 @quotes(
@@ -706,24 +746,52 @@ def detectors() -> Numbers:
 )
 def train_length() -> Numbers:
     """Trains of 50 and of 500 ms. Minutes: only with --only."""
-    falls: dict[int, list[float]] = {0: [], 1: []}
+    falls: dict[tuple[int, str, float], float] = {}
     best = []
-    scans = (resonance.spike_resonance_scan, resonance.epsg_resonance_scan)
+    scans = {
+        "sine": resonance.spike_resonance_scan,
+        "EPSG": resonance.epsg_resonance_scan,
+    }
     for i, cell in enumerate(CELLS[:2]):
-        for fn in scans:
+        for name, fn in scans.items():
             short, long = (fn(cell, workers=1, dur=d) for d in (50.0, 500.0))
+            after = dict(zip(long.freqs, long.thresholds, strict=True))
             for f, x in zip(short.freqs, short.thresholds, strict=True):
-                at = np.flatnonzero(np.asarray(long.freqs) == f)
-                falls[i] += [-percent(long.thresholds[j], x) for j in at]
+                if f in after:  # the fine scans differ
+                    falls[i, name, float(f)] = -percent(after[f], x)
             if i == 0:
                 best += [short.f_best, long.f_best]
-    return [min(falls[0]), max(falls[0]), max(falls[1]), *best]
+    first = {k: x for k, x in falls.items() if k[0] == 0}
+    exception = falls.pop((1, "sine", 100.0))
+    second = {k: x for k, x in falls.items() if k[0] == 1}
+    least, most = (f(first, key=first.__getitem__) for f in (min, max))
+
+    def show(points: Any) -> str:
+        return ", ".join(f"{n} {f:g} Hz {x:.2g}%" for (_, n, f), x in points)
+
+    return [
+        *(first[least], first[most], exception, *best),
+        Claim(
+            f"45 compartments: {show(first.items())}; least at {least[1:]}, "
+            f"most at {most[1:]}",
+            True,
+        ),
+        # two searches to 1e-4 may differ by 0.02%
+        Claim(
+            f"2 compartments, do not move: {show(second.items())}",
+            all(abs(x) <= 0.02 for x in second.values()),
+        ),
+    ]
 
 
 # --- comparing -------------------------------------------------------------
 
 SLOT = re.compile(r"\{(.+?)\}")
-NUMBER = "([-\N{MINUS SIGN}]?[0-9]+(?:\\.[0-9]+)?)"
+# a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
+NUMBER = (
+    r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
+    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?×\s?10)"
+)
 
 
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
@@ -743,31 +811,53 @@ def printed(page: str, quote: str) -> list[tuple[str, str]]:
 
 
 def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
-    """Whether new prints as old does, and whether it is within tolerance."""
-    digits = len(old.partition(".")[2])
+    """Whether new prints as old does, and whether it is within tolerance.
+
+    A bound is compared as it stands, without the half digit.
+    """
     value = float(old)
+    if not math.isfinite(new):
+        return False, False
+    if kind in ("<", "<="):
+        return (new < value if kind == "<" else new <= value,) * 2
+    digits = len(old.partition(".")[2])
     relative, absolute = KINDS[kind]
-    if kind == "<":
-        return (new <= value + 0.5 * 10**-digits,) * 2
     same = float(f"{new:.{digits}f}") == value
     limit = max(relative * abs(value), absolute)
     margin = (limit + 0.5 * 10**-digits) * (1 + 1e-9) if limit else 0.0
     return same, same or abs(new - value) <= margin
 
 
-def compute(name: str) -> list[float]:
-    """One section's numbers (a pool worker)."""
+def verdict(
+    where: tuple[str, int], kind: str, old: str, new: float
+) -> tuple[bool, bool, str]:
+    """compare(), and the note to print; KNOWN excuses only its own values."""
+    same, within = compare(kind, old, new)
+    known = KNOWN.get(where)
+    if within or known is None:
+        return same, within, "within tolerance" if within else "OUTSIDE"
+    if old == known.printed and abs(new - known.computed) <= known.tolerance:
+        return same, True, known.why
+    return same, False, f"OUTSIDE, and not KNOWN's {known.computed:g}"
+
+
+def compute(name: str) -> tuple[list[tuple[float, ...]], list[Claim]]:
+    """One section's numbers and claims (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
-        return [float(x) for x in SECTIONS[name][0]()]
+        found = SECTIONS[name][0]()
+    claims = [x for x in found if isinstance(x, Claim)]
+    numbers = found[: len(found) - len(claims)]
+    return [tuple(map(float, np.atleast_1d(x))) for x in numbers], claims
 
 
 def main(argv: list[str] | None = None) -> None:
     """Computes the sections, compares them with the page and saves both.
 
     Raises:
-        SystemExit: 1 if a number is outside its tolerance and not in KNOWN.
+        SystemExit: 1 if a number is outside its tolerance and is not what
+            KNOWN has for it.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -785,6 +875,10 @@ def main(argv: list[str] | None = None) -> None:
         os.environ[_fast.MODE_ENV] = a.mode
     default = [name for name in SECTIONS if name not in SLOW]
     names = a.only or (["two_parameters"] if a.quick else default)
+    mode = _fast.effective(a.mode)
+    if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
+        print(f"skipped, about native mode only: {', '.join(left)}")
+        names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     shown = {
         n: [x for q in SECTIONS[n][1] for x in printed(page, q)] for n in names
@@ -792,22 +886,31 @@ def main(argv: list[str] | None = None) -> None:
     results = msoaxon.map_tasks(compute, names, a.workers)
     record: dict[str, Any] = {}
     bad = total = 0
-    for name, new in zip(names, results, strict=True):
+    for name, (new, claims) in zip(names, results, strict=True):
         record[name] = []
-        for i, ((kind, old), value) in enumerate(
+        for text, holds in claims:
+            bad += not holds
+            record[name].append({"claim": text, "holds": bool(holds)})
+            if not holds:
+                print(f"{name}: does not hold: {text}: OUTSIDE")
+        for i, ((kind, old), values) in enumerate(
             zip(shown[name], new, strict=True), 1
         ):
-            same, within = compare(kind, old, value)
-            why = KNOWN.get((name, i))
-            total += 1
-            bad += not within and why is None
-            record[name].append(
-                {"kind": kind, "printed": old, "computed": value, "same": same}
-            )
-            if not same:
-                note = "within tolerance" if within else why or "OUTSIDE"
-                print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
-    mode = _fast.effective(a.mode)
+            for value in values:
+                same, passes, note = verdict((name, i), kind, old, value)
+                total += 1
+                bad += not passes
+                record[name].append(
+                    {
+                        "number": i,
+                        "kind": kind,
+                        "printed": old,
+                        "computed": value,
+                        "same": same,
+                    }
+                )
+                if not same:
+                    print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
     print(f"{total} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)

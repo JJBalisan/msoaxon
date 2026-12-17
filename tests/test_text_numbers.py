@@ -6,6 +6,8 @@ The nightly run computes every section; here only the cheapest one is.
 import importlib.util
 import json
 import pathlib
+import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,45 +48,163 @@ def test_printed_reads_numbers_across_line_breaks(tn):
         ("nS", "48.01", 48.0078, True, True),
         ("nS", "48.01", 48.0246, False, True),  # 2e-4 and half a digit
         ("nS", "48.01", 48.0247, False, False),
-        ("us", "167.2", 168.24, False, True),
-        ("us", "167.2", 168.26, False, False),
+        ("us", "167.2", 167.74, False, True),  # P3d's 0.5 us, half a digit
+        ("us", "167.2", 167.76, False, False),
         ("=", "0.08", 0.0832, True, True),
         ("=", "0.08", 0.0851, False, False),
         ("<", "0.3", 0.22, True, True),
-        ("<", "0.3", 0.36, False, False),
+        ("<", "0.3", 0.3, False, False),  # bounds are literal
+        ("<", "0.3", 0.34, False, False),
+        ("<=", "0.75", 0.75, True, True),
+        ("<=", "0.75", 0.7501, False, False),
         ("mV", "-206.5", -206.6, False, True),
         ("nS", "48.01", float("nan"), False, False),
+        ("<", "0.3", float("nan"), False, False),
+        ("<", "0.3", float("-inf"), False, False),
     ],
 )
 def test_compare(tn, kind, old, new, same, within):
     assert tn.compare(kind, old, new) == (same, within)
 
 
-def test_a_number_outside_its_tolerance_fails_the_run(
-    tn, tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize(
+    "shown",
+    ["62.76e3", "62.76e-3", "62.76.1", "62.76,100", "62.76 × 10^3"],
+)
+def test_a_slot_takes_whole_numbers_only(tn, shown):
+    for quote in ("gives {nS}", "gives {nS} nS"):
+        with pytest.raises(ValueError, match="0 times on the page"):
+            tn.printed(f"it gives {shown} nS", quote)
+    with pytest.raises(ValueError, match="0 times on the page"):
+        tn.printed("it gives 162.76 nS", "2.{nS} nS")
+    assert tn.printed("it gives 62.765.", "gives {nS}") == [("nS", "62.765")]
+
+
+@pytest.fixture
+def run(tn, tmp_path, monkeypatch, capsys):
+    """Runs main() on a page with one number; (exit status, printed)."""
+
+    def go(old, new, kind="nS", known=None, args=(), native=(), sections=None):
+        (tmp_path / "PYTHON.md").write_text(f"It is {old} nS.", "utf-8")
+        monkeypatch.setattr(tn, "REPO", tmp_path)
+        section = {"one": (lambda: [new], (f"is {{{kind}}} nS",))}
+        monkeypatch.setattr(tn, "SECTIONS", sections or section)
+        monkeypatch.setattr(tn, "KNOWN", known or {})
+        monkeypatch.setattr(tn, "NATIVE_ONLY", set(native))
+        status = 0
+        try:
+            tn.main(["--workers", "1", "--out-dir", str(tmp_path), *args])
+        except SystemExit as e:
+            status = e.code
+        return status, capsys.readouterr().out
+
+    return go
+
+
+def test_a_number_outside_its_tolerance_fails_the_run(run, tmp_path):
+    assert run("48.01", 48.0078)[0] == 0
+    for new in (48.1, float("nan"), float("inf"), (48.01, 48.1)):
+        status, out = run("48.01", new)
+        assert status == 1
+        assert "OUTSIDE" in out
+    record = json.loads((tmp_path / "text_numbers.json").read_text())["one"]
+    assert [x["computed"] for x in record] == [48.01, 48.1]
+    assert {x["printed"] for x in record} == {"48.01"}
+
+
+def test_a_known_number_passes_with_its_own_values_only(tn, run):
+    known = {("one", 1): tn.Known("78.91", 78.932, 0.016, "waits")}
+    assert run("78.91", 78.94, known=known) == (
+        0,
+        "one 1 [nS]: 78.91 -> 78.94: waits\n"
+        f"1 numbers, 0 outside (mode={tn._fast.effective(None)})\n",
+    )
+    for old, new in (
+        ("78.91", 99999.0),
+        ("78.91", 78.95),
+        ("78.91", float("nan")),
+        ("78.91", float("inf")),
+        ("99999", 78.932),
+        ("78.90", 78.932),
+    ):
+        status, out = run(old, new, known=known)
+        assert (status, "OUTSIDE" in out) == (1, True), (old, new)
+
+
+def test_every_known_entry_is_needed_and_names_the_page(tn):
+    """An entry goes when its number is corrected on the page."""
+    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    for (name, i), known in tn.KNOWN.items():
+        numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
+        kind, old = numbers[i - 1]
+        assert old == known.printed
+        assert not tn.compare(kind, old, known.computed)[1]
+
+
+def test_native_only_sections_are_skipped_by_name_in_exact_mode(
+    run, monkeypatch
 ):
-    quote = "(compartment 45) settles about {=} mV away"
-    args = ["--workers", "1", "--out-dir", str(tmp_path)]
-    for value, known, fails in ((0.92, {}, False), (1.2, {}, True)):
-        sections = {"drift": (lambda value=value: [value], (quote,))}
-        monkeypatch.setattr(tn, "SECTIONS", sections)
-        monkeypatch.setattr(tn, "KNOWN", known)
-        if fails:
-            with pytest.raises(SystemExit, match="1"):
-                tn.main(args)
-            assert "OUTSIDE" in capsys.readouterr().out
-        else:
-            tn.main(args)
-        (row,) = json.loads((tmp_path / "text_numbers.json").read_text())[
-            "drift"
-        ]
-        assert (row["printed"], row["computed"]) == ("0.9", value)
-    monkeypatch.setattr(tn, "KNOWN", {("drift", 1): "waits"})
-    tn.main(args)
-    assert "waits" in capsys.readouterr().out
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    status, out = run("48.01", 99.0, args=["--mode", "exact"], native=["one"])
+    assert status == 0
+    assert "skipped, about native mode only: one" in out
+    assert run("48.01", 99.0, args=["--mode", "exact"])[0] == 1
 
 
 def test_the_quick_run_agrees_with_the_page(tn, tmp_path):
     tn.main(["--quick", "--workers", "1", "--out-dir", str(tmp_path)])
     record = json.loads((tmp_path / "text_numbers.json").read_text())
     assert all(x["same"] for x in record["two_parameters"])
+
+
+def test_a_claim_that_does_not_hold_fails_the_run(tn, run):
+    claim = tn.Claim("2 compartments, do not move: sine 200 Hz 3%", False)
+    assert run("48.01", 48.01)[0] == 0
+    section = {"one": (lambda: [48.01, claim], ("is {nS} nS",))}
+    status, out = run("48.01", None, sections=section)
+    assert status == 1
+    assert claim.text in out
+
+
+def test_what_the_text_says_at_most_is_a_bound(tn):
+    """1.7% passed for "at most 0.75%" when this was a tolerance."""
+    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    for name, (_, quotes) in tn.SECTIONS.items():
+        for q in quotes:
+            for before, kind in re.findall(r"(at most|within) \{(.+?)\}", q):
+                assert kind == "<=", (name, before)
+    quote = "narrows their 3% windows by at most {<=}%"
+    ((kind, old),) = tn.printed(page, quote)
+    assert tn.compare(kind, old, 0.74)[1]
+    assert not tn.compare(kind, old, 1.7)[1]
+
+
+@pytest.mark.parametrize(
+    ("moved", "exception", "holds"),
+    [({}, 5.4, True), ({(1, "EPSG", 200.0): 3.0}, 5.4, False), ({}, 0.1, True)],
+)
+def test_train_length_reads_the_100_hz_sine(
+    tn, monkeypatch, moved, exception, holds
+):
+    """Another point's fall must not stand for it, nor go unnoticed."""
+    falls = {(1, "sine", 100.0): exception, (0, "sine", 100.0): 6.0, **moved}
+
+    def scan(name):
+        def fn(cell, workers, dur):
+            i = tn.CELLS.index(cell)
+            freqs = (100.0, 200.0)
+            fall = [falls.get((i, name, f), 0.0) for f in freqs]
+            thresholds = [1 - x / 100 * (dur > 50) for x in fall]
+            return SimpleNamespace(
+                freqs=freqs, thresholds=thresholds, f_best=200.0
+            )
+
+        return fn
+
+    monkeypatch.setattr(tn.resonance, "spike_resonance_scan", scan("sine"))
+    monkeypatch.setattr(tn.resonance, "epsg_resonance_scan", scan("EPSG"))
+    least, most, at_100, *_, first, second = tn.train_length()
+    assert (least, most) == (0.0, pytest.approx(6.0))
+    assert at_100 == pytest.approx(exception)
+    assert "most at ('sine', 100.0)" in first.text
+    assert second.holds is holds
