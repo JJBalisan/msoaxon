@@ -157,6 +157,11 @@ pub const H0: f64 = 1e-6;
 /// 0.18's default, which counted them over a whole solve.
 const MAX_NEWTON_FAILS: usize = 50;
 
+/// The shortest step before a run fails [ms]: diffsol 0.20's default. 0.21's,
+/// 2.2e-16, is too short to move t past a few ms: a solve that cannot go on
+/// then adds rows until memory runs out, where it should fail.
+const MIN_STEP: f64 = 1e-13;
+
 /// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spike {
@@ -825,6 +830,7 @@ impl<R: Model> Integrator<R> {
         // diffsol's default fails a segment after 5000 steps, which a long
         // run or a small max_step passes
         options.max_number_timesteps = usize::MAX;
+        options.min_timestep = MIN_STEP;
         // per step, as diffsol now counts them (#245); its default is 10
         options.max_nonlinear_solver_failures = MAX_NEWTON_FAILS;
         Ok(Self { problem })
