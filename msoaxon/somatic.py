@@ -184,7 +184,8 @@ def response(
 
     Returns:
         (spiked, peak): fires()'s answer, and the largest axon - soma of
-        the run [mV] (about the criterion if it spiked).
+        the run [mV] (about the criterion if it spiked). A spike before
+        the input starts counts in peak, not in spiked (#280).
 
     Raises:
         ValueError: If mem is given both as `mem` and in model_kw.
@@ -263,9 +264,11 @@ def rheobase(
     ceiling = 1e6
     try:
         # native mode: the step search whole in Rust, its runs set up once
+        # (an event list: searched below, after the check for a spike before
+        # its first event)
         search = None
-        if events is None and not guess > ceiling:
-            (stim, start, stop), amp, _ = _run_args(guess, None)
+        if not guess > ceiling:
+            (stim, start, stop), amp, syn = _run_args(guess, events)
             search = _dispatch.search(
                 model,
                 stim,
@@ -276,7 +279,9 @@ def rheobase(
                 T_END,
                 v0,
                 1,
+                syn,
                 factor=factor,
+                decide="search" if events is None else "quiet",
                 **kw,
             )
         if search is not None:

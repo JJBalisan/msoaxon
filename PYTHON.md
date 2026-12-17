@@ -1316,6 +1316,16 @@ this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
 offset of the same kind; the soma-only rebalance did not change it.
 
+A cell that does not start at rest can pass the criterion before its input
+starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
+search, and `axon_spike_height()`) look at that stretch once per search and
+raise `_bisect.FiresWithoutInputError` if it holds a spike (#280); they used to
+return a threshold for the cell as the spike left it. Single runs and trials
+(`step_response`, `step_fires`, `spiking_trials`, `spike_probability`) do not
+raise: `spiked` counts spikes from the onset on, and `step_response`'s `peak`
+covers the whole run, so a peak above the criterion with `spiked` False shows
+an early spike.
+
 The criterion is an option (issue #21). `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
 `somatic.step_fires`, `rheobase_current` and `ap_amplitude` take `criterion=`:

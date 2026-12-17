@@ -347,6 +347,7 @@ def search(
     syn: synaptic.SynParams | None = None,
     *,
     factor: float,
+    decide: str = "search",
     **kw: Any,
 ) -> _solve.Search | None:
     """response()'s runs as one search over the amplitude, all in Rust.
@@ -354,11 +355,22 @@ def search(
     Takes response()'s arguments (I is any amplitude: each probe sets its
     own) and, in native mode, returns a _solve.Search, (guess, ceiling,
     rel_tol) -> _bisect.smallest_crossing over response() at `factor`,
-    with no run leaving Rust. In the other modes (before running
-    anything), or under a run_model stand-in, returns None: search with
-    response() then.
+    with no run leaving Rust. In the other modes, or under a run_model
+    stand-in, returns None: search with response() then.
+
+    Every search calls this first, in every mode, because it also checks
+    the cell once: in the stretch before the input starts, which the
+    probes share and no probe's spike test sees, axon - soma must stay
+    below `factor` (#280). Only that stretch is run here, and it is cached
+    for the probes. `decide` is "search"; "quiet" for the check alone
+    (None in every mode), for searches whose runs are not one Search; or
+    "pairs" for the Search without the check, for trials.
+
+    Raises:
+        _bisect.FiresWithoutInputError: If the cell fires before the
+            input starts.
     """
-    if _fast.effective(kw.get("mode")) != "native":
+    if decide == "pairs" and _fast.effective(kw.get("mode")) != "native":
         return None
     out = run_model(
         model,
@@ -373,7 +385,7 @@ def search(
         syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
-        _decide="search",
+        _decide=decide,
         **kw,
     )
     return out if callable(out) else None

@@ -6,6 +6,8 @@ from typing import Any, NamedTuple
 import numpy as np
 from scipy import integrate as scipy_integrate
 
+from msoaxon import _bisect
+
 # f(t, x) -> dx/dt, and a solve_ivp event function g(t, x)
 Rhs = Callable[[float, np.ndarray], np.ndarray | list[float]]
 Event = Callable[[float, np.ndarray], float]
@@ -339,21 +341,25 @@ def integrate(
             Rust, and no trajectory crosses the binding. "search": in
             native mode, return a Search whose every probe is this run
             with its amplitude changed, all in Rust; else None (nothing
-            is solved but the cached prefix). "trials": in native mode,
+            is solved but the cached prefix). The prefix is checked here,
+            once for all the probes: FiresWithoutInputError if the cell
+            spikes in it. "pairs": that Search without the check (for
+            trials, each a single run). "quiet": the check alone, then
+            None. "trials": in native mode,
             return Native.event_trials over this "Events" run (quiet
             given), solving nothing here; else None.
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
-        Decision; with decide="search", a Search or None.
+        Decision; with decide="search" or "pairs", a Search or None.
 
     Raises:
+        _bisect.FiresWithoutInputError: With decide="search" or "quiet",
+            if axon - soma reaches the criterion in the quiet prefix.
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
-        trials = getattr(rhs, "event_trials", None)
-        if trials is None:
-            return None
+        trials = getattr(rhs, "event_trials", lambda *_: None)
         return trials(y0, t_end, rtol, atol, max_step, stop_event, quiet)
     edges = [0.0, *cuts, t_end]
     y = np.asarray(y0, dtype=float)
@@ -368,13 +374,15 @@ def integrate(
         y = sol_y[:, -1]
         first = 1
     spike = _spike_spec(stop_event) if decide else None
-    if decide == "search":  # a search's runs differ only in the amplitude
+    if decide in ("search", "pairs", "quiet"):
+        # a search's runs differ only in the amplitude, so one prefix serves
+        # them all, and one look at it
+        peak = _prefix_peak(ts, ys, *spike, t_end)
+        if decide != "pairs":
+            _bisect.check_quiet_prefix(peak, spike[1], edges[1])
         search = getattr(rhs, "search", None)
-        if search is None:
+        if search is None or decide == "quiet":
             return None
-        prefix = (
-            spike_decision(ts[0], ys[0].T, *spike, t_end) if first else None
-        )
         return search(
             edges[first:],
             y,
@@ -382,7 +390,7 @@ def integrate(
             atol,
             max_step,
             stop_event,
-            -np.inf if prefix is None else prefix.peak,
+            peak,
             quiet=(quiet[1], np.asarray(y0, dtype=float)) if first else None,
         )
     decide_segments = getattr(rhs, "decide_segments", None)
@@ -423,6 +431,15 @@ def integrate(
                 break
         t, sol_y = np.concatenate(ts), np.concatenate(ys, axis=1).T
     return spike_decision(t, sol_y, *spike, t_end) if decide else (t, sol_y)
+
+
+def _prefix_peak(
+    ts: list, ys: list, axon_col: int, factor: float, t_end: float
+) -> float:
+    """The largest axon - soma in integrate()'s quiet prefix, or -inf."""
+    if not ts:
+        return -np.inf
+    return spike_decision(ts[0], ys[0].T, axon_col, factor, t_end).peak
 
 
 def _spike_spec(stop_event: Event | list[Event] | None) -> tuple[int, float]:

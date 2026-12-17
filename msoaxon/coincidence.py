@@ -35,9 +35,10 @@ IPSG) while it scales the rest. Calls without `events` are untouched.
 """
 
 import dataclasses
+import functools
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
 
@@ -96,6 +97,12 @@ class Relative:
 Criterion = float | Relative
 
 
+def _search_as(search: bool | str) -> Callable[..., Any]:
+    """_dispatch.search as _respond's `search` asks for it."""
+    decide = "search" if search is True else search
+    return functools.partial(_dispatch.search, decide=decide)
+
+
 def _respond(
     model: str,
     I: float,
@@ -109,7 +116,7 @@ def _respond(
     *,
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
-    search: bool = False,
+    search: bool | str = False,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -118,15 +125,18 @@ def _respond(
     replaces the pair (site and start are then unused) and is run with
     I = 1 and the amplitude passed to it. With search, a pair's runs as
     one native search (_dispatch.search), or None; a PairSource's too,
-    its pre-pulses and IPSG held at their peaks.
+    its pre-pulses and IPSG held at their peaks. search may also be
+    _dispatch.search's `decide`: "pairs" or "quiet" (True: "search").
     """
+    run = _dispatch.response
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
-            return None
+            search = "quiet"
+        if search:
+            run = _search_as(search)
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        run = _dispatch.search if search else _dispatch.response
         out = run(
             model,
             "Events",
@@ -149,7 +159,8 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
         model_kw = {**model_kw, "input_node2": input_node2}
-    run = _dispatch.search if search else _dispatch.response
+    if search:
+        run = _search_as(search)
     return run(
         model,
         stim,
@@ -321,21 +332,21 @@ def threshold(
     # a pair's (or a PairSource's) runs differ only in I: native mode runs
     # the whole search in Rust, from one run's setup (_dispatch.search)
     search = None
-    if not guess > ceiling:  # a ceiling below: no run
-        search = _respond(
-            model,
-            guess,
-            delay,
-            node,
-            v0,
-            epsg_tau,
-            site,
-            model_kw,
-            factor=factor,
-            source=source,
-            search=True,
-        )
     try:
+        if not guess > ceiling:  # a ceiling below: no run
+            search = _respond(
+                model,
+                guess,
+                delay,
+                node,
+                v0,
+                epsg_tau,
+                site,
+                model_kw,
+                factor=factor,
+                source=source,
+                search=True,
+            )
         if callable(search):  # not a _respond stand-in's (spiked, peak)
             return search(guess, ceiling, rel_tol)
         return _bisect.smallest_crossing(
@@ -1078,7 +1089,7 @@ def window_edges(
     amp = (1 + margin) * th0
     site = ("EPSGpair", 1, None)
 
-    def run(delay: float) -> tuple[bool, float]:
+    def run(delay: float, search: bool | str = False) -> Any:
         return _respond(
             model,
             amp,
@@ -1090,8 +1101,10 @@ def window_edges(
             model_kw,
             factor=factor,
             source=source,
+            search=search,
         )
 
+    run(best, "quiet")  # a cell that fires before its input has no window
     if not run(best)[0]:  # a given reference may be too low to spike at all
         return WindowEdges(nan, nan, best, th0)
 
@@ -1213,7 +1226,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
     model, trials, *run = args
     search = _respond(
-        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search=True
+        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a run_model stand-in
         return [_trial((model, *trial, *run)) for trial in trials]
