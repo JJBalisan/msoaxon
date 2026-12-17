@@ -229,11 +229,14 @@ def binary_search(
         (thresholds_multi, thresholds_two), one value per sweep point.
 
     Raises:
-        ValueError: If zoom is not > 0, or zoom, factor, max_I or
-            epsg_pair_dt is not finite (checked before any run).
+        ValueError: If zoom, factor or max_I is not > 0 and finite,
+            epsg_pair_dt is not finite, or n_points is not a whole
+            number >= 0 (checked before any run).
     """
-    _bisect.check_positive("zoom", zoom)
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
+    for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
+        _bisect.check_positive(name, value)
+    n_points = _checks.count("n_points", n_points, 0)
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps

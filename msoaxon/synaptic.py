@@ -301,16 +301,19 @@ def fibre_events(
         clipped to be at least 0.
 
     Raises:
-        ValueError: If n is negative, release_p is outside [0, 1], rate
-            is given with a duration that is not positive, a time, peak,
-            rate or time constant is not finite, or node is not a whole
-            number (also when nothing is released).
+        ValueError: If n, g, g_sd, jitter or rate is negative,
+            release_p is outside [0, 1], rate is given with a duration
+            that is not positive, a time, peak, rate or time constant is
+            not finite, or n or node is not a whole number (also when
+            nothing is released).
     """
     node = _checks.whole("node", node)
+    n = _checks.whole("n", n)
     # before the onsets are clipped at 0, which makes one at -inf valid
     _checks.check_finite(
         t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
     )
+    _checks.check_not_negative(g=g, g_sd=g_sd, jitter=jitter, rate=rate)
     _checks.check_all_finite("tau", tau)
     if n < 0 or not 0 <= release_p <= 1:
         raise ValueError(

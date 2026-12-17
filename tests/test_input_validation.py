@@ -602,3 +602,55 @@ def test_a_step_does_not_use_the_epsg_kinetics(model, mode):
     syn.epsg_tau = (0.1, math.inf)
     got = _run(model, "step", mode, syn=syn)[1]
     np.testing.assert_array_equal(got, want)
+
+
+# --- inputs with no meaning (#281) ---
+
+SPANS = [
+    (m, s)
+    for m in (multi.mso_axon, two.two_cpt)
+    for s in ("step", "sine", "Synaptic", "SynapticPair", "EPSG")
+    if (m, s) != (two.two_cpt, "EPSG")  # it runs on past stop
+]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(("model", "stim"), SPANS)
+def test_models_refuse_a_stop_before_the_start(no_solver, model, stim, mode):
+    """It was a resting run."""
+    with pytest.raises(ValueError, match="^stop must be >= start, got start=8"):
+        _run(model, stim, mode, start=8.0, stop=2.0)
+
+
+@MODELS
+def test_stop_and_start_in_either_order_where_they_are_onsets(model):
+    for stim, start, stop in (("EPSGpair", 4.0, 3.0), ("step", 3.0, 3.0)):
+        t, _ = _run(model, stim, start=start, stop=stop)
+        assert t[-1] == 10.0
+    if model is two.two_cpt:
+        _run(model, "EPSG", start=4.0, stop=3.0)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("bad", [0.0, -5.0])
+@MODELS
+def test_models_refuse_a_spike_criterion_at_rest(no_solver, model, bad, mode):
+    with pytest.raises(ValueError, match="^stop_on_spike must be > 0"):
+        _run(model, mode=mode, stop_on_spike=bad)
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+@pytest.mark.parametrize("name", ["klt_lambda", "dendrite_ra"])
+def test_with_dendrites_needs_a_positive(name, bad):
+    with pytest.raises(ValueError, match=f"^{name} must be > 0"):
+        multi.with_dendrites(**{name: bad})
+
+
+@pytest.mark.parametrize(
+    "name", ["soma_klt_scale", "ais_klt_scale", "dendrite_klt_scale"]
+)
+def test_a_klt_scale_may_be_zero_but_not_negative(name):
+    morph = multi.with_dendrites()
+    multi.membrane(-68.0, morph=morph, **{name: 0.0})
+    with pytest.raises(ValueError, match=f"^{name} must be >= 0"):
+        multi.membrane(-68.0, morph=morph, **{name: -1.0})

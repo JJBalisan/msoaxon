@@ -122,8 +122,15 @@ def sample_times(
 
     Returns:
         The sample times, cycles * STEPS_PER_CYCLE of them.
+
+    Raises:
+        ValueError: If f is not > 0 or settle not >= 0, one of them is
+            not finite, or cycles is not a whole number >= 1.
     """
     _checks.check_finite(f=f, settle=settle)
+    _bisect.check_positive("f", f)
+    _checks.check_not_negative(settle=settle)
+    cycles = _checks.count("cycles", cycles)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -165,11 +172,12 @@ def impedance(
         current.
 
     Raises:
-        ValueError: If f, amp, settle or cycles is not positive and
-            finite.
+        ValueError: If f, amp or settle is not positive and finite, or
+            cycles is not a whole number >= 1.
     """
-    for name, value in (("f", f), ("amp", amp), ("cycles", cycles)):
-        _bisect.check_positive(name, value)
+    _bisect.check_positive("f", f)
+    _bisect.check_positive("amp", amp)
+    cycles = _checks.count("cycles", cycles)
     if not settle > 0:  # an infinite one is an infinite t_end to the model
         raise ValueError(f"settle must be > 0, got {settle!r}")
     period = 1000.0 / f
@@ -313,10 +321,13 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
         run scales them).
 
     Raises:
-        ValueError: If rate or dur is not finite, or node (the new
-            name's input_node) is not a whole number.
+        ValueError: If rate is not > 0 or dur not >= 0, one of them is
+            not finite, or node (the new name's input_node) is not a
+            whole number.
     """
     _checks.check_finite(rate=rate, dur=dur)
+    _bisect.check_positive("rate", rate)
+    _checks.check_not_negative(dur=dur)
     node = _checks.whole("input_node", node)
     n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
     return tuple(
@@ -443,11 +454,16 @@ def scan(
         second pass ran), and every run, sorted by frequency (values
         are fn's results). If no run has a finite key (nothing fired
         at any frequency), f_best is nan and at_edge True.
+
+    Raises:
+        ValueError: If freqs is empty, falls anywhere or is not finite,
+            or n_fine is not a whole number >= 0.
     """
     kw = kw or {}
     freqs = np.asarray(freqs, dtype=float)
     _checks.check_all_finite("freqs", freqs)  # before the first run
-    n_fine = _checks.whole("n_fine", n_fine)
+    _checks.check_increasing("freqs", freqs)
+    n_fine = _checks.count("n_fine", n_fine, 0)
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, model, float(f), kw) for f in fs]

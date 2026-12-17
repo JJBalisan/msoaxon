@@ -153,7 +153,11 @@ has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
 (never), `max_step` (no limit) and `klt_lambda` (a uniform density). What a
 stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
 searches, scans and measures check their delays, frequencies, tolerances and
-drive before their first run; there `ceiling` may be `inf` too.
+drive before their first run; there `ceiling` may be `inf` too. A value without
+a meaning is refused as well: a `stop` before `start`, a count below 1, a
+negative scale or spread, delays, frequencies or times that fall where a curve
+is read from them, or a `stim` a coincidence search has no delay for. A scale of
+0 stays allowed (it switches a channel off), and so do signed delays.
 
 ## Agreement contract
 

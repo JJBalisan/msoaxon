@@ -197,10 +197,12 @@ def find_spikes(
 
     Raises:
         ValueError: If no compartment has a label in `labels`, or
-            `reference` is out of range or not a whole number, or rise
-            or lead is nan.
+            `reference` is out of range or not a whole number, rise or
+            lead is nan, t is empty or falls anywhere, or x is not one
+            row per time with a column for each compartment of morph.
     """
     n = morph.n
+    _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
     if reference is not None:
         reference = _checks.whole("reference", reference)

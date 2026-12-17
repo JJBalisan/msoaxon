@@ -17,6 +17,7 @@ from msoaxon import (
     coincidence,
     initiation,
     measure,
+    multi,
     resonance,
     somatic,
     synaptic,
@@ -118,6 +119,52 @@ SEARCHES = [
         },
         r"reference\[0\]",
     ),
+    (coincidence.coincidence_window, (0.1,), {"threshold0": 0.0}, "threshold0"),
+    (coincidence.lowest_threshold, (), {"span": -0.5}, "span"),
+    (
+        coincidence.bilateral_spike_probability,
+        ([0.0],),
+        {"repeats": 0},
+        "repeats",
+    ),
+    (coincidence.bilateral_spike_probability, ([0.0],), {"g": -1.0}, "g"),
+    (coincidence.bilateral_spike_probability, ([0.0],), {"g_sd": -1.0}, "g_sd"),
+    (coincidence.bilateral_spike_probability, ([0.0],), {"n": 1.5}, "n"),
+    (
+        coincidence.bilateral_spike_probability,
+        ([0.0],),
+        {"jitter": -1.0},
+        "jitter",
+    ),
+    (coincidence.fibre_window, ([0.0, -0.1],), ONE, "delays"),
+    (coincidence.fibre_window, ([],), ONE, "delays"),
+    (coincidence.itd_tuning, (), {"itds": [0.1, 0.0], **ONE}, "itds"),
+    (coincidence.itd_tuning, (), {"itds": [], **ONE}, "itds"),
+    (coincidence.itd_tuning, (), {"n_trials": 0}, "n_trials"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"n_trials": 0}, "n_trials"),
+    (
+        coincidence.spike_probability,
+        ([0.0], 60.0),
+        {"n_trials": 2.5},
+        "n_trials",
+    ),
+    (coincidence.spike_probability, ([0.0], 60.0), {"amp_cv": -0.1}, "amp_cv"),
+    (coincidence.spike_probability, ([0.0], 60.0), {"jitter": -0.1}, "jitter"),
+    (
+        coincidence.spike_probability,
+        ([0.0], 60.0),
+        {"inh_jitter": -0.1, "dt_inh": 0.0},
+        "inh_jitter",
+    ),
+    (resonance.spike_resonance_scan, (), {"freqs": (200.0, 100.0)}, "freqs"),
+    (resonance.spike_resonance_scan, (), {"freqs": ()}, "freqs"),
+    (resonance.subthreshold_resonance_scan, (), {"n_fine": -1}, "n_fine"),
+    (resonance.soma_impedance, (200.0,), {"cycles": 1.5}, "cycles"),
+    (resonance.soma_impedance, (200.0,), {"cycles": 0}, "cycles"),
+    (measure.passive_response, (), {"n_grid": 1}, "n_grid"),
+    (measure.train_resistance, (), {"rate": 0.0}, "rate"),
+    (measure.train_resistance, (), {"n": 0}, "n"),
+    (measure.train_resistance, (), {"probe_tau": (4.0, 2.0)}, "probe_tau"),
     (resonance.spike_resonance_scan, (), {"freqs": (100.0, NAN)}, "freqs"),
     (resonance.subthreshold_resonance_scan, (), {"n_fine": 4.5}, "n_fine"),
     (coincidence.spike_probability, ([0.0, NAN], 60.0), {}, "delays"),
@@ -323,3 +370,115 @@ def test_reading_a_run_needs_numbers():
         (name,) = kw
         with pytest.raises(ValueError, match=f"^{name} must be "):
             initiation.spike_sites(t, x, **kw)
+
+
+ODD_STIMS = ["step", "ramp", "sine", "Synaptic", "Events", "EPSG", "no such"]
+
+
+@pytest.mark.parametrize("stim", ODD_STIMS)
+@CELLS
+def test_a_search_over_a_pair_of_epsgs_needs_one(no_solver, cell, stim):
+    """ "step" found a current, and "EPSG" ended at its own onset ("multi")."""
+    kw = {"stim": stim}
+    for call in (
+        lambda: coincidence.coincident_threshold(cell, **kw),
+        lambda: coincidence.coincident_threshold_curve(cell, [0.0], **kw),
+        lambda: coincidence.coincidence_window(cell, 0.1, **kw),
+        lambda: coincidence.spike_height(cell, **kw),
+        lambda: coincidence.spike_probability(cell, [0.0], 60.0, **ONE, **kw),
+    ):
+        with pytest.raises(ValueError, match='^stim must be "EPSGpair" or '):
+            call()
+
+
+@pytest.mark.parametrize("name", ["factor", "max_I", "zoom"])
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_halving_threshold_needs_positive_numbers(no_solver, name, bad):
+    args = {"factor": 10.0, "max_I": 100.0, name: bad}
+    with pytest.raises(ValueError, match=f"^{name} must be > 0"):
+        threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
+    with pytest.raises(ValueError, match="^n_points must be >= 0"):
+        threshold.halving_threshold("EPSG", -1, 3, 10.0, 100.0, workers=1)
+
+
+def test_trains_and_sample_times_need_a_train():
+    for fn, args, kw, message in (
+        (resonance.epsg_train_events, (0.0,), {}, "rate must be > 0"),
+        (
+            resonance.epsg_train_events,
+            (9.0,),
+            {"dur": -1.0},
+            "dur must be >= 0",
+        ),
+        (resonance.impedance_times, (-1.0,), {}, "f must be > 0"),
+        (resonance.impedance_times, (9.0,), {"settle": -1.0}, "settle must be"),
+        (resonance.impedance_times, (9.0,), {"cycles": 1.5}, "cycles must be"),
+    ):
+        with pytest.raises(ValueError, match=f"^{message}"):
+            fn(*args, **kw)
+
+
+BAD_CURVES = [
+    ([0.2, 0.1, 0.0], [80.0, 90.0, 120.0], "{x} must be in increasing"),
+    ([], [], "{x} must be one-dimensional and not empty"),
+    ([[0.0, 0.1]], [[80.0, 90.0]], "{x} must be one-dimensional"),
+    ([0.0, 0.1], [80.0, 90.0, 120.0], "{y} must be one value for each"),
+]
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+@pytest.mark.parametrize(("x", "y", "message"), BAD_CURVES)
+def test_a_curve_rises_in_x_with_one_value_each(
+    monkeypatch, x, y, message, mode
+):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    want = "^" + message.format(x="delays", y="thresholds")
+    with pytest.raises(ValueError, match=want):
+        coincidence.threshold_curve_width(x, y, 0.1)
+    with pytest.raises(ValueError, match="^" + message.format(x="x", y="p")):
+        measure.tuning_summary(x, y)
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_reading_a_run_needs_a_run(monkeypatch, mode):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
+    for times, state, message in (
+        (t[::-1], x, "t must be in increasing order"),
+        ([], x[:0], "t must be one-dimensional and not empty"),
+        (t, x[:4], "x must be a run's state, 5 times by"),
+        (t, x[:, 0], "x must be a run's state"),
+        (t, x[:, :0], "x must be a run's state"),
+    ):
+        with pytest.raises(ValueError, match=f"^{message}"):
+            initiation.spike_sites(times, state)
+        with pytest.raises(ValueError, match=f"^{message}"):
+            measure.soma_voltage(times, state, v0=0.0, t0=0.0, t1=1.0)
+    with pytest.raises(ValueError, match="at least 45 columns"):
+        initiation.spike_sites(t, x[:, :44])
+    for kw in ({"t1": -1.0}, {"dt": 0.0}, {"dt": -0.1}):
+        (name,) = kw
+        with pytest.raises(ValueError, match=f"^{name} must be "):
+            measure.soma_voltage(
+                t, x, **({"v0": 0.0, "t0": 0.0, "t1": 1.0} | kw)
+            )
+
+
+def test_what_keeps_a_meaning_still_runs():
+    """Zero jitter, scales of 0, repeated times and an input never on."""
+    still = {"jitter": 0.0, **ONE}
+    p = coincidence.spike_probability(
+        Two(), [0.1, -0.1], 90.0, amp_cv=0.0, **still
+    )
+    assert p.tolist() == [1.0, 1.0]  # in any order: nothing reads a width
+    assert coincidence.spike_probability(Two(), [], 90.0, **still).shape == (0,)
+    assert math.isnan(
+        coincidence.coincidence_window(Two(), 0.1, threshold0=INF)[0]
+    )
+    off = {"soma_klt_scale": 0.0, "ais_klt_scale": 0.0}
+    multi.membrane(-68.0, **off)
+    t, x = np.array([0.0, 0.5, 0.5, 1.0]), np.zeros((4, 45))
+    assert initiation.spike_sites(t, x) == []
+    assert measure.soma_voltage(t, x, v0=0.0, t0=0.0, t1=1.0)[1].max() == 0.0
+    assert threshold.halving_threshold("EPSG", 0, 3, 10.0, 9.0) == ([], [])
+    assert len(resonance.epsg_train_events(300.0, dur=0.0)) == 1

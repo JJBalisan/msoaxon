@@ -132,27 +132,33 @@ def check_stimulus(
     stop_on_spike: float | None,
     syn: synaptic.SynParams,
 ) -> None:
-    """Rejects a run's values that are not finite, if the stimulus uses them.
+    """Rejects values no run could use, if the stimulus uses them.
 
     A nan time dropped the stimulus and returned a resting run; the
     others failed in the solver, with a different error in each mode
     (#281). "Events" ignores start and stop (check_events has its
     onsets), the synaptic inputs ignore I, and only they, "sine" and the
     EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
-    stays on, except for the ramps, whose slope it sets.
+    stays on, except for the ramps, whose slope it sets. A stop before
+    start gave a resting run too; for the pairs these are the two onsets,
+    in either order. At stop_on_spike <= 0 the run ended at rest.
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
-            +inf in stop and stop_on_spike, or see
-            synaptic.check_epsg_tau.
+            +inf in stop and stop_on_spike, if stop is before start or
+            stop_on_spike not > 0, or see synaptic.check_epsg_tau.
     """
     _checks.check_finite(v0=v0)
     _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
+    if stop_on_spike is not None and stop_on_spike <= 0:
+        raise ValueError(f"stop_on_spike must be > 0, got {stop_on_spike!r}")
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)
     if stim_type in ("ramp", "ramp2"):
         _checks.check_finite(stop=stop)
+    if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
+        check_span(start, stop)
     if stim_type.startswith("EPSG"):
         synaptic.check_epsg_tau(syn.epsg_tau)  # it may have been set since
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
@@ -165,6 +171,14 @@ def check_stimulus(
     _checks.check_finite(
         **{f"syn.{name}": getattr(syn, name) for name in fields}
     )
+
+
+def check_span(start: float, stop: float) -> None:
+    """Raises ValueError for a stimulus that stops before it starts."""
+    if stop < start:
+        raise ValueError(
+            f"stop must be >= start, got start={start}, stop={stop}"
+        )
 
 
 def check_times(

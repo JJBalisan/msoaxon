@@ -50,3 +50,65 @@ def whole(name: str, value: Any) -> int:
     if not isinstance(number, numbers.Real) or number % 1 != 0:
         raise ValueError(f"{name} must be a whole number, got {value!r}")
     return int(number)
+
+
+def count(name: str, value: Any, least: int = 1) -> int:
+    """Returns a whole number of at least `least` as a Python int.
+
+    Raises:
+        ValueError: If value is not one.
+    """
+    number = whole(name, value)
+    if number < least:
+        raise ValueError(f"{name} must be >= {least}, got {value!r}")
+    return number
+
+
+def check_not_negative(**values: float | None) -> None:
+    """Raises ValueError for a value below 0 or nan (None is skipped)."""
+    for name, value in values.items():
+        if value is not None and not value >= 0:
+            raise ValueError(f"{name} must be >= 0, got {value!r}")
+
+
+def check_increasing(name: str, values: Any) -> None:
+    """Raises ValueError for an empty, 2-D or anywhere falling sequence.
+
+    Interpolation over a falling one gives wrong numbers, not an error.
+    Repeated values pass: the solver repeats a time where it restarts.
+    """
+    values = np.asarray(values, float)
+    if values.ndim != 1 or len(values) == 0:
+        raise ValueError(
+            f"{name} must be one-dimensional and not empty, got shape "
+            f"{values.shape}"
+        )
+    if (np.diff(values) < 0).any():
+        raise ValueError(f"{name} must be in increasing order")
+
+
+def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
+    """Raises ValueError unless y has one value at each of increasing x."""
+    check_increasing(x_name, x)
+    if np.shape(y) != np.shape(x):
+        raise ValueError(
+            f"{y_name} must be one value for each of {x_name}, got shapes "
+            f"{np.shape(y)} and {np.shape(x)}"
+        )
+
+
+def check_run(t: Any, x: Any, n: int = 1) -> None:
+    """Raises ValueError unless x is a run's state at the times t.
+
+    Args:
+        t: The times.
+        x: The state, a row for each time.
+        n: The number of columns that are read.
+    """
+    check_increasing("t", t)
+    shape = np.shape(x)
+    if len(shape) != 2 or shape[0] != len(t) or shape[1] < n:
+        raise ValueError(
+            f"x must be a run's state, {len(t)} times by at least {n} "
+            f"columns, got shape {shape}"
+        )

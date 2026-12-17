@@ -267,7 +267,7 @@ def _check_site(
     events: synaptic.EventsLike | None = None,
     criterion: Criterion = FACTOR,
 ) -> None:
-    """Rejects a stimulus site the call would ignore (#281).
+    """Rejects a stimulus no delay applies to, or a site it ignores (#281).
 
     dt_inh and inh build their own pair of EPSGs, at input_node and
     input_node2, in place of `stim`. An explicit "EPSGpair" cannot be told
@@ -285,8 +285,9 @@ def _check_site(
             this site.
 
     Raises:
-        ValueError: If stim is given with dt_inh or inh, or input_node2
-            where nothing uses it.
+        ValueError: If stim is given with dt_inh or inh, is not a pair
+            of EPSGs where it is run, or input_node2 is given where
+            nothing uses it.
     """
     if dt_inh is not None or inh is not None:
         if stim != "EPSGpair":
@@ -295,14 +296,15 @@ def _check_site(
                 "their own pair of EPSGs: leave stim out (input_node2 puts "
                 "the second EPSG at another site)"
             )
-    elif (
-        input_node2 is not None
-        and events is not None
-        and not isinstance(criterion, Relative)
-    ):
+    elif events is not None and not isinstance(criterion, Relative):
+        if input_node2 is not None:
+            raise ValueError(
+                f"input_node2={input_node2} does not apply with events, which "
+                "bring their own compartments"
+            )
+    elif stim not in ("EPSGpair", "EPSGbilateral"):
         raise ValueError(
-            f"input_node2={input_node2} does not apply with events, which "
-            "bring their own compartments"
+            f'stim must be "EPSGpair" or "EPSGbilateral", got {stim!r}'
         )
     elif input_node2 is not None and stim != "EPSGbilateral":
         raise ValueError(
@@ -380,7 +382,8 @@ def threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             and finite (checked before any run, a Relative criterion's
-            included), delay is not finite, ceiling is nan, input_node2
+            included), delay is not finite, ceiling is nan, stim is not
+            a pair of EPSGs, input_node2
             is given without stim "EPSGbilateral" or where events replace
             it, or events is a plain tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
@@ -795,12 +798,14 @@ def half_width(
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
-            threshold has no crossing on the rising curve), or a delay
-            is not finite. Thresholds and margin may be inf.
+            threshold has no crossing on the rising curve), a delay is
+            not finite, delays is empty or falls anywhere, or thresholds
+            is not one value per delay. Thresholds and margin may be inf.
     """
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
+    _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
         np.asarray(delays, float),
         np.asarray(thresholds, float),
@@ -911,8 +916,10 @@ def window(
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
             > 0 when th0 is searched for, or max_delay is not finite
-            and >= 0 (checked before any run), if threshold0 is given
-            with events, dt_inh or inh, or if an argument would be
+            and >= 0 (checked before any run), if threshold0 is not > 0
+            (inf and nan give a nan width) or is given
+            with events, dt_inh or inh, if stim is not a pair of EPSGs,
+            or if an argument would be
             ignored: a stim other than "EPSGpair" with dt_inh or inh, or
             input_node2 with neither them nor "EPSGbilateral", or with
             events.
@@ -948,6 +955,8 @@ def window(
         return edges.width, edges.th0
     if threshold0 is None:
         _bisect.check_positive("rel_tol", rel_tol)
+    elif threshold0 <= 0:
+        raise ValueError(f"threshold0 must be > 0, got {threshold0!r}")
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = resolve_criterion(
         criterion,
@@ -1083,11 +1092,12 @@ def best_delay(
         at delay 0 is not finite.
 
     Raises:
-        ValueError: If span is not finite, or delay_tol or rel_tol is
+        ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
             not > 0 and finite (checked before any run); see also
             threshold().
     """
     _checks.check_finite(span=span)
+    _checks.check_not_negative(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
     _bisect.check_positive("rel_tol", rel_tol)
     _check_source(_source(events))
@@ -1418,7 +1428,9 @@ def probability_trials(
 
     Raises:
         ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
-            is not finite (checked before any run), if a stim other than
+            is not finite, one of the last three is negative, or
+            n_trials is not a whole number >= 1 (checked before any
+            run), if stim is not a pair of EPSGs, a stim other than
             "EPSGpair" is given with dt_inh or inh, or input_node2 with
             neither them nor "EPSGbilateral", or with events.
     """
@@ -1426,6 +1438,10 @@ def probability_trials(
     _checks.check_finite(
         amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
     )
+    _checks.check_not_negative(
+        amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
+    )
+    n_trials = _checks.count("n_trials", n_trials)
     _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
@@ -1807,10 +1823,13 @@ def bilateral_probability(
         An array of spike probabilities, shape (repeats, len(delays)).
 
     Raises:
-        ValueError: If a delay or a drive argument is not finite (checked
+        ValueError: If a delay or a drive argument is not finite, or
+            n_trials or repeats is not a whole number >= 1 (checked
             before any run; see synaptic.fibre_events).
     """
     _checks.check_all_finite("delays", delays)
+    n_trials = _checks.count("n_trials", n_trials)
+    repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     rng = np.random.default_rng(seed)
     trials = [
@@ -1866,7 +1885,12 @@ def fibre_window_trials(
         (probability, summaries): probability of shape (repeats,
         len(delays)), and measure.curve_summary of each repeat's curve
         against the delays.
+
+    Raises:
+        ValueError: If delays is empty or falls anywhere; see also
+            bilateral_probability().
     """
+    _checks.check_increasing("delays", delays)
     prob = bilateral_probability(
         model,
         delays,
@@ -1918,9 +1942,14 @@ def itd_sweep(
         (probability, summary): the spike probability at each ITD and
         measure.curve_summary of the curve (its peak, half-width,
         centre and centroid).
+
+    Raises:
+        ValueError: If itds is empty or falls anywhere; see also
+            bilateral_probability().
     """
     if itds is None:
         itds = np.round(np.linspace(-0.5, 0.5, 11), 4)
+    _checks.check_increasing("itds", itds)
     prob = bilateral_probability(
         model,
         itds,
