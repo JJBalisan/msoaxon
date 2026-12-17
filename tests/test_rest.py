@@ -453,7 +453,8 @@ def test_an_unstable_multi_warns_at_every_use(monkeypatch):
 
 
 def test_an_unstable_multi_is_an_error_at_every_use():
-    models._membrane.cache_clear()
+    """Not if the cell had been used before the filter was set (#317)."""
+    _warnings_of(USES["run"], UNSTABLE)
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
         for use in USES.values():
@@ -479,8 +480,8 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
 
 
 def test_batch_fails_each_row_of_an_unstable_multi():
-    """Only the first failed: the others had the membrane from the cache."""
-    models._membrane.cache_clear()
+    """None did in-process if the cell had been used before (#317)."""
+    _warnings_of(USES["run"], UNSTABLE)
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
         for workers in (1, 2):

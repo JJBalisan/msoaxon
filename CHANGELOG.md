@@ -30,8 +30,8 @@ same version as the package, bumped in the same release PR.
 - A `Multi` whose rebalanced rest is unstable issues `UnstableRestWarning` in
   every call that uses it, at the caller's line. It warned only the first time
   that a process used the cell, at a line inside msoaxon, so a later search gave
-  its result without the warning, and `warnings.simplefilter("error")` stopped
-  only the first call. A call warns once, however many runs it makes, and the
+  its result without the warning, also under `warnings.simplefilter("error")`
+  if that was set after the first use. A call warns once, however many runs it makes, and the
   check is still made once per cell. `coincidence.axon_spike_height`,
   `spike_criterion` and their old names repeat a run's warnings when the height
   comes from their cache: an unstable `Two`, and node 3 of a cell with a hillock
