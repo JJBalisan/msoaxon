@@ -50,7 +50,8 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore::msoaxon.multi.UnstableRestWarning"
 )
 HERE = pathlib.Path(__file__).parent / "reference"
-# One number per case, taken from mode="exact" on 17 Dec 2026
+# One number per case, taken from mode="exact" on 17 Dec 2026. Again, in tests/:
+#   python -c "import test_reference as t; t.pin()"
 PINNED = json.loads((HERE / "pinned.json").read_text(encoding="utf-8"))
 TRACE = test_parity.TOLERANCES["P1"]  # mV
 THRESHOLD = test_parity.TOLERANCES["P3a"]["rtol"]
@@ -179,14 +180,29 @@ def test_rests_are_identical():
 
 @SAME_LIBM
 @pytest.mark.parametrize("kind", ["chord", "slope"])
-def test_klt_to_leak_keeps_the_rest_identical(kind):
-    plain = CASES["multi/-60 mV"]
+@pytest.mark.parametrize(
+    "name", ["multi/-60 mV", "multi/soma klt", "two/default", "two/goldwyn"]
+)
+def test_klt_to_leak_is_identical(name, kind):
+    plain = CASES[name]
     case = dataclasses.replace(plain, knobs=plain.knobs | {"klt_to_leak": kind})
-    V = solve.rest(plain.built[1], case.v0)[0]
+    had, has = plain.built[1], case.built[1]
     rhs, x0 = start(case, quiet=True)
-    assert np.array_equal(x0[: V.size], V)
-    assert np.ptp(V) > 1  # not the same everywhere
     assert np.abs(rhs(0.0, x0)).max() < 1e-9
+    if case.model == "two":  # the leak reverses at rest: only its size changes
+        at = kind, np.r_[had.gKLT1, had.gKLT2], had.Vrest, had.EK, had.z_rest
+        more, _ = solve.klt_as_leak(*at)
+        want = [*(np.r_[had.glk1, had.glk2] + more), had.Elk, 0, 0]
+        assert [has.glk1, has.glk2, has.Elk, has.gKLT1, has.gKLT2] == want
+        return
+    V, leak = solve.rest(had, case.v0)
+    assert np.array_equal(x0[: V.size], V)
+    assert (np.ptp(V) > 1) == (name == "multi/-60 mV")
+    more, e = solve.klt_as_leak(kind, had.g_klt, V)
+    total = had.morph.g_lk + more
+    assert np.array_equal(has.morph.g_lk, total)
+    assert np.array_equal(has.vlk, (had.morph.g_lk * leak + more * e) / total)
+    assert not has.g_klt.any()
 
 
 STABILITY = ("default", "everything", "unstable", "node 5", "-60 mV", "m", "gm")
@@ -276,9 +292,14 @@ def compare(case, got, want):
         )
     if stops:  # on the crossing itself
         return
-    a, b = (crossings(t, x[:, readout] - x[:, 0], 10.0) for t, x in (got, want))
-    assert len(a) == len(b)
-    np.testing.assert_allclose(a, b, rtol=0, atol=CROSSING_MS)
+    reads = [(lambda x: x[:, readout] - x[:, 0], 10.0)]
+    if labels:  # and the last node's spike, as spike_sites finds it
+        end = max(i for i, k in enumerate(labels) if k in ("AIS", "node"))
+        reads.append((lambda x: x[:, end], y[0, end] + 60.0))
+    for read, level in reads:
+        a, b = (crossings(t, read(x), level) for t, x in (got, want))
+        assert len(a) == len(b)
+        np.testing.assert_allclose(a, b, rtol=0, atol=CROSSING_MS)
     if labels:
         found = initiation.spike_sites(t, x, case.built[1].morph)
         sites = spike_sites(s, y, labels)
@@ -480,6 +501,15 @@ def test_the_reference_takes_only_the_noise_table_from_msoaxon():
                 ), (path.name, name)
 
 
+def pin():
+    """Writes pinned.json: exact mode's numbers, which the tests hold equal."""
+    for case in CASES.values():
+        got = rates(package_rhs(case, "exact"), case)
+        assert np.array_equal(got, rates(case.rhs(), case))
+    text = json.dumps({k: number(c) for k, c in CASES.items()}, indent=1)
+    (HERE / "pinned.json").write_text(text + "\n", encoding="utf-8")
+
+
 def test_the_numbers_of_every_case_are_as_pinned():
     # What native mode and the reference share (the densities that membrane()
     # computes, get_params, the noise table) can only be wrong in both. For a
@@ -527,6 +557,16 @@ FAULTS = [
         "models",
         'MOVES[model_type] + "u" * ("w" in',
         '"u" + MOVES[model_type] * ("w" in',
+    ),
+    ("models", ' * ("w" in MOVES[model_type])', ""),
+    (
+        "models",
+        ' * ("w" in MOVES[model_type])',
+        ' * ("a" in MOVES[model_type])',
+    ),
+    *(  # a gate that moves where it should be held
+        ("models", "self.moves = MOVES", f"self.moves = {gate!r} + MOVES")
+        for gate in "mhpwza"
     ),
     ("models", '"active-KHT": "p"', '"active-KHT": "a"'),
     ("models", '"active-H": "a"', '"active-H": ""'),
@@ -660,7 +700,13 @@ def test_a_spike_lost_or_late_is_seen():
     t, x = case.reference()
     compare(case, (t, x), (t, x))
     quiet = dataclasses.replace(case, stim=("EPSGpair", 5.0, 5.2, 40.0))
-    for wrong in (quiet.reference(), (np.r_[t[0], t[1:-1] + 2e-4, t[-1]], x)):
+    # the last node alone, 2 us late where it falls past the level
+    end, at = x[:, 44], crossings(t, x[:, 44], x[0, 44] + 60.0)[-1]
+    falls = np.abs(t - at) < 0.03
+    slow = x.copy()
+    slow[falls, 44] = np.interp(t[falls] - 2e-3, t, end)
+    late = np.r_[t[0], t[1:-1] + 2e-4, t[-1]]
+    for wrong in (quiet.reference(), (late, x), (t, slow)):
         with pytest.raises(AssertionError):
             compare(case, wrong, (t, x))
 

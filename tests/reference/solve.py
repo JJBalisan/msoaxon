@@ -5,8 +5,9 @@ import dataclasses
 import numpy as np
 from scipy import integrate, optimize
 
+from reference.gates import klt
 from reference.inputs import Input
-from reference.models import Multi
+from reference.models import E_K, Multi
 
 
 class _BDF(integrate.BDF):
@@ -76,6 +77,22 @@ def rest(mem, v0, axon_rest=-68.0):
 
     start = np.r_[leak[:1], V[1:]]
     return unpack(optimize.root(rates, start, options={"xtol": 1e-14}).x)
+
+
+def klt_as_leak(kind, g, V, e_k=E_K, z=None):
+    """The (conductance, reversal) that klt_to_leak puts for a KLT of g at V.
+
+    z is KLT's inactivation where the model holds it; None: it follows V.
+    """
+
+    def current(v):
+        w, z_inf = klt(v)
+        return g * w**4 * (z_inf if z is None else z) * (v - e_k)
+
+    if kind == "chord":
+        return g * klt(V)[0] ** 4 * (klt(V)[1] if z is None else z), e_k
+    slope = (current(V + 1e-3) - current(V - 1e-3)) / (2 * 1e-3)
+    return slope, V - current(V) / np.where(slope > 0, slope, 1.0)
 
 
 def leading_eigenvalue(rhs, x):
