@@ -73,12 +73,8 @@ class Known(NamedTuple):
     why: str
 
 
-# (table, row, number), counted from 1
-KNOWN = {
-    ("dendrites, 200 ohm cm", 6, 4): Known(
-        *(1.02, 1.0148, 1.015), "a ratio: 1.01495 native, 1.01502 exact"
-    ),
-}
+# (table, row, number), counted from 1; none now
+KNOWN: dict[tuple[str, int, int], Known] = {}
 
 # The spike counts at fixed seeds that exact mode gave (--record-counts).
 # They must be equal: "the rule is not loosened" (N3a, JJ's first ruling).
