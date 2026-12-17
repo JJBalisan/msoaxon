@@ -313,7 +313,8 @@ def sustained_input(
         t_end: The run's length [ms]; 100 ms gives ~20 spikes at the
             defaults.
         random_in: The noise seed (SynParams.random_in).
-        morph: The morphology; default multi.LUMPED.
+        morph: The morphology; default the one mem was built for, else
+            multi.LUMPED.
         v0: Initial potential [mV].
         node: mso_axon's node.
         model_type: Which channels are active.
@@ -322,7 +323,8 @@ def sustained_input(
     Returns:
         The fractions of spikes by site.
     """
-    morph = morph or multi.LUMPED
+    mem = model_kw.get("mem")
+    morph = morph or (mem.morph if mem is not None else multi.LUMPED)
     syn = synaptic.SynParams(
         t_end=t_end, freq=freq, gE=g_e, random_in=random_in
     )
