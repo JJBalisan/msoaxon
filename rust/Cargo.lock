@@ -154,9 +154,8 @@ checksum = "930c7171c8df9fb1782bdf9b918ed9ed2d33d1d22300abb754f9085bc48bf8e8"
 
 [[package]]
 name = "diffsol"
-version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1133b60811dbb117af7e1186b2794a8493425ed3e9f3cd8c6073b27a3bffcb77"
+version = "0.20.3"
+source = "git+https://github.com/martinjrobins/diffsol?rev=e45c4bc9cb2419c7f3b0cfb02e7679b95155f365#e45c4bc9cb2419c7f3b0cfb02e7679b95155f365"
 dependencies = [
  "diffsol-la",
  "diffsol-nl",
@@ -170,9 +169,8 @@ dependencies = [
 
 [[package]]
 name = "diffsol-la"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5214d0559ce59380d0ef141601c48b0a5bcbd12db8a647e128a98acb5c270545"
+version = "0.3.1"
+source = "git+https://github.com/martinjrobins/diffsol?rev=e45c4bc9cb2419c7f3b0cfb02e7679b95155f365#e45c4bc9cb2419c7f3b0cfb02e7679b95155f365"
 dependencies = [
  "faer",
  "faer-traits",
@@ -183,9 +181,8 @@ dependencies = [
 
 [[package]]
 name = "diffsol-nl"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8798c6a2508b0b284fa7600f0430049ecf59233f4c3f7b8f2eaefb58b3a397e8"
+version = "0.4.0"
+source = "git+https://github.com/martinjrobins/diffsol?rev=e45c4bc9cb2419c7f3b0cfb02e7679b95155f365#e45c4bc9cb2419c7f3b0cfb02e7679b95155f365"
 dependencies = [
  "diffsol-la",
  "log",

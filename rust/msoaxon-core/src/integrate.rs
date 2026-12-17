@@ -1,4 +1,4 @@
-//! The BDF integrator of `mode="native"`: diffsol 0.18 over [`MultiRhs`]
+//! The BDF integrator of `mode="native"`: diffsol over [`MultiRhs`]
 //! or [`TwoCptRhs`] (any [`Model`]).
 //!
 //! Plain Rust, no pyo3. [`Integrator`] is built once per right-hand side
@@ -21,8 +21,7 @@
 //! `max_step` is not a diffsol option: it is emulated by narrowing the
 //! controller's growth bounds before every step, so that no step is
 //! proposed past it, with a stop-time hop as the fallback when a step
-//! still would be longer. diffsol's limit on Newton failures counts over a
-//! whole solve; here it is per step.
+//! still would be longer.
 //!
 //! `prototype/diffsol-probe` is the design record (why diffsol, the
 //! pitfalls, the costs); this file is the source of truth.
@@ -155,6 +154,10 @@ impl Model for TwoCptRhs {
 /// The initial step of every segment [ms] (diffsol's own guess would
 /// differ from scipy's; a small fixed one lets the error control grow it).
 pub const H0: f64 = 1e-6;
+
+/// The Newton failures one step may have before the run fails: diffsol
+/// 0.18's default, which counted them over a whole solve.
+const MAX_NEWTON_FAILS: usize = 50;
 
 /// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -717,12 +720,15 @@ impl LaLinearSolver<M> for TreeLu {
         self.use_faer = false;
     }
 
-    fn set_linearisation<O: LinearOp<T = f64, V = V, M = M, C = C>>(&mut self, op: &O) {
+    fn set_linearisation<O: LinearOp<T = f64, V = V, M = M, C = C>>(
+        &mut self,
+        op: &O,
+    ) -> Result<(), LaError> {
         if let Some(t) = self.tree.as_mut() {
             op.matrix_inplace(&mut t.a);
             if t.factor() {
                 self.use_faer = false;
-                return;
+                return Ok(());
             }
         }
         FALLBACKS.fetch_add(1, Ordering::Relaxed);
@@ -739,8 +745,10 @@ impl LaLinearSolver<M> for TreeLu {
             lu.set_sparsity(op);
             lu
         });
-        lu.set_linearisation(op);
+        // before the factorisation: where that fails, a solve must fail too
+        // (faer's does), not use the tree's half-made one
         self.use_faer = true;
+        lu.set_linearisation(op)
     }
 
     fn solve_in_place(&self, x: &mut V) -> Result<(), LaError> {
@@ -811,10 +819,16 @@ impl<R: Model> Integrator<R> {
             ctx,
             scratch: RefCell::new([vec![0.0; nstates], vec![0.0; nstates]]),
         };
-        let problem = OdeBuilder::<M>::new()
+        let mut problem = OdeBuilder::<M>::new()
             .h0(H0)
             .build_from_eqn(eqn)
             .map_err(err)?;
+        let options = &mut problem.ode_options;
+        // diffsol's default fails a segment after 5000 steps, which a long
+        // run or a small max_step passes
+        options.max_number_timesteps = usize::MAX;
+        // per step, as diffsol now counts them (#245); its default is 10
+        options.max_nonlinear_solver_failures = MAX_NEWTON_FAILS;
         Ok(Self { problem })
     }
 
@@ -907,13 +921,9 @@ impl<R: Model> Integrator<R> {
         // hop shortens the step the controller chose after the Newton
         // matrix was already refactorised for it, so every hop cost two LU
         // set-ups; a step that is never proposed past the cap costs none.
-        let (grow_max, grow_min, newton_fails) = {
+        let (grow_max, grow_min) = {
             let c = solver.config();
-            (
-                c.maximum_timestep_growth,
-                c.minimum_timestep_growth,
-                c.maximum_newton_fails,
-            )
+            (c.maximum_timestep_growth, c.minimum_timestep_growth)
         };
         let next_stop = |h: f64, t: f64| match cap {
             Some(c) if h > c => (t + c).min(t1),
@@ -944,11 +954,6 @@ impl<R: Model> Integrator<R> {
                 cfg.maximum_timestep_growth = g;
                 cfg.minimum_timestep_growth = grow_min.min(g);
             }
-            // diffsol holds its limit against every Newton failure since the
-            // solver was built, which a long segment reaches although each
-            // step recovers (#245): make it a limit per step
-            let failed = solver.get_statistics().number_of_nonlinear_solver_fails;
-            solver.config_mut().maximum_newton_fails = failed.saturating_add(newton_fails);
             let reason = solver.step().map_err(err)?;
             let tt = solver.state().t;
             let start = &out.y[out.y.len() - n..];
@@ -1907,10 +1912,10 @@ mod tests {
     fn both_solves(op: &Fixed) -> ([Vec<f64>; 4], bool) {
         let mut tree = TreeLu::default();
         tree.set_sparsity(op);
-        tree.set_linearisation(op);
+        tree.set_linearisation(op).unwrap();
         let mut faer = FaerSparseLU::<f64>::default();
         faer.set_sparsity(op);
-        faer.set_linearisation(op);
+        faer.set_linearisation(op).unwrap();
         // a fixed b with entries of both signs and several magnitudes
         let b: Vec<f64> = (0..op.0.nrows())
             .map(|k| ((k * 7919) % 101) as f64 / 7.0 - 7.0)

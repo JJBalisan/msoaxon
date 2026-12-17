@@ -14,7 +14,10 @@ publish = false
 # default-features = false: the `nalgebra`/`faer` features only forward to
 # diffsol-la/-nl, which diffsol already enables unconditionally, so the empty
 # set still gives FaerSparseMat + FaerSparseLU + OdeBuilder + bdf.
-diffsol = { version = "=0.18.0", default-features = false }
-# diffsol 0.18 does not re-export the linear-solver trait integrate.rs's
+# TRIAL (#110), not for main: the commit diffsol's release PR #482 (0.21.0)
+# was based on, after #442 (max_timestep). A release
+# replaces the two git lines with versions.
+diffsol = { git = "https://github.com/martinjrobins/diffsol", rev = "e45c4bc9cb2419c7f3b0cfb02e7679b95155f365", default-features = false }
+# diffsol does not re-export the linear-solver trait integrate.rs's
 # structured solver implements (diffsol-la is already its dependency)
-diffsol-la = { version = "=0.3.0", default-features = false }
+diffsol-la = { git = "https://github.com/martinjrobins/diffsol", rev = "e45c4bc9cb2419c7f3b0cfb02e7679b95155f365", default-features = false }
