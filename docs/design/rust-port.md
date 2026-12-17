@@ -231,11 +231,13 @@ means the crate driving the whole run, called through the Python front end
 | P8 | Speed: `benchmark_search.py` total, port vs native today, same machine, median of 3 | port <= 1.0x native's time. Not a wall-clock bound |
 | P9 | The analysis modules D6b adds: `initiation` (`find_spikes`, `group_fractions`, `sustained_input`), `resonance` (`impedance`, `sine_threshold`, `epsg_train_threshold`, `scan`, `subthreshold`), and `coincidence`'s `probability_trials`, `bilateral_probability`, `trial_spikes`, `fibre_window_trials`, `itd_sweep`, `prepulse_thresholds`, `half_width` | their tests (`tests/test_initiation.py`, `test_resonance.py`, `test_event_protocols.py`, `test_inhibition.py` and the rest that call them) pass unchanged, and their published numbers stay within tolerances set from the measured native-vs-exact spread (N3a, PR 2), approved by JJ |
 
-The random sweep in `PYTHON.md:463-467` (12 of 392 runs past the golden
-tolerance by at most 2.25x, 1 of 423 failing with "Step size is too small")
-is a report, not a gate: native already behaves this way, so the port must
-not make it worse (no more than 12 past, none past 2.25x, failures not
-increased).
+The random sweep (`scripts/random_sweep.py`, seed 11) is a report, not a
+gate: native already behaves this way, so the port must not make it worse
+than 4 of 376 runs past the golden tolerance, by at most 2.9x, and none
+failing. The plan first had 12 of 392 runs, 2.25x and 1 of 423 failing, from a
+sweep whose script was not kept. The new one is a different set of runs, so
+the two do not compare, and its larger worst run does not mean that native
+got worse.
 
 ## 4. Milestones: PRs of 400 lines or fewer, in landing order
 
@@ -286,7 +288,7 @@ of 15 sit inside it. If a PR would exceed 400 lines (likely candidates: 5,
 | Risk | What could happen | Mitigation |
 |---|---|---|
 | Numerical drift | Moving the loop into Rust changes nothing about steps if done right, but any reordering (segment start, cache reuse, event position) moves results within tolerance, and near threshold a decision can flip. | P1, P2 and P6 on every PR from 5 on; step-time prefix tests ported first; any published number moving past P3 is a minor version (`CHANGELOG.md:3-7`) and needs JJ |
-| BDF step control | diffsol has no `max_step` (emulated, `PYTHON.md:416-422`); its initial step differs from scipy's; "Step size is too small" where exact finishes (1 of 423); unstable rests diverge (`PYTHON.md:469-486`). A diffsol upgrade changes all of these. | keep `diffsol = "=0.18.0"`; any upgrade is its own PR gated on P1-P2; keep the random sweep as a tracked report; keep `UnstableRestWarning` in every mode |
+| BDF step control | diffsol has no `max_step` (emulated, `PYTHON.md:416-422`); its initial step differs from scipy's; "Step size is too small" where exact finishes (1 of 423 in the first random sweep, none of 400 now); unstable rests diverge (`PYTHON.md:469-486`). A diffsol upgrade changes all of these. | keep `diffsol = "=0.18.0"`; any upgrade is its own PR gated on P1-P2; keep the random sweep as a tracked report; keep `UnstableRestWarning` in every mode |
 | Events and root finding | The settled event is a -1/+1 step function; a root solver can place it differently from scipy's brentq; the stop test at 0.75 x factor exists because 0.5 misread three ramp runs. | P5, P6; keep the stop test value in `consts` (PR 3); keep the spike/settled cases from `tests/test_events.py` |
 | Build and CI on Linux and macOS | maturin/manylinux on Linux, two macOS archs, the intel runner aging out, a toolchain bump moving bits on darwin-arm64 (`rust/rust-toolchain.toml` comment). | pin the toolchain (A8); one parity job per gating platform; wheel smoke test per row (already in `wheels.yml` and `wheels-macos.yml`); macOS x86_64 non-gating (D7) |
 | Two references | `uv.lock` resolves two numpy/scipy sets by Python version, so "the reference" is two. | fixtures generated only by the ubuntu x86_64 CI job (Q4), one set, with provenance |
