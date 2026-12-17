@@ -742,10 +742,11 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
     }
 
 
-# #246's whole-cell presets change gates that the channel file does not have
+# the whole-cell presets change gates that the channel file does not have
 PRESETS = {
     "BAUMANN_2013_VENTRAL_H": "ih",
     "KHURANA_2012_H": "ih",
+    "KHURANA_2011_H": "ih",
     "KO_2016_H": "ih",
     "NABEL_2019_KHT": "kht",
 }
