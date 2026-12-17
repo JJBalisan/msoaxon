@@ -320,10 +320,13 @@ def test_what_the_text_says_at_most_is_a_bound(tn):
 def _trains(tn, monkeypatch, falls):
     """Replaces the scans: falls has (cell, stimulus, rate) -> fall [%]."""
 
+    freqs = (100.0, 150.0, 200.0, 650.0)
+    monkeypatch.setattr(tn.resonance, "SINE_FREQS", freqs)
+    monkeypatch.setattr(tn.resonance, "EPSG_RATES", freqs)
+
     def scan(name):
         def fn(cell, workers, dur):
             i = tn.CELLS.index(cell)
-            freqs = (100.0, 150.0, 200.0, 650.0)
             fall = [falls.get((i, name, f), 0.0) for f in freqs]
             thresholds = [1 - x / 100 * (dur > 50) for x in fall]
             return SimpleNamespace(
@@ -380,6 +383,7 @@ def test_a_second_train_that_falls_fails_the_run(
 
     quotes = tn.SECTIONS["train_length"][1]
     monkeypatch.setitem(tn.SECTIONS, "train_length", (section, quotes))
+    monkeypatch.setitem(tn.COUNTS, "train_length", 22)
     monkeypatch.setattr(tn, "NATIVE_ONLY", set())
     args = ["--only", "train_length", "--workers", "1"]
     if expected:
@@ -387,6 +391,67 @@ def test_a_second_train_that_falls_fails_the_run(
             tn.main([*args, "--out-dir", str(tmp_path)])
     else:
         tn.main([*args, "--out-dir", str(tmp_path)])
+
+
+def test_every_coarse_rate_is_compared(tn):
+    """A rate that one scan lacked was left out, and nothing said so."""
+    nan = float("nan")
+
+    def scan(freqs, thresholds=None):
+        return SimpleNamespace(
+            freqs=freqs, thresholds=thresholds or [2.0] * len(freqs)
+        )
+
+    coarse = (100.0, 150.0)
+    good = scan([100.0, 110.0, 150.0])
+    half = scan([100.0, 120.0, 150.0], [1.0, 2.0, 2.0])
+    assert tn.falls(good, half, coarse) == {100.0: 50.0, 150.0: 0.0}
+    for bad in (
+        scan([100.0, 110.0]),
+        scan([100.0, 100.0, 150.0]),
+        scan([100.0, 150.0], [2.0, nan]),
+        scan([100.0, 110.0, 150.0], [2.0, nan, 2.0]),
+    ):
+        for pair in ((good, bad), (bad, good)):
+            with pytest.raises(ValueError, match=r"coarse rate|missing"):
+                tn.falls(*pair, coarse)
+
+
+def test_a_statement_without_a_value_fails_the_run(tn, run):
+    for extra, expected in (
+        (tn.Implied("a note"), 0),
+        (tn.Implied("none moves", "0", {}), 1),
+        (tn.Between(1, {}), 1),
+    ):
+        numbers = [48.01, 48.01, extra]
+        quote = "a {nS}\u2013{nS} nS"
+        section = {"one": (lambda numbers=numbers: numbers, (quote,))}
+        status, out = run("a 48.01\u201348.01", None, sections=section)
+        assert status == expected
+        assert ("one 3: nothing computed: OUTSIDE" in out) == bool(expected)
+
+
+@pytest.mark.parametrize("factor", [1.04, 2.0])
+def test_a_missing_ais_rise_stops_the_section(tn, monkeypatch, factor):
+    """At 1.04x and at 2x min() and max() passed over it."""
+    cell = tn.CELLS[0]
+    pair, rises = tn.pair, tn.ais_rises
+    amps = []
+
+    def noted(which, amp):
+        amps.append(amp)
+        return pair(which, amp)
+
+    def without(t, x, spikes):
+        found = rises(t, x, spikes)
+        missing = amps[-1] == pytest.approx(factor * tn.threshold(cell))
+        return [float("nan")] * len(found) if missing else found
+
+    monkeypatch.setattr(tn, "pair", noted)
+    monkeypatch.setattr(tn, "ais_rises", without)
+    with pytest.raises(ValueError, match="a value is missing"):
+        tn.initiation_sites()
+    assert amps[-1] == pytest.approx(factor * tn.threshold(cell))
 
 
 def test_a_range_holds_each_value_by_itself(tn, run):

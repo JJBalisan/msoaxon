@@ -14,7 +14,7 @@ it and native leaves it, so they may differ by any amount.
 A run from a stable rest that is past the tolerance is repeated at a solver
 tolerance of FINE, where both modes must agree: the difference is then the
 solvers' steps and the interpolation between them, not the equations. The exit
-status is 1 if one does not.
+status is 1 if one does not, or if a run failed.
 
 The draws replace an earlier sweep (12 of 392 runs, at most 2.25 times the
 tolerance) whose script was not kept: they are other runs, so the counts do
@@ -26,6 +26,7 @@ import argparse
 import dataclasses
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import sys
@@ -160,7 +161,9 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
         else:
             os.environ[_fast.MODE_ENV] = before
     want, got = traces
-    return unstable, float((abs(got - want) / (atol + rtol * abs(want))).max())
+    apart = float((abs(got - want) / (atol + rtol * abs(want))).max())
+    # a nan is neither past the tolerance nor within it
+    return unstable, apart if math.isfinite(apart) else "a trace is not finite"
 
 
 def _task(task: tuple[Any, ...]) -> tuple[bool, Any]:
@@ -218,8 +221,8 @@ def main(argv: list[str] | None = None) -> None:
     """Runs the sweep, prints it and saves random_sweep.json.
 
     Raises:
-        SystemExit: 2 if native mode cannot run here; 1 if a run past the
-            tolerance still is at FINE.
+        SystemExit: 2 if native mode cannot run here; 1 if a run failed, or
+            one past the tolerance still is at FINE.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -262,7 +265,7 @@ def main(argv: list[str] | None = None) -> None:
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "random_sweep.json").write_text(json.dumps(found, indent=1))
-    if stays:
+    if stays or found["failed"]:
         sys.exit(1)
 
 
