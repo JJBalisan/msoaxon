@@ -379,7 +379,7 @@ def test_a_long_run_with_gates_switched_off_finishes(
 
 def test_the_jacobian_factor_of_a_zero_column_is_capped():
     # the second state never changes and drives nothing: a zero column
-    solver = _solve._BDF(
+    solver = _solve._bdf()(
         lambda t, y: np.stack([-y[0], 0 * y[1]]),  # noqa: ARG005
         0.0,
         np.array([1.0, 1.0]),

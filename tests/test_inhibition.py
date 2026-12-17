@@ -133,27 +133,25 @@ def test_a_late_ipsg_leaves_the_window_where_it_was():
     assert abs(far.centre) < 5e-3
 
 
-def test_the_window_centre_moves_with_the_ipsg_timing():
+@pytest.mark.parametrize(
+    ("dt_inh", "low", "high"),
+    [(-0.6, 0.01, np.inf), (0.2, -np.inf, -0.02)],
+    ids=["lead", "lag"],
+)
+def test_the_window_centre_moves_with_the_ipsg_timing(dt_inh, low, high):
     # the optimum shifts towards the later-arriving inhibition's blind side:
     # the sign flips between an IPSG that leads by 0.6 ms and one that lags
-    kw = {"epsg_tau": MYOGA, "rel_tol": 1e-3, "delay_tol": 1e-3}
-    lead = coincidence.window_edges(
+    edges = coincidence.window_edges(
         "two",
         0.03,
         events=synaptic.PairSource(
-            tau=MYOGA, inh=synaptic.Inhibition(-0.6, 40.0)
+            tau=MYOGA, inh=synaptic.Inhibition(dt_inh, 40.0)
         ),
-        **kw,
+        epsg_tau=MYOGA,
+        rel_tol=1e-3,
+        delay_tol=1e-3,
     )
-    lag = coincidence.window_edges(
-        "two",
-        0.03,
-        events=synaptic.PairSource(
-            tau=MYOGA, inh=synaptic.Inhibition(0.2, 40.0)
-        ),
-        **kw,
-    )
-    assert lead.centre > 0.01 > -0.02 > lag.centre
+    assert low < edges.centre < high
 
 
 def test_probability_trials_with_dt_inh():
