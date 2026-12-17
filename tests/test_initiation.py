@@ -383,6 +383,22 @@ def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike(
     assert spike.time == pytest.approx(16.504237, abs=1e-5)
 
 
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_the_soma_is_never_the_site(mode):
+    # its slope in the two windows is one slope, read from two splines: their
+    # last digits made it faster than itself
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    labels = (*initiation.SITE_LABELS, "soma")
+    for onset in np.arange(2.0, 2.6, 0.05):
+        t = np.arange(0.0, 5.0, 0.03)
+        x = np.full((len(t), multi.LUMPED.n), -68.0)
+        x[:, 0] += 50 * special.expit(20 * (t - onset))
+        x[:, -1] += 100 * special.expit(20 * (t - 2.6))
+        (spike,) = initiation.find_spikes(t, x, labels=labels, mode=mode)
+        assert spike.compartment == NODES[-1], onset
+
+
 def test_the_samples_read_are_spaced():
     # repeated, close, and a run of close ones that adds up
     t = np.array([0.0, 0.0, 1e-12, 1.0, 1 + 6e-6, 1 + 12e-6, 1 + 18e-6, 2.0])
