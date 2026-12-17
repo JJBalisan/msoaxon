@@ -3,7 +3,10 @@
 import copy
 import dataclasses
 import inspect
+import os
 import pickle
+import subprocess
+import sys
 import warnings
 from concurrent import futures
 
@@ -142,18 +145,18 @@ def test_as_an_error_it_fails_its_own_rows_wherever_they_run(where):
 
 
 def logged(cell, *, log):
-    """Says when it starts and when its run is over, and counts its calls."""
-    with log.open("a") as f:
-        f.write(f"start {cell.node}\n")
+    """Notes when it starts and when its run is over, in the cell's own file."""
+    path = log / f"node {cell.node}"
+    with path.open("a") as f:
+        f.write("start\n")
     _, x = msoaxon.run(cell, **BATCH)
-    with log.open("a") as f:
-        f.write(f"end {cell.node}\n")
+    with path.open("a") as f:
+        f.write("end\n")
     return float(x.max())
 
 
 @pytest.mark.parametrize("pool", ["processes", "threads"])
 def test_as_an_error_it_stops_the_one_call_where_it_is_due(pool, tmp_path):
-    log = tmp_path / "log"
     cells = [CELL, dataclasses.replace(CELL, node=5)]
     make = {
         "processes": msoaxon.process_pool,
@@ -161,9 +164,51 @@ def test_as_an_error_it_stops_the_one_call_where_it_is_due(pool, tmp_path):
     }[pool]
     with make(2) as executor, warnings.catch_warnings():
         warnings.simplefilter("error", msoaxon.ShortInputWarning)
-        rows = msoaxon.batch(logged, cells, executor=executor, log=log)
+        rows = msoaxon.batch(logged, cells, executor=executor, log=tmp_path)
     assert all(r["error"].startswith("ShortInputWarning") for r in rows)
-    assert sorted(log.read_text().split("\n")) == ["", "start 3", "start 5"]
+    notes = {path.name: path.read_text() for path in tmp_path.iterdir()}
+    assert notes == {"node 3": "start\n", "node 5": "start\n"}
+
+
+CONTEXT = """
+import warnings
+from concurrent import futures
+
+import msoaxon
+from msoaxon import SynParams, Two, _common, _parallel
+
+ours = msoaxon.ShortInputWarning
+run = dict(stim="Synaptic", start=0.0, stop=30.0, amp=0.0, t_end=30.0)
+cells = [Two(tol=1e-4), Two(node=5, tol=1e-4)]
+with warnings.catch_warnings():
+    warnings.simplefilter("error", ours)
+    assert not any(f[2] is ours for f in warnings.filters)  # in the context
+    assert _common.short_input_is_error()
+    assert _parallel.warning_filters()[0][::2] == ("error", ours, 0)
+    for make in (msoaxon.process_pool, futures.ThreadPoolExecutor):
+        with make(2) as pool:
+            rows = msoaxon.batch(
+                msoaxon.run, cells, executor=pool, syn=SynParams(), **run
+            )
+        assert all(r["error"].startswith("ShortInputW") for r in rows), rows
+    warnings.resetwarnings()  # here only: the global filters don't count
+    assert not _common.short_input_is_error()
+"""
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 14), reason="warning contexts are new in 3.14"
+)
+def test_a_filter_in_a_warning_context_counts():
+    """warnings.filters lacks it, and the whole batch was lost."""
+    done = subprocess.run(
+        [sys.executable, "-X", "context_aware_warnings=1", "-c", CONTEXT],
+        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize(

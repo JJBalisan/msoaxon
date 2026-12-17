@@ -6,6 +6,7 @@ import sys
 import threading
 import types
 import warnings
+from typing import Any
 
 import numpy as np
 
@@ -265,6 +266,19 @@ def issue_short_input() -> None:
     warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
 
 
+def active_filters() -> list[tuple[Any, ...]]:
+    """Returns the warning filters in force here, the first match deciding.
+
+    Python 3.14 can keep those of a catch_warnings() block in a context
+    of its own (-X context_aware_warnings, the default without the GIL);
+    warnings.filters then holds only the global ones, which
+    warnings.warn doesn't read inside the block. The function that reads
+    the right list is private, so without it this is warnings.filters.
+    """
+    read = getattr(warnings, "_get_filters", None)
+    return warnings.filters if read is None else read()
+
+
 def short_input_is_error() -> bool:
     """Returns whether issue_short_input() would raise, called from here.
 
@@ -274,7 +288,7 @@ def short_input_is_error() -> bool:
     """
     _, frame = _outside()
     module = frame.f_globals.get("__name__", "<string>")
-    for action, message, category, where, lineno in warnings.filters:
+    for action, message, category, where, lineno in active_filters():
         if (
             issubclass(ShortInputWarning, category)
             and (message is None or message.match(_SHORT_INPUT))
