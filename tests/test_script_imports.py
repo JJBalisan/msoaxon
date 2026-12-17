@@ -51,14 +51,19 @@ def test_analysis_scripts_import_without_matplotlib(script):
 
 
 def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
-    for name in script_env.LIMITS:
+    limits = {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "2",
+        "MKL_NUM_THREADS": "3",
+        "PYTHON_CPU_COUNT": "4",
+    }
+    for name in limits:
         monkeypatch.delenv(name, raising=False)
     # what a shell may hold that would change a script's results
     monkeypatch.setenv("MSOAXON_MODE", "fast")
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
     bare = {"MPLBACKEND": "Agg", "PATH": ""}
     assert script_env.script_env() == bare  # as on CI, which sets no limit
-    limits = {name: str(i) for i, name in enumerate(script_env.LIMITS, 1)}
     for name, value in limits.items():
         monkeypatch.setenv(name, value)
     assert script_env.script_env() == {**bare, **limits}
