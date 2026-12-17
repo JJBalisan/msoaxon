@@ -24,6 +24,7 @@ not scipy's, so it agrees with the reference within the solver tolerance,
 not bit for bit.
 """
 
+import contextvars
 import dataclasses
 import functools
 import importlib
@@ -85,6 +86,12 @@ _PORT_NAMES = {"multi": "45-compartment", "two": "two-compartment"}
 # per process: whether the fast and the native DriftWarning have been issued
 # (pool workers inherit the parent's flags, see inherit())
 _STATE = {"warned": False, "warned_native": False}
+
+# the mode of a membrane's rest, if set: membrane() takes none, so it follows
+# MSOAXON_MODE, which must not reach the self-check of a run given its mode
+_REST_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_REST_MODE", default=None
+)
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
@@ -409,8 +416,9 @@ def backend(mode: str | None = None) -> str:
     "native" share the crate's.
 
     Args:
-        mode: As for effective().
+        mode: As for effective(); None follows _REST_MODE first.
     """
+    mode = _REST_MODE.get() if mode is None else mode
     return "numpy" if effective(mode) == "exact" else "rust"
 
 
@@ -1152,11 +1160,18 @@ def _check_multi(
     rng = np.random.default_rng(20261012)
     syn = synaptic.SynParams()
     dend = multi.with_dendrites()
+    token = _REST_MODE.set("native")  # on the crate, as the run checked
+    try:
+        rebalanced = multi.membrane(
+            -68.0, soma_klt_scale=3, rebalance_rest=True
+        )
+    finally:
+        _REST_MODE.reset(token)
     configs = (
         ("EPSGpair", multi.membrane(-68.0), multi.LUMPED, 1, None),
         (
             "step",
-            multi.membrane(-68.0, soma_klt_scale=3, rebalance_rest=True),
+            rebalanced,
             multi.LUMPED,
             1,
             None,

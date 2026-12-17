@@ -467,11 +467,12 @@ def test_the_crates_rest_is_numpys(kw, monkeypatch):
     monkeypatch.setenv(_fast.MODE_ENV, "native")
     got_x, got_vlk, got_lead = _rest(kw)
     # largest differences measured with AVX-512 on, over these cells, 20 more
-    # and those of PYTHON.md's tables: 1.4e-14 mV, 2.3e-13 mV and 2.0e-11 /ms
+    # and those of PYTHON.md's tables: 1.4e-14 mV, 4.4e-16 for the gates,
+    # 1.8e-12 mV for the leak reversals and 2.0e-11 /ms
     n = vlk.size  # x: n voltages, then the gates
     _same(got_x[:n], x[:n], 1e-13)
-    _same(got_x[n:], x[n:], 1e-15)
-    _same(got_vlk, vlk, 1e-12)
+    _same(got_x[n:], x[n:], 3e-15)
+    _same(got_vlk, vlk, 1e-11)
     _same(got_lead, lead, 1e-10)
 
 
@@ -481,7 +482,8 @@ def test_the_crates_rest_is_numpys(kw, monkeypatch):
 )
 def test_the_crates_rest_jacobian_is_numpys(morph, monkeypatch):
     # every entry, against numpy's right-hand side one column at a time; the
-    # eigenvalue alone, or J against the crate itself, misses a wrong rate
+    # eigenvalue alone, or J against the crate itself, misses a wrong rate.
+    # With AVX-512 on, entries of up to 2200 /ms differ by 2.8e-8 at most
     monkeypatch.setenv(_fast.MODE_ENV, "native")
     mem = multi.membrane(-58.0, rebalance_rest=True, morph=morph)
     J, x = multi.rest_jacobian(mem)
@@ -561,6 +563,8 @@ def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
 def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
     mem = multi.membrane(-68.0, rebalance_rest=True)
     monkeypatch.setattr(two, "_STABILITY", {})
+    for flag in _fast._STATE:  # the drift check calls numpy's on purpose
+        monkeypatch.setitem(_fast._STATE, flag, True)
     for module in (multi, two):
         monkeypatch.setattr(module, "_rhs", _gone)
         monkeypatch.setattr(module, "_dv", _gone)
@@ -568,6 +572,17 @@ def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
     two.two_cpt(*EPSG_RUN, mode=mode)
     multi.mso_axon(*EPSG_RUN, mode=mode)
     multi.mso_axon(*EPSG_RUN, mem=mem, mode=mode)
+
+
+@needs_ext
+@pytest.mark.parametrize("run", [multi.mso_axon, two.two_cpt])
+def test_a_first_fast_runs_self_check_ignores_the_environment(run, monkeypatch):
+    # the check builds a rebalanced membrane, which has no mode of its own
+    monkeypatch.setitem(_fast._STATE, "warned", False)
+    monkeypatch.setenv(_fast.MODE_ENV, "no such mode")
+    with pytest.warns(_fast.DriftWarning, match="self-check"):
+        run(*EPSG_RUN, mode="fast")
+    assert _fast._REST_MODE.get() is None
 
 
 BOTH_WAYS = pytest.mark.parametrize(
