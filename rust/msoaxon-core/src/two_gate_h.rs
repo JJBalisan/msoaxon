@@ -66,10 +66,13 @@ fn linoid(x: f64) -> f64 {
     }
 }
 
-/// d log(`linoid`) / dx, 1/x - 1/(exp(x) - 1): 1 far below 0, 1/x far above,
-/// and its series 1/2 - x/12 + x^3/720 near 0, where the two terms cancel.
+/// d log(`linoid`) / dx, 1/x - 1/(exp(x) - 1): near 1 far below 0, 1/x far
+/// above, and its series 1/2 - x/12 + x^3/720 near 0, where the two terms
+/// cancel. Below -`MAX_EXP` the exponential is constant, which leaves 1/x.
 fn dlog_linoid(x: f64) -> f64 {
-    if x.abs() < 1e-2 {
+    if x < -MAX_EXP {
+        1.0 / x
+    } else if x.abs() < 1e-2 {
         (1.0 - x / 12.0 * (2.0 - x * x / 30.0)) / 2.0
     } else {
         1.0 / x - 1.0 / x.exp_m1()
@@ -88,11 +91,15 @@ pub(crate) fn jac_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> (f64, f64) {
     let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
     let s = (v - tau.v_a) / tau.k_a;
     let a = tau.a * tau.k_a * linoid(s);
-    let b = tau.b * (-(v - tau.v_b) / tau.k_b).min(MAX_EXP).exp();
+    let e = -(v - tau.v_b) / tau.k_b;
+    let b = tau.b * e.min(MAX_EXP).exp();
     let d = a + b;
     // d log(d) / dV from the terms' shares of d, which hold whatever the
     // scale of num, a and b; d^2 and a difference of slopes would not
-    let dlog = a / d * dlog_linoid(s) / tau.k_a - b / d / tau.k_b;
+    let mut dlog = a / d * dlog_linoid(s) / tau.k_a;
+    if e <= MAX_EXP {
+        dlog -= b / d / tau.k_b; // beyond it, b is constant
+    }
     let t = tau.num / d;
     relax(inf, ds * c.ainf_k, x, t, -t * dlog)
 }
@@ -176,7 +183,33 @@ pub(crate) mod tests {
             assert!((dlog_linoid(-x) - 1.0 + want).abs() < tol, "{x}");
         }
         assert_eq!(2.0 * dlog_linoid(0.0), 1.0);
-        assert_eq!((dlog_linoid(-1e300), dlog_linoid(1e300)), (1.0, 1e-300));
+        assert_eq!(
+            (dlog_linoid(-600.0), dlog_linoid(1e300)),
+            (1.0 - 1.0 / 600.0, 1e-300)
+        );
+        // the exponential stops growing, |x| does not
+        assert_eq!(dlog_linoid(-1e300), -1e-300);
+    }
+
+    /// Where an exponent is capped, its term's slope is the capped term's.
+    #[test]
+    fn the_jacobian_is_the_capped_rates_beyond_the_caps() {
+        let c = gating();
+        let b_caps: HTau = [1e4, 1.0, -200.0, 20.0, 1.0, -200.0, 0.5].into();
+        let a_caps: HTau = [1e4, 1.0, -200.0, 0.5, 0.0, 100.0, 20.0].into();
+        let both: HTau = [1e4, 1e6, -200.0, 0.5, 1e-9, -200.0, 0.5].into();
+        for h in [b_caps, a_caps, both] {
+            // the caps are at -525 mV
+            for v in [-5e3, -700.0, -530.0, -526.0, -524.0, -500.0] {
+                let d = 1e-4;
+                let up = rate_b(&c, &h, v + d, 0.3);
+                let down = rate_b(&c, &h, v - d, 0.3);
+                let dv = jac_b(&c, &h, v, 0.3).0;
+                // against the uncapped slope's size, 1 / (k tau)
+                let err = (dv - (up - down) / (2.0 * d)).abs() * tau(&h, v) * 0.5;
+                assert!(err < 1e-7, "{h:?} at {v}: {dv} ({err:e})");
+            }
+        }
     }
 
     /// Both reported in #248's review, where the rate itself is ordinary:
