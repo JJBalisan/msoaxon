@@ -30,3 +30,16 @@ def test_crate_version_matches_the_package():
             p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-fast"
         ]
     assert [p["version"] for p in crate] == [msoaxon.__version__]
+
+
+def test_the_crate_carries_the_repositorys_licence():
+    # rust/ is packaged on its own, so it has a copy of the file
+    text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert (ROOT / "rust" / "LICENSE").read_text(encoding="utf-8") == text
+    projects = [
+        tomllib.loads(path.read_text(encoding="utf-8"))["project"]
+        for path in (ROOT / "pyproject.toml", ROOT / "rust" / "pyproject.toml")
+    ]
+    for project in projects:
+        assert project["license-files"] == ["LICENSE"]
+        assert project["classifiers"] == projects[0]["classifiers"]

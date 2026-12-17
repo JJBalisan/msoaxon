@@ -79,6 +79,9 @@ jobs:
           set -euo pipefail
           sources=("$PWD"/dist/*.tar.gz)
           [ "${#sources[@]}" -eq 2 ] || { echo "expected two: ${sources[*]}" >&2; exit 1; }
+          for source in "${sources[@]}"; do
+            tar -tzf "$source" | grep -x '[^/]*/LICENSE' || { echo "no licence in $source" >&2; exit 1; }
+          done
           cd "$RUNNER_TEMP"
           echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
           for py in 3.11 3.14; do
