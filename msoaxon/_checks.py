@@ -7,18 +7,27 @@ from typing import Any
 import numpy as np
 
 
+def scalar(value: Any) -> Any:
+    """Returns what a 0-d array holds, and anything else as it is."""
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        return value.item()
+    return value
+
+
 def check_number(**values: Any) -> None:
     """Raises ValueError for a value that is not a number, such as "4000".
 
-    Comparing one raises a TypeError that does not name the argument. An
-    array passes: its elements are the caller's to check.
+    Comparing one raises a TypeError that does not name the argument. A 0-d
+    array is what it holds. Any other array passes: its elements are the
+    caller's to check.
     """
     for name, value in values.items():
         try:
-            if isinstance(value, str | bytes):
+            held = scalar(value)
+            if isinstance(held, str | bytes):
                 raise TypeError
-            if not isinstance(value, np.ndarray):
-                float(value)
+            if not isinstance(held, np.ndarray):
+                float(held)
         except OverflowError:  # an int past any float: a number
             pass
         except TypeError:

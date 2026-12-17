@@ -18,7 +18,7 @@ import warnings
 import numpy as np
 import pytest
 
-from msoaxon import constants as C, multi
+from msoaxon import _dispatch, constants as C, multi
 
 D = multi.with_dendrites()
 V = np.linspace(-95.0, 45.0, 57)
@@ -497,79 +497,98 @@ def from_main(x):
     return pickle.loads(file.getvalue())  # noqa: S301
 
 
-OLD_MORPHS = {
-    "lumped": lambda: multi.LUMPED,
-    "axon": multi.with_axon,
-    "no-hillock-klt": lambda: multi.with_axon(
-        ais_start=10.0, hillock_klt=False
-    ),
-    "dendrites": multi.with_dendrites,
-}
+GUARDED = [
+    {"ih_density_scale": 2.0},
+    {"ais_cap_scale": 1.5},
+    {"ais_leak_scale": 1.5},
+    {"klt_to_leak": "chord"},
+    {"temperature": 37.0},
+    {"soma_kht_density": 0.2},
+]
+OLD_KEYS = [
+    None,  # the one it had
+    "my-copy",
+    ("dendrites", 1, 2, 3, 4, 5, 6),
+    multi.with_axon().key,
+]
 
 
-@pytest.mark.parametrize("cell", OLD_MORPHS)
-@pytest.mark.parametrize(
-    "setting",
-    [
-        {"ih_density_scale": 2.0},
-        {"ais_cap_scale": 1.5},
-        {"ais_leak_scale": 1.5},
-        {"klt_to_leak": "chord"},
-        {"klt_to_leak": "slope"},
-        {"temperature": 37.0},
-    ],
-    ids=lambda kw: "-".join(map(str, *kw.items())),
-)
-def test_a_pickle_from_main_still_holds_its_settings(cell, setting):
-    """It loaded as if it held none, and took each one twice (#304)."""
-    mem = multi.membrane(-68.0, morph=OLD_MORPHS[cell](), **setting)
-    old = from_main(mem)
-    assert old.morph.applied == mem.morph.applied != multi.Applied()
-    assert old.morph == mem.morph
-    with pytest.raises(ValueError, match="already holds"):
-        multi.membrane(-68.0, morph=old.morph, **setting)
+@pytest.mark.parametrize("key", OLD_KEYS)
+@pytest.mark.parametrize("held", [{}, *GUARDED])
+def test_a_pickle_from_main_takes_no_further_setting(held, key):
+    """It loaded as if it held none, and took each one twice (#304).
+
+    Its key may be another morphology's, so it is not asked.
+    """
+    made = multi.membrane(-68.0, **held).morph
+    if key is not None:
+        made = dataclasses.replace(made, key=key)
+    old = from_main(made)
+    assert old.applied is None and old.key == made.key
+    for setting in GUARDED:
+        with pytest.raises(ValueError, match=r"older msoaxon.*Build it again"):
+            multi.membrane(-68.0, morph=old, **setting)
+    with pytest.raises(ValueError, match="older msoaxon"):
+        multi.membrane(
+            -68.0, morph=multi.membrane(-68.0, morph=old).morph, **GUARDED[0]
+        )
 
 
-@pytest.mark.parametrize("cell", OLD_MORPHS)
-def test_a_pickle_from_main_without_settings_takes_one(cell):
-    morph = OLD_MORPHS[cell]()
+@pytest.mark.parametrize("build", [multi.with_dendrites, multi.with_axon])
+def test_a_pickle_from_main_runs_as_before(build):
+    morph = build()
     old = from_main(morph)
-    assert old.applied == multi.Applied()
-    a = multi.membrane(-68.0, morph=old, ih_density_scale=2.0)
-    np.testing.assert_array_equal(
-        a.morph.g_h,
-        multi.membrane(-68.0, morph=morph, ih_density_scale=2.0).morph.g_h,
-    )
-
-
-def test_a_pickle_from_main_is_read_through_nested_settings():
-    morph = multi.with_dendrites()
-    for setting in (
-        {"dendrite_kht_scale": 2.0, "soma_kht_density": 0.1},
-        {"ih_density_scale": 2.0, "soma_kht_density": 0.2},
-        {"ais_cap_scale": 1.5},
-        {"klt_to_leak": "slope", "ais_leak_scale": 1.2},
+    run = ("EPSG", 1, 2, 30.0, 3, "active-full", 3, -68.0, 1)
+    for knobs in ({}, {"soma_klt_scale": 0.5, "rebalance_rest": True}):
+        a = multi.membrane(-68.0, morph=morph, **knobs)
+        b = multi.membrane(-68.0, morph=old, **knobs)
+        for x, y in zip(
+            multi.mso_axon(*run, mem=a),
+            multi.mso_axon(*run, mem=b, morph=old),
+            strict=True,
+        ):
+            np.testing.assert_array_equal(x, y)
+    # an old membrane beside the morphology it was built for, built again
+    old_mem = from_main(multi.membrane(-68.0, morph=morph))
+    multi.mso_axon(*run, mem=old_mem, morph=morph)
+    # a membrane that already held a setting, pickled with its morphology
+    a = multi.membrane(-68.0, morph=morph, ih_density_scale=2.0)
+    for x, y in zip(
+        multi.mso_axon(*run, mem=a),
+        multi.mso_axon(*run, mem=from_main(a)),
+        strict=True,
     ):
-        morph = multi.membrane(-68.0, morph=morph, **setting).morph
-        assert from_main(morph).applied == morph.applied
-    assert morph.applied == multi.Applied(
-        ih_density_scale=2.0,
-        dendrite_kht_scale=2.0,
-        soma_kht_density=0.2,
-        ais_cap_scale=1.5,
-        ais_leak_scale=1.2,
-        klt_to_leak="slope",
+        np.testing.assert_array_equal(x, y)
+
+
+def test_unknown_settings_stay_unknown():
+    old = from_main(multi.LUMPED)
+    same = [copy.copy(old), copy.deepcopy(old), unpickled(old), from_main(old)]
+    assert all(x.applied is None and x == old for x in same)
+    assert len({old, *same}) == 1
+    assert dataclasses.replace(old, key="mine").applied is None
+    # not the same cell as one that is known to hold none
+    assert old != multi.LUMPED
+    assert multi._contents(old) != multi._contents(multi.LUMPED)
+
+
+def test_a_pickle_from_main_can_be_said_to_hold_nothing():
+    old = from_main(multi.LUMPED)
+    known = dataclasses.replace(old, applied=multi.Applied())
+    assert known == multi.LUMPED
+    a = multi.membrane(-68.0, morph=known, ih_density_scale=2.0)
+    np.testing.assert_array_equal(a.morph.g_h, 2.0 * multi.LUMPED.g_h)
+
+
+def test_describe_says_that_the_settings_are_not_known():
+    old = from_main(multi.membrane(-68.0, ih_density_scale=2.0))
+    said = "morph=<settings not recorded>"
+    for mem in (old, multi.membrane(-68.0, morph=old.morph)):
+        assert said in _dispatch.describe("multi", 3, -68.0, mem)
+    assert said in _dispatch.describe("multi", 3, -68.0, None, old.morph)
+    assert "morph=" not in _dispatch.describe(
+        "multi", 3, -68.0, None, multi.LUMPED
     )
-
-
-@pytest.mark.parametrize(
-    "key", ["my-copy", ("ais", 1), ("axon", 1.0), ("channels", "mine", 2, 0, 1)]
-)
-def test_a_pickle_from_main_with_a_key_of_its_own_is_refused(key):
-    """Nothing in it says what its arrays hold."""
-    a = multi.membrane(-68.0, ih_density_scale=2.0).morph
-    with pytest.raises(ValueError, match="build it again with this version"):
-        from_main(dataclasses.replace(a, key=key))
 
 
 class Noted(multi.Morphology):
@@ -587,6 +606,19 @@ def test_a_subclass_with_slots_is_still_copied(how):
     again = how(noted)
     assert (again.note, again.applied) == ("mine", a.applied)
     np.testing.assert_array_equal(again.cap, a.cap)
+
+
+class Slotted(multi.Morphology):
+    """A subclass that keeps `applied` itself in a slot."""
+
+    __slots__ = ("applied",)
+
+
+@pytest.mark.parametrize("how", [copy.copy, copy.deepcopy, unpickled])
+def test_a_subclass_with_a_slot_for_applied_keeps_it(how):
+    a = multi.membrane(-68.0, ais_cap_scale=1.5).morph
+    fields = {f.name: getattr(a, f.name) for f in dataclasses.fields(a)}
+    assert how(Slotted(**fields)).applied == a.applied
 
 
 @pytest.mark.parametrize(

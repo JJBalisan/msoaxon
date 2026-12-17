@@ -222,7 +222,7 @@ def _floats(values: Iterable[Any]) -> tuple[float, ...]:
     """
     if isinstance(values, str | bytes):
         raise TypeError("a string")
-    values = tuple(values)
+    values = tuple(map(_checks.scalar, values))
     if any(isinstance(x, str | bytes) for x in values):
         raise TypeError("a string among the values")
     return tuple(map(float, values))

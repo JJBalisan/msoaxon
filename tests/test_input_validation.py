@@ -7,6 +7,7 @@ if they are reached, so a passing test also shows that the error arrives
 before any simulation.
 """
 
+import inspect
 import math
 import warnings
 
@@ -809,3 +810,46 @@ def test_klt_lambda_must_be_a_number(bad):
 def test_numpy_scalars_are_numbers():
     for number in (np.float64(-38.0), np.float32(-38.0), np.array(-38.0)):
         assert constants.h_reversal(number) == -38.0
+
+
+ZERO_D = [np.array("4000"), np.array(None)]
+
+
+@pytest.mark.parametrize("bad", ZERO_D)
+@pytest.mark.parametrize("name", ["ceiling", "guess", "rel_tol"])
+def test_searches_look_into_a_0_d_array(no_simulation, name, bad):
+    with pytest.raises(ValueError, match=f"^{name} must be a number, got arr"):
+        coincidence.coincident_threshold(Two(), **{name: bad})
+
+
+def test_fits_look_into_a_0_d_array():
+    """np.array("0.5") was accepted as 0.5."""
+    gate = constants.IH_TWO_GATE_KHURANA_2011
+    with pytest.raises(ValueError, match="^ih_two_gate must be"):
+        multi.membrane(
+            -68.0, ih_two_gate=gate._replace(fast_share=np.array("0.5"))
+        )
+    fit = (np.array("79"), 417.0, -61.5, 800.0)
+    with pytest.raises(ValueError, match="^ih_tau_fit must be four finite"):
+        multi.membrane(-68.0, ih_tau_fit=fit)
+    number = gate._replace(fast_share=np.array(gate.fast_share))
+    assert constants._floats((np.array(0.5), 1)) == (0.5, 1.0)
+    multi.membrane(-68.0, ih_two_gate=number)
+
+
+NUMBERS = [
+    name
+    for name in inspect.signature(multi.membrane).parameters
+    if name not in ("morph", "rebalance_rest", "klt_to_leak", "kht_power")
+    and name not in ("ih_tau_fit", "ih_two_gate", "ih_axon_curve")
+]
+
+
+@pytest.mark.parametrize("bad", ["2", np.array("2"), [1.0]])
+@pytest.mark.parametrize("name", NUMBERS)
+def test_membrane_names_every_setting_that_is_not_a_number(name, bad):
+    kw = {"v0": -68.0, "morph": multi.with_dendrites(), name: bad}
+    if name == "axon_rest":
+        kw["rebalance_rest"] = True
+    with pytest.raises(ValueError, match=f"^{name} must be a number, got"):
+        multi.membrane(**kw)

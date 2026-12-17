@@ -532,8 +532,10 @@ _MEMBRANE_KEY = (
 )
 
 
-def _holding(applied: tuple[tuple[str, Any], ...]) -> str:
+def _holding(applied: tuple[tuple[str, Any], ...] | None) -> str:
     """Names a morphology by the membrane() settings it already holds."""
+    if applied is None:  # multi.Morphology.applied
+        return "<settings not recorded>"
     return f"<holds {', '.join(f'{k}={v!r}' for k, v in applied)}>"
 
 
@@ -573,14 +575,17 @@ def describe(
             else:
                 knobs += f", {name}={tuple(values)}"
         # the settings of this membrane that only its morphology holds
-        own = dict(mem.morph.applied.changed())
+        held = mem.morph.applied
+        own = dict(held.changed()) if held is not None else {}
         for name in ("ais_cap_scale", "ais_leak_scale", "klt_to_leak"):
             value = None if name in dict(given) else own.get(name)
             if value is not None or name == "klt_to_leak":
                 knobs += f", {name}={value!r}"
-        if given:
-            knobs += f", morph={_holding(given)}"
+        if given or held is None:
+            knobs += f", morph={_holding(given if held else None)}"
         parts.append(f"mem=membrane({knobs})")
-    elif morph is not None and morph.applied.changed():
-        parts.append(f"morph={_holding(morph.applied.changed())}")
+    elif morph is not None:
+        given = morph.applied.changed() if morph.applied else None
+        if given or given is None:
+            parts.append(f"morph={_holding(given)}")
     return ", ".join(parts)

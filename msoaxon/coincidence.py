@@ -1093,9 +1093,12 @@ def best_delay(
     and has one minimum over the +-0.5 ms where the inputs overlap.
     Strong or axonal inhibition can give it a second one, or delays at
     which nothing fires (#300), so any source but a PairSource without an
-    `inh` is also checked at GRID_DELAYS delays: one run each, at the
-    threshold found, says whether that delay needs less. If one does, the
-    minimisation is repeated around the lowest. A minimum narrower than
+    `inh` is also checked at GRID_DELAYS delays: one run each, below
+    the threshold found, says whether that delay needs less: at 1 - 2 *
+    rel_tol of it, so that a difference within the tolerance does not
+    count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
+    fraction is left. If one fires, the minimisation is repeated around the
+    lowest. A minimum narrower than
     the grid's spacing (0.05 ms at the default span) can still be missed.
 
     Args:
@@ -1156,8 +1159,8 @@ def best_delay(
         """Whether delay d fires below the best threshold so far."""
         if not np.isfinite(best[1]):
             return True  # only a search can tell
-        # above 0.5 no amplitude is below by more than the tolerance: a probe
-        # that can't fire, so that only its first onset is checked (#280)
+        # above 0.5 that would be negative, so take a tiny amplitude: few
+        # sources fire at it, but its first onset is still checked (#280)
         less = 1 - 2 * rel_tol if rel_tol <= 0.5 else 1e-9
         amp, site = best[1] * less, ("EPSGpair", 1, None)
         run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})

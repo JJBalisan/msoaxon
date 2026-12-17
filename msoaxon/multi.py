@@ -311,7 +311,8 @@ class Morphology:
         medial: As lateral, for the medial dendrite.
         applied: The membrane() settings the arrays already hold, whatever
             the key: a copy keeps them. For a copy given new arrays, see
-            Applied.
+            Applied. None: not known, in a pickle from a version without
+            this record. It runs as before, but takes no further setting.
     """
 
     key: str | tuple[Any, ...]
@@ -336,22 +337,21 @@ class Morphology:
 
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
-    applied: Applied = Applied()
+    applied: Applied | None = Applied()
 
     def __setstate__(self, state: Any) -> None:
-        """Restores a copy or a pickle, also one from before `applied`.
+        """Restores a copy or a pickle.
 
-        Raises:
-            ValueError: If an older pickle's key does not say what its
-                arrays hold (_read_applied).
+        One from before `applied` gets None there: the key looks as if it
+        said what the arrays hold, but a copy may have any key.
         """
         # a subclass with slots has its state in two parts
         parts = state if isinstance(state, tuple) else (state,)
+        fields = {"applied": None}
         for part in parts:
-            for name, value in (part or {}).items():
-                object.__setattr__(self, name, value)
-        if "applied" not in self.__dict__:
-            object.__setattr__(self, "applied", _read_applied(self.key))
+            fields |= part or {}
+        for name, value in fields.items():
+            object.__setattr__(self, name, value)
 
     def __eq__(self, other: object) -> bool:
         """Whether the two were built from the same settings (`key`).
@@ -449,57 +449,6 @@ class Membrane:
 def _blocks(g_m: np.ndarray | None, fits: C.GateFits) -> int:
     """Returns Membrane.blocks for these two fields."""
     return 7 + (g_m is not None) + (fits.two_gate is not None)
-
-
-def _read_applied(key: Any) -> Applied:
-    """Returns what an older version's key says the arrays hold.
-
-    Up to 1.13.0, and on main before #304, the key was the only record:
-    the builders' keys, with membrane()'s settings nested around them.
-
-    Raises:
-        ValueError: If key is not one that those versions built.
-    """
-
-    def number(x: Any) -> bool:
-        return type(x) in (int, float)
-
-    match key:
-        case (
-            "lumped"
-            | ("dendrites", _, _, _, _, _, _)
-            | ("axon", _, _, _, _, _, _, _, _, _)
-            | ("axon", _, _, _, _, _, _, _, _, _, "no hillock KLT")
-        ):
-            return Applied()
-        case ("channels", inner, ih, kht, q10, *rest) if all(
-            map(number, (ih, kht, q10))
-        ):
-            held = _read_applied(inner)
-            held = held._replace(
-                ih_density_scale=held.ih_density_scale * ih,
-                q10_factor=held.q10_factor * q10,
-            )
-            if kht != 0.0:
-                held = held._replace(dendrite_kht_scale=kht)
-            match rest:
-                case []:
-                    return held
-                case [("soma_kht_density", density)] if number(density):
-                    return held._replace(soma_kht_density=density)
-        case ("ais", inner, cap, leak) if number(cap) and number(leak):
-            held = _read_applied(inner)
-            return held._replace(
-                ais_cap_scale=held.ais_cap_scale * cap,
-                ais_leak_scale=held.ais_leak_scale * leak,
-            )
-        case ("klt_to_leak", "chord" | "slope" as kind, inner, _, _, *_):
-            return _read_applied(inner)._replace(klt_to_leak=kind)
-    raise ValueError(
-        "this Morphology was saved by an older msoaxon under a key of its "
-        f"own, {key!r}, so which membrane() settings its arrays hold is not "
-        "known; build it again with this version"
-    )
 
 
 def _same(a: object, b: object) -> bool:
@@ -1195,6 +1144,22 @@ def events_current(
     return np.bincount(k, weights=-i / sa[k], minlength=len(sa))
 
 
+def _held(morph: Morphology, setting: str) -> Applied:
+    """Returns morph.applied, for a membrane() that applies a setting.
+
+    Raises:
+        ValueError: If it is not known (Morphology.applied).
+    """
+    if morph.applied is None:
+        raise ValueError(
+            f"{setting} cannot be applied: morph was saved by an older "
+            "msoaxon, which did not record the settings that its arrays "
+            "already hold. Build it again; or, if you know that they hold "
+            "none, give it applied=multi.Applied() with dataclasses.replace"
+        )
+    return morph.applied
+
+
 def _if_new(arrays: str, setting: str) -> str:
     """Ends a refusal: what to do if morph's arrays don't hold setting."""
     default = Applied._field_defaults[setting]
@@ -1234,9 +1199,10 @@ def _klt_to_leak(
     Raises:
         ValueError: For "slope", if the slope conductance of KLT at v0
             (at v_rest, if given) is not positive (well below E_K), or
-            if morph's leak already holds KLT (#304).
+            if morph's leak already holds KLT or may hold it (#304).
     """
-    if morph.applied.klt_to_leak:
+    held = _held(morph, "klt_to_leak")
+    if held.klt_to_leak:
         raise ValueError(
             "morph already holds klt_to_leak's leak; build from the "
             "original morphology, or pass the first membrane as mem="
@@ -1272,9 +1238,24 @@ def _klt_to_leak(
         morph,
         key=("klt_to_leak", kind, morph.key, v0, *key),
         g_lk=g_lk,
-        applied=morph.applied._replace(klt_to_leak=kind),
+        applied=held._replace(klt_to_leak=kind),
     )
     return np.zeros(morph.n), morph, vlk
+
+
+def _given(morph: Morphology) -> tuple[tuple[str, Any], ...]:
+    """Returns the settings that morph is known to hold already."""
+    return () if morph.applied is None else morph.applied.changed()
+
+
+def _axon_rest(axon_rest: float | None, rebalance_rest: bool) -> float:
+    """Checks membrane()'s axon_rest, and returns the axon's rest [mV]."""
+    if axon_rest is None:
+        return AXON_REST
+    if not rebalance_rest:
+        raise ValueError("axon_rest needs rebalance_rest=True")
+    _checks.check_finite(axon_rest=axon_rest)
+    return float(axon_rest)
 
 
 def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
@@ -1287,6 +1268,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
     Raises:
         ValueError: As membrane() documents.
     """
+    _checks.check_number(**knobs)
     if knobs["dendrite_kht_scale"] != 0.0 and morph.lateral is None:
         raise ValueError(
             "dendrite_kht_scale needs a morphology with dendrites "
@@ -1338,9 +1320,18 @@ def _scale_channels(
     Raises:
         ValueError: If morph already holds a temperature's densities, or
             already holds an h scale and another is asked for: the new
-            membrane's gates or densities would not match it.
+            membrane's gates or densities would not match it. Also if
+            what it holds is not known and anything is asked for.
     """
-    held = morph.applied
+    unchanged = (
+        ih_density_scale == 1.0
+        and dendrite_kht_scale == 0.0
+        and conductance == 1.0
+        and soma_kht_density is None
+    )
+    if unchanged and morph.applied is None:
+        return morph
+    held = _held(morph, "an h or KHT setting or a temperature other than 35 C")
     if held.q10_factor != 1.0:
         raise ValueError(
             "morph already holds a temperature's densities; build from the "
@@ -1352,12 +1343,7 @@ def _scale_channels(
             "morph already holds an ih_density_scale; build from the "
             "original morphology" + _if_new("g_h", "ih_density_scale")
         )
-    if (
-        ih_density_scale == 1.0
-        and dendrite_kht_scale == 0.0
-        and conductance == 1.0
-        and soma_kht_density is None
-    ):
+    if unchanged:
         return morph
     g_h, g_kht = morph.g_h * ih_density_scale, morph.g_kht.copy()
     held = held._replace(
@@ -1632,16 +1618,12 @@ def membrane(
     Warns:
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
-    given = (morph := morph or LUMPED).applied.changed()
+    given = _given(morph := morph or LUMPED)
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
-    if axon_rest is not None and not rebalance_rest:
-        raise ValueError("axon_rest needs rebalance_rest=True")
-    axon_rest = AXON_REST if axon_rest is None else float(axon_rest)
-    if not math.isfinite(axon_rest):
-        raise ValueError(f"axon_rest must be finite, got {axon_rest}")
+    axon_rest = _axon_rest(axon_rest, rebalance_rest)
     if dendrite_klt_scale != 1.0 and morph.lateral is None:
         raise ValueError(
             "dendrite_klt_scale needs a morphology with dendrites "
@@ -1888,12 +1870,13 @@ def _kv7(
             scale that is not finite and > 0.
     """
     names = ("soma_m_density", "ais_m_density", "node_m_density")
+    _checks.check_number(**dict(zip(names, m_density, strict=True)))
     for name, value in zip(names, m_density, strict=True):
         if not (math.isfinite(value) and value >= 0):
             raise ValueError(f"{name} must be finite and >= 0, got {value}")
-    for name, value in zip(
-        ("ais_cap_scale", "ais_leak_scale"), ais_scales, strict=True
-    ):
+    names = ("ais_cap_scale", "ais_leak_scale")
+    _checks.check_number(**dict(zip(names, ais_scales, strict=True)))
+    for name, value in zip(names, ais_scales, strict=True):
         if not (math.isfinite(value) and value > 0):
             raise ValueError(f"{name} must be finite and > 0, got {value}")
     morph = _scale_ais(morph, *map(float, ais_scales))
@@ -1919,11 +1902,12 @@ def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
         morph itself when both are 1, else a copy with its own key.
 
     Raises:
-        ValueError: If morph already holds a scale that is asked for.
+        ValueError: If morph already holds a scale that is asked for, or
+            what it holds is not known.
     """
     if cap == 1.0 and leak == 1.0:
         return morph
-    held = morph.applied
+    held = _held(morph, "an AIS scale")
     for name, array, value in (
         ("ais_cap_scale", "cap", cap),
         ("ais_leak_scale", "g_lk", leak),
@@ -2553,6 +2537,7 @@ def mso_axon(
             # a subclass may have an equality of its own
             _same(getattr(mem.morph, name), getattr(morph, name))
             for name in Morphology.__dataclass_fields__
+            if name != "applied"  # a record, which an old pickle lacks
         )
     ):
         raise ValueError(
