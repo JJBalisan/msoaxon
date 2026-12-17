@@ -3,7 +3,7 @@
 The cases are tests/settings_cases.py's. Native mode has to give the values in
 tests/settings_fixtures.json within the tolerances approved for the same
 quantities in test_parity.py (D8): P1's for a trace, P3a's and P3c's for a
-threshold. A spike's time has none approved yet: see CROSSING_MS. Until the
+threshold; CROSSING_MS is for a spike's time. Until the
 "parity fixtures" workflow has made that file, and for as long as mode="exact"
 exists, the same cases are also compared with a live exact run; that half
 takes a minute or two and runs nightly.
@@ -27,9 +27,8 @@ FIXTURES = pathlib.Path(__file__).with_name("settings_fixtures.json")
 CASES, SEARCHES = settings_cases.CASES, settings_cases.SEARCHES
 TRACE = test_parity.TOLERANCES["P1"]  # mV
 THRESHOLD = test_parity.TOLERANCES["P3a"]
-# When a spike begins or ends [ms]: PROPOSED, NOT APPROVED (JJ decides). Native
-# and exact differ by 0.02 us at most over the 270 crossings of these cases
-# (median 0.0005 us), so 0.1 us is five times the worst
+# When a spike begins or ends [ms]: approved by JJ, 17 Dec 2026. Native and
+# exact differ by 0.02 us at most over the crossings of these cases
 CROSSING_MS = 1e-4
 COMMAND = "uv run scripts/parity_settings.py --out settings_fixtures.json"
 

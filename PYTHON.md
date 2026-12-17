@@ -799,7 +799,7 @@ spike at the AIS and at the last node begins and ends, from every step. The same
 workflow can record them from `mode="exact"` (`scripts/parity_settings.py`) for
 `tests/settings_fixtures.json`. Nothing is recorded yet (`BOOTSTRAP` in
 `settings_cases.py`): for now native is only compared with live exact runs,
-nightly. The 0.1 µs allowed for a spike's time is proposed, not approved.
+nightly. A spike's time may differ by 0.1 µs (JJ, 17 Dec 2026).
 
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
 (`_dv` against `_rhs`, bit for bit), the step-time prefix checks in
