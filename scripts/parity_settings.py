@@ -10,10 +10,13 @@ provenance says where it ran, and tests/test_settings_fixtures.py refuses it.
 
 Once recorded, a value stays: the script only adds the cases that the file in
 tests/ does not have, each batch with the provenance of its own run. So
-it cannot move a reference, and adding a setting cannot either.
+it cannot move a reference, and adding a setting cannot either. Each value is
+kept with a fingerprint of what was run (settings_cases.fingerprint), and the
+script stops if a recorded name now stands for something else.
 """
 
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -24,6 +27,7 @@ from typing import Any
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 COMMITTED = REPO / "tests" / "settings_fixtures.json"
+KEYS = ("definitions", "traces", "searches")
 
 
 def record(old: dict[str, Any], argv: list[str]) -> dict[str, Any]:
@@ -33,16 +37,29 @@ def record(old: dict[str, Any], argv: list[str]) -> dict[str, Any]:
     prov = parity["provenance"](argv)
     prov["command"] = " ".join(["uv run scripts/parity_settings.py", *argv])
     start = time.perf_counter()
-    out = {k: dict(old.get(k, {})) for k in ("traces", "searches")}
+    out = {k: dict(old.get(k, {})) for k in KEYS}
+    changed = [
+        k for k, v in out["definitions"].items() if v != cases["fingerprint"](k)
+    ]
+    if changed:
+        sys.exit(f"recorded for another definition, use new names: {changed}")
     batches = list(old.get("provenance", []))
     added = []
-    for name in cases["CASES"]:
-        if name not in out["traces"]:
-            out["traces"][name] = cases["sample"](name)
-            added.append(name)
-    for name, search in cases["SEARCHES"].items():
-        if name not in out["searches"]:
-            out["searches"][name] = search()
+    runs = {
+        "traces": {
+            k: functools.partial(cases["sample"], k) for k in cases["CASES"]
+        },
+        "searches": cases["SEARCHES"],
+    }
+    for key, todo in runs.items():
+        for name, run in todo.items():
+            if name in out[key]:
+                continue
+            value = run()
+            if wrong := cases["problems"](name, value):
+                sys.exit("\n".join(wrong))
+            out[key][name] = value
+            out["definitions"][name] = cases["fingerprint"](name)
             added.append(name)
     if added:
         wall = round(time.perf_counter() - start, 1)
@@ -52,12 +69,11 @@ def record(old: dict[str, Any], argv: list[str]) -> dict[str, Any]:
 
 def dumps(fixtures: dict[str, Any]) -> str:
     """JSON with one line per case, so that a diff shows what was added."""
-    parts = [f'"provenance": {json.dumps(fixtures["provenance"], indent=1)}']
-    for key in ("traces", "searches"):
-        lines = [
-            f" {json.dumps(k)}: {json.dumps(v)}"
-            for k, v in fixtures[key].items()
-        ]
+    # allow_nan=False: NaN and Infinity are no JSON, and no result either
+    dump = functools.partial(json.dumps, allow_nan=False)
+    parts = [f'"provenance": {dump(fixtures["provenance"], indent=1)}']
+    for key in KEYS:
+        lines = [f" {dump(k)}: {dump(v)}" for k, v in fixtures[key].items()]
         parts.append(f'"{key}": {{\n' + ",\n".join(lines) + "\n}")
     return "{\n" + ",\n".join(parts) + "\n}\n"
 

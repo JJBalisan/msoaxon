@@ -22,6 +22,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import runpy
 import types
 
@@ -66,11 +67,15 @@ def tolerance(check, key):
     return TOLERANCES[key.split("/")[0] if check == "P3" else check]
 
 
-def check_provenance(prov):
+RECORDER = "uv run scripts/parity.py --out parity_fixtures.json"
+
+
+def check_provenance(prov, command=RECORDER):
     """Assert that one check's fixtures come from the parity-fixtures job.
 
     A pull_request run checks out a merge ref, so the event must be
-    workflow_dispatch and the ref main's, recorded in the `github` key.
+    workflow_dispatch and the ref main's, recorded in the `github` key. The
+    commit must be the one that GitHub ran, and command the workflow's.
     """
     assert prov["mode"] == "exact"
     assert prov["tree_clean"]
@@ -81,6 +86,14 @@ def check_provenance(prov):
     )
     assert event == "workflow_dispatch", f"event {event}, not workflow_dispatch"
     assert ref == "refs/heads/main", f"ref {ref}, not refs/heads/main"
+    for key in ("commit", "tree"):
+        sha = str(prov[key])
+        assert re.fullmatch("[0-9a-f]{40}", sha), f"{key} {sha}, no full SHA"
+    sha = prov["github"]["GITHUB_SHA"]
+    assert prov["commit"] == sha, f"commit {prov['commit']}, not {sha}"
+    run = str(prov["github_run"])
+    assert re.fullmatch("[1-9][0-9]*", run), f"github_run {run}, no run id"
+    assert prov["command"] == command, f"command {prov['command']}"
 
 
 def compare_check(check, got, want):
@@ -267,6 +280,10 @@ def test_provenance_records_the_github_event(tmp_path, monkeypatch):
 
 def _good_provenance():
     return {
+        "commit": "0" * 40,
+        "tree": "1" * 40,
+        "command": RECORDER,
+        "github_run": "1",
         "mode": "exact",
         "tree_clean": True,
         "runner_image": {"ImageOS": "ubuntu24"},
@@ -298,6 +315,26 @@ def test_fixtures_from_a_pull_request_or_branch_are_refused(key, value, match):
     bad = _good_provenance()
     bad["github"][key] = value
     with pytest.raises(AssertionError, match=match):
+        check_provenance(bad)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("commit", "2" * 40),
+        ("commit", None),
+        ("commit", "0000000"),
+        ("tree", None),
+        ("tree", "main"),
+        ("github_run", None),
+        ("github_run", ""),
+        ("command", "uv run scripts/parity.py --only P1"),
+        ("command", None),
+    ],
+)
+def test_fixtures_of_another_commit_run_or_command_are_refused(key, value):
+    bad = {**_good_provenance(), key: value}
+    with pytest.raises(AssertionError, match=f"^{key}"):
         check_provenance(bad)
 
 

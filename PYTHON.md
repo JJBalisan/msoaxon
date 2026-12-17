@@ -793,10 +793,13 @@ P1-P4 leave most settings at their defaults. `tests/settings_cases.py` has at
 least one run for each keyword of `multi.membrane`, `with_axon`,
 `with_dendrites`, `two.get_params`, `SynParams` and `Event`, and threshold
 searches for eleven cells; `tests/test_settings_fixtures.py` fails if a keyword has
-none, or if leaving it out does not change the run. The same workflow records
-them from `mode="exact"` (`scripts/parity_settings.py`) for
-`tests/settings_fixtures.json`, which is not there yet. Until it is, native is
-compared with live exact runs, nightly.
+none, or if leaving it out (or one event of a list) does not change the run.
+Of each run it keeps the voltages, every 0.1 ms after an input, and when each
+spike at the AIS and at the last node begins and ends, from every step. The same
+workflow can record them from `mode="exact"` (`scripts/parity_settings.py`) for
+`tests/settings_fixtures.json`. Nothing is recorded yet (`BOOTSTRAP` in
+`settings_cases.py`): for now native is only compared with live exact runs,
+nightly. The 0.1 µs allowed for a spike's time is proposed, not approved.
 
 **Survive any integrator** (Python against Python): `tests/test_settled.py`
 (`_dv` against `_rhs`, bit for bit), the step-time prefix checks in

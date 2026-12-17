@@ -7,12 +7,16 @@ set each of them at least once (test_settings_fixtures.py checks that none is
 missing), so that the results of mode="exact" outlive it (#28, exit
 conditions and D3a).
 
-Add cases, but change none: the committed values belong to these names.
+Add cases, but change none: the committed values belong to these names, and
+fingerprint() tells when a name no longer means what was recorded.
 """
 
 import dataclasses
 import functools
+import hashlib
 import itertools
+import json
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -21,9 +25,16 @@ import numpy as np
 import msoaxon
 from msoaxon import coincidence, models, multi, somatic, synaptic, two
 
-# [ms]; 0 is the rest the run starts from, 4.9 what is left of it just before
-# the input. 8 to 14 ms are past the first spike
-TIMES = (0.0, 2.0, 4.9, 5.2, 5.4, 5.8, 6.5, 8.0, 11.0, 14.0)
+T_END = 15.0  # [ms]
+# True until the first tests/settings_fixtures.json is committed, and set to
+# False in the same commit. While it is True that file must not exist; once it
+# is False the file must, so deleting the file fails the tests.
+BOOTSTRAP = True
+# What counts as a spike in a recording: the AIS (or the second compartment)
+# this far above the soma, as everywhere in msoaxon, and the last node this far
+# above its rest [mV]
+SPIKE_MV = 10.0
+TERMINAL_MV = 60.0
 
 Kw = dict[str, Any]
 
@@ -91,13 +102,13 @@ MEMBRANES: dict[str, Kw] = {
     "m everywhere, 30 C": {
         "soma_m_density": 0.1,
         "ais_m_density": 0.2,
-        "node_m_density": 0.2,
+        "node_m_density": 0.3,
         "temperature": 30.0,
         **REST,
     },
     "ais-cap-and-leak": {
         "ais_cap_scale": 1.5,
-        "ais_leak_scale": 1.5,
+        "ais_leak_scale": 3.0,
         **REST,
     },
     "ais-leak": {"ais_leak_scale": 20.0, **REST},
@@ -199,13 +210,13 @@ PARAMS: dict[str, Kw] = {
     "gm": {"gM1": 500.0, "gM2": 50.0},
     "klt-to-m": {"klt_to_m": True},
     "soma-klt-to-m": {"soma_klt_to_m": True},
-    "jing-2025": {
+    "klt-to-m, larger axon": {
         "klt_to_m": True,
         "axon_cap_scale": 1.5,
-        "axon_leak_scale": 1.5,
+        "axon_leak_scale": 3.0,
     },
     "gkht2": {"gKHT2": 40.0},
-    "gkht2 and gm": {"gKHT2": 20.0, "gM1": 300.0, "gM2": 20.0},
+    "gkht2 and gm": {"gKHT2": 20.0, "gM1": 300.0, "gM2": 30.0},
 }
 
 # --- stimuli and solver settings -------------------------------------------
@@ -332,42 +343,231 @@ def build(case: Case) -> tuple[Callable[..., Any], tuple[Any, ...], Kw]:
     """A case as (mso_axon or two_cpt, its arguments, its keywords)."""
     run = dict(case.run)
     input_node = run.pop("input_node", 1)
-    syn = synaptic.SynParams(t_end=15.0, **case.syn)
-    args = (*case.stim, case.node, case.model_type, 15.0, case.v0)
+    syn = synaptic.SynParams(t_end=T_END, **case.syn)
+    args = (*case.stim, case.node, case.model_type, T_END, case.v0)
     if case.model == "two":
         return msoaxon.two_cpt, (*args, input_node, syn), {**case.knobs, **run}
-    morph = None
-    if case.morph is not None:
-        builder, kw = case.morph
-        morph = getattr(multi, builder)(**kw)
-    mem = multi.membrane(case.v0, morph=morph, **case.knobs)
+    mem = multi.membrane(case.v0, morph=morphology(case), **case.knobs)
     return msoaxon.mso_axon, (*args, input_node, syn), {"mem": mem, **run}
 
 
-def sample(name: str, mode: str | None = None) -> dict[str, Any]:
-    """The end of the run, and the voltages at TIMES.
+def morphology(case: Case) -> multi.Morphology | None:
+    """The morphology a case builds, or None for the default one."""
+    if case.morph is None:
+        return None
+    builder, kw = case.morph
+    return getattr(multi, builder)(**kw)
+
+
+# --- what is kept of a run --------------------------------------------------
+
+
+def columns(case: Case) -> dict[str, int]:
+    """The compartments that are recorded, as columns of the state.
 
     The soma, the AIS (the second compartment of two_cpt) and, in the
     45-compartment model, the axon's last node and a dendrite's end.
     """
+    if case.model == "two":
+        return {"soma": 0, "axon": 1}
+    morph = morphology(case) or multi.LUMPED
+    nodes = [i for i, x in enumerate(morph.labels) if x == "node"]
+    out = {"soma": 0, "axon": 2, "end": max(nodes)}
+    if morph.lateral is not None:
+        out["dendrite"] = int(morph.lateral[-1]) - 1
+    return out
+
+
+def times(case: Case) -> list[float]:
+    """When the voltages are recorded [ms].
+
+    Every 1 ms and just before the usual onset, and every 0.1 ms for 1.5 ms
+    after each onset and the end of a step; every 0.2 ms during an input that
+    goes on. The spikes have their own times besides (crossings).
+    """
+    kind, start, stop, _ = case.stim
+    if kind == "Events":
+        onsets = [e.t for e in case.syn["events"]]
+    else:
+        onsets = [start, stop]
+    tenths = {10 * i for i in range(int(T_END))} | {49}
+    if kind in ("Synaptic", "SynapticPair", "sine"):
+        tenths |= set(range(round(10 * start), round(10 * stop), 2))
+    for onset in onsets:
+        first = math.floor(10 * onset)
+        tenths |= set(range(first, first + 16))
+    return [i / 10 for i in sorted(tenths) if 0 <= i < 10 * T_END]
+
+
+def _crossings(t: Any, v: Any, level: float) -> dict[str, list[float]]:
+    """When v passes level, rising and falling [ms]: between steps, a line."""
+    above = v >= level
+    out = {}
+    for key, at in (
+        ("up", np.flatnonzero(~above[:-1] & above[1:])),
+        ("down", np.flatnonzero(above[:-1] & ~above[1:])),
+    ):
+        part = (level - v[at]) / (v[at + 1] - v[at])
+        out[key] = (t[at] + part * (t[at + 1] - t[at])).tolist()
+    return out
+
+
+def summary(case: Case, t: Any, x: Any) -> dict[str, Any]:
+    """What is recorded of a run.
+
+    Returns:
+        t_last, the end of the run [ms]; v, the voltage of each of columns()
+        at times(), as far as the run went [mV]; and crossings, from every
+        step of the run: when the spike (SPIKE_MV) and the last node's
+        (TERMINAL_MV) begin and end [ms]. A run that stops on its spike ends
+        at a crossing, or a rounding error before it: t_last has that one.
+    """
+    cols = columns(case)
+    at = [s for s in times(case) if s <= t[-1]]
+    levels = {"spike": (x[:, cols["axon"]] - x[:, 0], SPIKE_MV)}
+    if "end" in cols:
+        end = x[:, cols["end"]]
+        levels["terminal"] = (end, float(end[0]) + TERMINAL_MV)
+    crossings = {k: _crossings(t, v, level) for k, (v, level) in levels.items()}
+    if "stop_on_spike" in case.run:
+        crossings["spike"] = {
+            k: [s for s in v if s < t[-1] - 1e-6]
+            for k, v in crossings["spike"].items()
+        }
+    return {
+        "t_last": float(t[-1]),
+        # 1e-5 mV is 1/500 of the tolerance, and keeps the file small
+        "v": {
+            k: [round(float(v), 5) for v in np.interp(at, t, x[:, col])]
+            for k, col in cols.items()
+        },
+        "crossings": {
+            k: {way: [round(s, 7) for s in v] for way, v in ways.items()}
+            for k, ways in crossings.items()
+        },
+    }
+
+
+def sample(name: str, mode: str | None = None) -> dict[str, Any]:
+    """Runs a case and returns its summary."""
     case = CASES[name]
     fn, args, kw = build(case)
-    t, x = fn(*args, **kw, mode=mode)
-    columns = {"soma": 0, "axon": 1}
-    if case.model == "multi":
-        morph = kw["mem"].morph
-        columns = {
-            "soma": 0,
-            "axon": 2,
-            "end": max(i for i, x in enumerate(morph.labels) if x == "node"),
+    return summary(case, *fn(*args, **kw, mode=mode))
+
+
+def _finite(values: Any) -> bool:
+    """Whether values is a list of finite floats."""
+    return isinstance(values, list) and all(
+        isinstance(v, float) and math.isfinite(v) for v in values
+    )
+
+
+def problems(name: str, value: Any) -> list[str]:
+    """What is wrong with the form of a recorded value; runs nothing.
+
+    Args:
+        name: A case or a search.
+        value: What sample(name) or the search gave, or a file holds for it.
+    """
+    if name in SEARCHES:
+        good = _finite([value]) and value > 0
+        return [] if good else [f"{name}: {value} is no threshold"]
+    case = CASES[name]
+    if not isinstance(value, dict) or set(value) != {
+        "t_last",
+        "v",
+        "crossings",
+    }:
+        return [f"{name}: not t_last, v and crossings"]
+    last = value["t_last"]
+    if not _finite([last]):
+        return [f"{name}: t_last is {last}"]
+    out = []
+    stops = "stop_on_spike" in case.run
+    if not (0 < last < T_END if stops else last == T_END):
+        out.append(f"{name}: the run ended at {last} ms")
+    cols = columns(case)
+    if list(value["v"]) != list(cols):
+        out.append(f"{name}: {list(value['v'])}, not {list(cols)}")
+    count = sum(s <= last for s in times(case))
+    for key, v in value["v"].items():
+        if not _finite(v):
+            out.append(f"{name}: {key} has a value that is no finite number")
+        elif len(v) != count:
+            out.append(f"{name}: {key} has {len(v)} values, not {count}")
+    kinds = ["spike", *(["terminal"] if "end" in cols else [])]
+    if list(value["crossings"]) != kinds:
+        out.append(f"{name}: crossings of {list(value['crossings'])}")
+    for key, ways in value["crossings"].items():
+        if list(ways) != ["up", "down"] or not all(map(_finite, ways.values())):
+            out.append(f"{name}: {key} has a crossing that is no finite number")
+            continue
+        up, down = ways["up"], ways["down"]
+        both = [s for pair in itertools.zip_longest(up, down) for s in pair]
+        both = [s for s in both if s is not None]
+        # a run starts below both levels, so the first crossing goes up
+        if not 0 <= len(up) - len(down) <= 1 or both != sorted(set(both)):
+            out.append(f"{name}: {key} goes up at {up} and down at {down}")
+    return out
+
+
+# --- what a name stands for -------------------------------------------------
+
+
+def _plain(x: Any) -> Any:
+    """x as JSON data, with the settings of the library's classes by name.
+
+    A field that has its default is left out, so that a new field does not
+    change what is there. Nine digits, since a computed setting (a jittered
+    onset, say) may differ in its last one between platforms.
+    """
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        fields = {f.name: f for f in dataclasses.fields(x)}
+        given = {k: _plain(getattr(x, k)) for k in fields}
+        default = {k: _plain(f.default) for k, f in fields.items()}
+        return {k: v for k, v in given.items() if v != default[k]}
+    if isinstance(x, dict):
+        return {str(k): _plain(v) for k, v in x.items()}
+    if isinstance(x, tuple | list | np.ndarray):
+        return [_plain(v) for v in x]
+    if isinstance(x, bool | np.bool_):
+        return bool(x)
+    if isinstance(x, int | np.integer):
+        return _plain(float(x))
+    if isinstance(x, float):
+        return f"{x:.9g}"
+    return x if x is None or isinstance(x, str) else f"<{type(x).__name__}>"
+
+
+def definition(name: str) -> dict[str, Any]:
+    """Everything a name stands for, with the presets as numbers."""
+    if name in SEARCHES:
+        search = SEARCHES[name]
+        cell, *args = search.args
+        return {
+            "search": search.func.__name__,
+            "model": type(cell).__name__,
+            "cell": _plain(cell),
+            "args": _plain(args),
+            "keywords": _plain(search.keywords),
         }
-        if morph.lateral is not None:
-            columns["dendrite"] = int(morph.lateral[-1]) - 1
-    times = [s for s in TIMES if s <= t[-1]]
-    return {"t_last": float(t[-1])} | {
-        key: [float(v) for v in np.interp(times, t, x[:, col])]
-        for key, col in columns.items()
+    case = CASES[name]
+    given = {
+        f.name: _plain(getattr(case, f.name)) for f in dataclasses.fields(case)
     }
+    levels = {"spike": SPIKE_MV, "terminal": TERMINAL_MV, "t_end": T_END}
+    return {
+        **given,
+        "columns": columns(case),
+        "times": _plain(times(case)),
+        "levels": _plain(levels),
+    }
+
+
+def fingerprint(name: str) -> str:
+    """A hash of definition(name); a recorded value is kept with it."""
+    text = json.dumps(definition(name), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 # --- threshold searches through the new API ---------------------------------
@@ -383,13 +583,13 @@ CELLS: dict[str, models.Cell] = {
     "multi/dendrites": models.Multi(morph=multi.with_dendrites()),
     **{
         f"two/{name}": models.Two(params=PARAMS[name])
-        for name in ("scott-2010-na", "gkht2", "gm", "jing-2025")
+        for name in ("scott-2010-na", "gkht2", "gm", "klt-to-m, larger axon")
     },
 }
 INHIBITED = synaptic.PairSource(
     pre=((-2.0, 15.0),), inh=synaptic.Inhibition(dt=-0.2, g=20.0)
 )
-SEARCHES: dict[str, Callable[[], float]] = {
+SEARCHES: dict[str, functools.partial[float]] = {
     f"{cell}/{search}": functools.partial(fn, CELLS[cell], *args, **kw)
     for cell in CELLS
     for search, fn, args, kw in (
