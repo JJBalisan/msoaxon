@@ -229,3 +229,22 @@ def test_the_error_survives_a_worker_process():
     assert "rebalance_rest" in str(again)
     _bisect.check_quiet_prefix(9.99, 10.0, 5.0)
     _bisect.check_quiet_prefix(-np.inf, 10.0, 5.0)  # no stretch to look at
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_delay_only_the_grid_tries_is_checked(mode, monkeypatch):
+    """lowest_threshold's extra probes skipped the check (#300)."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+
+    def events(delay, amp):
+        if delay == 0.5:  # late and tiny: only the cell's own spike is left
+            return (synaptic.Event(5.0, 1, amp * 1e-3),)
+        return (synaptic.ipsg(0.0, 100.0, 3), synaptic.Event(5.0, 1, amp))
+
+    # a threshold for every delay: only the probes run (exact mode is slow)
+    monkeypatch.setattr(coincidence, "threshold", lambda *a, **kw: 106.3)
+    monkeypatch.setattr(coincidence, "GRID_DELAYS", 3)
+    with pytest.raises(_bisect.FiresWithoutInputError):
+        coincidence.lowest_threshold(
+            models.Multi(v0=-55.0), events=events, criterion=6.0, rel_tol=0.01
+        )

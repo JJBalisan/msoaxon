@@ -41,6 +41,7 @@ import numpy as np
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -121,7 +122,15 @@ def sample_times(
 
     Returns:
         The sample times, cycles * STEPS_PER_CYCLE of them.
+
+    Raises:
+        ValueError: If f is not > 0 or settle not >= 0, one of them is
+            not finite, or cycles is not a whole number >= 1.
     """
+    _checks.check_finite(f=f, settle=settle)
+    _bisect.check_positive("f", f)
+    _checks.check_not_negative(settle=settle)
+    cycles = _checks.count("cycles", cycles)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -163,15 +172,14 @@ def impedance(
         current.
 
     Raises:
-        ValueError: If f, amp, settle or cycles is not positive.
+        ValueError: If f, amp or settle is not positive and finite, or
+            cycles is not a whole number >= 1.
     """
-    for name, value in (
-        ("f", f),
-        ("amp", amp),
-        ("settle", settle),
-        ("cycles", cycles),
-    ):
-        _bisect.check_positive(name, value)
+    _bisect.check_positive("f", f)
+    _bisect.check_positive("amp", amp)
+    cycles = _checks.count("cycles", cycles)
+    if not settle > 0:  # an infinite one is an infinite t_end to the model
+        raise ValueError(f"settle must be > 0, got {settle!r}")
     period = 1000.0 / f
     t0 = START + settle
     t_end = t0 + cycles * period
@@ -236,11 +244,13 @@ def sine_threshold(
         `ceiling` spikes.
 
     Raises:
-        ValueError: If f or dur is not positive.
+        ValueError: If f, dur, rel_tol or guess is not positive and
+            finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("f", f)
-    _bisect.check_positive("dur", dur)
+    if not dur > 0:  # an infinite one is an infinite t_end to the model
+        raise ValueError(f"dur must be > 0, got {dur!r}")
     stop = START + dur
     t_end = stop + TAIL
     syn = synaptic.SynParams(t_end=t_end, f=f)
@@ -275,6 +285,9 @@ def _threshold(
     Returns:
         The threshold, or inf if nothing up to `ceiling` spikes.
     """
+    _bisect.check_positive("rel_tol", rel_tol)
+    _bisect.check_positive("guess", guess)
+    _checks.check_finite_or_inf(ceiling=ceiling)
     model, stim, start, stop = run
     node, t_end, v0, syn = where
     args = (model, stim, start, stop, guess, node, t_end, v0, 1, syn)
@@ -306,7 +319,16 @@ def epsg_train(rate: float, dur: float = DUR, node: int = 1) -> tuple:
     Returns:
         A tuple of synaptic.Event, each of peak 1 nS (the `I` of the
         run scales them).
+
+    Raises:
+        ValueError: If rate is not > 0 or dur not >= 0, one of them is
+            not finite, or node (the new name's input_node) is not a
+            whole number.
     """
+    _checks.check_finite(rate=rate, dur=dur)
+    _bisect.check_positive("rate", rate)
+    _checks.check_not_negative(dur=dur)
+    node = _checks.whole("input_node", node)
     n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
     return tuple(
         synaptic.Event(START + k * 1000.0 / rate, node, 1.0) for k in range(n)
@@ -347,7 +369,8 @@ def epsg_train_threshold(
         up to `ceiling` spikes.
 
     Raises:
-        ValueError: If rate or dur is not positive.
+        ValueError: If rate, dur, rel_tol or guess is not positive and
+            finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rate", rate)
@@ -431,9 +454,16 @@ def scan(
         second pass ran), and every run, sorted by frequency (values
         are fn's results). If no run has a finite key (nothing fired
         at any frequency), f_best is nan and at_edge True.
+
+    Raises:
+        ValueError: If freqs is empty, falls anywhere or is not finite,
+            or n_fine is not a whole number >= 0.
     """
     kw = kw or {}
     freqs = np.asarray(freqs, dtype=float)
+    _checks.check_all_finite("freqs", freqs)  # before the first run
+    _checks.check_increasing("freqs", freqs)
+    n_fine = _checks.count("n_fine", n_fine, 0)
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, model, float(f), kw) for f in fs]

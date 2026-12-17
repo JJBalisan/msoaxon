@@ -46,6 +46,7 @@ from scipy import optimize
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -62,6 +63,7 @@ START = _common.START
 T_END = _common.T_END
 # spike = axon rises this far above soma (as in the EPSGpair sweeps)
 FACTOR = _common.FACTOR
+GRID_DELAYS = 21  # best_delay's check for a lower minimum, with inhibition
 HEIGHT_AT = 2.0  # spike_height's run, as a multiple of the 10 mV threshold
 HEIGHT_REL_TOL = 1e-3  # that threshold's tolerance: the height is flat there
 
@@ -229,7 +231,9 @@ def _source(
         events; or a PairSource with an Inhibition.
 
     Raises:
-        ValueError: If events is given together with dt_inh or inh.
+        ValueError: If events is given together with dt_inh or inh, or
+            a value of the IPSG is not finite or a compartment not a
+            whole number (here, before a Relative criterion's runs).
     """
     if dt_inh is None and inh is None:
         return None if events is None else synaptic.as_source(events)
@@ -237,8 +241,31 @@ def _source(
         raise ValueError("give events or dt_inh / inh, not both")
     inh = inh or synaptic.Inhibition()
     if dt_inh is not None:
+        _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
+    _checks.check_finite(
+        **{f"inh.{name}": getattr(inh, name) for name in ("dt", "g", "e_rev")}
+    )
+    _checks.check_all_finite("inh.tau", inh.tau)
+    _checks.whole("inh.node", inh.node)
+    node = _checks.whole("input_node", node)
+    if node2 is not None:
+        node2 = _checks.whole("input_node2", node2)
     return synaptic.PairSource(tau=tuple(tau), node=node, node2=node2, inh=inh)
+
+
+def _check_source(source: synaptic.Source | None, t_end: float = T_END) -> None:
+    """Rejects a source whose every run the models would refuse.
+
+    For the searches, before a Relative criterion measures its spike. A
+    source of the caller's own is not called here: it may count or draw.
+
+    Raises:
+        ValueError: See synaptic.check_events (but for the number of
+            compartments, which the runs check).
+    """
+    if type(source) in (synaptic.Fixed, synaptic.PairSource):
+        synaptic.check_events(source(0.0, 1.0), None, t_end)
 
 
 def _check_site(
@@ -250,7 +277,7 @@ def _check_site(
     events: synaptic.EventsLike | None = None,
     criterion: Criterion = FACTOR,
 ) -> None:
-    """Rejects a stimulus site the call would ignore (#281).
+    """Rejects a stimulus no delay applies to, or a site it ignores (#281).
 
     dt_inh and inh build their own pair of EPSGs, at input_node and
     input_node2, in place of `stim`. An explicit "EPSGpair" cannot be told
@@ -268,8 +295,9 @@ def _check_site(
             this site.
 
     Raises:
-        ValueError: If stim is given with dt_inh or inh, or input_node2
-            where nothing uses it.
+        ValueError: If stim is given with dt_inh or inh, is not a pair
+            of EPSGs where it is run, or input_node2 is given where
+            nothing uses it.
     """
     if dt_inh is not None or inh is not None:
         if stim != "EPSGpair":
@@ -278,14 +306,15 @@ def _check_site(
                 "their own pair of EPSGs: leave stim out (input_node2 puts "
                 "the second EPSG at another site)"
             )
-    elif (
-        input_node2 is not None
-        and events is not None
-        and not isinstance(criterion, Relative)
-    ):
+    elif events is not None and not isinstance(criterion, Relative):
+        if input_node2 is not None:
+            raise ValueError(
+                f"input_node2={input_node2} does not apply with events, which "
+                "bring their own compartments"
+            )
+    elif stim not in ("EPSGpair", "EPSGbilateral"):
         raise ValueError(
-            f"input_node2={input_node2} does not apply with events, which "
-            "bring their own compartments"
+            f'stim must be "EPSGpair" or "EPSGbilateral", got {stim!r}'
         )
     elif input_node2 is not None and stim != "EPSGbilateral":
         raise ValueError(
@@ -362,16 +391,20 @@ def threshold(
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
-            (checked before any run, a Relative criterion's included),
-            if input_node2 is given without stim "EPSGbilateral" or
-            where events replace it, or if events is a plain tuple and
-            delay is not 0.
+            and finite (checked before any run, a Relative criterion's
+            included), delay is not finite, ceiling is nan, stim is not
+            a pair of EPSGs, input_node2
+            is given without stim "EPSGbilateral" or where events replace
+            it, or events is a plain tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
+    _checks.check_finite(delay=delay)
+    _checks.check_finite_or_inf(ceiling=ceiling)
     _check_site(stim, input_node2, events=events, criterion=criterion)
     source = _source(events)
+    _check_source(source)
     _check_delay(source, delay)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = resolve_criterion(
@@ -433,6 +466,7 @@ def threshold(
             node,
             v0,
             model_kw.get("mem"),
+            model_kw.get("morph"),
             delay=delay,
             stim=stim,
             input_node=input_node,
@@ -540,7 +574,8 @@ def calibrate_gna2(
         The gNa2 found and the threshold there.
 
     Raises:
-        ValueError: If target, rel_tol or ceiling is not > 0, ceiling is
+        ValueError: If target, rel_tol or ceiling is not > 0 and finite,
+            or delay or the bracket is not finite, ceiling is
             not above target, the bracket is not 0 < low < high, samples
             is not an int >= 2, model_kw has gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
@@ -553,11 +588,13 @@ def calibrate_gna2(
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
     ceiling = 4.0 * target if ceiling is None else ceiling
+    _checks.check_number(ceiling=ceiling)
     if not ceiling > target:
         raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
     lo, hi = bracket
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+    _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
     if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
         raise ValueError(f"samples must be an int >= 2, got {samples!r}")
     model_kw = dict(model_kw or {})
@@ -708,16 +745,18 @@ def threshold_curve(
             a plain tuple and a delay is not 0.
     """
     _bisect.check_positive("rel_tol", rel_tol)
+    _checks.check_all_finite("delays", delays)
     _check_site(stim, input_node2, events=events, criterion=criterion)
+    source = _source(events)
+    _check_source(source)
+    for d in delays:
+        _check_delay(source, float(d))
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     site["criterion"] = resolve_criterion(
         criterion, model, node, v0, epsg_tau, model_kw or {}, **site
     )
-    if events is not None:  # the site was the criterion's alone
-        events = synaptic.as_source(events)
-        site = {"criterion": site["criterion"], "events": events}
-        for d in delays:
-            _check_delay(events, float(d))
+    if source is not None:  # the site was the criterion's alone
+        site = {"criterion": site["criterion"], "events": source}
     tasks = [
         (
             (
@@ -775,10 +814,14 @@ def half_width(
 
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
-            threshold has no crossing on the rising curve).
+            threshold has no crossing on the rising curve), a delay is
+            not finite, delays is empty or falls anywhere, or thresholds
+            is not one value per delay. Thresholds and margin may be inf.
     """
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
+    _checks.check_all_finite("delays", delays)
+    _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
         np.asarray(delays, float),
         np.asarray(thresholds, float),
@@ -799,12 +842,14 @@ def half_width(
 
 
 def _check_max_delay(max_delay: float) -> None:
-    """Raises ValueError unless max_delay is finite.
+    """Raises ValueError unless max_delay is finite and >= 0.
 
-    The searches halve from it, so from inf they never end (#278).
+    The searches halve from it, so from inf they never end (#278), and
+    from a negative one they gave a negative width (#281).
     """
-    if not math.isfinite(max_delay):
-        raise ValueError(f"max_delay must be finite, got {max_delay!r}")
+    _checks.check_finite(max_delay=max_delay)
+    if max_delay < 0:
+        raise ValueError(f"max_delay must be >= 0, got {max_delay!r}")
 
 
 @_deprecate.renamed("coincidence.coincidence_window")
@@ -887,10 +932,13 @@ def window(
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
             > 0 when th0 is searched for, or max_delay is not finite
-            (checked before any run), if threshold0 is given with events,
-            dt_inh or inh, or if an argument would be ignored: a stim
-            other than "EPSGpair" with dt_inh or inh, or input_node2 with
-            neither them nor "EPSGbilateral", or with events.
+            and >= 0 (checked before any run), if threshold0 is not > 0
+            (inf and nan give a nan width) or is given
+            with events, dt_inh or inh, if stim is not a pair of EPSGs,
+            or if an argument would be
+            ignored: a stim other than "EPSGpair" with dt_inh or inh, or
+            input_node2 with neither them nor "EPSGbilateral", or with
+            events.
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
@@ -923,6 +971,8 @@ def window(
         return edges.width, edges.th0
     if threshold0 is None:
         _bisect.check_positive("rel_tol", rel_tol)
+    elif threshold0 <= 0:
+        raise ValueError(f"threshold0 must be > 0, got {threshold0!r}")
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = resolve_criterion(
         criterion,
@@ -1039,8 +1089,17 @@ def best_delay(
     """Finds the delay where an event source's threshold is lowest.
 
     A bounded scalar minimisation of threshold() over delay (Brent's
-    method, scipy), to delay_tol. The curve is smooth and has one
-    minimum over the +-0.5 ms where the inputs overlap.
+    method, scipy), to delay_tol. Without inhibition the curve is smooth
+    and has one minimum over the +-0.5 ms where the inputs overlap.
+    Strong or axonal inhibition can give it a second one, or delays at
+    which nothing fires (#300), so any source but a PairSource without an
+    `inh` is also checked at GRID_DELAYS delays: one run each, below
+    the threshold found, says whether that delay needs less: at 1 - 2 *
+    rel_tol of it, so that a difference within the tolerance does not
+    count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
+    fraction is left. If one fires, the minimisation is repeated around the
+    lowest. A minimum narrower than
+    the grid's spacing (0.05 ms at the default span) can still be missed.
 
     Args:
         model: "multi" or "two".
@@ -1055,9 +1114,20 @@ def best_delay(
         criterion: The spike criterion (see threshold()).
 
     Returns:
-        (delay, threshold) at the minimum; (nan, inf) if the threshold
-        at delay 0 is not finite.
+        (delay, threshold) at the minimum; (nan, inf) if nothing fires at
+        any delay tried (without inhibition: at delay 0).
+
+    Raises:
+        ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
+            not > 0 and finite (checked before any run); see also
+            threshold().
     """
+    _checks.check_finite(span=span)
+    _checks.check_not_negative(span=span)
+    _bisect.check_positive("delay_tol", delay_tol)
+    _bisect.check_positive("rel_tol", rel_tol)
+    source = _source(events)
+    _check_source(source)
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
 
     def th(d: float) -> float:
@@ -1070,18 +1140,42 @@ def best_delay(
             model_kw,
             rel_tol,
             criterion=factor,
-            events=events,
+            events=source,
         )
 
-    if not np.isfinite(th(0.0)):
-        return np.nan, np.inf
-    res = optimize.minimize_scalar(
-        th,
-        bounds=(-span, span),
-        method="bounded",
-        options={"xatol": delay_tol},
-    )
-    return float(res.x), float(res.fun)
+    def refine(lo: float, hi: float) -> tuple[float, float]:
+        res = optimize.minimize_scalar(
+            th, bounds=(lo, hi), method="bounded", options={"xatol": delay_tol}
+        )
+        return float(res.x), float(res.fun)
+
+    best = refine(-span, span) if np.isfinite(th(0.0)) else (np.nan, np.inf)
+    if source is None or (
+        type(source) is synaptic.PairSource and source.inh is None
+    ):
+        return best
+
+    def lower(d: float) -> bool:
+        """Whether delay d fires below the best threshold so far."""
+        if not np.isfinite(best[1]):
+            return True  # only a search can tell
+        # above 0.5 that would be negative, so take a tiny amplitude: few
+        # sources fire at it, but its first onset is still checked (#280)
+        less = 1 - 2 * rel_tol if rel_tol <= 0.5 else 1e-9
+        amp, site = best[1] * less, ("EPSGpair", 1, None)
+        run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
+        # each delay may move the first onset, so each is checked (#280)
+        return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
+
+    found = best
+    for d in np.linspace(-span, span, GRID_DELAYS).tolist():
+        if lower(d):
+            best = min(best, (d, th(d)), key=lambda at: at[1])
+    if best is found:
+        return best
+    step = 2 * span / (GRID_DELAYS - 1)
+    near = refine(max(best[0] - step, -span), min(best[0] + step, span))
+    return min(best, near, key=lambda at: at[1])
 
 
 @_deprecate.renamed("coincidence.coincidence_window_edges")
@@ -1137,14 +1231,23 @@ def window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0, or
-            max_delay is not finite.
+        ValueError: If margin, delay_tol or rel_tol is not > 0,
+            max_delay is not finite and >= 0, the threshold of a
+            reference is not > 0 (inf and nan give nan edges), or its
+            delay is not finite where its threshold is.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
-    source = synaptic.as_source(events)
+    if reference is not None:
+        if reference[1] <= 0:
+            raise ValueError(f"reference[1] must be > 0, got {reference[1]!r}")
+        if math.isfinite(reference[1]):
+            # best_delay gives (nan, inf) where nothing fires
+            _checks.check_finite(**{"reference[0]": reference[0]})
+    source = _source(events)
+    _check_source(source)
     model_kw = model_kw or {}
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     best, th0 = reference or best_delay(
@@ -1236,7 +1339,9 @@ def trial_spikes(
 
     Raises:
         ValueError: If an event list is empty or an event is out of
-            range (see synaptic.check_events), before it runs.
+            range (see synaptic.check_events). Each list is checked just
+            before it runs (in native mode with its group of 16), after
+            a Relative criterion's own runs, not all beforehand.
     """
     model_kw = model_kw or {}
     factor = resolve_criterion(criterion, model, node, v0, model_kw=model_kw)
@@ -1378,10 +1483,21 @@ def probability_trials(
         An array with the fraction of trials that spiked, per delay.
 
     Raises:
-        ValueError: If a stim other than "EPSGpair" is given with dt_inh
-            or inh, or input_node2 with neither them nor "EPSGbilateral",
-            or with events.
+        ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
+            is not finite, one of the last three is negative, or
+            n_trials is not a whole number >= 1 (checked before any
+            run), if stim is not a pair of EPSGs, a stim other than
+            "EPSGpair" is given with dt_inh or inh, or input_node2 with
+            neither them nor "EPSGbilateral", or with events.
     """
+    _checks.check_all_finite("delays", delays)
+    _checks.check_finite(
+        amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
+    )
+    _checks.check_not_negative(
+        amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
+    )
+    n_trials = _checks.count("n_trials", n_trials)
     _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
@@ -1456,6 +1572,9 @@ def _probability_events(
         _check_delay(source, float(d))
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
+            events = source(float(d), amp)
+            # before the clip at 0, which makes an onset at -inf valid
+            _checks.check_all_finite("event onsets", [e.t for e in events])
             trials.append(
                 tuple(
                     dataclasses.replace(
@@ -1471,9 +1590,10 @@ def _probability_events(
                             0.0,
                         ),
                     )
-                    for e in source(float(d), amp)
+                    for e in events
                 )
             )
+            synaptic.check_events(trials[-1], None, T_END)
     hits = trial_spikes(
         model,
         trials,
@@ -1598,6 +1718,13 @@ def spike_height(
     _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
+    # whole before they enter the key
+    node = _checks.whole("node", node)
+    site |= {
+        name: _checks.whole(name, value)
+        for name, value in site.items()
+        if name != "stim" and value is not None
+    }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
     if key in _HEIGHTS:
         return _HEIGHTS[key]
@@ -1619,7 +1746,12 @@ def spike_height(
         ) from e
     if not np.isfinite(th):
         config = _dispatch.describe(
-            model, node, v0, model_kw.get("mem"), **site
+            model,
+            node,
+            v0,
+            model_kw.get("mem"),
+            model_kw.get("morph"),
+            **site,
         )
         raise ValueError(
             f"coincidence.spike_height({config}): no EPSG pair up to the "
@@ -1739,7 +1871,8 @@ def bilateral_probability(
     4 fibres of 37 nS per side with a 0.32 ms Gaussian jitter (the
     excitatory jitter Myoga et al 2014 used for their probability
     curves). One seeded generator draws everything, so a seed reproduces
-    the result whatever the worker count.
+    the result whatever the worker count. A trial in which no fibre
+    releases runs without input (#301).
 
     Args:
         model: "multi" or "two".
@@ -1761,11 +1894,20 @@ def bilateral_probability(
 
     Returns:
         An array of spike probabilities, shape (repeats, len(delays)).
+
+    Raises:
+        ValueError: If a delay or a drive argument is not finite, or
+            n_trials or repeats is not a whole number >= 1 (checked
+            before any run; see synaptic.fibre_events).
     """
+    _checks.check_all_finite("delays", delays)
+    n_trials = _checks.count("n_trials", n_trials)
+    repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     rng = np.random.default_rng(seed)
+    silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = [
-        synaptic.bilateral_events(float(d), rng, **drive)
+        synaptic.bilateral_events(float(d), rng, **drive) or silent
         for _ in range(repeats)
         for d in delays
         for _ in range(n_trials)
@@ -1817,7 +1959,12 @@ def fibre_window_trials(
         (probability, summaries): probability of shape (repeats,
         len(delays)), and measure.curve_summary of each repeat's curve
         against the delays.
+
+    Raises:
+        ValueError: If delays is empty or falls anywhere; see also
+            bilateral_probability().
     """
+    _checks.check_increasing("delays", delays)
     prob = bilateral_probability(
         model,
         delays,
@@ -1869,9 +2016,14 @@ def itd_sweep(
         (probability, summary): the spike probability at each ITD and
         measure.curve_summary of the curve (its peak, half-width,
         centre and centroid).
+
+    Raises:
+        ValueError: If itds is empty or falls anywhere; see also
+            bilateral_probability().
     """
     if itds is None:
         itds = np.round(np.linspace(-0.5, 0.5, 11), 4)
+    _checks.check_increasing("itds", itds)
     prob = bilateral_probability(
         model,
         itds,
@@ -1930,13 +2082,23 @@ def prepulse_thresholds(
         (th0, thresholds): the pair's threshold amplitude with no
         pre-pulse, and with each pre-pulse (so the rise, in nS, is
         thresholds - th0).
+
+    Raises:
+        ValueError: If rel_tol is not > 0 and finite, a pre_dt, g_pre or
+            delay is not finite, or a pre-pulse is before 0 ms (checked
+            before any run).
     """
-    factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
+    _bisect.check_positive("rel_tol", rel_tol)
+    _checks.check_all_finite("pre_dts", pre_dts)
+    _checks.check_finite(g_pre=g_pre, delay=delay)
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
         for dt in pre_dts
     ]
     sources.insert(0, synaptic.PairSource(tau=tuple(epsg_tau)))
+    for source in sources:
+        _check_source(source)
+    factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     tasks = [
         (
             (model, delay, node, v0, tuple(epsg_tau), model_kw or {}, rel_tol),

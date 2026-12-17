@@ -457,3 +457,27 @@ def test_somatic_search_takes_an_event_list():
 
 def test_somatic_step_is_unchanged_without_events():
     assert somatic.fires("two", 4000.0) and not somatic.fires("two", 3000.0)
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["native", pytest.param("exact", marks=pytest.mark.exact_equivalence)],
+)
+def test_a_trial_without_a_release_does_not_spike(mode, monkeypatch):
+    """It used to stop the whole run with "at least one Event" (#301)."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    kw = {"n": 2, "release_p": 0.45, "n_trials": 50, "workers": 1}
+    rng = np.random.default_rng(0)
+    trials = [
+        synaptic.bilateral_events(0.0, rng, n=2, release_p=0.45, jitter=0.32)
+        for _ in range(50)
+    ]
+    some = [t for t in trials if t]
+    assert len(some) < 50
+    hits = coincidence.trial_spikes("two", some, workers=1).sum()
+    p = coincidence.bilateral_probability("two", [0.0], **kw)
+    assert p.tolist() == [[hits / 50]]
+    none = coincidence.bilateral_probability(
+        "two", [0.0], release_p=0.0, n_trials=2, workers=1
+    )
+    assert none.tolist() == [[0.0]]
