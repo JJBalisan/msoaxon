@@ -80,3 +80,38 @@ jobs:
         env:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
+
+  # Native mode on the Python versions that test.yml's native jobs leave out on
+  # Linux: those have 3.14, and 3.12 on the other systems (#28). One job, since
+  # the crate is built once for all versions (abi3).
+  native-pythons:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: false  # the key is the test jobs'
+      - name: The suite in native mode on 3.11, 3.12 and 3.13
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=
+          for py in 3.11 3.12 3.13; do
+            echo "::group::Python $py"
+            export UV_PYTHON=$py UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv-$py
+            uv sync --locked --extra fast
+            uv run --extra fast python -c \
+              'from msoaxon import _fast; assert _fast.effective(None) == "native"'
+            uv run --extra fast pytest -q -m "not slow" --skip-exact-equivalence || failed="$failed $py"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "failed on:$failed" >&2; exit 1; }
+        env:
+          MPLBACKEND: Agg

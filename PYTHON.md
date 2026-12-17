@@ -645,6 +645,16 @@ uv pip install --find-links wheels msoaxon-fast
 (use `uv sync --inexact`). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
 
+**From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
+--sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_fast-X.Y.Z.tar.gz`.
+Installing both compiles the crate, for a platform without a wheel; it needs
+cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
+`sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
+and runs msoaxon's tests from its unpacked package on 3.14.
+msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
+prototypes or the workflows. Tests marked `repository` need such files, or the
+git history, and skip there. Neither package is on a release or on PyPI.
+
 **On PyPI (prepared, not yet enabled).** The `publish` job in
 `.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
 publishing after a `v*` tag builds them, but it is skipped until the
@@ -1602,9 +1612,10 @@ soma, so the EPSP half-rises before the AIS has fired (60 nS pair: soma 5.15 ms,
 AIS 5.33 ms). Instead each spike gets the time of the steepest rise (peak dV/dt)
 of every AIS and node compartment, taken just before the steepest rise of the
 last node, and the site is the earliest. The slopes are those of a cubic spline
-through the solver's samples, so the site does not depend on where its steps fall
-(#314). A compartment that rises no faster than the soma did is following the EPSP
-and does not count. The AIS leads node 1 by about 20 µs when it initiates.
+through the solver's samples, including samples outside the window. This makes
+the site less sensitive to where the steps fall (#314). A compartment that rises
+no faster than the soma did is following the EPSP and does not count. The AIS
+leads node 1 by about 20 µs when it initiates.
 
 Fraction of spikes starting at node 1 or 2 (spikes pooled over 3 noise seeds of
 200 ms; `uv run scripts/initiation_site.py`):
