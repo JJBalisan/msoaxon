@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import _checks, multi, two
+from msoaxon import _checks, _common, multi, two
 
 
 def _frozen(
@@ -105,8 +105,14 @@ def _membrane(
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
-) -> multi.Membrane:
-    return multi._silent_membrane(v0, morph=morph, **dict(knobs))
+) -> tuple[multi.Membrane, str | None]:
+    """Returns the membrane and, if its rest is unstable, the warning due.
+
+    The build itself is silent: _args warns on every use of the cell, also
+    when the membrane comes from the cache (#317).
+    """
+    mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
+    return mem, multi._unstable_rest(mem)
 
 
 def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
@@ -122,6 +128,8 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
     Warns:
         UserWarning: If the settings that a Multi's morph holds are not
             known (multi.warn_if_unknown).
+        UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
+            the first caller outside msoaxon. A Two's runs warn themselves.
     """
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
@@ -135,7 +143,11 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         if cell.membrane is not None or morph.applied is None:
             contents = multi._contents(morph)
             knobs = cell.membrane or ()
-            kw["mem"] = _membrane(cell.v0, cell.morph, knobs, contents)
+            kw["mem"], unstable = _membrane(
+                cell.v0, cell.morph, knobs, contents
+            )
+            if unstable is not None:
+                _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
             multi.warn_if_unknown(morph)
