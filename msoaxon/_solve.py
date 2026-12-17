@@ -146,10 +146,10 @@ class _BDF(scipy_integrate.BDF):
     the factor tenfold at every Jacobian while the state's column is
     zero. A gate that the model type freezes has a zero column in every
     compartment without its conductance, so after some 90 Jacobians in one
-    segment the perturbation overflowed, the Jacobian held nan and the run failed with "Factor is
-    exactly singular" (#276). BDF keeps the factors in self.jac_factor
-    between Jacobians; here they stop at JAC_FACTOR_MAX. Such
-    a column is zero at any finite factor, so nothing else changes.
+    segment the perturbation overflowed, the Jacobian held nan and the run
+    failed with "Factor is exactly singular" (#276). BDF keeps the factors
+    in self.jac_factor between Jacobians; here they stop at JAC_FACTOR_MAX.
+    Such a column is zero at any finite factor, so nothing else changes.
 
     jac_factor is not public scipy. A scipy that keeps its factors
     elsewhere would never set this property: every run would be as without
