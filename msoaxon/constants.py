@@ -205,6 +205,31 @@ KHT_TAU_NABEL_2019 = 0.8
 G_KHT_NABEL_2019 = 0.005449
 
 
+# The h reversal potential of both models [mV]. ih_reversal changes it (#248).
+E_H = -35.0
+
+
+def h_reversal(ih_reversal: float) -> float | None:
+    """Checks ih_reversal of membrane() and get_params (#248).
+
+    Args:
+        ih_reversal: The h reversal potential [mV].
+
+    Returns:
+        It as a float, or None if it is the default, E_H.
+
+    Raises:
+        ValueError: If it is not between E_K (-90 mV) and E_Na (69 mV): h is
+            a mixed Na and K current.
+    """
+    if not -90.0 < ih_reversal < 69.0:
+        raise ValueError(
+            "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
+            f"{ih_reversal}"
+        )
+    return None if ih_reversal == E_H else float(ih_reversal)
+
+
 class HTau(NamedTuple):
     """One time constant of the two-gate h current, as printed (#248).
 
@@ -242,6 +267,7 @@ class GateFits(NamedTuple):
     kht_power: float = 1.0  # p_open's power, 1 or 2
     kht_tau: float = 0.0  # a constant time constant [ms]; 0: taup's
     two_gate: TwoGateH | None = None  # replaces ih_tau by two gates (#248)
+    e_h: float | None = None  # multi's h reversal [mV]; None: its V_H (#248)
 
 
 GATE_FITS = GateFits()  # the default

@@ -247,6 +247,7 @@ to this model; the two-compartment model reads them (below).
 | `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
+| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
@@ -293,7 +294,8 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
 and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
 `membrane()`'s do (#246). `gh` (nS) fixes the h conductance in place of the h
-fractions (below, and "Whole-cell h and KHT presets").
+fractions (below, and "Whole-cell h and KHT presets"), and `ih_reversal` is E_h
+(-35 mV; #248).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);

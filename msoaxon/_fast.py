@@ -297,6 +297,8 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     if mem is None:
         return gating
     _set_fits(gating, mem)
+    if mem.fits.e_h is not None:
+        gating["v_h"] = mem.fits.e_h
     q, qa = float(mem.rate), float(mem.ih_rate)
     gating["minf_v"] = float(mem.na_act_vhalf)
     gating["minf_k"] = float(mem.na_act_k)

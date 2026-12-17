@@ -559,6 +559,7 @@ def _h_current(
     ih_vhalf: float,
     fits: C.GateFits,
     gh: float | None,
+    ih_reversal: float,
 ) -> dict[str, float]:
     """Returns TwoCptParams's fields of the h current.
 
@@ -570,17 +571,19 @@ def _h_current(
         ih_vhalf: The activation midpoint [mV].
         fits: Its slope and time constant (C.gate_fits).
         gh: The fixed maximal conductance of both together [nS], or None.
+        ih_reversal: The reversal potential [mV].
 
     Returns:
         Vh, gh1, gh2, Ih0_1, Ih0_2 and the ih_* fields.
 
     Raises:
         ValueError: If ih_vhalf is not finite, if the gate is shut at Vr
-            and gh is None (_check_open), or if gh's resting current
-            overflows.
+            and gh is None (_check_open), if gh's resting current
+            overflows, or from C.h_reversal.
     """
     _finite("ih_vhalf", ih_vhalf)
-    Vh = -35.0
+    C.h_reversal(ih_reversal)
+    Vh = float(ih_reversal)
     with np.errstate(over="ignore"):  # a steep curve: 0, and refused next
         a_rest = C.ainf(Vr, -ih_vhalf, fits.ih_k)
     h_rest = a_rest * (Vr - Vh)
@@ -820,6 +823,7 @@ def get_params(
     kht_power: float = 1,
     kht_tau: float | None = None,
     ih_two_gate: C.TwoGateH | None = None,
+    ih_reversal: float = C.E_H,
 ) -> TwoCptParams:
     """Ports getParam: the two-compartment parameters.
 
@@ -931,6 +935,8 @@ def get_params(
         ih_two_gate: A fast and a slow h gate in place of one, a
             constants.TwoGateH, as multi.membrane takes it (#248; default
             None). Rest, gh1 and gh2 are one gate's.
+        ih_reversal: The h reversal potential [mV] (#248; default -35),
+            between E_K and E_Na. The conductances do not depend on it.
 
     Returns:
         A TwoCptParams with TwoCpt.m's field names.
@@ -948,8 +954,8 @@ def get_params(
             or a kht_* setting out of range (constants.gate_fits), the h
             gate shut at v0 (without gh), the KHT gate with no gKHT given,
             a gh that is negative, not finite, given with h1 or h2, or
-            nonzero without h, or an ih_two_gate that constants.two_gate_h
-            rejects.
+            nonzero without h, an ih_two_gate that constants.two_gate_h
+            rejects, or an ih_reversal not between E_K and E_Na.
     """
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -1063,7 +1069,9 @@ def get_params(
         na_vhalf1=na_vhalf1,
         na_vhalf2=na_vhalf2,
         # the h current (#246: its fit)
-        **_h_current((h1 * gTot1, h2 * gTot2), Vr, ih_vhalf, fits, gh),
+        **_h_current(
+            (h1 * gTot1, h2 * gTot2), Vr, ih_vhalf, fits, gh, ih_reversal
+        ),
         # the KLT and M fields; M only where model_type has KLT (#85)
         **_klt_and_m(
             model_type,
@@ -1488,6 +1496,7 @@ def two_cpt(
     kht_power: float = 1,
     kht_tau: float | None = None,
     ih_two_gate: C.TwoGateH | None = None,
+    ih_reversal: float = C.E_H,
     tol: float | None = None,
     _decide: bool | str = False,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
@@ -1615,6 +1624,7 @@ def two_cpt(
         kht_tau: A constant KHT time constant [ms], or None.
         ih_two_gate: A fast and a slow h gate in place of one (#248; see
             get_params).
+        ih_reversal: The h reversal potential [mV] (#248; default -35).
         tol: The BDF's rtol = atol; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
@@ -1691,6 +1701,7 @@ def two_cpt(
         kht_power=kht_power,
         kht_tau=kht_tau,
         ih_two_gate=ih_two_gate,
+        ih_reversal=ih_reversal,
     )
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":

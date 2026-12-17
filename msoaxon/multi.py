@@ -33,7 +33,7 @@ N = C.N_CPT
 
 # specific capacitance, uF/cm^2 converted to ms*nS/um^2
 CAP = np.concatenate([[0.8, 0.8, 0.8], np.tile([0.01, 0.8], 21)]) * 1e6 * 1e-8
-V_NA, V_K, V_H = 69.0, -90.0, -35.0
+V_NA, V_K, V_H = 69.0, -90.0, C.E_H
 R_AXIAL = 100.0  # specific axial resistivity [Ohm cm]
 
 # conductance between neighbouring compartments i and i+1 (the (2/R)/(...) term)
@@ -314,6 +314,7 @@ class Membrane:
         fits: The h slope and time-constant fit and the KHT gate
             (C.GateFits, #246); its two_gate, when set, adds the slow h
             gate b as the last block of the state and of y0_gates (#248).
+            Its e_h is the h reversal potential.
     """
 
     key: tuple[float | bool, ...]
@@ -1154,6 +1155,7 @@ def membrane(
     kht_tau: float | None = None,
     soma_kht_density: float | None = None,
     ih_two_gate: C.TwoGateH | None = None,
+    ih_reversal: float = C.E_H,
 ) -> Membrane:
     """Builds per-compartment channel overrides for the multi model.
 
@@ -1313,6 +1315,9 @@ def membrane(
             Both have the steady state of ih_vhalf and ih_slope, so rest
             and the steady current are one gate's. Adds a state block per
             run; ih_tau_scale and q10 act on both.
+        ih_reversal: The h reversal potential [mV], in every compartment
+            (#248; default -35), between E_K and E_Na. A rebalanced
+            rest's leak balances the h current it gives.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
@@ -1337,8 +1342,9 @@ def membrane(
             underflows to zero, an M density is negative or not finite,
             an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
             a kht_* setting is out of range (C.gate_fits), ih_two_gate is
-            (C.two_gate_h) or comes with ih_tau_fit, or soma_kht_density
-            is negative or not finite.
+            (C.two_gate_h) or comes with ih_tau_fit, soma_kht_density
+            is negative or not finite, or ih_reversal is not between E_K
+            and E_Na.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1415,7 +1421,10 @@ def membrane(
         -float(ih_vhalf),
         C.gate_fits(
             ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
-        )._replace(two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate)),
+        )._replace(
+            two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate),
+            e_h=C.h_reversal(ih_reversal),
+        ),
     )
     g_klt = morph.g_klt.copy()
     g_klt[0] *= soma_klt_scale
@@ -1542,8 +1551,9 @@ def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
     So every key without a changed fit stays what it was, and a changed h
     fit's is what it was before the KHT gate and the second h gate.
     """
-    if fits == C.GATE_FITS:
-        return ()
+    e_h = () if fits.e_h is None else (("ih_reversal", fits.e_h),)
+    if fits._replace(e_h=None) == C.GATE_FITS:
+        return e_h
     kht, two_gate = fits[2:6], fits.two_gate
     return (
         (
@@ -1552,6 +1562,7 @@ def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
             *(kht if kht != C.GATE_FITS[2:6] else ()),
             *(() if two_gate is None else (two_gate,)),
         ),
+        *e_h,
     )
 
 
@@ -1646,6 +1657,11 @@ def _gates_at(
     return gates if fits.two_gate is None else (*gates, gates[5])
 
 
+def _v_h(fits: C.GateFits) -> float:
+    """Returns the h reversal potential [mV]: membrane()'s, or V_H."""
+    return V_H if fits.e_h is None else fits.e_h
+
+
 def _ionic(
     V: np.ndarray,
     gates: tuple[np.ndarray, ...],
@@ -1666,7 +1682,7 @@ def _ionic(
         C.na_open(mi, hi, g_na) * (V - V_NA)
         + morph.g_kht * C.p_open(pi, fits.kht_power) * (V - V_K)
         + g_klt * wi**4 * zi * (V - V_K)
-        + morph.g_h * ai * (V - V_H)
+        + morph.g_h * ai * (V - _v_h(fits))
     )
     if g_m is not None:
         current = current + g_m * gates[6] * (V - V_K)
@@ -1898,7 +1914,7 @@ def _dv(
     IKLT = mem.g_klt * w**4 * z * (V - V_K)
     if mem.fits.two_gate is not None:
         a = C.h_open(a, blocks[-1], mem.fits.two_gate.fast_share)
-    Ih = morph.g_h * a * (V - V_H)
+    Ih = morph.g_h * a * (V - _v_h(mem.fits))
     Ilk = morph.g_lk * (V - mem.vlk)
     total = INa + IKHT + IKLT + Ih + Ilk
     if mem.g_m is not None:  # the M current (#85), last
@@ -1945,10 +1961,10 @@ def _rhs(
     # linear in activation, as in RM03 (no power given in Lehnert or Baumann)
     two_gate = mem.fits.two_gate
     if two_gate is None:
-        Ih = morph.g_h * a * (V - V_H)
+        Ih = morph.g_h * a * (V - _v_h(mem.fits))
     else:  # the slow gate b is the last block (#248)
         a_open = C.h_open(a, blocks[-1], two_gate.fast_share)
-        Ih = morph.g_h * a_open * (V - V_H)
+        Ih = morph.g_h * a_open * (V - _v_h(mem.fits))
     Ilk = morph.g_lk * (
         V - mem.vlk
     )  # leak reversal = resting potential by default
