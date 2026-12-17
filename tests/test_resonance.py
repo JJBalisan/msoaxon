@@ -3,7 +3,15 @@
 import numpy as np
 import pytest
 
-from msoaxon import measure, models, multi, resonance as R
+from msoaxon import (
+    _dispatch,
+    _fast,
+    measure,
+    models,
+    multi,
+    resonance as R,
+    synaptic,
+)
 
 REBALANCED = {"rebalance_rest": True}
 # a coarse grid: the two-compartment model peaks at ~350 Hz
@@ -362,3 +370,39 @@ def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
 def test_a_flat_response_is_not_called_resonant():
     flat = {"at_edge": False, "value": 1.0, "values": [1.02, 1.0, 1.02]}
     assert not R._dip({**flat, "freqs": [1, 2, 3], "f_best": 2.0})["resonant"]
+
+
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+def test_a_lower_firing_range_of_a_train_is_found(monkeypatch):
+    """At 430 Hz this cell fires at 82.3 nS, not at 82.4 (#305).
+
+    The search used to return 83.4 nS, the edge of the range its first
+    steps met. Native only: exact mode takes minutes.
+    """
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    kw = {"mem": multi.membrane(-68.0, rebalance_rest=True)}
+    th = R.epsg_train_threshold("multi", 430.0, model_kw=kw)
+    assert 82.2 < th < 82.35
+
+    def fires(g):
+        ev = R.epsg_train(430.0)
+        t_end = ev[-1].t + R.TAIL
+        syn = synaptic.SynParams(t_end=t_end, events=ev)
+        run = ("multi", "Events", R.START, t_end, g, 3, t_end, -68.0, 1, syn)
+        return _dispatch.spikes(*run, factor=R.FACTOR, **kw)
+
+    assert [fires(g) for g in (th, th * (1 - 1.1 * R.REL_TOL))] == [1, 0]
+
+
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+@pytest.mark.parametrize(
+    ("threshold", "f"),
+    [(R.epsg_train_threshold, 430.0), (R.sine_threshold, 430.0)],
+)
+def test_the_rust_scan_gives_the_python_one_to_the_bit(
+    threshold, f, monkeypatch
+):
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    whole = threshold("two", f)
+    monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)
+    assert threshold("two", f) == whole

@@ -218,7 +218,8 @@ def sine_threshold(
     """Finds the smallest rectified-sine train that makes `node` spike.
 
     The sine is on for `dur` ms from START and the run lasts TAIL ms
-    longer; a spike is `node` rising FACTOR mV above the soma.
+    longer; a spike is `node` rising FACTOR mV above the soma. Near
+    resonance there can be several firing ranges; see _threshold.
 
     Args:
         model: "multi" or "two".
@@ -331,7 +332,8 @@ def epsg_train_threshold(
 
     The events are epsg_train(rate, dur) at the soma, all of one peak
     conductance (the waveform of the Events stimulus, rise and decay
-    0.1 and 0.18 ms, reversal 0 mV).
+    0.1 and 0.18 ms, reversal 0 mV). Near resonance there can be several
+    firing ranges; see _threshold.
 
     Args:
         model: "multi" or "two".

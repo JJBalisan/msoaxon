@@ -441,6 +441,22 @@ mod tests {
     }
 
     #[test]
+    fn lowest_crossing_finds_a_lower_range() {
+        // fires in [82.3, 82.39) too; the peak is high just below 83.4
+        let respond = |x: f64| -> R {
+            let fires = x >= 83.4 || (82.3..82.39).contains(&x);
+            let high = if x > 82.0 { 9.0 } else { 0.0 };
+            Ok((fires, f64::max(10.0 * (x / 83.4).powi(17), high)))
+        };
+        let first = smallest_crossing(respond, 50.0, 1e4, 1e-3, 10.0, DESCENT).unwrap();
+        assert!(first >= 83.4);
+        let got = lowest_crossing(respond, 50.0, 1e4, 1e-3, 10.0).unwrap();
+        assert!((82.3..82.39).contains(&got));
+        let one = lowest_crossing(smooth(48.0, 10.0), 40.0, 1e4, 1e-4, 10.0).unwrap();
+        assert!((48.0..48.0 * (1.0 + 1e-4)).contains(&one));
+    }
+
+    #[test]
     fn a_failed_response_stops_the_search() {
         let got = smallest_crossing(
             |_| Err::<(bool, f64), _>("boom"),
