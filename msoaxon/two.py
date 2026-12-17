@@ -1016,7 +1016,7 @@ def _dv(
 ) -> list[float]:
     """Computes the voltage derivatives alone: _rhs's first two entries.
 
-    For the settled stop, which needs only their signs. A copy of _rhs's
+    For the settled stop, which needs only these. A copy of _rhs's
     current terms in the same float order (see multi._dv for why not a
     shared helper); tests/test_settled.py checks the two agree bit for
     bit, so keep them in step.
@@ -1346,8 +1346,8 @@ def two_cpt(
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
             t_end.
-        stop_when_settled: With stop_on_spike, also stop once no spike
-            can follow (see mso_axon).
+        stop_when_settled: With stop_on_spike, also stop once the run
+            has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
             the coupling constants give, so r1 must stay at its default.
         couple12: Forward coupling constant (soma to axon), in (0, 1).

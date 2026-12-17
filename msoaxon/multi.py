@@ -1853,13 +1853,13 @@ def _dv(
 ) -> np.ndarray:
     """Computes the voltage derivatives alone: _rhs's first n entries.
 
-    For the settled stop, which needs only the sign of every dV/dt: it
-    skips the gates' derivatives, most of _rhs's exp calls. A copy of
-    _rhs's voltage block in the same float order rather than a helper
-    _rhs calls, which would cost every right-hand side call about a
-    microsecond; tests/test_settled.py checks the two agree bit for bit,
-    so keep them in step. Which gates evolve doesn't matter here: the
-    currents use every gate's value.
+    For the settled stop, which needs only these: it skips the gates'
+    derivatives, most of _rhs's exp calls. A copy of _rhs's voltage
+    block in the same float order rather than a helper _rhs calls, which
+    would cost every right-hand side call about a microsecond;
+    tests/test_settled.py checks the two agree bit for bit, so keep them
+    in step. Which gates evolve doesn't matter here: the currents use
+    every gate's value.
 
     Returns:
         dV/dt per compartment [mV/ms].
@@ -2065,7 +2065,7 @@ def mso_axon(
             at input_node at `start`, second at input_node2 at `stop`),
             e.g. the middle compartment of each dendrite.
         stop_when_settled: With stop_on_spike, also stop once the input
-            is over and no spike can follow (_solve.settled_event), for
+            is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
         mode: "exact" runs the numpy right-hand side (_rhs, the
             reference); "fast" runs its Rust port (the `fast` extra)
