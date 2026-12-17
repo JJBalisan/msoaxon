@@ -33,7 +33,9 @@ jobs:
   neuroml:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-24.04
-    container: almalinux:8
+    # almalinux:8 of 17 Dec 2026, by digest; the new one is the RepoDigest after
+    # `docker pull almalinux:8`
+    container: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
     timeout-minutes: 10  # 72 s in all on a local machine
     steps:
       - run: dnf -y install gcc git
@@ -49,7 +51,7 @@ jobs:
         shell: bash  # with pipefail
         run: |
           uv run --locked --group neuroml pytest -q -rs -n 4 tests/test_export_neuroml.py | tee neuroml.txt
-          if ! grep -qE '^[0-9]+ passed(, [0-9]+ warnings?)? in ' <<< "$(tail -n 1 neuroml.txt)"; then
+          if ! grep -qE '^[1-9][0-9]* passed(, [0-9]+ warnings?)? in ' <<< "$(tail -n 1 neuroml.txt)"; then
             echo "a test was skipped, or none ran: see the summary above" >&2
             exit 1
           fi
