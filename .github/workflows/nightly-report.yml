@@ -81,7 +81,7 @@ jobs:
               echo
               echo "${jobs:-(no failed job: see the run)}"
               echo
-              echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. Rerun with \`gh run rerun $id --failed\`, and close this issue by hand once a run is green."
+              echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. If lost runners are the only problem, the jobs start again by themselves, three times at most. Otherwise rerun with \`gh run rerun $id --failed\`, and close this issue by hand once a run is green."
             } > body.md
             if [ -n "${issue[$key]:-}" ]; then
               gh issue comment "${issue[$key]}" --body-file body.md || { status=1; continue; }
