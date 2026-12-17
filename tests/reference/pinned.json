@@ -18,6 +18,7 @@
  "multi/everything": 72066.08092176035,
  "multi/m, passive": 68690.84873445237,
  "multi/m, active-H": 68710.00617825314,
+ "multi/m, active-KLT": 69016.87393375735,
  "multi/axon rest": 72788.00906011136,
  "multi/-60 mV": 72798.61548268935,
  "multi/-60 mV, as msoAxon.m": 72914.88952537363,

@@ -61,15 +61,20 @@ class Case:
         k2 = run.get("input_node2", 1) - 1
         return Multi(cell, Input(*stim, t_end, syn, k - 1, k2), self.model_type)
 
+    @property
+    def max_step(self):
+        """The largest step the run may take [ms]."""
+        default = 0.1 if self.model == "two" else 0.1 * T_END
+        return self.run.get("max_step", default)
+
     def reference(self):
         """The reference's run."""
         rhs, two_cpt = self.rhs(), self.model == "two"
         x0 = rhs.start() if two_cpt else rhs.start(self.v0)
-        step = self.run.get("max_step", 0.1 if two_cpt else 0.1 * T_END)
         stop = self.run.get("stop_on_spike")
         if stop is not None:
             stop = (1 if two_cpt else self.node - 1, stop)
-        return solve.run(rhs, x0, step, self.run.get("tol"), stop)
+        return solve.run(rhs, x0, self.max_step, self.run.get("tol"), stop)
 
 
 MEMBRANES: dict[str, Kw] = {
@@ -225,7 +230,8 @@ def _cases():
         # away from the axon's -68 mV, the rest has to be solved for
         v0 = -60.0 if name in ("everything", "m") else -68.0
         yield f"multi/{name}", Case("multi", knobs=knobs, v0=v0)
-    for mt in ("passive", "active-H"):  # M's gate is held without KLT
+    # M's gate is held without KLT, and moves with it, not with sodium
+    for mt in ("passive", "active-H", "active-KLT"):
         yield (
             f"multi/m, {mt}",
             Case("multi", knobs=MEMBRANES["m"], model_type=mt),
