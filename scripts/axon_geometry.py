@@ -2,8 +2,9 @@
 
     uv run scripts/axon_geometry.py --out-dir figures/axon_geometry
 
-Decisions (JJ, 30 Nov and 16 Dec 2026): run the sweeps as a script whose rows
-are proposals, with compartments chosen by Morphology.labels; give both
+The tables are in PYTHON.md, "Sweeps of the axon geometry"; publish_tables.py
+reruns them. Decisions (JJ, 30 Nov, 16 and 17 Dec 2026): run the sweeps as a
+script, with compartments chosen by Morphology.labels; publish them; give both
 thresholds and both initiation detectors; search for a spike's site over the
 conduction time plus a fixed margin. The geometry is multi.with_axon's; the
 rows (--rows):
