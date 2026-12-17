@@ -41,9 +41,12 @@ from msoaxon import (
     _fast,
     coincidence as co,
     constants,
+    initiation,
     measure,
     multi,
+    resonance,
     somatic,
+    synaptic,
     two,
 )
 
@@ -58,12 +61,18 @@ KINDS = {
     "Hz": (0.0, 2.0),
     "train Hz": (0.0, 6.0),
     "~": (0.01, 0.0),  # read off a coarse grid by interpolation
+    "x": (0.0, 0.1),  # a multiple of rheobase, stepped by 0.05
+    "% us": (0.0, 1.0),  # the ratio of two windows
     "=": (0.0, 0.0),  # must print the same
     "<": (0.0, 0.0),
 }
 # (section, number from 1): why it is further off
 KNOWN = {
     ("axonal_na", 6): "the table is exact mode's; the text under it has native",
+    ("initiation_sites", 10): "19 of 80 spikes, 23.75%",
+    ("resonance_text", 5): "'about'; the slope at exactly -68 mV",
+    ("train_length", 1): "some thresholds do not move",
+    ("train_length", 2): "the 100 Hz sine",
 }
 
 REB = {"rebalance_rest": True}
@@ -71,6 +80,7 @@ GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 MYOGA = (0.1, 0.3)  # ms
+SLOW = ("train_length",)  # run only if --only names it
 Numbers = Sequence[float]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 
@@ -340,6 +350,376 @@ def coupling() -> Numbers:
     return [*ends, c_low, c_high, g_low, g_high]
 
 
+@quotes(
+    "({mV}, {mV}, {mV}, {mV}, {mV} mV at −1%, −0.1%, 0, +0.1%, +1% of "
+    "threshold)",
+    "10 mV is about {=}% of their spike ({=} mV of axon − soma)",
+    "10 mV is about {=}% of its spike ({=} mV)",
+    "grows smoothly from {mV} to {mV} mV between 0.9× and 1.5× threshold",
+    "moves its coincident threshold by −{=}% or +{=}%. Its windows are "
+    "robust, though: they move by at most {<}%",
+    "The height is flat (within {<}%) from 1.5× to 3× threshold",
+)
+def spike_criterion() -> Numbers:
+    """What 10 mV means in each model."""
+    thresholds = [threshold(cell) for cell in CELLS]
+    heights = [co.axon_spike_height(cell) for cell in CELLS]
+
+    def peak(which: int, factor: float) -> float:
+        _, x = pair(CELLS[which], factor * thresholds[which])
+        return (x[:, 1 if which else 2] - x[:, 0]).max()
+
+    goldwyn = CELLS[2]
+    spread = [
+        abs(percent(peak(i, k), heights[i]))
+        for i in (0, 1, 2)
+        for k in (1.5, 2.0, 2.5, 3.0)
+    ]
+    width = window(goldwyn)
+    moved = [
+        abs(percent(window(goldwyn, criterion=c), width)) for c in (5.0, 15.0)
+    ]
+    return [
+        *(peak(1, 1 + x) for x in (-0.01, -0.001, 0.0, 0.001, 0.01)),
+        *(1000 / heights[0], heights[0], 1000 / heights[2], heights[2]),
+        *(peak(2, 0.9), peak(2, 1.5)),
+        -percent(threshold(goldwyn, 5.0), thresholds[2]),
+        percent(threshold(goldwyn, 15.0), thresholds[2]),
+        *(max(moved), max(spread)),
+    ]
+
+
+@quotes(
+    "the 3% windows go {us} → {us}, {us} → {us} and {us} → {us} µs",
+    "The 0.5% windows narrow by {% us}–{% us}%",
+    "`GOLDWYN_2019`'s 3% window is {us} µs at 1e-8, {us} at 1e-9 and {us} at "
+    "1e-10 (`TwoCpt.m`'s: {us}, {us}, {us})",
+    "0.0114 nS or 0 gives {us} µs either way at rtol 1e-9",
+    "raises their coincident thresholds {=}–{=}% and rheobases {=}–{=}%, and "
+    "narrows their 3% windows by at most {% us}%",
+    "(−{% us}% at 10 mV, −{% us}% at 50%)",
+    "the 3% windows change by at most {% us}% ({% us}% for `GOLDWYN_2019`)",
+    "up to {=}%, and `GOLDWYN_2019`'s by −{=}% at 25%",
+)
+def relative_criteria() -> Numbers:
+    """The criteria relative to the spike's height, and the solver's jitter."""
+    criteria = (co.FACTOR, HALF)
+    goldwyn = CELLS[2]
+    out = [
+        window(c, epsg_tau=MYOGA, criterion=k) for c in CELLS for k in criteria
+    ]
+    narrow = [
+        -percent(window(c, 0.005, criterion=HALF), window(c, 0.005))
+        for c in CELLS[:2]
+    ]
+    at = {
+        (i, k): (threshold(c, k), window(c, criterion=k))
+        for i, c in enumerate(CELLS)
+        for k in (co.FACTOR, co.Relative(0.25), HALF, co.Relative(0.75))
+    }
+
+    def moves(i: int, k: Any, which: int) -> float:
+        return percent(at[i, k][which], at[i, co.FACTOR][which])
+
+    sides = (co.Relative(0.25), co.Relative(0.75))
+    half = [moves(i, HALF, 0) for i in (0, 1)]
+    rheobase = [
+        percent(
+            *(
+                somatic.rheobase_current(c, criterion=k)
+                for k in (HALF, co.FACTOR)
+            )
+        )
+        for c in CELLS[:2]
+    ]
+    tiny = Two(-58.0, params={**GOLDWYN, "gKHT": 0.0114}, tol=1e-9)
+    return [
+        *(*out, min(narrow), max(narrow)),
+        *(
+            window(dataclasses.replace(c, tol=tol))
+            for c in (goldwyn, CELLS[1])
+            for tol in (1e-8, 1e-9, 1e-10)
+        ),
+        window(tiny),
+        *(min(half), max(half), min(rheobase), max(rheobase)),
+        max(-moves(i, HALF, 1) for i in (0, 1)),
+        *(-percent(at[2, k][1], at[0, k][1]) for k in criteria),
+        max(abs(moves(i, k, 1)) for i in (0, 1) for k in sides),
+        max(abs(moves(2, k, 1)) for k in sides),
+        max(abs(moves(i, k, 0)) for i in (0, 1) for k in sides),
+        -moves(2, sides[0], 0),
+    ]
+
+
+@quotes(
+    "node 3 rests {=} mV below the soma, {=}% of the 10 mV, and node 45 rests "
+    "{=} mV below it",
+    "by about {=}% ({pA} → {pA} pA at V½ −62.5) and {=}% ({pA} → {pA} pA at "
+    "−77)",
+    "(node 5 rests at {mV} mV, node 45 at {mV} mV)",
+    "fire at {Hz} Hz with no input (node 45 swings from {mV} to +{mV} mV), "
+    "which the soma sees as a {mV} mV ripple",
+    "once the cable rests above {mV} mV",
+)
+def rest_at_58() -> Numbers:
+    """The 45-compartment cell at -58 mV, with its axon at -68 and at -58."""
+    rest = multi.membrane(-58.0, **REB).v_rest
+    offset = -58.0 - rest[2]
+    moved = []
+    for vhalf in (-62.5, -77.0):
+        cell = Multi(-58.0, membrane={"soma_na_vhalf": vhalf, **REB})
+        a, b = (
+            somatic.rheobase_current(cell, criterion=c)
+            for c in (co.FACTOR, round(co.FACTOR - offset, 2))
+        )
+        moved += [-percent(b, a), a, b]
+
+    def cable(v: float) -> Multi:
+        return Multi(v, membrane={**REB, "axon_rest": v})
+
+    def unstable(v: float) -> bool:
+        mem = multi.membrane(v, **REB, axon_rest=v)
+        jacobian, _ = multi.rest_jacobian(mem)
+        return np.linalg.eigvals(jacobian).real.max() > 0
+
+    low, high = -62.0, -59.0
+    while high - low > 1e-3:
+        middle = (low + high) / 2
+        low, high = (low, middle) if unstable(middle) else (middle, high)
+    # 2 pA to leave the unstable rest
+    t, x = msoaxon.run(
+        cable(-58.0), "step", 5.0, 10.0, 2.0, 300.0, max_step=0.05
+    )
+    t, x = t[t >= 100], x[t >= 100]
+    last = x[:, 44]
+    up = initiation._crossings(t, last, -20.0)
+    return [
+        *(offset, 10 * offset, -58.0 - rest[44], *moved, rest[4], rest[44]),
+        *(1e3 * (len(up) - 1) / (up[-1] - up[0]), last.min(), last.max()),
+        *(np.abs(x[:, 0] + 58).max(), high),
+    ]
+
+
+@quotes(
+    "(60 nS pair: soma {=} ms, AIS {=} ms)",
+    "The AIS leads node 1 by about {=} µs when it initiates",
+    "Of {=} spikes that started beyond the AIS",
+    "{=} had no AIS upstroke at all",
+    "and {=} of the other {=} led the AIS by under 10 µs",
+    "{=}% for 0.4 ms, {=}% for 0.6 ms (used), {=}% for 0.8 ms and {=}% for "
+    "1.0 ms",
+)
+def initiation_sites() -> Numbers:
+    """The AIS against node 1, and how far ahead of the last node to look."""
+    cell = CELLS[0]
+    t, x = pair(cell, 60.0)
+    half = [
+        initiation._crossings(t, v, (v[0] + v.max()) / 2)[0]
+        for v in (x[:, 0], x[:, 2])
+    ]
+    (first,) = initiation.spike_sites(*pair(cell, 1.25 * threshold(cell)))
+
+    def sustained(freq: float, g_e: float, seed: int) -> Any:
+        syn = synaptic.SynParams(t_end=200.0, freq=freq, gE=g_e, random_in=seed)
+        return msoaxon.run(cell, "Synaptic", 5.0, 200.0, 0.0, 200.0, syn=syn)
+
+    seeds = (1396, 1, 2)
+    weak = [sustained(350.0, 0.65e7, seed) for seed in seeds]
+    others = [sustained(500.0, 1.3e7, seed) for seed in seeds]
+    others.append(sustained(200.0, 0.65e7, seeds[0]))
+    spikes = [s for r in weak + others for s in initiation.spike_sites(*r)]
+    beyond = [s for s in spikes if s.compartment > 3]
+    # the AIS is compartments 2 and 3; nan where it has no upstroke
+    ais = [s.times[1:3][~np.isnan(s.times[1:3])] for s in beyond]
+    leads = [
+        v.min() - s.time for s, v in zip(beyond, ais, strict=True) if len(v)
+    ]
+    shares = []
+    for lead in (0.4, 0.6, 0.8, 1.0):
+        found = [s for r in weak for s in initiation.spike_sites(*r, lead=lead)]
+        shares.append(100 * initiation.site_fractions(found).distal)
+    return [
+        *(*half, 1e3 * (first.times[4] - np.nanmin(first.times[1:3]))),
+        *(len(beyond), len(beyond) - len(leads)),
+        *(sum(x < 0.01 for x in leads), len(leads), *shares),
+    ]
+
+
+@quotes("**Valid range: about {x}× to {x}× rheobase** (multi and two models")
+def somatic_range() -> Numbers:
+    """The steps, x rheobase, where both models' spike has an inflection."""
+    steps = np.arange(20, 121) / 20
+    ranges = []
+    for cell in CELLS[:2]:
+        rheobase = somatic.rheobase_current(cell)
+        good = []
+        for k in steps:
+            spike = somatic.ap_amplitude(cell, k * rheobase)
+            if spike is not None and spike.distinct:
+                good.append(k)
+        ranges.append((good[0], good[-1]))
+    return [max(a for a, _ in ranges), min(b for _, b in ranges)]
+
+
+@quotes(
+    "({MOhm} against {MOhm} MΩ, which raises Q by {=}%) and {=}% above it for "
+    "the 2-compartment one",
+    "about {=} nS of KLT slope conductance at −68 mV on {=} pF, with τ_w {=} "
+    "ms, and KLT is {=}% of its resting conductance",
+    "brings the resonance to {Hz}–260 Hz",
+    "resonates at {Hz} Hz, so the KLT fractions",
+    "within {<}% of its minimum over 420–450 Hz (sine) and 430–450 Hz (EPSG)",
+)
+def resonance_text() -> Numbers:
+    """The impedance at 20 Hz, why the model resonates so high, the minima."""
+    low, steady = (
+        [f(cell) for cell in CELLS[:2]]
+        for f in (
+            lambda c: abs(resonance.soma_impedance(c, 20.0)),
+            lambda c: measure.passive_response(c).rin_steady,
+        )
+    )
+    soma = multi.LUMPED
+    # klt_to_leak="slope" adds the steady-state current's slope to the leak
+    leak = multi.membrane(-68.0, klt_to_leak="slope").morph.g_lk[0]
+    heavy = soma.cap.copy()
+    heavy[0] *= 2
+    heavy = dataclasses.replace(soma, cap=heavy, key=("soma capacitance x2",))
+
+    def peak(cell: Any) -> float:
+        return resonance.subthreshold_resonance_scan(cell, workers=1).f_res
+
+    flat = []
+    for fn, freqs in (
+        (resonance.sine_threshold_current, (420.0, 430.0, 440.0, 450.0)),
+        (
+            resonance.epsg_train_threshold_conductance,
+            (430.0, 440.0, 450.0),
+        ),
+    ):
+        at = [fn(CELLS[0], f) for f in freqs]
+        flat.append(percent(max(at), min(at)))
+    return [
+        *(low[0], steady[0], percent(steady[0], low[0])),
+        percent(low[1], steady[1]),
+        *((leak - soma.g_lk[0]) * soma.sa[0], soma.cap[0] * soma.sa[0]),
+        *(constants.tauw(-68.0), 100 * constants.KLT_FRAC[0]),
+        *(peak(Multi(morph=heavy)), peak(CELLS[2]), max(flat)),
+    ]
+
+
+@quotes(
+    "raises the threshold from {pA} pA (no AIS KHT) to {pA} pA",
+)
+def jing() -> Numbers:
+    """What the axon compartment's KHT does to Jing et al.'s control."""
+    deprivation = script("jing_deprivation")
+    return [
+        deprivation.smallest({**deprivation.CELL, "gKHT2": g}, 1, None)
+        for g in (0.0, deprivation.GKHT2_CONTROL)
+    ]
+
+
+@quotes(
+    "a 4 µm hillock adds about {=}% to the AIS's KLT",
+    "at node 4 falls from {nS} to {nS} nS",
+    "which changes threshold by {=}% and spike height by {=}%",
+)
+def hillock() -> Numbers:
+    """A 4 um hillock and its KLT; the proximal AIS against the distal."""
+    morphs = [
+        multi.with_axon(ais_start=4.0, hillock_klt=klt) for klt in (True, False)
+    ]
+    klt = morphs[0].g_klt * morphs[0].sa
+    with_klt, without = (
+        threshold(Multi(node=4, morph=m, membrane=REB)) for m in morphs
+    )
+    # the AIS's two compartments, on the default axon
+    proximal, distal = Multi(node=2), CELLS[0]
+    heights = [co.axon_spike_height(c) for c in (proximal, distal)]
+    return [
+        *(100 * klt[1] / klt[2:4].sum(), with_klt, without),
+        percent(threshold(proximal), threshold(distal)),
+        -percent(*heights),
+    ]
+
+
+@quotes(
+    "only {=} of {=} spikes get the same place",
+    "In {=} of them the AIS has the earlier steepest rise (by {=} µs, median) "
+    "and node 1 the earlier peak (by {=} µs)",
+    "agree on {=} of {=} spikes at the weak drive and {=} of {=} at the "
+    "default one",
+)
+def detectors() -> Numbers:
+    """axon_geometry.py's two detectors, spike by spike."""
+    geometry = script("axon_geometry")
+    place = {2: "AIS", 3: "AIS", 5: "node 1", 7: "node 2"}
+    base = geometry.make_cell({})
+    both = geometry.PAIR_AT * threshold(base)
+    margin = initiation.LEAD - geometry.conduction_ms(
+        *geometry.pair_run(base, both), base.morph
+    )
+
+    def spikes(knobs: dict[str, float], g_e: float) -> list[tuple[Any, Any]]:
+        cell = geometry.make_cell(knobs)
+        run = geometry.pair_run(cell, geometry.PAIR_AT * threshold(cell))
+        lead = margin + geometry.conduction_ms(*run, cell.morph)
+        step = geometry.node_step_ms(cell, somatic.rheobase_current(cell))
+        out: list[tuple[Any, Any]] = []
+        for seed in geometry.SEEDS:
+            t, x, _ = geometry.sustained_run(knobs, g_e, seed, geometry.T_END)
+            ours = initiation.spike_sites(t, x, cell.morph, lead=lead)
+            theirs = geometry.peak_sites(t, x, cell.morph, step)
+            out += zip(ours, theirs, strict=True)
+        return out
+
+    def places(found: list[tuple[Any, Any]]) -> list[tuple[str, str]]:
+        return [
+            tuple(place.get(s.compartment, "beyond") for s in two_sites)
+            for two_sites in found
+        ]
+
+    weak, default = geometry.DRIVES
+    short = spikes({"ais_length": 14.0, "internode_length": 50.0}, default)
+    labels = places(short)
+    split = [
+        (
+            a.times[4] - np.nanmin(a.times[1:3]),
+            np.nanmin(b.times[1:3]) - b.times[4],
+        )
+        for (a, b), at in zip(short, labels, strict=True)
+        if at == ("AIS", "node 1")
+    ]
+    out = [sum(a == b for a, b in labels), len(labels), len(split)]
+    out += list(1e3 * np.median(split, axis=0))
+    for g_e in (weak, default):
+        labels = places(spikes({}, g_e))
+        out += [sum(a == b for a, b in labels), len(labels)]
+    return out
+
+
+@quotes(
+    "the 45-compartment thresholds fall {=}–{=}% (the 2-compartment ones do "
+    "not move, except the 100 Hz sine, down {=}%) and its minima move from "
+    "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG)",
+)
+def train_length() -> Numbers:
+    """Trains of 50 and of 500 ms. Minutes: only with --only."""
+    falls: dict[int, list[float]] = {0: [], 1: []}
+    best = []
+    scans = (resonance.spike_resonance_scan, resonance.epsg_resonance_scan)
+    for i, cell in enumerate(CELLS[:2]):
+        for fn in scans:
+            short, long = (fn(cell, workers=1, dur=d) for d in (50.0, 500.0))
+            for f, x in zip(short.freqs, short.thresholds, strict=True):
+                at = np.flatnonzero(np.asarray(long.freqs) == f)
+                falls[i] += [-percent(long.thresholds[j], x) for j in at]
+            if i == 0:
+                best += [short.f_best, long.f_best]
+    return [min(falls[0]), max(falls[0]), max(falls[1]), *best]
+
+
 # --- comparing -------------------------------------------------------------
 
 SLOT = re.compile(r"\{(.+?)\}")
@@ -403,7 +783,8 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     if a.mode is not None:  # the models read it; pool workers inherit it
         os.environ[_fast.MODE_ENV] = a.mode
-    names = a.only or (["two_parameters"] if a.quick else list(SECTIONS))
+    default = [name for name in SECTIONS if name not in SLOW]
+    names = a.only or (["two_parameters"] if a.quick else default)
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     shown = {
         n: [x for q in SECTIONS[n][1] for x in printed(page, q)] for n in names
