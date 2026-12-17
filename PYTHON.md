@@ -2141,7 +2141,7 @@ and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
 JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
 `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
-not the published row: 8 of its 46 points fail (listed under the row).
+not the published row: 8 of its 46 points failed (listed under the row).
 At the 36 points where both modes fire, its g_Na^ref is the native row's
 to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
 (0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
