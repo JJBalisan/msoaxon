@@ -172,7 +172,9 @@ impl Spike {
 
 /// `_solve.settled_event`: stop at the first time after `t_off` when
 /// x[axon_col] - x[0] is below `threshold` (factor * SETTLED_FRACTION, which
-/// Python computes) and every dV/dt is negative.
+/// Python computes), every dV/dt is negative, and the axon's is not above the
+/// soma's: axon - soma does not grow (#279). `axon_col` is a voltage: below
+/// the model's `nv()`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settled {
     pub t_off: f64,
@@ -186,6 +188,20 @@ pub struct Settled {
 pub struct Events {
     pub spike: Option<Spike>,
     pub settled: Option<Settled>,
+}
+
+impl Events {
+    /// Rejects an event on a column that is not one of the `nv` voltages.
+    pub fn check(&self, nv: usize) -> Result<(), CoreError> {
+        let cols = [
+            self.spike.map(|s| s.axon_col),
+            self.settled.map(|s| s.axon_col),
+        ];
+        match cols.into_iter().flatten().find(|&col| col >= nv) {
+            Some(col) => Err(CoreError(format!("axon_col={col} is not in 0..{nv}"))),
+            None => Ok(()),
+        }
+    }
 }
 
 /// One segment's output.
@@ -375,7 +391,7 @@ impl<R: Model> Eqn<R> {
                 let [dx, _] = &mut *self.scratch.borrow_mut();
                 let dv = &mut dx[..self.rhs.nv()];
                 self.rhs.eval_v(t, x, dv);
-                if dv.iter().all(|d| *d < 0.0) {
+                if dv[s.axon_col] <= dv[0] && dv.iter().all(|d| *d < 0.0) {
                     g[1] = 1.0;
                 }
             }
@@ -888,7 +904,8 @@ impl<R: Model> Integrator<R> {
     ///
     /// Where t1 is too close for diffsol to step to (two breakpoints that
     /// nearly coincide, or the rest after a hop), one Euler step ends the
-    /// run (`Eqn::short_step`). A `max_step` that short is an error.
+    /// run (`Eqn::short_step`). A `max_step` that short is an error. So
+    /// is an event on a column that is no voltage (`Events::check`).
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -908,6 +925,7 @@ impl<R: Model> Integrator<R> {
                 y0.len()
             )));
         }
+        events.check(self.problem.eqn.rhs.nv())?;
         if t1.partial_cmp(&t0) != Some(std::cmp::Ordering::Greater) {
             return Err(CoreError(format!("need t0 < t1, got {t0}, {t1}")));
         }
@@ -1657,7 +1675,7 @@ mod tests {
         let mut it = Integrator::new(model()).unwrap();
         let settled = Settled {
             t_off: 1.0,
-            axon_col: 10,
+            axon_col: 2,
             threshold: 1e9,
         };
         let ev = Events {
@@ -1672,6 +1690,7 @@ mod tests {
         let mut dx = vec![0.0; N];
         model().eval(t_stop, row(&r, r.t.len() - 1), &mut dx);
         assert!(dx[..45].iter().all(|v| *v < 0.0));
+        assert!(dx[2] <= dx[0]);
     }
 
     #[test]
@@ -2465,9 +2484,12 @@ mod tests {
 
     /// Two voltages at constant negative rates: axon - soma is a straight
     /// line, so every crossing is known, and a run starts settled below the
-    /// threshold. solve_ivp stops at the crossings the tests name.
+    /// threshold. solve_ivp stops at the crossings the tests name. The second
+    /// pair is the dV the settled function sees; [`RISES`] gives it equal
+    /// ones, so that it holds while axon - soma grows and these tests can put
+    /// either function's crossings anywhere.
     #[derive(Clone)]
-    struct Line([f64; 2]);
+    struct Line([f64; 2], [f64; 2]);
 
     impl Model for Line {
         type Ls = FaerSparseLU<f64>;
@@ -2480,8 +2502,8 @@ mod tests {
         fn eval(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
             out.copy_from_slice(&self.0);
         }
-        fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
-            self.eval(t, x, dv);
+        fn eval_v(&self, _t: f64, _x: &[f64], dv: &mut [f64]) {
+            dv.copy_from_slice(&self.1);
         }
         fn jacobian(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
             out.fill(0.0);
@@ -2504,8 +2526,8 @@ mod tests {
     }
 
     /// axon - soma rises, or falls, by 1 mV/ms.
-    const RISES: Line = Line([-2.0, -1.0]);
-    const FALLS: Line = Line([-1.0, -2.0]);
+    const RISES: Line = Line([-2.0, -1.0], [-1.0, -1.0]);
+    const FALLS: Line = Line([-1.0, -2.0], [-1.0, -2.0]);
 
     /// (max_step, h0, t_end, k): step k is the first, a later one, or a hop
     /// to a stop time one max_step ahead.
@@ -2544,6 +2566,41 @@ mod tests {
     /// The last time and axon - soma there.
     fn end(r: &Run) -> (f64, f64) {
         (r.t[r.t.len() - 1], r.y[r.y.len() - 1] - r.y[r.y.len() - 2])
+    }
+
+    #[test]
+    fn a_run_does_not_settle_while_axon_minus_soma_grows() {
+        // both V fall from the start; the settled function asks for more (#279)
+        let ev = both_events(0.5, 0.1, 0.25);
+        let grows = Line([-2.0, -1.0], [-2.0, -1.0]);
+        let r = line(&grows, 0.0, &[0.0, 1.0], 0.0, H0, &ev);
+        assert!(r.stopped && (end(&r).0 - 0.5).abs() < 1e-12);
+        assert!(r.decision(2, &ev.spike.unwrap(), 1.0).0);
+        // level, or falling, it settles: here once t_off has passed
+        let ev = both_events(0.5, 0.3, 0.25);
+        for dv in [[-1.0, -1.0], [-1.0, -2.0]] {
+            let r = line(&Line(dv, dv), 0.0, &[0.0, 1.0], 0.0, H0, &ev);
+            assert!(r.stopped && (end(&r).0 - 0.3).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn an_event_on_a_column_that_is_no_voltage_is_an_error() {
+        // the two-compartment model has 2 voltages among its 11 states
+        let mut it = Integrator::new(two(1.0, &TwoStimSpec::default())).unwrap();
+        let y0 = two_y0(-60.0, -60.0);
+        let ev = both_events(10.0, 0.0, 5.0);
+        for col in [2, 10, 11] {
+            let (mut spike, mut settled) = (ev, ev);
+            spike.spike.as_mut().unwrap().axon_col = col;
+            settled.settled.as_mut().unwrap().axon_col = col;
+            for ev in [spike, settled] {
+                let e = it.run(&y0, 0.0, 1.0, TOL, TOL, 0.5, H0, &ev);
+                let want = format!("axon_col={col} is not in 0..2");
+                assert_eq!(e.unwrap_err().to_string(), want);
+            }
+        }
+        assert!(it.run(&y0, 0.0, 1.0, TOL, TOL, 0.5, H0, &ev).is_ok());
     }
 
     #[test]
