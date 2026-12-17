@@ -280,9 +280,12 @@ def test_membrane_still_takes_g_m_by_position():
 
 
 @pytest.mark.parametrize("name", H)
-def test_two_preset_keeps_the_resting_h_conductance(name):
+def test_two_gating_alone_keeps_the_resting_h_conductance(name):
+    """The fixed gh of Khurana's is in test_two_fixed_h.py."""
     base = two.get_params(REST, 3, 1, "active-full")
-    P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
+    knobs = {k: v for k, v in getattr(two, name).items() if k != "gh"}
+    assert (knobs == getattr(two, name)) == name.startswith("BAUMANN")
+    P = two.get_params(REST, 3, 1, "active-full", **knobs)
     a = A_INF[name](REST)
     for g in ("gh1", "gh2"):
         want = getattr(base, g) * C.ainf(REST)
