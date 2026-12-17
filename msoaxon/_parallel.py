@@ -150,8 +150,8 @@ class _Deferred:
 
     Attributes:
         fn: The function to apply.
-        error: Raise it inside fn instead, as a filter that makes it an
-            error does in-process.
+        error: Raise it inside fn instead, as it is in-process where the
+            filters make it an error.
     """
 
     fn: Callable[[Any], Any]
@@ -176,23 +176,19 @@ def _map(
 ) -> list[Any]:
     """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
 
-    Where the caller's filters make it an error, the tasks it was due in
-    run again and raise it themselves, so that fn can handle it: batch
-    then loses those rows only, as it does in-process.
+    Where the caller's filters make it an error, it is raised in the task
+    instead, so that fn can handle it: batch then loses those rows only,
+    as it does in-process.
+
+    The filters are read here, once, for the line that calls msoaxon. Two
+    things in-process runs follow are not known here: a filter for the
+    module or line of fn's own code, and one that fn sets itself.
     """
-    done = list(pool.map(_Deferred(fn), tasks, chunksize=chunksize))
-    results = [result for result, _ in done]
-    again = [i for i, (_, due) in enumerate(done) if due]
-    if again:
-        try:
-            _common.issue_short_input()
-        except _common.ShortInputWarning:
-            redo = pool.map(
-                _Deferred(fn, error=True), [tasks[i] for i in again]
-            )
-            for i, (result, _) in zip(again, redo, strict=True):
-                results[i] = result
-    return results
+    call = _Deferred(fn, error=_common.short_input_is_error())
+    done = list(pool.map(call, tasks, chunksize=chunksize))
+    if any(due for _, due in done):
+        _common.issue_short_input()
+    return [result for result, _ in done]
 
 
 def map_tasks(

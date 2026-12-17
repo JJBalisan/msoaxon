@@ -2,8 +2,10 @@
 
 import copy
 import dataclasses
+import inspect
 import pickle
 import warnings
+from concurrent import futures
 
 import pytest
 
@@ -137,6 +139,71 @@ def test_as_an_error_it_fails_its_own_rows_wherever_they_run(where):
     assert got == want
     assert [bool(row["error"]) for row in got] == [True, False, True]
     assert got[0]["error"].startswith("ShortInputWarning: the synaptic input")
+
+
+def logged(cell, *, log):
+    """Says when it starts and when its run is over, and counts its calls."""
+    with log.open("a") as f:
+        f.write(f"start {cell.node}\n")
+    _, x = msoaxon.run(cell, **BATCH)
+    with log.open("a") as f:
+        f.write(f"end {cell.node}\n")
+    return float(x.max())
+
+
+@pytest.mark.parametrize("pool", ["processes", "threads"])
+def test_as_an_error_it_stops_the_one_call_where_it_is_due(pool, tmp_path):
+    log = tmp_path / "log"
+    cells = [CELL, dataclasses.replace(CELL, node=5)]
+    make = {
+        "processes": msoaxon.process_pool,
+        "threads": futures.ThreadPoolExecutor,
+    }[pool]
+    with make(2) as executor, warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.ShortInputWarning)
+        rows = msoaxon.batch(logged, cells, executor=executor, log=log)
+    assert all(r["error"].startswith("ShortInputWarning") for r in rows)
+    assert sorted(log.read_text().split("\n")) == ["", "start 3", "start 5"]
+
+
+@pytest.mark.parametrize(
+    ("filters", "error"),
+    [
+        ([{"action": "error"}], True),
+        ([{"action": "error", "category": msoaxon.ShortInputWarning}], True),
+        ([{"action": "error", "category": DeprecationWarning}], False),
+        ([{"action": "error", "message": "the synaptic input"}], True),
+        ([{"action": "error", "message": "something else"}], False),
+        ([{"action": "error", "module": __name__.replace(".", r"\.")}], True),
+        ([{"action": "error", "module": "elsewhere"}], False),
+        ([{"action": "error", "lineno": 1}], False),
+        ([{"action": "error"}, {"action": "ignore"}], False),
+        ([{"action": "ignore"}, {"action": "error"}], True),
+        ([], False),
+    ],
+)
+def test_the_parent_knows_beforehand_whether_it_is_an_error(filters, error):
+    """It decides as warnings.warn does; the last filter added is first."""
+    with warnings.catch_warnings():
+        warnings.resetwarnings()
+        for f in filters:
+            warnings.filterwarnings(**f)
+        assert _common.short_input_is_error() == error
+        with warnings.catch_warnings(record=True):
+            try:
+                _common.issue_short_input()
+            except msoaxon.ShortInputWarning:
+                assert error
+            else:
+                assert not error
+
+
+def test_a_filter_for_the_callers_line_counts():
+    with warnings.catch_warnings():
+        here = inspect.currentframe().f_lineno
+        warnings.filterwarnings("error", lineno=here + 2)
+        assert _common.short_input_is_error()
+        assert not _common.short_input_is_error()
 
 
 @pytest.mark.parametrize("workers", [1, 2])

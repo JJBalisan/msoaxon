@@ -4,6 +4,7 @@ import dataclasses
 import math
 import sys
 import threading
+import types
 import warnings
 
 import numpy as np
@@ -161,8 +162,8 @@ def warn_short_input(
     both the stimulus and the run. The warning names the first caller
     outside msoaxon; its text is fixed, so that Python's default filter
     shows it once per call site. In a pool worker's task it is only noted:
-    _parallel.map_tasks issues it in the parent, or, where that makes it
-    an error, runs the task again to raise it here.
+    _parallel.map_tasks issues it in the parent, or has it raised here if
+    the parent's filters make it an error.
 
     Args:
         stim_type: The stimulus name.
@@ -196,14 +197,44 @@ _SHORT_INPUT = (
 )
 
 
-def issue_short_input() -> None:
-    """Issues ShortInputWarning at the first caller outside msoaxon."""
-    level, frame = 1, sys._getframe()
+def _outside() -> tuple[int, types.FrameType]:
+    """Returns the first caller outside msoaxon: (depth, frame).
+
+    The depth is 1 for this function's own caller, as warnings.warn's
+    stacklevel counts there.
+    """
+    level, frame = 0, sys._getframe()
     while frame.f_back is not None and _deprecate.internal(
         frame.f_globals.get("__name__", "")
     ):
         level, frame = level + 1, frame.f_back
+    return level, frame
+
+
+def issue_short_input() -> None:
+    """Issues ShortInputWarning at the first caller outside msoaxon."""
+    level, _ = _outside()
     warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
+
+
+def short_input_is_error() -> bool:
+    """Returns whether issue_short_input() would raise, called from here.
+
+    It reads the filters as warnings.warn does, the first match deciding,
+    for the line that would be named. Nothing is issued: that would mark
+    the line as warned.
+    """
+    _, frame = _outside()
+    module = frame.f_globals.get("__name__", "<string>")
+    for action, message, category, where, lineno in warnings.filters:
+        if (
+            issubclass(ShortInputWarning, category)
+            and (message is None or message.match(_SHORT_INPUT))
+            and (where is None or where.match(module))
+            and lineno in (0, frame.f_lineno)
+        ):
+            return action == "error"
+    return False
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
