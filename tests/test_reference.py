@@ -424,6 +424,25 @@ def test_spike_sites_are_identical_past_a_straight_rise(
     assert spike_sites(t, x, multi.LUMPED.labels)[0][0] == 5
 
 
+def test_spike_sites_need_a_compartment_that_fires(monkeypatch):
+    # the last node reaches the level while its slope still grows
+    t = np.arange(11) / 10
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    x[:, -1] += 100 * t * t
+    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 0
+
+
+def test_spike_sites_count_a_close_last_sample(monkeypatch):
+    # it is the one above the level, and too close for the splines (#314)
+    t = np.r_[np.arange(0, 0.5, 0.002), 0.498 + 5e-6]
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    for c, t0 in ((2, 0.3), (-1, 0.495)):
+        x[:, c] += 100 / (1 + np.exp(-100 * (t - t0)))
+    x[-1, -1] = -7.9
+    assert x[-2, -1] < -8
+    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+
+
 @pytest.mark.parametrize("share, at", [(0.4, 0.3), (0.6, 0.42), (1.2, 0.42)])
 def test_the_last_rise_half_as_steep_is_the_upstroke(share, at, monkeypatch):
     t = np.arange(0, 1, 0.002)

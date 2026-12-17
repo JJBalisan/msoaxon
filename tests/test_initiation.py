@@ -324,6 +324,50 @@ def test_close_samples_give_a_straight_rise_no_peak(mode):
                 assert math.isnan(spike.times[AIS[1] - 1]), where
 
 
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_a_spike_found_by_a_close_last_sample_counts(mode):
+    # #314: the last sample, 5e-6 ms after the one before, is the first above
+    # the level; a spline leaves it out, the search for spikes may not
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    t, x = synthetic([chain(AIS[1], 5.0)], t=np.arange(0.0, 6.0, 0.002))
+    level = x[0, -1] + initiation.RISE
+    i = np.flatnonzero(x[:, -1] >= level)[0]
+    t, x = np.r_[t[:i], t[i - 1] + 5e-6], x[: i + 1]
+    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    assert spike.compartment == AIS[1]
+    assert spike.time == pytest.approx(5.0, abs=1e-4)
+
+
+@pytest.mark.skipif(
+    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+)
+@pytest.mark.parametrize("detector", ["exact", "native"])
+@pytest.mark.parametrize("solver", ["exact", "native"])
+def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike(
+    solver, detector
+):
+    # #314: native mode's last two samples are 6e-6 ms apart, one on each side
+    # of -8 mV
+    t, x = multi.mso_axon(
+        "Synaptic",
+        5.0,
+        18.0,
+        0.0,
+        3,
+        "active-full",
+        16.827970,
+        -68.0,
+        1,
+        syn=synaptic.SynParams(t_end=18, freq=350, gE=2.6e7),
+        tol=3.944206059437648e-10,
+        mode=solver,
+    )
+    (spike,) = initiation.find_spikes(t, x, mode=detector)
+    assert spike.compartment == NODES[0]
+    assert spike.time == pytest.approx(16.504237, abs=1e-5)
+
+
 def test_the_samples_read_are_spaced():
     # repeated, close, and a run of close ones that adds up
     t = np.array([0.0, 0.0, 1e-12, 1.0, 1 + 6e-6, 1 + 12e-6, 1 + 18e-6, 2.0])
