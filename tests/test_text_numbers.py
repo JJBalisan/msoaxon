@@ -233,7 +233,8 @@ def test_what_the_text_implies_is_compared_too(tn, run):
         (3.2, 3.2, known, 1),
         (0.0, 3.2, known, 1),
     ):
-        values = {"sine 150": sine, "EPSG 200": epsg}
+        values = {"sine 150": np.float64(sine), "EPSG 200": epsg}
+        values["count"] = np.int64(0)  # as numpy sums; saved as JSON
         implied = tn.Implied("do not move", "0", values)
         numbers = [48.01, implied, tn.Implied("a note")]
         section = {"one": (lambda numbers=numbers: numbers, ("is {nS} nS",))}
