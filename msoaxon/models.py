@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import multi, two
+from msoaxon import _fast, multi, two
 
 
 def _frozen(
@@ -103,6 +103,7 @@ def _membrane(
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
+    _backend: str,  # whose right-hand side a rebalanced rest is solved on
 ) -> multi.Membrane:
     return multi.membrane(v0, morph=morph, **dict(knobs))
 
@@ -125,7 +126,9 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"] = _membrane(cell.v0, cell.morph, cell.membrane, contents)
+            kw["mem"] = _membrane(
+                cell.v0, cell.morph, cell.membrane, contents, _fast.backend()
+            )
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
         return "multi", cell.v0, cell.node, kw

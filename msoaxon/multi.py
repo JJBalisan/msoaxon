@@ -124,8 +124,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _warn_if_unstable's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, and the _contents of the
-# membrane each was reached for
+# (Membrane.key, morph_key), oldest dropped first, and the _fast.backend and
+# the _contents of the membrane each was reached for
 _STABILITY: dict[tuple[Any, ...], str | None] = {}
 _STABILITY_OF: dict[tuple[Any, ...], tuple[Any, ...]] = {}
 _STABILITY_SIZE = 64
@@ -2027,16 +2027,18 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
     """Issues UnstableRestWarning if mem's rebalanced rest is unstable.
 
     The verdict is cached by the membrane's settings (key and morph_key),
-    for one state of its contents at a time, so rebuilding a
-    membrane, as _fast.self_check does on each call, skips the
-    eigenvalue problem; an unstable rest still warns every time.
+    for one state of its contents and one right-hand side (the crate's or
+    numpy's, _fast.backend) at a time, so rebuilding a membrane, as
+    _fast.self_check does on each call, skips the eigenvalue problem; an
+    unstable rest still warns every time.
 
     Args:
         mem: A membrane built with rebalance_rest.
         v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
-    key, contents = (mem.key, mem.morph_key), _contents(mem, jac=True)
+    key = mem.key, mem.morph_key
+    contents = (_fast.backend(), *_contents(mem, jac=True))
     if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
         if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
             oldest = next(iter(_STABILITY))

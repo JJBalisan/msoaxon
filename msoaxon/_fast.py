@@ -402,6 +402,18 @@ def build(
     return _build(stim_type, s, input_node, active, mem, morph, input_node2)
 
 
+def backend(mode: str | None = None) -> str:
+    """Returns whose right-hand side a mode uses: "rust" or "numpy".
+
+    For the caches of what quiet() and quiet_two() compute. "fast" and
+    "native" share the crate's.
+
+    Args:
+        mode: As for effective().
+    """
+    return "numpy" if effective(mode) == "exact" else "rust"
+
+
 def quiet(
     mem: 'multi.Membrane', morph: 'multi.Morphology'
 ) -> Callable[[np.ndarray], np.ndarray] | None:
@@ -419,7 +431,7 @@ def quiet(
         f(x) -> dx/dt with every gate evolving, or None where the mode is
         "exact" or the extension is missing.
     """
-    if effective(None) == "exact":
+    if backend() == "numpy":
         return None
     s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     rhs = _build("none", s, 1, (True,) * 6, mem, morph)
@@ -427,10 +439,14 @@ def quiet(
 
 
 def quiet_two(
-    params: 'two.TwoCptParams',
+    params: 'two.TwoCptParams', mode: str | None = None
 ) -> Callable[[np.ndarray], np.ndarray] | None:
-    """As quiet(), for two_cpt's right-hand side."""
-    if effective(None) == "exact":
+    """As quiet(), for two_cpt's right-hand side.
+
+    two_cpt tests the rest of each run, so it passes the run's mode; None
+    follows MSOAXON_MODE.
+    """
+    if backend(mode) == "numpy":
         return None
     s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     return functools.partial(_build_two("none", s, params), 0.0)
