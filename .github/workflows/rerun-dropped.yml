@@ -1,0 +1,96 @@
+name: rerun dropped jobs
+
+# GitHub drops a job when it finds no machine for it, mostly a Mac. When a run
+# has ended and dropped jobs are its ONLY problem, this starts them again,
+# three times at most (#230). Any other red job leaves the run alone: a failed
+# test, a network error, a time limit, a run cancelled by hand or by a newer
+# push. `wheels` makes the releases, so its runs are restarted only on a pull
+# request: whether a run was on a tag cannot be told from its event, which has
+# a name that a branch can have too.
+#
+# GitHub runs main's copy of this file, whatever branch the run was on.
+on:
+  workflow_run:
+    # names, not files: a renamed one is no longer restarted
+    workflows: [tests, nightly, wheels, "wheels (macOS)", "wheels (main)"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    # after attempts 1, 2 and 3
+    if: >-
+      ${{ contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 4 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write  # list the jobs and start them again
+      checks: read  # GitHub's message on each job
+      contents: read  # the branch's newest commit
+    steps:
+      - name: Start the dropped jobs again
+        shell: bash
+        run: |
+          set -euo pipefail
+          leave() { echo "Run $RUN, attempt $ATTEMPT, left alone: $1" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq "$RED" > red.tsv
+          if [ "$WORKFLOW" = wheels ] && [ "$EVENT" != pull_request ]; then
+            leave "it may be a release"
+          fi
+          dropped=0 file=no gate=
+          while IFS=$'\t' read -r id conclusion steps name; do
+            if [ "$conclusion" = cancelled ]; then
+              gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' > messages.txt
+              if grep -q "not acquired by Runner" messages.txt; then
+                dropped=$((dropped + 1))
+                # the jobs that make a coverage file, and the one they need
+                case "${name#tests / }" in
+                  "pytest (3.14)" | pytest-slow* | "pytest-fast (ubuntu-24.04,"* | changes) file=yes ;;
+                esac
+                continue
+              fi
+            fi
+            case "${name#tests / }:$conclusion" in
+              coverage:failure) gate=$steps ;;
+              *) leave "$name ($conclusion) was not dropped" ;;
+            esac
+          done < red.tsv
+          [ "$dropped" -gt 0 ] || leave "no dropped job"
+          # The gate is red too. That is the dropped job's doing only if it
+          # failed at the check of the other jobs, or for want of the file that
+          # the dropped job makes.
+          case "$gate:$file" in
+            :* | "Every needed job succeeded:"* | "No data file is missing:yes") ;;
+            *) leave "coverage has a problem of its own ($gate)" ;;
+          esac
+          # Last, so that little time is left for a newer push; a push between
+          # this and the restart is not seen. An old commit of a pull request
+          # or of main stays as it is: its restart would cancel the newest
+          # one's run. Nightly and by hand have no newer run to cancel.
+          newest=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH" --jq .object.sha) \
+            || leave "$BRANCH is not a branch, or no longer one"
+          case "$EVENT" in
+            push | pull_request) [ "$newest" = "$SHA" ] || leave "$BRANCH has a newer commit" ;;
+          esac
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent
+          echo "Run $RUN: $dropped dropped job(s) started again, as attempt $((ATTEMPT + 1))" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          # each red job: id, conclusion, its red steps, name. No field is
+          # empty: `read` would skip it
+          RED: >-
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            | [.id, .conclusion // "none",
+            ([.steps[]? | select(.conclusion != "success" and .conclusion != "skipped") | .name]
+            | join(", ") | if . == "" then "no step" else . end), .name] | @tsv
