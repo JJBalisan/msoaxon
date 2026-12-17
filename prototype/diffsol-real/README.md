@@ -8,7 +8,9 @@ it; `REPORT.md` has the findings and the method.
 ## In CI
 
 `test.yml`'s `pytest-fast` job, on ubuntu-24.04 only, runs here (so a change
-to `core.rs` cannot silently break the crate):
+to `core.rs` cannot silently break the crate). A pull request that touches
+neither this folder, `rust/msoaxon-core/src` nor `test.yml` leaves it out; main
+and the nightly never do:
 
 ```bash
 cargo fmt --check
