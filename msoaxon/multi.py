@@ -2114,7 +2114,9 @@ def mso_axon(
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
             default MaxStep.
         stop_on_spike: If given (mV), stop as soon as compartment `node`
-            rises that far above the soma; t then ends before t_end.
+            rises that far above the soma; t then ends before t_end. The
+            last sample is the crossing to within rounding, so its
+            difference can be a hair under the criterion.
         mem: Channel overrides from membrane() (default: msoAxon.m's
             own).
         morph: LUMPED, with_dendrites() or with_axon(); defaults to
@@ -2133,7 +2135,7 @@ def mso_axon(
             None (default): the MSOAXON_MODE environment variable if
             set, else "native" when the extension is installed, else
             "exact". See _fast.
-        tol: The BDF's rtol = atol; None is RTOL and ATOL.
+        tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
@@ -2149,8 +2151,8 @@ def mso_axon(
     Raises:
         ValueError: For unknown names, out-of-range compartments, a
             ramp with stop <= start, a missing input_node2, a mem built
-            for another morphology, an unknown mode, or a t_end or
-            max_step that is not > 0.
+            for another morphology, an unknown mode, a t_end, max_step
+            or tol that is not > 0, or an infinite t_end or tol.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     _common.check_args(
@@ -2165,7 +2167,7 @@ def mso_axon(
         n_max=morph.n,
         node_max=C.N_CPT + ("hillock" in morph.labels),
     )
-    _common.check_times(t_end, max_step)
+    _common.check_times(t_end, max_step, tol)
     if stim_type == "EPSGbilateral" and not (
         input_node2 and 1 <= input_node2 <= morph.n
     ):
