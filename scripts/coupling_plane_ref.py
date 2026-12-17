@@ -36,12 +36,12 @@ raised inside scipy, while any other ValueError propagates, including one
 scipy raises while checking its inputs (decision, JJ, 7 Dec 2026)).
 
 The bracket's upper end is 1e4 nS. The published row is native mode, where
-no point fails. mode="exact" fails at 8 of the 46 points with that end
+no point fails. mode="exact" failed at 8 of the 46 points with that end
 ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4), (0.5, 0.5), (0.6, 0.1),
 (0.6, 0.3) and (0.6, 0.6)) and at 12 with 2e4 nS, each time a run raising
 inside scipy's event location ("f(a) and f(b) must have different signs";
-scipy 1.18.1, Linux, 7 Dec 2026). Node 3's point itself calibrates with
-2e4 nS.
+scipy 1.18.1, Linux, 7 Dec 2026), until #275: no point fails in exact mode
+with 1e4 nS since then. Node 3's point itself calibrates with 2e4 nS.
 """
 
 import argparse

@@ -168,6 +168,7 @@ def response(
     criterion: coincidence.Criterion = FACTOR,
     model_kw: dict[str, Any] | None = None,
     events: synaptic.EventsLike | None = None,
+    _check_quiet: bool = False,
 ) -> tuple[bool, float]:
     """Runs a 100 ms somatic step like fires(), and says how close it came.
 
@@ -181,10 +182,13 @@ def response(
         criterion: The spike criterion (see fires()).
         model_kw: Further model keywords (see fires()).
         events: An event list to run instead of the step (see fires()).
+        _check_quiet: Private, for rheobase()'s probes: see
+            _dispatch.response.
 
     Returns:
         (spiked, peak): fires()'s answer, and the largest axon - soma of
-        the run [mV] (about the criterion if it spiked).
+        the run [mV] (about the criterion if it spiked). A spike before
+        the input starts counts in peak, not in spiked (#280).
 
     Raises:
         ValueError: If mem is given both as `mem` and in model_kw.
@@ -203,6 +207,7 @@ def response(
         1,
         syn,
         factor=_factor(criterion, model, node, v0, kw),
+        check_quiet=_check_quiet,
         **kw,
     )
 
@@ -283,7 +288,15 @@ def rheobase(
             return search(guess, ceiling, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
             lambda I: response(
-                model, I, node, v0, criterion=factor, model_kw=kw, events=events
+                model,
+                I,
+                node,
+                v0,
+                criterion=factor,
+                model_kw=kw,
+                events=events,
+                # a source's first onset may move with I; the step's does not
+                _check_quiet=events is not None,
             ),
             guess,
             ceiling,

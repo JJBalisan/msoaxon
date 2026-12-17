@@ -82,16 +82,16 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
-| `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
-| `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
+| `msoaxon/_fast.py` | the optional Rust extension: mode selection, self-check, `DriftWarning` |
+| `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
 
 ## The new API
 
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
-Both are frozen and hashable; their defaults are today's (-68 mV, node 3,
-`"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+Both are frozen and hashable, and equal when their settings are (#282); their
+defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
 `two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
 solver's rtol = atol for that call, in place of patching `multi.RTOL`.
@@ -272,8 +272,11 @@ to this model; the two-compartment model reads them (below).
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
 | `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
+| `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
+| `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
-| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of the soma's (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
 | `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
 | `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
 | `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
@@ -315,6 +318,9 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | g_KHT1 (soma only) [nS] | 822.6 | 825.3 | derived: KHT fraction · g_tot1 / p∞ at v0; not `TwoCpt.m`'s, see "Deliberate differences" |
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
 
+`ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
+and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
+`membrane()`'s do (#246).
 The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
 `axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
 add it to the soma or the axon, with the gates u1, u2 (13 states);
@@ -330,6 +336,77 @@ gives a target threshold at any node and v0 (see "Quirks kept on purpose").
 The channel sets for each `model_type` are in `two._channels`
 and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
 kept on purpose").
+
+### Whole-cell h and KHT presets
+
+Off by default (#246). The default h curve is Baumann et al. 2013's fit for
+dorsal MSO cells. Each preset is a dict of keywords in both `multi` and `two`,
+for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
+**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`, so
+combine two as `{**multi.KHURANA_2012_H, **multi.NABEL_2019_KHT}`. Every h
+midpoint is corrected for the liquid junction potential by its authors (10 mV;
+Baumann 10.5 mV), and every curve has power 1. The numbers were checked in the
+papers' full text (PubMed Central).
+
+| Preset | V½, slope [mV] | τ_a at 32 °C [ms] | Cells | Where in the paper |
+|---|---|---|---|---|
+| default | -80.4, 10 | 79 + 417 exp(-(V + 61.5)² / 800) | Gerbil P22, dorsal, 32 °C | Baumann et al. 2013 ([doi](https://doi.org/10.3389/fncir.2013.00117)), Methods, "Modeling" |
+| `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
+| `KHURANA_2012_H` | -60, 7.5 | the default's | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
+
+What each preset sets in `mso_axon`, and the leak reversal the soma needs to
+rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
+at -68 mV in both):
+
+| Preset | Sets | Soma's g_h, g_KHT | Leak reversal, rest at -68 | Rest at -58 |
+|---|---|---|---|---|
+| default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
+| `KHURANA_2012_H` | gating and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -159 mV | +1982 mV |
+| `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
+
+- **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
+  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
+  give no separate dendritic part. The shipped density gives 175 nS over the
+  soma, and the same over the soma and dendrites of `with_dendrites()`, so one
+  scale serves both. The preset's 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS.
+- **The leak reversals are an artificial balancing current, not a measured
+  leak.** They are what holds the soma at v0 with the leak conductance as it
+  is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
+  Khurana's and Baumann's curves, and at -58 mV every row, the default's too.
+- **The time constant of `KHURANA_2012_H` does not match their cells.** The
+  paper gives no τ(V), so the preset keeps the default. At
+  -100 mV and 35 °C that is 104 ms, where Khurana et al. 2012 measured two
+  components, 26 ms (74%) and 190 ms (their Fig. 5C).
+- No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
+  and no midpoint is corrected for temperature.
+- **In `two_cpt` both h presets are gating only.** That model shares a fixed
+  resting conductance out between the currents, so the h fractions stay and
+  g_h1 and g_h2 fall by the ratio of the open fractions at v0: at node 3 and
+  -68 mV, g_h1 is 50 nS with Khurana's curve, not 70.
+
+`NABEL_2019_KHT` (both modules) is the KHT gate of Nabel et al. 2019
+([doi](https://doi.org/10.3389/fncel.2019.00038)), Methods, "Compartmental
+Modeling": I = g X² (V - E_K), X∞ = 1 / (1 + exp(-(V + 44.9) / 30)),
+τ_x = 0.8 ms. They fitted X² to whole-cell peak activation in gerbil MSO
+cells (P45-65, 34-36 °C, 100 nM dendrotoxin, corrected for a junction potential
+of about 14 mV). The time constant is a constant they assumed, not a fit: they
+ran 0.8 and 1.5 ms (`kht_tau=1.5`) and report 0.8's results. It is used as it
+stands at 35 °C. The gate is part open near rest (X∞² is 0.10 at -68 mV, 0.15 at
+-58), where the default's is closed (0.0006, 0.003).
+
+- **In `mso_axon` the preset also sets the soma's density** to that of their
+  model with KLT, 0.5449 mS/cm² (0.005449 nS/µm²), 1/18 of the default. At the
+  default density this gate alone would add 88 nS at rest. Theirs is the same
+  in every compartment; here the dendrites of `with_dendrites()` take it with
+  `dendrite_kht_scale=0.05449`, and the AIS and nodes have none.
+- **In `two_cpt` it is gating only:** g_KHT stays 0.46% of the resting
+  conductance. Their density over the soma, 48 nS, is rejected at the default
+  shares: it conducts 4.8 nS at -68 mV (7.3 at -58), and the other channels
+  leave 4.6 of the soma's 99 nS. To use `gKHT=47.7` at node 3, lower
+  `klt1` (0.5787) to 0.5766 at -68 mV or 0.5506 at -58, or `h1` (0.3729) to
+  0.3707 or 0.3447, or `r1` (10 MΩ) to 9.5 or 6.2.
 
 ### Dendritic variant (`multi.with_dendrites`)
 
@@ -381,13 +458,14 @@ repository's cell, not a reproduction: their AIS is a much larger compartment
 The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
 without dendrites). The leak reversals follow from rebalancing and are not
 measured values. The two-compartment `klt_to_m` variants only swap the channel.
-Channel shifts, temperatures and a rest that is not uniform are refused.
+Channel shifts, temperatures, a rest that is not uniform and the whole-cell h
+and KHT presets (above) are refused.
 
-The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane` or
-`Morphology` that it does not export and that is not at its default, including
-one it does not know. The exception is a list of fields that it ignores, with
-the reason for each in the script: `couple12`, `couple21`, `gTot1`, `gTot2`,
-`tau1` and `tau2`, which the model's equations do not use,
+The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
+`Morphology` or `constants.GateFits` that it does not export and that is not at
+its default, including one it does not know. The exception is a list of fields
+that it ignores, with the reason for each in the script: `couple12`, `couple21`,
+`gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
 `Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral` and
 `medial`. It also raises where a compartment's leak cannot carry its resting
 currents, as when it has none. A test fails
@@ -471,6 +549,23 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
 | `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `multi.external_current`) |
 
+The conductance table of `Synaptic` and `SynapticPair` ends at
+`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+run's length: if it then ends before both the stimulus and the run, the run
+issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
+for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
+you mean, to silence it. A run with no `syn` at all gets a table of its own
+length.
+
+A stimulus site a call would not use is an error (#281). `input_node2` needs
+`EPSGbilateral`, or `dt_inh` / `inh` in `coincidence_window` and
+`spike_probability`, whose pair it splits over two sites. With `events=`, which
+bring their own compartments, it raises too, unless the criterion of
+`coincident_threshold` or its curve is a `Relative` one, whose reference spike
+is measured with the pair. `dt_inh` and `inh` run
+that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
+raises with them.
+
 ## Fast mode: the 45-compartment right-hand side in Rust
 
 `multi._rhs` spends nearly all of its time in numpy's per-call overhead on
@@ -486,8 +581,8 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11-3.13). Download the one for your machine, or all of
-them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). Download the one for your machine, or
+all of them, from the release's assets and install it next to `uv sync`:
 
 ```bash
 gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
@@ -1215,12 +1310,13 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
   search stops at 1e4 nS. The row above is native mode, where no point
-  fails. `mode="exact"` fails at 8 of the 46 points with the bracket's
+  fails. `mode="exact"` failed at 8 of the 46 points with the bracket's
   upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
   (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
-  2e4 nS: each time a run raises inside scipy's event location
+  2e4 nS: each time a run raised inside scipy's event location
   (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
-  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Node 3's
+  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Since #275
+  no point fails in exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
   threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
   none in the bracket.
@@ -1330,6 +1426,17 @@ mode, `rel_tol` 1e-4; the windows were not re-measured. The 45-compartment
 this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
 offset of the same kind; the soma-only rebalance did not change it.
+
+A cell that does not start at rest can pass the criterion before its input
+starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
+search, and `axon_spike_height()`) look at that stretch, once for each first
+onset they meet, and raise `_bisect.FiresWithoutInputError` if it holds a spike
+(#280); they used to return a threshold for the cell as the spike left it.
+Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
+`spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
+from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
+above the criterion with `spiked` False shows an early spike. With a `Relative`
+criterion they first measure the spike height, a search, and that may raise.
 
 The criterion is an option (issue #21). `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
@@ -1654,7 +1761,9 @@ than the spike.
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.
   2019), all defaulting to `msoAxon.m`'s literals so nothing moves:
   - `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
-    `ih_tau_scale` (× the h activation time constant).
+    `ih_tau_scale` (× the h activation time constant). `ih_slope` and
+    `ih_tau_fit` (#246) reach the measured whole-cell curves ("Whole-cell h
+    and KHT presets").
   - `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
     Na activation curve, the same in every compartment; the inactivation
     midpoint stays `soma_na_vhalf`.
@@ -1665,8 +1774,8 @@ than the spike.
     high-voltage-activated K channels more evenly spread than KLT, with clear
     expression at distal dendrites, and modelled KHT with equal conductance in
     every compartment: 0.5449 mS/cm² alongside KLT, a scale of about 0.054. The
-    gate stays Rothman & Manis's `pinf`, closed near rest; Nabel's own gate
-    activates near rest and is not modelled.
+    gate stays Rothman & Manis's `pinf`, closed near rest; `NABEL_2019_KHT`
+    selects Nabel's own gate, part open near rest (#246).
   - `temperature` (°C, default 35), `q10` (default 3) and `q10_conductance`
     (default 2): every gate's time constant is divided by
     `q10 ** ((temperature − 35) / 10)`, on top of the Q10 factors `constants.py`
@@ -2155,10 +2264,13 @@ and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
 JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
 `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
-not the published row: 8 of its 46 points fail (listed under the row).
+not the published row: 8 of its 46 points failed (listed under the row).
 At the 36 points where both modes fire, its g_Na^ref is the native row's
 to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
-(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing is known of it.
+(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
+Since #275 exact mode runs all 46 points (17 Dec, scipy 1.18.1, Windows
+x86-64): every status is the native row's, g_Na^ref is within 1.9e-6
+relative at all 44 points that fire, and the window within 0.1 µs.
 
 Rerun in native mode after `calibrate_gna2` began sampling its bracket for
 the first crossing (`samples=`, 6 Dec): every published cell, node 3's
@@ -2623,7 +2735,7 @@ How to use it:
   their meaning. Numbers 46–50 are the lateral (ipsilateral) dendrite, 51–55 the
   medial (contralateral), proximal to distal.
 - New stimulus `EPSGbilateral`: one EPSG at `input_node` at `start`, the other
-  at `input_node2` at `stop`.
+  at `input_node2` at `stop`. `input_node2` with any other stimulus raises.
 - `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
 - `uv run scripts/dendrites.py` runs every check below.
 

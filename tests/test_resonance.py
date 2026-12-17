@@ -167,18 +167,24 @@ def test_scan_reports_an_extremum_at_the_edge():
     assert r["dip"] == 1.0  # the lowest frequency is the minimum
 
 
-def test_spike_and_epsg_resonance_find_an_interior_minimum():
-    kw = {"workers": 1, "n_fine": 3, "dur": 20.0, "rel_tol": 1e-2}
-    sine = R.spike_resonance("two", (200.0, 500.0, 800.0), **kw)
-    epsg = R.epsg_resonance("two", (300.0, 400.0, 600.0), **kw)
-    for r in (sine, epsg):
-        assert not r["at_edge"]
-        assert r["resonant"]
-        assert r["dip"] > R.MIN_RATIO
-        assert r["threshold"] == pytest.approx(min(r["thresholds"]))
-        assert r["freqs"] == sorted(r["freqs"])
-    assert 350 < sine["f_best"] < 700
-    assert 350 < epsg["f_best"] < 450
+@pytest.mark.parametrize(
+    ("scan", "freqs", "highest"),
+    [
+        (R.spike_resonance, (200.0, 500.0, 800.0), 700),
+        (R.epsg_resonance, (300.0, 400.0, 600.0), 450),
+    ],
+    ids=["sine", "epsg"],
+)
+def test_spike_and_epsg_resonance_find_an_interior_minimum(
+    scan, freqs, highest
+):
+    r = scan("two", freqs, workers=1, n_fine=3, dur=20.0, rel_tol=1e-2)
+    assert not r["at_edge"]
+    assert r["resonant"]
+    assert r["dip"] > R.MIN_RATIO
+    assert r["threshold"] == pytest.approx(min(r["thresholds"]))
+    assert r["freqs"] == sorted(r["freqs"])
+    assert 350 < r["f_best"] < highest
 
 
 # --- membrane(klt_to_leak=...) ----------------------------------------------

@@ -1,10 +1,16 @@
 """Stimulus and argument handling shared by both models (from TwoCpt.m)."""
 
 import dataclasses
+import math
+import sys
+import threading
+import types
+import warnings
+from typing import Any
 
 import numpy as np
 
-from msoaxon import _solve, constants as C, synaptic
+from msoaxon import _deprecate, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -13,6 +19,15 @@ class UnstableRestWarning(UserWarning):
     The leading eigenvalue of the right-hand side at rest has a positive
     real part. multi.membrane(rebalance_rest=True) issues this for the
     rest it builds (#128), and two.two_cpt for its starting state.
+    """
+
+
+class ShortInputWarning(UserWarning):
+    """A synaptic input ends early because SynParams' t_end was left out.
+
+    The conductance table of "Synaptic" and "SynapticPair" is then 20 ms
+    long, whatever the run's length, and there is no input after it.
+    Giving t_end silences this, also when it is the same 20 ms.
     """
 
 
@@ -101,26 +116,139 @@ def check_args(
         )
 
 
-def check_times(t_end: float, max_step: float | None) -> None:
-    """Rejects a run length or solver step that is not > 0.
+def check_times(
+    t_end: float, max_step: float | None, tol: float | None
+) -> None:
+    """Rejects a run length, solver step or tolerance no run could have.
 
     Without it t_end <= 0 fails deep inside scipy or returns a
     two-point trace, and mso_axon's max_step=0 silently became its
-    default.
+    default. An infinite t_end allocated until memory ran out (native)
+    or never returned (exact), and a negative tol gave wrong numbers in
+    native mode (#278).
 
     Args:
         t_end: End time [ms].
         max_step: Largest solver step [ms], or None for the model's
-            default.
+            default; inf for no limit.
+        tol: The solver's rtol = atol, or None for the model's default.
 
     Raises:
-        ValueError: If t_end, or max_step when given, is not > 0 (nan
-            included).
+        ValueError: If t_end, or max_step or tol when given, is not > 0
+            (nan included), or if t_end or tol is infinite.
     """
     if not t_end > 0:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
+    if not math.isfinite(t_end):
+        raise ValueError(f"t_end must be finite, got {t_end!r}")
     if max_step is not None and not max_step > 0:
         raise ValueError(f"max_step must be > 0, got {max_step!r}")
+    if tol is not None:
+        if not tol > 0:
+            raise ValueError(f"tol must be > 0, got {tol!r}")
+        if not math.isfinite(tol):
+            raise ValueError(f"tol must be finite, got {tol!r}")
+
+
+# set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
+_deferred = threading.local()
+
+
+def warn_short_input(
+    stim_type: str, stop: float, t_end: float, syn: synaptic.SynParams
+) -> None:
+    """Issues ShortInputWarning if a default table cuts the input short.
+
+    That is, if SynParams' t_end was left out and its table ends before
+    both the stimulus and the run. The warning names the first caller
+    outside msoaxon; its text is fixed, so that Python's default filter
+    shows it once per call site. In a pool worker's task it is only noted:
+    _parallel.map_tasks issues it in the parent, or has it raised here if
+    the parent's filters make it an error.
+
+    Args:
+        stim_type: The stimulus name.
+        stop: Stimulus stop [ms].
+        t_end: End of the run [ms].
+        syn: The run's SynParams.
+    """
+    if (
+        stim_type not in ("Synaptic", "SynapticPair")
+        or not isinstance(syn.t_end, synaptic.DefaultTEnd)
+        or not syn.t_end < min(stop, t_end)
+    ):
+        return
+    noted = getattr(_deferred, "noted", None)
+    if noted is None:
+        issue_short_input()
+    elif noted == "raise":
+        raise ShortInputWarning(_SHORT_INPUT)
+    else:
+        noted.append(True)
+
+
+_SHORT_INPUT = (
+    "the synaptic input ends before the stimulus and the run do: "
+    f"SynParams was given no t_end, so its conductance table is "
+    f"{synaptic.SynParams.t_end:g} ms long, and there is no input after "
+    "it. Pass SynParams(t_end=...) with the run's length to cover the "
+    "run, or with the length you mean to silence this (or use "
+    'warnings.filterwarnings("ignore", '
+    "category=msoaxon.ShortInputWarning))."
+)
+
+
+def _outside() -> tuple[int, types.FrameType]:
+    """Returns the first caller outside msoaxon: (depth, frame).
+
+    The depth is 1 for this function's own caller, as warnings.warn's
+    stacklevel counts there.
+    """
+    level, frame = 0, sys._getframe()
+    while frame.f_back is not None and _deprecate.internal(
+        frame.f_globals.get("__name__", "")
+    ):
+        level, frame = level + 1, frame.f_back
+    return level, frame
+
+
+def issue_short_input() -> None:
+    """Issues ShortInputWarning at the first caller outside msoaxon."""
+    level, _ = _outside()
+    warnings.warn(_SHORT_INPUT, ShortInputWarning, stacklevel=level)
+
+
+def active_filters() -> list[tuple[Any, ...]]:
+    """Returns the warning filters in force here, the first match deciding.
+
+    Python 3.14 can keep those of a catch_warnings() block in a context
+    of its own (-X context_aware_warnings, the default without the GIL);
+    warnings.filters then holds only the global ones, which
+    warnings.warn doesn't read inside the block. The function that reads
+    the right list is private, so without it this is warnings.filters.
+    """
+    read = getattr(warnings, "_get_filters", None)
+    return warnings.filters if read is None else read()
+
+
+def short_input_is_error() -> bool:
+    """Returns whether issue_short_input() would raise, called from here.
+
+    It reads the filters as warnings.warn does, the first match deciding,
+    for the line that would be named. Nothing is issued: that would mark
+    the line as warned.
+    """
+    _, frame = _outside()
+    module = frame.f_globals.get("__name__", "<string>")
+    for action, message, category, where, lineno in active_filters():
+        if (
+            issubclass(ShortInputWarning, category)
+            and (message is None or message.match(_SHORT_INPUT))
+            and (where is None or where.match(module))
+            and lineno in (0, frame.f_lineno)
+        ):
+            return action == "error"
+    return False
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
