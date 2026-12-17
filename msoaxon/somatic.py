@@ -403,7 +403,7 @@ def spike_amplitude(
     """Measures the somatic spike amplitude from the inflection point.
 
     The inflection exists only for part of the range of step sizes. In the
-    multi and two models with the default criterion that is about 1.35x to 4.5x
+    multi and two models with the default criterion that is about 1.4x to 4.6x
     rheobase. Below it the soma is a smooth hump with no upstroke curvature
     (d2V/dt2 never rises above ~0 before the peak). Above it the axon crosses
     the criterion so early that the takeoff falls in the first CHARGING ms,
