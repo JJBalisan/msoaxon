@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, multi, somatic
+from msoaxon import _fast, _solve, multi, somatic
 
 DTX = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
 ARGS = ("EPSGpair", 5, 5.2, 60, 3, "active-full", 12, -68.0, 1)
@@ -83,13 +83,14 @@ def test_somatic_spike_is_mature_and_klt_sets_it():
 RHEOBASE = {"multi": 3784.1, "two": 3850.9}
 # PYTHON.md "Somatic spike" table: mV at 1.5x, 2x and 3x rheobase
 TABLE = {
-    "multi": {1.5: 7.4, 2.0: 13.3, 3.0: 18.2},
+    "multi": {1.5: 7.4, 2.0: 13.3, 3.0: 18.0},
     "two": {1.5: 6.3, 2.0: 12.9, 3.0: 17.4},
 }
 # Per-point tolerance [mV], from rerunning each point with the fine rerun's
-# max_step at 0.003, 0.004, 0.006 and 0.007 instead of 0.005 (exact mode),
-# rounded up from the measured spread. Spread under 0.0001 mV at every point,
-# in all three (two: 6.349, 12.855 and 17.419, in native mode too).
+# max_step at 0.003, 0.004, 0.006 and 0.007 instead of 0.005. The spread is at
+# most 0.0001 mV in exact mode and 0.0004 mV in native (multi: 7.423, 13.311
+# and 18.046; two: 6.348, 12.882 and 17.443); the tolerance is mostly the
+# table's rounding.
 TOLERANCE = {
     "multi": {1.5: 0.06, 2.0: 0.06, 3.0: 0.06},
     "two": {1.5: 0.06, 2.0: 0.06, 3.0: 0.06},
@@ -171,3 +172,131 @@ def test_somatic_spike_does_not_depend_on_solver_steps(monkeypatch, k):
         assert r["distinct"]
         amps.append(r["amplitude"])
     assert amps[0] == pytest.approx(amps[1], abs=0.1)
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.2, 0.5, 0.9])
+@pytest.mark.parametrize("step", [0.0004, 0.0012, 0.004])
+def test_the_spikes_start_lies_between_the_samples(step, shift):
+    """On a curve whose d2V/dt2 peaks at a known time, however sampled."""
+    tau, peak = 0.03, 5.3665  # ms; midway between two 1 us grid points
+    # V' is a logistic's rise, so V'' peaks at its middle
+    t = 5.0 + step * (shift + np.arange(2000))
+    t = t[t < 6.0] + 0.2 * step * np.sin(np.arange(np.sum(t < 6.0)))
+
+    def volts(t):
+        return 600 * tau * np.logaddexp(0, (t - peak) / tau)
+
+    u = (t - peak) / tau
+    d2 = 600 / tau / (2 + np.exp(u) + np.exp(-u))
+    for near in (5.366, 5.367):
+        at, v = somatic._sharpest(t, volts(t), d2, near, (5.15, 5.5))
+        assert at == pytest.approx(peak, abs=2e-6)
+        assert v == pytest.approx(volts(peak), abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "mode, tol",
+    [("native", t) for t in (1e-8, 1e-9, 1e-10)]
+    + [("exact", 1e-8), ("exact", 1e-9), ("fast", 1e-8)],
+)
+def test_a_spike_start_between_two_grid_points_has_one_amplitude(mode, tol):
+    """Dendrites at the soma's density, 2x rheobase: 26.1 or 25.8 mV before.
+
+    d2V/dt2 peaks midway between two points of the 1 us grid, 0.31 mV apart.
+    25.936 mV is the value at a tolerance of 1e-11 and steps of 0.5 us.
+    """
+    if mode != "exact" and not _fast.available():
+        pytest.skip("needs the msoaxon-fast extension")
+    kw = {
+        "morph": multi.with_dendrites(conserve_totals=False),
+        "mode": mode,
+        "tol": tol,
+    }
+    r = somatic.spike_amplitude("multi", 2 * 2057.3684, model_kw=kw)
+    assert r["amplitude"] == pytest.approx(25.936, abs=0.002)
+
+
+@pytest.mark.parametrize("mode", ["native", "exact"])
+@pytest.mark.parametrize(
+    "model, tol, amp", [("multi", 1e-5, 18164.0), ("two", 1e-4, 18002.3965)]
+)
+def test_a_spike_starts_inside_the_search_window(
+    monkeypatch, model, tol, amp, mode
+):
+    """At these tolerances the polynomial peaks before it, by under 1 us."""
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the msoaxon-fast extension")
+    placed = []
+    real = somatic._sharpest
+
+    def spy(*args):
+        near, window = args[3:]
+        placed.append((near, window[0], real(*args[:4], (0.0, 10.0))[0]))
+        return real(*args)
+
+    monkeypatch.setattr(somatic, "_sharpest", spy)
+    kw = {"tol": tol, "mode": mode}
+    r = somatic.spike_amplitude(model, amp, model_kw=kw)
+    ((near, opens, at),) = placed
+    assert at < opens == pytest.approx(5.15)  # else this tests nothing
+    assert r["distinct"]
+    assert r["t_inflection"] == near
+    t, x = r["trace"]
+    v = somatic.interpolate.CubicSpline(*_after_onset(t, x[:, 0]))(near)
+    assert r["v_inflection"] == pytest.approx(v, abs=1e-9)
+    peak = r["peak_above_rest"] - 68.0
+    assert r["amplitude"] == pytest.approx(peak - v, abs=1e-9)
+
+
+def _after_onset(t, v):
+    """The samples that spike_amplitude's spline goes through."""
+    keep = (t > somatic.START) & np.r_[True, np.diff(t) > 0]
+    return t[keep], v[keep]
+
+
+def _samples(t, peak=5.3665, tau=0.03):
+    """V with its sharpest bend at peak, and its d2V/dt2, at times t."""
+    u = (t - peak) / tau
+    d2 = 600 / tau / (2 + np.exp(u) + np.exp(-u))
+    return t, 600 * tau * np.logaddexp(0, u), d2
+
+
+def test_the_spikes_start_falls_back_to_the_grid():
+    """None, so the grid's pick, wherever the polynomial does not settle it."""
+    wide = (5.15, 5.5)
+    even = 5.0 + 0.002 * np.arange(400)
+    near = 5.366
+
+    def start(t, window=wide, near=near, v=None):
+        t, volts, d2 = _samples(t)
+        return somatic._sharpest(t, volts if v is None else v, d2, near, window)
+
+    assert start(even)[0] == pytest.approx(5.3665, abs=1e-5)
+    # a peak outside the window, on either side
+    assert start(even, (5.3666, 5.5)) is None
+    assert start(even, (5.15, 5.3664)) is None
+    # two samples at almost the same time, as where a run restarts
+    assert start(np.sort(np.append(even, even[184] + 1e-9))) is None
+    # fewer than three samples on one side
+    k = int(np.argmax(_samples(even)[2]))
+    for cut in (even[k - 2 :], even[: k + 3]):
+        assert start(cut) is None
+    assert start(even[k - 3 :]) is not None
+    assert start(even[: k + 4]) is not None
+    # no sample near the grid's pick
+    assert start(even, near=6.5) is None
+    # several roots of d3V/dt3 between the neighbours: V is t**6 - 5/2 b t**4
+    # there, with d3V/dt3 = 60 t (2 t**2 - b), so at 0 and +-0.7 of a step
+    x = (even - even[k]) / 0.002
+    assert start(even, v=x**6 - 2.5 * 0.98 * x**4) is None
+
+
+@pytest.mark.parametrize("at", [somatic.START, somatic.STOP])
+def test_no_polynomial_across_the_steps_onset_or_end(at):
+    """dV/dt jumps there, so the seven samples may touch it but not span it."""
+    t = at + 0.002 * np.arange(-50, 51)
+    for k, spans in ((-4, False), (-3, False), (-2, True), (2, True)):
+        peak = at + 0.002 * k + 0.0003
+        s = _samples(t, peak)
+        got = somatic._sharpest(*s, peak, (at - 1, at + 1))
+        assert (got is None) == spans

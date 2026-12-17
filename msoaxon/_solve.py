@@ -1,10 +1,12 @@
 """ode15s stand-in: scipy's or Rust's BDF, split at stimulus breakpoints."""
 
+import functools
 from collections.abc import Callable, Hashable
 from typing import Any, NamedTuple
 
 import numpy as np
-from scipy import integrate as scipy_integrate
+
+from msoaxon import _bisect
 
 # f(t, x) -> dx/dt, and a solve_ivp event function g(t, x)
 Rhs = Callable[[float, np.ndarray], np.ndarray | list[float]]
@@ -30,6 +32,11 @@ EPSG_TAIL = 20
 # runs as spikes.
 SETTLED_FRACTION = 0.5
 SPIKE_TEST_FRACTION = 0.75
+# The largest step of the numerical Jacobian, relative to the state (_BDF).
+# Columns that are not zero stayed under 2e-3 in 2865 random runs; num_jac
+# tries ten times the factor it is given, and a gate's fourth power still
+# fits a float at 1e31.
+JAC_FACTOR_MAX = 1e30
 
 
 class Decision(NamedTuple):
@@ -134,6 +141,41 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
     return bool(cuts) and cuts[0] <= min(start, stop)
 
 
+@functools.cache
+def _bdf() -> type:
+    """Returns _BDF, built at the first run that needs scipy's solver."""
+    from scipy import integrate as scipy_integrate  # noqa: PLC0415
+
+    class _BDF(scipy_integrate.BDF):
+        """scipy's BDF with the steps of its numerical Jacobian kept finite.
+
+        num_jac perturbs each state by jac_factor times its size, and raises
+        the factor tenfold at every Jacobian while the state's column is
+        zero. A gate that the model type freezes has a zero column in every
+        compartment without its conductance, so after some 90 Jacobians in one
+        segment the perturbation overflowed, the Jacobian held nan and the run
+        failed with "Factor is exactly singular" (#276). BDF keeps the factors
+        in self.jac_factor between Jacobians; here they stop at JAC_FACTOR_MAX.
+        Such a column is zero at any finite factor, so nothing else changes.
+
+        jac_factor is not public scipy. A scipy that keeps its factors
+        elsewhere would never set this property: every run would be as without
+        the cap, and tests/test_solve.py would fail.
+        """
+
+        @property
+        def jac_factor(self) -> np.ndarray | None:
+            return self._jac_factor
+
+        @jac_factor.setter
+        def jac_factor(self, factor: np.ndarray | None) -> None:
+            if factor is not None:
+                factor = np.minimum(factor, JAC_FACTOR_MAX)
+            self._jac_factor = factor
+
+    return _BDF
+
+
 def _segment(
     rhs: Rhs,
     a: float,
@@ -156,11 +198,18 @@ def _segment(
     segment = getattr(rhs, "segment", None)
     if segment is not None:
         return segment(a, b, y, rtol, atol, max_step, events)
+    # only "exact" and "fast" need scipy's solver, so no default path loads it
+    # (tests/test_no_scipy_integrate.py; #28's exit condition 4)
+    from scipy import integrate as scipy_integrate  # noqa: PLC0415
+
+    if events is not None:
+        listed = events if isinstance(events, list | tuple) else [events]
+        events = [_locatable(event) for event in listed]
     sol = scipy_integrate.solve_ivp(
         rhs,
         (a, b),
         y,
-        method="BDF",
+        method=_bdf(),
         rtol=rtol,
         atol=atol,
         max_step=max_step,
@@ -242,6 +291,49 @@ def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
     # side, the one `dv` slices there
     event.spec = ("settled", t_off, axon_col, factor * SETTLED_FRACTION)
     return event
+
+
+def _locatable(event: Event) -> Event:
+    """Returns the event in a form whose crossing scipy can always locate.
+
+    solve_ivp sees an event rise between two solver steps, then calls
+    brentq on the dense output, which differs from the steps in the last
+    digits. settled_event jumps between -1 and +1, so that can flip its
+    sign at one end, and brentq raises "f(a) and f(b) must have different
+    signs" (#275). The wrapper then returns 0 at the step's end, which
+    brentq takes as the root: the run stops there.
+
+    Every other value is the event's own, so a run whose two ends differ
+    in sign is unchanged to the bit. The callers are told apart by t:
+    solve_ivp's own calls move forwards, and brentq begins with the
+    step's two ends, the earlier one first. Any event but settled_event
+    is returned as it is, so failing to locate a spike still raises.
+
+    Args:
+        event: A stop event of one segment.
+
+    Returns:
+        event, or for settled_event a wrapper for one solve_ivp call.
+    """
+    if getattr(event, "spec", ("",))[0] != "settled":
+        return event
+    t_old = t_new = -np.inf  # the last two accepted steps
+    g_old = 0.0  # the event at t_old on the dense output
+
+    def located(t: float, x: np.ndarray) -> float:
+        nonlocal t_old, t_new, g_old
+        g = event(t, x)
+        if t > t_new:  # solve_ivp, at a new step
+            t_old, t_new, g_old = t_new, t, 0.0
+        elif t == t_old:
+            g_old = g
+        elif t == t_new and g == g_old:
+            return 0.0
+        return g
+
+    located.terminal = event.terminal
+    located.direction = event.direction
+    return located
 
 
 def _quiet_prefix(
@@ -339,21 +431,27 @@ def integrate(
             Rust, and no trajectory crosses the binding. "search": in
             native mode, return a Search whose every probe is this run
             with its amplitude changed, all in Rust; else None (nothing
-            is solved but the cached prefix). "trials": in native mode,
+            is solved but the cached prefix). The prefix is checked here,
+            once for all the probes: FiresWithoutInputError if the cell
+            spikes in it. "pairs": that Search without the check (for
+            trials, each a single run). "checked": the Decision, after
+            the same check of this run's own prefix (for probes whose
+            first onset may move). "trials": in native mode,
             return Native.event_trials over this "Events" run (quiet
             given), solving nothing here; else None.
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
-        Decision; with decide="search", a Search or None.
+        Decision; with decide="search" or "pairs", a Search or None.
 
     Raises:
+        _bisect.FiresWithoutInputError: With decide="search" or
+            "checked", if axon - soma reaches the criterion in the
+            quiet prefix.
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
-        trials = getattr(rhs, "event_trials", None)
-        if trials is None:
-            return None
+        trials = getattr(rhs, "event_trials", lambda *_: None)
         return trials(y0, t_end, rtol, atol, max_step, stop_event, quiet)
     edges = [0.0, *cuts, t_end]
     y = np.asarray(y0, dtype=float)
@@ -368,13 +466,14 @@ def integrate(
         y = sol_y[:, -1]
         first = 1
     spike = _spike_spec(stop_event) if decide else None
-    if decide == "search":  # a search's runs differ only in the amplitude
+    early = _prefix_peak(ts, ys, *spike, t_end) if decide else -np.inf
+    if decide in ("search", "checked"):
+        _bisect.check_quiet_prefix(early, spike[1], edges[1])
+    if decide in ("search", "pairs"):
+        # these runs differ only in the amplitude: one prefix serves them all
         search = getattr(rhs, "search", None)
         if search is None:
             return None
-        prefix = (
-            spike_decision(ts[0], ys[0].T, *spike, t_end) if first else None
-        )
         return search(
             edges[first:],
             y,
@@ -382,7 +481,7 @@ def integrate(
             atol,
             max_step,
             stop_event,
-            -np.inf if prefix is None else prefix.peak,
+            early,
             quiet=(quiet[1], np.asarray(y0, dtype=float)) if first else None,
         )
     decide_segments = getattr(rhs, "decide_segments", None)
@@ -390,9 +489,8 @@ def integrate(
         spiked, peak, t_last = decide_segments(
             edges[first:], y, rtol, atol, max_step, stop_event
         )
-        if first:  # the prefix's rows count towards the peak too
-            prefix = spike_decision(ts[0], ys[0].T, *spike, t_end).peak
-            peak = float(np.max([prefix, peak]))
+        # the prefix's rows count towards the peak too
+        peak = float(np.max([early, peak]))
         return Decision(spiked, peak, t_last)
     run_segments = getattr(rhs, "run_segments", None)
     if run_segments is not None:  # mode="native": the loop below, in Rust
@@ -423,6 +521,15 @@ def integrate(
                 break
         t, sol_y = np.concatenate(ts), np.concatenate(ys, axis=1).T
     return spike_decision(t, sol_y, *spike, t_end) if decide else (t, sol_y)
+
+
+def _prefix_peak(
+    ts: list, ys: list, axon_col: int, factor: float, t_end: float
+) -> float:
+    """The largest axon - soma in integrate()'s quiet prefix, or -inf."""
+    if not ts:
+        return -np.inf
+    return spike_decision(ts[0], ys[0].T, axon_col, factor, t_end).peak
 
 
 def _spike_spec(stop_event: Event | list[Event] | None) -> tuple[int, float]:
