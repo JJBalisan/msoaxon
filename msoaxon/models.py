@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import _fast, multi, two
+from msoaxon import _checks, _common, _fast, multi, two
 
 
 def _frozen(
@@ -67,6 +67,7 @@ class Multi:
     def __post_init__(self) -> None:
         mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
         object.__setattr__(self, "membrane", mem)
+        object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,6 +93,7 @@ class Two:
     def __post_init__(self) -> None:
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
+        object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
 Cell = Multi | Two
@@ -104,8 +106,14 @@ def _membrane(
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
     _backend: str,  # whose right-hand side a rebalanced rest is solved on
-) -> multi.Membrane:
-    return multi.membrane(v0, morph=morph, **dict(knobs))
+) -> tuple[multi.Membrane, str | None]:
+    """Returns the membrane and, if its rest is unstable, the warning due.
+
+    The build itself is silent: _args warns on every use of the cell, also
+    when the membrane comes from the cache (#317).
+    """
+    mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
+    return mem, multi._unstable_rest(mem)
 
 
 def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
@@ -117,6 +125,12 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
 
     Raises:
         TypeError: If cell is neither a Multi nor a Two.
+
+    Warns:
+        UserWarning: If the settings that a Multi's morph holds are not
+            known (multi.warn_if_unknown).
+        UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
+            the first caller outside msoaxon. A Two's runs warn themselves.
     """
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
@@ -124,12 +138,19 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
-        if cell.membrane is not None:
-            contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"] = _membrane(
-                cell.v0, cell.morph, cell.membrane, contents, _fast.backend()
+        morph = cell.morph or multi.LUMPED
+        # an unknown morph's default membrane is built here too: each run
+        # would build, and warn, by itself
+        if cell.membrane is not None or morph.applied is None:
+            contents = multi._contents(morph)
+            knobs = cell.membrane or ()
+            kw["mem"], unstable = _membrane(
+                cell.v0, cell.morph, knobs, contents, _fast.backend()
             )
+            if unstable is not None:
+                _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # with the membrane's densities
                 kw["morph"] = kw["mem"].morph
+            multi.warn_if_unknown(morph)
         return "multi", cell.v0, cell.node, kw
     return "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}

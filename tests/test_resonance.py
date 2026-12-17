@@ -362,3 +362,13 @@ def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
 def test_a_flat_response_is_not_called_resonant():
     flat = {"at_edge": False, "value": 1.0, "values": [1.02, 1.0, 1.02]}
     assert not R._dip({**flat, "freqs": [1, 2, 3], "f_best": 2.0})["resonant"]
+
+
+# --- the ceiling -------------------------------------------------------------
+
+
+def test_a_threshold_just_below_the_ceiling_is_found():
+    # #299: the step up from the guess is past the ceiling
+    kw = {"rel_tol": 1e-2, "ceiling": 105.0}
+    got = R.epsg_train_threshold_conductance(models.Two(), 200, guess=80, **kw)
+    assert got == pytest.approx(95.5, rel=1.1e-2)
