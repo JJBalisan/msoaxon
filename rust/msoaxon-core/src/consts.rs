@@ -55,10 +55,13 @@ pub const LAG: f64 = 0.1;
 /// `initiation.PEAK_FRAC`: `_steepest(last=True)` takes the last slope
 /// peak at least this fraction of the highest.
 pub const PEAK_FRAC: f64 = 0.5;
+/// `initiation.PAD`: the samples on each side of a window that its spline
+/// goes through.
+pub const PAD: usize = 8;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 17] = [
+pub const ALL: [(&str, f64); 18] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -76,4 +79,5 @@ pub const ALL: [(&str, f64); 17] = [
     ("initiation.REACH", REACH),
     ("initiation.LAG", LAG),
     ("initiation.PEAK_FRAC", PEAK_FRAC),
+    ("initiation.PAD", PAD as f64),
 ];
