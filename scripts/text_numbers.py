@@ -76,7 +76,7 @@ class Known(NamedTuple):
     why: str
 
 
-# (section, number from 1)
+# (section, number from 1), and the point where one number stands for several
 _GRID = "interpolated between points of a grid"
 KNOWN = {
     ("axonal_na", 6): Known(
@@ -91,8 +91,8 @@ GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 MYOGA = (0.1, 0.3)  # ms
-# a tuple where one printed number stands for several computed ones
-Numbers = Sequence[float | tuple[float, ...]]
+# a tuple, or a dict by point, where one printed number stands for several
+Numbers = Sequence[float | tuple[float, ...] | dict[str, float]]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
@@ -374,7 +374,7 @@ SLOT = re.compile(r"\{(.+?)\}")
 # a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
 NUMBER = (
     r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
-    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?×\s?10)"
+    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?[×x]\s?10)"
 )
 
 
@@ -413,7 +413,7 @@ def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
 
 
 def verdict(
-    where: tuple[str, int], kind: str, old: str, new: float
+    where: tuple[str | int, ...], kind: str, old: str, new: float
 ) -> tuple[bool, bool, str]:
     """compare(), and the note to print; KNOWN excuses only its own values."""
     same, within = compare(kind, old, new)
@@ -425,13 +425,21 @@ def verdict(
     return same, False, f"OUTSIDE, and not KNOWN's {known.computed:g}"
 
 
-def compute(name: str) -> list[tuple[float, ...]]:
+def by_point(value: Any) -> dict[str, float]:
+    """The computed values of one printed number; "" names a single one."""
+    if isinstance(value, tuple):
+        value = {f"value {k}": x for k, x in enumerate(value, 1)}
+    elif not isinstance(value, dict):
+        value = {"": value}
+    return {point: float(x) for point, x in value.items()}
+
+
+def compute(name: str) -> list[dict[str, float]]:
     """One section's numbers (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
-        numbers = SECTIONS[name][0]()
-        return [tuple(float(y) for y in np.atleast_1d(x)) for x in numbers]
+        return [by_point(x) for x in SECTIONS[name][0]()]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -472,13 +480,15 @@ def main(argv: list[str] | None = None) -> None:
         for i, ((kind, old), values) in enumerate(
             zip(shown[name], new, strict=True), 1
         ):
-            for value in values:
-                same, passes, note = verdict((name, i), kind, old, value)
+            for point, value in values.items():
+                where = (name, i, point) if point else (name, i)
+                same, passes, note = verdict(where, kind, old, value)
                 total += 1
                 bad += not passes
                 record[name].append(
                     {
                         "number": i,
+                        "point": point,
                         "kind": kind,
                         "printed": old,
                         "computed": value,
@@ -486,7 +496,8 @@ def main(argv: list[str] | None = None) -> None:
                     }
                 )
                 if not same:
-                    print(f"{name} {i} [{kind}]: {old} -> {value:.6g}: {note}")
+                    at = " ".join(map(str, where))
+                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
     print(f"{total} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)

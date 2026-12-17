@@ -67,7 +67,15 @@ def test_compare(tn, kind, old, new, same, within):
 
 @pytest.mark.parametrize(
     "shown",
-    ["62.76e3", "62.76e-3", "62.76.1", "62.76,100", "62.76 × 10^3"],
+    [
+        "62.76e3",
+        "62.76e-3",
+        "62.76.1",
+        "62.76,100",
+        "62.76 × 10^3",
+        "62.76 x 10^3",
+        "62.76x10^3",
+    ],
 )
 def test_a_slot_takes_whole_numbers_only(tn, shown):
     for quote in ("gives {nS}", "gives {nS} nS"):
@@ -129,10 +137,25 @@ def test_a_known_number_passes_with_its_own_values_only(tn, run):
         assert (status, "OUTSIDE" in out) == (1, True), (old, new)
 
 
+def test_a_known_point_does_not_excuse_its_neighbours(tn, run):
+    """One number for several computed ones: each exception names its own."""
+    known = {("one", 1, "b"): tn.Known("48.01", 50.0, 0.01, "waits")}
+    ok = 48.01
+    for values, expected in (
+        ({"a": ok, "b": 50.0}, 0),
+        ({"a": 50.0, "b": ok}, 1),
+        ({"a": 50.0, "b": 50.0}, 1),
+    ):
+        assert run("48.01", values, known=known)[0] == expected
+    # an entry without a point excuses none of several
+    known = {("one", 1): tn.Known("48.01", 50.0, 0.01, "waits")}
+    assert run("48.01", (ok, 50.0), known=known)[0] == 1
+
+
 def test_every_known_entry_is_needed_and_names_the_page(tn):
     """An entry goes when its number is corrected on the page."""
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    for (name, i), known in tn.KNOWN.items():
+    for (name, i, *_), known in tn.KNOWN.items():
         numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
         kind, old = numbers[i - 1]
         assert old == known.printed
