@@ -7,6 +7,7 @@ returns, in native and exact mode, the mode coming from MSOAXON_MODE.
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Multi, Two, _fast, coincidence as co, multi, synaptic
 
 # (cell, model, v0, the old functions' model_kw for it)
@@ -102,6 +103,49 @@ def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     old = co.spike_height("multi", model_kw={"morph": morph}, **sites)
     assert height == old and half == old / 2
     assert co.axon_spike_height(cell, **{**sites, "input_node2": k}) != old
+
+
+@pytest.mark.skipif(
+    _fast.effective("native") != "native", reason="exact multi is slow"
+)
+def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
+    # #240: as above for the other names that forward input_node2
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    morph = multi.with_dendrites()
+    k, k2 = int(morph.lateral[2]), int(morph.medial[2])
+    site = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
+    cell, old = Multi(morph=morph), {"model_kw": {"morph": morph}, **site}
+    th = co.threshold("multi", 0.1, **old, **FAST)
+    assert co.coincident_threshold(cell, 0.1, **site, **FAST) == th
+    moved = {**site, "input_node2": k}
+    assert co.coincident_threshold(cell, 0.1, **moved, **FAST) != th
+    new = co.coincident_threshold_curve(cell, [0.1], workers=1, **site, **FAST)
+    assert np.array_equal(new, [th])
+    kw = {"delay_tol": 1e-2, "threshold0": th}
+    w = co.window("multi", 0.1, **old, **kw)
+    assert co.coincidence_window(cell, 0.1, **site, **kw) == w
+    kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
+    p = co.probability_trials("multi", [0.1], th, **old, **kw)
+    assert np.array_equal(
+        co.spike_probability(cell, [0.1], th, **site, **kw), p
+    )
+    assert np.isfinite(w[0]) and 0 < p[0] < 1
+
+    # the old and new names share their code, so check it on single runs
+    def fires(delay, amp):
+        _, x = msoaxon.run(
+            cell, stim, co.START, co.START + delay, amp, co.T_END, **nodes
+        )
+        return np.max(x[:, cell.node - 1] - x[:, 0]) >= co.FACTOR
+
+    stim, nodes = site["stim"], {"input_node": k, "input_node2": k2}
+    assert fires(0.1, 1.02 * th) and not fires(0.1, 0.98 * th)
+    amp, edge = 1.1 * th, w[0] / 2
+    delays = [edge - 0.02, edge + 0.02]
+    assert [fires(d, amp) for d in delays] == [True, False]
+    kw = {"n_trials": 1, "amp_cv": 0.0, "jitter": 0.0, "workers": 1}
+    p = co.spike_probability(cell, delays, amp, **site, **kw)
+    assert p.tolist() == [1.0, 0.0]
 
 
 def test_calibrated_gna2(mode):
