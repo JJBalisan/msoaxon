@@ -1,4 +1,6 @@
-"""The parameter dataclasses: frozen, identity-hashed, keys unchanged."""
+"""The parameter dataclasses: frozen, keys unchanged; all but Morphology
+(#282, tests/test_equal_cells.py) are identity-hashed.
+"""
 
 import dataclasses
 
@@ -40,7 +42,7 @@ def test_frozen(name):
         setattr(obj, field, 0)
 
 
-@pytest.mark.parametrize("name", list(objects()))
+@pytest.mark.parametrize("name", [n for n in objects() if n != "Morphology"])
 def test_identity_equality_and_hash(name):
     # eq=False: no generated __eq__ (it would compare ndarray fields), so
     # equal contents are still different objects and hash by identity
