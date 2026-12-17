@@ -603,6 +603,7 @@ TWO_SETTINGS = {
     "gh": 70.17,
     "ih_two_gate": TWO_GATES,
     "ih_reversal": -38.0,
+    "ih_axon_curve": C.IH_AXON_KO_2016,
 }
 MULTI_SETTINGS = {
     "v0": {"v0": -60.0},
@@ -637,6 +638,7 @@ MULTI_SETTINGS = {
     "soma_kht_density": {"soma_kht_density": 0.2},
     "ih_two_gate": {"ih_two_gate": TWO_GATES},
     "ih_reversal": {"ih_reversal": -38.0, "rebalance_rest": True},
+    "ih_axon_curve": {"ih_axon_curve": C.IH_AXON_KO_2016},
 }
 
 
@@ -749,6 +751,7 @@ def test_no_setting_of_two_is_left_out_in_silence(ex, tmp_path):
     assert refused == {
         *("soma_na_vhalf", "input_node"),  # input to the soma only
         *("ih_vhalf", "ih_slope", "ih_tau_fit", "ih_two_gate"),
+        "ih_axon_curve",
         *("kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
     }
 
@@ -758,6 +761,7 @@ PRESETS = {
     "BAUMANN_2013_VENTRAL_H": "ih",
     "KHURANA_2012_H": "ih",
     "KHURANA_2011_H": "ih",
+    "KO_2016_H": "ih",
     "NABEL_2019_KHT": "kht",
 }
 
@@ -862,8 +866,9 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
                 changed = dataclasses.replace(mem, morph=changed)
             if is_refused(ex, tmp_path, changed):
                 refused.add(name)
+    nones = {"two_gate": TWO_GATES, "e_h": -38.0, "ih_axon": C.IH_AXON_KO_2016}
     for name in field_names(C.GateFits):
-        new = {"two_gate": TWO_GATES, "e_h": -38.0}.get(name)  # None there
+        new = nones.get(name)
         fits = mem.fits._replace(
             **{name: new or nudged(getattr(mem.fits, name))}
         )
@@ -931,6 +936,7 @@ def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
         *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
         *("na_act_vhalf", "na_act_slope", "ih_slope", "ih_tau_fit"),
         *("ih_two_gate", "kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
+        "ih_axon_curve",
         *("temperature", "q10", "q10_conductance"),
         *(copies if dendrites else ()),
     }

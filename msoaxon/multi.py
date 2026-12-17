@@ -83,6 +83,17 @@ KHURANA_2012_H = {
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
+# Ko et al 2016's curves: the soma's, and their axon's (-64.4 mV, 10) in the
+# axon, here the AIS, the only part of it with h. They measured the initial
+# segment only. The 70 nS is Khurana et al 2012's. Ko et al give no tau(V), so
+# the default single gate stays (104 ms at -100 mV), and so does -35 mV.
+KO_2016_H = {
+    "ih_vhalf": C.IH_KO_2016[0],
+    "ih_slope": C.IH_KO_2016[1],
+    "ih_axon_curve": C.IH_AXON_KO_2016,
+    "ih_density_scale": IH_SCALE_70_NS,
+    "rebalance_rest": True,
+}
 # Khurana et al 2011's h current (#248): a fast gate (65%) and a slow one with
 # their own time constants, and the 70 nS and the -37 mV of their model.
 KHURANA_2011_H = {
@@ -308,7 +319,7 @@ class Membrane:
         na_act_k: Na activation slope factor [mV], negative, as C.minf's
             k expects.
         ih_vhalf: Negated h activation midpoint [mV], as C.ainf's vhalf
-            expects (same in every compartment).
+            expects (the same in every compartment, but for fits.ih_axon).
         rate: The Q10 rate factor every gate's time constant takes
             (C.taum and the others' q); 1.0 is the model's 35 C.
         ih_rate: The rate factor of the h activation alone: rate divided
@@ -320,7 +331,8 @@ class Membrane:
         fits: The h slope and time-constant fit and the KHT gate
             (C.GateFits, #246); its two_gate, when set, adds the slow h
             gate b as the last block of the state and of y0_gates (#248).
-            Its e_h is the h reversal potential.
+            Its e_h is the h reversal potential, and its ih_axon the
+            axon's own h curve.
     """
 
     key: tuple[float | bool, ...]
@@ -1162,6 +1174,7 @@ def membrane(
     soma_kht_density: float | None = None,
     ih_two_gate: C.TwoGateH | None = None,
     ih_reversal: float = C.E_H,
+    ih_axon_curve: tuple[float, float] | None = None,
 ) -> Membrane:
     """Builds per-compartment channel overrides for the multi model.
 
@@ -1225,20 +1238,22 @@ def membrane(
             mV.
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
-            in ventral, high-frequency cells. KHURANA_2012_H
-            and KHURANA_2011_H set it to 0.4, 70 nS over the soma (and
-            the dendrites of with_dendrites()); the AIS adds 0.455.
+            in ventral, high-frequency cells. KHURANA_2012_H,
+            KHURANA_2011_H and KO_2016_H set it to 0.4, 70 nS over the
+            soma (and the dendrites of with_dendrites()); the AIS adds
+            0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a
             different slope and time-constant shape (ih_slope,
-            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Khurana
-            et al 2012 measured -60 mV in mature cells (KHURANA_2012_H;
-            #246). Holding the soma at v0 with these curves takes an
-            artificial balancing current, not a measured leak: the soma's
-            leak reversal goes from -63 mV (the default, rebalanced) to
-            -201 (Baumann) or -124 (Khurana) at v0 = -68, and from +2053
-            to +1995 or +2003 at -58. KHURANA_2011_H's are -134 and +2000,
+            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Two
+            studies of mature cells measured -60 to -66 mV
+            (KHURANA_2012_H, KO_2016_H; #246). Holding the soma at v0 with
+            these curves takes an artificial balancing current, not a
+            measured leak: the soma's leak reversal goes from -63 mV (the
+            default, rebalanced) to -201 (Baumann), -124 (Khurana) or -65
+            (Ko) at v0 = -68, and from +2053 to +1995, +2003 or +2034 at
+            -58. KHURANA_2011_H's are -134 and +2000,
             and NABEL_2019_KHT's -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
@@ -1326,6 +1341,12 @@ def membrane(
             (#248; default -35), between E_K and E_Na. A rebalanced
             rest's leak balances the h current it gives.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
+        ih_axon_curve: The h activation midpoint and slope factor [mV] of
+            the axon, compartments 2 to 45, in place of ih_vhalf and
+            ih_slope (#246; default None: the same curve). Of these only
+            the AIS (2 and 3) has h. The soma and the dendrites keep
+            ih_vhalf and ih_slope, and the time constant is the same
+            everywhere. KO_2016_H sets it.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
@@ -1351,7 +1372,8 @@ def membrane(
             an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
             a kht_* setting is out of range (C.gate_fits), ih_two_gate is
             (C.two_gate_h) or comes with ih_tau_fit, soma_kht_density
-            is negative or not finite, or ih_reversal is not between E_K
+            is negative or not finite, ih_axon_curve is not two finite
+            numbers with the second > 0, or ih_reversal is not between E_K
             and E_Na.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
@@ -1432,6 +1454,7 @@ def membrane(
         )._replace(
             two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate),
             e_h=C.h_reversal(ih_reversal),
+            ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
     g_klt = morph.g_klt.copy()
@@ -1559,9 +1582,11 @@ def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
     So every key without a changed fit stays what it was, and a changed h
     fit's is what it was before the KHT gate and the second h gate.
     """
-    e_h = () if fits.e_h is None else (("ih_reversal", fits.e_h),)
-    if fits._replace(e_h=None) == C.GATE_FITS:
-        return e_h
+    last = () if fits.e_h is None else (("ih_reversal", fits.e_h),)
+    if fits.ih_axon is not None:
+        last += (("ih_axon_curve", *fits.ih_axon),)
+    if fits._replace(e_h=None, ih_axon=None) == C.GATE_FITS:
+        return last
     kht, two_gate = fits[2:6], fits.two_gate
     return (
         (
@@ -1570,7 +1595,7 @@ def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
             *(kht if kht != C.GATE_FITS[2:6] else ()),
             *(() if two_gate is None else (two_gate,)),
         ),
-        *e_h,
+        *last,
     )
 
 
@@ -1659,10 +1684,23 @@ def _gates_at(
         C.pinf(V, fits.kht_vhalf, fits.kht_k),
         C.winf(V),
         C.zinf(V),
-        C.ainf(V, ih_vhalf, fits.ih_k),
+        _ainf(V, ih_vhalf, fits),
     )
     gates = (*gates, C.uinf(V)) if with_m else gates
     return gates if fits.two_gate is None else (*gates, gates[5])
+
+
+def _ainf(V: np.ndarray, ih_vhalf: float, fits: C.GateFits) -> np.ndarray:
+    """Returns the h activation at V: C.ainf, with fits.ih_axon if set.
+
+    That is the curve of the axon, compartments 2 to N (#246); the soma and
+    any dendrites keep ih_vhalf and fits.ih_k.
+    """
+    a = C.ainf(V, ih_vhalf, fits.ih_k)
+    if fits.ih_axon is not None:
+        vhalf, slope = fits.ih_axon
+        a[1:N] = C.ainf(V[1:N], -vhalf, 1.0 / slope)
+    return a
 
 
 def _v_h(fits: C.GateFits) -> float:
@@ -2015,7 +2053,7 @@ def _rhs(
     d[5] = (C.zinf(V) - z) / C.tauz(V, q) if act_z else 0.0
     if two_gate is not None:
         if act_a:
-            a_inf = C.ainf(V, mem.ih_vhalf, fits.ih_k)
+            a_inf = _ainf(V, mem.ih_vhalf, fits)
             d[6] = (a_inf - a) / C.tau_ih(V, mem.ih_rate, two_gate.fast)
             d[-1] = (a_inf - blocks[-1]) / C.tau_ih(
                 V, mem.ih_rate, two_gate.slow
@@ -2024,7 +2062,7 @@ def _rhs(
             d[6] = d[-1] = 0.0
     else:
         d[6] = (
-            (C.ainf(V, mem.ih_vhalf, fits.ih_k) - a)
+            (_ainf(V, mem.ih_vhalf, fits) - a)
             / C.taua(V, mem.ih_rate, fits.ih_tau)
             if act_a
             else 0.0

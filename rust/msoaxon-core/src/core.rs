@@ -981,6 +981,7 @@ pub struct MultiRhs {
     gating: Gating,
     g_m: Option<Vec<f64>>,
     two_gate_h: Option<TwoGateH>,
+    axon_h: Option<(usize, Gating)>,
     stim: Stim,
 }
 
@@ -1136,6 +1137,7 @@ impl MultiRhs {
             gating,
             g_m,
             two_gate_h: None,
+            axon_h: None,
             stim,
         })
     }
@@ -1144,6 +1146,29 @@ impl MultiRhs {
     pub fn with_two_gate_h(mut self, h: Option<TwoGateH>) -> Self {
         self.two_gate_h = h;
         self
+    }
+
+    /// The same run with the axon's own h activation curve (#246): `stop`,
+    /// one past the axon's last compartment (its first is 1), and `ainf`'s
+    /// v and k there. None: the curve of `gating` everywhere.
+    pub fn with_axon_h(mut self, curve: Option<(usize, f64, f64)>) -> Self {
+        self.axon_h = curve.map(|(stop, ainf_v, ainf_k)| {
+            let gating = Gating {
+                ainf_v,
+                ainf_k,
+                ..self.gating.clone()
+            };
+            (stop, gating)
+        });
+        self
+    }
+
+    /// The constants of compartment `i`'s h gates.
+    fn h_gating(&self, i: usize) -> &Gating {
+        match &self.axon_h {
+            Some((stop, gating)) if (1..*stop).contains(&i) => gating,
+            _ => &self.gating,
+        }
     }
 
     /// The number of compartments; the state has 7n entries, and n more for
@@ -1230,10 +1255,10 @@ impl MultiRhs {
         fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
         fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
         if let Some(h) = &self.two_gate_h {
-            fill_rate(act_a, da, |i| rate_b(c, &h.fast, v[i], a[i]));
-            fill_rate(act_a, db, |i| rate_b(c, &h.slow, v[i], b[i]));
+            fill_rate(act_a, da, |i| rate_b(self.h_gating(i), &h.fast, v[i], a[i]));
+            fill_rate(act_a, db, |i| rate_b(self.h_gating(i), &h.slow, v[i], b[i]));
         } else {
-            fill_rate(act_a, da, |i| rate_a(c, v[i], a[i]));
+            fill_rate(act_a, da, |i| rate_a(self.h_gating(i), v[i], a[i]));
         }
         fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
     }
@@ -1382,14 +1407,14 @@ impl MultiRhs {
                 act_w.then(|| jac_w(c, vi, w[i])),
                 act_z.then(|| jac_z(c, vi, z[i])),
                 act_a.then(|| match &self.two_gate_h {
-                    Some(h) => jac_b(c, &h.fast, vi, a[i]),
-                    None => jac_a(c, vi, a[i]),
+                    Some(h) => jac_b(self.h_gating(i), &h.fast, vi, a[i]),
+                    None => jac_a(self.h_gating(i), vi, a[i]),
                 }),
                 (has[1] && act_w).then(|| jac_u(c, vi, u[i])),
                 self.two_gate_h
                     .as_ref()
                     .filter(|_| act_a)
-                    .map(|h| jac_b(c, &h.slow, vi, b[i])),
+                    .map(|h| jac_b(self.h_gating(i), &h.slow, vi, b[i])),
             ];
             let gate_rows = start[i] + nbrs[i].len();
             let gates_here = di.into_iter().zip(rows).enumerate();
@@ -1724,6 +1749,7 @@ pub(crate) mod tests {
             active: [true; 6],
             gating: gating(),
             two_gate_h: None,
+            axon_h: None,
             g_m: None,
             stim: Stim::EpsgPair {
                 start: 5.0,

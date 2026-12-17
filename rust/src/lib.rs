@@ -136,11 +136,13 @@ impl MultiRhs {
     /// `two_gate_h` is the two-gate h current as (fast share, fast, slow),
     /// each time constant the seven numbers of `constants.HTau` with the
     /// first divided by the rate factor; None: one gate. It adds n states.
+    /// `axon_h` is the axon's own h activation curve as (one past its last
+    /// compartment, `ainf`'s v, its k); None: the one in `gating`.
     #[new]
     #[pyo3(signature = (
         *, g_na, g_kht, g_klt, g_h, g_lk, vlk, na_vhalf, cap, sa, g_ax,
-        parent, child, active, gating, stim_type, g_m=None, two_gate_h=None, start=0.0,
-        stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
+        parent, child, active, gating, stim_type, g_m=None, two_gate_h=None, axon_h=None,
+        start=0.0, stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
         t_syn=None, g_syn=None, vsyn=0.0, diff=None, ev_t=None, ev_k=None,
         ev_g=None, ev_rise=None, ev_decay=None, ev_inv_peak=None, ev_e_rev=None
     ))]
@@ -163,6 +165,7 @@ impl MultiRhs {
         stim_type: &str,
         g_m: Option<PyReadonlyArray1<'_, f64>>,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
+        axon_h: Option<(usize, f64, f64)>,
         start: f64,
         stop: f64,
         amp: f64,
@@ -218,7 +221,8 @@ impl MultiRhs {
         Ok(MultiRhs {
             inner: core::MultiRhs::new(params, &spec)
                 .map_err(py_err)?
-                .with_two_gate_h(two_gate_h.map(two_gate)),
+                .with_two_gate_h(two_gate_h.map(two_gate))
+                .with_axon_h(axon_h),
         })
     }
 

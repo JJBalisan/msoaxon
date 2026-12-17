@@ -340,6 +340,24 @@ def _set_fits(
         gating.update(taup_temp=fits.kht_tau, taup_num=0.0, taup_c=1.0)
 
 
+def _axon_h(
+    curve: tuple[float, float] | None,
+) -> dict[str, tuple[int, float, float]]:
+    """Returns the axon's own h curve for the Rust side, or nothing (#246).
+
+    Args:
+        curve: GateFits.ih_axon.
+
+    Returns:
+        {"axon_h": (multi.N, constants.ainf's vhalf, its k)}: the axon is
+        compartments 1 to N - 1, 0-based.
+    """
+    if curve is None:
+        return {}
+    n = importlib.import_module("msoaxon.multi").N
+    return {"axon_h": (n, -curve[0], 1.0 / curve[1])}
+
+
 def _two_gate(
     two_gate: constants.TwoGateH | None, q: float = 1.0
 ) -> dict[str, tuple[object, ...]]:
@@ -896,6 +914,7 @@ def _build(
         gating=_gating(mem),
         g_m=None if mem.g_m is None else _f64(mem.g_m),
         **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
+        **_axon_h(mem.fits.ih_axon),
         **stim,
     )
 

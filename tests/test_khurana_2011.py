@@ -124,7 +124,7 @@ def test_it_activates_as_the_2012_cells_did_and_the_single_gate_does_not(
 
     Another study's cells, so independent of the 2011 numbers: the preset
     stays within about 3% of full activation of them; the default's single
-    gate is up to 31% away. Their own 74% share with
+    gate, which KO_2016_H keeps, is up to 31% away. Their own 74% share with
     the 2011 time constants, both shorter than theirs, would be 6% away.
     """
     t, got = clamp("multi", "exact", monkeypatch)

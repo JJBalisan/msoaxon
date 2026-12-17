@@ -22,7 +22,7 @@ needs_ext = pytest.mark.skipif(
 )
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
-H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H")
+H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
 PRESETS = (*H, "NABEL_2019_KHT")
 V = np.array([-110.0, -80.0, -68.0, -58.0, -30.0])
 REST = -60.0
@@ -31,11 +31,14 @@ REST = -60.0
 A_INF = {
     "BAUMANN_2013_VENTRAL_H": lambda v: 1 / (1 + np.exp(0.095 * (v + 75.5))),
     "KHURANA_2012_H": lambda v: 1 / (1 + np.exp((v + 60) / 7.5)),
+    "KO_2016_H": lambda v: 1 / (1 + np.exp((v + 65.7) / 8.7)),
 }
+# in the axon, where it is another
+A_INF_AXON = A_INF | {"KO_2016_H": lambda v: 1 / (1 + np.exp((v + 64.4) / 10))}
 
 
 def _tau_a(name, v):
-    """The (last) h gate's time constant at 35 C."""
+    """The (last) h gate's time constant at 35 C; Ko's is the default one."""
     if name == "KHURANA_2012_H":  # the slow gate of Khurana et al 2011 (#248)
         a = -56 * (v + 59) / (np.exp(-(v + 59) / 0.8) - 1)
         return 1e6 / (a + 0.24 * np.exp(-(v - 68) / 16))
@@ -67,12 +70,16 @@ def test_h_gate_follows_the_published_curve(name):
     P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
     none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
     for v in V:
-        rate = (A_INF[name](v) - 0.25) / _tau_a(name, v)
+        soma, axon = (
+            (a_inf[name](v) - 0.25) / _tau_a(name, v)
+            for a_inf in (A_INF, A_INF_AXON)
+        )
         d = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
-        np.testing.assert_allclose(d[-multi.N :], rate, rtol=1e-12)
+        want = [soma] + [axon] * 44
+        np.testing.assert_allclose(d[-multi.N :], want, rtol=1e-12)
         x = [v, v, *[0.25] * (two.initial_state(P).size - 2)]
         got = two._rhs(0.0, np.array(x), P, "none", none)[-2:]
-        np.testing.assert_allclose(got, rate, rtol=1e-12)
+        np.testing.assert_allclose(got, [soma, axon], rtol=1e-12)
 
 
 def test_kht_follows_nabel():
@@ -231,21 +238,22 @@ def test_multi_preset_holds_the_rest_it_is_rebalanced_to(name, v0):
     )
 
 
-def test_only_khurana_sets_a_conductance():
+def test_only_khurana_and_ko_set_a_conductance():
     """70 nS of h over the soma, or over the soma and the dendrites."""
     assert (
         multi.membrane(REST, **multi.BAUMANN_2013_VENTRAL_H).morph
         is multi.LUMPED
     )
-    for morph in (multi.LUMPED, multi.with_dendrites()):
-        mem = multi.membrane(REST, morph=morph, **multi.KHURANA_2012_H)
-        g = mem.morph.g_h * mem.morph.sa
-        whole = g[0] + g[multi.N :].sum()
-        assert whole == pytest.approx(70.0, rel=1e-12)
-        for field in ("g_na", "g_kht", "g_klt", "g_lk"):
-            np.testing.assert_array_equal(
-                getattr(mem.morph, field), getattr(morph, field)
-            )
+    for name in ("KHURANA_2012_H", "KO_2016_H"):
+        for morph in (multi.LUMPED, multi.with_dendrites()):
+            mem = multi.membrane(REST, morph=morph, **getattr(multi, name))
+            g = mem.morph.g_h * mem.morph.sa
+            whole = g[0] + g[multi.N :].sum()
+            assert whole == pytest.approx(70.0, rel=1e-12)
+            for field in ("g_na", "g_kht", "g_klt", "g_lk"):
+                np.testing.assert_array_equal(
+                    getattr(mem.morph, field), getattr(morph, field)
+                )
 
 
 # the leak reversals PYTHON.md gives, "Whole-cell h and KHT presets" [mV], for
@@ -254,6 +262,7 @@ VLK = {
     "": (-63, 2053),
     "BAUMANN_2013_VENTRAL_H": (-201, 1995),
     "KHURANA_2012_H": (-124, 2003),
+    "KO_2016_H": (-65, 2034),
     "NABEL_2019_KHT": (-41, 2088),
 }
 
@@ -284,16 +293,16 @@ def test_membrane_still_takes_g_m_by_position():
 
 @pytest.mark.parametrize("name", H)
 def test_two_gating_alone_keeps_the_resting_h_conductance(name):
-    """The fixed gh of Khurana's is in test_two_fixed_h.py."""
+    """The fixed gh of Khurana's and Ko's is in test_two_fixed_h.py."""
     base = two.get_params(REST, 3, 1, "active-full")
     other = ("gh", "ih_reversal")  # not gating
     knobs = {k: v for k, v in getattr(two, name).items() if k not in other}
     assert (knobs == getattr(two, name)) == name.startswith("BAUMANN")
     P = two.get_params(REST, 3, 1, "active-full", **knobs)
-    a = A_INF[name](REST)
-    for g in ("gh1", "gh2"):
+    for g, a_inf in (("gh1", A_INF), ("gh2", A_INF_AXON)):
         want = getattr(base, g) * C.ainf(REST)
-        assert getattr(P, g) * a == pytest.approx(want, rel=1e-12)
+        got = getattr(P, g) * a_inf[name](REST)
+        assert got == pytest.approx(want, rel=1e-12)
     changed = {"gh1", "gh2"}
     for f in dataclasses.fields(P):
         if f.name not in changed and not f.name.startswith("ih_"):
@@ -373,6 +382,7 @@ KNOBS = {
     "kht_tau": 0.8,
     "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
     "ih_reversal": -37.0,
+    "ih_axon_curve": C.IH_AXON_KO_2016,
 }
 
 
@@ -419,6 +429,11 @@ def test_two_cpt_passes_each_knob_on(knob, monkeypatch):
         ({"ih_tau_fit": (79.0, -1.0, -61.5, 800.0)}, "ih_tau_fit"),
         ({"ih_tau_fit": (79.0, 417.0, math.nan, 800.0)}, "ih_tau_fit"),
         ({"ih_tau_fit": (79.0, 417.0, -61.5, 0.0)}, "ih_tau_fit"),
+        ({"ih_axon_curve": (-64.4,)}, "ih_axon_curve"),
+        ({"ih_axon_curve": (-64.4, 0.0)}, "ih_axon_curve"),
+        ({"ih_axon_curve": (-64.4, 1e-310)}, "ih_axon_curve"),
+        ({"ih_axon_curve": (math.nan, 10.0)}, "ih_axon_curve"),
+        ({"ih_axon_curve": (-64.4, math.inf)}, "ih_axon_curve"),
         ({"kht_vhalf": math.nan}, "kht_vhalf"),
         ({"kht_slope": 0.0}, "kht_slope"),
         ({"kht_power": 3}, "kht_power"),

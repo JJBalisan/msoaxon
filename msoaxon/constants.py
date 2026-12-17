@@ -172,20 +172,25 @@ def ainf(
 # Whole-cell h activation curves of gerbil MSO cells, off by default (#246):
 # midpoint and slope factor [mV], power 1, each corrected for its liquid
 # junction potential by its authors. Select them with the presets of multi
-# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H).
+# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H, KO_2016_H).
 # - Baumann et al 2013, Methods, "Modeling": the ventral (high-frequency) fit,
 #   printed as exp(0.095 (V + 75.5)); P22, 32 C. The default above is their
 #   dorsal fit.
 # - Khurana et al 2012, Fig 5B: mature cells (older than P18), 35 C. Their
 #   Results text also gives -61 mV. Their conductances were taken with a
 #   reversal potential of -38 mV (Methods), measured in their 2011 study.
+# - Ko et al 2016, Results (Fig 2d-e): P18-23, at room temperature. The soma's
+#   curve, and the axon's own, measured in the axon initial segment only; the
+#   two do not differ significantly (p = 0.74 and 0.16).
 IH_VENTRAL_BAUMANN_2013 = (-75.5, 1 / 0.095)
 IH_KHURANA_2012 = (-60.0, 7.5)
 E_H_KHURANA_2012 = -38.0
+IH_KO_2016 = (-65.7, 8.7)
+IH_AXON_KO_2016 = (-64.4, 10.0)
 
 # taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and
 # get_params's ih_tau_fit takes them: c + a exp(-(V - v)^2 / w). Both are
-# Baumann et al 2013's; Khurana et al 2012 give no tau(V).
+# Baumann et al 2013's; neither Khurana et al 2012 nor Ko gives a tau(V).
 IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 
@@ -226,6 +231,36 @@ def h_reversal(ih_reversal: float) -> float | None:
             f"{ih_reversal}"
         )
     return None if ih_reversal == E_H else float(ih_reversal)
+
+
+def h_axon_curve(
+    ih_axon_curve: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    """Checks ih_axon_curve of membrane() and get_params (#246).
+
+    Args:
+        ih_axon_curve: The axon's h activation midpoint and slope factor
+            [mV], or None: the soma's.
+
+    Returns:
+        The curve as floats, or None.
+
+    Raises:
+        ValueError: If it is not two finite numbers, the second > 0.
+    """
+    if ih_axon_curve is None:
+        return None
+    curve = tuple(float(x) for x in ih_axon_curve)
+    if (
+        len(curve) != 2
+        or not np.all(np.isfinite(curve))
+        or not (curve[1] > 0 and 1 / curve[1] < np.inf)
+    ):
+        raise ValueError(
+            "ih_axon_curve must be two finite numbers, the midpoint and the "
+            f"slope factor > 0 [mV], got {ih_axon_curve}"
+        )
+    return curve
 
 
 class HTau(NamedTuple):
@@ -283,6 +318,8 @@ class GateFits(NamedTuple):
     kht_tau: float = 0.0  # a constant time constant [ms]; 0: taup's
     two_gate: TwoGateH | None = None  # replaces ih_tau by two gates (#248)
     e_h: float | None = None  # multi's h reversal [mV]; None: its V_H (#248)
+    # multi's h midpoint and slope factor [mV] in the axon; None: the soma's
+    ih_axon: tuple[float, float] | None = None
 
 
 GATE_FITS = GateFits()  # the default

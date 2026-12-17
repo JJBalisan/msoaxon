@@ -134,6 +134,7 @@ REFUSED = {  # field: why, for the message
         "kht_k": "another KHT slope",
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
+        **dict.fromkeys(("ih_vhalf2", "ih_k2"), "another h curve in the axon"),
         "ih_two_gate": "two h gates",  # the subclass TwoGateParams's own
     },
     "Membrane": {
@@ -152,6 +153,7 @@ REFUSED = {  # field: why, for the message
         "kht_power": "another KHT power",
         "kht_tau": "another KHT time constant",
         "two_gate": "two h gates",
+        "ih_axon": "another h curve in the axon",
     },
     "Morphology": {},
 }
