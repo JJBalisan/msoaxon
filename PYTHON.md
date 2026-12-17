@@ -489,7 +489,10 @@ uv pip install --find-links wheels msoaxon-fast
 Installing both compiles the crate, for a platform without a wheel; it needs
 cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 `sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14.
-They are not on a release or on PyPI.
+msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
+prototypes or the workflows; tests marked `repository` read such files and skip
+there.
+Neither package is on a release or on PyPI.
 
 **On PyPI (prepared, not yet enabled).** The `publish` job in
 `.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted

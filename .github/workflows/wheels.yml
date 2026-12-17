@@ -82,7 +82,12 @@ jobs:
           for source in "${sources[@]}"; do
             tar -tzf "$source" | grep -x '[^/]*/LICENSE' || { echo "no licence in $source" >&2; exit 1; }
           done
+          # what msoaxon's holds, and nothing else of the repository
+          holds=$(tar -tzf dist/msoaxon-*.tar.gz | cut -d/ -f2 | sort -u | xargs)
+          want=".gitignore CHANGELOG.md LICENSE PKG-INFO README.md msoaxon pyproject.toml scripts tests"
+          [ "$holds" = "$(printf '%s\n' $want | sort | xargs)" ] || { echo "it holds $holds" >&2; exit 1; }
           cd "$RUNNER_TEMP"
+          tar -xzf "$OLDPWD"/dist/msoaxon-*.tar.gz
           echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
           for py in 3.11 3.14; do
             uv venv --python "$py" "venv-$py"
@@ -90,6 +95,11 @@ jobs:
             "venv-$py/bin/python" -W ignore -c "$SCRIPT" | tee line.txt
             echo "- Python $py: $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
           done
+          # its own tests: those that read left-out files have to skip
+          uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py
+          cd msoaxon-*/
+          ../venv-3.14/bin/python -m pytest -q -rs -m "not slow" \
+            tests/test_version.py tests/test_port.py tests/test_fast.py
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/target
           SCRIPT: |
