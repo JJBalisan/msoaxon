@@ -32,8 +32,8 @@ midpoint to the previous spike to the midpoint to the next, at most REACH
 either side of the reference's rise. The reference's steepest rise in it is
 the spike's; each compartment's steepest rise is then sought from LEAD before
 that to LAG after it, so neither the EPSP ahead of the spike nor the next
-input is mistaken for the upstroke. Times are the solver's samples, with the
-vertex of the parabola through the three samples around the maximum.
+input is mistaken for the upstroke. Slopes are those of a cubic spline through
+the solver's samples, so the site does not depend on where the steps fall.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
@@ -45,6 +45,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+from scipy import interpolate
 
 from msoaxon import _common, _deprecate, _fast, models, multi, synaptic
 
@@ -61,6 +62,7 @@ REACH = 1.5
 LEAD = 0.6
 LAG = 0.1
 PEAK_FRAC = 0.5  # see _steepest
+PAD = 8  # samples on each side of a window that its spline goes through
 # the groups group_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
 
@@ -121,43 +123,48 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
 
 
 def _steepest(
-    t: np.ndarray, v: np.ndarray, last: bool = False
+    t: np.ndarray,
+    v: np.ndarray,
+    lo: float = -math.inf,
+    hi: float = math.inf,
+    last: bool = False,
 ) -> tuple[float, float]:
     """Returns the time [ms] and slope [mV/ms] of a steep rise of v(t).
 
-    The slope on each interval sits at the interval's midpoint; the time is
-    the vertex of the parabola through the slope's peak and its two
-    neighbours (the peak itself at either end of the window).
+    The slope is that of a cubic spline through the samples, PAD of them
+    beyond each end of the window. So a peak near an end is found or not by
+    its own time, and not by where the solver's steps fall (issue #314).
 
     Args:
         t: Strictly increasing times.
         v: The voltage at t.
-        last: False takes the steepest rise anywhere. True takes the last
-            interior peak of the slope that reaches PEAK_FRAC of the
-            highest: the upstroke after an EPSP's own, and never the
-            rise that is still climbing at the window's edge. (nan, -inf)
-            if there is no interior peak.
+        lo: The window's start [ms].
+        hi: Its end [ms].
+        last: False takes the steepest rise anywhere, the window's ends
+            included. True takes the last peak of the slope that reaches
+            PEAK_FRAC of the highest: the upstroke after an EPSP's own, and
+            never the rise that is still climbing at the window's edge.
+            (nan, -inf) if there is no peak.
     """
-    slope = np.diff(v) / np.diff(t)
-    tm = (t[:-1] + t[1:]) / 2
-    k = int(np.argmax(slope))
+    a = max(int(np.searchsorted(t, lo)) - PAD, 0)
+    b = int(np.searchsorted(t, hi, "right")) + PAD
+    t, v = t[a:b], v[a:b]
+    spline = interpolate.CubicSpline(t, v)
+    bend = spline(t, 2)  # linear between samples
+    k = np.flatnonzero((bend[:-1] > 0) & (bend[1:] <= 0))
+    at = t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k])
+    at = at[(at >= lo) & (at <= hi)]
+    if not last:
+        at = np.array([max(lo, t[0]), *at, min(hi, t[-1])])
+    slope = spline(at, 1)
     if last:
-        inner = np.arange(1, len(slope) - 1)
-        up = (slope[inner] > slope[inner - 1]) & (
-            slope[inner] >= slope[inner + 1]
-        )
-        peaks = inner[up & (slope[inner] > 0)]
-        if len(peaks) == 0:
+        at, slope = at[slope > 0], slope[slope > 0]
+        if len(at) == 0:
             return math.nan, -math.inf
-        k = int(peaks[slope[peaks] >= PEAK_FRAC * slope[peaks].max()][-1])
-    if k == 0 or k == len(slope) - 1:
-        return float(tm[k]), float(slope[k])
-    # the vertex of the parabola through three unevenly spaced points; den is
-    # positive because y1 > y0 and y1 >= y2
-    (x0, x1, x2), (y0, y1, y2) = tm[k - 1 : k + 2], slope[k - 1 : k + 2]
-    num = (x1 - x0) ** 2 * (y1 - y2) - (x1 - x2) ** 2 * (y1 - y0)
-    den = (x1 - x0) * (y1 - y2) - (x1 - x2) * (y1 - y0)
-    return float(np.clip(x1 - num / (2 * den), x0, x2)), float(y1)
+        j = np.flatnonzero(slope >= PEAK_FRAC * slope.max())[-1]
+    else:
+        j = np.argmax(slope)
+    return float(at[j]), float(slope[j])
 
 
 @_deprecate.renamed("initiation.spike_sites")
@@ -189,15 +196,15 @@ def find_spikes(
             compartment's steepest rise is sought.
         mode: As in mso_axon: native mode (the default with the fast
             extension) reads the run in Rust (msoaxon_fast.find_spikes,
-            the same arithmetic, so the same spikes to the bit); the
-            other modes in numpy.
+            the same arithmetic with the crate's spline, which is
+            scipy's to the bit on x86_64); the other modes in Python.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
 
     Raises:
-        ValueError: If no compartment has a label in `labels`, or
-            `reference` is out of range.
+        ValueError: If no compartment has a label in `labels`,
+            `reference` is out of range, or a voltage is not finite.
     """
     n = morph.n
     eligible = _sites(morph, labels)
@@ -232,20 +239,19 @@ def find_spikes(
     spikes = []
     for onset, left, right in zip(onsets, edges[:-1], edges[1:], strict=True):
         lo, hi = max(left, onset - REACH), min(right, onset + REACH)
-        wide = (t >= lo) & (t <= hi)
-        if wide.sum() < 3:
+        if ((t >= lo) & (t <= hi)).sum() < 3:
             continue
         # the reference sits far from the input, so its steepest rise is the
         # spike's; the others' are sought just before it
-        t_ref = _steepest(t[wide], v[wide, ref])[0]
-        w = (t >= max(lo, t_ref - lead)) & (t <= min(hi, t_ref + LAG))
-        if w.sum() < 3:
+        t_ref = _steepest(t, v[:, ref], lo, hi)[0]
+        start, end = max(lo, t_ref - lead), min(hi, t_ref + LAG)
+        if ((t >= start) & (t <= end)).sum() < 3:
             continue
-        found = [_steepest(t[w], v[w, c], last=True) for c in range(n)]
+        found = [_steepest(t, v[:, c], start, end, last=True) for c in range(n)]
         times, slopes = (np.array(a) for a in zip(*found, strict=True))
         # a compartment that rises no faster than the soma did, anywhere in
         # the wide window, is following the EPSP and not firing
-        floor = _steepest(t[wide], v[wide, soma[0]])[1] if soma else -np.inf
+        floor = _steepest(t, v[:, soma[0]], lo, hi)[1] if soma else -np.inf
         firing = eligible[slopes[eligible] > floor]
         if len(firing) == 0:  # only if `reference` is not itself eligible
             continue

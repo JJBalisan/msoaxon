@@ -18,7 +18,9 @@ native mode by default:
 - axon_geometry: scripts/axon_geometry.py, the sweeps of the axon's geometry
   for #81;
 - text_numbers: scripts/text_numbers.py, the numbers in the running text that
-  are in no table (#28); it fails if one is outside its tolerance.
+  are in no table (#28); it fails if one is outside its tolerance;
+- random_sweep: scripts/random_sweep.py, native against exact mode on 400
+  random runs (#28).
 
 A table published as native must have run native. msoaxon falls back to
 mode="exact" with a warning when the extension cannot run, so this driver
@@ -59,6 +61,7 @@ TABLES = {
     "jing_deprivation": "scripts/jing_deprivation.py",
     "axon_geometry": "scripts/axon_geometry.py",
     "text_numbers": "scripts/text_numbers.py",
+    "random_sweep": "scripts/random_sweep.py",
 }
 # the start of _fast.resolve's warning when a mode falls back to "exact",
 # which the filter matches as a prefix (PYTHONWARNINGS splits on commas, so

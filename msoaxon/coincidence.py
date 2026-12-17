@@ -109,7 +109,8 @@ def _respond(
     *,
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
-    search: bool = False,
+    search: bool | str = False,
+    check_quiet: bool = False,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -118,15 +119,21 @@ def _respond(
     replaces the pair (site and start are then unused) and is run with
     I = 1 and the amplitude passed to it. With search, a pair's runs as
     one native search (_dispatch.search), or None; a PairSource's too,
-    its pre-pulses and IPSG held at their peaks.
+    its pre-pulses and IPSG held at their peaks; search may also be
+    "pairs", _dispatch.search's `decide` for trials. check_quiet as in
+    _dispatch.response: the probes of a search whose first onset may move
+    with the delay or the amplitude set it.
     """
+    run, extra = _dispatch.response, {"check_quiet": check_quiet}
+    if search:
+        decide = "search" if search is True else search
+        run, extra = _dispatch.search, {"decide": decide}
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        run = _dispatch.search if search else _dispatch.response
         out = run(
             model,
             "Events",
@@ -139,6 +146,7 @@ def _respond(
             1,
             syn,
             factor=factor,
+            **extra,
             **model_kw,
         )
         if search and out is not None:
@@ -149,7 +157,6 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
         model_kw = {**model_kw, "input_node2": input_node2}
-    run = _dispatch.search if search else _dispatch.response
     return run(
         model,
         stim,
@@ -162,6 +169,7 @@ def _respond(
         input_node,
         syn,
         factor=factor,
+        **extra,
         **model_kw,
     )
 
@@ -232,6 +240,59 @@ def _source(
     return synaptic.PairSource(tau=tuple(tau), node=node, node2=node2, inh=inh)
 
 
+def _check_site(
+    stim: str,
+    input_node2: int | None,
+    dt_inh: float | None = None,
+    inh: synaptic.Inhibition | None = None,
+    *,
+    events: synaptic.EventsLike | None = None,
+    criterion: Criterion = FACTOR,
+) -> None:
+    """Rejects a stimulus site the call would ignore (#281).
+
+    dt_inh and inh build their own pair of EPSGs, at input_node and
+    input_node2, in place of `stim`. An explicit "EPSGpair" cannot be told
+    from the default, and it names what is run, so it passes. events bring
+    their own compartments; the site is then only that of the spike a
+    Relative criterion is measured against.
+
+    Args:
+        stim: The call's.
+        input_node2: The call's.
+        dt_inh: The call's.
+        inh: The call's.
+        events: The call's.
+        criterion: The call's, if it measures a Relative one's spike at
+            this site.
+
+    Raises:
+        ValueError: If stim is given with dt_inh or inh, or input_node2
+            where nothing uses it.
+    """
+    if dt_inh is not None or inh is not None:
+        if stim != "EPSGpair":
+            raise ValueError(
+                f"stim={stim!r} does not apply with dt_inh or inh, which run "
+                "their own pair of EPSGs: leave stim out (input_node2 puts "
+                "the second EPSG at another site)"
+            )
+    elif (
+        input_node2 is not None
+        and events is not None
+        and not isinstance(criterion, Relative)
+    ):
+        raise ValueError(
+            f"input_node2={input_node2} does not apply with events, which "
+            "bring their own compartments"
+        )
+    elif input_node2 is not None and stim != "EPSGbilateral":
+        raise ValueError(
+            'input_node2 is only used by stim "EPSGbilateral" (or with dt_inh '
+            f"or inh), got input_node2={input_node2} with {stim!r}"
+        )
+
+
 def _check_delay(source: synaptic.Source | None, delay: float) -> None:
     """Rejects a delay for an event list that has none."""
     if isinstance(source, synaptic.Fixed) and delay != 0.0:
@@ -280,7 +341,8 @@ def threshold(
             multi-compartment model, "EPSGbilateral" (the second at
             input_node2).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, for "EPSGbilateral";
+            an error with "EPSGpair", which would ignore it.
         criterion: The spike criterion: axon - soma [mV], or a
             Relative fraction of spike_height().
         events: Drive with the "Events" stimulus instead of a pair: an
@@ -288,9 +350,10 @@ def threshold(
             synaptic.Event) or an event tuple whose peaks are scaled by
             the amplitude. The search then finds the smallest amp that
             spikes; `delay` goes to the source (a plain tuple has none:
-            pass 0.0), and stim, input_node, input_node2 and epsg_tau are
-            ignored. A Relative criterion's spike height is still
-            measured with the EPSG pair.
+            pass 0.0), and stim, input_node, input_node2 and epsg_tau do
+            not apply to it. A Relative criterion's spike height is still
+            measured with the EPSG pair they name; without one,
+            input_node2 is an error.
 
     Returns:
         The threshold amplitude, to rel_tol, or inf if nothing up to
@@ -299,11 +362,14 @@ def threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             (checked before any run, a Relative criterion's included),
-            or if events is a plain tuple and delay is not 0.
+            if input_node2 is given without stim "EPSGbilateral" or
+            where events replace it, or if events is a plain tuple and
+            delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
+    _check_site(stim, input_node2, events=events, criterion=criterion)
     source = _source(events)
     _check_delay(source, delay)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
@@ -321,21 +387,21 @@ def threshold(
     # a pair's (or a PairSource's) runs differ only in I: native mode runs
     # the whole search in Rust, from one run's setup (_dispatch.search)
     search = None
-    if not guess > ceiling:  # a ceiling below: no run
-        search = _respond(
-            model,
-            guess,
-            delay,
-            node,
-            v0,
-            epsg_tau,
-            site,
-            model_kw,
-            factor=factor,
-            source=source,
-            search=True,
-        )
     try:
+        if not guess > ceiling:  # a ceiling below: no run
+            search = _respond(
+                model,
+                guess,
+                delay,
+                node,
+                v0,
+                epsg_tau,
+                site,
+                model_kw,
+                factor=factor,
+                source=source,
+                search=True,
+            )
         if callable(search):  # not a _respond stand-in's (spiked, peak)
             return search(guess, ceiling, rel_tol)
         return _bisect.smallest_crossing(
@@ -350,6 +416,10 @@ def threshold(
                 model_kw,
                 factor=factor,
                 source=source,
+                # a source's first onset may move with I; a pair's does not,
+                # nor a PairSource's: the search above has checked it
+                check_quiet=source is not None
+                and type(source) is not synaptic.PairSource,
             ),
             guess,
             ceiling,
@@ -632,16 +702,19 @@ def threshold_curve(
         An array of thresholds, one per delay.
 
     Raises:
-        ValueError: If rel_tol is not > 0, or events is a plain tuple
-            and a delay is not 0.
+        ValueError: If rel_tol is not > 0, input_node2 is given without
+            stim "EPSGbilateral" or where events replace it, or events is
+            a plain tuple and a delay is not 0.
     """
     _bisect.check_positive("rel_tol", rel_tol)
+    _check_site(stim, input_node2, events=events, criterion=criterion)
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     site["criterion"] = resolve_criterion(
         criterion, model, node, v0, epsg_tau, model_kw or {}, **site
     )
-    if events is not None:
-        site["events"] = events = synaptic.as_source(events)
+    if events is not None:  # the site was the criterion's alone
+        events = synaptic.as_source(events)
+        site = {"criterion": site["criterion"], "events": events}
         for d in delays:
             _check_delay(events, float(d))
     tasks = [
@@ -797,7 +870,8 @@ def window(
             threshold0 may not be given.
         dt_inh: The onset of an IPSG relative to the pair's first EPSG
             [ms]; negative leads. Builds a synaptic.PairSource from
-            epsg_tau, input_node and input_node2 with the IPSG of `inh`.
+            epsg_tau, input_node and input_node2 with the IPSG of `inh`,
+            in place of stim.
         inh: The IPSG's settings (synaptic.Inhibition: peak, kinetics,
             reversal, compartment); by default a 40 nS glycinergic one.
             Without dt_inh its own dt is used.
@@ -812,14 +886,17 @@ def window(
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
             > 0 when th0 is searched for, or max_delay is not finite
-            (checked before any run), or if threshold0 is given with
-            events, dt_inh or inh.
+            (checked before any run), if threshold0 is given with events,
+            dt_inh or inh, or if an argument would be ignored: a stim
+            other than "EPSGpair" with dt_inh or inh, or input_node2 with
+            neither them nor "EPSGbilateral", or with events.
     """
     # at margin <= 0 the input need not spike at delay 0, which the delay
     # search below assumes
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
+    _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -890,6 +967,7 @@ def window(
             model_kw,
             factor=factor,
             search=search,
+            check_quiet=max_delay < 0,  # else the first onset stays at START
         )
 
     # native mode: the whole delay search below in Rust, set up at delay 0
@@ -1096,6 +1174,7 @@ def window_edges(
             model_kw,
             factor=factor,
             source=source,
+            check_quiet=True,  # a signed delay moves the first onset
         )
 
     if not run(best)[0]:  # a given reference may be too low to spike at all
@@ -1219,7 +1298,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
     model, trials, *run = args
     search = _respond(
-        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search=True
+        model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a run_model stand-in
         return [_trial((model, *trial, *run)) for trial in trials]
@@ -1296,7 +1375,13 @@ def probability_trials(
 
     Returns:
         An array with the fraction of trials that spiked, per delay.
+
+    Raises:
+        ValueError: If a stim other than "EPSGpair" is given with dt_inh
+            or inh, or input_node2 with neither them nor "EPSGbilateral",
+            or with events.
     """
+    _check_site(stim, input_node2, dt_inh, inh, events=events)
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -1496,9 +1581,11 @@ def spike_height(
     Raises:
         _bisect.FiresWithoutInputError: If the cell fires with no input.
         ValueError: If no EPSG pair up to threshold()'s ceiling spikes,
-            so there is no spike to measure.
+            so there is no spike to measure, or if input_node2 is given
+            without stim "EPSGbilateral".
         TypeError: If a model keyword can't be part of the cache key.
     """
+    _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
@@ -1584,9 +1671,10 @@ def resolve_criterion(
     Raises:
         _bisect.FiresWithoutInputError: See spike_height().
         ValueError: If a float criterion is not > 0 (the searches
-            predict from log(peak / criterion)); see also
-            spike_height().
+            predict from log(peak / criterion)), or input_node2 is given
+            without stim "EPSGbilateral"; see also spike_height().
     """
+    _check_site(stim, input_node2)
     if not isinstance(criterion, Relative):
         _bisect.check_positive("criterion", criterion)
         return criterion

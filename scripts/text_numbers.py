@@ -85,23 +85,30 @@ class Known(NamedTuple):
 
 
 # (section, number from 1), and the point where one number stands for several
-_RISE = "it counts rises no faster than the soma's"
-_GRID = "interpolated between points of a grid"
-KNOWN = {
-    ("axonal_na", 6): Known(
-        "78.91", 78.932, 0.016, "exact mode's; the text under it has native"
-    ),
-    ("coupling", 6): Known("237", 237.54, 0.05, _GRID),
-    ("coupling", 7): Known("4511", 4528.1, 0.9, _GRID),
-    ("initiation_sites", 5): Known("14", 26, 0, _RISE),
-    ("initiation_sites", 6): Known("12", 6, 0, _RISE),
-    ("initiation_sites", 7): Known("25", 13, 0, _RISE),
-    ("initiation_sites", 10): Known("23", 23.75, 0.001, "19 of 80 spikes"),
-    ("somatic_range", 1): Known("1.35", 1.4, 0.001, "in steps of 0.05"),
-    ("somatic_range", 2): Known("4.5", 4.6, 0.001, "in steps of 0.05"),
-    ("resonance_text", 5): Known(
-        "327", 328.57, 0.05, "'about'; the slope at exactly -68 mV"
-    ),
+# the 45-compartment trains that fall by more or less than the page says [%]
+_FALLS = {
+    "sine": {100: 11.85, 150: 8.5, 200: 7.6, 650: 0, 700: 0, 750: 0, 800: 0},
+    "EPSG": {
+        100: 0.65,
+        125: 0.74,
+        150: 0.93,
+        175: 1.1,
+        200: 1.3,
+        225: 1.4,
+        250: 0.08,
+        275: 0.23,
+        600: 0,
+        625: 0,
+        650: 0,
+        675: 0,
+        700: 0,
+        725: 0,
+        750: 0.01,
+        775: 0,
+        800: 0,
+    },
+}
+KNOWN: dict[tuple[str | int, ...], Known] = {
     ("train_length", 1, "multi sine 650 Hz"): Known(
         "2", 0.0, 0.02, "does not move"
     ),
@@ -109,6 +116,13 @@ KNOWN = {
         "6", 11.85, 0.05, "falls by more"
     ),
     ("train_length", 8, "two sine 150 Hz"): Known("0", 3.2, 0.05, "falls too"),
+    **{
+        ("train_length", 9, f"multi {name} {f} Hz"): Known(
+            "2\N{EN DASH}6", x, 0.05, "outside the page's range (#305)"
+        )
+        for name, at in _FALLS.items()
+        for f, x in at.items()
+    },
 }
 
 REB = {"rebalance_rest": True}
@@ -116,7 +130,15 @@ GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 MYOGA = (0.1, 0.3)  # ms
-SLOW = ("train_length",)  # run only if --only names it
+# run only if --only names them
+SLOW = ("train_length", "random_sweep")
+
+
+class Between(NamedTuple):
+    """Values that must all lie in a printed range, each by itself."""
+
+    first: int  # the number, from 1, of the range's lower end
+    values: dict[str, float]  # by point
 
 
 class Implied(NamedTuple):
@@ -129,7 +151,8 @@ class Implied(NamedTuple):
 
 # a tuple, or a dict by point, where one printed number stands for several;
 # then what is implied
-Numbers = Sequence[float | tuple[float, ...] | dict[str, float] | Implied]
+Extra = Implied | Between
+Numbers = Sequence[float | tuple[float, ...] | dict[str, float] | Extra]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
@@ -184,8 +207,10 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
 @quotes(
     "somatic.rheobase_current(Two()) # {pA} pA",
     "Multi(tol=1e-11)).rin_peak # {MOhm} MΩ",
-    "{MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak rebalanced at −68 mV",
-    "{MOhm} / {MOhm} MΩ for the default membrane, which settles at {mV} mV",
+    "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
+    "rebalanced at −68 mV",
+    "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
+    "which settles at {mV} mV",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
 )
 def cell_values() -> Numbers:
@@ -232,7 +257,8 @@ def deprived_ais() -> Numbers:
     "(`passive_step`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both give "
     "{MOhm} at rtol 1e-10",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
-    "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}.",
+    "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}. The golden "
+    "tolerance",
     native=True,
 )
 def native_digits() -> Numbers:
@@ -291,10 +317,11 @@ def unstable_rests() -> Numbers:
 
 
 @quotes(
-    "({=}%): at node 3 and 10 MΩ, {=} nS at −68 mV, close to that soma's {=} "
+    "soma's resting conductance ({=}%): at node 3 and 10 MΩ, {=} nS at −68 mV, "
+    "close to that soma's {=} "
     "nS, and {=} nS at −58 mV",
     "at the {=} nS default, −58 mV, 8.5 MΩ",
-    "`gNa1` {=} against {=} nS, {=}×; `gKLT1` {=}×; `gh1` {=}×)",
+    "`gNa1` {=} against {=} nS, {=}×; `gKLT1` {=}×; `gh1` {=}×), so its",
     "this one is {=} pF against {=} pF, coupled by {=} nS",
     "about {=}× the available somatic Na that was measured",
 )
@@ -325,11 +352,13 @@ def two_parameters() -> Numbers:
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
     "{nS} nS, which about {nS} nS would match",
-    "coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2 # {nS}",
+    "coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2 # {nS} ``` The "
+    "table",
     "−58 mV ({nS} nS) gives about {nS} nS for `TwoCpt.m` at −58 mV ({nS} nS, "
     '"Quirks kept on purpose"), and {nS} nS with',
     "where 119 nS gives a pair threshold of {nS} nS",
-    "({nS} nS and {pA} pA at `gKHT=0` against {nS} nS and {pA} pA at the",
+    "barely matters ({nS} nS and {pA} pA at `gKHT=0` against {nS} nS and {pA} "
+    "pA at the",
 )
 def axonal_na() -> Numbers:
     """The calibrated axonal Na, and the thresholds around it."""
@@ -406,13 +435,14 @@ def coupling() -> Numbers:
 
 
 @quotes(
-    "({mV}, {mV}, {mV}, {mV}, {mV} mV at −1%, −0.1%, 0, +0.1%, +1% of "
+    "rises smoothly through 10 mV ({mV}, {mV}, {mV}, {mV}, {mV} mV at −1%, "
+    "−0.1%, 0, +0.1%, +1% of "
     "threshold)",
     "10 mV is about {=}% of their spike ({=} mV of axon − soma)",
     "10 mV is about {=}% of its spike ({=} mV)",
     "grows smoothly from {mV} to {mV} mV between 0.9× and 1.5× threshold",
     "moves its coincident threshold by −{=}% or +{=}%. Its windows are "
-    "robust, though: they move by at most {<=}%",
+    "robust, though: they move by at most {<=}%. - A fixed",
     "The height is flat (within {<=}%) from 1.5× to 3× threshold",
 )
 def spike_criterion() -> Numbers:
@@ -448,13 +478,13 @@ def spike_criterion() -> Numbers:
 
 @quotes(
     "the 3% windows go {us} → {us}, {us} → {us} and {us} → {us} µs",
-    "The 0.5% windows narrow by {% us}–{% us}%",
+    "The 0.5% windows narrow by {% us}–{% us}% for the 45-compartment and",
     "`GOLDWYN_2019`'s 3% window is {us} µs at 1e-8, {us} at 1e-9 and {us} at "
-    "1e-10 (`TwoCpt.m`'s: {us}, {us}, {us})",
+    "1e-10 (`TwoCpt.m`'s: {us}, {us}, {us}). Those",
     "0.0114 nS or 0 gives {us} µs either way at rtol 1e-9",
     "raises their coincident thresholds {=}–{=}% and rheobases {=}–{=}%, and "
-    "narrows their 3% windows by at most {<=}%",
-    "(−{% us}% at 10 mV, −{% us}% at 50%)",
+    "narrows their 3% windows by at most {<=}%: about",
+    "narrows the window by 16–17% (−{% us}% at 10 mV, −{% us}% at 50%)",
     "the 3% windows change by at most {<=}% ({<=}% for `GOLDWYN_2019`)",
     "up to {<=}%, and `GOLDWYN_2019`'s by −{=}% at 25%",
 )
@@ -480,6 +510,9 @@ def relative_criteria() -> Numbers:
 
     sides = (co.Relative(0.25), co.Relative(0.75))
     half = [moves(i, HALF, 0) for i in (0, 1)]
+    narrowing = {
+        model: -moves(i, HALF, 1) for i, model in enumerate(("multi", "two"))
+    }
     rheobase = [
         percent(
             *(
@@ -494,18 +527,26 @@ def relative_criteria() -> Numbers:
     return [
         *(*out, min(narrow), max(narrow)),
         *(
-            window(dataclasses.replace(c, tol=tol))
-            for c in (goldwyn, CELLS[1])
+            window(dataclasses.replace(c, tol=tol), **kw)
+            for c, kw in (
+                (goldwyn, {"rel_tol": 1e-6, "delay_tol": 1e-6}),
+                (CELLS[1], {}),
+            )
             for tol in (1e-8, 1e-9, 1e-10)
         ),
         (window(tiny), window(without)),
         *(min(half), max(half), min(rheobase), max(rheobase)),
-        max(-moves(i, HALF, 1) for i in (0, 1)),
+        narrowing,
         *(-percent(at[2, k][1], at[0, k][1]) for k in criteria),
         max(abs(moves(i, k, 1)) for i in (0, 1) for k in sides),
         max(abs(moves(2, k, 1)) for k in sides),
         max(abs(moves(i, k, 0)) for i in (0, 1) for k in sides),
         -moves(2, sides[0], 0),
+        Implied(
+            "each 3% window narrows, and none widens",
+            "0",
+            {model: x <= 0 for model, x in narrowing.items()},
+        ),
     ]
 
 
@@ -575,10 +616,14 @@ def ais_rises(t: Any, x: Any, spikes: Sequence[Any]) -> list[float]:
     "(60 nS pair: soma {=} ms, AIS {=} ms)",
     "The AIS leads node 1 by about {=} µs when it initiates",
     "Of {=} spikes that started beyond the AIS",
-    "{=} had no AIS upstroke at all",
+    "runs, {=} had no AIS upstroke at all",
     "and {=} of the other {=} led the AIS by under 10 µs",
-    "{=}% for 0.4 ms, {=}% for 0.6 ms (used), {=}% for 0.8 ms and {=}% for "
+    "at 1.03–1.05× node 1 leads the AIS by {=}–{=} µs",
+    "the others are searched: {=}% for 0.4 ms, {=}% for 0.6 ms (used), {=}% "
+    "for 0.8 ms and {=}% for "
     "1.0 ms",
+    "The AIS leads the last node by {=}–{=} ms for a pair at 1.25× to 3× "
+    "threshold",
 )
 def initiation_sites() -> Numbers:
     """The AIS against node 1, and how far ahead of the last node to look."""
@@ -588,9 +633,18 @@ def initiation_sites() -> Numbers:
         initiation._crossings(t, v, (v[0] + v.max()) / 2)[0]
         for v in (x[:, 0], x[:, 2])
     ]
-    near = pair(cell, 1.25 * threshold(cell))
-    first = initiation.spike_sites(*near)
-    ((node,), (ais,)) = [s.times[4] for s in first], ais_rises(*near, first)
+    amp = threshold(cell)
+
+    def times(factor: float) -> tuple[float, float, float]:
+        """The steepest rise of the AIS, node 1 and the last node [ms]."""
+        run = pair(cell, factor * amp)
+        spikes = initiation.spike_sites(*run)
+        ((ais,), (spike,)) = ais_rises(*run, spikes), spikes
+        return ais, spike.times[4], spike.times[44]
+
+    ais, node, _ = times(1.25)
+    ties = [1e3 * (x[0] - x[1]) for x in map(times, (1.03, 1.04, 1.05))]
+    ahead = [x[2] - x[0] for x in map(times, np.arange(5, 13) / 4)]
 
     def sustained(freq: float, g_e: float, seed: int) -> Any:
         syn = synaptic.SynParams(t_end=200.0, freq=freq, gE=g_e, random_in=seed)
@@ -612,16 +666,31 @@ def initiation_sites() -> Numbers:
         shares.append(100 * initiation.site_fractions(found).distal)
     return [
         *(*half, 1e3 * (node - ais), len(leads), len(leads) - len(own)),
-        *(sum(x < 0.01 for x in own), len(own), *shares),
+        *(sum(x < 0.01 for x in own), len(own), min(ties), max(ties)),
+        *(*shares, min(ahead), max(ahead)),
     ]
+
+
+@quotes("half the coincident threshold | {us} µs (2-compartment: {us} µs) |")
+def epsp_half_width() -> Numbers:
+    """The somatic EPSP's full width at half its height above the rest."""
+    out = []
+    for cell in CELLS[:2]:
+        t, x = pair(cell, 0.5 * threshold(cell))
+        v = x[:, 0]
+        half = (np.interp(5.0, t, v) + v.max()) / 2
+        (up,) = initiation._crossings(t, v, half)
+        (down,) = initiation._crossings(t, -v, -half)
+        out.append(1e3 * (down - up))
+    return out
 
 
 @quotes("**Valid range: about {=}× to {=}× rheobase** (multi and two models")
 def somatic_range() -> Numbers:
     """The steps, x rheobase, where both models' spike has an inflection."""
     steps = np.arange(20, 121) / 20
-    ranges = []
-    for cell in CELLS[:2]:
+    ranges, gaps = [], {}
+    for model, cell in zip(("multi", "two"), CELLS[:2], strict=True):
         rheobase = somatic.rheobase_current(cell)
         good = []
         for k in steps:
@@ -629,11 +698,18 @@ def somatic_range() -> Numbers:
             if spike is not None and spike.distinct:
                 good.append(k)
         ranges.append((good[0], good[-1]))
-    return [max(a for a, _ in ranges), min(b for _, b in ranges)]
+        between = (steps >= good[0]) & (steps <= good[-1])
+        gaps[model] = between.sum() - len(good)
+    return [
+        max(a for a, _ in ranges),
+        min(b for _, b in ranges),
+        Implied("no step between without an inflection", "0", gaps),
+    ]
 
 
 @quotes(
-    "({MOhm} against {MOhm} MΩ, which raises Q by {=}%) and {=}% above it for "
+    "for the 45-compartment model ({MOhm} against {MOhm} MΩ, which raises Q by "
+    "{=}%) and {=}% above it for "
     "the 2-compartment one",
     "about {=} nS of KLT slope conductance at −68 mV on {=} pF, with τ_w {=} "
     "ms, and KLT is {=}% of its resting conductance",
@@ -680,6 +756,48 @@ def resonance_text() -> Numbers:
 
 
 @quotes(
+    "It changes by at most {<=}% when one setting is changed at a time (5 to "
+    "80 pA, 30 to 100 ms of settling, 4 to 20 cycles; 20 to 800 Hz, both "
+    "models) and by at most {<=}% at 350 Hz; with several changed together, "
+    "by up to {=}% at 20 Hz",
+)
+def impedance_settings() -> Numbers:
+    """How far the stimulus and the analysis move the soma's impedance."""
+    settings = [
+        {"amp": a, "settle": s, "cycles": c}
+        for a in (5.0, 20.0, 80.0)
+        for s in (30.0, 100.0)
+        for c in (4, 10, 20)
+    ]
+    usual = {
+        "amp": resonance.AMP,
+        "settle": resonance.SETTLE,
+        "cycles": resonance.CYCLES,
+    }
+    single: dict[str, float] = {}
+    together: dict[str, float] = {}
+    for model, cell in zip(("multi", "two"), CELLS[:2], strict=True):
+        for f in (20.0, 50.0, 100.0, 200.0, 350.0, 500.0, 800.0):
+            base = abs(resonance.soma_impedance(cell, f, **usual))
+            for kw in settings:
+                changed = sum(kw[k] != x for k, x in usual.items())
+                if not changed or (changed > 1 and f not in (20.0, 350.0)):
+                    continue
+                z = abs(resonance.soma_impedance(cell, f, **kw))
+                point = f"{model} {f:g} Hz {kw}"
+                group = single if changed == 1 else together
+                group[point] = abs(percent(z, base))
+
+    def at(group: dict[str, float], f: str) -> float:
+        return max(x for k, x in group.items() if f" {f} Hz" in k)
+
+    return [
+        *(max(single.values()), at(single, "350"), at(together, "20")),
+        Implied(f"several at 350 Hz: {at(together, '350'):.3g}%"),
+    ]
+
+
+@quotes(
     "raises the threshold from {pA} pA (no AIS KHT) to {pA} pA",
 )
 def jing() -> Numbers:
@@ -694,9 +812,11 @@ def jing() -> Numbers:
 @quotes(
     "a 4 µm hillock adds about {=}% to the AIS's KLT",
     "at node 4 falls from {nS} to {nS} nS",
+    "changes the threshold by {=}% and the spike height by {=}% at "
+    "`ais_start=4` ({=}% and {=}% as `ais_start` goes to 0)",
 )
 def hillock() -> Numbers:
-    """A 4 um hillock and its KLT."""
+    """A 4 um hillock and its KLT, and what node 3 reads behind one."""
     morphs = [
         multi.with_axon(ais_start=4.0, hillock_klt=klt) for klt in (True, False)
     ]
@@ -704,7 +824,19 @@ def hillock() -> Numbers:
     with_klt, without = (
         threshold(Multi(node=4, morph=m, membrane=REB)) for m in morphs
     )
-    return [100 * klt[1] / klt[2:4].sum(), with_klt, without]
+
+    def misread(start: float) -> list[float]:
+        morph = multi.with_axon(ais_start=start)
+        third, fourth = (
+            Multi(node=n, morph=morph, membrane=REB) for n in (3, 4)
+        )
+        return [
+            abs(percent(fn(third), fn(fourth)))
+            for fn in (threshold, co.axon_spike_height)
+        ]
+
+    share = 100 * klt[1] / klt[2:4].sum()
+    return [share, with_klt, without, *misread(4.0), *misread(0.1)]
 
 
 @quotes(
@@ -793,7 +925,6 @@ def train_length() -> Numbers:
     # the first of those that do not move, whatever the solver's last digits
     least = min(first, key=lambda point: round(first[point], 1))
     most = max(first, key=first.__getitem__)
-    points = ", ".join(f"{k} {x:.2g}%" for k, x in first.items())
     return [
         {least: first[least]},
         {most: first[most]},
@@ -801,34 +932,69 @@ def train_length() -> Numbers:
         *best,
         # where the page gives whole percents
         Implied("the other 2-compartment trains do not move", "0", second),
-        Implied(f"the 45-compartment thresholds fall: {points}"),
+        Between(1, first),  # the ends alone would hide a third one
+    ]
+
+
+@quotes(
+    "sweep of {=} runs over stimuli, nodes and knobs",
+    "(`scripts/random_sweep.py`), {=} of the {=} from a stable rest went past "
+    "it at a sample point, by at "
+    "most {<=} times, and none failed in either mode. All {=} are of the "
+    "2-compartment model, and at a solver tolerance of 1e-12 the two modes "
+    "agree on them to under {<} times it",
+    native=True,
+)
+def random_sweep() -> Numbers:
+    """random_sweep.py: needs exact mode too. Minutes: only with --only."""
+    found = script("random_sweep").sweep(workers=1)
+    past = found["past"]
+    return [
+        *(found["runs"], len(past), found["stable"], found["worst"]),
+        sum(x["model"] == "Two" for x in past),
+        max(x["at_fine"] for x in past),
+        Implied("none failed", "0", {"runs": len(found["failed"])}),
     ]
 
 
 # --- comparing -------------------------------------------------------------
 
 SLOT = re.compile(r"\{(.+?)\}")
-# a whole number: not the start or the end of 1.234, 1,234, 1.2e3 or 1.2 x 10^3
-NUMBER = (
-    r"(?<![0-9.])(?<![0-9],)([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
-    r"(?![0-9]|[.,][0-9]|[eE][-+\N{MINUS SIGN}]?[0-9]|\s?[×x]\s?10)"
-)
+NUMBER = r"([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
+
+
+def pattern(quote: str) -> str:
+    """The regular expression of a quote, whose numbers are its groups.
+
+    What stands beside a number is not guessed: it is the quote's own text,
+    on both sides, so 1e38, 62.76*10**3 or 1,234 match no quote.
+
+    Raises:
+        ValueError: If the quote has no words before its first number or
+            after its last one, or a number's own characters beside one.
+    """
+    texts = SLOT.split(quote)[::2]
+    ends = all(re.search(r"[^\W\d_]", x) for x in (texts[0], texts[-1]))
+    before = any(re.search(r"[0-9.,eE]$", x) for x in texts[:-1])
+    after = any(re.match(r"[.,]?[0-9]", x) for x in texts[1:])
+    if not ends or before or after or not all(texts):
+        raise ValueError(f"a number needs the page's words beside it: {quote}")
+    return NUMBER.join(re.escape(x) for x in texts)
 
 
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
     """The (kind, number) pairs of a quote, as PYTHON.md prints them.
 
     Raises:
-        ValueError: If the quote is not on the page exactly once.
+        ValueError: If the quote is not on the page exactly once, or as
+            pattern().
     """
-    texts = SLOT.split(quote)
-    pattern = NUMBER.join(re.escape(x) for x in texts[::2])
-    found = re.findall(pattern, " ".join(page.split()))
+    found = re.findall(pattern(quote), " ".join(page.split()))
     if len(found) != 1:
         raise ValueError(f"{len(found)} times on the page: {quote}")
     numbers = (found[0],) if isinstance(found[0], str) else found[0]
     shown = [x.replace("\N{MINUS SIGN}", "-") for x in numbers]
-    return list(zip(texts[1::2], shown, strict=True))
+    return list(zip(SLOT.findall(quote), shown, strict=True))
 
 
 def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
@@ -836,9 +1002,14 @@ def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
 
     A bound is compared as it stands, without the half digit.
     """
-    value = float(old)
     if not math.isfinite(new):
         return False, False
+    if kind == "range":
+        ends = old.split("\N{EN DASH}")
+        digits = max(len(x.partition(".")[2]) for x in ends)
+        low, high = map(float, ends)
+        return (low <= round(new, digits) <= high,) * 2
+    value = float(old)
     if kind in ("<", "<="):
         return (new < value if kind == "<" else new <= value,) * 2
     digits = len(old.partition(".")[2])
@@ -871,14 +1042,14 @@ def by_point(value: Any) -> dict[str, float]:
     return {point: float(x) for point, x in value.items()}
 
 
-def compute(name: str) -> tuple[list[dict[str, float]], list[Implied]]:
-    """One section's numbers, and what is implied (a pool worker)."""
+def compute(name: str) -> tuple[list[dict[str, float]], list[Extra]]:
+    """One section's numbers, and what follows them (a pool worker)."""
     with warnings.catch_warnings():
         # two rests are unstable on purpose
         warnings.simplefilter("ignore", _common.UnstableRestWarning)
         found = SECTIONS[name][0]()
-    implied = [x for x in found if isinstance(x, Implied)]
-    return [by_point(x) for x in found[: len(found) - len(implied)]], implied
+    extra = [x for x in found if isinstance(x, Extra)]
+    return [by_point(x) for x in found[: len(found) - len(extra)]], extra
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -915,12 +1086,18 @@ def main(argv: list[str] | None = None) -> None:
     results = msoaxon.map_tasks(compute, names, a.workers)
     record: dict[str, Any] = {}
     bad = total = 0
-    for name, (new, implied) in zip(names, results, strict=True):
-        record[name] = [{"note": x.text} for x in implied]
-        old_new = [
-            *zip(shown[name], new, strict=True),
-            *((("=", x.printed), x.values or {}) for x in implied),
+    for name, (new, extra) in zip(names, results, strict=True):
+        record[name] = [
+            {"note": x.text} for x in extra if isinstance(x, Implied)
         ]
+        old_new = [*zip(shown[name], new, strict=True)]
+        for x in extra:
+            if isinstance(x, Between):
+                ends = [old for _, old in shown[name][x.first - 1 :][:2]]
+                old = "range", "\N{EN DASH}".join(ends)
+            else:
+                old = "=", x.printed
+            old_new.append((old, x.values or {}))
         for i, ((kind, old), values) in enumerate(old_new, 1):
             for point, value in values.items():
                 where = (name, i, point) if point else (name, i)

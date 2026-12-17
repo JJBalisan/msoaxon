@@ -209,6 +209,8 @@ _GATING = {
     # pinf: 1 / (1 + exp(-(V + 23) / 6))
     "pinf_v": 23.0,
     "pinf_k": 6.0,
+    # p_open: p^power (1 or 2)
+    "kht_power": 1.0,
     # taup: _P_TEMP * (100 / (4 exp((V + 60) / 32) + 5 exp(-(V + 60) / 22))
     # + 5); both 60s are one value here
     "taup_num": 100.0,
@@ -294,10 +296,10 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     }
     if mem is None:
         return gating
+    _set_fits(gating, mem)
     q, qa = float(mem.rate), float(mem.ih_rate)
     gating["minf_v"] = float(mem.na_act_vhalf)
     gating["minf_k"] = float(mem.na_act_k)
-    gating["ainf_v"] = float(mem.ih_vhalf)
     # taum and tauh divide by 3 q, taup and taua multiply by temp / q
     # (a name missing from _GATING is left for the Rust constructor to name)
     for name in ("taum_div", "tauh_div"):
@@ -310,6 +312,30 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
         if name in gating:
             gating[name] /= q
     return gating
+
+
+def _set_fits(
+    gating: dict[str, float], cell: 'multi.Membrane | two.TwoCptParams'
+) -> None:
+    """Writes cell's h and KHT fits over the defaults in gating (#246).
+
+    The fit's numbers only where they are not the default, so _GATING stays
+    what a default run sends.
+    """
+    gating["ainf_v"] = float(cell.ih_vhalf)
+    fits, default = cell.fits, constants.GATE_FITS
+    if fits.ih_k != default.ih_k:
+        gating["ainf_k"] = fits.ih_k
+    if fits.ih_tau != default.ih_tau:
+        names = ("taua_c", "taua_a", "taua_v", "taua_k")
+        gating.update(zip(names, fits.ih_tau, strict=True))
+    for name, fit in (("pinf_v", "kht_vhalf"), ("pinf_k", "kht_k")):
+        if getattr(fits, fit) != getattr(default, fit):
+            gating[name] = getattr(fits, fit)
+    if fits.kht_power != default.kht_power:
+        gating["kht_power"] = fits.kht_power
+    if fits.kht_tau:  # tau * (0 / (...) + 1), constants.taup's constant
+        gating.update(taup_temp=fits.kht_tau, taup_num=0.0, taup_c=1.0)
 
 
 def build(
@@ -931,9 +957,11 @@ def _build_two(
                 for name, a in s.events.items()
             }
         )
+    gating = _gating()
+    _set_fits(gating, params)
     return _ext.TwoCptRhs(
         params={k: float(v) for k, v in dataclasses.asdict(params).items()},
-        gating=_gating(),
+        gating=gating,
         **stim,
     )
 
