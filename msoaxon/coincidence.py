@@ -54,6 +54,7 @@ from msoaxon import (
     _solve,
     measure,
     models,
+    multi,
     synaptic,
 )
 
@@ -1407,19 +1408,22 @@ def _probability_events(
 _HEIGHTS: dict[tuple[Any, ...], float] = {}
 
 
-def _frozen(name: str, value: object) -> object:
+def _frozen(name: str, value: object, *, jac: bool = True) -> object:
     """Returns a hashable stand-in for one model keyword's value.
 
     A morphology or membrane (a dataclass whose ndarray fields are
     unhashable) stands in as its `key`, which names every setting it was built
-    from, plus a membrane's morph_key.
+    from, plus a membrane's morph_key, and its contents: a copy or a later
+    change may have kept the key (#294). jac: see multi._contents.
 
     Raises:
         TypeError: If the value is neither keyed nor hashable.
     """
     key = getattr(value, "key", None)
     if key is not None:
-        return ("key", key, getattr(value, "morph_key", None))
+        bundle = isinstance(value, multi.Morphology | multi.Membrane)
+        contents = multi._contents(value, jac=jac) if bundle else None
+        return ("key", key, getattr(value, "morph_key", None), contents)
     try:
         hash(value)
     except TypeError:
@@ -1442,7 +1446,9 @@ def _height_key(
 ) -> tuple[Any, ...]:
     """Names everything that shapes spike_height()'s runs, hashably."""
     # the mode the runs will use, not the one asked for
-    model_kw = {**model_kw, "mode": _fast.effective(model_kw.get("mode"))}
+    mode = _fast.effective(model_kw.get("mode"))
+    model_kw = {**model_kw, "mode": mode}
+    jac = mode != "native"
     return (
         model,
         int(node),
@@ -1451,11 +1457,7 @@ def _height_key(
         stim,
         int(input_node),
         input_node2,
-        tuple(
-            # the digest tells a copy that kept its key apart (#294)
-            (k, _frozen(k, model_kw[k]), getattr(model_kw[k], "digest", None))
-            for k in sorted(model_kw)
-        ),
+        tuple(sorted((k, _frozen(k, v, jac=jac)) for k, v in model_kw.items())),
     )
 
 

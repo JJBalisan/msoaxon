@@ -17,7 +17,6 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 
 import dataclasses
 import functools
-import hashlib
 import math
 import types
 import warnings
@@ -59,10 +58,10 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _warn_if_unstable's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, and the Membrane.digest each
-# was reached for
+# (Membrane.key, morph_key), oldest dropped first, and the _contents of the
+# membrane each was reached for
 _STABILITY: dict[tuple[Any, ...], str | None] = {}
-_STABILITY_OF: dict[tuple[Any, ...], bytes] = {}
+_STABILITY_OF: dict[tuple[Any, ...], tuple[Any, ...]] = {}
 _STABILITY_SIZE = 64
 
 
@@ -170,14 +169,12 @@ class Morphology:
     after pickling: the same `key` and the same contents. eq=False keeps
     the ndarray fields from a generated __eq__.
     The arrays are read-only once built
-    (_freeze): a Morphology is shared by every run that uses it and the
-    quiet-prefix cache and spike heights are keyed by `key` and `digest`,
-    so a mutated bundle would serve stale results. A copy made with
-    dataclasses.replace has its own digest, also under the old key
-    (#294); one made with copy or pickle is read-only too. Whoever makes
-    an array writable on purpose (setflags), or replaces the arrays of
-    `jac`, has to build a new bundle instead. `labels` is a list and not
-    protected; no run reads it.
+    (_freeze), since every run that uses a Morphology shares it. The
+    caches go by its contents as well as by `key` (_contents), so a copy
+    made with dataclasses.replace under the old key gets results of its
+    own, and so does one whose arrays or `labels` changed later (#294).
+    Only `jac`, and `parent` and `child` that it comes from, must not be
+    changed in place.
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
@@ -251,20 +248,6 @@ class Morphology:
         """Hashes the settings, as __eq__ compares them."""
         return hash(self.key)
 
-    @functools.cached_property
-    def digest(self) -> bytes:
-        """The contents, hashed: what tells a copy under the old key apart."""
-        return _digest(self)
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Leaves out the digest: the copy makes its own."""
-        return {k: v for k, v in vars(self).items() if k != "digest"}
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Freezes the copy's arrays, which are writable again."""
-        vars(self).update(state)
-        _freeze(self)
-
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class Membrane:
@@ -327,20 +310,6 @@ class Membrane:
         """Freezes the arrays (see Morphology)."""
         _freeze(self)
 
-    @functools.cached_property
-    def digest(self) -> bytes:
-        """The contents, its morphology's too, hashed (see Morphology)."""
-        return _digest(self)
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Leaves out the digest: the copy makes its own."""
-        return {k: v for k, v in vars(self).items() if k != "digest"}
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Freezes the copy's arrays, which are writable again."""
-        vars(self).update(state)
-        _freeze(self)
-
     @property
     def blocks(self) -> int:
         """The state's blocks: V and the six gates, then u if g_m is set."""
@@ -356,79 +325,64 @@ def _same(a: object, b: object) -> bool:
     return bool(a == b)
 
 
-def _digest(bundle: object) -> bytes:
-    """Hashes every field of a Morphology or a Membrane but its keys.
+def _contents(
+    bundle: "Morphology | Membrane", *, jac: bool = False
+) -> tuple[Any, ...]:
+    """Returns the contents of a bundle, hashable, as part of a cache key.
 
-    For the cache keys: bundles with equal contents, built separately
-    too, give equal digests in one process.
+    Every field but the keys, a membrane's morphology included. Built anew
+    for each key and not kept on the bundle: the arrays can change under
+    it (through a view taken before it was built, in an unpickled copy),
+    and no flag shows it.
+
+    Args:
+        bundle: The Morphology or Membrane.
+        jac: Include Morphology.jac, which only scipy's BDF reads.
+
+    Returns:
+        The other values and the arrays' types and shapes, then all the
+        arrays' bytes joined: 5 us for LUMPED, where hashing them too
+        takes twice that.
     """
-    h = hashlib.blake2b(digest_size=16)
+    values, arrays = [], []
 
     def add(value: object) -> None:
-        if sparse.issparse(value):
-            add((value.shape, value.indptr, value.indices, value.data))
-        elif isinstance(value, np.ndarray):
-            h.update(f"{value.dtype.str}{value.shape}".encode())
-            h.update(value.tobytes())
+        if isinstance(value, np.ndarray):
+            values.append((value.dtype.str, value.shape))
+            arrays.append(value.tobytes())
         elif isinstance(value, tuple):
-            h.update(f"({len(value)}".encode())
+            values.append(len(value))
             for item in value:
                 add(item)
         elif isinstance(value, Morphology):
-            h.update(value.digest)
-        else:
-            h.update(f"{value!r};".encode())
+            fields(value)
+        elif isinstance(value, list):
+            values.append(tuple(value))
+        elif not sparse.issparse(value):
+            values.append(value)
+        elif jac:
+            add((value.shape, value.indptr, value.indices, value.data))
 
-    for field in dataclasses.fields(bundle):
-        if field.name not in ("key", "morph_key"):
-            h.update(f"{field.name}=".encode())
-            add(getattr(bundle, field.name))
-    return h.digest()
+    def fields(value: object) -> None:
+        for name in value.__dataclass_fields__:
+            if name not in ("key", "morph_key"):
+                add(getattr(value, name))
+
+    fields(bundle)
+    return (*values, b"".join(arrays))
 
 
 def _freeze(bundle: object) -> None:
-    """Sets every array of a dataclass bundle read-only.
+    """Sets every ndarray field of a dataclass bundle read-only.
 
-    Also those in a tuple (Membrane.y0_gates) and of a sparse matrix
-    (Morphology.jac). A view of an array that stays writable could still
-    be changed through it, so the bundle takes a copy of it.
+    Tuples of arrays (Membrane.y0_gates) are frozen element by element.
     """
     for field in dataclasses.fields(bundle):
         value = getattr(bundle, field.name)
-        frozen = _frozen(value)
-        if frozen is not value:
-            object.__setattr__(bundle, field.name, frozen)
-
-
-def _frozen(value: Any) -> Any:
-    """Returns value with its arrays read-only: itself unless one is copied."""
-    if isinstance(value, np.ndarray):
-        if _has_writable_base(value):
-            value = value.copy()
-        value.flags.writeable = False
-    elif isinstance(value, tuple):
-        items = tuple(_frozen(item) for item in value)
-        if any(a is not b for a, b in zip(items, value, strict=True)):
-            return items
-    elif sparse.issparse(value):
-        held = {
-            name: a for name, a in vars(value).items() if hasattr(a, "flags")
-        }
-        if any(_has_writable_base(a) for a in held.values()):
-            value = value.copy()  # leave the caller's own matrix as it is
-        for name in held:
-            setattr(value, name, _frozen(getattr(value, name)))
-    return value
-
-
-def _has_writable_base(a: np.ndarray) -> bool:
-    """Returns whether a is a view of memory that may be written elsewhere."""
-    base = a.base
-    while isinstance(base, np.ndarray):
-        if base.flags.writeable:
-            return True
-        base = base.base
-    return base is not None and not isinstance(base, bytes)
+        arrays = value if isinstance(value, tuple) else (value,)
+        for a in arrays:
+            if isinstance(a, np.ndarray):
+                a.flags.writeable = False
 
 
 # The unbranched 45-compartment chain of msoAxon.m (soma, 2 AIS, 21
@@ -1827,7 +1781,7 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
     """Issues UnstableRestWarning if mem's rebalanced rest is unstable.
 
     The verdict is cached by the membrane's settings (key and morph_key),
-    for one digest of its contents at a time, so rebuilding a
+    for one state of its contents at a time, so rebuilding a
     membrane, as _fast.self_check does on each call, skips the
     eigenvalue problem; an unstable rest still warns every time.
 
@@ -1836,14 +1790,14 @@ def _warn_if_unstable(mem: Membrane, v0: float, axon_rest: float) -> None:
         v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
-    key = (mem.key, mem.morph_key)
-    if key not in _STABILITY or _STABILITY_OF.get(key) != mem.digest:
+    key, contents = (mem.key, mem.morph_key), _contents(mem)
+    if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
         if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
             oldest = next(iter(_STABILITY))
             del _STABILITY[oldest]
             _STABILITY_OF.pop(oldest, None)
         _STABILITY[key] = _instability(mem, v0, axon_rest)
-        _STABILITY_OF[key] = mem.digest
+        _STABILITY_OF[key] = contents
     message = _STABILITY[key]
     if message is not None:
         # membrane's caller, past _plain_numbers
@@ -2163,7 +2117,7 @@ def mso_axon(
     mem = mem or membrane(v0, morph=morph)
     if mem.morph_key != morph.key or (
         # under the same key: a copy with other contents (#294)
-        mem.morph is not morph and mem.morph.digest != morph.digest
+        mem.morph is not morph and mem.morph != morph
     ):
         raise ValueError(
             "mem was built for a different morphology; pass morph= to "
@@ -2202,13 +2156,14 @@ def mso_axon(
     # t > start (the EPSG waveforms are zero at onset), so the equations at
     # t == start are still stimulus-free. The mode is part of the key: the two
     # right-hand sides need not agree in the last bits.
-    # The digests tell a copy that kept its key apart (#294).
+    # The contents tell a copy that kept its key apart (#294), morph's
+    # within mem's.
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
             (
-                *("mso", model_type, float(v0), mem.key, morph.key),
-                *(mem.digest, morph.digest, mode),
+                *("mso", model_type, float(v0), mem.key, morph.key, mode),
+                _contents(mem, jac=mode != "native"),
             ),
             quiet_rhs,
         )
