@@ -299,6 +299,12 @@ def _cases():
     h = {k: v for kw in H_SETTINGS.values() for k, v in kw.items()}
     for mt in ("passive", "active-KLT"):  # both h gates are held
         yield f"multi/h settings, {mt}", Case("multi", knobs=h, model_type=mt)
+    # and both move here, where sodium does not
+    h = H_SETTINGS["two h gates"]
+    yield (
+        "multi/two h gates, active-H",
+        Case("multi", knobs=h, model_type="active-H"),
+    )
     yield "two/goldwyn", Case("two", knobs=GOLDWYN, v0=-58.0)
     yield "two/node 5", Case("two", node=5)
     yield "two/unstable", Case("two", node=32, v0=-65.0)

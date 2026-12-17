@@ -742,6 +742,11 @@ FAULTS = [
         '"b" * ("a" in self.moves)',
         '"b" * ("w" in self.moves)',
     ),
+    (
+        "models",
+        '"b" * ("a" in self.moves)',
+        '"b" * ("m" in self.moves)',
+    ),
     ("models", "a = h_open(a, more[-1], self.two_gate)", "pass"),
     ("models", "zip((a1, a2), x[-2:], strict=True)", "((a1, a1), (a2, a2))"),
     ("models", "[b1, b2] * (self", "[b2, b1] * (self"),
