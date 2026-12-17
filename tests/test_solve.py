@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _common, _solve, synaptic
+from msoaxon import _common, _fast, _solve, synaptic
 
 # --- breakpoints ----------------------------------------------------------
 
@@ -195,6 +195,20 @@ def test_settled_event_needs_every_voltage_falling(dv, expected):
     assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
 
 
+@pytest.mark.parametrize(
+    "dv,expected",
+    [
+        ([-2.0, -1.0, -3.0], -1.0),  # the soma falls faster: the gap grows
+        ([-1.0, -2.0, -3.0], 1.0),
+        ([-1.0, -1.0, -3.0], 1.0),  # the gap is level
+        ([-2.0, -3.0, -1.0], 1.0),  # only the compared compartment counts
+    ],
+)
+def test_settled_event_waits_while_the_axon_gap_grows(dv, expected):
+    event = _solve.settled_event(_dv_of(dv), 5.0, 1, 10.0)
+    assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
+
+
 def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
     calls = []
 
@@ -309,3 +323,44 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
     else:
         msoaxon.two_cpt(*args)
     assert _solve.quiet_cache_len() == 0
+
+
+# --- the numerical Jacobian's steps (#276) ------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast"])
+@pytest.mark.parametrize("model_type", ["passive", "active-KLT"])
+def test_a_long_run_with_gates_switched_off_finishes(
+    model_type, mode, monkeypatch
+):
+    # over 90 Jacobians in one segment: "Factor is exactly singular" before
+    if mode == "fast" and not _fast.available():
+        pytest.skip("needs the fast extra")
+    monkeypatch.setenv(_fast.MODE_ENV, mode)
+    t, y = msoaxon.run(
+        msoaxon.Multi(model_type=model_type),
+        "Synaptic",
+        0.0,
+        20.0,
+        0.0,
+        20.0,
+        input_node=10,
+    )
+    assert t[-1] == 20.0
+    assert np.isfinite(y).all()
+
+
+def test_the_jacobian_factor_of_a_zero_column_is_capped():
+    # the second state never changes and drives nothing: a zero column
+    solver = _solve._bdf()(
+        lambda t, y: np.stack([-y[0], 0 * y[1]]),  # noqa: ARG005
+        0.0,
+        np.array([1.0, 1.0]),
+        1.0,
+        vectorized=True,
+    )
+    for _ in range(100):
+        solver.J = solver.jac(solver.t, solver.y)
+    assert solver.jac_factor[0] < 1e-3
+    assert solver.jac_factor[1] == _solve.JAC_FACTOR_MAX
+    np.testing.assert_allclose(solver.J, [[-1.0, 0.0], [0.0, 0.0]], rtol=1e-6)

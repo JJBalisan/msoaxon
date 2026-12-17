@@ -1,6 +1,6 @@
 """The settled stop's voltage-only derivatives (multi._dv, two._dv).
 
-_solve.settled_event only needs the sign of every dV/dt, so the models give
+_solve.settled_event only needs every dV/dt, so the models give
 it a function that computes the voltage derivatives alone. It must return
 exactly the leading entries of the full right-hand side, bit for bit (same
 code, same float order), so the event and the stop time do not move.
@@ -8,14 +8,18 @@ code, same float order), so the event and the stop time do not move.
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from msoaxon import (
+    Multi,
     _common,
     _dispatch,
     _fast,
     _solve,
     constants,
     multi,
+    run,
+    somatic,
     synaptic,
     two,
 )
@@ -219,7 +223,8 @@ def _old_settled_event(monkeypatch, n_v, calls):
 
     settled_event as it was before _dv: the event ignores the dv it is
     given and calls the rhs that _solve.integrate receives, keeping its
-    first n_v entries. Counts those calls in calls["n"].
+    first n_v entries (with #279's condition, as settled_event has it).
+    Counts those calls in calls["n"].
     """
     holder = {}
     integrate = _solve.integrate
@@ -230,7 +235,7 @@ def _old_settled_event(monkeypatch, n_v, calls):
                 return -1.0
             calls["n"] += 1
             d = np.asarray(holder["rhs"](t, x)[:n_v])
-            return 1.0 if np.all(d < 0) else -1.0
+            return 1.0 if d[axon_col] <= d[0] and np.all(d < 0) else -1.0
 
         event.terminal = True
         event.direction = 1
@@ -279,3 +284,88 @@ def test_settled_stop_is_unchanged_by_the_voltage_only_check(
     assert calls["n"] > 0  # the old check did run
     assert t.tobytes() == t_full.tobytes()
     assert y.tobytes() == y_full.tobytes()
+
+
+# exact and fast runs whose settled stop scipy could not locate (#275): the
+# event's sign at the step's ends differs between the steps and the dense
+# output. Which runs these are depends on the last digits, so each model type
+# gets a ladder of amplitudes.
+UNLOCATED = [
+    ("passive", (2000.0, 4000.0, 7709.2, 8000.0)),
+    ("active-KHT", (2000.0, 3000.0, 4000.0)),
+    ("active-sodium", (500.0, 1000.0, 2000.0, 4000.0)),
+]
+
+
+@pytest.mark.parametrize("mode", ["exact", "fast"])
+@pytest.mark.parametrize(("model_type", "amps"), UNLOCATED)
+def test_a_settled_stop_scipy_cannot_locate_ends_the_run(
+    model_type, amps, mode, monkeypatch
+):
+    if mode == "fast" and not _fast.available():
+        pytest.skip("needs the fast extra")
+    cell = Multi(model_type=model_type)
+    for amp in amps:
+        monkeypatch.setenv(_fast.MODE_ENV, mode)
+        got = somatic.step_response(cell, amp)
+        # the same run without the settled stop: the reference's own answer
+        t, y = run(cell, "step", 5.0, 105.0, amp, 110.0)
+        gap = y[:, cell.node - 1] - y[:, 0]
+        assert got.spiked == bool(gap.max() >= _common.FACTOR)
+
+
+def _ends(g_steps, g_dense):
+    """A settled-like event: g_steps at the steps, then g_dense at the ends."""
+    values = iter([*g_steps, *g_dense])
+
+    def event(t, x):  # noqa: ARG001
+        return next(values)
+
+    event.terminal, event.direction = True, 1
+    event.spec = ("settled", 0.0, 1, 5.0)
+    return event
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_one_sign_at_both_ends_puts_the_root_at_the_steps_end(sign):
+    event = _solve._locatable(_ends([-1.0, 1.0], [sign, sign]))
+    assert (event.terminal, event.direction) == (True, 1)
+    assert [event(t, None) for t in (1.0, 2.0)] == [-1.0, 1.0]
+    assert brentq(lambda t: event(t, None), 1.0, 2.0) == 2.0
+
+
+@pytest.mark.parametrize("ends", [(-1.0, 1.0), (1.0, -1.0)])
+def test_different_signs_at_the_ends_pass_through(ends):
+    event = _solve._locatable(_ends([-1.0, -1.0, 1.0], [*ends, ends[0]]))
+    for t in (0.0, 1.0, 2.0):
+        event(t, None)
+    assert (event(1.0, None), event(2.0, None)) == ends
+    assert event(1.5, None) == ends[0]
+
+
+def test_a_spike_scipy_cannot_locate_still_raises():
+    # an event whose sign flips between the steps and the dense output, as a
+    # spike event: not wrapped, so the root finder's error comes through
+    event = _solve.spike_event(1, 10.0)
+    assert _solve._locatable(event) is event
+    calls = []
+
+    def jumps(t, y):  # noqa: ARG001
+        calls.append(t)
+        rising = len(calls) > 1 and t > max(calls[:-1])
+        return 1.0 if rising else -1.0
+
+    jumps.terminal, jumps.direction = True, 1
+    jumps.spec = event.spec
+    with pytest.raises(ValueError, match="different signs"):
+        _solve._segment(
+            lambda t, y: -y,  # noqa: ARG005
+            0.0,
+            1.0,
+            np.array([1.0, 1.0]),
+            1e-6,
+            1e-6,
+            0.1,
+            None,
+            [jumps],
+        )
