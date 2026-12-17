@@ -163,8 +163,9 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
 class Morphology:
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
 
-    Two with the same `key` are equal and hash alike (#282), also after
-    pickling; eq=False keeps the ndarray fields from a generated __eq__.
+    Two built with the same settings are equal and hash alike (#282), also
+    after pickling: the same `key` and the same contents. eq=False keeps
+    the ndarray fields from a generated __eq__.
     The arrays are read-only once built
     (_freeze): a Morphology is shared by every run that uses it and the
     quiet-prefix cache and spike heights are keyed by `key`, so a
@@ -173,7 +174,7 @@ class Morphology:
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
-            cache key and what equality and hashing go by.
+            cache key and what hashing goes by.
         n: Number of compartments (45 for LUMPED).
         sa: Membrane area per compartment [um^2].
         cap: Capacitance per compartment [ms nS/um^2].
