@@ -1,8 +1,9 @@
 name: wheels (macOS)
 
-# The macOS msoaxon-fast wheels, apart from wheels.yml so that a lost runner,
-# a DNS failure or a long queue on a macOS wheel job does not turn the other
-# wheels red or block a merge (#222). Do not make it a required check.
+# The macOS msoaxon-fast wheels. On a pull request and nightly they are a run of
+# their own, so that a lost runner, a DNS failure or a long queue on a macOS
+# wheel job does not turn the other wheels red or block a merge (#222). Do not
+# make it a required check.
 #
 # It never runs on a tag by itself and never writes to a release: on a v* tag
 # wheels.yml calls it, so all five wheels are built in the one run that

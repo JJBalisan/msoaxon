@@ -357,7 +357,8 @@ jobs:
           pattern: coverage-*
           path: coverage-data
       # combine only warns about a file it can't read and skips an empty one, and
-      # a few files alone can pass the gate: so each must hold data by itself
+      # a few files alone can pass the gate: so each must hold data by itself.
+      # rerun-dropped.yml knows this step and the last one by their names
       - name: Each data file can be read
         run: |
           for d in pure slow-1 slow-2 fast; do
@@ -369,14 +370,20 @@ jobs:
         run: |
           echo "## Coverage (pure Python + native, Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
-      # rerun-dropped.yml knows this step by its name
-      - name: Coverage is at least 95%
-        run: uv run coverage report --fail-under=95
+      - run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
-        # the Macs may be skipped, as said above
+        # and is there: a job left out of `needs`, or a platform out of the
+        # list in `changes`, would go unseen. pytest-macos may be skipped, as
+        # said above
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e '.changes.outputs.mac as $mac | to_entries | all(.[]; .value.result == "success"
-            or (.key == "pytest-macos" and .value.result == "skipped" and $mac == "false"))' <<< "$NEEDS"
+          jq -r '.changes.outputs' <<< "$NEEDS"
+          jq -e '.changes.outputs as {$mac, $fast}
+            | keys == ["changes", "lint", "pytest", "pytest-fast", "pytest-macos", "pytest-slow", "pytest-windows"]
+            and ($fast | fromjson | map(.os) | sort) == ({
+              "true": ["macos-15-intel", "macos-26", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"],
+              "false": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"]}[$mac] // error("mac: \($mac)"))
+            and all(to_entries[]; .value.result == "success"
+              or (.key == "pytest-macos" and .value.result == "skipped" and $mac == "false"))' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}
