@@ -117,8 +117,11 @@ jobs:
           if-no-files-found: error
 
   # the goldens hold on any hardware: prove it on arm64 too. One job only:
-  # macOS minutes bill at 10x on private repos
+  # macOS minutes bill at 10x on private repos. On a pull request only if
+  # `changes` asks for it
   pytest-macos:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-26
     # 20 as for pytest (3.x): the exact-mode tests of the new API names
     # (15b) took the Windows run past 10 minutes
@@ -157,16 +160,20 @@ jobs:
         env:
           MPLBACKEND: Agg
 
-  # pytest-fast's platforms for this run. A matrix cannot leave out an entry
-  # by itself, so the list is here. macos-15-intel, the slowest runner, runs on
-  # main, nightly and by hand, and on a pull request only if it touches rust/
-  # or this file (#230, D-1): other pull requests have the same architecture on
-  # ubuntu-24.04 and the same system on macos-26. If this job fails,
-  # pytest-fast is skipped and `coverage` fails.
+  # Do the Macs run? On main, nightly and by hand always: pytest-macos and both
+  # Macs of pytest-fast. On a pull request only if it changes what can act
+  # differently there (#230; JJ's list of 17 Dec 2026): rust/, the locked
+  # dependencies, the worker processes, the loading of the extension, or this
+  # file. GitHub has few Macs, so a pull request can wait long for one. Every
+  # other pull request has Linux and Windows, and main's runs have the Macs.
+  # pytest-fast's platforms are here too: a matrix cannot leave out an entry by
+  # itself. If this job fails, pytest-macos and pytest-fast are skipped and
+  # `coverage` fails.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      mac: ${{ steps.fast.outputs.mac }}
       fast: ${{ steps.fast.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -184,9 +191,10 @@ jobs:
               echo true
             fi
           }
-          intel=$(changed rust .github/workflows/test.yml)
-          echo "macos-15-intel: $intel" | tee -a "$GITHUB_STEP_SUMMARY"
-          matrix=$(jq -c --argjson intel "$intel" 'map(select($intel or .os != "macos-15-intel"))' <<< "$FAST")
+          mac=$(changed rust uv.lock msoaxon/_parallel.py msoaxon/_fast.py .github/workflows/test.yml)
+          echo "Macs: $mac" | tee -a "$GITHUB_STEP_SUMMARY"
+          matrix=$(jq -c --argjson mac "$mac" 'map(select($mac or (.os | startswith("macos") | not)))' <<< "$FAST")
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
@@ -206,7 +214,7 @@ jobs:
   # it, and run the suite with mode="fast" as the default. The jobs above
   # never install it, so they keep testing the pure-Python fallback.
   # Windows and linux-aarch64 are here so native mode has run on every wheel
-  # target (#106); macOS x86_64 is here too, where `changes` asks for it. fmt
+  # target (#106); so are the two Macs, where `changes` asks for them. fmt
   # and clippy do not depend on the platform, so only the first two entries run
   # them.
   pytest-fast:
@@ -328,7 +336,8 @@ jobs:
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
-  # missing data file. Every other job of this file is in `needs`.
+  # missing data file. One skip is right: pytest-macos, when `changes` says that
+  # this pull request needs no Mac. Every other job of this file is in `needs`.
   coverage:
     needs: [lint, changes, pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
@@ -364,8 +373,10 @@ jobs:
       - name: Coverage is at least 95%
         run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
+        # the Macs may be skipped, as said above
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e '.changes.outputs.mac as $mac | to_entries | all(.[]; .value.result == "success"
+            or (.key == "pytest-macos" and .value.result == "skipped" and $mac == "false"))' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}
