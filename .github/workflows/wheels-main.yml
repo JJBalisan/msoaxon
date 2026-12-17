@@ -1,0 +1,32 @@
+name: wheels (main)
+
+# The five msoaxon-fast wheels on a push to main, kept as artifacts of the run.
+# Apart from wheels.yml, the release's workflow, so that the rules for main
+# cannot touch a tag: a job that is skipped there would skip the release too.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push cancels the run of the commit it replaces, as in test.yml. The
+# group is not one of wheels-macos.yml's, which is called below.
+concurrency:
+  group: wheels-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/wheel-build.yml
+    with:
+      # the same three as in wheels.yml
+      platforms: |
+        [
+          {"name": "linux-x86_64", "os": "ubuntu-24.04", "target": "x86_64"},
+          {"name": "linux-aarch64", "os": "ubuntu-24.04-arm", "target": "aarch64"},
+          {"name": "windows-x86_64", "os": "windows-2025-vs2026", "target": "x64"}
+        ]
+
+  macos:
+    uses: ./.github/workflows/wheels-macos.yml
