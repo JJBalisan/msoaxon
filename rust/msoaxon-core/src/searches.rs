@@ -517,6 +517,21 @@ mod tests {
     }
 
     #[test]
+    fn lowest_crossing_leaves_out_a_narrow_range() {
+        // [82.3, 82.36) is 0.07% wide; with nothing wide there is no threshold
+        for (top, want) in [(83.4, 83.4), (f64::INFINITY, f64::INFINITY)] {
+            let respond = |x: f64| -> R {
+                let fires = x >= top || (82.3..82.36).contains(&x);
+                Ok((fires, if x > 82.0 { 9.0 } else { x / 10.0 }))
+            };
+            for guess in [50.0, 82.33] {
+                let got = lowest_crossing(respond, guess, 1e3, 1e-3, 10.0).unwrap();
+                assert!(got >= want && (got <= want * (1.0 + EDGE_TOL)), "{got}");
+            }
+        }
+    }
+
+    #[test]
     fn a_failed_response_stops_the_search() {
         let got = smallest_crossing(
             |_| Err::<(bool, f64), _>("boom"),

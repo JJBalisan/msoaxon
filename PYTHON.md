@@ -767,8 +767,10 @@ amplitude, so Python sets up one run (`_dispatch.search`) and Rust runs the
 whole search (`Integrator.smallest_crossing`), setting each probe's amplitude
 on the same right-hand side, with the values of `_bisect.smallest_crossing`
 over `response` to the bit; `threshold.halving_threshold`'s halving searches
-(`Integrator.halving`), `somatic.rheobase_current`'s step search and
-`resonance`'s sine and EPSG-train thresholds likewise.
+(`Integrator.halving`) and `somatic.rheobase_current`'s step search likewise.
+`resonance`'s sine and EPSG-train thresholds run there too, but with another
+search, `_bisect.lowest_crossing` (the same method with `scan=True`), because a
+train can fire in several ranges of the amplitude (see "Resonance").
 `coincidence.coincidence_window`'s delay search is run the same way
 (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would, and
@@ -1897,6 +1899,17 @@ width against a resonance, a mismatch of measure.
   from the value at the lowest frequency (`resonance.MIN_RATIO`); the minimum is
   a parabola through the five points around the best, after a second, finer
   pass.
+- **Firing ranges (#305):** near resonance a train has no single threshold. The
+  45-compartment cell fires in several ranges of the amplitude, with gaps
+  between them, and the ranges get narrower without end: one measured is
+  0.0005% wide. Which of the narrowest fire differs between the solvers. The
+  threshold reported is therefore the lower edge of the lowest range at least
+  **0.1%** wide (`_bisect.MIN_WIDTH`, over that edge). **Narrower ranges exist
+  below it and are left out on purpose.** A range almost exactly 0.1% wide can
+  tip either way, so a threshold can jump between neighbouring frequencies, by
+  over 1% in the rebalanced cell. `_bisect.lowest_crossing` defines the width
+  and says what the search can miss. The values below were measured before this
+  rule and are being checked again.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
 |---|---|---|---|---|
