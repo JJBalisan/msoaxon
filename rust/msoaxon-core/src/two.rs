@@ -141,6 +141,9 @@ two_params! {
     /// The axon compartment's KHT conductance [nS] and resting current
     /// [pA] (#85); 0 is none.
     g_kht2 = "gKHT2", ikht0_2 = "IKHT0_2",
+    /// The axon's h activation, `ainf`'s v and k there (#246); the soma's
+    /// are in [`Gating`].
+    ih_vhalf2 = "ih_vhalf2", ih_k2 = "ih_k2",
 }
 
 /// The stimulus, with the fields of `_common.stimulus` that
@@ -419,6 +422,8 @@ fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
 pub struct TwoCptRhs {
     p: TwoParams,
     gating: Gating,
+    /// `gating` with the axon's h activation curve, for the axon's h gates.
+    axon_gating: Gating,
     stim: Stim,
     /// Whether the stimulus enters the soma (`IappLoc == 1`).
     soma_input: bool,
@@ -503,9 +508,15 @@ impl TwoCptRhs {
         let kht2_on = p.g_kht2 != 0.0;
         let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0 || kht2_on;
         let (rows, cols) = jac_sparsity(m_on, kht2_on);
+        let axon_gating = Gating {
+            ainf_v: p.ih_vhalf2,
+            ainf_k: p.ih_k2,
+            ..gating.clone()
+        };
         Ok(TwoCptRhs {
             p,
             gating,
+            axon_gating,
             stim,
             soma_input,
             m_on,
@@ -609,7 +620,7 @@ impl TwoCptRhs {
     /// Writes dx/dt for state `x` at time `t` into `out` (both
     /// [`nstates`](Self::nstates) long).
     pub fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
-        let (p, c) = (&self.p, &self.gating);
+        let (p, c, c2) = (&self.p, &self.gating, &self.axon_gating);
         self.eval_v(t, x, &mut out[..2]);
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
@@ -623,12 +634,12 @@ impl TwoCptRhs {
         if let Some(h) = &self.two_gate_h {
             let b1 = self.one_gate_nstates();
             out[9] = rate_b(c, &h.fast, v1, a1);
-            out[10] = rate_b(c, &h.fast, v2, a2);
+            out[10] = rate_b(c2, &h.fast, v2, a2);
             out[b1] = rate_b(c, &h.slow, v1, x[b1]);
-            out[b1 + 1] = rate_b(c, &h.slow, v2, x[b1 + 1]);
+            out[b1 + 1] = rate_b(c2, &h.slow, v2, x[b1 + 1]);
         } else {
             out[9] = rate_a(c, v1, a1);
-            out[10] = rate_a(c, v2, a2);
+            out[10] = rate_a(c2, v2, a2);
         }
         if self.m_on {
             out[11] = rate_u(c, v1, x[11]);
@@ -780,7 +791,7 @@ impl TwoCptRhs {
             jac_h(c, v2, p.na_vhalf2, h2),
             jac_p(c, v1, kp),
             jac_a(c, v1, a1),
-            jac_a(c, v2, a2),
+            jac_a(&self.axon_gating, v2, a2),
         ];
         for ((g, k), (dv, dx)) in GATES.into_iter().zip(rows) {
             j[g][k] = dv;
@@ -805,7 +816,7 @@ impl TwoCptRhs {
         if let Some(h) = &self.two_gate_h {
             // each h gate carries its share of dI/da above, at its own rate
             let b1 = self.one_gate_nstates();
-            for (k, v, fast) in [(0, v1, 9), (1, v2, 10)] {
+            for (k, v, fast, c) in [(0, v1, 9, c), (1, v2, 10, &self.axon_gating)] {
                 let slow = b1 + k;
                 j[k][slow] = (1.0 - h.fast_share) * j[k][fast];
                 j[k][fast] *= h.fast_share;
@@ -894,6 +905,8 @@ pub(crate) mod tests {
             ("INa0_2", -0.6),
             ("na_vhalf1", 62.5),
             ("na_vhalf2", 62.5),
+            ("ih_vhalf2", 80.4),
+            ("ih_k2", 0.1),
             ("gKLT1", 600.0),
             ("gKLT2", 40.0),
             ("EK", -90.0),

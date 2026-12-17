@@ -13,6 +13,9 @@ has 7 blocks of n = 45 + dendrite compartments.
 
 A membrane with the M-type K current (membrane(ais_m_density=...), #85) adds an
 eighth block, its activation u, after a; without it the layout is unchanged.
+
+With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
+gate, and the slow gate b is one more block, the last.
 """
 
 import dataclasses
@@ -32,7 +35,7 @@ N = C.N_CPT
 
 # specific capacitance, uF/cm^2 converted to ms*nS/um^2
 CAP = np.concatenate([[0.8, 0.8, 0.8], np.tile([0.01, 0.8], 21)]) * 1e6 * 1e-8
-V_NA, V_K, V_H = 69.0, -90.0, -35.0
+V_NA, V_K, V_H = 69.0, -90.0, C.E_H
 R_AXIAL = 100.0  # specific axial resistivity [Ohm cm]
 
 # conductance between neighbouring compartments i and i+1 (the (2/R)/(...) term)
@@ -63,10 +66,10 @@ SCOTT_2010_NA = {
 #   measured at P30-32 (70.17 nS, whole cell; they give no separate dendritic
 #   part): 0.4 x the shipped density, which is 175 nS over the soma here, and
 #   over the soma and dendrites of with_dendrites(). The AIS brings the
-#   model's total to 70.455 nS. The paper gives no tau(V), so it keeps the
-#   default one, Baumann's dorsal fit. It is slow for it: 104 ms at -100 mV
-#   and 35 C, where Khurana et al measured 26 ms (74% of the current) and
-#   190 ms.
+#   model's total to 70.455 nS. The paper gives no tau(V), so it takes Khurana
+#   et al 2011's two gates (#248): 22.7 ms (65%) and 115 ms at -100 mV, where
+#   the 2012 cells had 26 ms (74%) and 190 ms. Its reversal, -38 mV, is the
+#   one their 70 nS was worked out with.
 IH_SCALE_70_NS = 0.4
 BAUMANN_2013_VENTRAL_H = {
     "ih_vhalf": C.IH_VENTRAL_BAUMANN_2013[0],
@@ -77,6 +80,29 @@ BAUMANN_2013_VENTRAL_H = {
 KHURANA_2012_H = {
     "ih_vhalf": C.IH_KHURANA_2012[0],
     "ih_slope": C.IH_KHURANA_2012[1],
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": C.E_H_KHURANA_2012,
+    "ih_density_scale": IH_SCALE_70_NS,
+    "rebalance_rest": True,
+}
+# Ko et al 2016's curves: the soma's, and their axon's (-64.4 mV, 10) in the
+# axon, here the AIS, the only part of it with h. They measured the initial
+# segment only. The 70 nS is Khurana et al 2012's. Ko et al give no tau(V), so
+# the default single gate stays (104 ms at -100 mV), and so does -35 mV.
+KO_2016_H = {
+    "ih_vhalf": C.IH_KO_2016[0],
+    "ih_slope": C.IH_KO_2016[1],
+    "ih_axon_curve": C.IH_AXON_KO_2016,
+    "ih_density_scale": IH_SCALE_70_NS,
+    "rebalance_rest": True,
+}
+# Khurana et al 2011's h current (#248): a fast gate (65%) and a slow one with
+# their own time constants, and the 70 nS and the -37 mV of their model.
+KHURANA_2011_H = {
+    "ih_vhalf": C.IH_KHURANA_2011[0],
+    "ih_slope": C.IH_KHURANA_2011[1],
+    "ih_two_gate": C.IH_TWO_GATE_KHURANA_2011,
+    "ih_reversal": C.E_H_KHURANA_2011,
     "ih_density_scale": IH_SCALE_70_NS,
     "rebalance_rest": True,
 }
@@ -155,7 +181,8 @@ def _tree_jac_sparsity(
 
     dV couples to its own V, to each V it shares an edge
     (parent[k], child[k]) with, and to its own gates; each gate to its
-    own V. `gates` is 6, or 7 with the M gate (Membrane.g_m).
+    own V. `gates` is Membrane.blocks - 1: 6, and one more for each of
+    the M gate and the slow h gate.
     """
     I = sparse.eye(n, format="csr")
     adj = sparse.coo_matrix(
@@ -174,28 +201,29 @@ def _tree_jac_sparsity(
     return sparse.bmat(blocks).tocsc()
 
 
-# jac_sparsity's patterns with the M gate, by morphology (the object itself)
-_M_JAC: dict[int, tuple["Morphology", sparse.csc_matrix]] = {}
+# jac_sparsity's patterns with more than six gates, by morphology (the object
+# itself) and gate count
+_M_JAC: dict[tuple[int, int], tuple["Morphology", sparse.csc_matrix]] = {}
 
 
 def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     """Returns the Jacobian pattern of a run on morph with mem.
 
-    morph.jac, unless mem has the M current: then the same tree with a
-    seventh gate (_tree_jac_sparsity(..., gates=7)), built once per
-    morphology.
+    morph.jac, unless mem has the M current or the two-gate h current: then
+    the same tree with those gates too, built once per morphology.
     """
-    if mem.g_m is None:
+    gates = mem.blocks - 1
+    if gates == 6:
         return morph.jac
-    hit = _M_JAC.get(id(morph))
+    hit = _M_JAC.get((id(morph), gates))
     if hit is None or hit[0] is not morph:
         if len(_M_JAC) >= 64:
             _M_JAC.pop(next(iter(_M_JAC)))
         hit = (
             morph,
-            _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates=7),
+            _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates),
         )
-        _M_JAC[id(morph)] = hit
+        _M_JAC[id(morph), gates] = hit
     return hit[1]
 
 
@@ -315,7 +343,7 @@ class Membrane:
         na_act_k: Na activation slope factor [mV], negative, as C.minf's
             k expects.
         ih_vhalf: Negated h activation midpoint [mV], as C.ainf's vhalf
-            expects (same in every compartment).
+            expects (the same in every compartment, but for fits.ih_axon).
         rate: The Q10 rate factor every gate's time constant takes
             (C.taum and the others' q); 1.0 is the model's 35 C.
         ih_rate: The rate factor of the h activation alone: rate divided
@@ -325,7 +353,10 @@ class Membrane:
             msoAxon.m has them. Set, the state has an eighth block, the
             M activation u (#85).
         fits: The h slope and time-constant fit and the KHT gate
-            (C.GateFits, #246).
+            (C.GateFits, #246); its two_gate, when set, adds the slow h
+            gate b as the last block of the state and of y0_gates (#248).
+            Its e_h is the h reversal potential, and its ih_axon the
+            axon's own h curve.
     """
 
     key: tuple[float | bool, ...]
@@ -351,8 +382,13 @@ class Membrane:
 
     @property
     def blocks(self) -> int:
-        """The state's blocks: V and the six gates, then u if g_m is set."""
-        return 7 if self.g_m is None else 8
+        """The state's blocks: V, the six gates, then u and b if they are on."""
+        return _blocks(self.g_m, self.fits)
+
+
+def _blocks(g_m: np.ndarray | None, fits: C.GateFits) -> int:
+    """Returns Membrane.blocks for these two fields."""
+    return 7 + (g_m is not None) + (fits.two_gate is not None)
 
 
 def _same(a: object, b: object) -> bool:
@@ -1200,6 +1236,9 @@ def membrane(
     kht_power: float = 1,
     kht_tau: float | None = None,
     soma_kht_density: float | None = None,
+    ih_two_gate: C.TwoGateH | None = None,
+    ih_reversal: float = C.E_H,
+    ih_axon_curve: tuple[float, float] | None = None,
 ) -> Membrane:
     """Builds per-compartment channel overrides for the multi model.
 
@@ -1263,20 +1302,23 @@ def membrane(
             mV.
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
-            in ventral, high-frequency cells. KHURANA_2012_H
-            sets it to 0.4, 70 nS over the soma (and the dendrites of
-            with_dendrites()); the AIS adds 0.455.
+            in ventral, high-frequency cells. KHURANA_2012_H,
+            KHURANA_2011_H and KO_2016_H set it to 0.4, 70 nS over the
+            soma (and the dendrites of with_dendrites()); the AIS adds
+            0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a
             different slope and time-constant shape (ih_slope,
-            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Khurana
-            et al 2012 measured -60 mV in mature cells (KHURANA_2012_H;
-            #246). Holding the soma at v0 with these curves takes an
-            artificial balancing current, not a measured leak: the soma's
-            leak reversal goes from -63 mV (the default, rebalanced) to
-            -201 (Baumann) or -159 (Khurana) at v0 = -68, and from +2053
-            to +1995 or +1982 at -58. NABEL_2019_KHT's are -41 and +2088.
+            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Two
+            studies of mature cells measured -60 to -66 mV
+            (KHURANA_2012_H, KO_2016_H; #246). Holding the soma at v0 with
+            these curves takes an artificial balancing current, not a
+            measured leak: the soma's leak reversal goes from -63 mV (the
+            default, rebalanced) to -201 (Baumann), -124 (Khurana) or -65
+            (Ko) at v0 = -68, and from +2053 to +1995, +2003 or +2034 at
+            -58. KHURANA_2011_H's are -134 and +2000,
+            and NABEL_2019_KHT's -41 and +2088.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
             high-frequency cells.
@@ -1352,6 +1394,23 @@ def membrane(
         soma_kht_density: The soma's gKHT [nS/um^2] before any Q10 (None,
             the default: 0.1, or what morph holds). dendrite_kht_scale
             stays a multiple of 0.1.
+        ih_two_gate: Two h gates in place of one, a C.TwoGateH (#248;
+            default None): the fast gate's share of the conductance, and
+            each gate's time constant at 35 C, in place of ih_tau_fit.
+            Both have the steady state of ih_vhalf and ih_slope, so rest
+            and the steady current are one gate's. Adds a state block per
+            run; ih_tau_scale and q10 act on both. KHURANA_2012_H and
+            KHURANA_2011_H set it.
+        ih_reversal: The h reversal potential [mV], in every compartment
+            (#248; default -35), between E_K and E_Na. A rebalanced
+            rest's leak balances the h current it gives.
+            KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
+        ih_axon_curve: The h activation midpoint and slope factor [mV] of
+            the axon, compartments 2 to 45, in place of ih_vhalf and
+            ih_slope (#246; default None: the same curve). Of these only
+            the AIS (2 and 3) has h. The soma and the dendrites keep
+            ih_vhalf and ih_slope, and the time constant is the same
+            everywhere. KO_2016_H sets it.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
@@ -1375,8 +1434,11 @@ def membrane(
             temperature and q10 give a rate factor that overflows or
             underflows to zero, an M density is negative or not finite,
             an AIS scale is not finite and > 0, ih_slope, ih_tau_fit or
-            a kht_* setting is out of range (C.gate_fits), or
-            soma_kht_density is negative or not finite.
+            a kht_* setting is out of range (C.gate_fits), ih_two_gate is
+            (C.two_gate_h) or comes with ih_tau_fit, soma_kht_density
+            is negative or not finite, ih_axon_curve is not two finite
+            numbers with the second > 0, or ih_reversal is not between E_K
+            and E_Na.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1438,22 +1500,27 @@ def membrane(
         (ais_cap_scale, ais_leak_scale),
     )
     na_act = (-float(na_act_vhalf), -float(na_act_slope))
-    ih_vh, fits = (
-        -float(ih_vhalf),
-        C.gate_fits(
-            ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
-        ),
-    )
     try:
         rate = float(q10) ** ((float(temperature) - 35.0) / 10)
     except OverflowError:
         rate = math.inf
     ih_rate = rate / float(ih_tau_scale)
-    if not (math.isfinite(rate) and rate > 0 and math.isfinite(ih_rate)):
+    if not (0 < rate < math.inf and 0 < ih_rate < math.inf):
         raise ValueError(
             f"temperature {temperature} with q10 {q10} gives a rate factor "
-            f"{rate} that is not finite and positive"
+            f"{rate}, and {ih_rate} for h with ih_tau_scale {ih_tau_scale}, "
+            "that is not finite and positive"
         )
+    ih_vh, fits = (
+        -float(ih_vhalf),
+        C.gate_fits(
+            ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
+        )._replace(
+            two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate),
+            e_h=C.h_reversal(ih_reversal),
+            ih_axon=C.h_axon_curve(ih_axon_curve),
+        ),
+    )
     g_klt = morph.g_klt.copy()
     g_klt[0] *= soma_klt_scale
     g_klt[np.isin(morph.labels, "AIS")] *= ais_klt_scale
@@ -1582,9 +1649,24 @@ def membrane(
 def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
     """Returns what fits adds to a cache key: nothing at the default (#246).
 
-    So every key without a changed fit stays what it was.
+    So every key without a changed fit stays what it was, and a changed h
+    fit's is what it was before the KHT gate and the second h gate.
     """
-    return () if fits == C.GATE_FITS else (("fits", *fits),)
+    last = () if fits.e_h is None else (("ih_reversal", fits.e_h),)
+    if fits.ih_axon is not None:
+        last += (("ih_axon_curve", *fits.ih_axon),)
+    if fits._replace(e_h=None, ih_axon=None) == C.GATE_FITS:
+        return last
+    kht, two_gate = fits[2:6], fits.two_gate
+    return (
+        (
+            "fits",
+            *fits[:2],
+            *(kht if kht != C.GATE_FITS[2:6] else ()),
+            *(() if two_gate is None else (two_gate,)),
+        ),
+        *last,
+    )
 
 
 def _kv7(
@@ -1663,7 +1745,8 @@ def _gates_at(
     """Returns the steady-state gates (m, h, p, w, z, a) at V.
 
     na_act is (C.minf's vhalf, k) and ih_vhalf C.ainf's vhalf; with_m
-    appends the M gate u; fits is Membrane.fits.
+    appends the M gate u; fits is Membrane.fits, whose two_gate appends
+    the slow h gate b, at a's steady state.
     """
     gates = (
         C.minf(V, *na_act),
@@ -1671,9 +1754,28 @@ def _gates_at(
         C.pinf(V, fits.kht_vhalf, fits.kht_k),
         C.winf(V),
         C.zinf(V),
-        C.ainf(V, ih_vhalf, fits.ih_k),
+        _ainf(V, ih_vhalf, fits),
     )
-    return (*gates, C.uinf(V)) if with_m else gates
+    gates = (*gates, C.uinf(V)) if with_m else gates
+    return gates if fits.two_gate is None else (*gates, gates[5])
+
+
+def _ainf(V: np.ndarray, ih_vhalf: float, fits: C.GateFits) -> np.ndarray:
+    """Returns the h activation at V: C.ainf, with fits.ih_axon if set.
+
+    That is the curve of the axon, compartments 2 to N (#246); the soma and
+    any dendrites keep ih_vhalf and fits.ih_k.
+    """
+    a = C.ainf(V, ih_vhalf, fits.ih_k)
+    if fits.ih_axon is not None:
+        vhalf, slope = fits.ih_axon
+        a[1:N] = C.ainf(V[1:N], -vhalf, 1.0 / slope)
+    return a
+
+
+def _v_h(fits: C.GateFits) -> float:
+    """Returns the h reversal potential [mV]: membrane()'s, or V_H."""
+    return V_H if fits.e_h is None else fits.e_h
 
 
 def _ionic(
@@ -1685,8 +1787,9 @@ def _ionic(
     g_m: np.ndarray | None = None,
     fits: C.GateFits = C.GATE_FITS,
 ) -> np.ndarray:
-    """Returns the ionic current density but the leak [pA/um^2].
+    """Returns the ionic current density but the leak, at steady state.
 
+    In pA/um^2. A slow h gate equals a there, so it needs no term.
     In membrane()'s original float order, which the rebalanced golden
     traces depend on; the M current, when g_m is set, comes last.
     """
@@ -1695,7 +1798,7 @@ def _ionic(
         C.na_open(mi, hi, g_na) * (V - V_NA)
         + morph.g_kht * C.p_open(pi, fits.kht_power) * (V - V_K)
         + g_klt * wi**4 * zi * (V - V_K)
-        + morph.g_h * ai * (V - V_H)
+        + morph.g_h * ai * (V - _v_h(fits))
     )
     if g_m is not None:
         current = current + g_m * gates[6] * (V - V_K)
@@ -1762,7 +1865,7 @@ def _solve_rest(
             ih_rate=ih_rate,
             fits=fits,
             g_m=g_m,
-            blocks=7 if g_m is None else 8,
+            blocks=_blocks(g_m, fits),
         )
         return x, mem
 
@@ -1823,8 +1926,8 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
         mem: The membrane.
 
     Returns:
-        (J, x): the 7n x 7n Jacobian [1/ms] (8n x 8n with the M gate)
-        and the state it is taken at.
+        (J, x): the Jacobian [1/ms], mem.blocks * n square, and the state
+        it is taken at.
     """
     morph = mem.morph
     x = initial_state(morph, mem, mem.key[0])
@@ -1926,7 +2029,9 @@ def _dv(
     INa = C.na_open(m, h, mem.g_na) * (V - V_NA)
     IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
     IKLT = mem.g_klt * w**4 * z * (V - V_K)
-    Ih = morph.g_h * a * (V - V_H)
+    if mem.fits.two_gate is not None:
+        a = C.h_open(a, blocks[-1], mem.fits.two_gate.fast_share)
+    Ih = morph.g_h * a * (V - _v_h(mem.fits))
     Ilk = morph.g_lk * (V - mem.vlk)
     total = INa + IKHT + IKLT + Ih + Ilk
     if mem.g_m is not None:  # the M current (#85), last
@@ -1971,7 +2076,12 @@ def _rhs(
     IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
     IKLT = mem.g_klt * w**4 * z * (V - V_K)
     # linear in activation, as in RM03 (no power given in Lehnert or Baumann)
-    Ih = morph.g_h * a * (V - V_H)
+    two_gate = mem.fits.two_gate
+    if two_gate is None:
+        Ih = morph.g_h * a * (V - _v_h(mem.fits))
+    else:  # the slow gate b is the last block (#248)
+        a_open = C.h_open(a, blocks[-1], two_gate.fast_share)
+        Ih = morph.g_h * a_open * (V - _v_h(mem.fits))
     Ilk = morph.g_lk * (
         V - mem.vlk
     )  # leak reversal = resting potential by default
@@ -2012,12 +2122,22 @@ def _rhs(
     )
     d[4] = (C.winf(V) - w) / C.tauw(V, q) if act_w else 0.0
     d[5] = (C.zinf(V) - z) / C.tauz(V, q) if act_z else 0.0
-    d[6] = (
-        (C.ainf(V, mem.ih_vhalf, fits.ih_k) - a)
-        / C.taua(V, mem.ih_rate, fits.ih_tau)
-        if act_a
-        else 0.0
-    )
+    if two_gate is not None:
+        if act_a:
+            a_inf = _ainf(V, mem.ih_vhalf, fits)
+            d[6] = (a_inf - a) / C.tau_ih(V, mem.ih_rate, two_gate.fast)
+            d[-1] = (a_inf - blocks[-1]) / C.tau_ih(
+                V, mem.ih_rate, two_gate.slow
+            )
+        else:
+            d[6] = d[-1] = 0.0
+    else:
+        d[6] = (
+            (_ainf(V, mem.ih_vhalf, fits) - a)
+            / C.taua(V, mem.ih_rate, fits.ih_tau)
+            if act_a
+            else 0.0
+        )
     if mem.g_m is not None:  # u moves with KLT's w
         d[7] = (C.uinf(V) - blocks[7]) / C.tauu(V, q) if act_w else 0.0
     return out
@@ -2038,13 +2158,15 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
         v0: The initial potential [mV].
 
     Returns:
-        The state vector, 7 * morph.n long (8 * morph.n with the M
-        gate), in the module docstring's layout.
+        The state vector, mem.blocks * morph.n long, in the module
+        docstring's layout.
     """
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0
         u0 = [] if mem.g_m is None else [np.full(n, C.uinf(float(v0)))]
+        if mem.fits.two_gate is not None:
+            u0.append(np.full(n, _GATE0[5]))  # the slow h gate, as the fast
         return np.concatenate(
             [np.full(n, float(v0))] + [np.full(n, g) for g in _GATE0] + u0
         )
@@ -2147,8 +2269,8 @@ def mso_axon(
             amplitude, for coincidence.threshold; else None.
 
     Returns:
-        (t, y) with y shaped (n_times, 7 * n), or (n_times, 8 * n) when
-        mem has the M current (its gate u last); see the module
+        (t, y) with y shaped (n_times, 7 * n), or with n more columns for
+        each of mem's M current and two-gate h current; see the module
         docstring for the state layout.
 
     Raises:

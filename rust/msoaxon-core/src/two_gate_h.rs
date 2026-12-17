@@ -423,4 +423,112 @@ pub(crate) mod tests {
             assert_eq!((off.nstates(), off.pattern()), (ns - 2, one.pattern()));
         }
     }
+
+    /// Ko et al 2016's axon curve (`constants.IH_AXON_KO_2016`), as `ainf`'s
+    /// v and k (#246).
+    const KO_AXON: (f64, f64) = (64.4, 0.1);
+
+    /// [`gating`] with Ko et al 2016's curves: the soma's and the axon's.
+    fn ko_gating() -> [Gating; 2] {
+        [(65.7, 1.0 / 8.7), KO_AXON].map(|(ainf_v, ainf_k)| Gating {
+            ainf_v,
+            ainf_k,
+            ..gating()
+        })
+    }
+
+    #[test]
+    fn multis_axon_takes_its_own_h_curve_and_the_jacobian_is_exact() {
+        let [soma, axon] = ko_gating();
+        let stop = 40; // the compartments from here on are not axon
+        for (name, p, _) in multi_cells() {
+            let p = Params {
+                gating: soma.clone(),
+                ..p
+            };
+            let moves = if p.active[5] { 1.0 } else { 0.0 };
+            for h in [None, Some(khurana())] {
+                let plain = MultiRhs::new(p.clone(), &StimSpec::default())
+                    .unwrap()
+                    .with_two_gate_h(h);
+                let rhs = plain
+                    .clone()
+                    .with_axon_h(Some((stop, KO_AXON.0, KO_AXON.1)));
+                let x = multi_state(&rhs);
+                let ns = x.len();
+                let (mut got, mut old) = (vec![0.0; ns], vec![0.0; ns]);
+                rhs.eval(1.0, &x, &mut got);
+                plain.eval(1.0, &x, &mut old);
+                let n_slow = if h.is_some() { 45 } else { 0 };
+                for i in 0..ns {
+                    let k = i % 45;
+                    let slow = i >= ns - n_slow;
+                    let is_h = (6 * 45..7 * 45).contains(&i) || slow;
+                    let in_axon = (1..stop).contains(&k);
+                    if !(is_h && in_axon) {
+                        assert_eq!(got[i], old[i], "{name}: {i}");
+                    } else if let Some(h) = &h {
+                        let tau = if slow { &h.slow } else { &h.fast };
+                        assert_eq!(got[i], moves * rate_b(&axon, tau, x[k], x[i]));
+                        assert!(moves == 0.0 || got[i] != old[i], "{name}: {i}");
+                    } else {
+                        assert!(moves == 0.0 || got[i] != old[i], "{name}: {i}");
+                    }
+                }
+                let (parent, child) = rhs.edges();
+                let (rows, cols) = tree_jac_sparsity(45, parent, child, rhs.gates());
+                let mut jac = vec![f64::NAN; rows.len()];
+                rhs.jacobian(1.0, &x, &mut jac);
+                let eval = |y: &[f64], d: &mut [f64]| rhs.eval(1.0, y, d);
+                check_jacobian(name, &x, (&rows, &cols), &eval, &jac);
+                // None, and the soma's curve, are the run without it
+                for same in [None, Some((stop, soma.ainf_v, soma.ainf_k))] {
+                    rhs.clone().with_axon_h(same).eval(1.0, &x, &mut got);
+                    assert_eq!(got, old, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn twos_axon_takes_its_own_h_curve_and_the_jacobian_is_exact() {
+        let [soma, axon] = ko_gating();
+        let s = spec("EPSGpair", 5.0, 5.2, 50.0);
+        for (name, p) in [("one", params(1.0)), ("M", two_m_params(2.0))] {
+            for h in [None, Some(khurana())] {
+                let build = |g: &Gating, g2: &Gating| {
+                    let p = crate::two::TwoParams {
+                        ih_vhalf2: g2.ainf_v,
+                        ih_k2: g2.ainf_k,
+                        ..p.clone()
+                    };
+                    TwoCptRhs::new(p, g.clone(), &s).unwrap().with_two_gate_h(h)
+                };
+                let rhs = build(&soma, &axon);
+                let ns = rhs.nstates();
+                let mut x = vec![-60.0, -59.0];
+                x.extend((2..ns).map(|j| 0.05 + 0.055 * j as f64));
+                let eval = |rhs: &TwoCptRhs| {
+                    let mut dx = vec![0.0; ns];
+                    rhs.eval(5.3, &x, &mut dx);
+                    dx
+                };
+                // the soma's gates (a1, b1) as with its curve in both, the
+                // axon's (a2, b2) as with its own in both
+                let got = eval(&rhs);
+                let (one, two) = (eval(&build(&soma, &soma)), eval(&build(&axon, &axon)));
+                let slow2 = if h.is_some() { ns - 1 } else { 10 };
+                for i in 0..ns {
+                    let want = if i == 10 || i == slow2 { &two } else { &one };
+                    assert_eq!(got[i], want[i], "{name}: {i}");
+                }
+                assert!(got[10] != one[10] && got[slow2] != one[slow2]);
+
+                let mut jac = vec![f64::NAN; rhs.pattern().0.len()];
+                rhs.jacobian(5.3, &x, &mut jac);
+                let f = |y: &[f64], d: &mut [f64]| rhs.eval(5.3, y, d);
+                check_jacobian(name, &x, rhs.pattern(), &f, &jac);
+            }
+        }
+    }
 }
