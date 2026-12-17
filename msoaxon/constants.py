@@ -172,22 +172,18 @@ def ainf(
 # Whole-cell h activation curves of gerbil MSO cells, off by default (#246):
 # midpoint and slope factor [mV], power 1, each corrected for its liquid
 # junction potential by its authors. Select them with the presets of multi
-# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H, KO_2016_H).
+# and two (BAUMANN_2013_VENTRAL_H, KHURANA_2012_H).
 # - Baumann et al 2013, Methods, "Modeling": the ventral (high-frequency) fit,
 #   printed as exp(0.095 (V + 75.5)); P22, 32 C. The default above is their
 #   dorsal fit.
 # - Khurana et al 2012, Fig 5B: mature cells (older than P18), 35 C. Their
 #   Results text also gives -61 mV.
-# - Ko et al 2016, Results (Fig 2e): the soma's curve, P18-23, at room
-#   temperature. The AIS's (-64.4, 10.0) does not differ from it
-#   significantly (p = 0.74 and 0.16).
 IH_VENTRAL_BAUMANN_2013 = (-75.5, 1 / 0.095)
 IH_KHURANA_2012 = (-60.0, 7.5)
-IH_KO_2016 = (-65.7, 8.7)
 
 # taua's numbers (c, a, v, w) [ms, ms, mV, mV^2] at 32 C, as membrane()'s and
 # get_params's ih_tau_fit takes them: c + a exp(-(V - v)^2 / w). Both are
-# Baumann et al 2013's; neither Khurana nor Ko gives a tau(V).
+# Baumann et al 2013's; Khurana et al 2012 give no tau(V).
 IH_TAU_DORSAL_BAUMANN_2013 = (79.0, 417.0, -61.5, 800.0)
 IH_TAU_VENTRAL_BAUMANN_2013 = (65.0, 292.0, -62.5, 722.0)
 

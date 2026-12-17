@@ -16,6 +16,7 @@ mpl.use("Agg")
 
 import numpy as np
 import pytest
+import script_env
 
 import msoaxon
 from msoaxon import (
@@ -376,7 +377,7 @@ def test_combine_all_script(tmp_path):
         ],
         capture_output=True,
         text=True,
-        env={"MPLBACKEND": "Agg", "PATH": ""},
+        env=script_env.script_env(),
         check=False,
     )
     assert r.returncode == 0, r.stderr
@@ -401,7 +402,7 @@ def test_combine_all_script(tmp_path):
         ],
         capture_output=True,
         text=True,
-        env={"MPLBACKEND": "Agg", "PATH": ""},
+        env=script_env.script_env(),
         check=False,
     )
     assert r.returncode == 0, r.stderr
