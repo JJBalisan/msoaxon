@@ -8,12 +8,12 @@ Jing, Xi, Fransazov & Goldwyn 2025 (J Comput Neurosci, doi:10.1007/s10827-025-
 soma/AIS model: the AIS's low-threshold K (KLT) is replaced by the slower
 M-type K and the AIS's capacitance and leak grow by 50%. Their single-spike
 threshold falls from about 1360 to 500 pA, and the cell turns from phasic
-(one spike at step onset) to tonic (repetitive firing). Their full text could
-not be read for this script, though the M gate is now theirs (constants.py:
-km.mod's rates with their tau factor 0.36, JJ's 6 Dec decision on #85), so
-this is the scenario applied to this repository's models, not a
+(one spike at step onset) to tonic (repetitive firing). The M gate is theirs
+(constants.py: km.mod's rates with their tau factor 0.36, JJ's 6 Dec decision
+on #85), but the cells are this repository's and gM is not their value (below),
+so this is the scenario applied to this repository's models, not a
 reproduction of theirs. In particular, the 0.1x "deprived+soma" rows that
-land near 500 pA are a tuning of the free gM, not a reproduction of Jing's
+land near 500 pA are a tuning of gM, not a reproduction of Jing's
 threshold.
 
 - two-compartment: two_cpt(klt_to_m=True, axon_cap_scale=1.5,
@@ -34,8 +34,9 @@ threshold.
   scenario's capacitance and leak part does nothing by construction, and
   "the AIS-only swap does little" is a statement about this model's
   compartment sizes, not about AIS plasticity.
-- gM: Jing et al's value could not be read, so the M conductance is run
-  at the removed KLT's maximal conductance (1x) and at a tenth of it.
+- gM: run at the removed KLT's maximal conductance (1x) and at a tenth of
+  it. Jing et al's own is 21.9 nS in total (their Table 1);
+  scripts/jing_deprivation.py runs the two-compartment model with it.
 - 45-compartment: membrane(ais_klt_scale=0, ais_m_density=1.55,
   ais_cap_scale=1.5, ais_leak_scale=1.5, rebalance_rest=True) against the
   rebalanced control, compared at node 3; "deprived+soma" swaps the soma's
@@ -79,7 +80,8 @@ AIS_M = float(constants.G_KLT[1])  # the AIS's KLT density, 1.55 nS/um^2
 SWEEP = (0.0, 0.1, 0.4, 1.55)  # M densities [nS/um^2]
 SWEEP_QUICK = (0.0, 0.4)
 TARGET = {"control": 1360.0, "deprived": 500.0}  # Jing et al 2025 [pA]
-# gM as a fraction of the gKLT it replaces: Jing et al's gM could not be read
+# gM as a fraction of the gKLT it replaces; Jing et al's own gM, 21.9 nS, is
+# run by jing_deprivation.py
 M_FRACTIONS = (1.0, 0.1)
 # Na inactivation of the compared compartment below which a step's end is
 # depolarisation block: the K-free soma runs reach h ~ 0, the 0.1x rows that
