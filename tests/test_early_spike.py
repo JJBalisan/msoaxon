@@ -134,8 +134,9 @@ def test_the_criterion_decides_what_counts_as_an_early_spike(mode, monkeypatch):
         coincidence.coincident_threshold(cell, criterion=6.0)
 
 
+@pytest.mark.parametrize("events", [None, synaptic.PairSource()])
 @pytest.mark.parametrize("mode", MODES)
-def test_the_cell_is_checked_once_not_per_probe(mode, monkeypatch):
+def test_the_cell_is_checked_once_not_per_probe(mode, events, monkeypatch):
     checks, prefixes = [], []
     check, prefix = _bisect.check_quiet_prefix, _solve._quiet_prefix
     monkeypatch.setenv("MSOAXON_MODE", mode)
@@ -149,7 +150,7 @@ def test_the_cell_is_checked_once_not_per_probe(mode, monkeypatch):
         "_quiet_prefix",
         lambda *a: (prefixes.append(1), prefix(*a))[1],
     )
-    coincidence.coincident_threshold(models.Two(), 0.1)
+    coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
     assert checks[0][1:] == (10.0, 5.0)
     if mode == "native":  # no probe comes back to Python

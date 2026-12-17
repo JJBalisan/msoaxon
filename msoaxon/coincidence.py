@@ -358,8 +358,10 @@ def threshold(
                 model_kw,
                 factor=factor,
                 source=source,
-                # a source's first onset may move with I; a pair's does not
-                check_quiet=source is not None,
+                # a source's first onset may move with I; a pair's does not,
+                # nor a PairSource's: the search above has checked it
+                check_quiet=source is not None
+                and type(source) is not synaptic.PairSource,
             ),
             guess,
             ceiling,
