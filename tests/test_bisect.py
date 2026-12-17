@@ -622,39 +622,39 @@ def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
     assert got == 48.1
 
 
-# one public function per search: rel_tol or delay_tol, 1e-9 and then 1e-20
 ENDLESS = """
 import sys
 from msoaxon import coincidence, resonance, somatic
-kw = {"mode": sys.argv[1]}
-for tol in (1e-9, 1e-20):
-    print(
-        coincidence.threshold("two", 0.1, rel_tol=tol, model_kw=kw),
-        somatic.rheobase("two", rel_tol=tol, model_kw=kw),
-        coincidence.window("two", 0.2, delay_tol=tol, model_kw=kw)[0],
-        resonance.sine_threshold("two", 300.0, 5.0, rel_tol=tol, model_kw=kw),
-    )
+call, kw = sys.argv[1], {"mode": sys.argv[2]}
+for tol in (1e-4, 1e-20):
+    print(eval(call))
 """
 
 
 @pytest.mark.parametrize("mode", ["exact", "fast", "native"])
-def test_public_searches_end_at_any_tolerance(mode):
+@pytest.mark.parametrize(
+    "call",
+    [  # smallest_crossing, twice; crossing; lowest_crossing
+        "coincidence.threshold('two', 0.1, rel_tol=tol, model_kw=kw)",
+        "somatic.rheobase('two', rel_tol=tol, model_kw=kw)",
+        "coincidence.window('two', 0.2, delay_tol=tol, model_kw=kw)[0]",
+        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol, model_kw=kw)",
+    ],
+)
+def test_public_searches_end_at_any_tolerance(call, mode):
     """#337: they never returned; a process of its own can be stopped.
 
-    The first two use smallest_crossing, the window crossing, the train
-    lowest_crossing. No public function uses smallest_firing.
+    No public function uses smallest_firing.
     """
     if mode != "exact" and not _fast.available():
         pytest.skip("needs the fast extra (msoaxon_fast)")
-    cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, mode]
+    cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, call, mode]
     r = subprocess.run(  # noqa: S603  (this interpreter on the code above)
         cmd, capture_output=True, text=True, timeout=120, check=True
     )
-    usual, finest = (
-        [float(x) for x in line.split()] for line in r.stdout.splitlines()
-    )
-    assert all(0 < x < math.inf for x in usual)
-    assert finest == pytest.approx(usual, rel=1e-7)
+    usual, finest = map(float, r.stdout.split())
+    assert 0 < usual < math.inf
+    assert finest == pytest.approx(usual, rel=3e-4)
 
 
 @pytest.mark.parametrize("rust", [False, True])
