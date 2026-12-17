@@ -339,6 +339,21 @@ def test_a_spike_found_by_a_close_last_sample_counts(mode):
     assert spike.time == pytest.approx(5.0, abs=1e-4)
 
 
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_a_close_sample_counts_towards_the_three_in_a_window(mode):
+    # #314: without the one 5e-6 ms after another, the window has only two
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
+    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    assert spike.compartment == NODES[-1]
+    assert spike.time == pytest.approx(0.929146, abs=1e-6)
+    few = np.delete(np.arange(len(t)), 3)
+    assert initiation.find_spikes(t[few], x[few], mode=mode) == []
+
+
 @pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
 )
@@ -366,6 +381,22 @@ def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike(
     (spike,) = initiation.find_spikes(t, x, mode=detector)
     assert spike.compartment == NODES[0]
     assert spike.time == pytest.approx(16.504237, abs=1e-5)
+
+
+@pytest.mark.parametrize("mode", ["exact", "native"])
+def test_the_soma_is_never_the_site(mode):
+    # its slope in the two windows is one slope, read from two splines: their
+    # last digits made it faster than itself
+    if mode == "native" and not _fast.available():
+        pytest.skip("needs the fast extra (msoaxon_fast)")
+    labels = (*initiation.SITE_LABELS, "soma")
+    for onset in np.arange(2.0, 2.6, 0.05):
+        t = np.arange(0.0, 5.0, 0.03)
+        x = np.full((len(t), multi.LUMPED.n), -68.0)
+        x[:, 0] += 50 * special.expit(20 * (t - onset))
+        x[:, -1] += 100 * special.expit(20 * (t - 2.6))
+        (spike,) = initiation.find_spikes(t, x, labels=labels, mode=mode)
+        assert spike.compartment == NODES[-1], onset
 
 
 def test_the_samples_read_are_spaced():

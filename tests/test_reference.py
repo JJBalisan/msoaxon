@@ -443,6 +443,14 @@ def test_spike_sites_count_a_close_last_sample(monkeypatch):
     assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
 
 
+def test_spike_sites_count_a_close_sample_in_a_window(monkeypatch):
+    # with the close one the window has three samples, and the spline two (#314)
+    t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
+    x = np.full((len(t), multi.LUMPED.n), -68.0)
+    x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
+    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+
+
 @pytest.mark.parametrize("share, at", [(0.4, 0.3), (0.6, 0.42), (1.2, 0.42)])
 def test_the_last_rise_half_as_steep_is_the_upstroke(share, at, monkeypatch):
     t = np.arange(0, 1, 0.002)

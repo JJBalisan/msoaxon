@@ -170,12 +170,13 @@ pub fn find_spikes(
             Some(s) => rise_of(s, lo, hi, None)?.1,
             None => f64::NEG_INFINITY,
         };
-        // np.argmin over the firing sites: the first of the earliest
+        // np.argmin over the firing sites: the first of the earliest. The
+        // soma is never faster than itself, whatever rounding says
         let first = sites
             .eligible
             .iter()
             .copied()
-            .filter(|&c| found[c].1 > floor)
+            .filter(|&c| found[c].1 > floor && sites.soma != Some(c))
             .reduce(|a, c| if found[c].0 < found[a].0 { c } else { a });
         if let Some(c) = first {
             spikes.push(Spike {

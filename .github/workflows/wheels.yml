@@ -52,6 +52,81 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/wheels-macos.yml
 
+  # The two source packages, for a platform without a wheel (#28, 2.0.0): built
+  # and installed as an installer does it, which compiles the crate. Kept as an
+  # artifact only: `release` and `publish` below still take the five wheels.
+  sdist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45  # a build from scratch, and the suite
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      # local files, as a developer's checkout has: they must stay out
+      - run: touch tests/local.env scripts/local.csv msoaxon/local.json
+      - run: uv build --sdist --out-dir dist
+      - run: uv build --sdist --out-dir dist rust
+      # outside the checkout, so that only the packages can be found; the
+      # oldest and the newest Python, which share one cargo target folder
+      - name: Install from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sources=("$PWD"/dist/*.tar.gz)
+          [ "${#sources[@]}" -eq 2 ] || { echo "expected two: ${sources[*]}" >&2; exit 1; }
+          for source in "${sources[@]}"; do
+            tar -tzf "$source" | grep -x '[^/]*/LICENSE' || { echo "no licence in $source" >&2; exit 1; }
+          done
+          # msoaxon's holds these files of the repository, and no others
+          {
+            echo PKG-INFO
+            git ls-files .gitignore CHANGELOG.md LICENSE README.md pyproject.toml \
+              msoaxon scripts tests ':!tests/ci.sh'
+          } | LC_ALL=C sort > "$RUNNER_TEMP/want.txt"
+          tar -tzf dist/msoaxon-*.tar.gz | cut -d/ -f2- | LC_ALL=C sort |
+            diff "$RUNNER_TEMP/want.txt" - || { echo "< left out, > not wanted" >&2; exit 1; }
+          cd "$RUNNER_TEMP"
+          tar -xzf "$OLDPWD"/dist/msoaxon-*.tar.gz
+          echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
+          for py in 3.11 3.14; do
+            uv venv --python "$py" "venv-$py"
+            uv pip install --python "venv-$py/bin/python" "${sources[@]}"
+            "venv-$py/bin/python" -W ignore -c "$SCRIPT" | tee line.txt
+            echo "- Python $py: $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          # its own tests, all but the slow ones: a test that needs a left-out
+          # file fails here until it is marked `repository`
+          uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py
+          cd msoaxon-*/
+          # the tests have to import the installed package, so its source goes
+          # out of their way; the two must hold the same files
+          mv msoaxon ../msoaxon-source
+          installed=$(../venv-3.14/bin/python -c 'import msoaxon; print(msoaxon.__path__[0])')
+          case "$installed" in */site-packages/msoaxon) ;; *) echo "imported $installed" >&2; exit 1;; esac
+          diff -r -x __pycache__ ../msoaxon-source "$installed"
+          ../venv-3.14/bin/python -m pytest -q -rs -m "not slow" --skip-exact-equivalence
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
+          SCRIPT: |
+            from msoaxon import _fast, coincidence
+            assert _fast.available(), "msoaxon_fast did not import"
+            g = coincidence.threshold("multi", 0.1, model_kw={"mode": "native"})
+            assert abs(g - 49.43) < 0.01, g
+            print(f"self_check {_fast.self_check(64)}; threshold(delay 0.1) {g}")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist  # not wheel-*, which `release` and `publish` collect
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   # Tags only: put the five wheels on the release. The release is normally
   # written by hand after the tag, so this job may run before it exists; then
   # it creates a *draft* with the wheels on it. Edit and publish that draft
@@ -77,6 +152,11 @@ jobs:
           wheels=(dist/*.whl)
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
+          # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
+          for w in "${wheels[@]}"; do
+            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
+          done
           view=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 || true)
           if [[ "$view" == *"release not found"* ]]; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
@@ -108,9 +188,16 @@ jobs:
           merge-multiple: true
       - name: Check the wheels
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           wheels=(dist/*.whl)
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
+          # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
+          for w in "${wheels[@]}"; do
+            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
+          done
       - uses: pypa/gh-action-pypi-publish@release/v1

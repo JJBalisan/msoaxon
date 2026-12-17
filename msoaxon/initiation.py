@@ -250,7 +250,8 @@ def find_spikes(
             most distal compartment whose label is in `labels`.
         rise: A spike is the reference rising this far above its resting
             level, its first sample [mV].
-        labels: The labels of the compartments eligible as the site.
+        labels: The labels of the compartments eligible as the site. The
+            soma never is: a site must rise faster than it.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
         mode: As in mso_axon: native mode (the default with the fast
@@ -324,9 +325,11 @@ def find_spikes(
         ]
         times, slopes = (np.array(a) for a in zip(*found, strict=True))
         # a compartment that rises no faster than the soma did, anywhere in
-        # the wide window, is following the EPSP and not firing
+        # the wide window, is following the EPSP and not firing; the soma is
+        # never faster than itself, whatever rounding says
         floor = _steepest(ts, vs[:, soma[0]], lo, hi)[1] if soma else -np.inf
-        firing = eligible[slopes[eligible] > floor]
+        faster = (slopes > floor) & ~np.isin(np.arange(n), soma[:1])
+        firing = eligible[faster[eligible]]
         if len(firing) == 0:  # only if `reference` is not itself eligible
             continue
         first = firing[np.argmin(times[firing])]

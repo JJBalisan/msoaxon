@@ -4,7 +4,8 @@ Versions follow [semantic versioning](https://semver.org/). The Python
 package is the reference: a release pins the numbers the analysis produces,
 and a change that moves them beyond the golden-trace tolerance is a new
 minor version at least. The `msoaxon-fast` crate in `rust/` carries the
-same version as the package, bumped in the same release PR.
+same version as the package, bumped in the same release PR. Between releases
+`main` has the next version with the ending `.dev0`.
 
 ## Unreleased
 

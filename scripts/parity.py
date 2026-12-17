@@ -192,7 +192,8 @@ CHECKS: dict[str, Callable[[], dict[str, Any]]] = {
 def provenance(argv: list[str]) -> dict[str, Any]:
     """Where and how this run happened."""
     versions = {
-        p: importlib.metadata.version(p) for p in ("msoaxon", "numpy", "scipy")
+        "msoaxon": msoaxon.__version__,
+        **{p: importlib.metadata.version(p) for p in ("numpy", "scipy")},
     }
     return {
         "commit": git("rev-parse", "HEAD"),
