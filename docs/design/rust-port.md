@@ -118,7 +118,7 @@ Questions these answers raise are in section 7.
 
 Recommendation: (a). It passes the golden traces and `--check`, costs about
 22 µs per step on the real model with 15 µs of that solver overhead
-(`prototype/diffsol-real/REPORT.md`, Q3), and already has the parts a
+([`prototype/diffsol-real/REPORT.md`](https://github.com/JJBalisan/msoaxon/blob/bb25be1e31accb13250c7d61a248de2909323a6c/prototype/diffsol-real/REPORT.md), Q3), and already has the parts a
 hand-written BDF would need (explicit pattern, structured linear solve,
 events). (b) is weeks of work for a speed target that is already met, and
 it would move every step again. (c) adds a C build to every wheel. Revisit

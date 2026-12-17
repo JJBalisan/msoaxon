@@ -1,0 +1,68 @@
+name: wheels (main)
+
+# The five msoaxon-fast wheels on a push to main that changes what they are built
+# from, kept as artifacts of the run. Nightly builds them whatever changed.
+# Apart from wheels.yml, the release's workflow, so that the rules for main
+# cannot touch a tag: a job that is skipped there would skip the release too.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push cancels the run of the commit it replaces, as in test.yml. The
+# group is not one of wheels-macos.yml's, which is called below.
+concurrency:
+  group: wheels-main
+  cancel-in-progress: true
+
+jobs:
+  # Is there anything new to build? Not compared with the commit before the push:
+  # if that commit's run was cancelled or failed, its wheels are missing too.
+  # Compared with the newest commit on main whose run of this workflow is green:
+  # that run built the wheels, or found them the same as an earlier green run's.
+  # So a change in rust/ counts in every push until its wheels have been built.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read  # this workflow's runs
+      contents: read
+    outputs:
+      build: ${{ steps.build.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: build
+        # false only when git says that nothing changed; any doubt (no green
+        # run, no answer from GitHub, a commit that is gone) is true
+        run: |
+          build=true
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/wheels-main.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty') || green=
+          if [ -n "$green" ] && git fetch --quiet --depth=1 origin "$green" \
+            && git diff --quiet "$green" HEAD -- rust '.github/workflows/wheel*.yml'; then
+            build=false
+          fi
+          echo "New wheels: $build (compared with ${green:-nothing})" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    uses: ./.github/workflows/wheel-build.yml
+    with:
+      # the same three as in wheels.yml
+      platforms: |
+        [
+          {"name": "linux-x86_64", "os": "ubuntu-24.04", "target": "x86_64"},
+          {"name": "linux-aarch64", "os": "ubuntu-24.04-arm", "target": "aarch64"},
+          {"name": "windows-x86_64", "os": "windows-2025-vs2026", "target": "x64"}
+        ]
+
+  macos:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    uses: ./.github/workflows/wheels-macos.yml

@@ -40,7 +40,7 @@ use diffsol::{
 };
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
-use crate::consts::{SETTLED_FRACTION, SPIKE_TEST_FRACTION};
+use crate::consts::{SETTLED_BELOW, SETTLED_FRACTION, SPIKE_TEST_FRACTION};
 use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs};
 use crate::searches::{self, SearchError};
 use crate::segments;
@@ -173,13 +173,27 @@ impl Spike {
 /// `_solve.settled_event`: stop at the first time after `t_off` when
 /// x[axon_col] - x[0] is below `threshold` (factor * SETTLED_FRACTION, which
 /// Python computes), every dV/dt is negative, and the axon's is not above the
-/// soma's: axon - soma does not grow (#279). `axon_col` is a voltage: below
-/// the model's `nv()`.
+/// soma's: axon - soma does not grow (#279). Every voltage must also be below
+/// `below` (`SETTLED_BELOW` [mV], #293). A heuristic for "no spike will
+/// follow", not a proof. `axon_col` is a voltage: below the model's `nv()`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settled {
     pub t_off: f64,
     pub axon_col: usize,
     pub threshold: f64,
+    pub below: f64,
+}
+
+impl Settled {
+    /// The searches' settled stop, with the cutoff at `SETTLED_BELOW`.
+    pub fn new(t_off: f64, axon_col: usize, threshold: f64) -> Self {
+        Self {
+            t_off,
+            axon_col,
+            threshold,
+            below: SETTLED_BELOW,
+        }
+    }
 }
 
 /// The terminal events of one segment; both stop the run on a rising
@@ -387,9 +401,11 @@ impl<R: Model> Eqn<R> {
         };
         g[1] = -1.0;
         if let Some(s) = self.events.settled {
-            if t >= s.t_off && x[s.axon_col] - x[0] < s.threshold {
+            let nv = self.rhs.nv();
+            let low = || x[..nv].iter().all(|v| *v < s.below);
+            if t >= s.t_off && x[s.axon_col] - x[0] < s.threshold && low() {
                 let [dx, _] = &mut *self.scratch.borrow_mut();
-                let dv = &mut dx[..self.rhs.nv()];
+                let dv = &mut dx[..nv];
                 self.rhs.eval_v(t, x, dv);
                 if dv[s.axon_col] <= dv[0] && dv.iter().all(|d| *d < 0.0) {
                     g[1] = 1.0;
@@ -550,7 +566,8 @@ pub fn tree_lu_fallbacks() -> usize {
 /// The structure of I - cJ read off its pattern, and one factorisation.
 struct Tree {
     n: usize,
-    /// Gates per compartment: 6, or 7 with the M gate.
+    /// Gates per compartment: 6, and one more for each of the M gate and the
+    /// slow h gate.
     ng: usize,
     /// The V tree: every node's parent (ROOT for a root) and a
     /// breadth-first order (every parent before its children).
@@ -572,13 +589,13 @@ struct Tree {
 
 impl Tree {
     /// Reads the structure off `a`'s pattern: None unless it is exactly
-    /// msoaxon's (`core::tree_jac_sparsity` of a forest with 6 or 7
+    /// msoaxon's (`core::tree_jac_sparsity` of a forest with 6 to 8
     /// gates, every diagonal stored), every stored entry accounted for
     /// once.
     fn new(a: M) -> Option<Self> {
-        // 6 first: a state length that both divide is tried as msoaxon's
-        // own layout before the M gate's
-        Self::with_gates(a.clone(), 6).or_else(|| Self::with_gates(a, 7))
+        // 6 first: a state length that several divide is tried as msoaxon's
+        // own layout before the optional gates'
+        (6..=8).find_map(|ng| Self::with_gates(a.clone(), ng))
     }
 
     fn with_gates(a: M, ng: usize) -> Option<Self> {
@@ -1228,10 +1245,9 @@ impl<R: Model> Integrator<R> {
         edges.push(t_end);
         let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
             .map_err(|e| whole(CoreError(e)))?;
-        let settled = (settled && t_off < t_end).then_some(Settled {
-            t_off,
-            axon_col: spike.axon_col,
-            threshold: spike.factor * SETTLED_FRACTION,
+        let settled = (settled && t_off < t_end).then(|| {
+            let threshold = spike.factor * SETTLED_FRACTION;
+            Settled::new(t_off, spike.axon_col, threshold)
         });
         let events = Events {
             spike: Some(spike),
@@ -1313,10 +1329,9 @@ impl<R: Model> Integrator<R> {
         let t_off =
             segments::input_end("Events", start, stop, t_end, (0.0, 0.0), Some(&table.decay))
                 .map_err(|e| whole(CoreError(e)))?;
-        let settled = (settled && t_off < t_end).then_some(Settled {
-            t_off,
-            axon_col: spike.axon_col,
-            threshold: spike.factor * SETTLED_FRACTION,
+        let settled = (settled && t_off < t_end).then(|| {
+            let threshold = spike.factor * SETTLED_FRACTION;
+            Settled::new(t_off, spike.axon_col, threshold)
         });
         let events = Events {
             spike: Some(spike),
@@ -1673,11 +1688,7 @@ mod tests {
         let mut y0 = state();
         y0[..45].iter_mut().for_each(|v| *v = -55.0);
         let mut it = Integrator::new(model()).unwrap();
-        let settled = Settled {
-            t_off: 1.0,
-            axon_col: 2,
-            threshold: 1e9,
-        };
+        let settled = Settled::new(1.0, 2, 1e9);
         let ev = Events {
             spike: None,
             settled: Some(settled),
@@ -2054,6 +2065,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_tree_solve_takes_the_slow_h_gate_and_matches_faer() {
+        // 8 or, with the M gate too, 9 blocks (#248)
+        use crate::core::StimSpec;
+        use crate::two_gate_h::tests::{khurana, multi_cells, multi_state};
+        for (name, p, gates) in multi_cells() {
+            let rhs = MultiRhs::new(p, &StimSpec::default()).unwrap();
+            let rhs = rhs.with_two_gate_h(Some(khurana()));
+            let x = multi_state(&rhs);
+            for c in [1e-4, 1e-2, 0.3] {
+                let op = newton_matrix(rhs.clone(), &x, 1.0, c, &[]);
+                let mut lu = TreeLu::default();
+                lu.set_sparsity(&op);
+                let tree = lu.tree.as_ref().expect("the pattern is a tree");
+                assert_eq!((tree.n, tree.ng), (45, gates), "{name}");
+                let ([tree, faer, tree_t, faer_t], used_faer) = both_solves(&op);
+                assert!(!used_faer, "{name}: fell back at c = {c}");
+                assert!(rel_diff(&tree, &faer) < 1e-12, "{name}, c = {c}");
+                assert!(rel_diff(&tree_t, &faer_t) < 1e-12, "{name}, c = {c}");
+            }
+        }
+    }
+
     /// A chain of `n` compartments in the pattern of `model()` (soma, two
     /// AIS, then internode/node pairs), with an M current when `with_m`.
     fn chain_params(n: usize, with_m: bool) -> crate::core::Params {
@@ -2245,11 +2279,7 @@ mod tests {
         // both V above rest with no input: both fall from the start
         let rhs = two(1.0, &TwoStimSpec::default());
         let mut it = Integrator::new(rhs.clone()).unwrap();
-        let settled = Settled {
-            t_off: 1.0,
-            axon_col: 1,
-            threshold: 1e9,
-        };
+        let settled = Settled::new(1.0, 1, 1e9);
         let ev = Events {
             spike: None,
             settled: Some(settled),
@@ -2364,11 +2394,7 @@ mod tests {
         let r = it.run(&two_y0(-55.0, -55.0), 4.9, 5.0, TOL, TOL, 0.1, H0, &free);
         let y = r.unwrap().y;
         let high = &y[y.len() - NSTATES..];
-        let settled = Settled {
-            t_off: 5.0 + 5e-14,
-            axon_col: 1,
-            threshold: 1e9,
-        };
+        let settled = Settled::new(5.0 + 5e-14, 1, 1e9);
         let ev = Events {
             spike: None,
             settled: Some(settled),
@@ -2541,13 +2567,15 @@ mod tests {
             .unwrap()
     }
 
-    /// The spike event at `factor`, and the settled one from `t_off` on.
+    /// The spike event at `factor`, and the settled one from `t_off` on. With
+    /// no cutoff: a [`Line`] starts at 0 mV, where its margins are exact.
     fn both_events(factor: f64, t_off: f64, threshold: f64) -> Events {
         let axon_col = 1;
         let settled = Settled {
             t_off,
             axon_col,
             threshold,
+            below: f64::INFINITY,
         };
         Events {
             spike: Some(Spike { axon_col, factor }),
@@ -2582,6 +2610,27 @@ mod tests {
             let r = line(&Line(dv, dv), 0.0, &[0.0, 1.0], 0.0, H0, &ev);
             assert!(r.stopped && (end(&r).0 - 0.3).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn a_run_settles_only_once_every_voltage_is_below_the_cutoff() {
+        // level, falling by 1 mV/ms: only the cutoff holds the stop back,
+        // whichever compartment is the higher one (#293)
+        let mut it = Integrator::new(Line([-1.0; 2], [-1.0; 2])).unwrap();
+        let ev = Events {
+            spike: None,
+            settled: Some(Settled::new(0.1, 1, 10.0)),
+        };
+        for (above, at) in [(-1.0, 0.1), (0.4, 0.4), (0.9, 0.9)] {
+            let high = SETTLED_BELOW + above;
+            for y0 in [[high, high - 5.0], [high - 5.0, high]] {
+                let r = it.run(&y0, 0.0, 1.0, TOL, TOL, 0.0, H0, &ev).unwrap();
+                assert!(r.stopped && (end(&r).0 - at).abs() < 1e-12, "{:?}", r.t);
+            }
+        }
+        let high = SETTLED_BELOW + 1.5;
+        let r = it.run(&[high; 2], 0.0, 1.0, TOL, TOL, 0.0, H0, &ev);
+        assert!(!r.unwrap().stopped);
     }
 
     #[test]
