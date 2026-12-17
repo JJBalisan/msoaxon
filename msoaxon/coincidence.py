@@ -1098,7 +1098,8 @@ def best_delay(
             return True  # only a search can tell
         amp, site = best[1] * (1 - 2 * rel_tol), ("EPSGpair", 1, None)
         run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
-        return _spikes(*run, factor=factor, source=source)
+        # each delay may move the first onset, so each is checked (#280)
+        return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
 
     found = best
     for d in np.linspace(-span, span, GRID_DELAYS).tolist():

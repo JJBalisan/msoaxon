@@ -233,7 +233,9 @@ def smallest_crossing(
     guess, then 2x per step), while nothing does it steps up (to the
     prediction, at most 2x per step). A step past `ceiling` tries the
     ceiling itself, and only if that does not spike gives up with inf
-    (#299); a `guess` above the ceiling gives inf with no run. It keeps
+    (#299); a `guess` above the ceiling gives inf with no run. The search
+    assumes that more input keeps firing: where only a range between two
+    values tried fires, it gives inf or another range's edge. It keeps
     the same guarantee as smallest_firing; the value differs from
     smallest_firing's within the tolerance. Like smallest_firing, it
     tests zero once if `guess` spikes; that run is not used for

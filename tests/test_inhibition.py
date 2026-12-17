@@ -280,20 +280,23 @@ def test_the_check_for_another_minimum_costs_one_run_per_delay(monkeypatch):
     # and leaves the minimum near 0 as the plain minimisation gives it
     inh = synaptic.Inhibition(-0.2, g=40.0)
     seen = []
-    spikes = coincidence._spikes
+    respond = coincidence._respond
 
     def spy(*args, **kw):
-        seen.append(args[2])
-        return spikes(*args, **kw)
+        if kw.get("check_quiet"):  # the check's runs, not a threshold's
+            seen.append(args[2])
+            return silent or respond(*args, **kw)
+        return respond(*args, **kw)
 
-    monkeypatch.setattr(coincidence, "_spikes", spy)
+    silent = None
+    monkeypatch.setattr(coincidence, "_respond", spy)
     checked, _ = lowest(models.Two(), inh)
     assert len(seen) == coincidence.GRID_DELAYS
     assert (min(seen), max(seen)) == (-0.5, 0.5)
-    monkeypatch.setattr(coincidence, "_spikes", lambda *args, **kw: False)
+    silent = (False, 0.0)
     assert lowest(models.Two(), inh)[0] == checked
     # without inhibition there is no check
+    silent = None
     seen.clear()
-    monkeypatch.setattr(coincidence, "_spikes", spy)
     lowest(models.Two(), None)
     assert not seen
