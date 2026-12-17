@@ -53,6 +53,33 @@ SCOTT_2010_NA = {
     "soma_na_vhalf": C.NA_VHALF_SCOTT_2010,
     "rebalance_rest": True,
 }
+
+# Whole-cell h curves measured in MSO cells (#246), in every compartment with
+# h; membrane(v0, **KHURANA_2012_H). They open more h at rest, so
+# the rest is rebalanced: the soma still rests at v0.
+# - BAUMANN_2013_VENTRAL_H is gating only: their ventral curve and time
+#   constant, at the shipped density.
+# - KHURANA_2012_H also sets the h conductance, to the 70 nS Khurana et al
+#   measured at P30-32 (70.17 nS, whole cell; they give no separate dendritic
+#   part): 0.4 x the shipped density, which is 175 nS over the soma here, and
+#   over the soma and dendrites of with_dendrites(). The AIS brings the
+#   model's total to 70.455 nS. The paper gives no tau(V), so it keeps the
+#   default one, Baumann's dorsal fit. It is slow for it: 104 ms at -100 mV
+#   and 35 C, where Khurana et al measured 26 ms (74% of the current) and
+#   190 ms.
+IH_SCALE_70_NS = 0.4
+BAUMANN_2013_VENTRAL_H = {
+    "ih_vhalf": C.IH_VENTRAL_BAUMANN_2013[0],
+    "ih_slope": C.IH_VENTRAL_BAUMANN_2013[1],
+    "ih_tau_fit": C.IH_TAU_VENTRAL_BAUMANN_2013,
+    "rebalance_rest": True,
+}
+KHURANA_2012_H = {
+    "ih_vhalf": C.IH_KHURANA_2012[0],
+    "ih_slope": C.IH_KHURANA_2012[1],
+    "ih_density_scale": IH_SCALE_70_NS,
+    "rebalance_rest": True,
+}
 _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
@@ -284,6 +311,7 @@ class Membrane:
             no M current and no M gate, the state's seven blocks as
             msoAxon.m has them. Set, the state has an eighth block, the
             M activation u (#85).
+        fits: The h slope and time-constant fit (C.GateFits, #246).
     """
 
     key: tuple[float | bool, ...]
@@ -301,6 +329,7 @@ class Membrane:
     rate: float = 1.0
     ih_rate: float = 1.0
     g_m: np.ndarray | None = None
+    fits: C.GateFits = C.GATE_FITS
 
     def __post_init__(self) -> None:
         """Freezes the arrays (see Morphology)."""
@@ -1139,6 +1168,8 @@ def membrane(
     node_m_density: float = 0.0,
     ais_cap_scale: float = 1.0,
     ais_leak_scale: float = 1.0,
+    ih_slope: float = 10.0,
+    ih_tau_fit: tuple[float, ...] = C.IH_TAU_DORSAL_BAUMANN_2013,
 ) -> Membrane:
     """Builds per-compartment channel overrides for the multi model.
 
@@ -1202,12 +1233,20 @@ def membrane(
             mV.
         ih_density_scale: Multiplies gh in every compartment. Baumann
             et al 2013 (Front Neural Circuits 7:117) found Ih largest
-            in ventral, high-frequency cells.
+            in ventral, high-frequency cells. KHURANA_2012_H
+            sets it to 0.4, 70 nS over the soma (and the dendrites of
+            with_dendrites()); the AIS adds 0.455.
         ih_vhalf: The h activation midpoint [mV] (default -80.4, Baumann
             et al 2013's fit for dorsal, low-frequency cells); it moves
             along the frequency map too. Their ventral fit also has a
-            different slope and time-constant shape, which this and
-            ih_tau_scale cannot reach.
+            different slope and time-constant shape (ih_slope,
+            ih_tau_fit): BAUMANN_2013_VENTRAL_H sets all three. Khurana
+            et al 2012 measured -60 mV in mature cells (KHURANA_2012_H;
+            #246). Holding the soma at v0 with these curves takes an
+            artificial balancing current, not a measured leak: the soma's
+            leak reversal goes from -63 mV (the default, rebalanced) to
+            -201 (Baumann) or -159 (Khurana) at v0 = -68, and from +2053
+            to +1995 or +1982 at -58.
         ih_tau_scale: Multiplies the h activation time constant, on top
             of the temperature factor. Baumann et al 2013: fastest in
             high-frequency cells.
@@ -1266,6 +1305,12 @@ def membrane(
             morphology, so a scale other than 1 makes morph a copy with
             its own key (as klt_to_leak does); with rebalance_rest the
             leak reversals are built after the scaling.
+        ih_slope: The h activation slope factor [mV], > 0 (default 10,
+            Baumann et al 2013's dorsal fit; #246).
+        ih_tau_fit: (c, a, v, w) of the h time constant c + a exp(-(V -
+            v)^2 / w) at 32 C [ms, ms, mV, mV^2] (default: Baumann et
+            al 2013's dorsal fit, C.IH_TAU_DORSAL_BAUMANN_2013). The
+            temperature factor from 32 C and ih_tau_scale act on top.
 
     Returns:
         A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
@@ -1288,7 +1333,8 @@ def membrane(
             ih_vhalf, na_act_vhalf or temperature is not finite, or
             temperature and q10 give a rate factor that overflows or
             underflows to zero, an M density is negative or not finite,
-            or an AIS scale is not finite and > 0.
+            or an AIS scale is not finite and > 0, or ih_slope or
+            ih_tau_fit is out of range (C.gate_fits).
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
@@ -1345,7 +1391,7 @@ def membrane(
         (ais_cap_scale, ais_leak_scale),
     )
     na_act = (-float(na_act_vhalf), -float(na_act_slope))
-    ih_vh = -float(ih_vhalf)
+    ih_vh, fits = -float(ih_vhalf), C.gate_fits(ih_slope, ih_tau_fit)
     try:
         rate = float(q10) ** ((float(temperature) - 35.0) / 10)
     except OverflowError:
@@ -1370,7 +1416,7 @@ def membrane(
         V[np.isin(morph.labels, _AXON_LABELS)] = axon_rest
         # each compartment balanced on its own, as if V were uniform: exact
         # when it is (no axial current flows), else the starting guess
-        gates = _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None)
+        gates = _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None, fits)
         vlk = V + _ionic(V, gates, morph.g_na, g_klt, morph, g_m) / morph.g_lk
         if axon_rest != v0:
             V, vlk = _solve_rest(
@@ -1384,9 +1430,10 @@ def membrane(
                 rate,
                 ih_rate,
                 g_m,
+                fits,
             )
             gates, v_rest = (
-                _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None),
+                _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None, fits),
                 V,
             )
         y0_gates = gates
@@ -1414,6 +1461,7 @@ def membrane(
                 ih_vh,
                 rate,
                 ih_rate,
+                *_fits_key(fits),
             ),
             v_rest=v_rest,
         )
@@ -1452,7 +1500,8 @@ def membrane(
             )
             if g_m is not None
             else ()
-        ),
+        )
+        + _fits_key(fits),
         morph_key=morph.key,
         morph=morph,
         g_na=morph.g_na,
@@ -1466,11 +1515,20 @@ def membrane(
         ih_vhalf=ih_vh,
         rate=rate,
         ih_rate=ih_rate,
+        fits=fits,
         g_m=g_m,
     )
     if rebalance_rest:
         _warn_if_unstable(mem, float(v0), axon_rest)
     return mem
+
+
+def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
+    """Returns what fits adds to a cache key: nothing at the default (#246).
+
+    So every key without a changed fit stays what it was.
+    """
+    return () if fits == C.GATE_FITS else (("fits", *fits),)
 
 
 def _kv7(
@@ -1544,11 +1602,12 @@ def _gates_at(
     na_act: tuple[float, float] = (46.0, -11.0),
     ih_vhalf: float = 80.4,
     with_m: bool = False,
+    fits: C.GateFits = C.GATE_FITS,
 ) -> tuple[np.ndarray, ...]:
     """Returns the steady-state gates (m, h, p, w, z, a) at V.
 
     na_act is (C.minf's vhalf, k) and ih_vhalf C.ainf's vhalf; with_m
-    appends the M gate u.
+    appends the M gate u; fits is Membrane.fits.
     """
     gates = (
         C.minf(V, *na_act),
@@ -1556,7 +1615,7 @@ def _gates_at(
         C.pinf(V),
         C.winf(V),
         C.zinf(V),
-        C.ainf(V, ih_vhalf),
+        C.ainf(V, ih_vhalf, fits.ih_k),
     )
     return (*gates, C.uinf(V)) if with_m else gates
 
@@ -1597,6 +1656,7 @@ def _solve_rest(
     rate: float = 1.0,
     ih_rate: float = 1.0,
     g_m: np.ndarray | None = None,
+    fits: C.GateFits = C.GATE_FITS,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Root-finds a rebalanced rest that is not uniform.
 
@@ -1617,6 +1677,7 @@ def _solve_rest(
         rate: Membrane.rate.
         ih_rate: Membrane.ih_rate.
         g_m: Membrane.g_m.
+        fits: Membrane.fits.
 
     Returns:
         (V, vlk) at the steady state.
@@ -1630,7 +1691,7 @@ def _solve_rest(
         """Returns the state and a stand-in Membrane for unknowns u."""
         v = np.concatenate([[v0], u[1:]])
         lk = np.concatenate([u[:1], vlk[1:]])
-        gates = _gates_at(v, na_vhalf, na_act, ih_vhalf, g_m is not None)
+        gates = _gates_at(v, na_vhalf, na_act, ih_vhalf, g_m is not None, fits)
         x = np.concatenate([v, *gates])
         mem = types.SimpleNamespace(
             g_na=morph.g_na,
@@ -1642,6 +1703,7 @@ def _solve_rest(
             ih_vhalf=ih_vhalf,
             rate=rate,
             ih_rate=ih_rate,
+            fits=fits,
             g_m=g_m,
             blocks=7 if g_m is None else 8,
         )
@@ -1889,7 +1951,10 @@ def _rhs(
     d[4] = (C.winf(V) - w) / C.tauw(V, q) if act_w else 0.0
     d[5] = (C.zinf(V) - z) / C.tauz(V, q) if act_z else 0.0
     d[6] = (
-        (C.ainf(V, mem.ih_vhalf) - a) / C.taua(V, mem.ih_rate) if act_a else 0.0
+        (C.ainf(V, mem.ih_vhalf, mem.fits.ih_k) - a)
+        / C.taua(V, mem.ih_rate, mem.fits.ih_tau)
+        if act_a
+        else 0.0
     )
     if mem.g_m is not None:  # u moves with KLT's w
         d[7] = (C.uinf(V) - blocks[7]) / C.tauu(V, q) if act_w else 0.0
