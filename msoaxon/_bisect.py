@@ -231,16 +231,18 @@ def smallest_crossing(
     towards zero: while everything spikes it steps down (`descent` first,
     1.25x by default since EPSG thresholds usually sit just below the
     guess, then 2x per step), while nothing does it steps up (to the
-    prediction, at most 2x per step). It gives up with inf past
-    `ceiling` and keeps the same guarantee as smallest_firing; the value
-    differs from smallest_firing's within the tolerance. Like
-    smallest_firing, it tests zero once if `guess` spikes; that run is
-    not used for prediction.
+    prediction, at most 2x per step). A step past `ceiling` tries the
+    ceiling itself, and only if that does not spike gives up with inf
+    (#299); a `guess` above the ceiling gives inf with no run. It keeps
+    the same guarantee as smallest_firing; the value differs from
+    smallest_firing's within the tolerance. Like smallest_firing, it
+    tests zero once if `guess` spikes; that run is not used for
+    prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).
         guess: The first value tried.
-        ceiling: The largest value worth trying.
+        ceiling: The largest value tried.
         rel_tol: The relative width of the final bracket.
         level: The peak at which a run spikes (the criterion).
         descent: The first step down when `guess` spikes, as a ratio.
@@ -249,7 +251,7 @@ def smallest_crossing(
 
     Returns:
         A value that spikes, with a non-spiking one within rel_tol of
-        it, or inf.
+        it, or inf if the ceiling does not spike.
 
     Raises:
         ValueError: If `guess` or `rel_tol` is not > 0, or `descent` is
@@ -265,7 +267,9 @@ def smallest_crossing(
     lo = hi = None
     while lo is None or hi is None:
         if x > ceiling:
-            return math.inf
+            if lo is None or lo >= ceiling:
+                return math.inf
+            x = ceiling  # the threshold may lie between lo and it (#299)
         spiked, peak = respond(x)
         if spiked and lo is None and hi is None:  # only ever the guess
             _check_quiet(respond(0.0)[0])
