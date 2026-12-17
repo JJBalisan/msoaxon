@@ -28,17 +28,29 @@ from msoaxon import (
     Two,
     _deprecate,
     _fast,
+    coincidence as co,
     initiation as ini,
     measure,
     multi,
+    resonance as R,
     somatic,
+    synaptic,
+    threshold,
 )
 
 # the modules whose every public function is a new name with a row in TABLE
-MODULES = (ini, measure, somatic)
+MODULES = (co, ini, measure, R, somatic, threshold)
+HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
 
 # where the keywords for a ** end up
-TAKES_STAR = (multi.mso_axon,)
+TAKES_STAR = (
+    multi.mso_axon,
+    R.impedance,
+    R.epsg_train_threshold,
+    co.bilateral_probability,
+    synaptic.bilateral_events,
+    synaptic.fibre_events,
+)
 
 MORPH = multi.with_axon(ais_start=4.0)
 KNOBS = {"soma_na_vhalf": -70.0}
@@ -130,6 +142,7 @@ class Row:
     only_if: dict[str, str] = dataclasses.field(default_factory=dict)
     """Result field -> the option without which it is None."""
     cells: str = "multi two"
+    spread: bool = True  # an old ** takes the model keywords one by one
 
 
 TABLE = {
@@ -208,6 +221,150 @@ TABLE = {
         "initiation.sustained_input",
         "cell * freq g_e t_end random_in",
         cells="multi",
+    ),
+    "coincidence.coincident_threshold": Row(
+        "coincidence.threshold",
+        "cell delay * epsg_tau rel_tol guess ceiling stim input_node "
+        "input_node2 criterion events",
+        defaults={"delay": 0.0},
+    ),
+    "coincidence.coincident_threshold_curve": Row(
+        "coincidence.threshold_curve",
+        "cell delays * epsg_tau rel_tol workers executor stim input_node "
+        "input_node2 criterion events",
+    ),
+    "coincidence.threshold_curve_width": Row(
+        "coincidence.half_width", "delays thresholds margin"
+    ),
+    "coincidence.coincidence_window": Row(
+        "coincidence.window",
+        "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 stim "
+        "input_node input_node2 criterion events dt_inh inh",
+        result=co.Window,
+        fields="width th0",
+    ),
+    "coincidence.lowest_threshold": Row(
+        "coincidence.best_delay",
+        "cell * events epsg_tau rel_tol span delay_tol criterion",
+        result=co.LowestThreshold,
+        fields="delay threshold",
+    ),
+    "coincidence.coincidence_window_edges": Row(
+        "coincidence.window_edges",
+        "cell margin * events epsg_tau rel_tol delay_tol max_delay reference "
+        "criterion",
+    ),
+    "coincidence.axon_spike_height": Row(
+        "coincidence.spike_height",
+        "cell * epsg_tau stim input_node input_node2",
+    ),
+    "coincidence.spike_criterion": Row(
+        "coincidence.resolve_criterion",
+        "criterion cell * epsg_tau stim input_node input_node2",
+    ),
+    "coincidence.calibrated_gna2": Row(
+        "coincidence.calibrate_gna2",
+        "target cell * delay bracket rel_tol ceiling samples",
+        cells="two",
+    ),
+    "coincidence.spike_probability": Row(
+        "coincidence.probability_trials",
+        "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed workers "
+        "executor stim input_node input_node2 criterion events dt_inh inh "
+        "inh_jitter",
+    ),
+    "coincidence.spiking_trials": Row(
+        "coincidence.trial_spikes",
+        "cell event_lists * workers executor criterion",
+    ),
+    "coincidence.bilateral_spike_probability": Row(
+        "coincidence.bilateral_probability",
+        "cell delays * n_trials repeats seed workers executor criterion ** "
+        "n g g_sd jitter release_p nodes tau rate duration t0",
+    ),
+    "coincidence.fibre_window": Row(
+        "coincidence.fibre_window_trials",
+        "cell delays * n_fibres jitter n_trials repeats seed ** workers "
+        "executor criterion g g_sd release_p nodes tau rate duration t0",
+        defaults={"seed": 0},  # the old one takes it through its **
+        result=co.FibreWindow,
+        fields="probability summaries",
+        spread=False,
+    ),
+    "coincidence.itd_tuning": Row(
+        "coincidence.itd_sweep",
+        "cell itds * n_trials n_syn release_p g jitter seed ** workers "
+        "executor criterion g_sd nodes tau rate duration t0",
+        defaults={"seed": 0},
+        result=co.ItdTuning,
+        fields="probability summary",
+        spread=False,
+    ),
+    "coincidence.prepulse_coincident_thresholds": Row(
+        "coincidence.prepulse_thresholds",
+        "cell pre_dts * g_pre delay epsg_tau rel_tol workers executor "
+        "criterion",
+        result=co.PrepulseThresholds,
+        fields="th0 thresholds",
+    ),
+    "resonance.impedance_times": Row(
+        "resonance.sample_times", "f * settle cycles"
+    ),
+    "resonance.soma_impedance": Row(
+        "resonance.impedance", "cell f * amp settle cycles"
+    ),
+    "resonance.sine_threshold_current": Row(
+        "resonance.sine_threshold", "cell f * dur rel_tol guess ceiling"
+    ),
+    "resonance.epsg_train_events": Row(
+        "resonance.epsg_train",
+        "rate * dur input_node",
+        to={"input_node": "node"},
+    ),
+    "resonance.epsg_train_threshold_conductance": Row(
+        "resonance.epsg_train_threshold",
+        "cell rate * dur rel_tol guess ceiling",
+    ),
+    "resonance.best_frequency": Row(
+        "resonance.scan",
+        "fn cell freqs * maximum kw workers executor key n_fine",
+        to={"cell": "model"},  # fn takes the cell itself
+        result=R.Scan,
+        fields="f_best value at_edge freqs values",
+        raw=dict,
+    ),
+    "resonance.subthreshold_resonance_scan": Row(
+        "resonance.subthreshold",
+        "cell * freqs workers executor n_fine ** amp settle cycles",
+        defaults={"freqs": None},
+        sent={"freqs": R.IMPEDANCE_FREQS},
+        result=R.SubthresholdResonance,
+        fields="f_res z_peak q z_low f_low resonant freqs z phase",
+        raw=dict,
+    ),
+    "resonance.spike_resonance_scan": Row(
+        "resonance.spike_resonance",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
+        defaults={"freqs": None},
+        sent={"freqs": R.SINE_FREQS},
+        result=R.ThresholdResonance,
+        fields="f_best threshold dip resonant at_edge freqs thresholds",
+        raw=dict,
+    ),
+    "resonance.epsg_resonance_scan": Row(
+        "resonance.epsg_resonance",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
+        to={"freqs": "rates"},
+        defaults={"freqs": None},
+        sent={"freqs": R.EPSG_RATES},
+        result=R.ThresholdResonance,
+        fields="f_best threshold dip resonant at_edge freqs thresholds",
+        raw=dict,
+    ),
+    "threshold.halving_threshold": Row(
+        "threshold.binary_search",
+        "stim_type n_points node factor max_I zoom epsg_pair_dt rounded "
+        "workers executor * model_kw",
     ),
 }
 CASES = [
@@ -298,7 +455,8 @@ def expected(row, cell, given):
         _, (model, v0, node), kw = CELLS[cell]
         site = {"model": model, "v0": v0, "node": node}
         want |= {k: v for k, v in site.items() if k != "model" or k in old}
-        want |= {"model_kw": kw} if "model_kw" in old else kw
+        spread = row.spread and "model_kw" not in old
+        want |= kw if spread else {"model_kw": kw}
     for k, value in given.items():
         if value is None and k in row.sent:
             continue  # as if left out
@@ -320,30 +478,33 @@ class Falsy:
         return f"Falsy({self.name})"
 
 
-def annotation(name, k):
-    """Returns a parameter's type; one for a ** has it further down."""
+def parameter(name, k):
+    """Returns a parameter by name; one for a ** is further down."""
     for fn in (resolve(name), OLD[TABLE[name].old], *TAKES_STAR):
         if k in parameters(fn):
-            return parameters(fn)[k].annotation
-    return None
+            return parameters(fn)[k]
+    return inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY)
 
 
-def marker(k, kind, truth=True):
-    """Returns the value to pass for k: a bool for a bool."""
-    if kind is bool:
-        return truth
+def marker(k, p=None, truth=True):
+    """Returns the value to pass for k, whose parameter is p.
+
+    For a bool whose default is True, truth gives False: passing the default
+    would hide that the argument is dropped.
+    """
+    if p and p.annotation is bool:
+        return truth != (p.default is True)
     # a Morphology is never false
     return getattr(sentinel, k) if truth or k == "morph" else Falsy(k)
 
 
-def others(k, kind):
+def others(k, p):
     """Returns the values worth passing for k beside its true marker."""
+    kind = p.annotation
     union = isinstance(kind, types.UnionType)
     kinds = typing.get_args(kind) if union else (kind,)
     real = {int: [0, 1], float: [0.0, 1.0], str: [""], type(None): [None]}
-    return [marker(k, kind, False)] + [
-        x for t in kinds for x in real.get(t, [])
-    ]
+    return [marker(k, p, False)] + [x for t in kinds for x in real.get(t, [])]
 
 
 def spread_names(name):
@@ -373,7 +534,7 @@ def check(name, cell, spied, options=(), truth=True, values=None):
     names = spread_names(name)
     defaults = {k: p.default for k, p in parameters(new).items()}
     given = {
-        k: marker(k, annotation(name, k), truth)
+        k: marker(k, parameter(name, k), truth)
         for k in names
         if k not in ("cell", "*", "**")
         and (k in options or defaults.get(k) is inspect.Parameter.empty)
@@ -385,8 +546,8 @@ def check(name, cell, spied, options=(), truth=True, values=None):
     args = [values.pop(k) for k in first]
     kw = {k: v for k, v in values.items() if k in given}
 
-    fields = {k: marker(f"old_{k}", None, truth) for k in row.fields.split()}
-    raw = marker("old_result", None, truth)
+    fields = {k: marker(f"old_{k}", truth=truth) for k in row.fields.split()}
+    raw = marker("old_result", truth=truth)
     if row.result:
         raw = fields if row.raw is dict else tuple(fields.values())
     results[row.old] = raw
@@ -448,19 +609,19 @@ def test_every_value_reaches_the_old_function(name, spied):
     row = TABLE[name]
     cell = row.cells.split()[0] if "cell" in row.params.split() else None
     every = optional(name)
-    kinds = {
-        k: annotation(name, k)
+    ps = {
+        k: parameter(name, k)
         for k in spread_names(name)
         if k not in ("cell", "*", "**")
     }
-    required = [k for k in kinds if k not in every]
+    required = [k for k in ps if k not in every]
     for options in ((), *choices(every)):
         # the required ones too, but not for each two
         vary = options if 0 < len(options) < len(every) else required + every
         for k in (k for k in vary if k in options or k in required):
-            for value in others(k, kinds[k]):
+            for value in others(k, ps[k]):
                 check(name, cell, spied, options, values={k: value})
-            true = {k: marker(k, kinds[k])}
+            true = {k: marker(k, ps[k])}
             check(name, cell, spied, options, truth=False, values=true)
 
 
@@ -509,13 +670,17 @@ def test_every_new_name_has_a_row():
         if inspect.isfunction(f) and f.__module__ == m.__name__
         if not k.startswith("_")
     }
-    modules = {m.__name__.removeprefix("msoaxon.") for m in MODULES}
-    renamed = {
-        new
-        for old, new in _deprecate.RENAMED.items()
-        if old.split(".")[0] in {*modules, "_dispatch"}
+    renamed = set(_deprecate.RENAMED.values())
+    assert public - set(OLD) - HELPERS | renamed == set(TABLE)
+    # the package's own: batch has its test in test_batch.py
+    kept = {"map_tasks", "mso_axon", "process_pool", "two_cpt"}
+    top = {
+        k
+        for k in msoaxon.__all__
+        if inspect.isfunction(f := getattr(msoaxon, k))
+        and f not in OLD.values()
     }
-    assert public - set(OLD) | renamed == set(TABLE)
+    assert top - kept == {"batch", "run"}
 
 
 def test_a_step_that_does_not_fire_has_no_amplitude(spied):
@@ -528,6 +693,34 @@ def test_refusals():
         msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="exact")
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
+    with pytest.raises(TypeError, match="needs a Two"):
+        co.calibrated_gna2(45.0, Multi())
+
+
+# cheap arguments for each new name that takes a **
+FEW = {"n_trials": 1, "workers": 1}
+STARRED = {
+    "msoaxon.run": (["step", 5.0, 6.0, 1.0, 7.0], {}),
+    "coincidence.bilateral_spike_probability": ([[0.0]], FEW),
+    "coincidence.fibre_window": ([[0.0]], {**FEW, "repeats": 1}),
+    "coincidence.itd_tuning": ([[0.0]], {**FEW, "n_syn": 1, "release_p": 1.0}),
+    "resonance.subthreshold_resonance_scan": ([], {"workers": 1}),
+    "resonance.spike_resonance_scan": ([], {"workers": 1}),
+    "resonance.epsg_resonance_scan": ([], {"workers": 1}),
+}
+
+
+@pytest.mark.parametrize(
+    "name", [k for k, row in TABLE.items() if "**" in row.params]
+)
+def test_no_name_takes_a_seed_its_signature_hides(name):
+    # batch passes a seed only to a quantity whose signature has one
+    args, kw = STARRED[name]
+    if "seed" in parameters(resolve(name)):
+        resolve(name)(Two(), *args, seed=1, **kw)
+    else:
+        with pytest.raises(TypeError, match="seed"):
+            resolve(name)(Two(), *args, seed=1, **kw)
 
 
 # without a mode, the old functions take MSOAXON_MODE's: exact runs must not
@@ -543,8 +736,32 @@ CHEAP = {
     "spike_sites": lambda: ini.spike_sites(
         np.array([0.0, 1.0]), np.zeros((2, 315))
     ),
+    "coincident_threshold": lambda: co.coincident_threshold(TWO, rel_tol=0.1),
+    "coincidence_window": lambda: co.coincidence_window(
+        TWO, 0.1, threshold0=48.0, delay_tol=0.1
+    ),
+    "coincidence_window_edges": lambda: co.coincidence_window_edges(
+        TWO, 0.1, events=PAIR, reference=(0.0, 48.0), delay_tol=0.1
+    ),
+    "threshold_curve_width": lambda: co.threshold_curve_width(
+        [0.0, 0.4], [50.0, 60.0], 0.1
+    ),
+    "axon_spike_height": lambda: co.axon_spike_height(TWO),
+    "spiking_trials": lambda: co.spiking_trials(
+        TWO, [PAIR(0.0, 60.0)], workers=1
+    ),
+    "spike_probability": lambda: co.spike_probability(
+        TWO, [0.0], 60.0, n_trials=2, workers=1
+    ),
+    "soma_impedance": lambda: R.soma_impedance(TWO, 500.0, cycles=2),
+    "sine_threshold_current": lambda: R.sine_threshold_current(
+        TWO, 500.0, dur=5.0, rel_tol=0.1
+    ),
+    "epsg_train_threshold_conductance": lambda: (
+        R.epsg_train_threshold_conductance(TWO, 500.0, dur=5.0, rel_tol=0.1)
+    ),
 }
-TWO = Two()
+TWO, PAIR = Two(), synaptic.PairSource()
 
 
 @pytest.mark.skipif(not _fast.available(), reason="no native extension")
@@ -558,6 +775,7 @@ def test_the_exact_environment_runs_no_rust(
 
     with monkeypatch.context() as m:
         m.setattr(_fast, "_ext", Rust())
+        m.setattr(co, "_HEIGHTS", type(co._HEIGHTS)())  # none cached
         m.setenv("MSOAXON_MODE", "exact")
         CHEAP[name]()
         m.setenv("MSOAXON_MODE", "native")  # the stand-in is in the way

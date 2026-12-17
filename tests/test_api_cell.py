@@ -106,6 +106,9 @@ def test_initiation(mode):
         initiation.initiation_fractions(Two())
 
 
+# guards a bug fix (#272), so the exact half runs on a pull request too: these
+# modes replace the fixture's, whose "exact" is marked exact_equivalence
+@pytest.mark.parametrize("mode", ["native", "exact"], indirect=True)
 @pytest.mark.parametrize(
     ("morph", "knobs"),
     [

@@ -5,7 +5,8 @@ model="multi" / "two" switch the analysis functions use); the package
 re-exports their entry points, mso_axon and two_cpt, and DriftWarning, the
 warning the models' Rust right-hand sides (mode="fast") issue on first use,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
-two_cpt issue when the rest is unstable (silence either with
+two_cpt issue when the rest is unstable, and ShortInputWarning, for a
+synaptic input cut short by a left-out SynParams.t_end (silence any with
 warnings.simplefilter("ignore", msoaxon.<name>)).
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout (msoaxon.initiation):
@@ -19,6 +20,7 @@ import importlib.metadata
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
+from msoaxon._common import ShortInputWarning
 from msoaxon._dispatch import run
 from msoaxon._fast import DriftWarning
 from msoaxon._parallel import map_tasks, process_pool
@@ -41,6 +43,7 @@ __all__ = [
     "Event",
     "Fractions",
     "Multi",
+    "ShortInputWarning",
     "Spike",
     "SynParams",
     "Two",
