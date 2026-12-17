@@ -589,7 +589,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 19
+    assert len(got) == 20
 
 
 def test_no_shared_constant_literal_outside_consts():
@@ -598,7 +598,7 @@ def test_no_shared_constant_literal_outside_consts():
     integrate.rs's unrelated PIVOT_FLOOR (1e-3) and searches.rs's
     MATLAB_HALF (0.5)."""
     literal = re.compile(
-        r"(?<![\w.])(5\.0|20\.0|10\.0|0\.5|0\.75|0\.25|0\.4|1\.01|6\.0|1e-3)(?![\w.])"
+        r"(?<![\w.])(5\.0|20\.0|10\.0|0\.5|0\.75|0\.25|0\.4|1\.01|6\.0|1e-3|50\.0)(?![\w.])"
     )
     found = []
     for path in sorted(RUST.glob("**/src/*.rs")):

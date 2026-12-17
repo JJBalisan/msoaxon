@@ -8,9 +8,10 @@ on:
   workflow_call:
 
 # the new API's exact-mode equivalence tests run every pure-Python model
-# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in)
+# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in).
+# Every job also lists its longest tests
 env:
-  PYTEST_ADDOPTS: ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
+  PYTEST_ADDOPTS: --durations=25 ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
 
 # CI only reads the code; keep the token read-only even though the repo
 # default is write and the actions are pinned to moving tags.
@@ -65,7 +66,12 @@ jobs:
       # sys.monitoring makes it cheap, and before it the suite takes far longer
       # with coverage on (#230). The 95% gate is the coverage job's, on this
       # data combined with pytest-slow's and pytest-fast's
-      - run: uv run pytest -q -m "not slow" ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
+      - run: uv run pytest -q -m "not slow" --junitxml=junit.xml ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
+        env:
+          MPLBACKEND: Agg
+      # no test of this job may take over 30 s (#230). One version is enough
+      - if: matrix.python-version == '3.13'
+        run: uv run python tests/check_durations.py junit.xml
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.14'
@@ -78,10 +84,15 @@ jobs:
 
   # the slow script tests, beside the suite instead of after it (#230). They
   # don't depend on the Python version, so one is enough: 3.14, the version of
-  # the other two coverage files
+  # the other coverage files. Two halves of about the same length; the second
+  # is whatever the first is not, so no slow test can be in neither
   pytest-slow:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v7
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
@@ -91,12 +102,12 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.14"
       - run: uv sync --locked
-      - run: uv run pytest -q --cov --cov-report=term -m slow
+      - run: uv run pytest -q --cov --cov-report=term -m slow -k "${{ matrix.half == 2 && 'not ' || '' }}(test_scripts and not (kv7 or phase0))"
         env:
           MPLBACKEND: Agg
       - uses: actions/upload-artifact@v7
         with:
-          name: coverage-slow
+          name: coverage-slow-${{ matrix.half }}
           path: .coverage
           include-hidden-files: true
           if-no-files-found: error
@@ -333,7 +344,7 @@ jobs:
 
   # the coverage gate: the pure-Python runs (pytest, 3.14, and pytest-slow) and
   # the native run (pytest-fast, ubuntu-24.04) cover different lines, so
-  # the 95% gate applies to their combined data. All three and this job are on
+  # the 95% gate applies to their combined data. All four and this job are on
   # 3.14, which doesn't count bare annotations (dataclass fields) as statements:
   # 3.12 would report them as missed, 95.6% for 98.8%. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not hide the
@@ -359,14 +370,14 @@ jobs:
           pattern: coverage-*
           path: coverage-data
       # combine only warns about a file it can't read and skips an empty one, and
-      # two files alone can pass the gate: so each must hold data by itself
+      # a few files alone can pass the gate: so each must hold data by itself
       - name: Each data file can be read
         run: |
-          for d in pure slow fast; do
+          for d in pure slow-1 slow-2 fast; do
             echo "$d"
             uv run coverage report --data-file="coverage-data/coverage-$d/.coverage" > /dev/null
           done
-      - run: uv run coverage combine coverage-data/coverage-{pure,slow,fast}/.coverage
+      - run: uv run coverage combine coverage-data/coverage-{pure,slow-1,slow-2,fast}/.coverage
       - name: Coverage summary
         run: |
           echo "## Coverage (pure Python + native, Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
