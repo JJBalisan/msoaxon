@@ -1,8 +1,8 @@
 name: wheel build
 
 # The build and smoke test of the msoaxon-fast wheels, one job per platform.
-# Only called: wheels.yml (Linux and Windows) and wheels-macos.yml (macOS)
-# pass their own platforms, so the steps exist once. Each wheel is left as an
+# Only called: wheels.yml and wheels-main.yml (Linux and Windows) and
+# wheels-macos.yml (macOS) pass their own platforms, so the steps exist once. Each wheel is left as an
 # artifact `wheel-<name>` of the calling run.
 on:
   workflow_call:

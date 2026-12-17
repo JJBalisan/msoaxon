@@ -74,6 +74,28 @@ def test_refuses_a_mode_that_cannot_run(pt, tmp_path, monkeypatch):
     assert not (out / "provenance.json").exists()
 
 
+def test_native_only_tables_run_in_native_mode_only(pt, tmp_path, monkeypatch):
+    child = str(_child(tmp_path, ""))
+    tables = {"t": child, "sweep": child}
+    monkeypatch.setattr(pt, "TABLES", tables)
+    monkeypatch.setattr(pt, "NATIVE_ONLY", frozenset({"sweep"}))
+    for mode, ran in (
+        ("exact", {"t"}),
+        ("fast", {"t"}),
+        ("native", set(tables)),
+    ):
+        out = tmp_path / mode
+        pt.main(["--out-dir", str(out), "--mode", mode])
+        assert set(json.loads((out / "provenance.json").read_text())) == ran
+    out = tmp_path / "asked"
+    with pytest.raises(SystemExit) as e:
+        pt.main(
+            ["--out-dir", str(out), "--mode", "exact", "--only", "t", "sweep"]
+        )
+    assert e.value.code == 2
+    assert not out.exists()  # refused before the first table
+
+
 def test_child_warning_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     """The warning itself stops the child, before it can finish."""
     child = _child(
