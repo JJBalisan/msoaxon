@@ -161,7 +161,7 @@ AXONS: dict[str, Kw] = {
 }
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 PARAMS: dict[str, Kw] = {
-    "passive": {"r1": 8.0, "tau_est": 0.5},
+    "r1 and tau": {"r1": 8.0, "tau_est": 0.5},
     "gc": {"gC": 60.0},
     "couplings": {"couple12": 0.8, "couple21": 0.4, "area_ratio": 0.02},
     "shares": {"klt1": 0.3, "klt2": 0.35, "h1": 0.1, "h2": 0.4, "na1": 0.002},
@@ -243,6 +243,11 @@ def _cases():
         # away from the axon's -68 mV, the rest has to be solved for
         v0 = -60.0 if name in ("everything", "m") else -68.0
         yield f"multi/{name}", Case("multi", knobs=knobs, v0=v0)
+    for mt in ("passive", "active-H"):  # M's gate is held without KLT
+        yield (
+            f"multi/m, {mt}",
+            Case("multi", knobs=MEMBRANES["m"], model_type=mt),
+        )
     yield "multi/axon rest", Case("multi", knobs={"axon_rest": -66.0, **REST})
     yield "multi/-60 mV", Case("multi", knobs=REST, v0=-60.0)
     yield "multi/-60 mV, as msoAxon.m", Case("multi", v0=-60.0)
@@ -285,10 +290,9 @@ def _cases():
     h = two.KHURANA_2011_H | H_SETTINGS["h axon curve"]
     h |= {"gM1": 300.0, "gKHT2": 20.0}
     yield "two/two h gates, kht and m", Case("two", knobs=h, v0=-60.0)
-    yield (
-        "multi/two h gates, held",
-        Case("multi", knobs=H_SETTINGS["two h gates"], model_type="active-KLT"),
-    )
+    h = {k: v for kw in H_SETTINGS.values() for k, v in kw.items()}
+    for mt in ("passive", "active-KLT"):  # both h gates are held
+        yield f"multi/h settings, {mt}", Case("multi", knobs=h, model_type=mt)
     yield "two/goldwyn", Case("two", knobs=GOLDWYN, v0=-58.0)
     yield "two/node 5", Case("two", node=5)
     yield "two/unstable", Case("two", node=32, v0=-65.0)
@@ -311,4 +315,6 @@ def _cases():
     yield "two/Active-sodium", Case("two", model_type="Active-sodium")
 
 
-CASES = dict(_cases())
+_ALL = list(_cases())
+CASES = dict(_ALL)
+assert len(CASES) == len(_ALL), "two cases have the same name"

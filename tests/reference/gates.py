@@ -11,6 +11,14 @@ P_TEMP = 3 ** ((22 - 35) / 10)  # Q10 of 3, measured at 22 C
 A_TEMP = 3 ** ((32 - 35) / 10)  # and at 32 C
 
 
+def klt(V):
+    """The steady states of KLT's two gates, w and z, at V."""
+    return (
+        1 / (1 + np.exp((V + 57.34) / -11.7)),
+        (1 - 0.27) / (1 + np.exp((V + 67) / 6.16)) + 0.27,
+    )
+
+
 def steady(V, fits, na_vhalf, ih_vhalf, na_act=(46.0, -11.0)):
     """Every gate's steady state at V; the midpoints are negated."""
     vhalf, k = na_act
@@ -19,8 +27,7 @@ def steady(V, fits, na_vhalf, ih_vhalf, na_act=(46.0, -11.0)):
         1 / (1 + np.exp((V + vhalf) / k)),
         1 / (1 + np.exp((V + na_vhalf) / 7.77)),
         1 / (1 + np.exp(-(V + fits.kht_vhalf) / fits.kht_k)),
-        1 / (1 + np.exp((V + 57.34) / -11.7)),
-        (1 - 0.27) / (1 + np.exp((V + 67) / 6.16)) + 0.27,
+        *klt(V),
         a,
         1 / (1 + np.exp(-(V + 30) / 9)),
         a,
