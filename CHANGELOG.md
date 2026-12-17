@@ -6,6 +6,30 @@ and a change that moves them beyond the golden-trace tolerance is a new
 minor version at least. The `msoaxon-fast` crate in `rust/` carries the
 same version as the package, bumped in the same release PR.
 
+## Unreleased
+
+### Changed
+
+- `_parallel.map_tasks` runs in-process by default inside a worker process,
+  so `msoaxon.batch` over a quantity with a pool of its own
+  (`coincidence.spike_probability` with more than 16 trials in total, over
+  all its delays) no longer starts a pool of all CPUs in each worker (#241).
+  An explicit positive `workers=`, or an `executor=`, is honoured as before,
+  and so are calls in the main process. A batch of few cells with many trials
+  may be faster with `batch(..., workers=1)`, which runs the rows in turn,
+  each with its own pool. No result moves.
+
+- The 95% coverage gate is in CI's coverage job only
+  (`coverage report --fail-under=95`), no longer in `pyproject.toml`, so a
+  local `pytest --cov` without the Rust extension reports and does not fail.
+  It now rounds to one decimal, so it passes from about 94.95%, not 94.5%
+  (#227).
+
+### Added
+
+- A nightly run of the full test matrix. A red nightly run, of the tests or of
+  the wheels, opens an issue (#230).
+
 ## 1.13.0 (16 Dec 2026)
 
 The Rust port (#28): native mode now runs most searches, the trials and the
