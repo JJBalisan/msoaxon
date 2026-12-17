@@ -15,8 +15,8 @@ permissions:
 
 jobs:
   # Not on a tag: main's nightly speaks for a release, and a red run there
-  # would open an issue. A run whose jobs are all skipped is not reported, so
-  # every job here needs this `if`.
+  # would open an issue. A run by hand whose jobs are all skipped is not
+  # reported, so every job here needs this `if`.
   tests:
     if: github.ref_type != 'tag'
     uses: ./.github/workflows/test.yml
