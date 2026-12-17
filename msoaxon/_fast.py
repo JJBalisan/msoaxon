@@ -24,6 +24,7 @@ not scipy's, so it agrees with the reference within the solver tolerance,
 not bit for bit.
 """
 
+import contextvars
 import dataclasses
 import functools
 import importlib
@@ -85,6 +86,12 @@ _PORT_NAMES = {"multi": "45-compartment", "two": "two-compartment"}
 # per process: whether the fast and the native DriftWarning have been issued
 # (pool workers inherit the parent's flags, see inherit())
 _STATE = {"warned": False, "warned_native": False}
+
+# the mode of a membrane's rest, if set: membrane() takes none, so it follows
+# MSOAXON_MODE, which must not reach the self-check of a run given its mode
+_REST_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_REST_MODE", default=None
+)
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
@@ -400,6 +407,57 @@ def build(
         _STATE["warned"] = True
         _warn_drift()
     return _build(stim_type, s, input_node, active, mem, morph, input_node2)
+
+
+def backend(mode: str | None = None) -> str:
+    """Returns whose right-hand side a mode uses: "rust" or "numpy".
+
+    For the caches of what quiet() and quiet_two() compute. "fast" and
+    "native" share the crate's.
+
+    Args:
+        mode: As for effective(); None follows _REST_MODE first.
+    """
+    mode = _REST_MODE.get() if mode is None else mode
+    return "numpy" if effective(mode) == "exact" else "rust"
+
+
+def quiet(
+    mem: 'multi.Membrane', morph: 'multi.Morphology'
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """The Rust right-hand side with no input, for the rest of a membrane.
+
+    multi.membrane() solves the rest and tests its stability before any run
+    has a mode, so this follows MSOAXON_MODE alone, and it does not issue the
+    DriftWarning: the run does.
+
+    Args:
+        mem: The membrane, or what _solve_rest stands in for it.
+        morph: The morphology.
+
+    Returns:
+        f(x) -> dx/dt with every gate evolving, or None where the mode is
+        "exact" or the extension is missing.
+    """
+    if backend() == "numpy":
+        return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    rhs = _build("none", s, 1, (True,) * 6, mem, morph)
+    return functools.partial(rhs, 0.0)
+
+
+def quiet_two(
+    params: 'two.TwoCptParams', mode: str | None = None
+) -> Callable[[np.ndarray], np.ndarray] | None:
+    """As quiet(), for two_cpt's right-hand side.
+
+    two_cpt tests the rest of each run, so it passes the run's mode; None
+    follows MSOAXON_MODE.
+    """
+    if backend(mode) == "numpy":
+        return None
+    s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    return functools.partial(_build_two("none", s, params), 0.0)
 
 
 def build_native(
@@ -1102,11 +1160,18 @@ def _check_multi(
     rng = np.random.default_rng(20261012)
     syn = synaptic.SynParams()
     dend = multi.with_dendrites()
+    token = _REST_MODE.set("native")  # on the crate, as the run checked
+    try:
+        rebalanced = multi.membrane(
+            -68.0, soma_klt_scale=3, rebalance_rest=True
+        )
+    finally:
+        _REST_MODE.reset(token)
     configs = (
         ("EPSGpair", multi.membrane(-68.0), multi.LUMPED, 1, None),
         (
             "step",
-            multi.membrane(-68.0, soma_klt_scale=3, rebalance_rest=True),
+            rebalanced,
             multi.LUMPED,
             1,
             None,
