@@ -225,6 +225,7 @@ def _parity_main(monkeypatch, run_id):
     return script["main"]
 
 
+@pytest.mark.repository("its git history")
 def test_only_keeps_the_provenance_of_the_checks_it_keeps(
     tmp_path, monkeypatch
 ):
@@ -244,6 +245,7 @@ def test_only_keeps_the_provenance_of_the_checks_it_keeps(
     assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
 
 
+@pytest.mark.repository("its git history")
 @pytest.mark.parametrize("before", [None, "native"])
 def test_main_leaves_the_mode_env_as_it_found_it(tmp_path, monkeypatch, before):
     # main() sets MSOAXON_MODE for its pool workers; through _parity_main
@@ -258,6 +260,7 @@ def test_main_leaves_the_mode_env_as_it_found_it(tmp_path, monkeypatch, before):
     assert os.environ.get(_fast.MODE_ENV) == before
 
 
+@pytest.mark.repository("its git history")
 def test_provenance_records_the_github_event(tmp_path, monkeypatch):
     out = tmp_path / "fixtures.json"
     env = {

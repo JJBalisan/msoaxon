@@ -58,7 +58,7 @@ jobs:
   # artifact only: `release` and `publish` below still take the five wheels.
   sdist:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25  # a build from scratch
+    timeout-minutes: 45  # a build from scratch, and the suite
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -85,7 +85,8 @@ jobs:
           # what msoaxon's holds, and nothing else of the repository
           holds=$(tar -tzf dist/msoaxon-*.tar.gz | cut -d/ -f2 | sort -u | xargs)
           want=".gitignore CHANGELOG.md LICENSE PKG-INFO README.md msoaxon pyproject.toml scripts tests"
-          [ "$holds" = "$(printf '%s\n' $want | sort | xargs)" ] || { echo "it holds $holds" >&2; exit 1; }
+          [ "$holds" = "$(tr ' ' '\n' <<< "$want" | sort | xargs)" ] || { echo "it holds $holds" >&2; exit 1; }
+          if tar -tzf dist/msoaxon-*.tar.gz | grep -x '[^/]*/tests/ci.sh'; then exit 1; fi
           cd "$RUNNER_TEMP"
           tar -xzf "$OLDPWD"/dist/msoaxon-*.tar.gz
           echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
@@ -95,13 +96,15 @@ jobs:
             "venv-$py/bin/python" -W ignore -c "$SCRIPT" | tee line.txt
             echo "- Python $py: $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
           done
-          # its own tests: those that read left-out files have to skip
+          # its own tests, all but the slow ones: a test that needs a left-out
+          # file fails here until it is marked `repository`
           uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py
           cd msoaxon-*/
-          ../venv-3.14/bin/python -m pytest -q -rs -m "not slow" \
-            tests/test_version.py tests/test_port.py tests/test_fast.py
+          ../venv-3.14/bin/python -m pytest -q -rs -m "not slow" --skip-exact-equivalence
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/target
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
           SCRIPT: |
             from msoaxon import _fast, coincidence
             assert _fast.available(), "msoaxon_fast did not import"

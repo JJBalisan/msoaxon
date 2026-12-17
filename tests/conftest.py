@@ -36,7 +36,7 @@ def pytest_addoption(parser):
 def pytest_collection_modifyitems(config, items):
     """Drops what --skip-exact-equivalence leaves out, skips what cannot run.
 
-    That is, the tests of repository files in an unpacked source package, and
+    That is, the tests marked `repository` in an unpacked source package, and
     those that need a forkserver context on Windows.
     """
     if config.getoption("--skip-exact-equivalence"):
@@ -44,10 +44,10 @@ def pytest_collection_modifyitems(config, items):
         config.hook.pytest_deselected(items=marked)
         items[:] = [i for i in items if i not in marked]
     if IN_SOURCE_PACKAGE:
-        skip = pytest.mark.skip(reason="not in the source package")
         for item in items:
-            if item.get_closest_marker("repository"):
-                item.add_marker(skip)
+            if marker := item.get_closest_marker("repository"):
+                reason = f"needs the repository: {marker.args[0]}"
+                item.add_marker(pytest.mark.skip(reason=reason))
     if sys.platform != "win32":
         return
     skip = pytest.mark.skip(reason="Windows has no forkserver start method")
