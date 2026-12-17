@@ -296,7 +296,7 @@ def test_node_step_is_the_mean_over_nodes_1_to_7(monkeypatch):
         runs.append(args)
         return _spike_run(_spreading("cAIS", step=0.03))
 
-    monkeypatch.setattr(script.msoaxon, "run", fake_run)
+    monkeypatch.setattr(script.checked, "run", fake_run)
     got = script.node_step_ms(script.make_cell({}), 1000.0)
     assert got == pytest.approx(0.03, abs=1e-6)
     ((kind, _, _, amp, _),) = runs
@@ -310,7 +310,7 @@ GAVE_UP = RuntimeError(
 
 
 def _failing_run(monkeypatch, *errors):
-    """Replaces msoaxon.run: raises each error in turn, then succeeds."""
+    """Replaces the checked run: raises each error in turn, then succeeds."""
     tols, left = [], list(errors)
 
     def fake_run(cell, *args, syn):
@@ -319,7 +319,7 @@ def _failing_run(monkeypatch, *errors):
             raise left.pop(0)
         return "t", "x"
 
-    monkeypatch.setattr(script.msoaxon, "run", fake_run)
+    monkeypatch.setattr(script.checked, "run", fake_run)
     return tols
 
 
