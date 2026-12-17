@@ -5,6 +5,7 @@ whatever the workers, with seeds spawned from one base seed.
 """
 
 import pickle
+from concurrent import futures
 from typing import NamedTuple
 
 import numpy as np
@@ -154,6 +155,61 @@ def test_spike_probability_rows_rerun_alone_whatever_the_workers():
         assert np.array_equal(other["value"], p)
     # the seed matters here: the same cell twice, under two seeds
     assert not np.array_equal(rows[0]["value"], rows[1]["value"])
+
+
+class Refuses(futures.Executor):
+    """Stands in for process_pool: no pool may start."""
+
+    def __init__(self, workers):
+        raise AssertionError(f"a pool of {workers}")
+
+
+def poolless(cell, *, seed, **kw):
+    """spike_probability, failing (an error row) if it starts a pool."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(_parallel, "process_pool", Refuses)
+        return coincidence.spike_probability(cell, seed=seed, **kw)
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_quantity_starts_no_pool_inside_a_batch_worker(own):
+    # #241: 17 trials are two tasks, which spike_probability maps over a
+    # pool of its own by default. own: the caller's plain executor, whose
+    # workers do not run worker_init
+    cells = [Two(), Two()]
+    kw = {"delays": [0.2], "amplitude": 75.0, "n_trials": 17, "amp_cv": 0.1}
+    if own:
+        with futures.ProcessPoolExecutor(
+            2, mp_context=_parallel.pool_context()
+        ) as pool:
+            rows = msoaxon.batch(poolless, cells, executor=pool, **kw)
+    else:
+        rows = msoaxon.batch(poolless, cells, workers=2, **kw)
+    assert [r["error"] for r in rows] == [None, None]
+    for row, cell in zip(rows, cells, strict=True):
+        p = coincidence.spike_probability(
+            cell, seed=row["seed"], workers=1, **kw
+        )
+        assert np.array_equal(row["value"], p)
+
+
+def test_only_a_default_call_inside_a_worker_runs_in_process(monkeypatch):
+    made = []
+
+    def pool(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    monkeypatch.setattr(_parallel.os, "cpu_count", lambda: 2)
+    tasks = [-1, -2, -3]
+    assert _parallel.map_tasks(abs, tasks) == [1, 2, 3]
+    assert made == [2]  # a top-level call keeps its pool
+    monkeypatch.setattr(_parallel.multiprocessing, "parent_process", object)
+    assert _parallel.map_tasks(abs, tasks) == [1, 2, 3]
+    assert made == [2]
+    assert _parallel.map_tasks(abs, tasks, workers=3) == [1, 2, 3]
+    assert made == [2, 3]  # asked for
 
 
 def test_workers_and_pools_do_not_change_rows(mode):

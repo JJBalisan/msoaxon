@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# See test.yml: only a pull request's replaced runs are cancelled.
+concurrency:
+  group: parity-fixtures-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fixtures:
     runs-on: ubuntu-24.04
@@ -27,6 +32,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
       # the reference is pure Python: no fast extra, nothing to fall back
       - run: uv sync --locked

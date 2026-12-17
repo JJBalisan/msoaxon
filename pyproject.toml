@@ -15,6 +15,13 @@ msoaxon-fast = { path = "rust" }
 
 [dependency-groups]
 dev = ["pytest", "h5py", "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0"]
+# tests/test_export_neuroml.py (#86), skipped without it: the schema, and the
+# EDEN simulator (GPL-3, run as a program) with the C compiler it needs
+neuroml = [
+  "libNeuroML>=0.6.7",
+  "eden-simulator>=0.2.3",
+  "ziglang>=0.14 ; sys_platform == 'win32'",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -47,6 +54,8 @@ branch = true
 relative_files = true
 
 [tool.coverage.report]
+precision = 1  # or the gate rounds 94.94 up to 95
 show_missing = true
 skip_covered = true
-fail_under = 95  # line + branch, on the combined data of CI's coverage job
+# no fail_under: CI's coverage job applies the 95% gate to the combined data,
+# which a local run without the extension does not have
