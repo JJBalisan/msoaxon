@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import multi, synaptic, two
+from msoaxon import constants, multi, synaptic, two
 from reference import solve
 from reference.inputs import Input
 from reference.models import Multi, Two
@@ -22,6 +22,18 @@ PAIR = ("EPSGpair", 5.0, 5.2, 100.0)  # fires the default cells
 EVENTS = ("Events", 0.0, 0.0, 1.0)  # I scales the events' peaks
 REST = {"rebalance_rest": True}
 E = synaptic.Event
+# the fast time constant is 0 / 0 at -68 mV, where the runs start
+TWO_GATES = constants.TwoGateH(
+    0.4,
+    constants.HTau(8e3, 6.0, -68.0, 1.5, 50.0, -50.0, 20.0),
+    constants.HTau(9e5, 50.0, -55.0, 1.2, 0.3, 60.0, 18.0),
+)
+# the settings of the h presets one at a time (#246, #248)
+H_SETTINGS: dict[str, dict[str, Any]] = {
+    "two h gates": {"ih_two_gate": TWO_GATES},
+    "h reversal": {"ih_reversal": -45.0},
+    "h axon curve": {"ih_axon_curve": (-70.0, 8.0)},
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -84,6 +96,9 @@ MEMBRANES: dict[str, Kw] = {
     "baumann 2013 h": dict(multi.BAUMANN_2013_VENTRAL_H),
     "khurana 2012 h": dict(multi.KHURANA_2012_H),
     "nabel 2019 kht": dict(multi.NABEL_2019_KHT),
+    "khurana 2011 h": dict(multi.KHURANA_2011_H),
+    "ko 2016 h": dict(multi.KO_2016_H),
+    **H_SETTINGS,
     "na activation": {"na_act_vhalf": -48.0, "na_act_slope": 10.0, **REST},
     "25 C": {"temperature": 25.0, **REST},
     "25 C, q10": {
@@ -154,6 +169,9 @@ PARAMS: dict[str, Kw] = {
     "baumann 2013 h": dict(two.BAUMANN_2013_VENTRAL_H),
     "khurana 2012 h": dict(two.KHURANA_2012_H),
     "nabel 2019 kht": dict(two.NABEL_2019_KHT),
+    "khurana 2011 h": dict(two.KHURANA_2011_H),
+    "ko 2016 h": dict(two.KO_2016_H),
+    **H_SETTINGS,
     "na inactivation": {"soma_na_vhalf": -77.0, "axon_na_vhalf": -67.0},
     "klt to leak, chord": {"klt_to_leak": "chord"},
     "klt to leak, slope": {"klt_to_leak": "slope"},
@@ -254,7 +272,23 @@ def _cases():
     for name, kw in AXONS.items():
         yield f"axon/{name}", Case("multi", PAIR, REST, ("with_axon", kw))
     for name, knobs in PARAMS.items():
-        yield f"two/{name}", Case("two", knobs=knobs)
+        # a line between two steps of the upstroke is 0.007 mV off at 1e-8
+        run = {"tol": 1e-10} if "khurana" in name else {}
+        yield f"two/{name}", Case("two", knobs=knobs, run=run)
+    # with the gates that come before the slow one in the state
+    h = multi.KHURANA_2011_H | H_SETTINGS["h axon curve"]
+    h |= {"soma_m_density": 0.2, "temperature": 30.0, "ih_tau_scale": 0.5}
+    yield (
+        "dendrites/two h gates",
+        Case("multi", knobs=h, morph=("with_dendrites", {}), v0=-60.0),
+    )
+    h = two.KHURANA_2011_H | H_SETTINGS["h axon curve"]
+    h |= {"gM1": 300.0, "gKHT2": 20.0}
+    yield "two/two h gates, kht and m", Case("two", knobs=h, v0=-60.0)
+    yield (
+        "multi/two h gates, held",
+        Case("multi", knobs=H_SETTINGS["two h gates"], model_type="active-KLT"),
+    )
     yield "two/goldwyn", Case("two", knobs=GOLDWYN, v0=-58.0)
     yield "two/node 5", Case("two", node=5)
     yield "two/unstable", Case("two", node=32, v0=-65.0)

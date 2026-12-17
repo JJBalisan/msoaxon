@@ -190,6 +190,7 @@ def test_klt_to_leak_keeps_the_rest_identical(kind):
 
 
 STABILITY = ("default", "everything", "unstable", "node 5", "-60 mV", "m", "gm")
+STABILITY += ("khurana 2011 h", "ko 2016 h", "two h gates, kht and m")
 
 
 @pytest.mark.parametrize(
@@ -520,9 +521,13 @@ FAULTS = [
     ),
     ("models", "mem.g_klt * w**4 * z * (V - E_K)", "mem.g_klt * w**4 * z * V"),
     ("models", "mem.g_klt * w**4 * z", "mem.g_klt * z**4 * w"),
-    ("models", "+ morph.g_h * a * (V - E_H)", ""),
-    ("models", "morph.g_h * a * (V - E_H)", "morph.g_h * a * (V - E_K)"),
-    ("models", "mem.g_m * u[0] * (V - E_K)", "mem.g_m * u[0] * (V - E_H)"),
+    ("models", "+ morph.g_h * a * (V - self.e_h)", ""),
+    ("models", "morph.g_h * a * (V - self.e_h)", "morph.g_h * a * (V - E_K)"),
+    (
+        "models",
+        "mem.g_m * more[0] * (V - E_K)",
+        "mem.g_m * more[0] * (V - E_H)",
+    ),
     (
         "models",
         'MOVES[model_type] + "u" * ("w" in',
@@ -612,6 +617,26 @@ FAULTS = [
     ("gates", "(0.993 * h + 0.007)", "(0.993 * h)"),
     ("gates", "fits.kht_tau / q if fits.kht_tau else ", ""),
     ("gates", "2: p * p", "2: p"),
+    ("gates", "b + two_gate[0] * (a - b)", "a + two_gate[0] * (b - a)"),
+    (
+        "gates",
+        "for tau in fits.two_gate[1:]",
+        "for tau in fits.two_gate[:0:-1]",
+    ),
+    ("gates", "np.where(y == 0, 1.0, rise)", "np.where(y == 0, 0.0, rise)"),
+    ("gates", "rise + b * np.exp(-(V", "rise + b * np.exp((V"),
+    ("gates", "return num / q / (a * ka", "return num / (a * ka"),
+    ("models", "else mem.fits.e_h", "else E_H"),
+    ("models", "(k > 0) & (k < 45)", "k > 0"),
+    ("models", "(k > 0) & (k < 45)", "k < 45"),
+    ("models", "gates = (*gates[:5], a, gates[6], a)", ""),
+    ("models", "gates[6], a)", "gates[6], gates[7])"),
+    ("models", 'self.moves += "b" * ("a" in self.moves)', 'self.moves += "b"'),
+    ("models", "a = h_open(a, more[-1], self.two_gate)", "pass"),
+    ("models", "zip((a1, a2), x[-2:], strict=True)", "((a1, a1), (a2, a2))"),
+    ("models", "[b1, b2] * (self", "[b2, b1] * (self"),
+    ("models", "_replace(ih_k=self.P.ih_k2)", "_replace()"),
+    ("models", "P.na_vhalf2, P.ih_vhalf2", "P.na_vhalf2, P.ih_vhalf"),
 ]
 
 
@@ -653,6 +678,40 @@ def test_every_number_the_crate_is_given_matters(monkeypatch):
             if not any(far({k: v}, {k: right[k]}) for k, v in got):
                 unseen.append(name)
     assert unseen == ["kht_power"]
+
+
+@NEEDS_EXT
+@pytest.mark.parametrize(
+    "build,names",
+    [
+        ("_two_gate", ("multi/two h gates", "dendrites/two h gates")),
+        ("_two_gate", ("two/two h gates", "two/two h gates, kht and m")),
+        ("_axon_h", ("multi/ko 2016 h",)),
+    ],
+)
+def test_every_number_of_the_h_gates_matters(build, names, monkeypatch):
+    # as above; the crate takes these apart from _gating's
+    give, unseen = getattr(_fast, build), []
+    # the first of the axon's is its length
+    for i in range(15) if build == "_two_gate" else (1, 2):
+
+        def slip(*a, i=i):
+            ((key, (first, *rest)),) = give(*a).items()
+            every = [first, *np.hstack(rest)]
+            every[i] *= 1 + 1e-6
+            if key == "two_gate_h":
+                every[1:] = tuple(every[1:8]), tuple(every[8:])
+            return {key: tuple(every)}
+
+        with monkeypatch.context() as m:
+            m.setattr(_fast, build, slip)
+            got = {
+                k: rates(package_rhs(CASES[k], "native"), CASES[k])
+                for k in names
+            }
+        if not apart(got, {k: package_rates("native")[k] for k in names}):
+            unseen.append(i)
+    assert unseen == []
 
 
 def test_a_spike_lost_or_late_is_seen():
