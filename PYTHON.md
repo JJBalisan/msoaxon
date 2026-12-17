@@ -151,7 +151,9 @@ constants must be finite, and compartments (and `n_seg`) whole numbers, of any
 type: `3.0` and `np.int64(3)` are `3`. `inf` (not `-inf`) stays allowed where it
 has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
 (never), `max_step` (no limit) and `klt_lambda` (a uniform density). What a
-stimulus ignores is not checked, such as `start` and `stop` with `Events`.
+stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
+searches, scans and measures check their delays, frequencies, tolerances and
+drive before their first run; there `ceiling` may be `inf` too.
 
 ## Agreement contract
 
