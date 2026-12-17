@@ -629,6 +629,16 @@ uv pip install --find-links wheels msoaxon-fast
 (use `uv sync --inexact`). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
 
+**From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
+--sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_fast-X.Y.Z.tar.gz`.
+Installing both compiles the crate, for a platform without a wheel; it needs
+cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
+`sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
+and runs msoaxon's tests from its unpacked package on 3.14.
+msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
+prototypes or the workflows. Tests marked `repository` need such files, or the
+git history, and skip there. Neither package is on a release or on PyPI.
+
 **On PyPI (prepared, not yet enabled).** The `publish` job in
 `.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
 publishing after a `v*` tag builds them, but it is skipped until the
@@ -724,9 +734,12 @@ two-compartment port (#108, timings under "Native mode").
 `tests/test_fast.py` compares the two right-hand sides on sampled states across
 every covered configuration (to 1e-12 relative, and bit for bit on
 darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
-every mode. CI runs the suite without the extension (the fallback) on Linux and
-macOS, and with it, where the default is `"native"`, on both and on Windows and
-linux-aarch64 (`pytest-fast`), which also prints the self-check.
+every mode. CI runs the suite without the extension (the fallback) on Linux,
+Windows and macOS, and with it, where the default is `"native"`, on the same
+three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
+pull request runs on the Macs only if it changes the crate, the locked
+dependencies or one of the few other files that `changes` in
+`.github/workflows/test.yml` lists; main's own runs always include them.
 
 ### Native mode: the BDF integrator in Rust
 

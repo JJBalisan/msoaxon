@@ -1,8 +1,10 @@
 > **Frozen snapshot.** Written against `cfe0ec8` (PR #100, 25 Oct 2026) with
 > diffsol 0.18.0 and rustc 1.99.1. CI does not build it and nothing promises
 > it still builds; `rust/src/integrate.rs` is the source of truth and
-> `src/pattern.rs` is a copy that will drift. New measurements belong in
-> `../diffsol-real`.
+> `src/pattern.rs` is a copy that will drift. The
+> measurements on the real model were in
+> [`diffsol-real`](https://github.com/JJBalisan/msoaxon/tree/bb25be1e31accb13250c7d61a248de2909323a6c/prototype/diffsol-real),
+> since removed.
 
 # diffsol 0.18 probe for `_solve._segment` (Phase 0, lane A, issue #28)
 

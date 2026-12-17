@@ -34,6 +34,7 @@ def prints(node):
 
 # One result per test: without Rust a whole example takes 20 s or more, and a
 # test may take 30 (check_durations.py).
+@pytest.mark.repository("docs/")
 @pytest.mark.parametrize("number", range(4))
 @pytest.mark.parametrize("example", [quickstart, readme])
 def test_an_example_prints_what_its_page_shows(
@@ -54,6 +55,7 @@ def test_an_example_prints_what_its_page_shows(
     assert drawn == (["first_spike.png"] if example is quickstart else [])
 
 
+@pytest.mark.repository("docs/")
 def test_the_quickstarts_page_and_file_have_the_same_code():
     code, _ = quickstart()
     page = "".join(blocks("docs/quickstart.md", "python"))

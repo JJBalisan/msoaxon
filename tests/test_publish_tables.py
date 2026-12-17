@@ -74,6 +74,7 @@ def test_refuses_a_mode_that_cannot_run(pt, tmp_path, monkeypatch):
     assert not (out / "provenance.json").exists()
 
 
+@pytest.mark.repository("its git history")
 def test_child_warning_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     """The warning itself stops the child, before it can finish."""
     child = _child(
@@ -93,6 +94,7 @@ def test_child_warning_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     assert "child finished" not in log  # and raised
 
 
+@pytest.mark.repository("its git history")
 def test_printed_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     """A fallback that is only logged, exit status 0, still fails it."""
     child = _child(tmp_path, f"print({FALLBACK!r}, file=sys.stderr)\n")
@@ -106,6 +108,7 @@ def test_printed_fallback_fails_the_run(pt, tmp_path, monkeypatch):
     assert rec["mode_ran"] == "exact"
 
 
+@pytest.mark.repository("its git history")
 def test_native_run_records_mode_and_absolute_paths(pt, tmp_path, monkeypatch):
     child = _child(tmp_path, "")
     monkeypatch.setattr(pt, "TABLES", {"t": str(child)})

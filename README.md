@@ -56,6 +56,10 @@ uv sync --extra fast     # also builds the Rust extension (needs cargo)
 uv run pytest            # the tests, in parallel
 ```
 
+These steps are for a checkout of the repository. The source package has no
+`rust/`, so `uv sync` fails there; install it with `uv pip install .`, without
+the Rust extension.
+
 With the extension installed, runs use native mode by default: the whole
 integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
 then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
