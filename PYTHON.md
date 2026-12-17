@@ -35,6 +35,13 @@ a pull request or a push CI leaves it out (`--skip-exact-equivalence`) and
 hands every argument and default on to its old function and the result back; a
 new public function in those modules needs a row in its table.
 
+`nightly.yml` also runs `scripts/check_published.py`: the scripts behind this
+page's tables in native mode, each number against the one printed here (#28). It
+fails on a number outside the tolerance approved for it and lists those that
+would print differently. It takes about 7 minutes with two workers; `--reuse`
+compares the results of an earlier run again. Numbers in the running text are
+not checked.
+
 | MATLAB | Python |
 |---|---|
 | `Constants.m` → `Area.mat`, `Fractions.mat` | `msoaxon/constants.py` (computed on import) |

@@ -44,6 +44,43 @@ jobs:
         env:
           MPLBACKEND: Agg
 
+  # PYTHON.md's tables against a native run of the scripts behind them, and
+  # benchmark_search.py --check (#28, exit conditions 2 and 3). It fails on a
+  # number outside the tolerance approved for it (scripts/check_published.py).
+  published:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45  # 7 min with two workers, and the crate's build
+    steps:
+      - uses: actions/checkout@v7
+      # the pinned toolchain and the cache of test.yml's pytest-fast, which
+      # says why; the key is this job's own
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.13"
+      - run: uv sync --locked --extra fast
+      - run: uv run --locked --extra fast scripts/check_published.py --out-dir published
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
+      # the scripts' own output and JSON, to see what moved
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: published
+          path: published
+          retention-days: 14
+
   # The NeuroML export (#86) against the schema and in the EDEN simulator,
   # which compiles each model with gcc. Nowhere else: without the `neuroml`
   # group these tests skip. So a skip fails this job, as does a run without
