@@ -333,47 +333,111 @@ for compartments 1 to 45 except as listed here. Arguments and defaults:
 
 ### NeuroML export (`scripts/export_neuroml.py`)
 
-`uv run scripts/export_neuroml.py --out-dir neuroml` writes the
-two-compartment model at its defaults (`"active-full"`, -68 mV, node 3, or
-`--node 5`) as NeuroML 2.3.1, with LEMS files for rest, a 1000 pA step and
-coincident EPSG pairs of 45 and 50 nS (#86). Every number and every time
-constant's formula is read from `constants.py` and `two.get_params`. The soma
-and the axon compartment are the two segments of one cell. Four rewrites, all
-exact in real arithmetic, fit the model to NeuroML's own types, so that only
-the five time constants need ComponentTypes: Na is two channels (m⁴h and m⁴);
-the frozen z is a factor of the KLT density; the resting currents move into
-the leak's reversal (-62.73 and -89.57 mV at node 3); and g_C is a resistivity
-(166.5 Ω·cm at node 3; 22,900 at node 5, where it is no real cytoplasm's). The
-M current, the axonal KHT, shifted Na midpoints and axonal input are not
-exported. The exporter raises `ValueError` for any field of `TwoCptParams` that
-it does not export and that is not at its default, including one it does not
-know. The exception is the six fields that the model's equations do not use
-(`couple12`, `couple21`, `gTot1`, `gTot2`, `tau1`, `tau2`), which it ignores. It
-also raises where a compartment's leak cannot carry its resting currents, as
-when it has none. A test fails
-when the model gains a field or a setting until the exporter is told about it.
+`uv run scripts/export_neuroml.py --out-dir neuroml` writes the models as
+NeuroML 2.3.1 (#86), one folder per variant (`--variant` picks some): the cell,
+its channels, and LEMS files for rest, a 1000 pA step and pairs of EPSGs below
+and above threshold. The dendritic variant also has one EPSG in each dendrite.
 
-`tests/test_export_neuroml.py` reads the files back and finds `two._rhs` to
-1e-10 at random states, and the model's EPSG. With the `neuroml` dependency
+| Model | Variants |
+|---|---|
+| Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; axonal KLT-to-M substitution (`klt_to_m`) |
+| 45 compartments | default; `SCOTT_2010_NA`; Kv7 deprivation, with two strengths of M |
+| 45 compartments with `with_dendrites()` | the same four |
+
+`GOLDWYN_2019` is a setting of the two-compartment model only. In the Kv7
+variants the AIS has M in place of KLT, its capacitance and leak × 1.5, and the
+rest rebalanced. They are Jing et al. 2025's deprivation changes applied to this
+repository's cell, not a reproduction: their AIS is a much larger compartment
+(14.5 pF). The two differ in M:
+
+| Ending | M in the AIS, total | Density | Source | AIS leak reversal | Rheobase, node 3 |
+|---|---|---|---|---|---|
+| `klt_density` | 88.2 nS | 1.55 nS/µm² | The removed KLT's density, as in `scripts/kv7_deprivation.py` | +292.5 mV | 3763 pA |
+| `jing_21.9nS` | 21.9 nS | 0.385 nS/µm² | Jing et al. 2025, Table 1 | -201.4 mV | 3686 pA |
+
+The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
+without dendrites). The leak reversals follow from rebalancing and are not
+measured values. The two-compartment `klt_to_m` variants only swap the channel.
+Channel shifts, temperatures and a rest that is not uniform are refused.
+
+The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane` or
+`Morphology` that it does not export and that is not at its default, including
+one it does not know. The exception is a list of fields that it ignores, with
+the reason for each in the script: `couple12`, `couple21`, `gTot1`, `gTot2`,
+`tau1` and `tau2`, which the model's equations do not use,
+`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral` and
+`medial`. It also raises where a compartment's leak cannot carry its resting
+currents, as when it has none. A test fails
+when the models gain a field or a setting until the exporter is told about it.
+
+Each compartment is one segment, and every number and every time constant's
+formula is read from the package. The rewrites, all exact in real arithmetic,
+fit the model to NeuroML's own types, so that only time constants need
+ComponentTypes:
+
+- Na is two channels (m⁴h and m⁴), and so is KLT where its z moves (w⁴ and
+  w⁴s, with z = 0.27 + 0.73 s). The two-compartment model's frozen z is a
+  factor of the density.
+- M is the pair of rates behind `uinf` and `tauu`, with 1/0.36 as a fixed Q10.
+- The two-compartment model's resting currents move into the leak's reversal
+  (-62.73 and -89.57 mV at node 3), and its g_C is a resistivity (166.5 Ω·cm at
+  node 3; 22,900 at node 5, where it is no real cytoplasm's).
+- The dendritic cell's axial resistivities carry the model's coupling and are
+  not measured. The model gives each pair of neighbours a conductance of its
+  own, half of each cylinder at 100 Ω·cm. NEURON makes branches that leave one
+  end of the soma share the soma's half, and EDEN 0.2.3 never does, whatever
+  `fractionAlong` says. So the soma gets a millionth of its resistivity, and
+  along each branch the compartments alternately hold the soma's half more
+  (102.2 Ω·cm in the dendrites) and less (97.8). By either simulator's
+  rule every pair then has the model's conductance, to about 2e-8 relative;
+  NEURON's own rounding of the geometry adds about 1e-6.
+
+`tests/test_export_neuroml.py` reads the files back and finds each model's
+`_rhs` at random states (dV/dt to a relative 1e-10 plus 1e-6 mV/ms, the gates'
+rates to 1e-9 plus 1e-9 /ms), and the axial conductances under both simulators'
+rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
-checks the schema and runs the files in EDEN 0.2.3, an independent simulator
+checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
-difference from `mode="exact"` in the axon [mV]:
+difference from `mode="exact"` over all variants and recorded compartments
+[mV]:
 
-| Node, protocol | 1 µs | 0.5 µs | 0.25 µs |
-|---|---|---|---|
-| 3, rest | 0.0013 | 0 | 0.0048 |
-| 3, 1000 pA step | 0.013 | 0.006 | 0.009 |
-| 3, pair of 45 nS, no spike | 0.26 | 0.13 | 0.07 |
-| 3, pair of 50 nS, spike | 5.7 | 2.9 | 1.5 |
-| 5, 1000 pA step | 0.011 | 0.005 | 0.008 |
-| 5, pair of 45 nS, spike | 17.5 | 9.2 | 4.9 |
+| Protocol | 1 µs | 0.5 µs |
+|---|---|---|
+| Rest | 0.002 | 0.004 |
+| 1000 pA step | 0.06 | 0.03 |
+| EPSG pairs, no spike | 0.26 | 0.13 |
+| EPSG pairs, spike: soma and dendrites | 0.27 | 0.14 |
+| EPSG pairs, spike: axon, two compartments | 17.9 | 9.4 |
+| EPSG pairs, spike: axon, 45 compartments | 34.7 | 18.3 |
 
-The spikes' differences shrink about in step with the time step, as a
-first-order method's do; they sit on the spike's steep rise. Rest and the step
-do not: they stay under 0.02 mV at every step, but both at node 3, and the step
-at node 5, grow again at 0.25 µs, which is consistent with single-precision
-rounding. The soma's largest is 0.24 mV at 1 µs.
+With EPSGs the differences halve with the time step, as a first-order method's
+do; the large ones sit on the spike's steep rise, which comes late by more at
+each node down the axon. At rest and in the step they need not shrink. From 0.5
+to 0.25 µs the rest error grows by more than 0.001 mV at node 3 (default, Scott
+Na and `klt_to_m`), at node 5 with Goldwyn's settings only, and in the
+45-compartment default and Kv7 variants and the dendritic default; the step
+error at node 3 and node 5 (default and `klt_to_m`), node 3 with Scott Na, and
+in the 45-compartment default and `jing_21.9nS`. That is consistent with
+single-precision rounding. In single precision forward Euler on the model's own
+right-hand side shows the same in the step (two and 45 compartments) and at
+rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
+off at 0.25 µs.
+
+NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
+by hand for every variant, is within 0.02 mV of `mode="exact"`, except for the
+45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
+(`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
+of 1e-10 they are 0.011 and 0.009 mV.
+
+On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
+fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
+EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
+container.
+
+The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
+from the steady state; the comparisons start both at the steady state. The
+package's own start differs from it by up to 0.3 mV while it settles.
 
 ### Stimuli
 
