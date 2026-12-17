@@ -67,8 +67,8 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
-| `msoaxon/_fast.py` | the optional Rust right-hand side: mode selection, self-check, `DriftWarning` |
-| `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): `multi._rhs` and `two._rhs` in Rust |
+| `msoaxon/_fast.py` | the optional Rust extension: mode selection, self-check, `DriftWarning` |
+| `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
 
 ## The new API
 
@@ -549,8 +549,8 @@ uv sync                     # numpy only: no Rust toolchain needed
 
 **Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
-platform covers Python 3.11-3.13). Download the one for your machine, or all of
-them, from the release's assets and install it next to `uv sync`:
+platform covers Python 3.11 and later). Download the one for your machine, or
+all of them, from the release's assets and install it next to `uv sync`:
 
 ```bash
 gh release download vX.Y.Z -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
