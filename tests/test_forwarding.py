@@ -13,6 +13,7 @@ exact_equivalence) by nightly.yml.
 
 import dataclasses
 import inspect
+import itertools
 from typing import Any
 from unittest.mock import sentinel
 
@@ -41,6 +42,7 @@ HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
 
 MORPH = multi.with_axon(ais_start=4.0)
 KNOBS = {"soma_na_vhalf": -70.0}
+KNOBBED = multi.membrane(-68.0, **KNOBS)
 
 
 class SameMembrane:
@@ -86,12 +88,36 @@ CELLS = {
 }
 
 
+# one field at a time off its default
+for kind, field, value, kw in [
+    ("multi", "v0", -62.0, {}),
+    ("multi", "node", 4, {}),
+    ("multi", "model_type", "passive", {"model_type": "passive"}),
+    ("multi", "morph", MORPH, {"morph": MORPH}),
+    ("multi", "membrane", KNOBS, {"mem": SameMembrane(KNOBBED)}),
+    ("multi", "tol", 1e-6, {"tol": 1e-6}),
+    ("two", "v0", -62.0, {}),
+    ("two", "node", 5, {}),
+    ("two", "model_type", "passive", {"model_type": "passive"}),
+    ("two", "params", {"gC": 56.4}, {"gC": 56.4}),
+    ("two", "tol", 1e-6, {"tol": 1e-6}),
+]:
+    default, (_, v0, node), old_kw = CELLS[kind]
+    site = {"v0": v0, "node": node} | {field: value}
+    CELLS[f"{kind} {field}"] = (
+        dataclasses.replace(default, **{field: value}),
+        (kind, site["v0"], site["node"]),
+        {**old_kw, **kw},
+    )
+
+
 @dataclasses.dataclass
 class Row:
     """How one new name calls its old function."""
 
     old: str
-    params: str  # the new signature; "*" and "**" as in a def
+    params: str
+    """The new signature, "*" and "**" as in a def; then what goes in the **."""
     to: dict[str, str | None] = dataclasses.field(default_factory=dict)
     """New parameter -> old one, where the names differ; None: not sent."""
     defaults: dict[str, Any] = dataclasses.field(default_factory=dict)
@@ -101,8 +127,8 @@ class Row:
     result: type | None = None  # None: the old result itself
     fields: str = ""  # the result's, in the order the old function has them
     raw: type = tuple  # what the old function returns: tuple or dict
-    left_out: dict[str, Any] = dataclasses.field(default_factory=dict)
-    """Result fields that differ when the optional parameters are left out."""
+    only_if: dict[str, str] = dataclasses.field(default_factory=dict)
+    """Result field -> the option without which it is None."""
     cells: str = "multi two"
     spread: bool = True  # an old ** takes the model keywords one by one
 
@@ -110,7 +136,8 @@ class Row:
 TABLE = {
     "msoaxon.run": Row(
         "_dispatch.run_model",
-        "cell stim start stop amp t_end * input_node syn input_node2 **",
+        "cell stim start stop amp t_end * input_node syn input_node2 ** "
+        "max_step stop_on_spike stop_when_settled",
         to={"amp": "I"},
         defaults={"input_node": 1},
     ),
@@ -136,7 +163,7 @@ TABLE = {
         fields="amplitude distinct peak_above_rest t_spike t_inflection "
         "v_inflection trace",
         raw=dict,
-        left_out={"trace": None},
+        only_if={"trace": "with_trace"},
     ),
     "measure.passive_response": Row(
         "measure.passive_step",
@@ -240,18 +267,21 @@ TABLE = {
     ),
     "coincidence.bilateral_spike_probability": Row(
         "coincidence.bilateral_probability",
-        "cell delays * n_trials repeats seed workers executor criterion **",
+        "cell delays * n_trials repeats seed workers executor criterion ** "
+        "n g g_sd jitter release_p nodes tau rate duration t0",
     ),
     "coincidence.fibre_window": Row(
         "coincidence.fibre_window_trials",
-        "cell delays * n_fibres jitter n_trials repeats **",
+        "cell delays * n_fibres jitter n_trials repeats ** seed workers "
+        "executor criterion g g_sd release_p nodes tau rate duration t0",
         result=co.FibreWindow,
         fields="probability summaries",
         spread=False,
     ),
     "coincidence.itd_tuning": Row(
         "coincidence.itd_sweep",
-        "cell itds * n_trials n_syn release_p g jitter **",
+        "cell itds * n_trials n_syn release_p g jitter ** seed workers "
+        "executor criterion g_sd nodes tau rate duration t0",
         result=co.ItdTuning,
         fields="probability summary",
         spread=False,
@@ -291,7 +321,7 @@ TABLE = {
     ),
     "resonance.subthreshold_resonance_scan": Row(
         "resonance.subthreshold",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** amp settle cycles",
         defaults={"freqs": None},
         sent={"freqs": R.IMPEDANCE_FREQS},
         result=R.SubthresholdResonance,
@@ -300,7 +330,7 @@ TABLE = {
     ),
     "resonance.spike_resonance_scan": Row(
         "resonance.spike_resonance",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
         defaults={"freqs": None},
         sent={"freqs": R.SINE_FREQS},
         result=R.ThresholdResonance,
@@ -309,7 +339,7 @@ TABLE = {
     ),
     "resonance.epsg_resonance_scan": Row(
         "resonance.epsg_resonance",
-        "cell * freqs workers executor n_fine **",
+        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
         to={"freqs": "rates"},
         defaults={"freqs": None},
         sent={"freqs": R.EPSG_RATES},
@@ -327,7 +357,11 @@ CASES = [
     (name, cell)
     for name, row in TABLE.items()
     for cell in (
-        [c for c in CELLS if c.split("-")[0] in row.cells.split()]
+        [
+            c
+            for c in ("multi", "two", "multi-set", "two-set")
+            if c.split("-")[0] in row.cells.split()
+        ]
         if "cell" in row.params.split()
         else [None]
     )
@@ -415,57 +449,154 @@ def expected(row, cell, given):
     return want
 
 
-def check(name, cell, spied, optional):
-    """Calls a new name with a marker per argument; checks the old call."""
+class Falsy:
+    """A marker like mock.sentinel's, but false: `x or default` drops it."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        return f"Falsy({self.name})"
+
+
+def marker(name, default, truth):
+    """Returns the value to pass for an argument: a bool for a bool."""
+    if isinstance(default, bool):
+        return truth
+    if truth or name == "morph":  # a Morphology is never false
+        return getattr(sentinel, name)
+    return Falsy(name)
+
+
+def spread_names(name):
+    """Returns the words of Row.params, and an unknown keyword for a **."""
+    names = TABLE[name].params.split()
+    return names + ["further"] * ("**" in names)
+
+
+def choices(options):
+    """Yields each one of options alone, each two, all but each, and all.
+
+    So a fault shows that depends on another option being given or not.
+    """
+    n = len(options)
+    for k in sorted({1, 2, n - 1, n} & set(range(1, n + 1))):
+        yield from itertools.combinations(options, k)
+
+
+def check(name, cell, spied, options=(), truth=True):
+    """Calls a new name with a marker per argument; checks the old call.
+
+    options are the optional arguments to pass; truth says whether the
+    markers, the old result's too, are true.
+    """
     row, (calls, results), new = TABLE[name], spied, resolve(name)
-    names = row.params.split()
+    names = spread_names(name)
     defaults = {k: p.default for k, p in parameters(new).items()}
     given = {
-        k: getattr(sentinel, k)
+        k: marker(k, defaults.get(k), truth)
         for k in names
         if k not in ("cell", "*", "**")
-        and (optional or defaults[k] is inspect.Parameter.empty)
+        and (k in options or defaults.get(k) is inspect.Parameter.empty)
     }
-    if optional and "**" in names:
-        given["further"] = sentinel.further
     values = {**given, "cell": cell and CELLS[cell][0]}
     n = names.index("*") if "*" in names else len(names)
-    args = [values[k] for k in names[:n] if k in values and k != "**"]
-    kw = {k: v for k, v in given.items() if k not in names[:n]}
+    first = list(itertools.takewhile(values.__contains__, names[:n]))
+    args = [values.pop(k) for k in first]
+    kw = {k: v for k, v in values.items() if k in given}
 
-    fields = {k: getattr(sentinel, f"old_{k}") for k in row.fields.split()}
-    raw = sentinel.old_result
+    fields = {k: marker(f"old_{k}", None, truth) for k in row.fields.split()}
+    raw = marker("old_result", None, truth)
     if row.result:
         raw = fields if row.raw is dict else tuple(fields.values())
     results[row.old] = raw
+    calls.clear()
     got = new(*args, **kw)
-    assert calls == [(row.old, expected(row, cell, given))]
+    assert calls == [(row.old, expected(row, cell, given))], list(given)
     if row.result is None:
         assert got is raw
         return
     assert type(got) is row.result and got._fields == tuple(fields)
-    want = fields if optional else {**fields, **row.left_out}
-    assert got._asdict() == want
+    off = {
+        k: None for k, option in row.only_if.items() if not given.get(option)
+    }
+    assert got._asdict() == {**fields, **off}
 
 
+def optional(name):
+    """Returns a new name's optional arguments, those for its ** too."""
+    empty = inspect.Parameter.empty
+    required = {
+        k for k, p in parameters(resolve(name)).items() if p.default is empty
+    }
+    return [
+        k
+        for k in spread_names(name)
+        if k not in required and k not in ("*", "**")
+    ]
+
+
+@pytest.fixture(params=[None, "native", "exact"])
+def environment(request, monkeypatch):
+    """MSOAXON_MODE unset and set: the new names must not look at it."""
+    if request.param is None:
+        monkeypatch.delenv("MSOAXON_MODE", raising=False)
+    else:
+        monkeypatch.setenv("MSOAXON_MODE", request.param)
+
+
+@pytest.mark.usefixtures("environment")
 @pytest.mark.parametrize(("name", "cell"), CASES)
 def test_every_argument_reaches_the_old_function(name, cell, spied):
-    check(name, cell, spied, optional=True)
+    for options in choices(optional(name)):
+        check(name, cell, spied, options)
+        check(name, cell, spied, options, truth=False)
 
 
+@pytest.mark.usefixtures("environment")
 @pytest.mark.parametrize(("name", "cell"), CASES)
 def test_left_out_arguments_get_the_old_defaults(name, cell, spied):
-    check(name, cell, spied, optional=False)
+    check(name, cell, spied)
+    check(name, cell, spied, truth=False)
+
+
+@pytest.mark.parametrize(
+    "name", [k for k, row in TABLE.items() if "cell" in row.params.split()]
+)
+def test_each_cell_field_alone_reaches_the_old_function(name, spied):
+    for cell in (c for c in CELLS if c.split()[0] in TABLE[name].cells.split()):
+        check(name, cell, spied)
+        check(name, cell, spied, optional(name))
+
+
+@pytest.mark.parametrize(
+    "name", [k for k, row in TABLE.items() if row.result is None]
+)
+def test_none_comes_back_as_none(name, spied):
+    row, cell = TABLE[name], TABLE[name].cells.split()[0]
+    required = {
+        k: CELLS[cell][0] if k == "cell" else getattr(sentinel, k)
+        for k, p in parameters(resolve(name)).items()
+        if p.default is inspect.Parameter.empty
+    }
+    spied[1][row.old] = None
+    assert resolve(name)(**required) is None
 
 
 @pytest.mark.parametrize("name", TABLE)
 def test_signature(name):
     row, new = TABLE[name], resolve(name)
     assert _deprecate.RENAMED[row.old] == name
-    assert spelled(new) == row.params
+    named, stars, _ = row.params.partition("**")
+    assert spelled(new) == named + stars
     old = {k: p.default for k, p in parameters(OLD[row.old]).items()}
     for k, p in parameters(new).items():
-        if k != "cell":
+        if k == "cell":
+            assert p.default is inspect.Parameter.empty
+        else:
             assert p.default == row.defaults.get(k, old.get(row.to.get(k, k)))
 
 
