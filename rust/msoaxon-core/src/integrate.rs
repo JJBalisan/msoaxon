@@ -566,7 +566,8 @@ pub fn tree_lu_fallbacks() -> usize {
 /// The structure of I - cJ read off its pattern, and one factorisation.
 struct Tree {
     n: usize,
-    /// Gates per compartment: 6, or 7 with the M gate.
+    /// Gates per compartment: 6, and one more for each of the M gate and the
+    /// slow h gate.
     ng: usize,
     /// The V tree: every node's parent (ROOT for a root) and a
     /// breadth-first order (every parent before its children).
@@ -588,13 +589,13 @@ struct Tree {
 
 impl Tree {
     /// Reads the structure off `a`'s pattern: None unless it is exactly
-    /// msoaxon's (`core::tree_jac_sparsity` of a forest with 6 or 7
+    /// msoaxon's (`core::tree_jac_sparsity` of a forest with 6 to 8
     /// gates, every diagonal stored), every stored entry accounted for
     /// once.
     fn new(a: M) -> Option<Self> {
-        // 6 first: a state length that both divide is tried as msoaxon's
-        // own layout before the M gate's
-        Self::with_gates(a.clone(), 6).or_else(|| Self::with_gates(a, 7))
+        // 6 first: a state length that several divide is tried as msoaxon's
+        // own layout before the optional gates'
+        (6..=8).find_map(|ng| Self::with_gates(a.clone(), ng))
     }
 
     fn with_gates(a: M, ng: usize) -> Option<Self> {
@@ -2061,6 +2062,29 @@ mod tests {
             assert!(!used_faer, "fell back at c = {c}");
             assert!(rel_diff(&tree, &faer) < 1e-12, "c = {c}");
             assert!(rel_diff(&tree_t, &faer_t) < 1e-12, "c = {c}: transposed");
+        }
+    }
+
+    #[test]
+    fn the_tree_solve_takes_the_slow_h_gate_and_matches_faer() {
+        // 8 or, with the M gate too, 9 blocks (#248)
+        use crate::core::StimSpec;
+        use crate::two_gate_h::tests::{khurana, multi_cells, multi_state};
+        for (name, p, gates) in multi_cells() {
+            let rhs = MultiRhs::new(p, &StimSpec::default()).unwrap();
+            let rhs = rhs.with_two_gate_h(Some(khurana()));
+            let x = multi_state(&rhs);
+            for c in [1e-4, 1e-2, 0.3] {
+                let op = newton_matrix(rhs.clone(), &x, 1.0, c, &[]);
+                let mut lu = TreeLu::default();
+                lu.set_sparsity(&op);
+                let tree = lu.tree.as_ref().expect("the pattern is a tree");
+                assert_eq!((tree.n, tree.ng), (45, gates), "{name}");
+                let ([tree, faer, tree_t, faer_t], used_faer) = both_solves(&op);
+                assert!(!used_faer, "{name}: fell back at c = {c}");
+                assert!(rel_diff(&tree, &faer) < 1e-12, "{name}, c = {c}");
+                assert!(rel_diff(&tree_t, &faer_t) < 1e-12, "{name}, c = {c}");
+            }
         }
     }
 

@@ -17,6 +17,15 @@ pub mod consts;
 #[cfg_attr(test, allow(dead_code))]
 #[path = "../../../rust/msoaxon-core/src/core.rs"]
 pub mod core;
+// two_gate_h.rs's own tests need two.rs, which is not used here
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../rust/msoaxon-core/src/two.rs"]
+mod two;
+// core.rs needs it for its second h gate, which stays off here
+#[allow(dead_code)]
+#[path = "../../../rust/msoaxon-core/src/two_gate_h.rs"]
+mod two_gate_h;
 
 use std::cell::Cell;
 use std::collections::HashMap;
