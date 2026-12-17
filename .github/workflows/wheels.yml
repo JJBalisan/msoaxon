@@ -69,6 +69,8 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
+      # local files, as a developer's checkout has: they must stay out
+      - run: touch tests/local.env scripts/local.csv msoaxon/local.json
       - run: uv build --sdist --out-dir dist
       - run: uv build --sdist --out-dir dist rust
       # outside the checkout, so that only the packages can be found; the
@@ -82,11 +84,14 @@ jobs:
           for source in "${sources[@]}"; do
             tar -tzf "$source" | grep -x '[^/]*/LICENSE' || { echo "no licence in $source" >&2; exit 1; }
           done
-          # what msoaxon's holds, and nothing else of the repository
-          holds=$(tar -tzf dist/msoaxon-*.tar.gz | cut -d/ -f2 | sort -u | xargs)
-          want=".gitignore CHANGELOG.md LICENSE PKG-INFO README.md msoaxon pyproject.toml scripts tests"
-          [ "$holds" = "$(tr ' ' '\n' <<< "$want" | sort | xargs)" ] || { echo "it holds $holds" >&2; exit 1; }
-          if tar -tzf dist/msoaxon-*.tar.gz | grep -x '[^/]*/tests/ci.sh'; then exit 1; fi
+          # msoaxon's holds these files of the repository, and no others
+          {
+            echo PKG-INFO
+            git ls-files .gitignore CHANGELOG.md LICENSE README.md pyproject.toml \
+              msoaxon scripts tests ':!tests/ci.sh'
+          } | LC_ALL=C sort > "$RUNNER_TEMP/want.txt"
+          tar -tzf dist/msoaxon-*.tar.gz | cut -d/ -f2- | LC_ALL=C sort |
+            diff "$RUNNER_TEMP/want.txt" - || { echo "< left out, > not wanted" >&2; exit 1; }
           cd "$RUNNER_TEMP"
           tar -xzf "$OLDPWD"/dist/msoaxon-*.tar.gz
           echo "## Installed from the source packages" >> "$GITHUB_STEP_SUMMARY"
@@ -100,6 +105,12 @@ jobs:
           # file fails here until it is marked `repository`
           uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py
           cd msoaxon-*/
+          # the tests have to import the installed package, so its source goes
+          # out of their way; the two must hold the same files
+          mv msoaxon ../msoaxon-source
+          installed=$(../venv-3.14/bin/python -c 'import msoaxon; print(msoaxon.__path__[0])')
+          case "$installed" in */site-packages/msoaxon) ;; *) echo "imported $installed" >&2; exit 1;; esac
+          diff -r -x __pycache__ ../msoaxon-source "$installed"
           ../venv-3.14/bin/python -m pytest -q -rs -m "not slow" --skip-exact-equivalence
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/target

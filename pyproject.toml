@@ -35,9 +35,20 @@ build-backend = "hatchling.build"
 packages = ["msoaxon"]
 
 # The source package: no MATLAB files, prototypes, crate or workflows. Hatchling
-# adds pyproject.toml, the licence and .gitignore itself.
+# adds pyproject.toml, the licence and .gitignore itself. By kind of file, so
+# that a local one is not packed; the sdist job of wheels.yml compares the list
+# with git's.
 [tool.hatch.build.targets.sdist]
-include = ["/msoaxon", "/scripts", "/tests", "/README.md", "/CHANGELOG.md"]
+include = [
+  "/msoaxon/**/*.py",
+  "/msoaxon/data/*.json",
+  "/msoaxon/msoaxon.mplstyle",
+  "/scripts/*.py",
+  "/tests/**/*.py",
+  "/tests/**/*.json",
+  "/README.md",
+  "/CHANGELOG.md",
+]
 exclude = ["/tests/ci.sh"]  # the workflows as a local script
 
 [tool.pytest.ini_options]
