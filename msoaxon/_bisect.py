@@ -329,6 +329,28 @@ class FiresWithoutInputError(ValueError):
     """The cell fires with no input, so no smallest firing input exists."""
 
 
+def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
+    """Raises FiresWithoutInputError if the cell fires before its input.
+
+    No run's spike test looks there (the stretch is solved once, with no
+    input, and shared by every probe), so a search would answer for the
+    cell as that spike left it (#280).
+
+    Args:
+        peak: The largest axon - soma before the first onset [mV].
+        criterion: The spike criterion [mV].
+        onset: The first onset [ms].
+    """
+    if peak >= criterion:
+        raise FiresWithoutInputError(
+            "the cell fires with no input: before the input starts, at "
+            f"t = {onset:g} ms, axon - soma has already reached {peak:.4g} "
+            f"mV (the criterion is {criterion:.4g} mV), so there is no "
+            "smallest input that fires. v0 is not a resting potential of "
+            "this cell, or the cell is spontaneously active. " + REST_HINT
+        )
+
+
 def _check_quiet(spiked_at_zero: bool) -> None:
     """Raises FiresWithoutInputError if the run at zero input spiked."""
     if spiked_at_zero:
