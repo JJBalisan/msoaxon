@@ -618,6 +618,7 @@ class Slotted(multi.Morphology):
 def test_a_subclass_with_a_slot_for_applied_keeps_it(how):
     a = multi.membrane(-68.0, ais_cap_scale=1.5).morph
     fields = {f.name: getattr(a, f.name) for f in dataclasses.fields(a)}
+    fields["key"] = "lumped"  # says nothing of the scale
     assert how(Slotted(**fields)).applied == a.applied
 
 
