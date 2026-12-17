@@ -21,10 +21,10 @@ uv run pytest            # the tests, in parallel
 With the extension installed, runs use native mode by default: the whole
 integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
 then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
-reference (exact mode) runs. The two agree within the solver tolerance, with the
-few exceptions that PYTHON.md lists under "Native mode", where it also explains
-how to choose a mode. To install a prebuilt wheel from a GitHub release instead
-of using cargo, see "Fast mode" there.
+reference (exact mode) runs. The two agree closely, but not digit for digit:
+PYTHON.md gives the limits, the measured differences and the exceptions under
+"Native mode". How to choose a mode, and how to install a prebuilt wheel from a
+GitHub release instead of using cargo, is under "Fast mode" there.
 
 | Script | Produces |
 |---|---|
