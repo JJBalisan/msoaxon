@@ -1,16 +1,56 @@
-# Comparison of 2-compartment and multi-compartment MSO axon models
+# msoaxon
 
-This repo compares two models of the axon of a medial superior olive (MSO)
-neuron: the 45-compartment model of Lehnert et al. 2014 (`msoAxon.m`) and the
-two-compartment model of Goldwyn et al. 2019 (`TwoCpt.m`). Both are run on the
-same stimuli (steps, ramps, sines, EPSGs and EPSG pairs) to compare their
-spiking thresholds. The comparison began in 2019 as MATLAB code. In 2026 it was
-ported to Python, the `msoaxon` package, which is now the reference: its
-results are pinned by the golden traces in `tests/`. The `.m` files stay as the
-history. [PYTHON.md](PYTHON.md) has the details: validation, the Rust modes,
-calibration presets, the somatic spike, the coincidence window and benchmarks.
+Simulate the axon of a neuron that compares the timing of sounds at the two
+ears: a principal cell of the medial superior olive (MSO).
 
-## Quick start
+Use it to ask: how much input makes this cell fire? How closely must two inputs
+coincide? What changes if the axon or its ion channels change?
+
+It holds two models based on published work: one with 45 compartments (after
+Lehnert et al. 2014) and one with two (after Goldwyn et al. 2019). You can run
+both on the same stimuli (steps, ramps, sines, EPSGs and EPSG pairs) and compare
+their spiking thresholds.
+
+```bash
+git clone https://github.com/JJBalisan/msoaxon
+cd msoaxon
+uv sync                        # needs uv: https://docs.astral.sh/uv
+uv run docs/quickstart.py      # a first spike and some thresholds
+```
+
+```python
+from msoaxon import Multi, coincidence, multi, somatic
+
+cell = Multi()  # the 45-compartment model
+# the smallest current step that fires it
+print(f"{somatic.rheobase_current(cell):.0f} pA")
+# two synaptic inputs at the same time: how strong must each one be?
+print(f"{coincidence.coincident_threshold(cell, 0.0):.1f} nS")
+# with inputs 3% stronger than that: the window in which they fire it. Either
+# input may come first, by up to half of it (about 100 µs)
+print(f"{1000 * coincidence.coincidence_window(cell, 0.03).width:.0f} µs")
+
+# the same cell with an axon initial segment of 30 µm instead of 20 µm, and the
+# leak adjusted so that it still rests at -68 mV
+long_ais = Multi(
+    morph=multi.with_axon(ais_length=30), membrane={"rebalance_rest": True}
+)
+print(f"{somatic.rheobase_current(long_ais):.0f} pA")
+```
+
+```text
+3784 pA
+48.0 nS
+201 µs
+2956 pA
+```
+
+The [quickstart](docs/quickstart.md) goes through a first spike, the thresholds
+and a changed cell step by step; you need no Python experience.
+[PYTHON.md](PYTHON.md) has the details: validation, the Rust modes, calibration
+presets, the somatic spike, the coincidence window and benchmarks.
+
+## Installing and testing
 
 ```bash
 uv sync                  # numpy/scipy only
@@ -42,7 +82,11 @@ GitHub release instead of using cargo, is under "Fast mode" there.
 
 ## The MATLAB files
 
-They are unchanged from 2019 and no longer have to match the Python.
+The comparison of the two models began in 2019 as MATLAB code (`msoAxon.m` and
+`TwoCpt.m`). In 2026 it was ported to Python, the `msoaxon` package, which is
+now the reference: its results are pinned by the golden traces in `tests/`. The
+MATLAB files stay as the history. They are unchanged from 2019 and no longer
+have to match the Python.
 
 | File | What it did | Python |
 |---|---|---|
