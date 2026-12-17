@@ -84,6 +84,8 @@ MEMBRANES: dict[str, Kw] = {
     "ih-density": {"ih_density_scale": 2.0, **REST},
     "ih-vhalf": {"ih_vhalf": -70.0, **REST},
     "ih-tau": {"ih_tau_scale": 0.1, **REST},
+    "baumann-2013-ventral-h": dict(multi.BAUMANN_2013_VENTRAL_H),
+    "khurana-2012-h": dict(multi.KHURANA_2012_H),
     "na-act-vhalf": {"na_act_vhalf": -48.0, **REST},
     "na-act-slope": {"na_act_slope": 9.0, **REST},
     "25 C": {"temperature": 25.0, **REST},
@@ -199,6 +201,8 @@ PARAMS: dict[str, Kw] = {
     "couplings": {"couple12": 0.8, "couple21": 0.4, "area_ratio": 0.02},
     "klt shares": {"klt1": 0.3, "klt2": 0.4},
     "h shares": {"h1": 0.1, "h2": 0.4},
+    "baumann-2013-ventral-h": dict(two.BAUMANN_2013_VENTRAL_H),
+    "khurana-2012-h": dict(two.KHURANA_2012_H),
     "na1": {"na1": 0.002},
     "gna2": {"gNa2": 60.0},
     "gkht": {"gKHT": 300.0},
@@ -233,6 +237,8 @@ RUN_KW: dict[str, Kw] = {
     "max-step": {"max_step": 0.05},
     "stops on the spike": {"stop_on_spike": 10.0},
 }
+# #246's h presets, under these names in both models
+WHOLE_CELL_H = ("baumann-2013-ventral-h", "khurana-2012-h")
 
 
 def _multi() -> dict[str, Case]:
@@ -242,7 +248,13 @@ def _multi() -> dict[str, Case]:
         MEMBRANES.items(), (("pair", PAIR), ("weak", WEAK))
     ):
         out[f"membrane/{name}/{size}"] = Case("multi", stim, knobs)
-    for name in ("ih-density", "ih-vhalf", "ih-tau", "every gate knob"):
+    for name in (
+        "ih-density",
+        "ih-vhalf",
+        "ih-tau",
+        *WHOLE_CELL_H,
+        "every gate knob",
+    ):
         out[f"membrane/{name}/hyper"] = Case("multi", HYPER, MEMBRANES[name])
     for name, (v0, knobs) in RESTS.items():
         out[f"membrane/{name}"] = Case("multi", PAIR, knobs, v0=v0)
@@ -277,7 +289,8 @@ def _two() -> dict[str, Case]:
     ):
         out[f"params/{name}/{size}"] = Case("two", stim, knobs)
     out["params/gkht/strong"] = Case("two", STRONG, PARAMS["gkht"])
-    out["params/h shares/hyper"] = Case("two", HYPER, PARAMS["h shares"])
+    for name in ("h shares", *WHOLE_CELL_H):
+        out[f"params/{name}/hyper"] = Case("two", HYPER, PARAMS[name])
     out["params/h2/into the axon"] = Case(
         *("two", ("step", 5.0, 10.0, -2000.0)),
         # so loosely coupled that the axon's own Ih shows
@@ -329,8 +342,8 @@ def cases() -> dict[str, Case]:
         {f"multi/{k}": v for k, v in _multi().items()}
         | {f"two/{k}": v for k, v in _two().items()}
         | _both()
-        # The settings of #246 (the h and KHT presets) and #248 (two-gate h,
-        # the h reversal, Khurana et al. 2011) go here once they are on main:
+        # The settings of #246's KHT presets and #248 (two-gate h, the h
+        # reversal, Khurana et al. 2011) go here once they are on main:
         # test_every_setting_has_a_case names those that are missing.
     )
 
@@ -513,18 +526,31 @@ def problems(name: str, value: Any) -> list[str]:
 # --- what a name stands for -------------------------------------------------
 
 
+# Fields that Event, a cell or a source got after the file was recorded, as
+# (class name, field): the value, written out, that gives what the class did
+# before. A new field changes the fingerprint of everything that holds its
+# class, so check() and the recorder refuse the file until the field is here.
+# It is then left out while it has that value, and the recorded values stay.
+# A later change of its default, or of any other, shows in the fingerprint.
+ADDED_FIELDS: dict[tuple[str, str], Any] = {}
+
+
 def _plain(x: Any) -> Any:
     """x as JSON data, with the settings of the library's classes by name.
 
-    A field that has its default is left out, so that a new field does not
-    change what is there. Nine digits, since a computed setting (a jittered
-    onset, say) may differ in its last one between platforms.
+    Every field is there with its value, also one left at its default, but for
+    ADDED_FIELDS. Nine digits, since a computed setting (a jittered onset,
+    say) may differ in its last one between platforms.
     """
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
-        fields = {f.name: f for f in dataclasses.fields(x)}
-        given = {k: _plain(getattr(x, k)) for k in fields}
-        default = {k: _plain(f.default) for k, f in fields.items()}
-        return {k: v for k, v in given.items() if v != default[k]}
+        given = {f.name: getattr(x, f.name) for f in dataclasses.fields(x)}
+        new = {k: (type(x).__name__, k) for k in given}
+        return {
+            k: _plain(v)
+            for k, v in given.items()
+            if new[k] not in ADDED_FIELDS
+            or _plain(v) != _plain(ADDED_FIELDS[new[k]])
+        }
     if isinstance(x, dict):
         return {str(k): _plain(v) for k, v in x.items()}
     if isinstance(x, tuple | list | np.ndarray):

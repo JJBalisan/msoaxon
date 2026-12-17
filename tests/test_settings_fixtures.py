@@ -21,7 +21,7 @@ import pytest
 import settings_cases
 import test_parity
 
-from msoaxon import _fast, multi, synaptic, two
+from msoaxon import _fast, models, multi, synaptic, two
 
 FIXTURES = pathlib.Path(__file__).with_name("settings_fixtures.json")
 CASES, SEARCHES = settings_cases.CASES, settings_cases.SEARCHES
@@ -126,7 +126,7 @@ def test_every_setting_has_a_case(of, elsewhere):
 
 
 def numbers(case):
-    """The numbers a case sets, by where; an event's are events/<i>/<field>."""
+    """The keywords a case sets to one number; not an event's or a run's."""
     given = {
         **{f"knobs/{k}": v for k, v in case.knobs.items()},
         **{f"syn/{k}": v for k, v in case.syn.items() if k != "events"},
@@ -139,8 +139,10 @@ def numbers(case):
     }
 
 
-def test_no_case_gives_two_settings_the_same_number():
-    # or swapping the two would change nothing
+def test_no_case_gives_two_keywords_the_same_number():
+    # or swapping the two would change nothing. Only the keywords that are one
+    # number each, of the model, the morphology and SynParams: not an event's
+    # fields, a run's settings, or pairs and lists of numbers
     twice = {}
     for name, case in CASES.items():
         given = numbers(case)
@@ -358,8 +360,8 @@ def blank(name):
 
 
 @pytest.fixture(scope="module")
-def form():
-    """A file that check() accepts, with made-up values."""
+def made_up():
+    """A file with a made-up value for every name."""
     parity = json.loads(test_parity.FIXTURES.read_text(encoding="utf-8"))
     names = [*CASES, *SEARCHES]
     prov = {**parity["provenance"]["P1"], "command": COMMAND, "added": names}
@@ -371,7 +373,19 @@ def form():
     }
 
 
+@pytest.fixture
+def form(made_up, monkeypatch):
+    """A file that check() accepts: it holds every name, so none is awaited.
+
+    The names in AWAITING today do not count here, so that adding one does not
+    change what the tests of the faults below see.
+    """
+    monkeypatch.setattr(settings_cases, "AWAITING", frozenset())
+    return copy.deepcopy(made_up)
+
+
 TRACE_CASE = "multi/events/one"
+INHIBITED = "two/scott-2010-na/inhibited pair [nS]"
 NAN, INF = float("nan"), float("inf")
 
 
@@ -407,22 +421,32 @@ NAN, INF = float("nan"), float("inf")
 )
 def test_a_fault_in_the_file_is_refused(path, value, form):
     check(form)
-    bad = copy.deepcopy(form)
     *to, last = path
-    at = bad
+    at = form
     for key in to:
         at = at[key]
     at[last] = value
     with pytest.raises(AssertionError):
-        check(bad)
+        check(form)
 
 
 @pytest.mark.parametrize("key", ["definitions", "traces"])
 def test_a_missing_case_is_refused(key, form):
-    bad = copy.deepcopy(form)
-    del bad[key][TRACE_CASE]
+    del form[key][TRACE_CASE]
     with pytest.raises(AssertionError):
-        check(bad)
+        check(form)
+
+
+def test_only_an_awaited_name_may_be_missing(form, monkeypatch):
+    monkeypatch.setattr(settings_cases, "AWAITING", frozenset({TRACE_CASE}))
+    with pytest.raises(AssertionError):
+        check(form)  # recorded, and still awaited
+    del form["traces"][TRACE_CASE], form["definitions"][TRACE_CASE]
+    form["provenance"][0]["added"].remove(TRACE_CASE)
+    check(form)
+    monkeypatch.setattr(settings_cases, "AWAITING", frozenset())
+    with pytest.raises(AssertionError):
+        check(form)
 
 
 @pytest.mark.parametrize(
@@ -461,6 +485,63 @@ def test_a_changed_sampling_search_or_preset_is_refused(form, monkeypatch):
     new = dataclasses.replace(case, knobs={**case.knobs, **preset})
     monkeypatch.setitem(CASES, "two/params/scott-2010-na/pair", new)
     assert settings_cases.fingerprint("two/params/scott-2010-na/pair") != old
+
+
+@pytest.mark.parametrize(
+    "of,field,value,name",
+    [
+        (synaptic.Event, "e_rev", -15.0, TRACE_CASE),
+        (synaptic.Event, "tau", (0.1, 0.2), "two/events/one"),
+        (synaptic.PairSource, "start", 6.0, INHIBITED),
+        (synaptic.Inhibition, "e_rev", -70.0, INHIBITED),
+        (models.Two, "tol", 1e-9, "two/gm/pair [nS]"),
+        (models.Multi, "v0", -67.0, "multi/25 C/pair [nS]"),
+    ],
+)
+def test_a_changed_default_is_refused(
+    of, field, value, name, form, monkeypatch
+):
+    # what a case left at the default is then another value
+    old = settings_cases.fingerprint(name)
+    given = of.__getattribute__
+
+    def get(self, key):
+        x = given(self, key)
+        if key != field or x != of.__dataclass_fields__[field].default:
+            return x
+        return value
+
+    check(form)
+    monkeypatch.setattr(of, "__getattribute__", get)
+    assert settings_cases.fingerprint(name) != old
+    with pytest.raises(AssertionError, match="another definition"):
+        check(form)
+
+
+def test_a_new_field_is_refused_until_its_old_meaning_is_given(
+    form, monkeypatch
+):
+    def event(new):
+        """synaptic.Event with another field, new, of this default."""
+        cls = dataclasses.make_dataclass(
+            "Event",
+            [("new", float, new)],
+            bases=(synaptic.Event,),
+            frozen=True,
+        )
+        one = {"events": (cls(5.0, 1, 110.0),)}
+        return dataclasses.replace(CASES[TRACE_CASE], syn=one)
+
+    monkeypatch.setitem(CASES, TRACE_CASE, event(0.0))
+    with pytest.raises(AssertionError, match="another definition"):
+        check(form)
+    added = {("Event", "new"): 0.0}
+    monkeypatch.setattr(settings_cases, "ADDED_FIELDS", added)
+    check(form)
+    # and a default changed later shows
+    monkeypatch.setitem(CASES, TRACE_CASE, event(1.0))
+    with pytest.raises(AssertionError, match="another definition"):
+        check(form)
 
 
 @NEEDS_EXT
