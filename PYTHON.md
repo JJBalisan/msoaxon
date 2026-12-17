@@ -979,6 +979,14 @@ through scipy, so they become a right-hand-side-only comparison;
 `tests/test_golden.py`'s exact `t_last ==` holds because native lands on
 `t_end`.
 
+**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays when the
+exact paths go: both models' equations in numpy and a short scipy loop, for the
+tests alone. `tests/test_reference.py` compares native mode with it: rates,
+rests, leaks and eigenvalues to the last bit, runs and thresholds within the
+tolerances above. A new model setting is written in both; a test names any
+setting that the reference lacks. On Linux x86_64 the bitwise tests need
+numpy's AVX-512 functions off (the test file says how).
+
 **Reproduced from Python, to the bit where it is tested:** the not-a-knot
 `CubicSpline` of `spike_amplitude` (scipy's `dgtsv` slopes and libm `pow`
 copied; bit-equal on linux x86_64 from four points up); `breakpoints()`,
