@@ -23,6 +23,7 @@ from scipy import interpolate
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -98,10 +99,16 @@ def _run_args(
         amplitude I, or, with events, the "Events" stimulus of
         events scaled by I (events as in coincidence.threshold(), with
         delay 0), run for T_END ms.
+
+    Raises:
+        ValueError: If I is not finite, or the models would refuse the
+            events (here, before a Relative criterion's runs).
     """
+    _checks.check_finite(I=I)
     if events is None:
         return ("step", START, STOP), I, None
     syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
+    synaptic.check_events(syn.events, None, T_END)
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
@@ -141,7 +148,8 @@ def fires(
         True if it spikes.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
@@ -195,7 +203,8 @@ def response(
         the input starts counts in peak, not in spiked (#280).
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
@@ -262,12 +271,13 @@ def rheobase(
 
     Raises:
         _bisect.FiresWithoutInputError: If the cell fires with no input.
-        ValueError: If rel_tol or guess is not > 0, or if mem is given
-            both as `mem` and in model_kw.
+        ValueError: If rel_tol or guess is not > 0 and finite, or if mem
+            is given both as `mem` and in model_kw.
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
     kw = _merge_kw(mem, model_kw)
+    coincidence._check_source(coincidence._source(events), T_END)
     factor = _factor(criterion, model, node, v0, kw)
     ceiling = 1e6
     try:
@@ -315,6 +325,7 @@ def rheobase(
             node,
             v0,
             kw.get("mem"),
+            kw.get("morph"),
             **({"model_kw": extra} if extra else {}),
             **({} if events is None else {"events": True}),
         )
@@ -403,7 +414,7 @@ def spike_amplitude(
     """Measures the somatic spike amplitude from the inflection point.
 
     The inflection exists only for part of the range of step sizes. In the
-    multi and two models with the default criterion that is about 1.35x to 4.5x
+    multi and two models with the default criterion that is about 1.4x to 4.6x
     rheobase. Below it the soma is a smooth hump with no upstroke curvature
     (d2V/dt2 never rises above ~0 before the peak). Above it the axon crosses
     the criterion so early that the takeoff falls in the first CHARGING ms,
@@ -453,8 +464,10 @@ def spike_amplitude(
         t_spike and trace are still valid. None if the step doesn't fire.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
+    _checks.check_finite(I=I)
     kw = _merge_kw(mem, model_kw)
     t0, _ = _dispatch.run_model(
         model,
