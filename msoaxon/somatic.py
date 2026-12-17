@@ -23,6 +23,7 @@ from scipy import interpolate
 
 from msoaxon import (
     _bisect,
+    _checks,
     _common,
     _deprecate,
     _dispatch,
@@ -94,10 +95,16 @@ def _run_args(
         amplitude I, or, with events, the "Events" stimulus of
         events scaled by I (events as in coincidence.threshold(), with
         delay 0), run for T_END ms.
+
+    Raises:
+        ValueError: If I is not finite, or the models would refuse the
+            events (here, before a Relative criterion's runs).
     """
+    _checks.check_finite(I=I)
     if events is None:
         return ("step", START, STOP), I, None
     syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
+    synaptic.check_events(syn.events, None, T_END)
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
@@ -137,7 +144,8 @@ def fires(
         True if it spikes.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
@@ -187,7 +195,8 @@ def response(
         the run [mV] (about the criterion if it spiked).
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
@@ -259,6 +268,7 @@ def rheobase(
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
     kw = _merge_kw(mem, model_kw)
+    coincidence._check_source(coincidence._source(events), T_END)
     factor = _factor(criterion, model, node, v0, kw)
     ceiling = 1e6
     try:
@@ -383,8 +393,10 @@ def spike_amplitude(
         t_spike and trace are still valid. None if the step doesn't fire.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
+        ValueError: If mem is given both as `mem` and in model_kw, or I
+            is not finite.
     """
+    _checks.check_finite(I=I)
     kw = _merge_kw(mem, model_kw)
     t0, _ = _dispatch.run_model(
         model,

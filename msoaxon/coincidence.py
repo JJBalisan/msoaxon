@@ -221,7 +221,9 @@ def _source(
         events; or a PairSource with an Inhibition.
 
     Raises:
-        ValueError: If events is given together with dt_inh or inh.
+        ValueError: If events is given together with dt_inh or inh, or
+            a value of the IPSG is not finite or a compartment not a
+            whole number (here, before a Relative criterion's runs).
     """
     if dt_inh is None and inh is None:
         return None if events is None else synaptic.as_source(events)
@@ -229,8 +231,31 @@ def _source(
         raise ValueError("give events or dt_inh / inh, not both")
     inh = inh or synaptic.Inhibition()
     if dt_inh is not None:
+        _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
+    _checks.check_finite(
+        **{f"inh.{name}": getattr(inh, name) for name in ("dt", "g", "e_rev")}
+    )
+    _checks.check_all_finite("inh.tau", inh.tau)
+    _checks.whole("inh.node", inh.node)
+    node = _checks.whole("input_node", node)
+    if node2 is not None:
+        node2 = _checks.whole("input_node2", node2)
     return synaptic.PairSource(tau=tuple(tau), node=node, node2=node2, inh=inh)
+
+
+def _check_source(source: synaptic.Source | None, t_end: float = T_END) -> None:
+    """Rejects a source whose every run the models would refuse.
+
+    For the searches, before a Relative criterion measures its spike. A
+    source of the caller's own is not called here: it may count or draw.
+
+    Raises:
+        ValueError: See synaptic.check_events (but for the number of
+            compartments, which the runs check).
+    """
+    if type(source) in (synaptic.Fixed, synaptic.PairSource):
+        synaptic.check_events(source(0.0, 1.0), None, t_end)
 
 
 def _check_site(
@@ -366,6 +391,7 @@ def threshold(
     _checks.check_finite_or_inf(ceiling=ceiling)
     _check_site(stim, input_node2, events=events, criterion=criterion)
     source = _source(events)
+    _check_source(source)
     _check_delay(source, delay)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = resolve_criterion(
@@ -702,15 +728,16 @@ def threshold_curve(
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("delays", delays)
     _check_site(stim, input_node2, events=events, criterion=criterion)
+    source = _source(events)
+    _check_source(source)
+    for d in delays:
+        _check_delay(source, float(d))
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     site["criterion"] = resolve_criterion(
         criterion, model, node, v0, epsg_tau, model_kw or {}, **site
     )
-    if events is not None:  # the site was the criterion's alone
-        events = synaptic.as_source(events)
-        site = {"criterion": site["criterion"], "events": events}
-        for d in delays:
-            _check_delay(events, float(d))
+    if source is not None:  # the site was the criterion's alone
+        site = {"criterion": site["criterion"], "events": source}
     tasks = [
         (
             (
@@ -1063,6 +1090,7 @@ def best_delay(
     _checks.check_finite(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
     _bisect.check_positive("rel_tol", rel_tol)
+    _check_source(_source(events))
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
 
     def th(d: float) -> float:
@@ -1142,14 +1170,19 @@ def window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0, or
-            max_delay is not finite and >= 0.
+        ValueError: If margin, delay_tol or rel_tol is not > 0,
+            max_delay is not finite and >= 0, or the delay of a
+            reference with a finite threshold is not finite.
     """
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
-    source = synaptic.as_source(events)
+    if reference is not None and math.isfinite(reference[1]):
+        # best_delay gives (nan, inf) where nothing fires
+        _checks.check_finite(**{"reference[0]": reference[0]})
+    source = _source(events)
+    _check_source(source)
     model_kw = model_kw or {}
     factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     best, th0 = reference or best_delay(
@@ -1240,7 +1273,9 @@ def trial_spikes(
 
     Raises:
         ValueError: If an event list is empty or an event is out of
-            range (see synaptic.check_events), before it runs.
+            range (see synaptic.check_events). Each list is checked just
+            before it runs (in native mode with its group of 16), after
+            a Relative criterion's own runs, not all beforehand.
     """
     model_kw = model_kw or {}
     factor = resolve_criterion(criterion, model, node, v0, model_kw=model_kw)
@@ -1486,6 +1521,7 @@ def _probability_events(
                     for e in events
                 )
             )
+            synaptic.check_events(trials[-1], None, T_END)
     hits = trial_spikes(
         model,
         trials,
@@ -1945,18 +1981,21 @@ def prepulse_thresholds(
         thresholds - th0).
 
     Raises:
-        ValueError: If rel_tol is not > 0 and finite, or a pre_dt, g_pre
-            or delay is not finite (checked before any run).
+        ValueError: If rel_tol is not > 0 and finite, a pre_dt, g_pre or
+            delay is not finite, or a pre-pulse is before 0 ms (checked
+            before any run).
     """
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("pre_dts", pre_dts)
     _checks.check_finite(g_pre=g_pre, delay=delay)
-    factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
         for dt in pre_dts
     ]
     sources.insert(0, synaptic.PairSource(tau=tuple(epsg_tau)))
+    for source in sources:
+        _check_source(source)
+    factor = resolve_criterion(criterion, model, node, v0, epsg_tau, model_kw)
     tasks = [
         (
             (model, delay, node, v0, tuple(epsg_tau), model_kw or {}, rel_tol),

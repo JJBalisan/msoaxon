@@ -108,7 +108,18 @@ SEARCHES = [
         {"events": synaptic.PairSource(start=-INF), **ONE},
         "event onsets",
     ),
+    (
+        coincidence.coincidence_window_edges,
+        (0.1,),
+        {
+            "reference": (NAN, 50.0),
+            "events": synaptic.PairSource(),
+            "criterion": HALF,
+        },
+        r"reference\[0\]",
+    ),
     (resonance.spike_resonance_scan, (), {"freqs": (100.0, NAN)}, "freqs"),
+    (resonance.subthreshold_resonance_scan, (), {"n_fine": 4.5}, "n_fine"),
     (coincidence.spike_probability, ([0.0, NAN], 60.0), {}, "delays"),
     (coincidence.spike_probability, ([0.0], NAN), {}, "amplitude"),
     (coincidence.spike_probability, ([0.0], 60.0), {"amp_cv": NAN}, "amp_cv"),
@@ -117,6 +128,9 @@ SEARCHES = [
     (somatic.rheobase_current, (), {"rel_tol": INF}, "rel_tol"),
     (somatic.rheobase_current, (), {"criterion": INF}, "criterion"),
     (somatic.step_fires, (NAN,), {}, "I"),
+    (somatic.step_fires, (NAN,), {"criterion": HALF}, "I"),
+    (somatic.step_response, (INF,), {"criterion": HALF}, "I"),
+    (somatic.ap_amplitude, (NAN,), {"criterion": HALF}, "I"),
     (measure.passive_response, (), {"amp": NAN}, "I"),
     (measure.train_resistance, (), {"rate": NAN}, "rate"),
     (measure.train_resistance, (), {"amp": NAN}, "amp"),
@@ -150,6 +164,88 @@ def test_searches_and_measures_name_a_bad_argument(
     want = rf"^{named} must be "
     with pytest.raises(ValueError, match=want):
         fn(cell, *args, **kw)
+
+
+INHIBITED = [
+    ({"dt_inh": NAN}, "dt_inh must be finite, got nan"),
+    ({"inh": synaptic.Inhibition(g=INF)}, r"inh\.g must be finite, got inf"),
+    ({"inh": synaptic.Inhibition(dt=-INF)}, r"inh\.dt must be finite"),
+    ({"inh": synaptic.Inhibition(tau=(0.1, INF))}, r"inh\.tau must be finite"),
+    ({"inh": synaptic.Inhibition(node=1.5)}, r"inh\.node must be a whole"),
+    ({"dt_inh": 0.0, "input_node2": 1.5}, "input_node2 must be a whole"),
+    ({"dt_inh": 0.0, "input_node": 1.5}, "input_node must be a whole"),
+]
+
+
+@pytest.mark.parametrize(("kw", "message"), INHIBITED)
+@CELLS
+def test_an_inhibition_is_checked_before_the_reference_spike(
+    no_solver, cell, kw, message
+):
+    """A Relative criterion's spike was measured first."""
+    kw = kw | {"criterion": HALF}
+    with pytest.raises(ValueError, match=f"^{message}"):
+        coincidence.coincidence_window(cell, 0.1, **kw)
+    with pytest.raises(ValueError, match=f"^{message}"):
+        coincidence.spike_probability(cell, [0.0], 60.0, **ONE, **kw)
+
+
+BAD_EVENTS = [
+    (synaptic.Event(5.0, g=NAN),),
+    (synaptic.Event(-1.0),),
+    (synaptic.Event(5.0, tau=(0.2, 0.1)),),
+    synaptic.PairSource(inh=synaptic.Inhibition(g=INF)),
+    synaptic.PairSource(pre=((-50.0, 10.0),)),
+]
+
+
+@pytest.mark.parametrize("events", BAD_EVENTS, ids=range(len(BAD_EVENTS)))
+@CELLS
+def test_events_are_checked_before_the_reference_spike(no_solver, cell, events):
+    kw = {"events": events, "criterion": HALF}
+    for call in (
+        lambda: coincidence.coincident_threshold(cell, **kw),
+        lambda: coincidence.coincident_threshold_curve(cell, [0.0], **kw),
+        lambda: coincidence.lowest_threshold(cell, **kw),
+        lambda: coincidence.coincidence_window(cell, 0.1, **kw),
+        lambda: coincidence.coincidence_window_edges(cell, 0.1, **kw),
+        lambda: somatic.step_fires(cell, 1.0, **kw),
+        lambda: somatic.step_response(cell, 1.0, **kw),
+        lambda: somatic.rheobase_current(cell, **kw),
+    ):
+        with pytest.raises(ValueError, match=r"^events\[0\]"):
+            call()
+
+
+def test_a_fixed_list_has_no_delay_to_vary(no_solver):
+    events = (synaptic.Event(5.0),)
+    with pytest.raises(ValueError, match="a fixed event tuple has no delay"):
+        coincidence.coincident_threshold_curve(
+            Two(), [0.0, 0.1], events=events, criterion=HALF, workers=1
+        )
+
+
+def test_what_a_search_refuses_a_probability_may_take():
+    """Its onsets are clipped at 0 ms, and the somatic runs are longer."""
+    early = synaptic.PairSource(inh=synaptic.Inhibition(dt=-50.0))
+    p = coincidence.spike_probability(Two(), [0.0], 90.0, events=early, **ONE)
+    assert p[0] == 1.0
+    late = (synaptic.Event(90.0),)
+    assert somatic.step_fires(Two(), 200.0, events=late)
+    assert somatic.rheobase_current(Two(), guess=100.0, events=late) < 200.0
+
+
+def test_a_source_of_the_callers_own_is_called_for_its_runs_only(no_solver):
+    """It may count its calls, or draw."""
+    calls = []
+
+    def source(delay, amp):
+        calls.append(delay)
+        return (synaptic.Event(5.0, g=amp),)
+
+    with pytest.raises(AssertionError, match="the solver was reached"):
+        coincidence.coincident_threshold(Two(), events=source, criterion=HALF)
+    assert not calls
 
 
 def test_a_max_delay_of_zero_still_runs():

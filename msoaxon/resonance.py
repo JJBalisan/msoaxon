@@ -447,6 +447,7 @@ def scan(
     kw = kw or {}
     freqs = np.asarray(freqs, dtype=float)
     _checks.check_all_finite("freqs", freqs)  # before the first run
+    n_fine = _checks.whole("n_fine", n_fine)
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, model, float(f), kw) for f in fs]
