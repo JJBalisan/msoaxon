@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 10  # 72 s in all on a local machine
     steps:
       - run: dnf -y install gcc git
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.1  # see rust/rust-toolchain.toml
