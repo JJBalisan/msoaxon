@@ -16,14 +16,30 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      platforms: ${{ steps.route.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: route
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          CI_RUNNER_WHEELS: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER_WHEELS || '' }}
+        run: python3 -I .github/wheel_runners.py
+
   build:
+    needs: plan
     name: wheel (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os || fromJSON(matrix.runner) }}
     timeout-minutes: 25  # room for a build from scratch
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.platforms) }}
+        include: ${{ fromJSON(needs.plan.outputs.platforms) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # As in test.yml's pytest-fast, which says why: no hash of Cargo.lock in

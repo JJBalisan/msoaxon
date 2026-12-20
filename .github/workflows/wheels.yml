@@ -22,6 +22,7 @@ on:
       - "rust/**"
       - ".github/workflows/wheels.yml"
       - ".github/workflows/wheel-build.yml"
+      - ".github/wheel_runners.py"
 
 # Building only reads the code; the one job that writes (the release upload)
 # raises its own token below.

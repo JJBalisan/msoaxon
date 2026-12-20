@@ -18,6 +18,7 @@ on:
       - "rust/**"
       - ".github/workflows/wheels-macos.yml"
       - ".github/workflows/wheel-build.yml"
+      - ".github/wheel_runners.py"
 
 permissions:
   contents: read

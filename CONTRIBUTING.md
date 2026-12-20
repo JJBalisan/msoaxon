@@ -133,3 +133,36 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 
 msoaxon is under the [GNU General Public License, version 3](LICENSE), and so is
 what you contribute.
+
+## Wheel build runners
+
+The five native builds use their own hosted images by default. A maintainer
+can route selected trusted builds by setting the repository variable
+`CI_RUNNER_WHEELS` to a JSON object. For example,
+
+```json
+{"linux":{"linux-x86_64":"wheel-pc"}}
+```
+
+requires a runner labelled `self-hosted`, `Linux`, `X64` and `wheel-pc` for
+that target alone. Ensure the runner is available and has the required
+toolchain before enabling it. The other four builds stay on their native
+hosted images. Delete the variable to restore all hosted defaults.
+
+| OS group | Wheel keys |
+| --- | --- |
+| linux | linux-x86_64, linux-aarch64 |
+| macos | macos-arm64, macos-x86_64 |
+| windows | windows-x86_64 |
+
+Each value is a custom label of 1 to 63 ASCII letters, digits, dots,
+underscores or hyphens, starting with a letter or digit. Built-in OS,
+architecture and self-hosted labels are reserved. The entire map must fit
+in 2,048 UTF-8 bytes. A hosted Ubuntu job validates the whole map before
+scheduling any native builds. Duplicate keys, unknown groups and mismatched
+targets fail planning. Keep the caller matrices and the platform table in
+`.github/wheel_runners.py` in sync when changing an image or target.
+
+Only pushes, scheduled runs and manual runs on main or a v-prefixed tag
+use the map. Pull requests and other branches ignore it. This setting
+does not change repository runner access policies or other workflows.
