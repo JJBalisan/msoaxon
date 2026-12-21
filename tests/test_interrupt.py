@@ -130,19 +130,232 @@ def test_the_handlers_own_error_comes_through():
         CALLS["run"]()
 
 
+# What the tests below run in a process of their own: a lock-up is then a
+# test that fails, and a slow machine has five minutes.
+SETUP = """
+    import _thread
+    import signal
+    import threading
+    import time
+
+    import msoaxon_fast
+    import numpy as np
+
+    from msoaxon import _common, _fast, synaptic, two
+
+    LONG = 20000.0  # ms, seconds of work: every run is stopped in time
+    PARAMS = two.get_params(-68.0, 3, 1, "active-full")
+    Y0 = np.full(11, 0.5)
+    Y0[:2] = -68.0
+    TOLS = (1e-6, 1e-6, 0.01)
+
+    def integrator(stim):
+        event = synaptic.Event(LONG - 1.0, 1, 1.0)
+        syn = synaptic.SynParams(events=(event,) if stim == "Events" else ())
+        s = _common.stimulus(stim, 1.0, LONG, 1.0, LONG, syn)
+        return _fast._build_two(stim, s, PARAMS).integrator()
+
+    def busy(call):
+        try:
+            call()
+        except RuntimeError as e:
+            assert "busy" in str(e), e
+            return True
+        return False
+
+    class Done(Exception):
+        pass
+
+    def stopped(call, handler):
+        # presses Ctrl-C until the handler stops the call by raising Done
+        over, handling = threading.Event(), threading.Lock()
+
+        def press():
+            while not over.wait(0.02):
+                _thread.interrupt_main()
+
+        def on_signal(signum, frame):
+            # not again while the handler itself is interrupted
+            if not over.is_set() and handling.acquire(blocking=False):
+                try:
+                    handler()
+                finally:
+                    handling.release()
+
+        signal.signal(signal.SIGINT, on_signal)
+        thread = threading.Thread(target=press)
+        thread.start()
+        try:
+            call()
+        except Done:
+            return True
+        finally:
+            over.set()
+            thread.join()
+        return False
+"""
+
+
+def in_its_own_process(code):
+    code = textwrap.dedent(SETUP) + textwrap.dedent(code)
+    subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", code], check=True, timeout=300
+    )
+
+
+def test_no_interrupt_is_lost_while_a_run_looks_for_the_main_thread():
+    # the first look was Python code, and dropped what a handler raised in it
+    in_its_own_process("""
+        calls = []
+
+        def on_signal(signum, frame):
+            calls.append(signum)
+            raise KeyboardInterrupt
+
+        def pressed(name):
+            real = getattr(threading, name)
+
+            def call():
+                signal.raise_signal(signal.SIGINT)
+                return real()
+
+            setattr(threading, name, call)
+
+        it = integrator("none")
+        signal.signal(signal.SIGINT, on_signal)
+        pressed("main_thread")
+        pressed("get_ident")
+        try:
+            it.run_segments(Y0, [0.0, LONG], *TOLS)
+        except KeyboardInterrupt:
+            assert calls
+        else:
+            assert not calls
+    """)
+
+
+def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
+    in_its_own_process("""
+        spike, pair = (1, 20.0), (0.2, 0.2)
+        step, epsgs, events, quiet, other = map(
+            integrator, ("step", "EPSGpair", "Events", "none", "none")
+        )
+        args = (Y0, [0.0, LONG], *TOLS)
+        ends = (Y0, (1.0, LONG), *TOLS)  # from the pair's start
+        column = ([LONG - 1.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
+        # every method: the integrators it holds, and a call that takes seconds
+        RUNS = {
+            "run_segments": ([step], lambda: step.run_segments(*args)),
+            "decide_segments": (
+                [step], lambda: step.decide_segments(*args, spike)
+            ),
+            "smallest_crossing": (
+                [step],
+                lambda: step.smallest_crossing(
+                    *args, spike, None, -np.inf, 1.0, 1e6, 0.01
+                ),
+            ),
+            "halving": (
+                [step], lambda: step.halving(*args, spike, None, 1.0, 0.1)
+            ),
+            "delay_crossing": (
+                [epsgs],
+                lambda: epsgs.delay_crossing(
+                    *ends, spike, False, 1.0, pair, -np.inf, 1.0, 0.1
+                ),
+            ),
+            "pair_trials": (
+                [epsgs, quiet],
+                lambda: epsgs.pair_trials(
+                    Y0, LONG, *TOLS, spike, False, pair,
+                    [(1.0, LONG - 1.0, LONG - 1.0)], quiet,
+                ),
+            ),
+            "quiet_prefix": (
+                [quiet], lambda: quiet.quiet_prefix(b"k", Y0, LONG, *TOLS)
+            ),
+            "event_trials": (
+                [events, quiet],
+                lambda: events.event_trials(
+                    quiet, b"k", Y0, LONG, *TOLS, spike, False, [column]
+                ),
+            ),
+        }
+        BRIEF = {
+            "nnz": lambda it: it.nnz,
+            "hold_events": lambda it: it.hold_events(0),
+        }
+        methods = {n for n in dir(msoaxon_fast.Integrator) if n[0] != "_"}
+        assert methods == {*RUNS, *BRIEF}
+
+        short = lambda: other.run_segments(Y0, [0.0, 5.0], *TOLS)
+        want = short()
+
+        def check(held):
+            if not all(busy(lambda it=it: it.nnz) for it in held):
+                return  # the call has not begun its long run yet
+            for it in held:
+                for call in BRIEF.values():
+                    assert busy(lambda: call(it))
+            for used, call in RUNS.values():
+                if any(it in held for it in used):
+                    assert busy(call)
+            # what the run does not hold still works, and gives the same
+            assert msoaxon_fast.quiet_cache_len() == 0
+            msoaxon_fast.quiet_cache_clear()
+            for got, exact in zip(short(), want):
+                np.testing.assert_array_equal(got, exact)
+            raise Done
+
+        for name, (held, call) in RUNS.items():
+            assert stopped(call, lambda: check(held)), name
+            assert all(it.nnz for it in held)  # let go of
+    """)
+
+
+def test_a_handler_does_not_wait_for_another_threads_integrator():
+    # that thread waits for the very run the handler interrupted
+    in_its_own_process("""
+        quiet, epsgs = integrator("none"), integrator("EPSGpair")
+
+        def trials():
+            epsgs.pair_trials(
+                Y0, 5.0, *TOLS, (1, 20.0), False, (0.2, 0.2),
+                [(1.0, 2.0, 2.0)], quiet,
+            )
+
+        thread = threading.Thread(target=trials)
+
+        def handler():
+            if not busy(lambda: quiet.nnz):
+                return  # the run has not begun yet
+            thread.start()
+            while not busy(lambda: epsgs.nnz):
+                time.sleep(0.01)
+            raise Done
+
+        run = lambda: quiet.run_segments(Y0, [0.0, LONG], *TOLS)
+        assert stopped(run, handler)
+        thread.join()
+    """)
+
+
+def test_an_integrator_cannot_be_its_own_quiet_run():
+    in_its_own_process("""
+        it = integrator("Events")
+        column = ([3.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
+        trials = lambda: it.event_trials(
+            it, b"k", Y0, 5.0, *TOLS, (1, 20.0), False, [column]
+        )
+        assert busy(trials)
+    """)
+
+
 def test_waiting_for_a_running_integrator_does_not_lock_up():
     # the run needs the GIL to ask for signals, so whoever waits for the run
     # must not hold it
-    code = """
-        import threading
-        import numpy as np
-        from msoaxon import _common, _fast, synaptic, two
-
-        params = two.get_params(-68.0, 3, 1, "active-full")
-        s = _common.stimulus("none", 0, 0, 0, 1.0, synaptic.SynParams())
-        it = _fast._build_two("none", s, params).integrator()
-        y0 = np.full(11, 0.5)
-        y0[:2] = -68.0
+    in_its_own_process("""
+        it = integrator("none")
         done = threading.Event()
 
         def wait():
@@ -151,12 +364,7 @@ def test_waiting_for_a_running_integrator_does_not_lock_up():
 
         thread = threading.Thread(target=wait)
         thread.start()
-        it.run_segments(y0, [0.0, 5000.0], 1e-6, 1e-6, 0.01)
+        it.run_segments(Y0, [0.0, 5000.0], *TOLS)
         done.set()
         thread.join()
-    """
-    subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", textwrap.dedent(code)],
-        check=True,
-        timeout=60,
-    )
+    """)

@@ -20,7 +20,10 @@ use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, TryReserveError};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::ffi::c_ulong;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
@@ -56,16 +59,24 @@ const SIGNALS_EVERY: Duration = Duration::from_millis(100);
 /// The steps between two looks at the clock, well under 1 ms of them.
 const CLOCK_EVERY: u32 = 32;
 
+/// Python's id of its main thread, the only one that handles signals; set
+/// when the module is imported.
+static MAIN: AtomicU64 = AtomicU64::new(0);
+
 thread_local! {
     /// This thread's steps since its last look at the clock.
     static STEPS: Cell<u32> = const { Cell::new(0) };
     /// When this thread last asked for signals.
     static ASKED: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// Whether this is Python's main thread, the only one that handles
-    /// signals; None until it is known.
-    static MAIN: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Whether this thread is asking now, so any call is a handler's.
+    static ASKING: Cell<bool> = const { Cell::new(false) };
     /// What the signal's handler raised, from `interrupted` to `segment_err`.
     static RAISED: RefCell<Option<PyErr>> = const { RefCell::new(None) };
+}
+
+extern "C" {
+    /// `threading.get_ident()`, from Python's stable ABI. Needs no GIL.
+    fn PyThread_get_thread_ident() -> c_ulong;
 }
 
 /// Whether a signal's handler has raised (Ctrl-C: KeyboardInterrupt): the
@@ -73,35 +84,113 @@ thread_local! {
 /// (`integrate::Integrator::with_stop`).
 ///
 /// The steps and the clock are the thread's, not the run's, so a search of
-/// many short runs asks as often as one long run. Python is asked with no
-/// lock of ours but the integrator's held, so whoever waits for an
-/// integrator must not hold the GIL.
+/// many short runs asks as often as one long run. Python is asked while the
+/// run holds its integrators, so whoever waits for one must not hold the
+/// GIL, and the handler, which may call anything here, must not wait
+/// (`Shared::lock`).
 fn interrupted() -> bool {
     STEPS.set(STEPS.get() + 1);
     if STEPS.get() < CLOCK_EVERY {
         return false;
     }
     STEPS.set(0);
-    if MAIN.get() == Some(false) || ASKED.get().is_some_and(|t| t.elapsed() < SIGNALS_EVERY) {
+    // SAFETY: takes nothing and only reads the thread's id
+    let me = u64::from(unsafe { PyThread_get_thread_ident() });
+    if me != MAIN.load(Relaxed) || ASKED.get().is_some_and(|t| t.elapsed() < SIGNALS_EVERY) {
         return false;
     }
-    let raised = Python::with_gil(|py| {
-        if MAIN.get().is_none() {
-            // in doubt, ask: any other thread gets no signal
-            MAIN.set(Some(is_main_thread(py).unwrap_or(true)));
-        }
-        py.check_signals().err()
-    });
+    let nested = ASKING.replace(true);
+    let raised = Python::with_gil(|py| py.check_signals().err());
+    ASKING.set(nested);
     ASKED.set(Some(Instant::now()));
     let stop = raised.is_some();
     RAISED.set(raised);
     stop
 }
 
-fn is_main_thread(py: Python<'_>) -> PyResult<bool> {
-    let threading = py.import("threading")?;
-    let main = threading.call_method0("main_thread")?.getattr("ident")?;
-    threading.call_method0("get_ident")?.eq(main)
+/// A lock that this thread holds already, or that a signal's handler would
+/// have to wait for: waiting would never end.
+struct Busy;
+
+const BUSY: &str = "busy: a run on this thread is using it (a signal handler was called \
+    during that run), or another thread is and a signal handler cannot wait";
+
+impl From<Busy> for PyErr {
+    fn from(_: Busy) -> PyErr {
+        PyRuntimeError::new_err(BUSY)
+    }
+}
+
+/// A mutex that refuses a second lock by the thread that holds it. A plain
+/// one locks up there: a signal's handler, or a finalizer, runs in the middle
+/// of a run and may call this module again (#349).
+#[derive(Default)]
+struct Shared<T> {
+    data: Mutex<T>,
+    /// `this_thread()` of the holder, 0 for none.
+    holder: AtomicUsize,
+}
+
+/// A number no other living thread has, and never 0.
+fn this_thread() -> usize {
+    STEPS.with(|steps| std::ptr::from_ref(steps) as usize)
+}
+
+impl<T> Shared<T> {
+    fn new(data: T) -> Self {
+        Shared {
+            data: Mutex::new(data),
+            holder: AtomicUsize::new(0),
+        }
+    }
+
+    /// The lock, once any other thread has let go of it; without `wait`,
+    /// `Busy` instead of waiting.
+    fn lock(&self, wait: bool) -> Result<Held<'_, T>, Busy> {
+        // only this thread stores its own number, so Relaxed is enough
+        if self.holder.load(Relaxed) == this_thread() {
+            return Err(Busy);
+        }
+        let data = if wait {
+            self.data.lock().unwrap_or_else(|e| e.into_inner())
+        } else {
+            match self.data.try_lock() {
+                Ok(data) => data,
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return Err(Busy),
+            }
+        };
+        self.holder.store(this_thread(), Relaxed);
+        Ok(Held {
+            data,
+            holder: &self.holder,
+        })
+    }
+}
+
+/// A held `Shared`.
+struct Held<'a, T> {
+    data: MutexGuard<'a, T>,
+    holder: &'a AtomicUsize,
+}
+
+impl<T> Drop for Held<'_, T> {
+    fn drop(&mut self) {
+        self.holder.store(0, Relaxed); // before the mutex is let go
+    }
+}
+
+impl<T> Deref for Held<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.data
+    }
+}
+
+impl<T> DerefMut for Held<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.data
+    }
 }
 
 /// `f(t, x)` of either right-hand side, as a new array.
@@ -307,7 +396,7 @@ impl MultiRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
-            inner: Mutex::new(AnyIntegrator::Multi(
+            inner: Shared::new(AnyIntegrator::Multi(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
                     .with_stop(interrupted),
@@ -409,7 +498,7 @@ impl TwoCptRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
-            inner: Mutex::new(AnyIntegrator::Two(
+            inner: Shared::new(AnyIntegrator::Two(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
                     .with_stop(interrupted),
@@ -557,19 +646,21 @@ impl AnyIntegrator {
 }
 
 /// The process's quiet-prefix cache (`Integrator.quiet_prefix`), one for
-/// every model, as `_solve._QUIET_CACHE` is.
-static QUIET: LazyLock<Mutex<quiet::QuietCache>> = LazyLock::new(Default::default);
+/// every model, as `_solve._QUIET_CACHE` is. Never held during a run or
+/// while Python runs, so waiting for it is short, even in a handler.
+static QUIET: LazyLock<Shared<quiet::QuietCache>> = LazyLock::new(Default::default);
 
 /// The number of prefixes in the native quiet-prefix cache.
 #[pyfunction]
-fn quiet_cache_len() -> usize {
-    QUIET.lock().unwrap_or_else(|e| e.into_inner()).len()
+fn quiet_cache_len() -> PyResult<usize> {
+    Ok(QUIET.lock(true)?.len())
 }
 
 /// Empties the native quiet-prefix cache.
 #[pyfunction]
-fn quiet_cache_clear() {
-    QUIET.lock().unwrap_or_else(|e| e.into_inner()).clear();
+fn quiet_cache_clear() -> PyResult<()> {
+    QUIET.lock(true)?.clear();
+    Ok(())
 }
 
 /// A diffsol failure on [a, b] as `_solve._segment` raises scipy's:
@@ -581,6 +672,9 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
         if let Some(raised) = RAISED.take() {
             return raised;
         }
+    }
+    if e.0 == BUSY {
+        return Busy.into();
     }
     if !e.0.starts_with("diffsol:") {
         return py_err(e);
@@ -628,10 +722,10 @@ type Columns = (
 /// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
 ///
 /// diffsol keeps scratch space in `RefCell`s, so the integrator is `Send`
-/// but not `Sync`; the `Mutex` makes the class shareable as pyo3 requires.
+/// but not `Sync`; the lock makes the class shareable as pyo3 requires.
 #[pyclass(frozen, module = "msoaxon_fast")]
 struct Integrator {
-    inner: Mutex<AnyIntegrator>,
+    inner: Shared<AnyIntegrator>,
     /// The number of voltages, the first states: the events' columns are
     /// among them. Held here so that checking them waits for no run.
     nv: usize,
@@ -723,12 +817,12 @@ impl Integrator {
         descent: f64,
     ) -> PyResult<f64> {
         let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
-            it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
-        });
+            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -753,11 +847,11 @@ impl Integrator {
         zoom: f64,
     ) -> PyResult<f64> {
         let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
-            it.halving(&y0, &edges, tols, &events, (max_i, zoom))
-        });
+            Ok(it.halving(&y0, &edges, tols, &events, (max_i, zoom)))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -787,13 +881,13 @@ impl Integrator {
     ) -> PyResult<Option<(f64, f64)>> {
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], Some(spike), None)?;
         let spike = events.spike.expect("given");
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
             let search = (max_delay, delay_tol);
             let (stops, pair) = ((spike, settled), (start, epsg_tau));
-            it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search)
-        });
+            Ok(it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -826,16 +920,16 @@ impl Integrator {
         if std::ptr::eq(quiet, self) {
             return Err(PyValueError::new_err("quiet must be another integrator"));
         }
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let mut q = quiet.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
+            let mut q = quiet.held()?;
             let none = integrate::Events::default();
             let prefix = |b: f64| {
                 let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
                 Ok(run.y[run.y.len() - y0.len()..].to_vec())
             };
-            it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix)
-        });
+            Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
+        })?;
         found.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
@@ -897,13 +991,13 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
-        let hits = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let hits = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
                 Ok(run.y[run.y.len() - n..].to_vec())
             };
-            tables
+            let hits = tables
                 .into_iter()
                 .map(|(t, k, g, rise, decay, inv_peak, e_rev)| {
                     let table = core::EventTable {
@@ -917,16 +1011,17 @@ impl Integrator {
                     };
                     it.event_trial(&table, &y0, t_end, tols, stops, prefix)
                 })
-                .collect::<Result<Vec<_>, _>>()
-        });
+                .collect::<Result<Vec<_>, _>>();
+            Ok(hits)
+        })?;
         hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
     /// The number of entries in the Jacobian pattern.
     #[getter]
-    fn nnz(&self, py: Python<'_>) -> usize {
+    fn nnz(&self, py: Python<'_>) -> PyResult<usize> {
         // without the GIL: a run holding the lock may need it (`interrupted`)
-        py.allow_threads(|| self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz())
+        Ok(py.allow_threads(|| self.held().map(|it| it.nnz()))?)
     }
 
     /// Holds the run's first `n` events ("Events" only) at their peaks
@@ -935,15 +1030,18 @@ impl Integrator {
     /// stimulus or more events than the run has.
     fn hold_events(&self, py: Python<'_>, n: usize) -> PyResult<()> {
         // without the GIL, as nnz
-        py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.hold_events(n)
-        })
-        .map_err(py_err)
+        py.allow_threads(|| self.held().map(|mut it| it.hold_events(n)))?
+            .map_err(py_err)
     }
 }
 
 impl Integrator {
+    /// The integrator, once no other thread is using it. A handler does not
+    /// wait: that thread may itself be waiting for the interrupted run's.
+    fn held(&self) -> Result<Held<'_, AnyIntegrator>, Busy> {
+        self.inner.lock(!ASKING.get())
+    }
+
     /// quiet_prefix's run, from `QUIET` or solved and cached.
     fn cached_prefix(
         &self,
@@ -957,19 +1055,17 @@ impl Integrator {
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
             full.extend_from_slice(&v.to_le_bytes());
         }
-        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
+        let busy = |_| (0.0, b, core::CoreError(BUSY.into()));
+        let held = QUIET.lock(true).map_err(busy)?.get(&full);
         if let Some(run) = held {
             return Ok(run);
         }
         let events = integrate::Events::default();
         let run = {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut it = self.held().map_err(busy)?;
             it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
         };
-        Ok(QUIET
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(full, run))
+        Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
     /// run_segments' checks and solve: see [`checked`](Self::checked).
@@ -984,9 +1080,9 @@ impl Integrator {
     ) -> PyResult<(integrate::Run, integrate::Events)> {
         let (y0, events) = self.checked(y0, edges, spike, settled)?;
         let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
-        });
+            self.held()
+                .map(|mut it| it.run_segments(&y0, edges, rtol, atol, max_step, &events))
+        })?;
         let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
         Ok((run, events))
     }
@@ -1278,6 +1374,8 @@ fn smallest_crossing(
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let main = m.py().import("threading")?.call_method0("main_thread")?;
+    MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
