@@ -5,6 +5,8 @@ The comparison with real runs is nightly.yml's `published` job.
 
 import json
 import math
+import pathlib
+import re
 
 import pytest
 
@@ -148,8 +150,13 @@ def run(check, monkeypatch, tmp_path):
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
         total = {"mismatches": flips, "decisions": decisions}
         saved = saved | {"benchmark_search": {"total": total}}
-        saved_run = {"mode": "native", "effective": "native"}
+        saved_run = {
+            "mode": "native",
+            "effective": "native",
+            "result_sha256": "x",
+        }
         monkeypatch.setattr(check, "read_provenance", lambda *_: saved_run)
+        monkeypatch.setattr(check, "digest", lambda _: "x")
         monkeypatch.setenv("MSOAXON_MODE", "native")  # main sets it: undo that
         monkeypatch.setattr(check, "COUNTS", reference)
         monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
@@ -384,9 +391,13 @@ def test_results_of_another_mode_are_refused(check, run):
     assert run([], saved) == "not from native mode: axon_geometry (exact)"
 
 
-def save_run(out, name, **kw):
+def save_run(check, out, name, **kw):
     """What run_scripts saves beside a run, with these fields changed."""
+    result = check.result_file(out, name)
+    result.parent.mkdir(exist_ok=True)
+    result.write_text("{}", encoding="utf-8")
     found = {
+        "result_sha256": check.digest(result),
         "mode": "exact",
         "effective": "exact",
         "commit": "c" * 40,
@@ -396,7 +407,6 @@ def save_run(out, name, **kw):
         "python": "3",
         "versions": {},
     } | kw
-    (out / name).mkdir(exist_ok=True)
     (out / name / "provenance.json").write_text(
         json.dumps(found), encoding="utf-8"
     )
@@ -405,7 +415,7 @@ def save_run(out, name, **kw):
 def test_counts_are_only_recorded_from_exact_mode(check, monkeypatch, tmp_path):
     results = {"event_protocols": {"mode": "native"}, "initiation_site": {}}
     for name in check.COUNTED:
-        save_run(tmp_path, name)
+        save_run(check, tmp_path, name)
     monkeypatch.setattr(check, "COUNTS", tmp_path / "counts.json")
     monkeypatch.setattr(check, "load", lambda *_: results)
     monkeypatch.setattr(check, "counts", lambda _: {"a": [1]})
@@ -434,8 +444,10 @@ def test_a_native_initiation_site_is_not_a_baseline(
 ):
     # initiation_site.py saves no mode of its own
     for name in check.COUNTED:
-        save_run(tmp_path, name)
-    save_run(tmp_path, "initiation_site", mode="native", effective="native")
+        save_run(check, tmp_path, name)
+    save_run(
+        check, tmp_path, "initiation_site", mode="native", effective="native"
+    )
     message = record(check, monkeypatch, tmp_path)
     assert message == "not from exact mode: initiation_site (native)"
     assert not check.COUNTS.exists()
@@ -443,7 +455,7 @@ def test_a_native_initiation_site_is_not_a_baseline(
 
 def test_a_run_without_provenance_is_not_recorded(check, monkeypatch, tmp_path):
     for name in check.COUNTED:
-        save_run(tmp_path, name)
+        save_run(check, tmp_path, name)
     (tmp_path / "coincidence_window" / "provenance.json").unlink()
     message = record(check, monkeypatch, tmp_path)
     assert "coincidence_window (no provenance.json)" in message
@@ -452,8 +464,8 @@ def test_a_run_without_provenance_is_not_recorded(check, monkeypatch, tmp_path):
 
 def test_a_run_that_fell_back_is_not_recorded(check, monkeypatch, tmp_path):
     for name in check.COUNTED:
-        save_run(tmp_path, name)
-    save_run(tmp_path, "inhibition_window", effective="native")
+        save_run(check, tmp_path, name)
+    save_run(check, tmp_path, "inhibition_window", effective="native")
     assert "inhibition_window (native)" in record(check, monkeypatch, tmp_path)
 
 
@@ -462,8 +474,8 @@ def test_a_run_outside_counted_is_checked_for_its_mode(
 ):
     # resonance.py saves no mode of its own
     for name in check.SCRIPTS:
-        save_run(tmp_path, name, mode="native", effective="native")
-    save_run(tmp_path, "resonance", mode="native", effective="exact")
+        save_run(check, tmp_path, name, mode="native", effective="native")
+    save_run(check, tmp_path, "resonance", mode="native", effective="exact")
     reference = tmp_path / "counts.json"
     reference.write_text(json.dumps({"counts": {}}))
     saved = {"benchmark_search": {"total": {"mismatches": 0, "decisions": 1}}}
@@ -483,8 +495,8 @@ def test_the_counts_keep_the_provenance_of_each_run(
     check, monkeypatch, tmp_path
 ):
     for name in check.COUNTED:
-        save_run(tmp_path, name)
-    save_run(tmp_path, "inhibition_window", commit="e" * 40, basis="why")
+        save_run(check, tmp_path, name)
+    save_run(check, tmp_path, "inhibition_window", commit="e" * 40, basis="why")
     assert record(check, monkeypatch, tmp_path) == 0
     saved = json.loads(check.COUNTS.read_text(encoding="utf-8"))
     runs = saved["provenance"]["runs"]
@@ -499,8 +511,8 @@ def test_a_run_from_a_dirty_checkout_is_not_recorded(
     check, monkeypatch, tmp_path
 ):
     for name in check.COUNTED:
-        save_run(tmp_path, name)
-    save_run(tmp_path, "event_protocols", dirty=True)
+        save_run(check, tmp_path, name)
+    save_run(check, tmp_path, "event_protocols", dirty=True)
     assert "event_protocols" in record(check, monkeypatch, tmp_path)
 
 
@@ -532,3 +544,77 @@ def test_a_decision_check_that_compared_nothing_fails(check, run):
     assert run([], {}, decisions=0) == (
         "benchmark_search.py --check compared no decisions"
     )
+
+
+def test_a_result_written_again_is_not_the_run_that_was_saved(
+    check, monkeypatch, tmp_path
+):
+    # initiation_site.py --json over an exact run's path, in native mode
+    for name in check.COUNTED:
+        save_run(check, tmp_path, name)
+    path = check.result_file(tmp_path, "initiation_site")
+    path.write_text('{"native": true}', encoding="utf-8")
+    message = record(check, monkeypatch, tmp_path)
+    assert message == (
+        "not from exact mode: "
+        "initiation_site (result changed since its provenance)"
+    )
+    assert not check.COUNTS.exists()
+
+
+def test_a_run_saved_without_a_digest_is_not_trusted(
+    check, monkeypatch, tmp_path
+):
+    for name in check.COUNTED:
+        save_run(check, tmp_path, name)
+    save_run(check, tmp_path, "event_protocols", result_sha256=None)
+    assert "event_protocols (result" in record(check, monkeypatch, tmp_path)
+
+
+def test_run_scripts_saves_the_digest_of_the_result(
+    check, monkeypatch, tmp_path
+):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "good.py").write_text(
+        "import sys, pathlib\n"
+        "out = pathlib.Path(sys.argv[-1])\n"
+        "out.mkdir(exist_ok=True)\n"
+        "(out / 'good.json').write_text('{}')\n"
+    )
+    monkeypatch.setattr(check, "REPO", tmp_path)
+    monkeypatch.setattr(check, "SCRIPTS", {"good": ["good.py"]})
+    assert check.run_scripts(tmp_path, ["good"]) == []
+    assert check.wrong_modes(tmp_path, ["good"], "native") == []
+    (tmp_path / "good" / "good.json").write_text('{"again": 1}')
+    assert check.wrong_modes(tmp_path, ["good"], "native") == [
+        "good (result changed since its provenance)"
+    ]
+
+
+def test_a_failing_git_leaves_the_provenance_unknown(check, monkeypatch):
+    monkeypatch.setattr(check, "git", lambda *_: None)
+    saved = check.run_provenance("native")
+    assert (saved["commit"], saved["dirty"]) == ("unknown", "unknown")
+
+
+@pytest.mark.parametrize(
+    "fault", [{"commit": "unknown"}, {"dirty": "unknown"}, {"commit": "abc"}]
+)
+def test_only_a_known_clean_commit_is_recorded(
+    check, monkeypatch, tmp_path, fault
+):
+    for name in check.COUNTED:
+        save_run(check, tmp_path, name)
+    save_run(check, tmp_path, "jing_deprivation", **fault)
+    message = record(check, monkeypatch, tmp_path)
+    assert message == "not from a known, clean commit: jing_deprivation"
+    assert not check.COUNTS.exists()
+
+
+@pytest.mark.repository(".github")
+def test_the_published_job_writes_where_git_ignores():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    workflow = (root / ".github/workflows/nightly.yml").read_text("utf-8")
+    out = re.search(r"check_published\.py --out-dir (\S+)", workflow)[1]
+    ignored = (root / ".gitignore").read_text("utf-8").split()
+    assert out.split("/")[0] + "/" in ignored  # else the checkout is dirty

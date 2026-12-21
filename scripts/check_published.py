@@ -30,6 +30,7 @@ timings.
 """
 
 import argparse
+import hashlib
 import importlib.metadata
 import json
 import math
@@ -152,12 +153,14 @@ def run_provenance(mode: str) -> dict[str, Any]:
     That is the mode asked for and the one it got, the commit (and the commit
     of main that it contains), a dirty tree, the platform and the versions.
     """
+    status = git("status", "--porcelain")
     return {
         "mode": mode,
         "effective": _fast.effective(mode),
-        "commit": git("rev-parse", "HEAD"),
-        "main": git("merge-base", "HEAD", "origin/main"),
-        "dirty": bool(git("status", "--porcelain")),
+        # "unknown" where git fails; recording takes nothing of the kind
+        "commit": git("rev-parse", "HEAD") or "unknown",
+        "main": git("merge-base", "HEAD", "origin/main") or "unknown",
+        "dirty": "unknown" if status is None else bool(status),
         "platform": platform.platform(),
         "python": platform.python_version(),
         "versions": {
@@ -176,12 +179,31 @@ def read_provenance(out: pathlib.Path, name: str) -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
+def result_file(out: pathlib.Path, name: str) -> pathlib.Path:
+    """The JSON that load() reads for a run."""
+    file = f"{SCRIPTS[name][0][:-3]}.json"
+    if name == "benchmark_search":
+        file = "settled-stop_tol0.0001.json"
+    return out / name / file
+
+
+def digest(path: pathlib.Path) -> str | None:
+    """The SHA-256 of a file, or None if it cannot be read."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def wrong_modes(
     out: pathlib.Path, names: Iterable[str], mode: str
 ) -> list[str]:
-    """The runs whose own provenance does not say that they got this mode.
+    """The runs whose own provenance does not vouch for their results.
 
-    No provenance is wrong too: nothing is assumed.
+    It must say that the run got this mode, and the digest in it must be that
+    of the result as it is now: a result that was written again since (by
+    another mode, over the same path) is not the run that it describes. No
+    provenance, or none of the digest, is wrong too: nothing is assumed.
     """
     bad = []
     for name in names:
@@ -190,6 +212,8 @@ def wrong_modes(
             bad.append(f"{name} (no {PROVENANCE})")
         elif (saved.get("mode"), saved.get("effective")) != (mode, mode):
             bad.append(f"{name} ({saved.get('effective')})")
+        elif saved.get("result_sha256") != digest(result_file(out, name)):
+            bad.append(f"{name} (result changed since its provenance)")
     return bad
 
 
@@ -227,8 +251,11 @@ def run_scripts(
         if status != 0:
             failed.append(name)
         else:
+            saved = run_provenance(mode) | {
+                "result_sha256": digest(result_file(out, name))
+            }
             (out / name / PROVENANCE).write_text(
-                json.dumps(run_provenance(mode), indent=1), encoding="utf-8"
+                json.dumps(saved, indent=1), encoding="utf-8"
             )
     return failed
 
@@ -364,8 +391,14 @@ def record_counts(out: pathlib.Path, reuse: bool = False) -> None:
     if wrong:
         sys.exit(f"not from exact mode: {', '.join(wrong)}")
     runs = {n: read_provenance(out, n) or {} for n in COUNTED}
-    if dirty := [n for n, p in runs.items() if p.get("dirty") is not False]:
-        sys.exit(f"not from a clean checkout: {', '.join(dirty)}")
+    unsure = [
+        n
+        for n, p in runs.items()
+        if p.get("dirty") is not False
+        or not re.fullmatch(r"[0-9a-f]{40}", str(p.get("commit")))
+    ]
+    if unsure:
+        sys.exit("not from a known, clean commit: " + ", ".join(unsure))
     reference = {
         "provenance": {
             "mode": "exact",

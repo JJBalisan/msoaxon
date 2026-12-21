@@ -74,7 +74,9 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
       - run: uv sync --locked --extra fast
-      - run: uv run --locked --extra fast scripts/check_published.py --out-dir published
+      # under figures/, which git ignores: the provenance of each run says
+      # whether the checkout is clean, so nothing here may make it dirty
+      - run: uv run --locked --extra fast scripts/check_published.py --out-dir figures/published
         env:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
@@ -83,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published
-          path: published
+          path: figures/published
           retention-days: 14
 
   # The NeuroML export (#86) against the schema and in the EDEN simulator,

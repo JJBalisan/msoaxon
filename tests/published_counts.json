@@ -13,7 +13,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "478bd600abbce800e42eb6e463ac5eeb7596eac11912f0b48d88ecffec25754c",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "initiation_site": {
    "effective": "exact",
@@ -26,7 +28,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "6c3424d5b1720c4a8de3dfb2bd9c55b68838f3e7af06ebc28767c9105d573ea8",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "event_protocols": {
    "effective": "exact",
@@ -39,7 +43,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "108d72b24023a042d5b1c591b409feb247a205dc8bab648a3c21d7227e0fb42f",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "coincidence_window": {
    "effective": "exact",
@@ -52,7 +58,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "c3741611c9b948e9ccd5a54904a0ccfc35c07549fe23fea1df124ad540b30a94",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "inhibition_window": {
    "effective": "exact",
@@ -64,7 +72,9 @@
     "msoaxon": "1.15.0.dev0",
     "numpy": "2.5.3",
     "scipy": "1.18.1"
-   }
+   },
+   "result_sha256": "0786ea1de8006e5d0fc71bd0073210f29393857d419aac02b4c71f66dc2e32ce",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "axon_geometry": {
    "effective": "exact",
@@ -77,7 +87,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "e47bc3e80c7f7f65feab61da6b03ac203b16658cb4aacfe9f3b65ef3695fcafb",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "axon_geometry_0.5": {
    "effective": "exact",
@@ -90,7 +102,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "e33da2292d52bb96aecc33d9ed1652b9341a41c01492cc6b44017d352412d8d8",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   },
   "axon_geometry_0.7": {
    "effective": "exact",
@@ -103,7 +117,9 @@
     "numpy": "2.5.3",
     "scipy": "1.18.1"
    },
-   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run",
+   "result_sha256": "bc5d7ff227e17981a3ea8d351efe8cf1b506935fde4c64dd5ab9f005b7eb1d26",
+   "digest_basis": "added by hand after the run: the result's last write is not after the run's end (.done marker or provenance.json); no re-run"
   }
  }
 },
