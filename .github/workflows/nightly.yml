@@ -52,10 +52,12 @@ jobs:
   # number outside the tolerance approved for it (scripts/check_published.py).
   published:
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.CI_RUNNER_PUBLISHED == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 45  # 7 min with two workers, and the crate's build
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # the pinned toolchain and the cache of test.yml's pytest-fast, which
       # says why; the key is this job's own
       - uses: dtolnay/rust-toolchain@stable
