@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false  # the key is the test jobs', the packages are not
           python-version: "3.12"
@@ -107,7 +107,7 @@ jobs:
           toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false  # the key is the test jobs'
       - name: The suite in native mode on 3.11, 3.12 and 3.13
