@@ -788,7 +788,7 @@ def test_the_stored_values_are_those_of_the_sections(tn):
             assert {r["kind"] for r in row.values()} == {kind}, (name, STORE)
 
 
-# sections that exact mode (no extension) cannot check here, and why
+# sections that exact mode cannot check here, and why
 # (run without the extension, against the stored native values, on 21 Dec 2026)
 NOT_IN_EXACT_MODE: dict[str, str] = {
     "axonal_na": "number 10 is the residual of a search, 8.8e-5 % in native "
@@ -804,11 +804,11 @@ NOT_IN_EXACT_MODE: dict[str, str] = {
 
 
 def _needs_native(tn, name):
-    """Skips a section that only native mode can compute, without it."""
-    if tn._fast.available():
+    """Skips a section that only native mode can compute, in another mode."""
+    if tn._fast.effective(None) == "native":
         return
     if name in tn.NATIVE_ONLY:
-        pytest.skip("native mode only, and no native extension")
+        pytest.skip("native mode only")
     if name in NOT_IN_EXACT_MODE:
         pytest.skip(NOT_IN_EXACT_MODE[name])
 
