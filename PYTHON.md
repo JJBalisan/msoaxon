@@ -1148,22 +1148,22 @@ reference these are history; they are not reverted.
   smoothly through 10 mV like the EPSG pairs, so it takes 10–11 runs instead of
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
-- **Settled stop:** searches end a non-spiking run once the input is over, every
-  voltage falls and is below −50 mV, and axon − soma is small and does not grow
-  (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`; the single-run models leave it
-  off). That is a heuristic, not a proof that no spike can follow. The cutoff
-  (`_solve.SETTLED_BELOW`) is there because a depolarised cell can rebound
-  milliseconds after a strong step (#293). With it, random sweeps of 807,700
-  decisions in native mode (all model types, steps up to 100 nA, criteria from
-  2.5 to 40 mV) found none that differs from the full run's. It costs
-  45-compartment `active-sodium` cells solver steps, as they linger above −50
-  mV: at node 3 and −68 mV about twice as many for a pair threshold or a window
-  and 10% more for a rheobase. In the other model types' default
-  pair, window and rheobase searches, at −68 and −58 mV, it costs 3.4% at most;
-  the search benchmark's ramps, up to 15 nA, take 13% more and the whole
-  benchmark 1% more. While any voltage is at −50 mV or above, a run does not
-  stop as settled. The stop stays: in the search benchmark it changed 0 of 365
-  spike decisions, for about 6% less solver time.
+- **Settled stop, off:** until #363, searches ended a non-spiking run once the
+  input was over, every voltage fell and was below −50 mV, and axon − soma was
+  small and did not grow. That is a heuristic, and near an unstable rest it is
+  wrong: a cell can hesitate for milliseconds and then fire. In 2,128 cases
+  built to have a spike after the input, it stopped 785 before the spike. One
+  threshold came out 4% too high, another six times too high. Other rules on
+  the voltages and the gates still failed in 675 or more; rules that wait
+  longer failed in 22 to 643, the best of them at almost the cost of no stop.
+  Now every run that does not spike goes on to its end. For
+  `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
+  that takes 0 to 2% more solver steps for a train or sine threshold, 3 to 4%
+  (45 compartments) and 22 to 24% (two) for a pair threshold or a window, and
+  14% and 4% for a rheobase, without the 5 ms before the input (25 ms at most
+  for a pair, a window or a rheobase).
+  The stop is still there (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`), for
+  `scripts/benchmark_search.py` to compare.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays
@@ -1462,7 +1462,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Since #275
   no point fails in exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
-  threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
+  threshold at (0.1, 0.1) does fall (9.15 nS at 2e4 nS), so "none" means
   none in the bracket.
 - **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
   point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
@@ -2107,9 +2107,9 @@ t, x = msoaxon.two_cpt("Events", 0, 0, 1.0, 3, "active-full", 20, -68, 1, syn)
 ```
 
 What it shares with the other stimuli: every onset is a breakpoint, the
-stimulus-free prefix before the first onset is cached, the settled stop uses
-the slowest event's decay, and `two_cpt` maps node 1 to the soma and any other
-node to the axon. Two things it does differently, on purpose:
+stimulus-free prefix before the first onset is cached, the settled stop (off by
+default) uses the slowest event's decay, and `two_cpt` maps node 1 to the soma
+and any other node to the axon. Two things it does differently, on purpose:
 
 - **It is not bit-identical to `EPSGpair`.** The pair multiplies amplitude and
   driving force after summing its two waveforms; a list sums per event. The

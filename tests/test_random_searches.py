@@ -11,8 +11,7 @@ the night's number of them from seed n, which nightly.yml sets to its run's
 number; a failure prints the seed, so the same variable repeats it.
 
 Cells with an unstable rest are skipped and counted: they can leave it at any
-time, so whether they fire is up to the solver's rounding. One known fault
-(in fault) is counted too, so that the night fails on new ones only.
+time, so whether they fire is up to the solver's rounding.
 """
 
 import collections
@@ -31,7 +30,6 @@ from msoaxon import (
     SynParams,
     Two,
     UnstableRestWarning,
-    _dispatch,
     coincidence,
     resonance,
     run,
@@ -51,7 +49,7 @@ OFF_MS = 3e-4  # and of a window's edge [ms], found to 1e-4
 # run and a complete one, by up to 0.002 mV where there is no real spike.
 SLACK = 0.01  # [mV]
 ON_REFERENCE = 0.15  # share of the draws of events
-MOST_SKIPPED, MOST_FAULTS = 0.3, 0.03  # shares of the draws
+MOST_SKIPPED = 0.3  # share of the draws
 T_END = coincidence.T_END
 REST = {"rebalance_rest": True}
 
@@ -80,9 +78,6 @@ def train(rate, dur, amp):
 def sine(f, dur, amp):
     t_end = 5.0 + dur + resonance.TAIL
     return "sine", 5.0, 5.0 + dur, amp, t_end, SynParams(t_end=t_end, f=f)
-
-
-LATE = Two(v0=-63.0, node=6)  # the cell of #363
 
 
 def fires(cell, stimulus, criterion):
@@ -357,23 +352,6 @@ def wrong_claims(cell, criterion, question, on_reference=False):
     ]
 
 
-def fault(monkeypatch, ask, cell, criterion, question, on_reference):
-    """The wrong claims, and the known fault that explains them, if any.
-
-    #363, the search ends a run before a late spike: only the threshold of a
-    sine in the one cell where it was found, and only if the search is right
-    without its early stop.
-    """
-    case = cell, criterion, question, on_reference
-    wrong = wrong_claims(*case)
-    if wrong and question.nothing[0] == "sine" and cell == LATE:
-        with monkeypatch.context() as patch:
-            patch.setattr(_dispatch, "STOP_WHEN_SETTLED", False)
-            if not wrong_claims(*case):
-                return wrong, "#363"
-    return wrong, None
-
-
 def rests(cell):
     """False if the model warns that the cell's rest is unstable."""
     with warnings.catch_warnings(record=True) as caught:
@@ -389,7 +367,7 @@ def _same_length(monkeypatch):
 
 
 @pytest.mark.parametrize("part", range(PARTS))
-def test_random_searches_agree_with_whole_runs(part, monkeypatch):
+def test_random_searches_agree_with_whole_runs(part):
     draws, counts, bad = range(part, DRAWS, PARTS), collections.Counter(), []
     for i in draws:
         rng = np.random.default_rng([SEED, i])
@@ -403,16 +381,14 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
         question = ask(rng, cell, {"criterion": criterion})
         events = question.nothing[0] == "Events" and ask is not ask_train
         check = events and rng.random() < ON_REFERENCE
-        wrong, known = fault(monkeypatch, ask, cell, criterion, question, check)
-        counts[known or "checked"] += 1
+        wrong = wrong_claims(cell, criterion, question, check)
+        counts["checked"] += 1
         if wrong:
-            print(f"draw {i}: {ask.__name__}, {known=}", cell, criterion, wrong)
-        if wrong and not known:
+            print(f"draw {i}: {ask.__name__}", cell, criterion, wrong)
             bad.append(i)
     print(f"MSOAXON_RANDOM_SEED={SEED}, part {part}:", dict(counts))
     assert not bad, f"seed {SEED}, draws {bad}"
     assert counts["skipped"] <= MOST_SKIPPED * len(draws)
-    assert counts["#363"] <= MOST_FAULTS * len(draws)
 
 
 # --- cells and inputs that a search once got wrong ---------------------------
@@ -442,7 +418,7 @@ def two_dips(cell, inh):
 def late_spike(f=390.9620769881752, dur=21.480811890016696):
     ask = functools.partial(resonance.sine_threshold_current, f=f, dur=dur)
     at = functools.partial(sine, f, dur)
-    return asked(LATE, ask, at, rel_tol=1e-4)
+    return asked(Two(v0=-63.0, node=6), ask, at, rel_tol=1e-4)
 
 
 together = functools.partial(pair, 0.0)
@@ -458,33 +434,15 @@ FIXED = {
     "#337": asked(Multi(membrane=REST), THRESHOLD, together, rel_tol=1e-300),
     # fires at 1 ms, before the input
     "#280": asked(Multi(-63.0, 10, "active-sodium"), THRESHOLD, together),
+    # the cell fires 4 ms after the sine's end
+    "#363": late_spike(),
     # inf: the solver used to give up at currents that no cell sees
     "#339": asked(
         Two(node=9, model_type="active-H"), somatic.rheobase_current, step
     ),
-}
-# Wrong today. A run is stopped once all voltages fall after the input's end,
-# but this cell fires 4 ms later: the threshold comes out 0.03% too high.
-SETTLED = late_spike()
-OPEN = {
-    "#363": (SETTLED, AssertionError),
 }
 
 
 @pytest.mark.parametrize("name", FIXED)
 def test_an_old_fault_stays_fixed(name):
     assert not wrong_claims(*FIXED[name])
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(
-            case, id=name, marks=pytest.mark.xfail(raises=error, strict=True)
-        )
-        for name, (case, error) in OPEN.items()
-    ],
-)
-def test_an_open_fault(case):
-    """Fixed? Then move the case to FIXED and drop its name from fault()."""
-    assert not wrong_claims(*case)

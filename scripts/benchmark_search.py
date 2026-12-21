@@ -1,6 +1,6 @@
 """Benchmark the threshold searches: simulation runs, simulated time, wall time, error.
 
-    uv run scripts/benchmark_search.py                    # current settings
+    uv run scripts/benchmark_search.py                    # with the settled stop
     uv run scripts/benchmark_search.py --no-settled-stop  # every non-spiking run to t_end
     uv run scripts/benchmark_search.py --check            # also run each yes/no both ways
 
@@ -9,7 +9,8 @@ through _dispatch.run_model. Each value is compared with a reference computed at
 rel_tol 1e-7 without the settled stop (cached in figures/benchmark/reference.json;
 --reference recomputes it), so methods that change results can be compared with
 methods that don't. --check makes every spikes() call run with and without the
-settled stop and counts the decisions that differ (it must be 0); response()
+settled stop, which is off by default (#363), and counts the decisions that
+differ (0 for these searches); response()
 calls, which the EPSG-pair searches use, are compared on the spiked flag only.
 In native mode the EPSG-pair searches run whole in Rust (_dispatch.search), so
 their runs and simulated time are not counted; --check searches from Python.
