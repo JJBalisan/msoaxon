@@ -26,16 +26,14 @@ import time
 import warnings
 from typing import Any
 
-os.environ["MSOAXON_MODE"] = "native"  # before msoaxon is imported
+import numpy as np
 
-import numpy as np  # noqa: E402
+import msoaxon
+from msoaxon import coincidence, synaptic, threshold
 
-import msoaxon  # noqa: E402
-from msoaxon import _fast, coincidence, synaptic, threshold  # noqa: E402
-
-warnings.filterwarnings(
-    "ignore", category=msoaxon.DriftWarning
-)  # native, on purpose
+# Only public names are used. The workflow sets MSOAXON_MODE=native (a version
+# without modes ignores it); check_run_clean stops if that run warns of
+# anything but the drift note of native mode.
 CASES = json.loads((pathlib.Path(__file__).parent / "cases.json").read_text())
 T_END, V0, FACTOR = CASES["t_end"], CASES["v0"], CASES["factor"]
 DELAYS = [(i - 1) / 25 for i in range(1, CASES["sweep_big"] + 1)]
@@ -66,19 +64,45 @@ def gkht(matlab: dict | None) -> float:
     return (matlab or {}).get("gkht_two", GKHT_PYTHON_MD)
 
 
-def trace(
+def simulate(
     cell: Any, c: dict[str, Any], t_end: float = T_END, **kw: Any
-) -> dict:
-    """Returns one run's time, soma and axon voltages as lists."""
-    t, x = msoaxon.run(
+) -> tuple[np.ndarray, np.ndarray]:
+    """One model run, and nothing else: this is what the speed part times."""
+    return msoaxon.run(
         cell, c["stim"], c["start"], c["stop"], c["amp"], t_end, **kw
     )
+
+
+def as_trace(cell: Any, t: np.ndarray, x: np.ndarray) -> dict:
+    """Returns a run's time, soma and axon voltages as lists."""
     col = cell.node - 1 if isinstance(cell, msoaxon.Multi) else 1
     return {
         "t": t.tolist(),
         "soma": x[:, 0].tolist(),
         "axon": x[:, col].tolist(),
     }
+
+
+def trace(
+    cell: Any, c: dict[str, Any], t_end: float = T_END, **kw: Any
+) -> dict:
+    """Returns one run as lists."""
+    return as_trace(cell, *simulate(cell, c, t_end, **kw))
+
+
+def check_run_clean() -> None:
+    """Stops if a run warns of anything but native mode's drift note."""
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        simulate(msoaxon.Multi(), CASES["runs"][0])
+    other = [
+        str(w.message) for w in seen if w.category.__name__ != "DriftWarning"
+    ]
+    if other:
+        sys.exit(
+            "the check run warned (is native mode available?): " + other[0]
+        )
+    warnings.filterwarnings("ignore", message=".*Rust.*")  # the drift note
 
 
 def timed(fn: Any, reps: int) -> tuple[list[float], Any]:
@@ -156,13 +180,19 @@ def part_results(matlab: dict | None) -> dict:
     report.py lets the solver explain. MATLAB's randn cannot be repeated by
     numpy, so the noise trace MATLAB saved is fed in.
     """
-    out: dict[str, Any] = {"own_noise_used": True}
+    out: dict[str, Any] = {
+        "own_noise_used": True,
+        "gkht": gkht(matlab),
+        "gkht_from_matlab": bool(matlab and "gkht_two" in matlab),
+    }
     if matlab and "synaptic" in matlab:
         saved = matlab["synaptic"]
         tt = np.asarray(saved["noise_t"], float)
         gg = np.asarray(saved["noise_g"], float)
         tt.flags.writeable = gg.flags.writeable = False
-        synaptic._table = lambda *_: (tt, gg)  # the saved trace, read-only
+        # no public way hands in a trace, so the public noise function is
+        # replaced: the models read their table through it
+        synaptic.synaptic = lambda _syn: (tt, gg)
         out["own_noise_used"] = False
     out["own"] = results_body(gkht(matlab), None)
     out["tight"] = results_body(gkht(matlab), CASES["tight_tol"])
@@ -181,27 +211,28 @@ def part_accuracy(matlab: dict | None) -> dict:
             tight = dataclasses.replace(cell, tol=CASES["tight_tol"])
             row[name] = {}
             for kind, cl in (("default", cell), ("tight", tight)):
-                secs, tr = timed(lambda cl=cl, c=c: trace(cl, c), CASES["reps"])
-                row[name][kind] = {**tr, "seconds": secs}
+                simulate(cl, c)  # untimed warm-up, as MATLAB's
+                secs, (t, x) = timed(
+                    lambda cl=cl, c=c: simulate(cl, c), CASES["reps"]
+                )
+                row[name][kind] = {**as_trace(cl, t, x), "seconds": secs}
         out["cases"].append(row)
     return out
 
 
 def part_speed(matlab: dict | None) -> dict:
     """Runs one round of the speed part."""
-    out: dict[str, Any] = {"mode": _fast.effective(None)}
+    out: dict[str, Any] = {}
     probe = (
         "import time;t0=time.perf_counter();import msoaxon;"
         "t1=time.perf_counter();c=msoaxon.Multi();"
         "msoaxon.run(c,'EPSGpair',5,5.1,60,20);t2=time.perf_counter();"
         "print(t1-t0,t2-t1)"
     )
-    env = {**os.environ, "MSOAXON_MODE": "native"}
     res = subprocess.run(  # noqa: S603
         [sys.executable, "-c", probe],
         capture_output=True,
         text=True,
-        env=env,
         check=True,
     )
     out["startup"] = {
@@ -209,16 +240,24 @@ def part_speed(matlab: dict | None) -> dict:
         "first_run_s": float(res.stdout.split()[1]),
     }
     out["runs"] = []
+    for k in ("multi", "two"):  # untimed, as MATLAB's first calls
+        simulate(cells(3, gkht(matlab))[k], CASES["runs"][0])
     for c in CASES["runs"]:
         cs = cells(c["node"], gkht(matlab))
-        row = {}
-        for k in ("multi", "two"):
-            trace(cs[k], c)  # untimed: MATLAB's first call is timed apart
-            row[k], _ = timed(
-                lambda k=k, c=c, cs=cs: trace(cs[k], c), CASES["reps"]
-            )
-        out["runs"].append(row)
+        out["runs"].append(
+            {
+                k: timed(
+                    lambda k=k, c=c, cs=cs: simulate(cs[k], c), CASES["reps"]
+                )[0]
+                for k in ("multi", "two")
+            }
+        )
     cs = cells(3, gkht(matlab))
+    # untimed: the first search of each kind, as MATLAB's BinarySearch call
+    threshold.halving_threshold(
+        "EPSGpair", 1, 3, FACTOR, CASES["sweep_max"], workers=1
+    )
+    coincidence.coincident_threshold_curve(cs["multi"], DELAYS[:1], workers=1)
     for n in (CASES["sweep_small"], CASES["sweep_big"]):
         for workers, label in ((1, "1"), (None, "all")):
             sec, _ = timed(
@@ -255,10 +294,7 @@ def main() -> None:
     mat = None
     if a.matlab_results and pathlib.Path(a.matlab_results).exists():
         mat = json.loads(pathlib.Path(a.matlab_results).read_text())
-    if _fast.effective(None) != "native":
-        sys.exit(
-            "native mode is not available: build it with uv sync --extra fast"
-        )
+    check_run_clean()
     body = {
         "results": lambda: part_results(mat),
         "accuracy": lambda: part_accuracy(mat),

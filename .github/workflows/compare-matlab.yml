@@ -46,7 +46,8 @@ jobs:
         run: |
           mkdir -p "$OUT"
           rustup toolchain install stable --profile minimal
-          uv sync --locked --extra fast
+          # all extras: today `fast`, the native extension; 2.0.0 builds it by default
+          uv sync --locked --all-extras
       # matlab-actions/setup-matlab v3.2.1, pinned by commit
       - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
       - name: MATLAB, results
@@ -61,6 +62,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" results
           "$OUT/python_results.json"
@@ -77,6 +79,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" accuracy
           "$OUT/python_accuracy.json"
@@ -93,6 +96,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r1.json"
@@ -102,6 +106,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r2.json"
@@ -125,6 +130,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r3.json"
@@ -134,6 +140,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r4.json"
@@ -157,6 +164,7 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r5.json"

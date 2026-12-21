@@ -9,9 +9,14 @@ function compare_msoaxon(part, outfile, codedir, round)
 % edited, and it says so in the file. Inputs come from cases.json, shared with
 % compare_python.py. Each part is run alone, so a failure loses only that part.
 if nargin < 4, round = 1; end
-warning('off', 'all');
+% Warnings stay on. A run that ode15s could not finish within its tolerances is
+% an error here, and so is any run that stops before its end time (go, below).
+warning('error', 'MATLAB:ode15s:IntegrationTolNotMet');
 here = fileparts(mfilename('fullpath'));
 C = jsondecode(fileread(fullfile(here, 'cases.json')));
+x = dir(fullfile(codedir, 'msoAxon.m'));
+if isempty(x), error('no msoAxon.m in %s', codedir); end
+codedir = x(1).folder;  % absolute, as the checks of which file ran need
 addpath(codedir);
 tstart = tic;
 S = struct('part', part, 'round', round, 'matlab', version('-release'), ...
@@ -24,6 +29,7 @@ switch part
     otherwise, error('unknown part %s', part);
 end
 S.peak_rss_mb = rss_mb();
+S.last_warning = lastwarn;
 S.part_seconds = toc(tstart);
 fid = fopen(outfile, 'w'); fprintf(fid, '%s', jsonencode(S)); fclose(fid);
 fprintf('%s done in %.1f s -> %s\n', part, S.part_seconds, outfile);
@@ -33,16 +39,16 @@ function S = part_results(S, C)
 Syn.Exists = false; Syn.Diff = 1;
 for k = 1:numel(C.runs)
     c = C.runs(k);
-    [t, y] = msoAxon(c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn);
-    [t2, x] = TwoCpt(c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn);
+    [t, y] = go(@msoAxon, {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn});
+    [t2, x] = go(@TwoCpt, {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn});
     S.traces(k) = struct('multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, c.node)), ...
         'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
     fprintf('trace %d/%d\n', k, numel(C.runs));
 end
 A = load('Area'); S.gkht_two = 0.1 / A.SA(1) * 1000;  % TwoCpt.m's own KHT [nS]
 % resting potential and drift, no input
-[t, y] = msoAxon('step', 5, 15, 0, 3, 'active-full', C.rest_t_end, C.v0, 1, Syn);
-[t2, x] = TwoCpt('step', 5, 15, 0, 3, 'active-full', C.rest_t_end, C.v0, 1, Syn);
+[t, y] = go(@msoAxon, {'step', 5, 15, 0, 3, 'active-full', C.rest_t_end, C.v0, 1, Syn});
+[t2, x] = go(@TwoCpt, {'step', 5, 15, 0, 3, 'active-full', C.rest_t_end, C.v0, 1, Syn});
 S.rest = struct('multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, 3)), ...
     'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
 % rheobase: BinarySearch's step search, one point (a 10 ms step, rounded to 10 pA)
@@ -57,8 +63,8 @@ S.runs.two = sum([ft(strcmp({ft.FunctionName}, 'TwoCpt')).NumCalls]);
 Sy = struct('Exists', true, 'Diff', 1, 'tEnd', C.t_end, 'freq', C.synaptic.freq, ...
     'gE', C.synaptic.gE, 'VsynE', C.synaptic.VsynE, 'randomIn', C.synaptic.randomIn);
 [tS, gS] = Synaptic(Sy);
-[t, y] = msoAxon('Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy);
-[t2, x] = TwoCpt('Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy);
+[t, y] = go(@msoAxon, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
+[t2, x] = go(@TwoCpt, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
 S.synaptic = struct('noise_t', tS, 'noise_g', gS, ...
     'multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, C.synaptic.node)), ...
     'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
@@ -66,7 +72,7 @@ end
 
 function S = part_accuracy(S, C, codedir)
 % The reference is a scratch copy of the files with ode15s's tolerance edited.
-tmp = tempname; mkdir(tmp);
+tmp = tempname; mkdir(tmp); [~, tmpleaf] = fileparts(tmp);
 for f = {'msoAxon.m', 'TwoCpt.m', 'TwoCptODE.m', 'Synaptic.m', 'Area.mat', 'Coupling.mat', 'Fractions.mat', 'Constants.m'}
     copyfile(fullfile(codedir, f{1}), tmp);
 end
@@ -81,17 +87,27 @@ Syn.Exists = false; Syn.Diff = 1; n = 0;
 for k = 1:numel(C.runs)
     c = C.runs(k);
     if ~c.accuracy, continue; end
-    n = n + 1; a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
+    n = n + 1; S.cases(n).case = k; a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
     for model = {'multi', 'two'}
-        fn = ternary(strcmp(model{1}, 'multi'), @msoAxon, @TwoCpt);
+        name = ternary(strcmp(model{1}, 'multi'), 'msoAxon', 'TwoCpt');
         col = ternary(strcmp(model{1}, 'multi'), c.node, 2);
-        r = struct('case', k);
+        r = struct();
         for kind = {'default', 'tight'}
+            % the handle is made after the folder is chosen, and checked: the
+            % tight run must call the scratch copy, the default the original
             if strcmp(kind{1}, 'tight'), here = cd(tmp); else, here = cd(); end
+            fn = str2func(name);
+            try, f = functions(fn).file; catch, f = which(name); end  % Octave has no .file
+            if strcmp(kind{1}, 'tight') ~= ~isempty(strfind(f, tmpleaf)) || ...
+                    (strcmp(kind{1}, 'default') && ~strncmp(f, codedir, numel(codedir)))
+                cd(here); error('%s %s run would call %s', name, kind{1}, f);
+            end
+            go(fn, a);  % untimed: loads this file
             el = zeros(1, C.reps);
-            for j = 1:C.reps, tic; [t, y] = fn(a{:}); el(j) = toc; end
+            for j = 1:C.reps, tic; [t, y] = go(fn, a); el(j) = toc; end
             cd(here);
-            r.(kind{1}) = struct('t', t, 'soma', y(:, 1), 'axon', y(:, col), 'seconds', el);
+            r.(kind{1}) = struct('t', t, 'soma', y(:, 1), 'axon', y(:, col), ...
+                'seconds', el, 'file', f);
         end
         S.cases(n).(model{1}) = r;
     end
@@ -102,15 +118,17 @@ end
 
 function S = part_speed(S, C)
 Syn.Exists = false; Syn.Diff = 1;
-c = C.runs(1);
-tic; msoAxon(c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn);
+c = C.runs(1); a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
+tic; go(@msoAxon, a);
 S.first_call_s = toc;  % loading the files and Area.mat; MATLAB's own start-up is the workflow's
+go(@TwoCpt, a);  % untimed, as the first msoAxon call is apart
+BinarySearch('EPSGpair', 1, 3, C.factor, C.sweep_max);  % untimed
 for k = 1:numel(C.runs)
     c = C.runs(k); el = zeros(C.reps, 2);
+    a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
     for j = 1:C.reps
-        a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
-        tic; msoAxon(a{:}); el(j, 1) = toc;
-        tic; TwoCpt(a{:}); el(j, 2) = toc;
+        tic; go(@msoAxon, a); el(j, 1) = toc;
+        tic; go(@TwoCpt, a); el(j, 2) = toc;
     end
     S.runs(k) = struct('multi', el(:, 1), 'two', el(:, 2));
 end
@@ -120,7 +138,14 @@ for n = [C.sweep_small, C.sweep_big]
     S.(sprintf('sweep%d', n)) = struct('seconds', e, 'multi', T1, 'two', T2);
     fprintf('sweep of %d: %.1f s\n', n, e);
 end
-S.cores_used = 1;  % the 2020 files are serial; they were not changed to use parfor
+end
+
+function [t, y] = go(fn, a)
+% One run; it is an error if it stopped before its end time.
+[t, y] = fn(a{:});
+if t(end) < a{7} - 1e-9
+    error('%s stopped at t = %g of %g ms', func2str(fn), t(end), a{7});
+end
 end
 
 function out = ternary(cond, a, b)

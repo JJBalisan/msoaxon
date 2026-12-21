@@ -13,15 +13,17 @@ the same quantity between the two is msoaxon's solver error, and the solver may
 explain FACTOR times that, plus the step of a search where the two searches
 do not share a grid. A larger difference is UNEXPLAINED, except the 2-CPT's
 gKHT (PYTHON.md, "Deliberate differences"), whose cell with TwoCpt.m's own
-gKHT and tolerance must then be inside the allowance. Without the evidence
-the cause is "not shown". Both are listed first. MATLAB's own solver error is
-not in the allowance; the accuracy section shows it.
+gKHT and tolerance, on the same kind of search, must then be inside the
+allowance. Without the evidence the cause is "not shown". Both are listed
+first. MATLAB's own solver error is not in the allowance; the accuracy section
+shows it. Whatever is missing, partial or fails to build is said so on the page
+("Not assessed", "Not measured", "Failed to build"), and the script then exits
+with an error; no sentence of "none" or "never" is printed over missing data.
 """
 # ruff: noqa: E501 (long lines are the page's sentences)
 
 import json
 import pathlib
-import statistics
 import sys
 from typing import Any
 
@@ -57,7 +59,7 @@ def med_range(v: Any, scale: float = 1.0, unit: str = "") -> str:
     v = arr(v) * scale
     v = v[np.isfinite(v)]
     if not v.size:
-        return "n/a"
+        return "not measured"
     return f"{np.median(v):.4g} ({v.min():.3g}–{v.max():.3g}){unit}"
 
 
@@ -74,9 +76,9 @@ Check = tuple[str, float, float]
 
 def verdict(checks: list[Check]) -> str:
     """Returns solver, UNEXPLAINED or not shown for a list of checks."""
-    if any(not (d <= a) and not np.isnan(a) for _, d, a in checks):
+    if any(d > a for _, d, a in checks):  # False for nan: no verdict from it
         return UNEXPLAINED
-    if any(np.isnan(a) for _, _, a in checks):
+    if any(np.isnan(d) or np.isnan(a) for _, d, a in checks):
         return NOT_SHOWN
     return SOLVER
 
@@ -232,128 +234,107 @@ def window_check(mm: Any, own: Any, tight: Any) -> list[Check]:
     return [("window [ms]", abs(wm - wo), FACTOR * abs(wo - wt) + max(shifts))]
 
 
-def results_section(d: pathlib.Path, cases: list) -> tuple[str, list]:
-    """Returns the results section and its rows that are not solver."""
+def rounds(d: pathlib.Path, side: str) -> dict[int, dict]:
+    """Returns the speed rounds of a side, by their number (the file name's)."""
+    out = {}
+    for p in sorted(d.glob(f"{side}_speed_r*.json")):
+        out[int(p.stem.rsplit("_r", 1)[1])] = json.loads(p.read_text())
+    return out
+
+
+# A section is (text, rows, missing): the rows are results with their cause,
+# missing says what could not be assessed or measured.
+Section = tuple[str, list, list]
+
+
+def rest_checks(m: dict, p: dict, t: dict) -> list[Check]:
+    """Returns the resting potential's and the drift's checks."""
+
+    def two(tr: dict) -> list[float]:
+        s, a = arr(tr["soma"]), arr(tr["axon"])
+        return [s[-1], a[-1] - a[0]]
+
+    names = ("soma at the end [mV]", "axon drift [mV]")
+    return [
+        (w, abs(x - y), FACTOR * abs(y - z))
+        for w, x, y, z in zip(names, two(m), two(p), two(t), strict=True)
+    ]
+
+
+def voltage_section(d: pathlib.Path, cases: list) -> Section:
+    """Returns the voltage, resting potential and Synaptic rows."""
     mres, pres = load(d, "matlab_results.json"), load(d, "python_results.json")
     if not (mres and pres):
-        return "Missing: " + ", ".join(
+        gone = [
             n
             for n, v in (
                 ("matlab_results.json", mres),
                 ("python_results.json", pres),
             )
             if not v
-        ) + ".\n", []
+        ]
+        return "Not assessed: " + ", ".join(gone) + " missing.\n", [], gone
     o, t = pres["own"], pres["tight"]
-    rows = []
+    missing, rows = [], []
     for k, c in enumerate(cases):
         label = f"{k + 1}: {c['stim']} {c['amp']}, node {c['node']}"
         rows += trace_rows(
             label, mres["traces"][k], o["traces"][k], t["traces"][k]
         )
-    syn = {"multi": mres["synaptic"]["multi"], "two": mres["synaptic"]["two"]}
-    rows += trace_rows("Synaptic", syn, o["synaptic"], t["synaptic"])
-    # resting potential and drift, no input
-    for model in ("multi", "two"):
-        for v in ("multi",) if model == "multi" else ("two", "two_compat"):
-
-            def rest(tr: dict) -> list[tuple[str, float]]:
-                s, a = arr(tr["soma"]), arr(tr["axon"])
-                return [
-                    ("soma at the end [mV]", s[-1]),
-                    ("axon drift [mV]", a[-1] - a[0]),
-                ]
-
-            ch = [
-                (w, abs(x - y), FACTOR * abs(y - z))
-                for (w, x), (_, y), (_, z) in zip(
-                    rest(mres["rest"][model]),
-                    rest(o["rest"][v]),
-                    rest(t["rest"][v]),
-                    strict=True,
-                )
-            ]
-            twin = [
-                (w, abs(x - y), FACTOR * abs(y - z))
-                for (w, x), (_, y), (_, z) in zip(
-                    rest(mres["rest"]["two"]),
-                    rest(o["rest"]["two_compat"]),
-                    rest(t["rest"]["two_compat"]),
-                    strict=True,
-                )
-            ]
-            why = cause(ch, twin if v == "two" else None)
-            rows.append(
-                row(
-                    f"rest, {v}",
-                    f"{rest(mres['rest'][model])[0][1]:.3f}",
-                    f"{rest(o['rest'][v])[0][1]:.3f}",
-                    ch,
-                    why,
-                )
-            )
-    text = (
-        "One row per input and model; the quantity shown is the worst of the soma and axon peaks, their times and the largest difference over time "
-        "(on both runs' own time points, interpolated linearly), each against its own allowance. Peaks as soma / axon [mV]; rest as the soma's end value [mV].\n\n"
-        + table(HEAD, rows)
-    )
-    sp = load(d, "matlab_speed_r1.json")
-    th, trows = thresholds(mres, pres, sp)
-    return text + "\n" + th, rows + trows
-
-
-def thresholds(mres: dict, pres: dict, sp: dict | None) -> tuple[str, list]:
-    """Returns the threshold curve, window and rheobase rows."""
-    if not sp:
-        return "MATLAB's 25-point sweep is missing.\n", []
-    o, t = pres["own"], pres["tight"]
-    sweep = {
-        "multi": arr(sp["sweep25"]["multi"]),
-        "two": arr(sp["sweep25"]["two"]),
-    }
-    rows = []
-    for model in ("multi", "two"):
-        mv = sweep[model]
-        same = curve_checks(mv, o["halving"][model], t["halving"][model], 0.0)
-        own = curve_checks(
-            mv, o["search"][model], t["search"][model], STEP_PAIR
+    if pres.get("own_noise_used"):
+        missing.append(
+            "Synaptic (MATLAB's noise trace was not given to msoaxon)"
         )
-        twin = curve_checks(
-            mv, o["search"]["two_compat"], t["search"]["two_compat"], STEP_PAIR
+    else:
+        syn = {k: mres["synaptic"][k] for k in ("multi", "two")}
+        rows += trace_rows(
+            "Synaptic, saved noise", syn, o["synaptic"], t["synaptic"]
         )
-        for name, ch, verdict_ in (
-            (
-                "same search",
-                same,
-                cause(same, twin if model == "two" else None),
-            ),
-            ("own search", own, cause(own, twin if model == "two" else None)),
-        ):
-            why = verdict_
-            if why == UNEXPLAINED and model == "two" and (mv == 0).any():
-                why = LOCATION1
-            rows.append(
-                row(
-                    f"threshold curve, {model}, {name}",
-                    f"{mv.min():.0f}–{mv.max():.0f}",
-                    "",
-                    ch,
-                    why,
-                )
-            )
-        wch = window_check(mv, o["search"][model], t["search"][model])
-        wtw = window_check(
-            mv, o["search"]["two_compat"], t["search"]["two_compat"]
+    for v, mv in (("multi", "multi"), ("two", "two"), ("two_compat", "two")):
+        ch = rest_checks(mres["rest"][mv], o["rest"][v], t["rest"][v])
+        twin = rest_checks(
+            mres["rest"]["two"],
+            o["rest"]["two_compat"],
+            t["rest"]["two_compat"],
         )
+        end = lambda tr: f"{arr(tr['soma'])[-1]:.3f}"  # noqa: E731
         rows.append(
             row(
-                f"coincidence window at {MARGIN:.0%}, {model}",
-                f"{width([i / 25 for i in range(len(mv))], mv):.3f}",
-                f"{width([i / 25 for i in range(len(mv))], o['search'][model]):.3f}",
-                wch,
-                cause(wch, wtw if model == "two" else None),
+                f"rest, {v}",
+                end(mres["rest"][mv]),
+                end(o["rest"][v]),
+                ch,
+                cause(ch, twin if v == "two" else None),
             )
         )
+    gk = f"TwoCpt.m's gKHT is {pres.get('gkht', float('nan')):.4g} nS, " + (
+        "from MATLAB's Area.mat"
+        if pres.get("gkht_from_matlab")
+        else "from PYTHON.md (MATLAB's results were not given)"
+    )
+    text = (
+        "One row per input and model; the quantity shown is the worst of the soma and axon peaks, their times and the largest difference over time "
+        "(on both runs' own time points, interpolated linearly), each against its own allowance. Peaks as soma / axon [mV]; rest as the soma's end value [mV]. "
+        f"{gk}.\n\n" + table(HEAD, rows)
+    )
+    return text, rows, missing
+
+
+def threshold_section(d: pathlib.Path) -> Section:
+    """Returns the threshold curve, window and rheobase rows."""
+    mres, pres = load(d, "matlab_results.json"), load(d, "python_results.json")
+    if not (mres and pres):
+        return (
+            "Not assessed: the results files are missing.\n",
+            [],
+            ["thresholds"],
+        )
+    o, t = pres["own"], pres["tight"]
+    rows, missing = [], []
+    sweeps = [
+        r["sweep25"] for r in rounds(d, "matlab").values() if "sweep25" in r
+    ]
+    for model in ("multi", "two"):
         rh = [
             (
                 "rheobase [pA]",
@@ -370,11 +351,73 @@ def thresholds(mres: dict, pres: dict, sp: dict | None) -> tuple[str, list]:
                 cause(rh),
             )
         )
-    return (
-        "Threshold of an EPSG pair against the delay between the two, 0 to 0.96 ms (BinarySearch.m's grid). 'Same search' is `halving_threshold`, the port of BinarySearch.m's bisection on the same grid (no step is added); 'own search' is the package's, to a relative 1e-4, so MATLAB's step "
-        f"({STEP_PAIR} nS) is added; the rheobase is the same search. The window is read off both curves the same way; MATLAB's grid moves it by the step.\n\n"
+    if not sweeps:
+        missing.append(
+            "threshold curve and window (no MATLAB speed round has its 25-point sweep)"
+        )
+        text = "Not assessed: " + missing[0] + ".\n\n" + table(HEAD, rows)
+        return text, rows, missing
+    for model in ("multi", "two"):
+        mv = arr(sweeps[0][model])
+        delays = [i / 25 for i in range(len(mv))]
+        same = curve_checks(mv, o["halving"][model], t["halving"][model], 0.0)
+        own = curve_checks(
+            mv, o["search"][model], t["search"][model], STEP_PAIR
+        )
+        twin = curve_checks(
+            mv, o["search"]["two_compat"], t["search"]["two_compat"], STEP_PAIR
+        )
+        win = window_check(mv, o["search"][model], t["search"][model])
+        wtw = window_check(
+            mv, o["search"]["two_compat"], t["search"]["two_compat"]
+        )
+        # the gKHT is tested on the search it was made with: own search to own
+        # search, never the same-search row against the own-search twin
+        for name, ch, first in (
+            ("same search", same, cause(same)),
+            ("own search", own, cause(own, twin if model == "two" else None)),
+        ):
+            why = first
+            if why == UNEXPLAINED and model == "two" and (mv == 0).any():
+                why = LOCATION1
+            rows.append(
+                row(
+                    f"threshold curve, {model}, {name}",
+                    f"{np.nanmin(mv):.0f}–{np.nanmax(mv):.0f}",
+                    "",
+                    ch,
+                    why,
+                )
+            )
+        rows.append(
+            row(
+                f"coincidence window at {MARGIN:.0%}, {model}",
+                f"{width(delays, mv):.3f}",
+                f"{width(delays, o['search'][model]):.3f}",
+                win,
+                cause(win, wtw if model == "two" else None),
+            )
+        )
+        spread = max(
+            float(np.nanmax(np.abs(arr(s[model]) - mv))) for s in sweeps
+        )
+        rows.append(
+            row(
+                f"MATLAB's sweep repeats between rounds, {model}",
+                "",
+                "",
+                [("largest difference [nS]", spread, 0.0)],
+                cause([("", spread, 0.0)]),
+            )
+        )
+    text = (
+        f"Threshold of an EPSG pair against the delay between the two, 0 to {(len(mv) - 1) / 25:.2f} ms (BinarySearch.m's grid). "
+        "'Same search' is `halving_threshold`, the port of BinarySearch.m's bisection on the same grid, with no step added and no gKHT twin (the twin has no such search); "
+        f"'own search' is the package's, to a relative 1e-4, so MATLAB's step ({STEP_PAIR} nS) is added, and the gKHT is tested there. "
+        "The window is read off both curves the same way; MATLAB's grid moves it by the step. The rheobase is `halving_threshold` as well.\n\n"
         + table(HEAD, rows)
-    ), rows
+    )
+    return text, rows, missing
 
 
 def err(run: dict) -> float:
@@ -393,232 +436,298 @@ def err(run: dict) -> float:
     )
 
 
-def accuracy_section(d: pathlib.Path, cases: list) -> tuple[str, list]:
-    """Returns the accuracy section and the rows where MATLAB is better."""
+def accuracy_section(d: pathlib.Path, cases: list) -> tuple[str, list, list]:
+    """Returns the accuracy section, the rows where MATLAB is better, what is missing."""
     m, p = load(d, "matlab_accuracy.json"), load(d, "python_accuracy.json")
     if not (m and p):
-        return "Missing: the accuracy part of one side.\n", []
+        return (
+            "Not measured: the accuracy part of one side is missing.\n",
+            [],
+            ["accuracy"],
+        )
+    if m["tight_tol"] != p["tight_tol"]:
+        raise ValueError(
+            f"tight tolerances differ: {m['tight_tol']} and {p['tight_tol']}"
+        )
+    pc = {c["case"]: c for c in p["cases"]}
     rows, better = [], []
-    for cm, cp in zip(m["cases"], p["cases"], strict=False):
+    for cm in m["cases"]:
+        cp = pc.get(cm["case"])
+        if cp is None:
+            raise ValueError(
+                f"input {cm['case']} is only in MATLAB's accuracy part"
+            )
         c = cases[cm["case"] - 1]
         for model in ("multi", "two"):
+            run = cm[model]
+            if run["default"].get("file") and run["default"]["file"] == run[
+                "tight"
+            ].get("file"):
+                raise ValueError(
+                    "MATLAB's tight run called the same file as its default run"
+                )
             if err(cm[model]) <= err(cp[model]):
                 better.append(
-                    f"accuracy, input {cm['case']} {model}: MATLAB's error "
-                    f"{err(cm[model]):.2g} mV against msoaxon's {err(cp[model]):.2g}"
+                    f"accuracy, input {cm['case']} {model}: MATLAB's error {err(cm[model]):.2g} mV against msoaxon's {err(cp[model]):.2g}"
                 )
-            for side, run in (("MATLAB", cm[model]), ("msoaxon", cp[model])):
+            for side, r in (("MATLAB", cm[model]), ("msoaxon", cp[model])):
                 rows.append(
                     [
                         f"{cm['case']}: {c['stim']}",
                         model,
                         side,
-                        f"{err(run):.3g}",
-                        med_range(run["default"]["seconds"], 1e3, " ms"),
-                        med_range(run["tight"]["seconds"], 1e3, " ms"),
+                        f"{err(r):.3g}",
+                        med_range(r["default"]["seconds"], 1e3, " ms"),
+                        med_range(r["tight"]["seconds"], 1e3, " ms"),
                     ]
                 )
     return (
-        f"Error against the same code at a tolerance of {m['tight_tol']:g} "
-        f"(MATLAB: {m['tight_copy']}), at each run's own steps.\n\n"
-        + table(
-            ["input", "model", "side", "error [mV]", "time", "time, tight"],
-            rows,
-        )
-    ), better
-
-
-def speed_section(d: pathlib.Path) -> tuple[str, list]:
-    """Returns the speed section and the rows where MATLAB keeps up."""
-    ms = [
-        json.loads(p.read_text())
-        for p in sorted(d.glob("matlab_speed_r*.json"))
-    ]
-    ps = [
-        json.loads(p.read_text())
-        for p in sorted(d.glob("python_speed_r*.json"))
-    ]
-    if not (ms and ps):
-        return "Missing: the speed part of one side.\n", []
-    n = min(len(ms), len(ps))
-    text, rows, better = (
-        f"{n} round(s), MATLAB and msoaxon taking turns.\n\n",
-        [],
+        (
+            f"Error against the same code at a tolerance of {m['tight_tol']:g} "
+            f"(MATLAB: {m['tight_copy']}), at each run's own steps.\n\n"
+            + table(
+                ["input", "model", "side", "error [mV]", "time", "time, tight"],
+                rows,
+            )
+        ),
+        better,
         [],
     )
+
+
+def speed_section(d: pathlib.Path) -> tuple[str, list, list]:
+    """Returns the speed section, the rows where MATLAB keeps up, what is missing."""
+    mr, pr = rounds(d, "matlab"), rounds(d, "python")
+    both = sorted(set(mr) & set(pr))
+    if not both:
+        return (
+            "Not measured: no round has both sides' speed files.\n",
+            [],
+            ["speed"],
+        )
+    ms, ps = [mr[r] for r in both], [pr[r] for r in both]
+    lone = sorted(set(mr) ^ set(pr))
+    text = (
+        f"Rounds used, with both sides: {', '.join(map(str, both))}."
+        + (
+            f" Rounds with one side only, not used: {', '.join(map(str, lone))}."
+            if lone
+            else ""
+        )
+        + "\n\n"
+    )
+    rows, better = [], []
     for model, label in (
         ("multi", "45 compartments"),
         ("two", "2 compartments"),
     ):
-        mt = [x for r in ms for k in r["runs"] for x in arr(k[model])]
-        pt = [x for r in ps for k in r["runs"] for x in arr(k[model])]
-        ratios = [
-            statistics.median(
-                np.median(arr(a[model])) / np.median(arr(b[model]))
-                for a, b in zip(rm["runs"], rp["runs"], strict=False)
-            )
-            for rm, rp in zip(ms, ps, strict=False)
-        ]
+        per_input = np.array(  # rounds x inputs: MATLAB's median over msoaxon's
+            [
+                [
+                    np.median(arr(a[model])) / np.median(arr(b[model]))
+                    for a, b in zip(rm["runs"], rp["runs"], strict=True)
+                ]
+                for rm, rp in zip(ms, ps, strict=True)
+            ]
+        )
         rows.append(
             [
                 f"one run, {label}",
-                med_range(mt, 1e3, " ms"),
-                med_range(pt, 1e3, " ms"),
-                med_range(ratios, 1, "×"),
+                med_range(
+                    [x for r in ms for k in r["runs"] for x in arr(k[model])],
+                    1e3,
+                    " ms",
+                ),
+                med_range(
+                    [x for r in ps for k in r["runs"] for x in arr(k[model])],
+                    1e3,
+                    " ms",
+                ),
+                med_range(np.median(per_input, axis=1), 1, "×"),
             ]
         )
-        if min(ratios) <= 1.2:
-            better.append(f"one run, {label}: ratio down to {min(ratios):.2f}×")
+        for i, ratio in enumerate(np.median(per_input, axis=0), 1):  # per input
+            if ratio <= 1.2:
+                better.append(
+                    f"one run, {label}, input {i}: MATLAB takes {ratio:.2f}× msoaxon's time (median over rounds)"
+                )
     for key, label in (
         ("sweep5", "sweep, 5 thresholds"),
         ("sweep25", "sweep, 25 thresholds"),
     ):
-        pk = "halving" + key[5:]
         mt = [r[key]["seconds"] for r in ms]
-        for suffix, what in (
-            ("_1", "BinarySearch.m's search, one core"),
-            ("_all", "BinarySearch.m's search, all cores"),
-        ):
-            pt = [r[pk + suffix] for r in ps]
-            ratios = [a / b for a, b in zip(mt, pt, strict=False)]
+        for suffix, what in (("_1", "one core"), ("_all", "all cores")):
+            pt = [r[f"halving{key[5:]}{suffix}"] for r in ps]
+            ratios = [a / b for a, b in zip(mt, pt, strict=True)]
             rows.append(
                 [
-                    f"{label}: {what}",
+                    f"{label}: BinarySearch.m's search, {what}",
                     med_range(mt, 1, " s"),
                     med_range(pt, 1, " s"),
                     med_range(ratios, 1, "×"),
                 ]
             )
-            if min(ratios) <= 1.2:
+            if np.median(ratios) <= 1.2:
                 better.append(
-                    f"{label}, {what}: ratio down to {min(ratios):.2f}×"
+                    f"{label}, {what}: MATLAB takes {np.median(ratios):.2f}× msoaxon's time (median over rounds)"
                 )
-    pt = [r["search25_1"] for r in ps]
     rows.append(
         [
             "sweep, 25 thresholds: msoaxon's own search, one core",
-            "–",
-            med_range(pt, 1, " s"),
+            "not measured",
+            med_range([r["search25_1"] for r in ps], 1, " s"),
             "–",
         ]
     )
     text += table(
-        ["", "MATLAB", "msoaxon, native", "ratio, median over rounds"], rows
+        ["", "MATLAB", "msoaxon, native", "ratio, median over rounds (range)"],
+        rows,
     )
-    return text + "\n" + speed_extra(d, ms, ps), better
+    return text + "\n" + speed_extra(d, ms, ps), better, []
 
 
 def speed_extra(d: pathlib.Path, ms: list, ps: list) -> str:
     """Returns the runs, cores, start-up and memory notes."""
     res = load(d, "matlab_results.json")
-    lines = []
-    if res and "runs" in res:
-        per = (
-            res["runs"]["multi"] / res["runs"]["points"],
-            res["runs"]["two"] / res["runs"]["points"],
+    runs = (res or {}).get("runs")
+    lines = [
+        "- **Model runs per threshold** (BinarySearch.m, from MATLAB's profiler): "
+        + (
+            f"{runs['multi'] / runs['points']:.1f} (45 compartments) and {runs['two'] / runs['points']:.1f} (2 compartments). "
+            if runs
+            else "not measured (MATLAB's results file is missing). "
         )
-        lines.append(
-            f"- **Model runs per threshold** (BinarySearch.m, profiler): MATLAB "
-            f"{per[0]:.1f} (45 compartments) and {per[1]:.1f} (2 compartments). "
-            "`halving_threshold` is the same bisection, so it makes the same runs "
-            "when the thresholds agree; native mode runs the whole search in "
-            "Rust, which counts none of them. The package's own search is "
-            "compared by time above."
-        )
-    lines.append(
-        "- **One core against all cores:** the 2020 files are serial and were not "
-        "changed (a `parfor` copy needs the Parallel Computing Toolbox); only "
-        "msoaxon has an all-cores row. A pool's start-up is inside its time, "
-        "so a small job can be slower on all cores."
-    )
-    lines.append(
-        f"- **Start-up:** MATLAB first call (loading the files) "
-        f"{med_range([r['first_call_s'] for r in ms], 1, ' s')}; msoaxon, fresh "
-        f"process: import {med_range([r['startup']['import_s'] for r in ps], 1, ' s')}, "
-        f"first run {med_range([r['startup']['first_run_s'] for r in ps], 1, ' s')}. "
-        "MATLAB's own start-up is not in a script's reach."
-    )
-    rss = [
-        med_range(
-            [r["peak_rss_mb"] for r in rs if r.get("peak_rss_mb")], 1, " MB"
-        )
-        for rs in (ms, ps)
+        + "msoaxon's count: not measured; native mode runs the search inside Rust. The searches are compared by time above.",
+        "- **One core against all cores:** MATLAB's files are serial and unchanged; its all-cores time is not measured. A pool's start-up is inside msoaxon's all-cores time.",
+        f"- **Start-up:** MATLAB's first call (loading the files) {med_range([r.get('first_call_s', np.nan) for r in ms], 1, ' s')}; msoaxon, fresh process: import "
+        f"{med_range([r.get('startup', {}).get('import_s', np.nan) for r in ps], 1, ' s')}, first run "
+        f"{med_range([r.get('startup', {}).get('first_run_s', np.nan) for r in ps], 1, ' s')}. MATLAB's own start-up is not measured.",
+        "- **Peak memory** of the speed part's process: MATLAB "
+        f"{med_range([r.get('peak_rss_mb') or np.nan for r in ms], 1, ' MB')}; msoaxon "
+        f"{med_range([r.get('peak_rss_mb') or np.nan for r in ps], 1, ' MB')} (its main process, not its pool's workers).",
     ]
-    lines.append(
-        f"- **Peak memory** of the speed part's process: MATLAB {rss[0]}; "
-        f"msoaxon {rss[1]} (the main process, not its pool's workers)."
-    )
     return "\n".join(lines) + "\n"
 
 
-def build(d: pathlib.Path, cases: list) -> str:
-    """Returns the page. Each section is built alone, so one failure stays one."""
+def header(d: pathlib.Path) -> str:
+    """Returns the title and the line naming the date, the versions and the machines."""
+    mr, pr = rounds(d, "matlab"), rounds(d, "python")
+    m = next(iter(mr.values()), {})
+    p = next(iter(pr.values()), {})
+    nr = "not recorded"
+    return (
+        "# msoaxon against the original MATLAB code\n\n"
+        f"Date {p.get('date') or m.get('date') or nr}. MATLAB {m.get('matlab') or nr} ({m.get('cpu') or nr}); "
+        f"msoaxon {p.get('msoaxon') or nr}, Python {p.get('python') or nr}, numpy {p.get('numpy') or nr} ({p.get('cpu') or nr}); "
+        f"{p.get('cores') or nr} cores. Repeat it with the `compare-matlab` workflow (Actions, Run workflow), or `gh workflow run compare-matlab.yml`.\n\n"
+    )
+
+
+def build_page(d: pathlib.Path, cases: list) -> tuple[str, bool]:
+    """Returns the page and whether it is complete: no part missing, no failure."""
     out: list[str] = []
-    errors: list[str] = []
+    problems: list[str] = []
+    missing: dict[str, list] = {}
+    rows: list = []
+    better: list = []
 
-    def section(title: str, fn: Any) -> Any:
+    def section(title: str, fn: Any) -> None:
         try:
-            text, extra = fn()
-        except Exception as e:  # noqa: BLE001 - one section must not take the others
-            errors.append(f"{title}: {type(e).__name__}: {e}")
-            text, extra = f"Not built: {type(e).__name__}: {e}\n", []
+            text, extra, gone = fn()
+        except Exception as e:  # noqa: BLE001 - reported on the page, and the run fails
+            problems.append(f"{title}: {type(e).__name__}: {e}")
+            text, extra, gone = (
+                f"Failed to build: {type(e).__name__}: {e}\n",
+                [],
+                [title],
+            )
         out.append(f"## {title}\n\n{text}")
-        return extra
+        missing[title] = gone
+        if title.startswith("Results"):
+            rows.extend(extra)
+        else:
+            better.extend(extra)
 
-    bad = [
-        r
-        for r in section("Results", lambda: results_section(d, cases))
-        if r[-1] in (UNEXPLAINED, NOT_SHOWN)
-    ]
-    better = section(
-        "Accuracy for the time spent", lambda: accuracy_section(d, cases)
+    section(
+        "Results: voltage, rest, Synaptic", lambda: voltage_section(d, cases)
     )
-    better += section("Speed and cost", lambda: speed_section(d))
-    head = "# msoaxon against the original MATLAB code\n\n"
-    m1, p1 = (
-        load(d, "matlab_speed_r1.json") or {},
-        load(d, "python_speed_r1.json") or {},
+    section(
+        "Results: thresholds, window, rheobase", lambda: threshold_section(d)
     )
-    head += (
-        f"Date {p1.get('date', m1.get('date', '?'))}. MATLAB {m1.get('matlab', '?')} "
-        f"({m1.get('cpu', '?')}); msoaxon {p1.get('msoaxon', '?')} native, Python "
-        f"{p1.get('python', '?')}, numpy {p1.get('numpy', '?')} ({p1.get('cpu', '?')}); "
-        f"{p1.get('cores', '?')} cores. Repeat it with the `compare-matlab` workflow "
-        "(Actions, Run workflow), or `gh workflow run compare-matlab.yml`.\n\n"
-    )
-    head += "## Unexplained differences\n\nEvery result that is UNEXPLAINED, or whose cause is not shown (no evidence), with its difference and allowance; see the method under Results.\n\n"
-    head += (
-        "**None.**\n\n"
-        if not bad and not errors
-        else (table(HEAD, bad) if bad else "")
-        + (
-            "\nSections that could not be built:\n\n"
-            + "\n".join(f"- {e}" for e in errors)
+    section("Accuracy for the time spent", lambda: accuracy_section(d, cases))
+    section("Speed and cost", lambda: speed_section(d))
+    bad = [r for r in rows if r[-1] in (UNEXPLAINED, NOT_SHOWN)]
+    gaps = [f"{t}: {', '.join(g)}" for t, g in missing.items() if g]
+    head = header(d) + "## Unexplained differences\n\n"
+    if bad:
+        head += (
+            "Every result that is UNEXPLAINED, or whose cause is not shown (no evidence), with its difference and allowance; see the method under Results.\n\n"
+            + table(HEAD, bad)
             + "\n"
-            if errors
-            else ""
         )
-        + "\n"
-    )
-    tail = (
-        "## Where MATLAB does as well or better\n\nWhere its time is within 1.2× of msoaxon's, or its error is the smaller:\n\n"
-        + (
-            "\n".join(f"- {b}" for b in better) + "\n"
-            if better
-            else "In none of the speed measurements above did MATLAB come within 1.2× "
-            "of msoaxon, and in none of the accuracy rows was its error the smaller.\n"
+    if problems:
+        head += (
+            "Failed to build:\n\n"
+            + "\n".join(f"- {x}" for x in problems)
+            + "\n\n"
         )
+    if gaps:
+        head += (
+            "Not assessed or not measured:\n\n"
+            + "\n".join(f"- {x}" for x in gaps)
+            + "\n\n"
+        )
+    results_whole = (
+        rows
+        and not problems
+        and not any(missing[t] for t in missing if t.startswith("Results"))
     )
-    return head + "\n".join(out) + "\n" + tail
+    if not bad and results_whole:
+        head += "**None** of the results compared above is unexplained.\n\n"
+    complete = not problems and not gaps
+    speed_ok = (
+        not missing["Speed and cost"]
+        and not missing["Accuracy for the time spent"]
+    )
+    tail = "## Where MATLAB does as well or better\n\n"
+    if not speed_ok:
+        tail += (
+            "Not assessed: "
+            + ", ".join(
+                t
+                for t in ("Speed and cost", "Accuracy for the time spent")
+                if missing[t]
+            )
+            + " not measured.\n"
+        )
+    elif better:
+        tail += (
+            "Where its time is within 1.2× of msoaxon's, or its error is the smaller:\n\n"
+            + "\n".join(f"- {b}" for b in better)
+            + "\n"
+        )
+    else:
+        tail += "In these measurements MATLAB's time was never within 1.2× of msoaxon's on any input, and its error was never the smaller.\n"
+    return head + "\n".join(out) + "\n" + tail, complete
+
+
+def build(d: pathlib.Path, cases: list) -> str:
+    """Returns the page."""
+    return build_page(d, cases)[0]
 
 
 def main() -> None:
-    """Writes the page: report.py RESULTS_DIR OUT.md."""
+    """Writes the page, and exits with 1 if it is incomplete or a section failed."""
     d = pathlib.Path(sys.argv[1])
     cases = json.loads(
         (pathlib.Path(__file__).parent / "cases.json").read_text()
     )["runs"]
-    pathlib.Path(sys.argv[2]).write_text(build(d, cases))
+    page, complete = build_page(d, cases)
+    pathlib.Path(sys.argv[2]).write_text(page)
+    if not complete:
+        sys.exit(
+            "the page is incomplete: see 'Failed to build' and 'Not assessed'"
+        )
 
 
 if __name__ == "__main__":
