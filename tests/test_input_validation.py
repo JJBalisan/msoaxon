@@ -471,7 +471,7 @@ def test_cells_and_dendrites_keep_whole_numbers_as_ints(three):
         assert type(cell(node=three).node) is int
     assert type(synaptic.Event(5.0, node=three).node) is int
     a, b = (multi.with_dendrites(n_seg=n) for n in (3, three))
-    assert a.key == b.key and a.n == b.n
+    assert a == b and a.key == b.key and a.n == b.n
     np.testing.assert_array_equal(a.g_ax, b.g_ax)
 
 

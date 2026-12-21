@@ -66,7 +66,7 @@ def _quiet(mem):
 
 
 def _residual(mem):
-    x = multi.initial_state(mem.morph, mem, mem.key[0])
+    x = multi.initial_state(mem.morph, mem, mem.v0)
     return np.abs(multi_rates(0.0, x, "none", None, 1, (True,) * 6, mem)).max()
 
 
@@ -261,14 +261,16 @@ def test_unstable_rest_warning_is_re_exported():
     assert issubclass(msoaxon.UnstableRestWarning, UserWarning)
 
 
-def test_axon_rest_is_part_of_the_key():
-    a = multi.membrane(-60.0, rebalance_rest=True)
-    b = _quiet(
-        lambda: multi.membrane(-60.0, rebalance_rest=True, axon_rest=-64)
+def test_axon_rest_counts_in_the_contents():
+    a, same, b = (
+        _quiet(
+            lambda rest=rest: multi.membrane(
+                -60.0, rebalance_rest=True, axon_rest=rest
+            )
+        )
+        for rest in (None, multi.AXON_REST, -64)
     )
-    assert a.key[6] == multi.AXON_REST == -68.0
-    assert b.key[6] == -64.0
-    assert a.key != b.key
+    assert multi._contents(a) == multi._contents(same) != multi._contents(b)
 
 
 @pytest.mark.parametrize("vhalf", [-62.5, -77.0])
@@ -378,13 +380,12 @@ def test_rest_jacobian_equals_column_by_column_differences(morph):
 
 
 def test_a_cached_verdict_still_warns_every_time():
-    # the verdict is cached by the membrane's settings; the warning is not
+    # the verdict is cached by the membrane's contents; the warning is not
     for _ in range(2):
         with pytest.warns(multi.UnstableRestWarning, match="node"):
             multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
-    key = multi.membrane(-58.0, rebalance_rest=True).key
-    assert (key, "lumped") in multi._STABILITY
-    assert multi._STABILITY[key, "lumped"][1] is None
+    mem = multi.membrane(-58.0, rebalance_rest=True)
+    assert multi._STABILITY[multi.AXON_REST, multi._contents(mem)] == (None,)
 
 
 def _na_availability():

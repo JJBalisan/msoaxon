@@ -462,7 +462,9 @@ def test_the_model_objects_take_the_presets(name):
     cell = msoaxon.Multi(REST, membrane=knobs)
     assert hash(cell) == hash(msoaxon.Multi(REST, membrane=dict(knobs)))
     _, _, _, kw = msoaxon.models._args(cell)
-    assert kw["mem"].key == multi.membrane(REST, **knobs).key
+    assert multi._contents(kw["mem"]) == multi._contents(
+        multi.membrane(REST, **knobs)
+    )
     _, _, _, kw = msoaxon.models._args(
         msoaxon.Two(REST, params=getattr(two, name))
     )

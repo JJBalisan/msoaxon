@@ -44,12 +44,12 @@ def test_unit_scales_and_held_ld_at_default_diameter_are_still_lumped():
         )
 
 
-def test_built_arrays_are_read_only_and_keys_distinct():
+def test_built_arrays_are_read_only_and_tell_cells_apart():
     m = multi.with_axon(diameter=1.0)
     assert not m.sa.flags.writeable
-    assert m.key != multi.LUMPED.key
-    assert multi.with_axon().key == multi.with_axon().key
-    assert multi.with_axon(hold_ld=True).key != multi.with_axon().key
+    assert m != multi.LUMPED and m == multi.with_axon(diameter=1.0)
+    # one cell, however it was built
+    assert multi.with_axon() == multi.with_axon(hold_ld=True) == multi.LUMPED
 
 
 def test_internode_and_node_lengths_move_only_their_compartments():
@@ -317,7 +317,7 @@ def test_hillock_klt_off_zeroes_only_the_hillock_klt():
             assert got[0] == want[0]
         else:
             assert got.tobytes() == want.tobytes(), name
-    assert default.key == on.key != off.key
+    assert default == on != off
 
 
 def test_hillock_klt_off_without_a_hillock_changes_nothing():
@@ -326,7 +326,7 @@ def test_hillock_klt_off_without_a_hillock_changes_nothing():
         assert (
             getattr(m, name).tobytes() == getattr(multi.LUMPED, name).tobytes()
         )
-    assert m.key == multi.with_axon().key
+    assert m == multi.with_axon()
 
 
 def test_hillock_klt_off_lowers_the_threshold():

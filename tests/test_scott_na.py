@@ -52,7 +52,7 @@ def test_multi_default_membrane_unchanged():
     """membrane() is membrane(soma_na_vhalf=-62.5) everywhere."""
     d = multi.membrane(-68.0)
     e = multi.membrane(-68.0, soma_na_vhalf=C.NA_VHALF_DEFAULT)
-    assert d.key == e.key
+    assert multi._contents(d) == multi._contents(e)
     np.testing.assert_array_equal(d.na_vhalf, np.full(multi.N, 62.5))
     np.testing.assert_array_equal(d.vlk, e.vlk)
     assert d.y0_gates is None and d.v_rest is None

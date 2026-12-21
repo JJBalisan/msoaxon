@@ -61,8 +61,9 @@ def _two_rest(i):
 
 
 def _mem(i, tag="same"):
-    key = (-68.0 + i, 0, 0, 0, True, 0, -68.0)
-    return types.SimpleNamespace(key=key, morph_key=(), tag=tag)
+    return types.SimpleNamespace(
+        v0=-68.0 + i, settings=(), y0_gates=(), tag=tag
+    )
 
 
 def _multi_rest(i):
@@ -92,7 +93,12 @@ def cheap(monkeypatch):
     monkeypatch.setattr(_dispatch, "run_model", lambda *a, **k: (t, x))
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
-    monkeypatch.setattr(multi, "_contents", lambda mem: (mem.tag,))
+    contents = multi._contents
+    monkeypatch.setattr(
+        multi,
+        "_contents",
+        lambda x: (x.v0, x.tag) if hasattr(x, "tag") else contents(x),
+    )
 
 
 @pytest.mark.parametrize("name", CACHES)
@@ -175,7 +181,7 @@ def _once_stored(then):
 
 
 def test_a_verdict_stays_with_the_contents_it_is_for(cheap, monkeypatch):
-    """Two membranes with one key, the second stored within the first."""
+    """Two membranes, the second stored within the first."""
 
     def other():
         b = _in_thread("other", lambda: multi._unstable_rest(_mem(0, "b")))

@@ -151,12 +151,12 @@ def test_total_klt_and_h_conserved_by_default():
     assert (
         np.sum(alt.g_klt[region] * alt.sa[region]) < 0.6 * C.G_KLT[0] * C.SA[0]
     )
-    assert alt.key != D.key
+    assert alt != D
 
 
 def test_dendrite_ra_changes_only_dendritic_edges():
     hi = multi.with_dendrites(dendrite_ra=200)
-    assert hi.key != D.key
+    assert hi != D
     into = D.child >= 45
     assert into.sum() == 10
     np.testing.assert_array_equal(
@@ -175,9 +175,7 @@ def test_dendrite_ra_changes_only_dendritic_edges():
 
 
 def test_prestimulus_cache_separates_membrane_v0(fresh_quiet_cache):
-    # the leak reversals come from membrane()'s v0, so it must be part of the
-    # cache key
-    assert multi.membrane(-60.0).key != multi.membrane(-68.0).key
+    # the leak reversals come from membrane()'s v0
     args = ("EPSG", 5, 10, 26.7, 3, "active-full", 8, -68.0, 1)
     msoaxon.mso_axon(*args, mem=multi.membrane(-60.0))
     t1, y1 = msoaxon.mso_axon(*args, mem=multi.membrane(-68.0))

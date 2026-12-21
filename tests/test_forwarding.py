@@ -56,13 +56,13 @@ KNOBBED = multi.membrane(-68.0, **KNOBS)
 
 
 class SameMembrane:
-    """Equals a Membrane with the same settings (a Membrane has no ==)."""
+    """Equals a Membrane with the same contents (a Membrane has no ==)."""
 
     def __init__(self, mem):
-        self.keys = (mem.key, mem.morph_key)
+        self.contents = multi._contents(mem)
 
     def __eq__(self, other):
-        return (other.key, other.morph_key) == self.keys
+        return multi._contents(other) == self.contents
 
     __hash__ = None
 

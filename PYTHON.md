@@ -71,8 +71,10 @@ Code that isn't a port of a MATLAB file:
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
-Both are frozen and hashable, and equal when their settings are (#282); their
-defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8). `Multi.membrane` holds the keywords of
+Both are frozen and hashable, and equal when their settings are; two
+morphologies are equal when their contents are, whatever their `key` (#322).
+Their defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8).
+`Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
 `two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
 solver's rtol = atol for that call, in place of patching `multi.RTOL`.
@@ -518,8 +520,8 @@ The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
 its default, including one it does not know. The exception is a list of fields
 that it ignores, with the reason for each in the script: `couple12`, `couple21`,
 `gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
-`Membrane.morph_key` and `settings`, and `Morphology`'s densities, which the
-membrane's replace, `jac`, `lateral` and `medial`. It also raises
+`Membrane.settings`, and `Morphology`'s densities, which the membrane's
+replace, `jac`, `lateral` and `medial`. It also raises
 where a compartment's leak cannot carry its resting currents, as when it has
 none. A test fails when the models gain a field or a setting until the exporter
 is told about it.

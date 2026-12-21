@@ -520,7 +520,7 @@ def test_every_stimulus_and_model_type_has_a_case():
 # Fields that only describe what others hold, or that the package alone needs;
 # the densities are the membrane's
 DERIVED = {
-    "Membrane": {"key", "morph_key", "settings"},
+    "Membrane": {"v0", "settings"},
     "Morphology": {
         *("key", "chain", "jac", "lateral", "medial"),
         *("cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk"),

@@ -1614,22 +1614,19 @@ _HEIGHTS_SIZE = 256  # oldest dropped first: the keys hold whole cells
 def _frozen(name: str, value: object) -> object:
     """Returns a hashable stand-in for one model keyword's value.
 
-    A morphology or membrane (a dataclass whose ndarray fields are
-    unhashable) stands in as its `key`, which names every setting it was built
-    from, plus a membrane's morph_key.
+    A morphology or membrane stands in as its contents.
 
     Raises:
-        TypeError: If the value is neither keyed nor hashable.
+        TypeError: If the value is neither of them nor hashable.
     """
-    key = getattr(value, "key", None)
-    if key is not None:
-        return ("key", key, getattr(value, "morph_key", None))
+    if isinstance(value, multi.Morphology | multi.Membrane):
+        return multi._contents(value)
     try:
         hash(value)
     except TypeError:
         raise TypeError(
             f"spike_height can't cache on model keyword {name}={value!r}: "
-            "it is neither hashable nor a keyed morphology or membrane"
+            "it is neither hashable nor a morphology or membrane"
         ) from None
     return value
 
@@ -1645,12 +1642,6 @@ def _height_key(
     input_node2: int | None = None,
 ) -> tuple[Any, ...]:
     """Names everything that shapes spike_height()'s runs, hashably."""
-    # a copy, or a cell changed since, may have kept its key (#294)
-    contents = [
-        (k, multi._contents(v))
-        for k, v in model_kw.items()
-        if isinstance(v, multi.Morphology | multi.Membrane)
-    ]
     return (
         model,
         int(node),
@@ -1660,7 +1651,6 @@ def _height_key(
         int(input_node),
         input_node2,
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
-        tuple(sorted(contents)),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
     )
 
@@ -1687,7 +1677,7 @@ def spike_height(
     calibration (model EPSG). It costs one threshold search plus one run,
     and is cached per configuration: the model, node, v0, EPSG kinetics,
     stimulus sites and every model keyword (a morphology or membrane by
-    its key and contents, not by identity), since variants such as dendrites
+    its contents, not by identity), since variants such as dendrites
     or a KLT block change the spike.
 
     Args:

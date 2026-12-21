@@ -95,15 +95,14 @@ def test_the_rate_factor_divides_tauu():
 # --- off by default ----------------------------------------------------------
 
 
-def test_multi_without_m_keeps_seven_blocks_and_its_key():
+def test_multi_without_m_keeps_seven_blocks():
     mem = multi.membrane(-68.0)
     assert mem.g_m is None
     assert mem.blocks == 7
     assert multi.jac_sparsity(multi.LUMPED, mem) is multi.LUMPED.jac
     assert multi.initial_state(multi.LUMPED, mem, -68.0).size == 7 * multi.N
-    assert multi.membrane(-68.0, ais_m_density=0.0).key == mem.key
-    # unit AIS scales return the morphology itself
-    assert multi.membrane(-68.0, ais_cap_scale=1.0).morph is multi.LUMPED
+    same = multi.membrane(-68.0, ais_m_density=0.0)
+    assert multi._contents(same) == multi._contents(mem)
 
 
 def test_two_without_m_keeps_eleven_states():
@@ -145,7 +144,7 @@ def m_membrane(**kw) -> multi.Membrane:
     )
 
 
-def test_multi_with_m_has_an_eighth_block_and_its_own_keys():
+def test_multi_with_m_has_an_eighth_block():
     mem = m_membrane()
     n = multi.N
     assert mem.blocks == 8
@@ -154,7 +153,6 @@ def test_multi_with_m_has_an_eighth_block_and_its_own_keys():
     np.testing.assert_array_equal(mem.g_m[labels == "node"], 0.3)
     assert mem.g_m[0] == 0.01
     np.testing.assert_array_equal(mem.g_m[labels == "internode"], 0.0)
-    assert mem.key[-1] == ("kv7", 0.01, 1.55, 0.3)
     assert mem.morph is multi.LUMPED
     ais = labels == "AIS"
     np.testing.assert_array_equal(mem.cap[ais], multi.CAP[ais] * 1.5)

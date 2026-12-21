@@ -51,7 +51,8 @@ def in_axon(morph):
 
 def test_the_default_changes_nothing():
     a, b = multi.membrane(-68.0), multi.membrane(-68.0, ih_axon_curve=None)
-    assert (a.key, a.fits, a.fits.ih_axon) == (b.key, C.GATE_FITS, None)
+    assert multi._contents(a) == multi._contents(b)
+    assert (a.fits, a.fits.ih_axon) == (C.GATE_FITS, None)
     P = params(ih_axon_curve=None)
     assert repr(P) == repr(params())
     # the axon's numbers follow the soma's settings
@@ -150,19 +151,12 @@ def test_twos_rest_holds(node, more):
             assert np.abs(d).max() < 1e-9
 
 
-def test_its_key_names_it_beside_the_other_fits():
-    entry = ("ih_axon_curve", *AXON)
+def test_it_is_named_and_counts():
     mem = multi.membrane(-68.0, ih_axon_curve=AXON)
-    assert mem.key == (*multi.membrane(-68.0).key, entry)
+    assert mem.settings == (("v0", -68.0), ("ih_axon_curve", AXON))
+    assert multi._contents(mem) != multi._contents(multi.membrane(-68.0))
     text = _dispatch.describe("multi", 3, -68.0, mem)
     assert ", ih_axon_curve=(-64.4, 10.0)" in text
-    e_h = ("ih_reversal", -38.0)
-    kw = {**BOTH, "ih_reversal": -38.0}
-    assert multi.membrane(-68.0, **kw).key == (
-        *multi.membrane(-68.0, **SOMA).key,
-        e_h,
-        entry,
-    )
 
 
 def test_the_stability_check_sees_it(monkeypatch):

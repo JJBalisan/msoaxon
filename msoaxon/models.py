@@ -50,8 +50,8 @@ class Multi:
         node: The readout compartment, 1-indexed.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
-            is LUMPED. Two built with the same settings are equal, so
-            the cells are too.
+            is LUMPED. Two with the same contents are equal, so the
+            cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs; None is the default membrane.
         tol: The BDF's rtol = atol (multi.RTOL).
@@ -104,7 +104,6 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
-    _contents: tuple[Any, ...],  # morph's, whose key may be a copy's (#294)
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
@@ -135,10 +134,7 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"], unstable = _membrane(
-                cell.v0, cell.morph, cell.membrane, contents
-            )
+            kw["mem"], unstable = _membrane(cell.v0, cell.morph, cell.membrane)
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for

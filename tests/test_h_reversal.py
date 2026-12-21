@@ -40,7 +40,7 @@ def test_the_default_changes_nothing():
     assert multi.V_H == params().Vh == C.E_H == -35.0
     for same in (-35.0, -35):
         a, b = multi.membrane(-68.0), multi.membrane(-68.0, ih_reversal=same)
-        assert (a.key, a.morph_key, a.fits) == (b.key, b.morph_key, b.fits)
+        assert multi._contents(a) == multi._contents(b)
         P = params(ih_reversal=same)
         assert repr(P) == repr(params()) and type(P.Vh) is float
 
@@ -79,17 +79,12 @@ def test_multis_rebalanced_leak_balances_it(v0, kind):
         np.testing.assert_allclose(mem.vlk - old.vlk, shift, atol=1e-9)
 
 
-def test_its_key_names_it_beside_the_other_fits():
-    base = multi.membrane(-68.0).key
-    entry = ("ih_reversal", E)
-    mem = multi.membrane(-68.0, ih_reversal=E)
-    assert mem.key == (*base, entry)
+def test_it_is_named_and_counts():
+    mem = multi.membrane(-68.0, ih_slope=8.0, ih_reversal=E)
+    other = multi.membrane(-68.0, ih_slope=8.0)
+    assert mem.settings == (*other.settings, ("ih_reversal", E))
+    assert multi._contents(mem) != multi._contents(other)
     assert f", ih_reversal={E}" in _dispatch.describe("multi", 3, -68.0, mem)
-    slope = multi.membrane(-68.0, ih_slope=8.0).key
-    assert multi.membrane(-68.0, ih_slope=8.0, ih_reversal=E).key == (
-        *slope,
-        entry,
-    )
 
 
 @pytest.mark.parametrize("extra", [{}, PAIR, {"gh": 70.0}, {"gKHT2": 50.0}])

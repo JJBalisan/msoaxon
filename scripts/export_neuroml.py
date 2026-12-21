@@ -91,7 +91,7 @@ EXPORTED = {
     "Membrane": {
         *("morph", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk", "g_m"),
         *("na_vhalf", "vlk"),
-        "key",  # its first entry is the resting potential, the files' start
+        "v0",  # the resting potential, the files' start
         "y0_gates",  # only checked: NeuroML starts gates at steady state
         "fits",  # its own fields are checked, as GateFits's
     },
@@ -107,8 +107,8 @@ IRRELEVANT = {
     "TwoCptParams": {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
     },
-    # what the membrane was built from, for the caches and messages
-    "Membrane": {"morph_key", "settings"},
+    # what the membrane was built from, for messages
+    "Membrane": {"settings"},
     "GateFits": set(),
     "Morphology": {
         # what membrane() starts from: the model runs on the membrane's
@@ -509,7 +509,7 @@ def _check_start(mem: multi.Membrane) -> None:
     """
     if mem.y0_gates is None:
         return
-    v = mem.key[0]
+    v = mem.v0
     steady = [
         constants.minf(v),
         constants.hinf(v, mem.na_vhalf),
@@ -1000,7 +1000,7 @@ def cell_files(
     if isinstance(model, two.TwoCptParams):
         cells, v0 = two_cell(model, variant.node), model.Vrest
     else:
-        cells, v0 = multi_cell(model), model.key[0]  # membrane()'s v0
+        cells, v0 = multi_cell(model), model.v0
     used = {n for c in cells for n, (g, _) in c.channels.items() if g}
     return {
         CHANNEL_FILE: channels([n for n in CHANNELS if n in used]),

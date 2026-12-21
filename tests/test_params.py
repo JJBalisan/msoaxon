@@ -61,7 +61,7 @@ def test_identity_equality_and_hash(name):
 
 def test_equal_membranes_are_not_equal():
     a, b = multi.membrane(-68.0), multi.membrane(-68.0)
-    assert a.key == b.key
+    assert multi._contents(a) == multi._contents(b)
     assert a != b
     assert hash(a) != hash(b)
 
@@ -165,41 +165,29 @@ def test_morphology_dendrite_fields():
     assert list(d.medial) == [51, 52, 53, 54, 55]
 
 
-def test_membrane_keys():
+def test_membrane_fields():
     m = multi.membrane(-68.0)
-    assert m.key == (
-        (-68.0, 1.0, 1.0, -62.5, False, 1.0, -68.0)
-        + (1.0, -80.4, 1.0, -46.0, 11.0, 0.0, 35.0, 3.0, 2.0)
-    )
-    assert m.morph_key == "lumped"
+    assert (m.v0, m.settings) == (-68.0, (("v0", -68.0),))
     assert m.morph is multi.LUMPED
     assert m.y0_gates is None
     d = multi.with_dendrites()
     m = multi.membrane(
-        -60,
-        soma_klt_scale=3,
-        ais_klt_scale=2,
-        soma_na_vhalf=-77,
-        rebalance_rest=True,
-        morph=d,
-        dendrite_klt_scale=0.5,
+        -60, soma_klt_scale=3, rebalance_rest=True, morph=d, axon_rest=-68
     )
-    assert m.key == (
-        (-60.0, 3.0, 2.0, -77.0, True, 0.5, -68.0)
-        + (1.0, -80.4, 1.0, -46.0, 11.0, 0.0, 35.0, 3.0, 2.0)
+    assert type(m.v0) is float and m.v0 == -60.0
+    assert m.settings == (
+        *(("v0", -60.0), ("soma_klt_scale", 3), ("rebalance_rest", True)),
+        ("axon_rest", -68),
     )
-    assert m.morph_key == d.key
+    assert m.morph is d
     assert m.y0_gates is not None and len(m.y0_gates) == 6
 
 
-def test_keys_feed_the_caches():
+def test_a_cell_stands_in_a_cache_as_its_contents():
     m = multi.membrane(-68.0)
-    assert coincidence._frozen("mem", m) == ("key", m.key, "lumped")
-    assert coincidence._frozen("morph", multi.LUMPED) == (
-        "key",
-        "lumped",
-        None,
-    )
+    for name, cell in (("mem", m), ("morph", multi.LUMPED)):
+        assert coincidence._frozen(name, cell) == multi._contents(cell)
+        hash(multi._contents(cell))
 
 
 def test_describe_names_the_settings_given():
