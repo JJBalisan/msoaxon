@@ -90,7 +90,7 @@ def cheap(monkeypatch):
     t = np.zeros(2)
     x = np.array([[0.0, 0.0], [1.0, 31.0]])
     monkeypatch.setattr(coincidence, "threshold", lambda *a, **k: 10.0)
-    monkeypatch.setattr(_dispatch, "run_model", lambda *a, **k: (t, x))
+    monkeypatch.setattr(_dispatch, "_run", lambda *a, **k: (t, x))
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
     contents = multi._contents
@@ -221,7 +221,7 @@ def unstable(monkeypatch):
     def threshold(model, delay, node, v0, *, model_kw, **kw):
         name = threading.current_thread().name.partition("_")[0]
         hooks.get(name, lambda: None)()
-        _dispatch.warn_again(model, node, v0, 1, model_kw)
+        _dispatch.warn_again(models._Resolved(model, v0, node, model_kw), 1)
         return 100.0 * (model_kw["gNa2"] / 300.0) ** -1.5
 
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: 1.0)
@@ -311,7 +311,7 @@ def test_a_calibration_keeps_the_record_of_shown_warnings(unstable):
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("default", _common.UnstableRestWarning)
         for _ in range(2):
-            _dispatch.warn_again("two", 3, -60.0, 1, {})
+            _dispatch.warn_again(models._Resolved("two", -60.0, 3, {}), 1)
             _calibrate()
     names = [w.filename for w in record]
     assert names == [_dispatch.__file__] * 3  # a run's, two calibrations'
@@ -331,4 +331,4 @@ def test_a_failed_calibration_ends_its_silence(unstable):
     with pytest.raises(ValueError, match="already at or below"):
         coincidence.calibrated_gna2(100.0, models.Two(), bracket=(1e3, 1e4))
     with pytest.warns(_common.UnstableRestWarning):
-        _dispatch.warn_again("two", 3, -68.0, 1, {})
+        _dispatch.warn_again(models._Resolved("two", -68.0, 3, {}), 1)

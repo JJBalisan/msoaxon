@@ -153,18 +153,15 @@ def fires(
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
     return _dispatch.spikes(
-        model,
+        models._Resolved(model, v0, node, kw),
         stim,
         start,
         stop,
         amp,
-        node,
         T_END,
-        v0,
-        1,
-        syn,
+        input_node=1,
+        syn=syn,
         factor=_factor(criterion, model, node, v0, kw),
-        **kw,
     )
 
 
@@ -208,19 +205,16 @@ def response(
     kw = _merge_kw(mem, model_kw)
     (stim, start, stop), amp, syn = _run_args(I, events)
     return _dispatch.response(
-        model,
+        models._Resolved(model, v0, node, kw),
         stim,
         start,
         stop,
         amp,
-        node,
         T_END,
-        v0,
-        1,
-        syn,
+        input_node=1,
+        syn=syn,
         factor=_factor(criterion, model, node, v0, kw),
         check_quiet=_check_quiet,
-        **kw,
     )
 
 
@@ -285,17 +279,14 @@ def rheobase(
         if events is None and not guess > ceiling:
             (stim, start, stop), amp, _ = _run_args(guess, None)
             search = _dispatch.search(
-                model,
+                models._Resolved(model, v0, node, kw),
                 stim,
                 start,
                 stop,
                 amp,
-                node,
                 T_END,
-                v0,
-                1,
+                input_node=1,
                 factor=factor,
-                **kw,
             )
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
@@ -320,10 +311,7 @@ def rheobase(
     except _bisect.FiresWithoutInputError as e:
         extra = sorted(k for k in kw if k != "mem")
         config = _dispatch.describe(
-            model,
-            node,
-            v0,
-            kw.get("mem"),
+            models._Resolved(model, v0, node, kw),
             **({"model_kw": extra} if extra else {}),
             **({} if events is None else {"events": True}),
         )
@@ -463,32 +451,27 @@ def spike_amplitude(
     """
     _checks.check_finite(I=I)
     kw = _merge_kw(mem, model_kw)
-    t0, _ = _dispatch.run_model(
-        model,
+    factor = _factor(criterion, model, node, v0, kw)
+    t0, _ = _dispatch._run(
+        models._Resolved(model, v0, node, {**kw, "stop_on_spike": factor}),
         "step",
         START,
         STOP,
         I,
-        node,
         T_END,
-        v0,
-        1,
-        **{**kw, "stop_on_spike": _factor(criterion, model, node, v0, kw)},
+        input_node=1,
     )
     ts = t0[-1]
     if ts >= T_END:
         return None
-    t, x = _dispatch.run_model(
-        model,
+    t, x = _dispatch._run(
+        models._Resolved(model, v0, node, {**kw, "max_step": 0.005}),
         "step",
         START,
         STOP,
         I,
-        node,
         ts + 2.0,
-        v0,
-        1,
-        **{**kw, "max_step": 0.005},
+        input_node=1,
     )
     grid = np.arange(START + 0.001, ts + 2.0, 0.001)
     keep = (t > START) & np.r_[True, np.diff(t) > 0]
@@ -555,7 +538,7 @@ def step_fires(
     One run. criterion and events as in fires(); with events, amp scales
     their peaks.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return fires(
         model, amp, node, v0, criterion=criterion, model_kw=kw, events=events
     )
@@ -569,7 +552,7 @@ def step_response(
     events: synaptic.EventsLike | None = None,
 ) -> Response:
     """step_fires(), and how close the run came: response() on cell."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return Response(
         *response(
             model,
@@ -608,7 +591,7 @@ def rheobase_current(
     Searches (seconds, not one run); see rheobase() for the arguments,
     inf and the errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return rheobase(
         model,
         node,
@@ -641,7 +624,7 @@ def ap_amplitude(
         spike_amplitude()'s fields, trace None unless with_trace; None if
         the step does not fire.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     r = spike_amplitude(model, amp, node, v0, criterion=criterion, model_kw=kw)
     if r is None:
         return None

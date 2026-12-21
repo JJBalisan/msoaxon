@@ -345,5 +345,5 @@ def initiation_fractions(
     """
     if not isinstance(cell, models.Multi):
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
-    _, v0, node, kw = models._args(cell)
+    _, v0, node, kw = models._resolve(cell)
     return sustained_input(freq, g_e, t_end, random_in, v0=v0, node=node, **kw)

@@ -661,8 +661,9 @@ ONE_SPIKE = (np.array([0.0, 1.0]), np.zeros((2, 315)))
 TAKES_MODE = {
     "mso_axon": lambda **kw: multi.mso_axon(*STEP, **kw),
     "two_cpt": lambda **kw: two.two_cpt(*STEP, **kw),
-    "run_model": lambda **kw: _dispatch.run_model(
-        "two", *STEP[:4], 3, 6.0, -68.0, 1, **kw
+    "run": lambda **kw: msoaxon.run(msoaxon.Two(), *STEP[:4], 6.0, **kw),
+    "_run": lambda **kw: _dispatch._run(
+        msoaxon.models._Resolved("two", -68.0, 3, {}), *STEP[:4], 6.0, **kw
     ),
     "half_width": lambda **kw: coincidence.half_width(
         [0.0, 0.4], [50.0, 60.0], 0.1, **kw

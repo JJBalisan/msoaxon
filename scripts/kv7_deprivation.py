@@ -133,8 +133,7 @@ def measure(
     if not math.isfinite(th):
         row["type"] = "no spike up to 1e6 pA"
         return row
-    model = "two" if isinstance(cell, msoaxon.Two) else "multi"
-    col = _dispatch.axon_column(model, NODE)
+    col = _dispatch.axon_column(cell)  # cells read out at NODE
     hcol = h_column(cell)
     for k in MULTS:
         t, x = msoaxon.run(

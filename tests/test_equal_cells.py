@@ -248,7 +248,8 @@ def test_the_key_and_the_way_it_was_built_do_not_count(fresh_quiet_cache, make):
     models._membrane.cache_clear()
     knobs = {"soma_klt_scale": 0.5}
     one, two = (
-        models._args(Multi(morph=m, membrane=knobs))[3]["mem"] for m in (a, b)
+        models._resolve(Multi(morph=m, membrane=knobs))[3]["mem"]
+        for m in (a, b)
     )
     assert one is two
     kinds = [{"morph": a}, {"morph": b}]
@@ -287,7 +288,7 @@ def test_equal_cells_share_a_membrane_with_the_same_contents():
     models._membrane.cache_clear()
     knobs = {"soma_klt_scale": 0.5}
     a, b = (Multi(morph=multi.with_dendrites(), membrane=knobs) for _ in "ab")
-    one, two = (models._args(c)[3]["mem"] for c in (a, b))
+    one, two = (models._resolve(c)[3]["mem"] for c in (a, b))
     assert one is two
     fresh = multi.membrane(-68.0, morph=b.morph, **knobs)
     np.testing.assert_array_equal(one.g_klt, fresh.g_klt)
@@ -516,8 +517,8 @@ def test_the_labels_cannot_be_changed():
 
 def test_a_membrane_cell_is_built_once():
     cell = Multi(membrane={"soma_klt_scale": 0.5})
-    mem = models._args(cell)[3]["mem"]
-    assert models._args(cell)[3]["mem"] is mem
+    mem = models._resolve(cell)[3]["mem"]
+    assert models._resolve(cell)[3]["mem"] is mem
 
 
 def test_a_subclass_keeps_its_own_state_when_copied():
@@ -695,7 +696,7 @@ def test_a_cell_keeps_its_membrane_whatever_its_morphology_s_eq():
     b = dataclasses.replace(a, g_lk=a.g_lk * 2)
     knobs = {"soma_klt_scale": 0.5}
     for morph in (a, b):
-        mem = models._args(Multi(morph=morph, membrane=knobs))[3]["mem"]
+        mem = models._resolve(Multi(morph=morph, membrane=knobs))[3]["mem"]
         assert mem.morph is morph
         assert multi._contents(mem) == multi._contents(
             multi.membrane(-68.0, morph=morph, **knobs)

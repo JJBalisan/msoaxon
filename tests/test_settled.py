@@ -11,6 +11,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _solve,
+    models,
     multi,
     run,
     somatic,
@@ -76,8 +77,13 @@ def test_a_run_settles_when_the_reference_does(name):
     """
     args, factor, kw, step = SETTLES[name]
     model, stim, start, stop, amp, node, t_end, v0, input_node = args
-    t, y = _dispatch.run_model(
-        *args, stop_on_spike=factor, stop_when_settled=True, **kw
+    cell = models._Resolved(model, v0, node, {})
+    t, y = _dispatch._run(
+        *(cell, stim, start, stop, amp, t_end),
+        input_node=input_node,
+        stop_on_spike=factor,
+        stop_when_settled=True,
+        **kw,
     )
     axon = node - 1 if model == "multi" else 1
     assert t[-1] < t_end

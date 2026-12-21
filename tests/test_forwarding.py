@@ -143,14 +143,8 @@ class Row:
     spread: bool = True  # an old ** takes the model keywords one by one
 
 
+# msoaxon.run has its own run, no old one: test_api_cell.py's test_run
 TABLE = {
-    "msoaxon.run": Row(
-        "_dispatch.run_model",
-        "cell stim start stop amp t_end * input_node syn input_node2 ** "
-        "max_step stop_on_spike stop_when_settled",
-        to={"amp": "I"},
-        defaults={"input_node": 1},
-    ),
     "somatic.step_fires": Row(
         "somatic.fires", "cell amp * criterion events", to={"amp": "I"}
     ),

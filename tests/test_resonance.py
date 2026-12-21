@@ -364,7 +364,7 @@ def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
 
     def spy(name):
         def f(cell, **kw):
-            model, _, _, model_kw = models._args(cell)
+            model, _, _, model_kw = models._resolve(cell)
             seen.append((name, model, model_kw))
             return measure.Passive(1.0, 1.0, 1.0)
 
@@ -415,8 +415,9 @@ def _fires(g, f, kw):
     ev = R.epsg_train(f)
     t_end = ev[-1].t + R.TAIL
     syn = synaptic.SynParams(t_end=t_end, events=ev)
-    run = ("multi", "Events", R.START, t_end, g, 3, t_end, -68.0, 1, syn)
-    return bool(_dispatch.spikes(*run, factor=R.FACTOR, **kw))
+    cell = models._Resolved("multi", -68.0, 3, kw)
+    run = (cell, "Events", R.START, t_end, g, t_end)
+    return bool(_dispatch.spikes(*run, syn=syn, factor=R.FACTOR))
 
 
 # the rebalanced cell's threshold [nS], an amplitude in a narrower range

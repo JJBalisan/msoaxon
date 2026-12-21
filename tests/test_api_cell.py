@@ -9,7 +9,16 @@ import pytest
 import test_api
 
 import msoaxon
-from msoaxon import Multi, Two, _dispatch, initiation, measure, multi, somatic
+from msoaxon import (
+    Multi,
+    Two,
+    _dispatch,
+    initiation,
+    measure,
+    models,
+    multi,
+    somatic,
+)
 
 CELLS, same = test_api.CELLS, test_api.same
 
@@ -25,12 +34,15 @@ def equal(new, old):
 def test_run(name):
     cell, model, v0, kw = CELLS[name]
     args = ("step", 5.0, 10.0, 3000.0)
-    old = _dispatch.run_model(model, *args, 3, 15.0, v0, 1, max_step=0.05, **kw)
+    given = models._Resolved(model, v0, 3, kw)  # the arguments themselves
+    old = _dispatch._run(given, *args, 15.0, max_step=0.05)
     equal(msoaxon.run(cell, *args, 15.0, max_step=0.05), old)
     if name == "two":  # without a membrane, v0 is the rest
-        old = _dispatch.run_model(model, *args, 3, 15.0, -60.0, 1)
+        old = _dispatch._run(models._Resolved(model, -60.0, 3, {}), *args, 15.0)
         equal(msoaxon.run(Two(v0=-60.0), *args, 15.0), old)
-        old = _dispatch.run_model("multi", *args, 3, 15.0, -60.0, 1)
+        old = _dispatch._run(
+            models._Resolved("multi", -60.0, 3, {}), *args, 15.0
+        )
         equal(msoaxon.run(Multi(v0=-60.0), *args, 15.0), old)
     with pytest.raises(TypeError, match="native is the only mode"):
         msoaxon.run(cell, *args, 15.0, mode="native")
@@ -120,7 +132,8 @@ def test_a_morphology_goes_with_any_membrane(morph, knobs):
     cell = Multi(morph=morph, membrane=knobs)
     args = ("step", 1.0, 2.0, 5000.0)
     mem = multi.membrane(-68.0, morph=morph, **knobs)
-    old = _dispatch.run_model("multi", *args, 3, 3.0, -68.0, 1, mem=mem)
+    given = models._Resolved("multi", -68.0, 3, {"mem": mem})
+    old = _dispatch._run(given, *args, 3.0)
     equal(msoaxon.run(cell, *args, 3.0), old)
     plain = msoaxon.run(Multi(morph=morph), *args, 3.0)
     assert not np.array_equal(plain[1], old[1])  # the knob did something

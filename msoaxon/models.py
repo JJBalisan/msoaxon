@@ -3,15 +3,16 @@
 A model object carries what the old functions take as model, v0, node,
 model_kw and mem: one frozen, hashable, picklable value per cell. The new
 entry points (somatic.rheobase_current, measure.passive_response, ...)
-take one as their first argument; `_args` turns it into the old
-arguments, so each new entry point computes what the old function does.
+take one as their first argument. `_resolve` turns it into a _Resolved
+cell, the form msoaxon's own functions pass on (_dispatch takes either),
+so each new entry point computes what the old function does.
 """
 
 import dataclasses
 import functools
 import inspect
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from msoaxon import _checks, _common, _watch, multi, two
 
@@ -99,6 +100,32 @@ class Two:
 Cell = Multi | Two
 
 
+class _Resolved(NamedTuple):
+    """A cell as the runs take it: its membrane built, its options keywords.
+
+    What _resolve gives for a Multi or a Two, and what msoaxon's own
+    functions hand on to _dispatch, which takes a cell in either form.
+    Built once per call of a new entry point, so the membrane is looked
+    up, and an unstable rest warned of, once and not on every run.
+
+    Attributes:
+        model: "multi" (mso_axon) or "two" (two_cpt).
+        v0: Rest and initial potential [mV].
+        node: The compared compartment, 1-indexed.
+        kw: The run keywords: model_type and tol, for "multi" morph and
+            mem (the membrane built at v0) when given, for "two" the
+            params. It is the model_kw of the caches' keys, as before.
+    """
+
+    model: str
+    v0: float
+    node: int
+    kw: dict[str, Any]
+
+
+AnyCell = Cell | _Resolved
+
+
 class _ConstantChangedError(Exception):
     """A module constant changed while _membrane built: keep nothing."""
 
@@ -113,7 +140,7 @@ def _membrane(
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
-    The build itself is silent: _args warns on every use of the cell, also
+    The build itself is silent: _resolve warns on every use of the cell, also
     when the membrane comes from the cache (#317). `_contents` is morph's
     (multi._contents): a subclass's own == may go by less (#322).
     `constants` is _watch.key(), read once by the caller, so that a
@@ -131,19 +158,22 @@ def _membrane(
     return mem, unstable
 
 
-def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
-    """Returns (model, v0, node, model_kw): the old functions' arguments.
+def _resolve(cell: AnyCell) -> _Resolved:
+    """Returns cell as a _Resolved: (model, v0, node, kw).
 
-    model_kw holds model_type and tol, and for Multi morph and mem (the
-    membrane built at v0), for Two the params.
+    kw holds model_type and tol, and for Multi morph and mem (the
+    membrane built at v0), for Two the params. A _Resolved comes back
+    as it is.
 
     Raises:
-        TypeError: If cell is neither a Multi nor a Two.
+        TypeError: If cell is neither a Multi, a Two nor a _Resolved.
 
     Warns:
         UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
             the first caller outside msoaxon. A Two's runs warn themselves.
     """
+    if isinstance(cell, _Resolved):
+        return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
@@ -164,5 +194,18 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for
                 kw["morph"] = kw["mem"].morph
-        return "multi", cell.v0, cell.node, kw
-    return "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
+        return _Resolved("multi", cell.v0, cell.node, kw)
+    return _Resolved(
+        "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
+    )
+
+
+def _kind(cell: AnyCell) -> str:
+    """Returns "multi" or "two" for a cell in either form, building nothing."""
+    if isinstance(cell, _Resolved):
+        return cell.model
+    if isinstance(cell, Multi):
+        return "multi"
+    if isinstance(cell, Two):
+        return "two"
+    raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")

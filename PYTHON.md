@@ -56,7 +56,7 @@ Code that isn't a port of a MATLAB file:
 |---|---|
 | `msoaxon/_common.py` | stimulus bundle and argument checks shared by both models |
 | `msoaxon/_solve.py` | the ode15s stand-in: segmented BDF, pre-stimulus cache, spike stop |
-| `msoaxon/_dispatch.py` | `run_model` / `spikes`: one entry point for `model="multi"` or `"two"` |
+| `msoaxon/_dispatch.py` | `_run` / `spikes`: one entry point for a `Multi` or `Two` cell |
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
 | `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
 | `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites; the cell carries the model's options, such as `Multi(morph=...)` |
@@ -123,8 +123,9 @@ They take no `mode`: native is the only one since 2.0.0. `threshold.binary_searc
 both models, so it takes no cell.
 Each returns exactly what its old function returns. The old
 names still work until 2.0.0, and a call from outside msoaxon warns
-`DeprecationWarning` naming the new one; so does `_dispatch.run_model`,
-`msoaxon.run`'s old name.
+`DeprecationWarning` naming the new one. `_dispatch.run_model`,
+`msoaxon.run`'s old name, is gone in 2.0.0 (#323): msoaxon's own functions
+hand on a cell too, and `_dispatch` takes nothing else.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,
@@ -1522,7 +1523,7 @@ means different things in different models:
 - A fixed 20 or 30 mV criterion is out of reach for `GOLDWYN_2019` altogether.
 
 The margin is the node's potential minus the soma's at the same instant
-(`_dispatch.run_model`, `_solve`'s spike event), not each compartment's rise
+(`_dispatch._run`, `_solve`'s spike event), not each compartment's rise
 above its own rest; the relative criteria below inherit it through
 `axon_spike_height()`. The two readings agree while the compartments share a rest.
 At a rebalanced rest other than −68 mV (`membrane(rebalance_rest=True)` with
@@ -1606,7 +1607,7 @@ default):
   `somatic.rheobase_current(Two(v0=-58, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0}))`.
 - The searches take more simulations at 50%: the interpolation still converges
   on the upstroke, a little less efficiently. Counted through
-  `_dispatch.run_model`, as `scripts/benchmark_search.py` counts (exact mode),
+  `_dispatch._run`, as `scripts/benchmark_search.py` counts (exact mode),
   the table's coincident threshold, 3% window and rheobase searches take 10 +
   14 + 10 = 34 → 12 + 11 + 12 = 35 simulations (45-compartment), 9 + 11 + 10 =
   30 → 14 + 12 + 13 = 39 (`TwoCpt.m`) and 12 + 11 + 8 = 31 → 12 + 12 + 8 = 32

@@ -84,7 +84,7 @@ def passive_step(
         I: Step amplitude [pA], nonzero.
         n_grid: Points of the analysis grid.
         node: The model's node (for "two", the compartment it stands for).
-        **model_kw: Further run_model keywords (mem, morph, r1, ...).
+        **model_kw: Further _dispatch._run keywords (mem, morph, r1, ...).
 
     Returns:
         dict(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time to
@@ -97,21 +97,12 @@ def passive_step(
         raise ValueError("passive_step needs a nonzero step current I")
     n_grid = _checks.count("n_grid", n_grid, 2)
     start = 5
+    cell = models._Resolved(
+        model, v0, node, {"model_type": model_type, **model_kw}
+    )
 
     def soma(current: float) -> np.ndarray:
-        t, x = _dispatch.run_model(
-            model,
-            "step",
-            start,
-            45,
-            current,
-            node,
-            50,
-            v0,
-            1,
-            model_type=model_type,
-            **model_kw,
-        )
+        t, x = _dispatch._run(cell, "step", start, 45, current, 50)
         return np.interp(g, t, x[:, 0])
 
     g = np.linspace(start, 44.9, n_grid)
@@ -235,7 +226,7 @@ def train_rin(
         v0: Initial potential [mV].
         model_type: Which channels are active.
         node: The model's node (for "two", the compartment it stands for).
-        **model_kw: Further run_model keywords (mem, morph, r1, ...).
+        **model_kw: Further _dispatch._run keywords (mem, morph, r1, ...).
 
     Returns:
         dict(rin_rest, rin_train [MOhm], change = rin_train / rin_rest -
@@ -266,6 +257,9 @@ def train_rin(
         )
     t_end = t0 + n * dt + 10.0
     model_kw = {"max_step": 0.01, **model_kw}
+    cell = models._Resolved(
+        model, v0, node, {"model_type": model_type, **model_kw}
+    )
     when = t_probe + t_peak
     train = synaptic.epsc_train(n, rate, amp, t0)
     pulse = synaptic.current_event(t_probe, probe, tau=probe_tau)
@@ -277,19 +271,14 @@ def train_rin(
     i_probe = probe * synaptic.epsg_unitary(grid - t_probe, probe_tau)  # pA
 
     def soma(events: tuple[synaptic.Event, ...]) -> np.ndarray:
-        t, x = _dispatch.run_model(
-            model,
+        t, x = _dispatch._run(
+            cell,
             "Events",
             0.0,
             0.0,
             1.0,
-            node,
             t_end,
-            v0,
-            1,
-            synaptic.SynParams(t_end=t_end, events=events),
-            model_type=model_type,
-            **model_kw,
+            syn=synaptic.SynParams(t_end=t_end, events=events),
         )
         return np.interp(grid, t, x[:, 0])
 
@@ -327,7 +316,7 @@ def passive_response(
 
     amp is the 40 ms step [pA], nonzero; see passive_step().
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return Passive(
         **passive_step(model, v0, I=amp, n_grid=n_grid, node=node, **kw)
     )
@@ -392,7 +381,7 @@ def train_resistance(
 
     Four runs; see train_rin() for the protocol, arguments and errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return TrainResistance(
         **train_rin(model, rate, n, amp, probe, probe_tau, v0, node=node, **kw)
     )

@@ -49,7 +49,7 @@ def run(
     above is stop_on_spike [mV], at the cell's node; mem is mso_axon's.
     """
     syn = syn or SynParams(t_end=t_end)
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     given = (stim, start, stop, amp, t_end, syn)
     if model == "two":
         knobs = dict(cell.params or ())

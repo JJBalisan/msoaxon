@@ -25,7 +25,7 @@ def no_simulation(monkeypatch):
     def reached(*args, **kw):
         raise AssertionError("a model run happened before the check")
 
-    for name in ("run_model", "response", "spikes"):
+    for name in ("_run", "response", "spikes"):
         monkeypatch.setattr(_dispatch, name, reached)
 
 

@@ -25,6 +25,7 @@ from msoaxon import (
     _parallel,
     _solve,
     coincidence,
+    models,
     plotting,
     spiking,
     synaptic,
@@ -499,14 +500,13 @@ def test_smallest_firing():
     )
 
 
-def test_run_model_rejects_multi_only_keywords_for_two():
+def test_a_run_rejects_multi_only_keywords_for_two():
 
+    two = models._Resolved("two", -68.0, 3, {})
     with pytest.raises(ValueError, match="mem only apply"):
-        _dispatch.run_model(
-            "two", "step", 5, 10, 100.0, 3, 10, -68.0, 1, mem=object()
-        )
+        _dispatch._run(two, "step", 5, 10, 100.0, 10, mem=object())
     with pytest.raises(ValueError, match='"multi" or "two"'):
-        _dispatch.run_model("Two", "step", 5, 10, 100.0, 3, 10, -68.0, 1)
+        _dispatch._run(two._replace(model="Two"), "step", 5, 10, 100.0, 10)
 
 
 def _smooth_response(threshold, level=10.0):

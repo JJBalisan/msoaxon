@@ -33,23 +33,23 @@ def factors(monkeypatch):
     """Fakes the runs; returns the criteria they were given, in order."""
     seen = []
 
-    def response(model, stim, start, stop, amp, *args, factor, **kw):
+    def response(cell, stim, start, stop, amp, *args, factor, **kw):
         seen.append(factor)
         if amp >= TH and stop - start < 0.5:
             return True, factor
         return False, factor * min(amp / TH, 0.999) ** 6
 
-    def spikes(model, stim, start, stop, amp, *args, factor, **kw):
+    def spikes(cell, stim, start, stop, amp, *args, factor, **kw):
         seen.append(factor)
         return amp >= TH
 
-    def run_model(*args, stop_on_spike=None, **kw):
-        seen.append(stop_on_spike)
+    def run(cell, *args, **kw):
+        seen.append({**cell.kw, **kw}.get("stop_on_spike"))
         return np.array([0.0, 110.0]), np.zeros((2, 2))
 
     monkeypatch.setattr(_dispatch, "response", response)
     monkeypatch.setattr(_dispatch, "spikes", spikes)
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
+    monkeypatch.setattr(_dispatch, "_run", run)
     return seen
 
 
@@ -141,13 +141,13 @@ def test_relative_needs_a_fraction_strictly_between_0_and_1(fraction):
 
 def test_goldwyn_at_half_its_height_is_about_10_mv(monkeypatch):
     runs = []
-    run_model = _dispatch.run_model
+    run = _dispatch._run
 
     def counted(*args, **kw):
         runs.append(args)
-        return run_model(*args, **kw)
+        return run(*args, **kw)
 
-    monkeypatch.setattr(_dispatch, "run_model", counted)
+    monkeypatch.setattr(_dispatch, "_run", counted)
     height = coincidence.spike_height("two", v0=-58.0, model_kw=GOLDWYN_KW)
     assert 19.5 < height < 21.0  # report: 20.2 mV
     assert runs
@@ -218,14 +218,15 @@ def test_height_key_rejects_settings_it_cannot_name():
 def test_height_run_is_one_unstopped_pair_at_twice_threshold(monkeypatch):
     seen = {}
 
-    def run_model(model, stim, start, stop, amp, node, *args, **kw):
+    def run(cell, stim, start, stop, amp, t_end, *, input_node, syn, **kw):
         seen.update(stim=stim, delay=stop - start, amp=amp, kw=kw)
+        seen.update(node=cell.node, input_node=input_node)
         x = np.zeros((3, 5))
         x[:, 4] = [0.0, 25.0, 5.0]  # node 5, 1-indexed
         return np.array([0.0, 1.0, 20.0]), x
 
     monkeypatch.setattr(coincidence, "threshold", lambda *a, **k: TH)
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
+    monkeypatch.setattr(_dispatch, "_run", run)
     height = coincidence.spike_height(
         "multi", 5, stim="EPSGbilateral", input_node=2, input_node2=7
     )
@@ -233,6 +234,7 @@ def test_height_run_is_one_unstopped_pair_at_twice_threshold(monkeypatch):
     assert seen["stim"] == "EPSGbilateral" and seen["delay"] == 0.0
     assert seen["amp"] == coincidence.HEIGHT_AT * TH
     assert seen["kw"] == {"input_node2": 7}  # no stop_on_spike
+    assert seen["node"] == 5 and seen["input_node"] == 2
 
 
 def test_no_height_when_nothing_spikes(monkeypatch):
@@ -264,7 +266,7 @@ def test_relative_criterion_on_the_45_compartment_model():
 
 
 # PYTHON.md "Spike criterion": what the searches of the criterion table cost,
-# as simulations through _dispatch.run_model (the count
+# as simulations through _dispatch._run (the count
 # scripts/benchmark_search.py reports), at the 10 mV default
 # and at 50% of the spike height: (coincident threshold, 3% window, rheobase),
 # and the spike height's own runs. The 45-compartment counts (9; 10, 14, 10
@@ -281,10 +283,10 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
     v0 = -68.0 if config == "two" else two.GOLDWYN_2019["v0"]
     kw = GOLDWYN_KW if config == "goldwyn" else {}
     counts = []
-    run_model = _dispatch.run_model
+    run = _dispatch._run
 
     def counted(*args, **kwargs):
-        out = run_model(*args, **kwargs)
+        out = run(*args, **kwargs)
         if kwargs.get("_decide") == "search":
             # The cell's one check before a search (#280) is no run. None:
             # search from Python, where the runs can be counted (the crate
@@ -293,7 +295,7 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
         counts[-1] += 1
         return out
 
-    monkeypatch.setattr(_dispatch, "run_model", counted)
+    monkeypatch.setattr(_dispatch, "_run", counted)
 
     def count(fn, *args, **kwargs):
         counts.append(0)

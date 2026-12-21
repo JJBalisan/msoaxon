@@ -100,7 +100,7 @@ def test_a_trace_that_lacks_an_end_is_refused(load_script):
         whole(t, x[:-1], 15.0, x.shape[1])
 
 
-RUNS = ("run", "mso_axon", "two_cpt", "run_model")
+RUNS = ("run", "mso_axon", "two_cpt", "_run")
 
 
 def _own_runs(source):
@@ -156,7 +156,7 @@ def _own_runs(source):
         "from msoaxon.two import two_cpt\ntwo_cpt(c)",
         "import msoaxon.multi\nmsoaxon.multi.mso_axon(c)",
         "import msoaxon.multi as mu\nmu.mso_axon(c)",
-        "from msoaxon import _dispatch\n_dispatch.run_model(c)",
+        "from msoaxon import _dispatch\n_dispatch._run(c)",
         "from msoaxon import *\nrun(c)",
     ],
 )

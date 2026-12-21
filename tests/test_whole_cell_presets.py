@@ -20,6 +20,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     constants as C,
+    models,
     multi,
     synaptic,
     two,
@@ -202,7 +203,9 @@ def test_soma_kht_density_sets_the_soma_only():
     a, b, c = (multi.membrane(REST, soma_kht_density=x) for x in (None, 0.0, g))
     assert a.morph is multi.LUMPED and b.g_kht[0] == 0.0
     assert len({multi._contents(m) for m in (a, b, c)}) == 3
-    assert ", soma_kht_density=0.0" in _dispatch.describe("multi", 3, REST, b)
+    assert ", soma_kht_density=0.0" in _dispatch.describe(
+        models._Resolved("multi", REST, 3, {"mem": b})
+    )
     for bad in (-0.1, math.nan):
         with pytest.raises(ValueError, match="soma_kht_density"):
             multi.membrane(REST, soma_kht_density=bad)
@@ -452,7 +455,7 @@ def test_two_takes_an_h_gate_nearly_shut_at_rest():
 
 def test_describe_names_a_changed_fit():
     mem = multi.membrane(REST, **multi.KHURANA_2012_H)
-    text = _dispatch.describe("multi", 3, REST, mem)
+    text = _dispatch.describe(models._Resolved("multi", REST, 3, {"mem": mem}))
     assert "ih_vhalf=-60.0" in text and ", ih_slope=7.5, " in text
 
 
@@ -461,11 +464,11 @@ def test_the_model_objects_take_the_presets(name):
     knobs = getattr(multi, name)
     cell = msoaxon.Multi(REST, membrane=knobs)
     assert hash(cell) == hash(msoaxon.Multi(REST, membrane=dict(knobs)))
-    _, _, _, kw = msoaxon.models._args(cell)
+    _, _, _, kw = msoaxon.models._resolve(cell)
     assert multi._contents(kw["mem"]) == multi._contents(
         multi.membrane(REST, **knobs)
     )
-    _, _, _, kw = msoaxon.models._args(
+    _, _, _, kw = msoaxon.models._resolve(
         msoaxon.Two(REST, params=getattr(two, name))
     )
     assert kw.items() >= getattr(two, name).items()

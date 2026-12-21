@@ -130,6 +130,7 @@ def _respond(
     if search:
         decide = "search" if search is True else search
         run, extra = _dispatch.search, {"decide": decide}
+    cell = models._Resolved(model, v0, node, model_kw)
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
         # PairSource subclass, which may not put the pair last (see hold)
@@ -137,19 +138,16 @@ def _respond(
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
         out = run(
-            model,
+            cell,
             "Events",
             0.0,
             0.0,
             1.0,
-            node,
             T_END,
-            v0,
-            1,
-            syn,
+            input_node=1,
+            syn=syn,
             factor=factor,
             **extra,
-            **model_kw,
         )
         if search and out is not None:
             # the probes scale the pair, the last two events, alone
@@ -158,21 +156,18 @@ def _respond(
     stim, input_node, input_node2 = site
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:
-        model_kw = {**model_kw, "input_node2": input_node2}
+        extra["input_node2"] = input_node2
     return run(
-        model,
+        cell,
         stim,
         start,
         start + delay,
         I,
-        node,
         T_END,
-        v0,
-        input_node,
-        syn,
+        input_node=input_node,
+        syn=syn,
         factor=factor,
         **extra,
-        **model_kw,
     )
 
 
@@ -461,10 +456,7 @@ def threshold(
         )
     except _bisect.FiresWithoutInputError as e:
         config = _dispatch.describe(
-            model,
-            node,
-            v0,
-            model_kw.get("mem"),
+            models._Resolved(model, v0, node, model_kw),
             delay=delay,
             stim=stim,
             input_node=input_node,
@@ -1352,9 +1344,8 @@ def trial_spikes(
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
     """trial_spikes' trials of one task: one Rust call."""
     model, lists, node, v0, model_kw, factor = args
-    run = _dispatch.event_trials(
-        model, lists[0], node, T_END, v0, factor=factor, **model_kw
-    )
+    cell = models._Resolved(model, v0, node, model_kw)
+    run = _dispatch.event_trials(cell, lists[0], T_END, factor=factor)
     if run is not None:
         return [spiked for spiked, _ in run(lists)]
     return [_event_trial((model, ev, *args[2:])) for ev in lists]
@@ -1363,18 +1354,15 @@ def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
 def _event_trial(args: tuple[Any, ...]) -> bool:
     model, events, node, v0, model_kw, factor = args
     return _dispatch.spikes(
-        model,
+        models._Resolved(model, v0, node, model_kw),
         "Events",
         0.0,
         0.0,
         1.0,
-        node,
         T_END,
-        v0,
-        1,
-        synaptic.SynParams(t_end=T_END, events=events),
+        input_node=1,
+        syn=synaptic.SynParams(t_end=T_END, events=events),
         factor=factor,
-        **model_kw,
     )
 
 
@@ -1401,7 +1389,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
-    if search is None:  # not native, or a run_model stand-in
+    if search is None:  # not native, or a _run stand-in
         return [_trial((model, *trial, *run)) for trial in trials]
     done = search.pair_trials(run[2], trials, _dispatch.STOP_WHEN_SETTLED)
     return [spiked for spiked, _ in done]
@@ -1712,7 +1700,9 @@ def spike_height(
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
     height = _HEIGHTS.get(key)
     if height is not None:
-        _dispatch.warn_again(model, node, v0, input_node, model_kw)
+        _dispatch.warn_again(
+            models._Resolved(model, v0, node, model_kw), input_node
+        )
         return height
     try:
         th = threshold(
@@ -1732,34 +1722,27 @@ def spike_height(
         ) from e
     if not np.isfinite(th):
         config = _dispatch.describe(
-            model,
-            node,
-            v0,
-            model_kw.get("mem"),
-            **site,
+            models._Resolved(model, v0, node, model_kw), **site
         )
         raise ValueError(
             f"coincidence.spike_height({config}): no EPSG pair up to the "
             "ceiling spikes, so there is no spike height"
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
-    kw = model_kw
-    if input_node2 is not None:
-        kw = {**model_kw, "input_node2": input_node2}
-    t, x = _dispatch.run_model(
-        model,
+    cell = models._Resolved(model, v0, node, model_kw)
+    kw = {} if input_node2 is None else {"input_node2": input_node2}
+    t, x = _dispatch._run(
+        cell,
         stim,
         START,
         START,
         HEIGHT_AT * th,
-        node,
         T_END,
-        v0,
-        input_node,
-        syn,
+        input_node=input_node,
+        syn=syn,
         **kw,
     )
-    axon = _dispatch.axon_column(model, node)
+    axon = _dispatch.axon_column(cell)
     height = float((x[:, axon] - x[:, 0]).max())
     # not if another thread changed the cell or a constant during the runs
     if key == _height_key(model, node, v0, epsg_tau, model_kw, **site):
@@ -2118,7 +2101,7 @@ def coincident_threshold(
 
     A search of about 10 runs; see threshold() for arguments and errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return threshold(
         model,
         delay,
@@ -2152,7 +2135,7 @@ def coincident_threshold_curve(
     events: synaptic.EventsLike | None = None,
 ) -> np.ndarray:
     """coincident_threshold at each delay, in parallel: threshold_curve()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return threshold_curve(
         model,
         delays,
@@ -2209,7 +2192,7 @@ def coincidence_window(
     inh: synaptic.Inhibition | None = None,
 ) -> Window:
     """The coincidence-window width at `margin` (about 20 runs): window()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return Window(
         *window(
             model,
@@ -2251,7 +2234,7 @@ def lowest_threshold(
     criterion: Criterion = FACTOR,
 ) -> LowestThreshold:
     """The delay of an event source's lowest threshold: best_delay()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return LowestThreshold(
         *best_delay(
             model,
@@ -2284,7 +2267,7 @@ def coincidence_window_edges(
 
     A LowestThreshold serves as `reference`.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return window_edges(
         model,
         margin,
@@ -2310,7 +2293,7 @@ def axon_spike_height(
     input_node2: int | None = None,
 ) -> float:
     """The spike's peak axon - soma [mV], cached: spike_height()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return spike_height(
         model,
         node,
@@ -2333,7 +2316,7 @@ def spike_criterion(
     input_node2: int | None = None,
 ) -> float:
     """A spike criterion in mV for cell: resolve_criterion()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return resolve_criterion(
         criterion,
         model,
@@ -2364,7 +2347,7 @@ def calibrated_gna2(
     """
     if not isinstance(cell, models.Two):
         raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
-    _, v0, node, kw = models._args(cell)
+    _, v0, node, kw = models._resolve(cell)
     return calibrate_gna2(
         target,
         node,
@@ -2403,7 +2386,7 @@ def spike_probability(
 
     n_trials runs per delay; see probability_trials().
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return probability_trials(
         model,
         delays,
@@ -2438,7 +2421,7 @@ def spiking_trials(
     criterion: Criterion = FACTOR,
 ) -> np.ndarray:
     """Which trials spike, one run per event list: trial_spikes()."""
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return trial_spikes(
         model,
         event_lists,
@@ -2468,7 +2451,7 @@ def bilateral_spike_probability(
     bilateral_probability(); `drive` holds synaptic.bilateral_events
     arguments (n, g, jitter, ...). Shape (repeats, len(delays)).
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return bilateral_probability(
         model,
         delays,
@@ -2508,7 +2491,7 @@ def fibre_window(
     `seed` and `kw` (g, workers, criterion, ...) are
     bilateral_spike_probability's.
     """
-    model, v0, node, model_kw = models._args(cell)
+    model, v0, node, model_kw = models._resolve(cell)
     return FibreWindow(
         *fibre_window_trials(
             model,
@@ -2550,7 +2533,7 @@ def itd_tuning(
     `seed` and `kw` (workers, criterion, nodes, ...) are
     bilateral_spike_probability's.
     """
-    model, v0, node, model_kw = models._args(cell)
+    model, v0, node, model_kw = models._resolve(cell)
     return ItdTuning(
         *itd_sweep(
             model,
@@ -2592,7 +2575,7 @@ def prepulse_coincident_thresholds(
 
     One threshold search per pre-pulse, and one without.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return PrepulseThresholds(
         *prepulse_thresholds(
             model,

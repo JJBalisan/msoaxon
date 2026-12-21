@@ -44,7 +44,7 @@ def no_runs(monkeypatch):
     def run(*_a, **_kw):
         pytest.fail("a model ran before the arguments were checked")
 
-    for name in ("run_model", "response", "search"):
+    for name in ("_run", "response", "search"):
         monkeypatch.setattr(co._dispatch, name, run)
 
 

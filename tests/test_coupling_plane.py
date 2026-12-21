@@ -218,7 +218,7 @@ def _model_kw(cell):
 
 
 def _model(cell):
-    return models._args(cell)[0]
+    return models._resolve(cell)[0]
 
 
 def _fake(monkeypatch, threshold, window=None, height=38.0):

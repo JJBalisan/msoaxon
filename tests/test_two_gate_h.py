@@ -23,6 +23,7 @@ from msoaxon import (
     _solve,
     coincidence,
     constants as C,
+    models,
     multi,
     synaptic,
     two,
@@ -295,7 +296,9 @@ def test_cells_that_differ_in_one_number_share_no_cache(fresh_quiet_cache):
     assert multi._contents(membrane()) != multi._contents(
         membrane(ih_two_gate=other)
     )
-    text = _dispatch.describe("multi", 3, -68.0, mem=membrane())
+    text = _dispatch.describe(
+        models._Resolved("multi", -68.0, 3, {"mem": membrane()})
+    )
     assert "TwoGateH(fast_share=0.7" in text
     for name in ("multi", "two"):
         _solve.clear_quiet_cache()

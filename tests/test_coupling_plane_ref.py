@@ -61,7 +61,7 @@ def _fake(monkeypatch, cal, height=90.0, window=0.2):
 
     def fake_window(cell, margin, **kw):
         kw = {**kw, "model_kw": _model_kw(cell)}
-        seen.append(("window", models._args(cell)[0], margin, kw))
+        seen.append(("window", models._resolve(cell)[0], margin, kw))
         if isinstance(window, Exception):
             raise window
         return coincidence.Window(window, kw["threshold0"])

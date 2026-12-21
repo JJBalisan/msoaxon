@@ -5,7 +5,7 @@
     uv run scripts/benchmark_search.py --check            # also run each yes/no both ways
 
 Runs a fixed set of searches serially in this process, counting every simulation
-through _dispatch.run_model. Each value is compared with a reference computed at
+through _dispatch._run. Each value is compared with a reference computed at
 rel_tol 1e-7 without the settled stop (cached in figures/benchmark/reference.json;
 --reference recomputes it), so methods that change results can be compared with
 methods that don't. --check makes every spikes() call run with and without the
@@ -18,7 +18,6 @@ their runs and simulated time are not counted; --check searches from Python.
 
 import argparse
 import collections
-import inspect
 import json
 import pathlib
 import time
@@ -125,14 +124,12 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
 
 def instrument(stats: dict[str, float], check: bool) -> None:
     """Count runs and simulated time; with check, compare both stop settings."""
-    # the body under run_model's deprecation: msoaxon makes these calls, but
-    # counted() makes them from here, and they would warn
-    run_model = inspect.unwrap(_dispatch.run_model)
+    run = _dispatch._run
     spikes = _dispatch.spikes
     response = _dispatch.response
 
     def counted(*a: Any, **kw: Any) -> Any:
-        out = run_model(*a, **kw)  # (t, x), a _solve.Decision or a Search
+        out = run(*a, **kw)  # (t, x), a _solve.Decision or a Search
         # a whole search in Rust, whose runs are not seen, or None, where
         # only the cell was checked before a search from Python (#280)
         if out is None or callable(out):
@@ -181,10 +178,10 @@ def instrument(stats: dict[str, float], check: bool) -> None:
         return answer
 
     # the analysis modules call these through _dispatch, so replacing them
-    # there covers every search; response() calls run_model, not spikes()
+    # there covers every search; response() calls _run, not spikes()
     if check:  # every yes/no from Python, to run it both ways
         _dispatch.search = lambda *_, **__: None
-    _dispatch.run_model = counted
+    _dispatch._run = counted
     _dispatch.spikes = checked
     _dispatch.response = checked_response
 

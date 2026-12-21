@@ -238,7 +238,7 @@ def _spike_height(cell: msoaxon.Two, threshold: float) -> float:
         coincidence.T_END,
         syn=syn,
     )
-    axon = _dispatch.axon_column("two", cell.node)
+    axon = _dispatch.axon_column(cell)
     return float((x[:, axon] - x[:, 0]).max())
 
 

@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, _dispatch, measure, resonance, synaptic
+from msoaxon import Multi, Two, _dispatch, measure, models, resonance, synaptic
 
 CELLS = {"two": Two(), "multi": Multi()}
 # each with the stimulus of its runs, and how many it makes
@@ -32,15 +32,15 @@ def test_every_run_a_measurement_reads_is_whole(
     load_script, monkeypatch, model, stim
 ):
     checked = load_script("checked_run")
-    real, seen = _dispatch.run_model, []
+    real, seen = _dispatch._run, []
 
-    def run_model(*args, **kw):
+    def run(*args, **kw):
         t, x = real(*args, **kw)
-        checked.whole(t, x, args[6], checked.states(CELLS[model]))
-        seen.append(args[:2])
+        checked.whole(t, x, args[5], checked.states(CELLS[model]))
+        seen.append((models._kind(args[0]), args[1]))
         return t, x
 
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
+    monkeypatch.setattr(_dispatch, "_run", run)
     measured, runs = MEASURES[stim]
     measured(CELLS[model])
     assert seen == [(model, stim)] * runs

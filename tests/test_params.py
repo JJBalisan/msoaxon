@@ -15,6 +15,7 @@ from msoaxon import (
     _dispatch,
     coincidence,
     constants as C,
+    models,
     multi,
     somatic,
     synaptic,
@@ -203,9 +204,9 @@ def test_describe_names_the_settings_given():
         ),
     ):
         m = multi.membrane(-68.0, **kw)
-        assert _dispatch.describe("multi", 3, -68.0, mem=m) == (
-            f"'multi', node=3, v0=-68.0, mem=membrane(v0=-68.0{said})"
-        )
+        assert _dispatch.describe(
+            models._Resolved("multi", -68.0, 3, {"mem": m})
+        ) == (f"'multi', node=3, v0=-68.0, mem=membrane(v0=-68.0{said})")
 
 
 def _old_multi_y0(morph, mem, v0):
@@ -338,7 +339,9 @@ def test_describe_names_every_membrane_setting():
 
     def text(**kw):
         m = multi.membrane(-68.0, morph=d, **kw)
-        return _dispatch.describe("multi", 3, -68.0, mem=m)
+        return _dispatch.describe(
+            models._Resolved("multi", -68.0, 3, {"mem": m})
+        )
 
     for name in set(knobs) - {"v0", "morph"}:
         value = other.get(name, 1.5)

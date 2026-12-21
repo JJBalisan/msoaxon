@@ -1,9 +1,11 @@
 """One entry point for both models, used by the analysis code.
 
-The analysis functions pick the model with model="multi" / "two".
+Every function here takes the cell first: a models.Multi or models.Two,
+or the models._Resolved that msoaxon's own functions hand on. _run is the
+one run they all make (tests and scripts/benchmark_search.py put a
+stand-in in its place).
 """
 
-import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -11,7 +13,7 @@ import numpy as np
 
 from msoaxon import (
     _checks,
-    _deprecate,
+    _common,
     _solve,
     models,
     multi,
@@ -36,21 +38,20 @@ def _warn_if_proximal_ais(
         return
     shape = morph or (mem.morph if mem is not None else None)
     if shape and "hillock" in shape.labels:
-        warnings.warn(
+        _common.warn_outside(
             "node 3 is the proximal AIS on a morphology with a hillock; the "
             "distal AIS, the analyses' default site, is node 4 there",
-            stacklevel=4,  # run_model's caller, past its deprecation wrapper
+            UserWarning,
         )
 
 
-def warn_again(
-    model: str, node: int, v0: float, input_node: int, model_kw: dict[str, Any]
-) -> None:
+def warn_again(cell: models.AnyCell, input_node: int) -> None:
     """Issues the warnings of a run whose result comes from a cache (#317).
 
     A Multi's unstable rest is not among them: its membrane's builder, or
-    models._args, has warned.
+    models._resolve, has warned.
     """
+    model, v0, node, model_kw = models._resolve(cell)
     _warn_if_proximal_ais(
         model, node, model_kw.get("mem"), model_kw.get("morph")
     )
@@ -58,8 +59,7 @@ def warn_again(
         two.warn_rest(v0, node, input_node, model_kw)
 
 
-@_deprecate.renamed("msoaxon.run")
-def run_model(
+def _simulate(
     model: str,
     stim: str,
     start: float,
@@ -76,7 +76,7 @@ def run_model(
     input_node2: int | None = None,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
-    """Runs mso_axon (model="multi") or two_cpt (model="two").
+    """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
 
     Args:
         model: "multi" or "two".
@@ -155,6 +155,60 @@ def run_model(
     )
 
 
+def _run(
+    cell: models.AnyCell,
+    stim: str,
+    start: float,
+    stop: float,
+    amp: float,
+    t_end: float,
+    *,
+    input_node: int = 1,
+    syn: synaptic.SynParams | None = None,
+    **kw: Any,
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
+    """One run of cell, the one every function here makes.
+
+    It refuses a mode 2.0.0 removed (MSOAXON_MODE or mode=, #321), then
+    runs _simulate with the cell's model, v0, node and keywords.
+
+    Args:
+        cell: A models.Multi, models.Two or models._Resolved.
+        stim: The stimulus name (see mso_axon).
+        start: Stimulus start [ms].
+        stop: Stimulus stop [ms].
+        amp: Stimulus amplitude.
+        t_end: End of the run [ms].
+        input_node: Where the stimulus enters, 1-indexed.
+        syn: Synaptic waveform settings (SynParams), or None.
+        **kw: Further model keywords (max_step, stop_on_spike,
+            input_node2, the private _decide, ...); one also in the
+            cell's is a TypeError.
+
+    Returns:
+        The model's (t, x), or with _decide its _solve.Decision or
+        Search (see mso_axon).
+    """
+    _checks.check_environment()
+    _checks.refuse_mode(kw)
+    model, v0, node, model_kw = models._resolve(cell)
+    _checks.refuse_mode(model_kw)
+    return _simulate(
+        model,
+        stim,
+        start,
+        stop,
+        amp,
+        node,
+        t_end,
+        v0,
+        input_node,
+        syn,
+        **model_kw,
+        **kw,
+    )
+
+
 def run(
     cell: models.Cell,
     stim: str,
@@ -168,7 +222,7 @@ def run(
     input_node2: int | None = None,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """One run of cell: run_model() with the cell's v0, node and options.
+    """One run of cell, with the cell's v0, node and options.
 
     The new API's msoaxon.run.
 
@@ -197,20 +251,16 @@ def run(
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
-    model, v0, node, model_kw = models._args(cell)
-    return run_model(
-        model,
+    return _run(
+        cell,
         stim,
         start,
         stop,
         amp,
-        node,
         t_end,
-        v0,
-        input_node,
-        syn,
+        input_node=input_node,
+        syn=syn,
         input_node2=input_node2,
-        **model_kw,
         **kw,
     )
 
@@ -232,31 +282,31 @@ def settled_stop() -> bool:
     return STOP_WHEN_SETTLED
 
 
-def axon_column(model: str, node: int) -> int:
-    """Returns the state column of the compared compartment.
+def axon_column(cell: models.AnyCell) -> int:
+    """Returns the state column of the cell's compared compartment.
 
     Args:
-        model: "multi" or "two".
-        node: The compartment compared with the soma, 1-indexed (the
+        cell: A models.Multi, models.Two or models._Resolved. Its node
+            is the compartment compared with the soma, 1-indexed (the
             two-compartment model has only the soma and one axon
-            compartment, so `node` only sets its parameters).
+            compartment, so there the node only sets its parameters).
 
     Returns:
         node - 1 in the multi-compartment model, 1 in the two-compartment
         model.
     """
-    return _checks.whole("node", node) - 1 if model == "multi" else 1
+    if models._kind(cell) == "multi":
+        return _checks.whole("node", cell.node) - 1
+    return 1
 
 
 def _margin_run(
-    model: str,
+    cell: models.AnyCell,
     stim: str,
     start: float,
     stop: float,
     I: float,
-    node: int,
     t_end: float,
-    v0: float,
     input_node: int,
     syn: synaptic.SynParams | None,
     factor: float,
@@ -271,41 +321,35 @@ def _margin_run(
         axon - soma of the run [mV] (_solve.spike_decision; one
         Rust call, with no trajectory back).
     """
-    out = run_model(
-        model,
+    out = _run(
+        cell,
         stim,
         start,
         stop,
         I,
-        node,
         t_end,
-        v0,
-        input_node,
-        syn,
+        input_node=input_node,
+        syn=syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
         _decide=decide,
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
-        out = _solve.spike_decision(
-            *out, axon_column(model, node), factor, t_end
-        )
+        out = _solve.spike_decision(*out, axon_column(cell), factor, t_end)
     return out.spiked, out.peak
 
 
 def response(
-    model: str,
+    cell: models.AnyCell,
     stim: str,
     start: float,
     stop: float,
     I: float,
-    node: int,
     t_end: float,
-    v0: float,
-    input_node: int,
-    syn: synaptic.SynParams | None = None,
     *,
+    input_node: int = 1,
+    syn: synaptic.SynParams | None = None,
     factor: float,
     check_quiet: bool = False,
     **kw: Any,
@@ -318,21 +362,20 @@ def response(
     crossing, so the peak is ~factor.
 
     Args:
-        model: "multi" or "two".
+        cell: A models.Multi, models.Two or models._Resolved; its node
+            is the compartment compared with the soma, 1-indexed.
         stim: The stimulus name.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
-        node: The compartment compared with the soma, 1-indexed.
         t_end: End of the run [ms].
-        v0: Initial potential [mV].
         input_node: Where the stimulus enters, 1-indexed.
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
         check_quiet: For a search's probe: raise if the cell fires before
             this run's first onset (#280). The run has the peak of that
             stretch at hand, so the check costs nothing.
-        **kw: Further run_model keywords.
+        **kw: Further _run keywords.
 
     Returns:
         (spiked, peak): whether compartment `node` rose `factor` mV
@@ -344,14 +387,12 @@ def response(
             reaches `factor` before the first onset.
     """
     return _margin_run(
-        model,
+        cell,
         stim,
         start,
         stop,
         I,
-        node,
         t_end,
-        v0,
         input_node,
         syn,
         factor,
@@ -361,17 +402,15 @@ def response(
 
 
 def search(
-    model: str,
+    cell: models.AnyCell,
     stim: str,
     start: float,
     stop: float,
     I: float,
-    node: int,
     t_end: float,
-    v0: float,
-    input_node: int,
-    syn: synaptic.SynParams | None = None,
     *,
+    input_node: int = 1,
+    syn: synaptic.SynParams | None = None,
     factor: float,
     decide: str = "search",
     **kw: Any,
@@ -381,7 +420,7 @@ def search(
     Takes response()'s arguments (I is any amplitude: each probe sets its
     own) and returns a _solve.Search, (guess, ceiling, rel_tol) ->
     _bisect.smallest_crossing over response() at `factor`, with no run
-    leaving Rust. Under a run_model stand-in, returns None: search with
+    leaving Rust. Under a _run stand-in, returns None: search with
     response() then.
 
     Every search whose first onset stays put calls this first, because it
@@ -396,17 +435,15 @@ def search(
         _bisect.FiresWithoutInputError: If the cell fires before the
             input starts.
     """
-    out = run_model(
-        model,
+    out = _run(
+        cell,
         stim,
         start,
         stop,
         I,
-        node,
         t_end,
-        v0,
-        input_node,
-        syn,
+        input_node=input_node,
+        syn=syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
         _decide=decide,
@@ -416,21 +453,19 @@ def search(
 
 
 def spikes(
-    model: str,
+    cell: models.AnyCell,
     stim: str,
     start: float,
     stop: float,
     I: float,
-    node: int,
     t_end: float,
-    v0: float,
-    input_node: int,
-    syn: synaptic.SynParams | None = None,
     *,
+    input_node: int = 1,
+    syn: synaptic.SynParams | None = None,
     factor: float,
     **kw: Any,
 ) -> bool:
-    """Returns whether compartment `node` rises `factor` mV above the soma.
+    """Returns whether the cell's node rises `factor` mV above the soma.
 
     The run stops at that first spike (stop_on_spike) or, only with
     STOP_WHEN_SETTLED, once the input is over and it has settled. Both
@@ -443,31 +478,28 @@ def spikes(
     itself misread three near-threshold ramp runs as spikes.
 
     Args:
-        model: "multi" or "two".
+        cell: A models.Multi, models.Two or models._Resolved; its node
+            is the compartment compared with the soma, 1-indexed.
         stim: The stimulus name.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
-        node: The compartment compared with the soma, 1-indexed.
         t_end: End of the run [ms].
-        v0: Initial potential [mV].
         input_node: Where the stimulus enters, 1-indexed.
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
-        **kw: Further run_model keywords.
+        **kw: Further _run keywords.
 
     Returns:
         True if the run spiked before t_end.
     """
     return _margin_run(
-        model,
+        cell,
         stim,
         start,
         stop,
         I,
-        node,
         t_end,
-        v0,
         input_node,
         syn,
         factor,
@@ -476,11 +508,9 @@ def spikes(
 
 
 def event_trials(
-    model: str,
+    cell: models.AnyCell,
     first: Sequence[synaptic.Event],
-    node: int,
     t_end: float,
-    v0: float,
     *,
     factor: float,
     **kw: Any,
@@ -489,11 +519,14 @@ def event_trials(
 
     f(event_lists): each list's (spiked, t_last) in Rust
     (_fast.Native.event_trials), every list checked first. Under a
-    run_model stand-in, None.
+    _run stand-in, None.
     """
+    cell = models._resolve(cell)
     syn = synaptic.SynParams(t_end=t_end, events=tuple(first))
-    run = run_model(
-        *(model, "Events", 0.0, 0.0, 1.0, node, t_end, v0, 1, syn),
+    run = _run(
+        *(cell, "Events", 0.0, 0.0, 1.0, t_end),
+        input_node=1,
+        syn=syn,
         stop_on_spike=factor,
         stop_when_settled=STOP_WHEN_SETTLED,
         _decide="trials",
@@ -501,8 +534,11 @@ def event_trials(
     )
     if not callable(run):
         return None
-    morph = kw.get("morph") or getattr(kw.get("mem"), "morph", multi.LUMPED)
-    n_max = morph.n if model == "multi" else two.C.N_CPT  # as each checks
+    given = {**cell.kw, **kw}
+    morph = given.get("morph") or getattr(
+        given.get("mem"), "morph", multi.LUMPED
+    )
+    n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for ev in event_lists:
@@ -513,26 +549,20 @@ def event_trials(
     return trials
 
 
-def describe(
-    model: str,
-    node: int,
-    v0: float,
-    mem: object = None,
-    **settings: object,
-) -> str:
+def describe(cell: models.AnyCell, **settings: object) -> str:
     """Names a model configuration, for error messages.
 
     Args:
-        model: "multi" or "two".
-        node: The compartment compared with the soma, 1-indexed.
-        v0: Initial potential [mV].
-        mem: Channel overrides from multi.membrane(), or None.
+        cell: A models.Multi, models.Two or models._Resolved; its
+            membrane (from multi.membrane()), if any, is named last.
         **settings: Further settings to name, in order.
 
     Returns:
         E.g. "'multi', node=3, v0=-68.0, mem=membrane(v0=-68.0,
         soma_klt_scale=0.5)": of the membrane, what is not at its default.
     """
+    model, v0, node, model_kw = models._resolve(cell)
+    mem = model_kw.get("mem")
     parts = [repr(model), f"node={node}", f"v0={v0}"]
     parts += [f"{k}={v!r}" for k, v in settings.items()]
     if mem is not None:

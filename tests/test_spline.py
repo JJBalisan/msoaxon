@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from scipy import interpolate
 
-from msoaxon import _dispatch, _fast, somatic
+from msoaxon import _dispatch, _fast, models, somatic
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
@@ -45,9 +45,8 @@ def test_the_spline_is_scipys_on_random_data(n):
 def test_the_spline_is_scipys_on_the_solver_samples(model):
     # spike_amplitude's fine run of a step at about 2x rheobase
     I = 2 * {"multi": 3784.1, "two": 3850.9}[model]
-    t, x = _dispatch.run_model(
-        model, "step", 5.0, 50.0, I, 3, 12.0, -68.0, 1, max_step=0.005
-    )
+    cell = models._Resolved(model, -68.0, 3, {})
+    t, x = _dispatch._run(cell, "step", 5.0, 50.0, I, 12.0, max_step=0.005)
     keep = (t > 5.0) & np.r_[True, np.diff(t) > 0]
     # the solver's first steps are ~1e-6 ms apart, and the third derivative
     # divides by their cube: on aarch64, where scipy's LAPACK rounds
