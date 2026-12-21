@@ -1,13 +1,13 @@
 """PRs 5-9 of the #28 port: native mode's whole run is one Rust call (P1, P6).
 
 _solve.integrate hands every segment after the quiet prefix to
-_fast.Native.run_segments, the Rust loop (integrate.rs, run_segments);
-without that method it runs its Python loop over Native.segment. The two
-agree to the bit, for every golden case and every stop, so moving the loop
-changes no step, and the Rust loop is the one that runs.
+_fast.Native.run_segments, the Rust loop (integrate.rs, run_segments). It
+agrees to the bit, for every golden case and every stop, with a loop over
+Native.segment written here (python_loop).
 """
 
 import functools
+import itertools
 
 import numpy as np
 import pytest
@@ -58,9 +58,22 @@ def calls(monkeypatch):
 
 
 def python_loop(monkeypatch, run):
-    """run() with _solve.integrate's Python loop over Native.segment."""
+    """run() with this loop over Native.segment for Rust's over the segments."""
+
+    def loop(self, edges, y, rtol, atol, max_step, events=None):
+        ts, ys, stopped = [], [], False
+        for a, b in itertools.pairwise(edges):
+            t, x, stopped = self.segment(a, b, y, rtol, atol, max_step, events)
+            skip = 1 if ts else 0  # a later segment's start is there already
+            ts.append(t[skip:])
+            ys.append(x[:, skip:])
+            y = x[:, -1]
+            if stopped:
+                break
+        return np.concatenate(ts), np.concatenate(ys, axis=1).T, stopped
+
     with monkeypatch.context() as m:
-        m.delattr(_fast.Native, "run_segments")
+        m.setattr(_fast.Native, "run_segments", loop)
         return run()
 
 
@@ -139,12 +152,16 @@ def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
     assert _fast._ext.quiet_cache_len() == 1 and not _solve._QUIET_CACHE
     multi.mso_axon(*args[:7], -60.0, *args[8:])  # another rest: a miss
     assert _fast._ext.quiet_cache_len() == 2
-    with monkeypatch.context() as m:  # the dict, as before PR 6
-        m.delattr(_fast.Native, "quiet_prefix")
+
+    def solved(self, key, b, y0, rtol, atol, max_step):  # noqa: ARG001
+        return self.segment(0.0, b, y0, rtol, atol, max_step)[:2]
+
+    with monkeypatch.context() as m:  # the prefix solved again every time
+        m.setattr(_fast.Native, "quiet_prefix", solved)
         _solve.clear_quiet_cache()
         assert_same(first, multi.mso_axon(*args))
         assert_same(again, multi.mso_axon(*args[:3], 40, *args[4:]))
-        assert len(_solve._QUIET_CACHE) == 1
+        assert _solve.quiet_cache_len() == 0
     _solve.clear_quiet_cache()
     assert _solve.quiet_cache_len() == 0
 
@@ -163,10 +180,7 @@ def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop, monkeypatch):
 
     got = run(_decide=True)
     assert type(got) is _solve.Decision
-    with monkeypatch.context() as m:  # the Python reading of the same run
-        m.delattr(_fast.Native, "decide_segments")
-        assert run(_decide=True) == got
-    t, x = run()
+    t, x = run()  # the Python reading of the same run
     assert _solve.spike_decision(t, x, col, 20.0, 20) == got
     assert got.spiked == (amp == 100)
 

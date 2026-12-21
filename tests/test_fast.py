@@ -1463,6 +1463,21 @@ def test_twos_rates_are_the_references(stim_name, params_name, input_node):
             assert_two_same(fast(float(t), x), want)
 
 
+def test_twos_voltage_derivatives_are_the_references():
+    """Each to a relative 1e-12, however far below its block's largest."""
+    (P, stim, s), times = two_setup("EPSGpair", "default", 3)
+    fast = _fast._build_two(stim, s, P)
+    reference = two_by_reference("EPSGpair", P)
+    for t in times:
+        for x in two_states(np.random.default_rng(5), 3):
+            want = reference.voltage(float(t), x)
+            got = fast(float(t), x)[:2]
+            if BITWISE:
+                np.testing.assert_array_equal(got, want)
+            else:
+                np.testing.assert_allclose(got, want, rtol=1e-12)
+
+
 @pytest.mark.old_modes
 def test_rust_two_rhs_matches_numpy_dv():
     # the settled stop slices the Rust RHS where exact mode calls two._dv

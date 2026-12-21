@@ -207,7 +207,9 @@ def test_with_nabels_kht_gate_a_run_matches_the_reference(name, model):
         cell = Two(v0, params=knobs)
     pair = ("EPSGpair", 5, 5.2, 120.0, 15)
     got, want = run(cell, *pair), against_reference.run(cell, *pair)
+    grid = np.linspace(0, 15, 301)
     for t, y in (got, want):
-        np.testing.assert_allclose(y[t < 5, 0], v0, atol=1e-6)
-        assert y[:, 0].max() > v0 + 10
-    assert_same_run(got, want, [0], np.linspace(0, 15, 301))
+        soma = np.interp(grid, t, y[:, 0])
+        np.testing.assert_allclose(soma[grid < 5], v0, atol=1e-6)
+        assert soma.max() > v0 + 10
+    assert_same_run(got, want, [0], grid)

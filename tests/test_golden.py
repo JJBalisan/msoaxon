@@ -3,8 +3,9 @@
 Each case runs one model once and samples the soma and the compared axon
 compartment at fixed times (linear interpolation between solver steps). The
 values were generated from the code as it stood before the Google-style
-refactor. The Python package is the reference, so these traces are its
-reference results. The MATLAB quirks kept on purpose (multi.py's table above
+refactor, by exact mode. The reference in tests/reference gives them too, within
+the same tolerance (test_the_reference_reproduces_the_golden_trace), and writes
+them from now on. The MATLAB quirks kept on purpose (multi.py's table above
 external_current) are pinned through these cases rather than tested one by
 one.
 
@@ -34,7 +35,8 @@ equations, which the traces come from), "fast" (their Rust port) and "native"
 (the port under the Rust BDF integrator). The first two go with their modes
 (#321).
 
-Regenerate only when a change in results is intended (always from "exact"):
+Regenerate only when a change in results is intended (always from
+tests/reference, never from the package):
 
     uv run python tests/test_golden.py
 """
@@ -42,6 +44,7 @@ Regenerate only when a change in results is intended (always from "exact"):
 import json
 import pathlib
 
+import against_reference
 import numpy as np
 import pytest
 
@@ -266,10 +269,52 @@ def cases():
 CASES = cases()
 
 
-def sample(name, mode="exact"):
-    """[t_end reached, soma samples, axon samples] for one case."""
+def _reference_run(
+    model,
+    stim,
+    start,
+    stop,
+    amp,
+    t_end,
+    syn_kw,
+    model_type="active-full",
+    node=3,
+    input_node=1,
+    input_node2=None,
+    morph=None,
+    mem=None,
+    **params,
+):
+    """_run, by tests/reference and scipy's solver."""
+    if model == "multi":
+        cell = msoaxon.Multi(-68.0, node, model_type, morph=morph, **params)
+    else:
+        cell = msoaxon.Two(-68.0, node, model_type, params=params)
+    return against_reference.run(
+        cell,
+        stim,
+        start,
+        stop,
+        amp,
+        t_end,
+        input_node=input_node,
+        syn=msoaxon.SynParams(t_end=t_end, **syn_kw),
+        input_node2=input_node2,
+        mem=mem,
+    )
+
+
+def sample(name, mode=None):
+    """One case, sampled: {t_last, soma, axon}.
+
+    mode "reference" is the model in tests/reference; any other is the
+    package's, None its default.
+    """
     model, kw, axon = CASES[name]
-    t, x = _run(model, **kw, mode=mode)
+    if mode == "reference":
+        t, x = _reference_run(model, **kw)
+    else:
+        t, x = _run(model, **kw, mode=mode)
     times = [s for s in TIMES if s <= t[-1]]
     return {
         "t_last": float(t[-1]),
@@ -294,12 +339,28 @@ RUNS = [(name, "native") for name in sorted(CASES)] + [
 ]
 
 
-@pytest.mark.parametrize(("name", "mode"), RUNS)
-def test_golden_trace(golden, name, mode):
-    got, want = sample(name, mode), golden[name]
+def _assert_trace(got, want):
     assert got["t_last"] == want["t_last"]
     np.testing.assert_allclose(got["soma"], want["soma"], **TOLERANCE)
     np.testing.assert_allclose(got["axon"], want["axon"], **TOLERANCE)
+
+
+@pytest.mark.parametrize(("name", "mode"), RUNS)
+def test_golden_trace(golden, name, mode):
+    _assert_trace(sample(name, mode), golden[name])
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_the_reference_reproduces_the_golden_trace(golden, name):
+    """So the reference can write the traces once exact mode is gone.
+
+    parity_fixtures.json's P1 holds the same cases as exact mode gave them on
+    CI's ubuntu-24.04.
+    """
+    got = sample(name, "reference")
+    _assert_trace(got, golden[name])
+    fixtures = json.loads((HERE / "parity_fixtures.json").read_text())
+    _assert_trace(got, fixtures["P1"][name])
 
 
 def test_step_ignores_input_node_in_mso_axon():
@@ -335,6 +396,7 @@ def test_step_follows_input_node_in_two_cpt():
 
 if __name__ == "__main__":
     GOLDEN.write_text(
-        json.dumps({n: sample(n) for n in sorted(CASES)}, indent=1) + "\n"
+        json.dumps({n: sample(n, "reference") for n in sorted(CASES)}, indent=1)
+        + "\n"
     )
     print(f"wrote {len(CASES)} cases to {GOLDEN}")

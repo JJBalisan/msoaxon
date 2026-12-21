@@ -6,12 +6,15 @@ exactly the leading entries of the full right-hand side, bit for bit (same
 code, same float order), so the event and the stop time do not move.
 """
 
+import against_reference
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 
 from msoaxon import (
     Multi,
+    SynParams,
+    Two,
     _common,
     _dispatch,
     _fast,
@@ -290,6 +293,66 @@ def test_settled_stop_is_unchanged_by_the_voltage_only_check(
     assert calls["n"] > 0  # the old check did run
     assert t.tobytes() == t_full.tobytes()
     assert y.tobytes() == y_full.tobytes()
+
+
+# of these only the last is held back by the half margin: the axon is driven
+# and still 5 mV above the soma when the input ends
+SETTLES = {name: (*run, 0.01) for name, run in RUNS.items()} | {
+    "two ramp into the axon": (
+        ("two", "ramp", 5, 8, 200.0, 3, 9, -58.0, 3),
+        7,
+        {},
+        0.001,
+    )
+}
+
+
+@pytest.mark.parametrize("name", sorted(SETTLES))
+def test_a_run_settles_when_the_reference_does(name):
+    """The end of a native run is where the reference's condition first holds.
+
+    That is: the input is over, axon - soma is below factor / 2 and does not
+    grow, and every voltage is below -50 mV and falls. The reference is read
+    at its own steps, at most `step` ms apart.
+    """
+    args, factor, kw, step = SETTLES[name]
+    model, stim, start, stop, amp, node, t_end, v0, input_node = args
+    t, y = _dispatch.run_model(
+        *args, stop_on_spike=factor, stop_when_settled=True, mode="native", **kw
+    )
+    axon = node - 1 if model == "multi" else 1
+    assert t[-1] < t_end
+    assert y[-1, axon] - y[-1, 0] <= factor / 2
+
+    syn, given = SynParams(t_end=t_end), (stim, start, stop, amp, t_end)
+    node2 = kw.get("input_node2")
+    if model == "multi":
+        morph = kw.get("morph", multi.LUMPED)
+        mem = multi.membrane(v0, morph=morph)
+        rhs = against_reference.multi_reference(
+            (*given, syn), mem, input_node=input_node, input_node2=node2
+        )
+        n_v, cell = morph.n, Multi(v0, node, morph=morph)
+    else:
+        P = two.get_params(v0, node, input_node, "active-full")
+        rhs = against_reference.two_reference((*given, syn), P)
+        n_v, cell = 2, Two(v0, node)
+    t_off = _solve.input_end(stim, start, stop, t_end, syn.epsg_tau)
+    at, x = against_reference.run(
+        cell, *given, input_node=input_node, input_node2=node2, max_step=step
+    )
+    after = at >= t_off
+    at, x = at[after], x[after]
+    V = x[:, :n_v]
+    d = np.array([rhs.voltage(*p)[:n_v] for p in zip(at, x, strict=True)])
+    settled = (
+        (V[:, axon] - V[:, 0] < factor / 2)
+        & (d[:, axon] <= d[:, 0])
+        & (V < -50.0).all(axis=1)
+        & (d < 0).all(axis=1)
+    )
+    assert settled.any()
+    assert t[-1] == pytest.approx(at[settled.argmax()], abs=1.1 * step)
 
 
 # exact and fast runs whose settled stop scipy could not locate (#275): the

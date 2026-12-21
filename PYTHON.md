@@ -745,8 +745,8 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `"native"` | the Rust port under a Rust BDF integrator (see below) |
 | `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` |
 
-`MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
-worker processes included (pools hand their workers the parent's setting).
+The scripts in `scripts/` run in native mode, worker processes included: each
+clears `MSOAXON_MODE` when it starts (only `parity.py` sets it, to `exact`).
 
 **Drift.** The port keeps numpy's floating-point evaluation order expression for
 expression (`m**4` is `powf(4.0)`, not `powi`; `np.interp`'s fused multiply-add
@@ -1015,8 +1015,10 @@ Python callable (row 10b, skipped).
 P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
-the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
-checks native against them (`uv run pytest
+the committed `tests/parity_fixtures.json` (Q4). They were made by exact mode;
+from now on P1 comes from the model in `tests/reference`, which gives the same
+traces (`tests/test_golden.py`), and P2 to P4 stay as they are.
+`tests/test_parity.py` checks native against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
 the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
 for the two-compartment model only (the 45-compartment one stays at 1e-8),
@@ -2410,11 +2412,11 @@ Native mode, 0.9 s wall on 4 vCPUs (provenance below):
 ### Provenance of the #77, #78 and #79 tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
-in native mode. It refuses to start when native would not run (exit 2), fails
-any table whose run falls back to `mode="exact"`, and writes
+in native mode, whatever `MSOAXON_MODE` says, and writes
 `figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
-record is copied here). All three ran on 30 Nov 2026, from a clean tree, on 4
-vCPUs, with mode asked and mode ran both `native`:
+record is copied here). It exits with 1 if a script fails. All three ran on 30
+Nov 2026, from a clean tree, on 4 vCPUs, in native mode (the version of that
+day recorded the mode asked for and the mode that ran):
 
 | Table | Script | Wall time |
 |---|---|---|

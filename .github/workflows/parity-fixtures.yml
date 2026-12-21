@@ -1,8 +1,8 @@
 name: parity fixtures
 
 # The #28 port's reference fixtures (docs/design/rust-port.md, section 3;
-# Q4): scripts/parity.py in mode="exact" on ubuntu-24.04, Python 3.13, the
-# uv.lock set. This job is the only place they are generated. Its artifact,
+# Q4): scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set: P1 from
+# the model in tests/reference, P2 to P4 in mode="exact". This job is the only place they are generated. Its artifact,
 # parity_fixtures.json, is committed as tests/parity_fixtures.json by hand;
 # the job itself never pushes.
 #
@@ -49,7 +49,7 @@ jobs:
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
-      # the reference is exact mode, which scripts/parity.py sets itself
+      # scripts/parity.py sets exact mode itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
@@ -92,7 +92,7 @@ jobs:
         with:
           save-cache: false
           python-version: "3.13"
-      # the reference is exact mode, which scripts/parity.py sets itself
+      # scripts/parity.py sets exact mode itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked

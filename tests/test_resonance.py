@@ -342,11 +342,15 @@ def test_the_script_has_both_substitutions_for_both_models_not_in_quick(
     }
 
 
-@pytest.mark.old_modes
-def test_the_scripts_searches_run_in_exact_mode(monkeypatch, load_script):
-    """One arm with trains of 1 ms: the script's own test is native (#305)."""
+@pytest.mark.parametrize(
+    "mode", ["native", pytest.param("exact", marks=pytest.mark.old_modes)]
+)
+def test_the_scripts_searches_find_finite_thresholds(
+    mode, monkeypatch, load_script
+):
+    """One arm with trains of 1 ms: both of its train searches."""
     script = load_script("resonance")
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    monkeypatch.setenv("MSOAXON_MODE", mode)
     short = {"freqs": (300.0, 500.0), "n_fine": 1}
     monkeypatch.setattr(
         script,

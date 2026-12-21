@@ -68,6 +68,7 @@ import dataclasses
 import importlib.util
 import json
 import math
+import os
 import pathlib
 import time
 from collections.abc import Callable
@@ -877,4 +878,6 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

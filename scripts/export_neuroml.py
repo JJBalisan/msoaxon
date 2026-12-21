@@ -15,6 +15,7 @@ import dataclasses
 import functools
 import importlib.util
 import math
+import os
 import pathlib
 from collections.abc import Callable
 from typing import Any, NamedTuple
@@ -1049,4 +1050,6 @@ def run(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     run()

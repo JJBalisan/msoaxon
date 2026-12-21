@@ -200,6 +200,7 @@ def test_bilateral_at_one_site_is_an_epsg_pair():
     )
 
 
+@pytest.mark.old_modes  # native: test_fast's test_a_solver_failure_is_...
 def test_solver_failure_is_reported():
     with pytest.raises(RuntimeError, match="integration failed"):
         _solve.integrate(
@@ -207,7 +208,8 @@ def test_solver_failure_is_reported():
         )  # blows up at t = 1
 
 
-def test_quiet_cache_is_bounded(fresh_quiet_cache):
+@pytest.mark.old_modes
+def test_the_python_quiet_cache_is_bounded(fresh_quiet_cache):
     rhs = lambda t, y: -y  # noqa: E731
     n = _solve._QUIET_CACHE_SIZE + 5
     for i in range(n):
@@ -220,6 +222,20 @@ def test_quiet_cache_is_bounded(fresh_quiet_cache):
         "test",
         n - 1,
     ) in keys  # oldest out first
+
+
+def test_the_quiet_cache_is_bounded(fresh_quiet_cache):
+    """Rust's, by rests that differ; the oldest goes first (quiet.rs too)."""
+    size = _solve._QUIET_CACHE_SIZE  # Rust's too (consts.rs)
+
+    def solved(i):
+        before = _solve.quiet_cache_len()
+        two.two_cpt("EPSG", 1, 2, 9.0, 3, "passive", 2, -68.0 - i / 100, 1)
+        return _solve.quiet_cache_len() - before
+
+    assert [solved(i) for i in range(size)] == [1] * size
+    assert solved(size) == 0  # full
+    assert _solve.quiet_cache_len() == size
 
 
 def test_remaining_argument_errors():

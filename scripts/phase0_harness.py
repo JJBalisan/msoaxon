@@ -22,6 +22,7 @@ It reports three things, as a markdown table and optionally JSON:
 import argparse
 import importlib
 import json
+import os
 import pathlib
 import platform
 import sys
@@ -235,4 +236,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

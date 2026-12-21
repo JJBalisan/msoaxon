@@ -8,6 +8,7 @@ runs share the stimulus-free prefix.
 
 import numpy as np
 import pytest
+from reference import solve as reference_solve
 
 import msoaxon
 from msoaxon import _common, _fast, _solve, synaptic
@@ -235,6 +236,9 @@ def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
     assert calls == [6.0]
 
 
+# Rust's stop on the same decay is in integrate.rs
+# (a_run_settles_only_once_every_voltage_is_below_the_cutoff), and on real runs
+# in test_settled.py (test_a_run_settles_when_the_reference_does).
 def _decay_to_minus_70(v0, t_off):
     """Integrates x' = -(x + 70) from v0 over 10 ms with a settled event."""
 
@@ -253,6 +257,7 @@ def _decay_to_minus_70(v0, t_off):
     )
 
 
+@pytest.mark.old_modes
 def test_settled_event_stops_a_real_integration_once_it_has_settled():
     # x' = -(x + 70) from -60: every voltage falls from the start and is below
     # the cutoff, so t_off = 2 alone sets the stop, and the root is located
@@ -262,6 +267,7 @@ def test_settled_event_stops_a_real_integration_once_it_has_settled():
     assert y.shape == (len(t), 2)
 
 
+@pytest.mark.old_modes
 def test_the_cutoff_holds_back_the_stop_of_a_real_integration():
     # from -40 the voltages pass -50 at log(30 / 20), long after t_off (#293)
     t, y = _decay_to_minus_70(-40.0, 0.1)
@@ -383,10 +389,22 @@ def test_a_long_run_with_gates_switched_off_finishes(
     assert np.isfinite(y).all()
 
 
-@pytest.mark.old_modes
-def test_the_jacobian_factor_of_a_zero_column_is_capped():
-    # the second state never changes and drives nothing: a zero column
-    solver = _solve._bdf()(
+@pytest.mark.parametrize(
+    "solver",
+    [
+        pytest.param("exact", marks=pytest.mark.old_modes),
+        "reference",
+    ],
+)
+def test_the_jacobian_factor_of_a_zero_column_is_capped(solver):
+    # the second state never changes and drives nothing: a zero column. The
+    # crate takes no finite differences; tests/reference does, by scipy's BDF
+    bdf, cap = (
+        (_solve._bdf, _solve.JAC_FACTOR_MAX)
+        if solver == "exact"
+        else (lambda: reference_solve._BDF, 1e30)
+    )
+    solver = bdf()(
         lambda t, y: np.stack([-y[0], 0 * y[1]]),  # noqa: ARG005
         0.0,
         np.array([1.0, 1.0]),
@@ -396,5 +414,5 @@ def test_the_jacobian_factor_of_a_zero_column_is_capped():
     for _ in range(100):
         solver.J = solver.jac(solver.t, solver.y)
     assert solver.jac_factor[0] < 1e-3
-    assert solver.jac_factor[1] == _solve.JAC_FACTOR_MAX
+    assert solver.jac_factor[1] == cap
     np.testing.assert_allclose(solver.J, [[-1.0, 0.0], [0.0, 0.0]], rtol=1e-6)

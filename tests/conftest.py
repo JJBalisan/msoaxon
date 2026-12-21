@@ -135,8 +135,11 @@ def _only_native_mode(request, monkeypatch):
     """Fails a test that uses exact or fast mode without saying so (#321).
 
     The marker old_modes, or exact_equivalence, says so. Such tests are
-    deleted with the two modes; every other test has to work without them. Not
-    seen: what a module does when it is imported, and other processes.
+    deleted with the two modes; every other test has to work without them. It
+    sees a run asked for in one of the modes, their equations, and scipy's
+    solver in _solve, which integrates any right-hand side but the crate's.
+    Not seen: what a module does when it is imported, and other processes.
+    Off where the environment sets one of the modes, as some CI jobs do.
     """
     if (
         os.environ.get(_fast.MODE_ENV) in ("exact", "fast")  # some CI jobs
@@ -155,7 +158,11 @@ def _only_native_mode(request, monkeypatch):
     def equations(*args, **kw):
         pytest.fail("uses exact mode's equations without old_modes (#321)")
 
+    def scipys():
+        pytest.fail("uses _solve's scipy solver without old_modes (#321)")
+
     monkeypatch.setattr(_fast, "requested", requested)
+    monkeypatch.setattr(_solve, "_bdf", scipys)
     # its self-check compares with exact mode's equations
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
     for model in (multi, two):

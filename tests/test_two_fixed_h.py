@@ -142,6 +142,7 @@ def test_a_run_matches_the_reference(name, v0):
     cell = Two(v0, params=getattr(two, name))
     pair = ("EPSGpair", 5, 5.2, 120.0)
     want = against_reference.run(cell, *pair, 15)
-    assert want[1][:, 1].max() > v0 + 20
+    grid = np.linspace(0, 15, 301)
+    assert np.interp(grid, want[0], want[1][:, 1]).max() > v0 + 20
     got = msoaxon.run(cell, *pair, 15)
-    assert_same_run(got, want, [1], np.linspace(0, 15, 301))
+    assert_same_run(got, want, [1], grid)
