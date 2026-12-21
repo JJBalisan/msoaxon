@@ -17,6 +17,8 @@ native mode by default:
   deprivation scenario in the two-compartment model for #85;
 - axon_geometry: scripts/axon_geometry.py, the sweeps of the axon's geometry
   for #81;
+- text_numbers: scripts/text_numbers.py, the numbers in the running text that
+  are in no table (#28); it fails if one is outside its tolerance;
 - random_sweep: scripts/random_sweep.py, native against exact mode on 400
   random runs (#28); with --mode native only.
 
@@ -58,6 +60,7 @@ TABLES = {
     "coupling_plane_ref": "scripts/coupling_plane_ref.py",
     "jing_deprivation": "scripts/jing_deprivation.py",
     "axon_geometry": "scripts/axon_geometry.py",
+    "text_numbers": "scripts/text_numbers.py",
     "random_sweep": "scripts/random_sweep.py",
 }
 # these compare native mode with another, so no other --mode runs them
