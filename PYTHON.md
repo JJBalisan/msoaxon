@@ -727,7 +727,7 @@ Native is the only mode since 2.0.0 (#321). 1.x had two more: `"exact"`, the
 numpy equations under scipy's BDF, and `"fast"`, the Rust port under scipy's BDF.
 Passing `mode=` to `mso_axon`, `two_cpt` or an old name (also in `model_kw`)
 raises a `TypeError`, and a run with `MSOAXON_MODE` set to anything but
-`native` raises a `ValueError`; both say to leave it out. For results of the
+`native` or nothing raises a `ValueError`; both say to leave it out. For results of the
 other modes use msoaxon 1.x. The model with numpy's equations and scipy's
 solver that the tests compare with is in `tests/reference/` ("Port contract").
 

@@ -8,10 +8,13 @@ functions call each other.
 """
 
 import functools
+import inspect
 import sys
 import warnings
 from collections.abc import Callable
 from typing import Any
+
+from msoaxon import _checks
 
 # every renamed function: "module.old" -> what replaces it, as a user calls it
 RENAMED: dict[str, str] = {}
@@ -31,7 +34,9 @@ def renamed(new: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
 
     Returns:
         A decorator; the function it returns calls the old one unchanged,
-        after warning when its caller's module is not part of msoaxon.
+        after warning when its caller's module is not part of msoaxon. It
+        first refuses the modes that 2.0.0 removed (#321), so also where the
+        old one would answer without a run. The new names pass here too.
     """
 
     def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -41,12 +46,19 @@ def renamed(new: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
             "(PYTHON.md, 'The new API')"
         )
         RENAMED[old] = new
+        names = list(inspect.signature(fn).parameters)
+        at = names.index("model_kw") if "model_kw" in names else len(names)
 
         @functools.wraps(fn)
         def deprecated(*args: Any, **kwargs: Any) -> Any:
             caller = sys._getframe(1).f_globals.get("__name__", "")
             if not internal(caller):
                 warnings.warn(message, DeprecationWarning, stacklevel=2)
+            _checks.check_environment()
+            _checks.refuse_mode(kwargs)
+            _checks.refuse_mode(
+                args[at] if at < len(args) else kwargs.get("model_kw")
+            )
             return fn(*args, **kwargs)
 
         return deprecated

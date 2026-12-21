@@ -50,7 +50,7 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 
 The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.md) goes through a first spike, the thresholds
 and a changed cell step by step; you need no Python experience.
-[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust modes, calibration
+[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust port, calibration
 presets, the somatic spike, the coincidence window and benchmarks.
 
 ## Installing and testing

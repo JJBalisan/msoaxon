@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _parallel, models
+from msoaxon import _checks, _deprecate, _parallel, models
 
 
 def _row(
@@ -80,10 +80,14 @@ def batch(
     Raises:
         TypeError: If a cell is neither a Multi nor a Two, or quantity does
             not take the cell and kw.
+        ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
+    if _deprecate.internal(getattr(quantity, "__module__", None) or ""):
+        # a quantity of the caller's own may have a `mode` of its own
+        _checks.refuse_mode(kw)
     sig = inspect.signature(quantity)
     seeded = "seed" in sig.parameters
     sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
