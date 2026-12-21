@@ -247,24 +247,25 @@ def part_speed(matlab: dict | None) -> dict:
         "first_run_s": float(res.stdout.split()[1]),
     }
     out["runs"] = []
-    for k in ("multi", "two"):  # untimed, as MATLAB's first calls
-        simulate(cells(3, gkht(matlab))[k], CASES["runs"][0])
-    for c in CASES["runs"]:
-        cs = cells(c["node"], gkht(matlab))
-        out["runs"].append(
-            {
-                k: timed(
-                    lambda k=k, c=c, cs=cs: simulate(cs[k], c), CASES["reps"]
-                )[0]
-                for k in ("multi", "two")
-            }
-        )
+    # everything untimed comes before the first timed run, as in MATLAB
     cs = cells(3, gkht(matlab))
-    # untimed: the first search of each kind, as MATLAB's BinarySearch call
+    for k in ("multi", "two"):  # as MATLAB's first calls
+        simulate(cs[k], CASES["runs"][0])
+    # the first search of each kind, as MATLAB's BinarySearch call
     threshold.halving_threshold(
         "EPSGpair", 1, 3, FACTOR, CASES["sweep_max"], workers=1
     )
     coincidence.coincident_threshold_curve(cs["multi"], DELAYS[:1], workers=1)
+    for c in CASES["runs"]:
+        at = cells(c["node"], gkht(matlab))
+        out["runs"].append(
+            {
+                k: timed(
+                    lambda k=k, c=c, at=at: simulate(at[k], c), CASES["reps"]
+                )[0]
+                for k in ("multi", "two")
+            }
+        )
     for n in (CASES["sweep_small"], CASES["sweep_big"]):
         for workers, label in ((1, "1"), (None, "all")):
             sec, _ = timed(

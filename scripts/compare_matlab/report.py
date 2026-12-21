@@ -57,8 +57,9 @@ NOTES = (
     "reaching their end time without changing the file.{checked} "
     "`MATLAB:ode15s:IntegrationTolNotMet` is an error.\n"
     "- **Warm-up:** both sides time only the model call. Before the timed "
-    "runs each side makes one call of each model and a one-point sweep, not "
-    "timed; MATLAB's first call is timed apart (below).\n"
+    "runs each side makes one call of each model and a one-point sweep "
+    "(msoaxon: one with each of its two searches), which are not in the "
+    "tables; MATLAB's first call is timed apart (below).\n"
     "- **One core against all cores:** MATLAB's files are serial and "
     "unchanged. In the 'all cores' rows MATLAB's column is its serial time. "
     "A pool's start-up is inside msoaxon's all-cores time.\n"
@@ -246,10 +247,11 @@ def mismatch(data: dict) -> list[tuple[list[str], str]]:
         acc = ["matlab_accuracy.json", "python_accuracy.json"]
         if ma["tight_tol"] != pa["tight_tol"]:
             out.append((acc, "the two sides' tight tolerances differ"))
-        if sorted(c["case"] for c in ma["cases"]) != sorted(
-            c["case"] for c in pa["cases"]
-        ):
+        ids = [sorted(c["case"] for c in a["cases"]) for a in (ma, pa)]
+        if ids[0] != ids[1]:
             out.append((acc, "the two sides' accuracy inputs differ"))
+        elif len(set(ids[0])) < len(ids[0]):
+            out.append((acc, "an accuracy input appears twice"))
     if ma and any(
         c[k]["default"]["file"] == c[k]["tight"]["file"]
         for c in ma["cases"]

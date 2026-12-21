@@ -444,6 +444,18 @@ def test_different_accuracy_ids_show_no_accuracy_table(tmp_path):
     assert "| input |" not in body
 
 
+def test_an_accuracy_id_that_appears_twice_is_a_gap(tmp_path):
+    content = files()
+    for side in ("matlab", "python"):
+        cases = content[f"{side}_accuracy.json"]["cases"]
+        cases[1]["case"] = cases[0]["case"]
+    text, complete = page(tmp_path, content)
+    assert not complete
+    body = body_of(text, "Accuracy for the time spent")
+    assert "an accuracy input appears twice" in body
+    assert "| input |" not in body
+
+
 def test_accuracy_is_paired_by_id_not_position(tmp_path):
     content = files()
     content["python_accuracy.json"]["cases"].reverse()
