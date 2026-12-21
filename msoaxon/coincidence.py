@@ -1661,6 +1661,7 @@ def _height_key(
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
         tuple(sorted(contents)),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
+        tuple(_fast._gating().items()),  # multi's and constants' own (#321)
     )
 
 

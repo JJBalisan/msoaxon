@@ -11,6 +11,7 @@ from msoaxon import (
     _bisect,
     _dispatch,
     coincidence,
+    constants,
     multi,
     somatic,
     synaptic,
@@ -173,6 +174,22 @@ def test_height_key_follows_the_configuration_not_the_object():
         key("multi", 3, -68.0, (0.1, 0.18), {}, stim="EPSGbilateral"),
     ]
     assert len({a, *others}) == len(others) + 1
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "value"),
+    [(multi, "V_NA", 74.0), (constants, "_P_TEMP", 0.5)],
+)
+def test_height_key_follows_the_constants_of_the_modules(
+    monkeypatch, module, name, value
+):
+    def key():
+        return coincidence._height_key("multi", 3, -68.0, (0.1, 0.18), {})
+
+    before = key()
+    assert key() == before
+    monkeypatch.setattr(module, name, value)
+    assert key() != before
 
 
 def test_height_key_rejects_settings_it_cannot_name():
