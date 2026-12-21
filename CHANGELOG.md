@@ -7,6 +7,8 @@ minor version at least. The `msoaxon-fast` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
+## Unreleased
+
 ## 1.14.0 (21 Dec 2026)
 
 Mostly corrections: searches that stopped a run too early or missed a
