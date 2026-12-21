@@ -69,15 +69,38 @@ def run(what, folder, tag, crate="msoaxon_core", to=None):
     )
 
 
-def test_a_whole_release_passes(tmp_path):
-    done = run("release", release(tmp_path), "v2.0.0")
+@pytest.mark.parametrize("version", ["2.0.0", "2.0.0rc1"])
+def test_a_whole_release_passes(tmp_path, version):
+    done = run("release", release(tmp_path, version=version), f"v{version}")
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    ("version", "tag"), [("2.0.0rc1", "v2.0.0"), ("2.0.0", "v2.0.0rc1")]
+)
+def test_a_release_candidate_is_not_the_release(tmp_path, version, tag):
+    assert run("release", release(tmp_path, version=version), tag).returncode
+
+
+def test_check_accepts_a_release_candidate(tmp_path):
+    folder = good(tmp_path, "2.0.0rc1")
+    done = check(folder, tmp_path / "up", "v2.0.0rc1")
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_release_candidate_must_not_require_the_release(tmp_path):
+    folder = release(
+        tmp_path, version="2.0.0rc1", requires=["msoaxon-core==2.0.0"]
+    )
+    bad = check(folder, tmp_path / "up", "v2.0.0rc1")
+    assert bad.returncode != 0
+    assert "msoaxon-core==2.0.0rc1" in bad.stderr
 
 
 def good(tmp_path, version="2.0.0"):
     """A release whose msoaxon has the pin: what `check` accepts."""
     req = [f"msoaxon-core=={version}", "numpy>=2"]
-    return release(tmp_path, requires=req)
+    return release(tmp_path, version=version, requires=req)
 
 
 def check(folder, out, tag="v2.0.0", crate="msoaxon_core"):
@@ -222,7 +245,7 @@ def test_pypi_that_cannot_be_asked_fails_closed(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "tag", ["v2.0.0.dev0", "2.0.0", "v2.0.1", "v2.0", "main"]
+    "tag", ["v2.0.0.dev0", "v2.0.0-rc.1", "2.0.0", "v2.0.1", "v2.0", "main"]
 )
 def test_the_tag_must_be_this_release(tmp_path, tag):
     assert run("release", release(tmp_path), tag).returncode != 0

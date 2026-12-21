@@ -84,7 +84,7 @@ def test_an_extension_that_does_not_load_is_an_error(v2, error):
     )
 
 
-@pytest.mark.parametrize("theirs", ["1.15.0", "2.0.0.dev0", None])
+@pytest.mark.parametrize("theirs", ["1.15.0", "2.0.0.dev0", "2.0.0rc1", None])
 def test_an_extension_of_another_version_is_an_error(v2, theirs):
     """The released wheel beside main's package gave a ValueError (#325).
 
@@ -99,6 +99,19 @@ def test_an_extension_of_another_version_is_an_error(v2, theirs):
         "msoaxon 2.0.0 cannot use the installed msoaxon-core "
         f"{theirs or 'of unknown version'}: their versions must be equal. "
     )
+
+
+def test_a_release_candidate_needs_its_own_extension(monkeypatch):
+    """2.0.0rc1 goes out before 2.0.0, and neither works with the other's."""
+    ext = object()
+    monkeypatch.setattr(_version, "__version__", "2.0.0rc1")
+    same = versions(msoaxon_core="2.0.0rc1")
+    assert _fast._import_ext(lambda name: ext, same) is ext
+    for theirs in ("2.0.0", "2.0.0rc2"):
+        message = refusal(lambda name: ext, versions(msoaxon_core=theirs))
+        assert f"2.0.0rc1 cannot use the installed msoaxon-core {theirs}" in (
+            message
+        )
 
 
 def test_the_package_under_its_old_name_is_an_error(v2):
@@ -135,11 +148,18 @@ def test_in_a_clone_the_message_ends_with_the_clones_command(v2, clone):
     assert "pip install" not in message
 
 
-def test_elsewhere_the_message_ends_with_the_right_version(v2, clone):
+@pytest.mark.parametrize("version", ["2.0.0", "2.0.0rc1"])
+def test_elsewhere_the_message_names_the_wheel(monkeypatch, clone, version):
+    """msoaxon-core may not be on PyPI, and uv's environments have no pip."""
     clone(False)
+    monkeypatch.setattr(_version, "__version__", version)
     message = refusal(missing, versions())
     assert message.endswith(
-        "Run `pip install --force-reinstall msoaxon-core==2.0.0`."
+        f"Run `uv pip install --reinstall msoaxon-core=={version}` (without "
+        "uv: `pip install --force-reinstall ...`). If it is not found, run "
+        "`uv pip install --reinstall <wheel>` with the msoaxon_core wheel of "
+        f"release {version} for your computer, from "
+        "https://github.com/JJBalisan/msoaxon/releases"
     )
     assert "uv sync" not in message
 
@@ -179,5 +199,5 @@ def test_nothing_runs_without_the_extension(code):
 def test_the_version_can_be_read_without_the_extension():
     """From its file: `import msoaxon._version` imports the package first."""
     code = "import runpy; print(runpy.run_path(sys.argv[1])['__version__'])"
-    r = python(HIDDEN + code, str(ROOT / "msoaxon" / "_version.py"))
+    r = python(HIDDEN + code, _version.__file__)
     assert r.stdout.strip() == _version.__version__, r.stderr
