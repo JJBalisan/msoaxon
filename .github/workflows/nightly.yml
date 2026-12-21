@@ -30,7 +30,9 @@ jobs:
   # cannot disappear unnoticed.
   exact-equivalence:
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.CI_RUNNER_EXACT == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -52,11 +54,13 @@ jobs:
   # In AlmaLinux 8 for its glibc, 2.28. eden-simulator 0.2.3 has that version
   # built in and crashes when it loads the compiled model with another, as on
   # Ubuntu 24.04.
+  # almalinux:8 of 17 Dec 2026, by digest; the new one is the RepoDigest after
+  # `docker pull almalinux:8`
   neuroml:
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
-    # almalinux:8 of 17 Dec 2026, by digest; the new one is the RepoDigest after
-    # `docker pull almalinux:8`
+    runs-on: >-
+      ${{ vars.CI_RUNNER_NEUROML == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     container: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
     timeout-minutes: 10  # 72 s in all on a local machine
     steps:
@@ -86,7 +90,9 @@ jobs:
   # the crate is built once for all versions (abi3).
   native-pythons:
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.CI_RUNNER_NATIVE == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

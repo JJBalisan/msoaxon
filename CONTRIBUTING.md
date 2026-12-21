@@ -166,3 +166,20 @@ targets fail planning. Keep the caller matrices and the platform table in
 Only pushes, scheduled runs and manual runs on main or a v-prefixed tag
 use the map. Pull requests and other branches ignore it. This setting
 does not change repository runner access policies or other workflows.
+
+## Hosted Ubuntu jobs
+
+The following jobs default to GitHub's Ubuntu 24.04 image. To test a new
+hosted image, set only the relevant repository variable to `ubuntu-latest`.
+Any other value uses Ubuntu 24.04. Delete the variable to roll back.
+
+| Variable | Job |
+| --- | --- |
+| `CI_RUNNER_CHANGES` | Main wheel change detection |
+| `CI_RUNNER_EXACT` | Nightly exact equivalence |
+| `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
+| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13 |
+
+These settings cannot select a self-hosted runner. Check the runner image
+in the job log and the results before keeping an override. The latest label
+can move between Ubuntu releases.

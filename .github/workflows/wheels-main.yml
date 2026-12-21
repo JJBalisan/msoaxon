@@ -24,7 +24,9 @@ jobs:
   # that run built the wheels, or found them the same as an earlier green run's.
   # So a change in rust/ counts in every push until its wheels have been built.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.CI_RUNNER_CHANGES == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       actions: read  # this workflow's runs
