@@ -134,7 +134,8 @@ jobs:
   # is whatever the first is not, so no slow test can be in neither
   pytest-slow:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # as pytest (3.x): one part took 18.5 of 25 minutes with the crate built
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -207,9 +208,9 @@ jobs:
   # The slow script tests are Python-version- and OS-independent, so skip them
   pytest-windows:
     runs-on: windows-2025-vs2026
-    # 25 as for pytest (3.x): the exact-mode tests of the new API names
-    # (15b) took the Windows run past 10 minutes
-    timeout-minutes: 25
+    # the exact-mode suite took 21 minutes here with the crate built, and
+    # the build itself comes first
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
