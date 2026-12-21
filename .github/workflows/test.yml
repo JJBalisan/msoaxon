@@ -79,7 +79,9 @@ jobs:
 
   pytest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # the exact-mode suite took 22 minutes on Python 3.13 once it ran with
+    # the crate built, and the duration check comes after it
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
