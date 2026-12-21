@@ -394,6 +394,7 @@ def test_driver_checks_what_it_calls():
         assert needed in m, needed
 
 
+@pytest.mark.repository(".github/workflows")
 def test_workflow_rounds_pin_and_summary_before_failing():
     w = (REPO / ".github" / "workflows" / "compare-matlab.yml").read_text()
     assert w.count('compare_python.py" speed') == ROUNDS
