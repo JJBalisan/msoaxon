@@ -14,7 +14,7 @@ it and native leaves it, so they may differ by any amount.
 A run from a stable rest that is past the tolerance is repeated at a solver
 tolerance of FINE, where both modes must agree: the difference is then the
 solvers' steps and the interpolation between them, not the equations. The exit
-status is 1 if one does not.
+status is 1 if one does not, or if a run failed.
 
 The draws replace an earlier sweep (12 of 392 runs, at most 2.25 times the
 tolerance) whose script was not kept: they are other runs, so the counts do
@@ -59,6 +59,19 @@ STIMULI = {
     "Synaptic": (15.0, 1.3e7),
     "SynapticPair": (15.0, 1.3e7),
 }
+
+
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    spec = importlib.util.spec_from_file_location(
+        "checked_run", REPO / "scripts" / "checked_run.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+checked = _checked()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,7 +148,7 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
                 # a fallback would compare exact mode with itself
                 warnings.filterwarnings("error", 'mode="native" asked for')
                 try:
-                    t, x = msoaxon.run(
+                    t, x = checked.run(
                         run.cell,
                         run.stimulus,
                         _common.START,
@@ -218,8 +231,8 @@ def main(argv: list[str] | None = None) -> None:
     """Runs the sweep, prints it and saves random_sweep.json.
 
     Raises:
-        SystemExit: 2 if native mode cannot run here; 1 if a run past the
-            tolerance still is at FINE.
+        SystemExit: 2 if native mode cannot run here; 1 if a run failed, or
+            one past the tolerance still is at FINE.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -262,7 +275,7 @@ def main(argv: list[str] | None = None) -> None:
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "random_sweep.json").write_text(json.dumps(found, indent=1))
-    if stays:
+    if stays or found["failed"]:
         sys.exit(1)
 
 
