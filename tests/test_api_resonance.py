@@ -138,3 +138,14 @@ def test_resonance_scans(name, kind, kw, mode):
         else R.ThresholdResonance
     )
     same(new, old)
+
+
+@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
+def test_a_threshold_scan_with_a_second_pass(monkeypatch):
+    """The short trains above have their minimum at an end of the scan."""
+    freqs, kw = (300.0, 420.0, 600.0), {"dur": 50.0, "n_fine": 3}
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    old = R.epsg_resonance("two", freqs, None, 1, None, **kw)
+    new = R.epsg_resonance_scan(Two(), freqs=freqs, workers=1, **kw)
+    same(new, old)
+    assert not new.at_edge and len(new.freqs) == 6

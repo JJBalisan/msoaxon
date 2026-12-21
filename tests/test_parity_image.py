@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -24,7 +25,8 @@ def test_hosted_parity_only():
     assert text.index("scripts/parity.py --out") < text.index(guard)
     assert text.index(guard) < text.index("uses: actions/upload-artifact")
     assert "needs: compare" in text
-    assert "actions/download-artifact@v8" in text
+    # pinned by commit, its version in the comment (#341)
+    assert re.search(r"actions/download-artifact@[0-9a-f]{40} # v8\.", text)
     assert "if: needs.compare.result == 'success'" in text
 
 

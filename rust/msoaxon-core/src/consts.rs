@@ -38,6 +38,10 @@ pub const PREDICT_MARGIN: f64 = 0.4;
 /// row land on one side without halving the bracket.
 pub const STALL_PROBES: usize = 3;
 
+/// `_bisect.LEAST`: the searches step down to no input below it.
+pub const LEAST: f64 = 1e-300;
+/// `_bisect.MOST`: no guess or ceiling is above it.
+pub const MOST: f64 = 1e300;
 /// `_bisect.MIN_WIDTH`: the narrowest firing range `lowest_crossing` reports,
 /// over its lower edge (#305).
 pub const MIN_WIDTH: f64 = 1e-3;
@@ -87,7 +91,7 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 29] = [
+pub const ALL: [(&str, f64); 31] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -99,6 +103,8 @@ pub const ALL: [(&str, f64); 29] = [
     ("_bisect.HEDGE", HEDGE),
     ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
     ("_bisect.STALL_PROBES", STALL_PROBES as f64),
+    ("_bisect.LEAST", LEAST),
+    ("_bisect.MOST", MOST),
     ("_bisect.MIN_WIDTH", MIN_WIDTH),
     ("_bisect.WIDTH_PROBES", WIDTH_PROBES as f64),
     ("_bisect.EDGE_TOL", EDGE_TOL),
