@@ -710,10 +710,16 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
     ("fn", "kw"),
     [
         (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
-        (resonance.sine_threshold_current, {"dur": 5.0, "rel_tol": 0.1}),
-        (
+        # six searches with a scan each: a minute in exact mode
+        pytest.param(
+            resonance.sine_threshold_current,
+            {"dur": 5.0, "rel_tol": 0.1},
+            marks=pytest.mark.slow,
+        ),
+        pytest.param(
             resonance.epsg_train_threshold_conductance,
             {"dur": 5.0, "rel_tol": 0.1},
+            marks=pytest.mark.slow,
         ),
     ],
 )

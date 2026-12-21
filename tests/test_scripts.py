@@ -17,6 +17,8 @@ import matplotlib.image
 import pytest
 import script_env
 
+from msoaxon import _fast
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 # The scripts don't depend on the Python version, so CI runs these on one
@@ -170,6 +172,10 @@ def test_somatic_spike_script(tmp_path):
     assert dtx["spikes"][0]["amplitude"] > control["spikes"][0]["amplitude"]
 
 
+@pytest.mark.skipif(
+    not _fast.available(),
+    reason="the train searches (#305) take about 15 minutes in exact mode",
+)
 def test_resonance_script(tmp_path):
     run_script("resonance.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "resonance.json").read_text())

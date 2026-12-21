@@ -25,7 +25,8 @@ for m in pkgutil.iter_modules(msoaxon.__path__):
     importlib.import_module(f"msoaxon.{m.name}")
 """
 
-# every kind of run and search, in both models, as coarse as they go
+# every kind of run and search, in both models, as coarse as they go:
+# a train of 5 ms, as its search takes about 35 runs (#305)
 DEFAULT_PATHS = """
 import numpy as np
 from msoaxon import (
@@ -47,8 +48,8 @@ for cell in (Multi(), Two(), REBALANCED):
     somatic.ap_amplitude(cell, 8000.0)
     measure.passive_response(cell)
     resonance.soma_impedance(cell, 350.0)
-    resonance.sine_threshold_current(cell, 350.0, dur=20.0, **SEARCH)
-    resonance.epsg_train_threshold_conductance(cell, 400.0, dur=20.0, **SEARCH)
+    resonance.sine_threshold_current(cell, 350.0, dur=5.0, **SEARCH)
+    resonance.epsg_train_threshold_conductance(cell, 400.0, dur=5.0, **SEARCH)
 co.lowest_threshold(Two(), events=PAIR, delay_tol=0.05, **SEARCH)
 co.coincidence_window_edges(Two(), 0.1, events=PAIR, delay_tol=0.05)
 co.spike_probability(Two(), [0.0], 60.0, n_trials=4, workers=1)

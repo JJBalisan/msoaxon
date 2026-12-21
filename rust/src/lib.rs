@@ -536,6 +536,7 @@ impl AnyIntegrator {
     }
 
     /// `integrate::Integrator::smallest_crossing`.
+    #[allow(clippy::too_many_arguments)]
     fn smallest_crossing(
         &mut self,
         y0: &[f64],
@@ -544,13 +545,14 @@ impl AnyIntegrator {
         events: &integrate::Events,
         prefix_peak: f64,
         search: (f64, f64, f64, f64),
+        scan: bool,
     ) -> Result<f64, searches::SearchError<integrate::RunError>> {
         match self {
             AnyIntegrator::Multi(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
             }
             AnyIntegrator::Two(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
             }
         }
     }
@@ -797,9 +799,10 @@ impl Integrator {
     /// run in Rust (`integrate::Integrator::smallest_crossing`): each probe
     /// is decide_segments(y0, edges, ...) at its amplitude, its peak folded
     /// with `prefix_peak` (the quiet prefix's, or -inf), the spike factor
-    /// the level. Returns the smallest amplitude that spikes, or inf; raises
-    /// as `smallest_crossing` and run_segments do.
-    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=1.25))]
+    /// the level. With `scan`, `_bisect.lowest_crossing` instead, which
+    /// takes no `descent`. Returns the smallest amplitude that spikes, or
+    /// inf; raises as `smallest_crossing` and run_segments do.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=searches::DESCENT, scan=false))]
     #[allow(clippy::too_many_arguments)]
     fn smallest_crossing<'py>(
         &self,
@@ -816,13 +819,14 @@ impl Integrator {
         ceiling: f64,
         rel_tol: f64,
         descent: f64,
+        scan: bool,
     ) -> PyResult<f64> {
         let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
-            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search))
+            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
         })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
@@ -1298,7 +1302,14 @@ fn search_err(py: Python<'_>, e: searches::SearchError<PyErr>) -> PyErr {
         Invalid("descent", v) => {
             PyValueError::new_err(format!("descent must be > 1, got {}", repr(v)))
         }
-        Invalid(name, v) => PyValueError::new_err(format!("{name} must be > 0, got {}", repr(v))),
+        Invalid(name, v) => {
+            let must = match name {
+                "ceiling" => "finite or inf",
+                _ if v == f64::INFINITY => "finite",
+                _ => "> 0",
+            };
+            PyValueError::new_err(format!("{name} must be {must}, got {}", repr(v)))
+        }
         FiresWithoutInput => py
             .import("msoaxon._bisect")
             .and_then(|m| m.getattr("_check_quiet")?.call1((true,)).map(|_| ()))
@@ -1371,6 +1382,20 @@ fn smallest_crossing(
         .map_err(|e| search_err(py, e))
 }
 
+/// `searches::lowest_crossing` over a Python respond(x), for P7.
+#[pyfunction]
+fn lowest_crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+) -> PyResult<f64> {
+    searches::lowest_crossing(py_respond(respond), guess, ceiling, rel_tol, level)
+        .map_err(|e| search_err(py, e))
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1389,6 +1414,7 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(smallest_firing, m)?)?;
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(lowest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
