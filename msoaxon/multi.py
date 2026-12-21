@@ -2504,13 +2504,12 @@ def mso_axon(
             is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
         mode: "exact" runs the numpy right-hand side (_rhs, the
-            reference); "fast" runs its Rust port (the `fast` extra)
+            reference); "fast" runs its Rust port (msoaxon-core)
             under scipy's BDF; "native" also integrates in Rust
             (diffsol's BDF), agreeing with the reference within the
             solver tolerance. Each issues a DriftWarning on first use.
             None (default): the MSOAXON_MODE environment variable if
-            set, else "native" when the extension is installed, else
-            "exact". See _fast.
+            set, else "native". See _fast.
         tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return

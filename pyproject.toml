@@ -4,17 +4,21 @@ version = "1.15.0.dev0"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
 readme = "README.md"  # the PyPI page too: absolute links only
 requires-python = ">=3.11"
-dependencies = ["numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0"]
+dependencies = [
+  "numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0",
+  # the compiled part (rust/, built with maturin): exactly this version,
+  # as importing msoaxon with another one fails (tests/test_version.py)
+  "msoaxon-core==1.15.0.dev0",
+]
 license-files = ["LICENSE"]
 classifiers = [
   "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
 ]
 
 [project.optional-dependencies]
-# the Rust right-hand sides of both models (rust/, built with
-# maturin; needs cargo). Without it msoaxon runs the numpy reference.
-# Exactly this version (tests/test_version.py).
-fast = ["msoaxon-core==1.15.0.dev0"]
+# Empty since msoaxon requires msoaxon-core itself (#321): it is here so that
+# `msoaxon[fast]` and `uv sync --extra fast` still work.
+fast = []
 
 [tool.uv.sources]
 msoaxon-core = { path = "rust" }
@@ -85,12 +89,12 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["msoaxon"]
 branch = true
-# CI combines the data of the pure-Python and the Rust-extension jobs
+# CI combines the data of the exact-mode and the native-mode jobs
 relative_files = true
 
 [tool.coverage.report]
 precision = 1  # or the gate rounds 94.94 up to 95
 show_missing = true
 skip_covered = true
-# no fail_under: CI's coverage job applies the 95% gate to the combined data,
-# which a local run without the extension does not have
+# no fail_under: CI's coverage job applies the 95% gate to the combined data
+# of exact and native mode, which one local run does not have

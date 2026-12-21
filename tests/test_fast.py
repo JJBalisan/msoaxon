@@ -11,7 +11,6 @@ fake or hide the extension).
 """
 
 import dataclasses
-import importlib.metadata
 import multiprocessing
 import os
 import pathlib
@@ -941,99 +940,6 @@ def test_pool_workers_inherit_the_settled_stop(monkeypatch):
             assert pool.submit(_dispatch.settled_stop).result() is value
 
 
-def test_a_missing_extension_imports_silently():
-    def missing(name):
-        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert _fast._import_ext(missing) is None
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        ImportError("dlopen(msoaxon_core.abi3.so): symbol not found"),
-        ModuleNotFoundError("No module named 'numpy.core'", name="numpy.core"),
-    ],
-)
-def test_a_broken_extension_warns_and_falls_back(error):
-    def broken(name):
-        raise error
-
-    with pytest.warns(UserWarning, match="installed but failed to import"):
-        assert _fast._import_ext(broken) is None
-
-
-@pytest.mark.parametrize("theirs", ["1.13.0", "1.14.0.dev0", None])
-def test_an_extension_of_another_version_warns_and_is_not_used(
-    monkeypatch, theirs
-):
-    """The released wheel beside main's package gave a ValueError (#325)."""
-    monkeypatch.setattr(_fast._version, "__version__", "1.14.0")
-
-    def version(package):
-        if theirs is None:
-            raise importlib.metadata.PackageNotFoundError(package)
-        return theirs
-
-    with pytest.warns(UserWarning) as record:
-        assert _fast._import_ext(lambda name: object(), version) is None
-    (message,) = [str(w.message) for w in record]
-    assert message.startswith("msoaxon 1.14.0 cannot use the installed")
-    assert "uv sync --extra fast" in message
-    # only a release has a tag to check out
-    assert ("git checkout v1.13.0" in message) == (theirs == "1.13.0")
-    assert "git checkout v1.14" not in message
-
-
-def test_the_package_under_its_old_name_warns_and_is_not_used(monkeypatch):
-    """Without msoaxon-core, an old msoaxon-fast is not passed over (#321)."""
-    monkeypatch.setattr(_fast._version, "__version__", "1.15.0")
-    tried = []
-
-    def missing(name):
-        tried.append(name)
-        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
-
-    with pytest.warns(UserWarning) as record:
-        ext = _fast._import_ext(missing, {"msoaxon-fast": "1.14.0"}.__getitem__)
-    assert ext is None and tried == ["msoaxon_core"]
-    (message,) = [str(w.message) for w in record]
-    assert message.startswith(
-        "msoaxon 1.15.0 cannot use the installed msoaxon-fast 1.14.0: "
-        "it is now called msoaxon-core."
-    )
-    assert "uv sync --extra fast" in message
-    assert "git checkout v1.14.0" in message
-
-
-def test_workers_do_not_repeat_the_version_warning(monkeypatch):
-    worker = multiprocessing.current_process()
-    monkeypatch.setattr(worker, "name", "SpawnProcess-1")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        ext = _fast._import_ext(lambda name: object(), lambda package: package)
-    assert ext is None
-
-
-def test_stale_metadata_does_not_let_an_old_extension_in(monkeypatch):
-    """1.13.0 and its wheel installed, then newer source checked out."""
-    monkeypatch.setattr(_fast._version, "__version__", "1.14.0.dev0")
-    with pytest.warns(UserWarning, match=r"msoaxon 1\.14\.0\.dev0 cannot use"):
-        ext = _fast._import_ext(lambda name: object(), lambda package: "1.13.0")
-    assert ext is None
-
-
-def test_an_extension_of_the_same_version_is_used_silently(monkeypatch):
-    monkeypatch.setattr(_fast._version, "__version__", "1.14.0")
-    ext = object()
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        found = _fast._import_ext(lambda name: ext, lambda package: "1.14.0")
-    assert found is ext
-
-
 def test_inherit_unsets_a_stale_env(monkeypatch):
     monkeypatch.setenv(_fast.MODE_ENV, "exact")
     monkeypatch.setitem(_fast._STATE, "warned", False)
@@ -1646,8 +1552,7 @@ class FakeTwoExt:
 
 @pytest.mark.parametrize("stim_name", sorted(TWO_STIMULI))
 def test_two_build_sends_the_fields_of_its_stimulus(stim_name, monkeypatch):
-    # what Rust does with them: test_rust_two_rhs_matches_numpy, which needs
-    # the extension; this runs in the jobs without it too
+    # what Rust does with them: test_rust_two_rhs_matches_numpy
     (P, stim, s), _ = two_setup(stim_name, "default", 3)
     ext = FakeTwoExt()
     monkeypatch.setattr(_fast, "_ext", ext)

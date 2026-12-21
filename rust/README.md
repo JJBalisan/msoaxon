@@ -5,11 +5,11 @@ simulates the axon of a neuron that compares the timing of sounds at the two
 ears. It holds the equations of both models, their solver and the threshold
 searches, written in Rust.
 
-You don't need to use it directly: install msoaxon with its `fast` extra, which
-asks for the msoaxon-core of its own version. The two work only at the same
-version. Up to 1.14.0 this package was called `msoaxon-fast`; uninstall that one.
+You don't need to use it directly: installing msoaxon also installs the
+msoaxon-core of its own version. The two work only at the same version. Up to
+1.14.0 this package was called `msoaxon-fast`; uninstall that one.
 
-In the repository, `uv sync --extra fast` builds it (needs
+In the repository, `uv sync` builds it (needs
 [Rust](https://rustup.rs)).
 [PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the
 details.

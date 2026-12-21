@@ -15,21 +15,22 @@ Send the version (the "Version" lines of
 `uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
 to 1.14.0, and the other lines show your folders), your system, the shortest code
 that shows the problem, its full output, and what you expected. If you can, say
-whether it also happens with `MSOAXON_MODE=exact`, which runs without Rust.
+whether it also happens with `MSOAXON_MODE=exact`, which runs the models in Python.
 
 ## Setting up
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+[Rust](https://rustup.rs), then:
 
 ```bash
 git clone https://github.com/JJBalisan/msoaxon
 cd msoaxon
-uv sync                  # Python and all packages, in .venv
+uv sync                  # Python, all packages and the Rust part, in .venv
 uvx pre-commit install   # checks the files of each commit
 ```
 
-You don't need Rust for this: until version 2.0.0 everything also runs in
-Python alone, only slower.
+`uv sync` compiles the Rust part, a few minutes the first time. msoaxon cannot
+be imported without it.
 
 ## Running the tests
 
@@ -99,9 +100,9 @@ have passed with it.
 
 ## Changing Rust
 
-Install [Rust](https://rustup.rs); it fetches the compiler version that
-`rust/rust-toolchain.toml` names. Build the extension with
-`uv sync --extra fast`, and again after every change in `rust/`. The normal
+[Rust](https://rustup.rs) fetches the compiler version that
+`rust/rust-toolchain.toml` names. `uv sync` builds the extension; run it again
+after every change in `rust/`. The normal
 tests then also compare Rust with Python. In the folder `rust/`, run:
 
 ```bash

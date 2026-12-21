@@ -1674,8 +1674,7 @@ def two_cpt(
         mode: "exact", "fast" or "native", as in mso_axon: _rhs (the
             reference), its Rust port under scipy's BDF, or the port
             under the Rust BDF integrator. None (default): MSOAXON_MODE
-            if set, else "native" with the extension and "exact" without
-            it, as in mso_axon. See _fast.
+            if set, else "native", as in mso_axon. See _fast.
         gM1: Somatic M-type K conductance [nS] (#85; see get_params).
         gM2: The axon compartment's.
         klt_to_m: Swap the axon compartment's KLT for M (get_params).

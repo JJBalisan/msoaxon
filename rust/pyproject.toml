@@ -1,6 +1,5 @@
-# The optional Rust right-hand side for msoaxon's 45-compartment model.
-# msoaxon itself stays pure Python (hatchling); this package is its `fast`
-# extra. Metadata is static, so uv can lock it without building it.
+# The compiled part of msoaxon, which requires it at its own version (#321).
+# msoaxon itself stays pure Python (hatchling). Metadata is static, so uv can lock it without building it.
 [build-system]
 requires = ["maturin>=1.5,<2"]
 build-backend = "maturin"
@@ -23,7 +22,7 @@ classifiers = [
 module-name = "msoaxon_core"
 features = ["pyo3/extension-module"]
 
-# rebuild the extension whenever its sources change (`uv sync --extra fast`)
+# rebuild the extension whenever its sources change (`uv sync`)
 [tool.uv]
 cache-keys = [
   { file = "pyproject.toml" },
