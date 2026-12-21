@@ -126,6 +126,9 @@ def test_a_quote_has_the_page_s_words_beside_its_numbers(tn, quote):
 @pytest.fixture
 def run(tn, tmp_path, monkeypatch, capsys):
     """Runs main() on a page with one number; (exit status, printed)."""
+    # main() sets the mode in the environment; leave none of it behind
+    monkeypatch.setenv(tn._fast.MODE_ENV, "")
+    monkeypatch.delenv(tn._fast.MODE_ENV)
 
     def go(old, new, kind="nS", known=None, args=(), native=(), sections=None):
         (tmp_path / "PYTHON.md").write_text(f"It is {old} nS.", "utf-8")
@@ -342,6 +345,7 @@ P3 = {
     "mV": "P3e: somatic spike amplitudes, absolute 0.06 mV",
 }
 EXCEPTIONS: dict[tuple[str, int], str] = {
+    ("cell_values", 2): P3["MOhm"] + " (passive_step at rtol 1e-11)",
     **{
         ("native_digits", i): P3["us"] + " (window, printed to 0.01-0.1)"
         for i in (1, 2, 3, 4)
@@ -358,18 +362,39 @@ EXCEPTIONS: dict[tuple[str, int], str] = {
     ("axonal_na", 24): P3["pA"] + " (the rheobase with gKHT)",
 }
 FIXTURE = REPO / "tests" / "text_numbers_computed.json"
+STORE = (
+    "uv run python scripts/text_numbers.py "
+    "--store tests/text_numbers_computed.json"
+)
+# a number that the page prints and the code does not compute: named, so that
+# no other one passes as this one does. Taking one out is JJ's decision.
+KNOWN_OUTSIDE = {
+    ("cell_values", 7): "PYTHON.md says -68.13 mV (the value at 5 ms); the "
+    "default membrane settles at -68.04 mV",
+}
+# sections that take longer than a second or two to compute: their live
+# comparison is a slow test (nightly, or by hand with -m slow)
+SLOW_TO_COMPUTE: set[str] = set()
 
 
-def _results(tn):
+def _stored(tn):
     """The values the sections computed, stored by a run of the script."""
     stored = json.loads(FIXTURE.read_text())
     out = {}
     for name, rows in stored.items():
         values = {}
         for row in rows:
-            values.setdefault(row["number"], {})[row["point"]] = row["computed"]
+            values.setdefault(row["number"], {})[row["point"]] = row
         out[name] = [values[k] for k in sorted(values)]
     return out
+
+
+def _results(tn):
+    """name -> the computed values of each number, as compute() has them."""
+    return {
+        name: [{p: r["computed"] for p, r in v.items()} for v in numbers]
+        for name, numbers in _stored(tn).items()
+    }
 
 
 def _slots(tn, page, name):
@@ -384,47 +409,133 @@ def _slots(tn, page, name):
     return found
 
 
-def _fails(tn, page, name, results, slot, text):
-    """Whether the run fails with `text` in place of the slot's number."""
-    start, end = slot[3:]
-    shown = {name: tn.shown_numbers(page[:start] + text + page[end:], name)}
-    assert shown[name][slot[0] - 1][1] == text
-    return bool(tn.judge(shown, {name: results[name]})[1])
+def _outside(tn, page, name, results):
+    """The numbers of a section that the comparison finds outside."""
+    shown = {name: tn.shown_numbers(page, name)}
+    record, bad = tn.judge(shown, {name: results[name]})
+    numbers = {x["number"] for x in record[name] if x["outside"]}
+    return numbers, bad
+
+
+def _with(page, slot, text):
+    """The page with `text` where the slot's number is."""
+    return page[: slot[3]] + text + page[slot[4] :]
+
+
+def _close(tn, kind, old, new):
+    """Whether a value computed again is the stored one, as far as a platform
+    and a solver can move it: the kind's tolerance, or a thousandth."""
+    relative, absolute = tn.KINDS.get(kind, (0.0, 0.0))
+    limit = max(relative * abs(old), absolute, 1e-3 * abs(old)) + 1e-9
+    return abs(new - old) <= limit
 
 
 def test_the_stored_values_are_those_of_the_sections(tn):
-    results = _results(tn)
-    assert set(results) == set(tn.SECTIONS) - set(getattr(tn, "SLOW", ()))
+    """A section added, taken out or changed in its count needs a new file."""
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    for name, values in results.items():
-        assert len(values) == len(tn.shown_numbers(page, name)), name
-        assert sum(map(len, values)) == tn.COUNTS[name], name
+    stored = _stored(tn)
+    assert set(stored) == set(tn.SECTIONS), STORE
+    for name, numbers in stored.items():
+        shown = tn.shown_numbers(page, name)
+        assert len(numbers) == len(shown), (name, STORE)
+        assert sum(map(len, numbers)) == tn.COUNTS[name], (name, STORE)
+        for row, (kind, _) in zip(numbers, shown, strict=True):
+            assert {r["kind"] for r in row.values()} == {kind}, (name, STORE)
+
+
+@pytest.fixture
+def native(tn, monkeypatch):
+    """The mode as the stored values were computed: none asked for."""
+    monkeypatch.setenv(tn._fast.MODE_ENV, "")
+    monkeypatch.delenv(tn._fast.MODE_ENV)
+
+
+def _recompute(tn, name):
+    """Compares a section, computed now, with the stored values."""
+    if name in tn.NATIVE_ONLY and tn._fast.effective(None) != "native":
+        pytest.skip("the stored values are native mode's")
+    stored = _stored(tn)[name]
+    new = tn.compute(name)
+    assert len(new) == len(stored), (name, STORE)
+    wrong = []
+    for i, (now, rows) in enumerate(zip(new, stored, strict=True), 1):
+        if set(now) != set(rows):
+            wrong.append((name, i, "points", sorted(now), sorted(rows)))
+            continue
+        for point, row in rows.items():
+            if not _close(tn, row["kind"], row["computed"], now[point]):
+                wrong.append((name, i, point, row["computed"], now[point]))
+    assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
+
+
+LIVE = (
+    "cell_values",
+    "deprived_ais",
+    "native_digits",
+    "unstable_rests",
+    "two_parameters",
+    "axonal_na",
+    "coupling",
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(n, marks=pytest.mark.slow if n in SLOW_TO_COMPUTE else ())
+        for n in LIVE
+    ],
+)
+def test_the_stored_values_are_what_the_code_computes(tn, native, name):
+    """So that a change to a section cannot leave the file behind."""
+    _recompute(tn, name)
+
+
+def test_every_section_has_a_live_comparison(tn):
+    assert set(LIVE) == set(tn.SECTIONS)
 
 
 def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
     """Each checked number is changed alone; the stored values are kept.
 
-    So this shows that the script notices a wrong number, for every one of
-    them, and not only that its quotes are on the page.
+    The failure must be at the number that was changed, and the number must
+    pass before. So this shows that the script notices a wrong number, for
+    every one of them, and not that something else already fails.
     """
     results = _results(tn)
     page = " ".join((REPO / "PYTHON.md").read_text("utf-8").split())
     survived, excused = [], {}
     for name in results:
-        for slot in _slots(tn, page, name):
+        before, _ = _outside(tn, page, name, results)
+        assert before <= {i for n, i in KNOWN_OUTSIDE if n == name}, before
+        for listed in _slots(tn, page, name):
+            slot = listed
             i, kind, old, *_ = slot
+            base = page
+            if i in before:
+                # the page's number is known to be wrong: print the computed
+                # one first, which must pass, and change that
+                digits = len(old.partition(".")[2])
+                old = f"{min(results[name][i - 1].values()):.{digits}f}"
+                base = _with(page, slot, old)
+                slot = (i, kind, old, slot[3], slot[3] + len(old))
+                assert i not in _outside(tn, base, name, results)[0]
             digits = len(old.partition(".")[2])
             unit = 10.0**-digits
             if kind in ("<", "<="):  # tighter: a looser one is not noticed
                 value = min(results[name][i - 1].values()) - 3 * unit
             else:
                 value = float(old) + 3 * unit
-            if _fails(tn, page, name, results, slot, f"{value:.{digits}f}"):
+            text = f"{value:.{digits}f}"
+            if i in _outside(tn, _with(base, slot, text), name, results)[0]:
                 continue
             limit = max(tn.KINDS[kind][0] * abs(float(old)), tn.KINDS[kind][1])
             beyond = f"{float(old) + limit + 3 * unit:.{digits}f}"
             excused[name, i] = P3.get(kind)
-            if not _fails(tn, page, name, results, slot, beyond):
+            if (
+                i
+                not in _outside(tn, _with(base, slot, beyond), name, results)[0]
+            ):
                 survived.append((name, i, kind, old, beyond))
     capsys.readouterr()
     assert not survived, survived

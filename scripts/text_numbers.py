@@ -3,6 +3,11 @@
     uv run scripts/text_numbers.py --out-dir figures/text_numbers
     uv run scripts/text_numbers.py --only unstable_rests coupling
 
+    uv run scripts/text_numbers.py --store tests/text_numbers_computed.json
+
+The last writes the computed values that tests/test_text_numbers.py checks
+(run it after any change to a section's code or quotes).
+
 Each section below quotes the page with a kind in braces where a number
 stands, and computes those numbers in the same order. The numbers compared
 are read from PYTHON.md; only KNOWN, and the fixed numbers inside the quotes,
@@ -576,6 +581,7 @@ def judge(
                         "printed": old,
                         "computed": value,
                         "same": same,
+                        "outside": not passes,
                     }
                 )
                 if not same:
@@ -586,6 +592,32 @@ def judge(
         print("nothing was compared")
         bad += 1
     return record, bad
+
+
+STORED = ("number", "point", "computed", "kind", "printed")
+
+
+def store(record: dict[str, list[dict[str, Any]]], path: pathlib.Path) -> None:
+    """Writes the computed values of the sections in `record` to `path`.
+
+    tests/test_text_numbers.py changes the page, not the model, and checks
+    each number against these; it also computes them again and compares.
+    The sections not in `record` stay as the file has them, so the slow ones
+    are stored by a run of their own.
+    """
+    found = json.loads(path.read_text()) if path.exists() else {}
+    for name, rows in record.items():
+        found[name] = [
+            {k: r[k] for k in (*STORED, "first") if k in r}
+            for r in rows
+            if "number" in r
+        ]
+    lines = [
+        f' "{n}": [' + ",\n  ".join(json.dumps(r) for r in found[n]) + "]"
+        for n in SECTIONS
+        if n in found
+    ]
+    path.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -606,6 +638,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
         "--quick", action="store_true", help="one section: a smoke test"
+    )
+    ap.add_argument(
+        "--store",
+        type=pathlib.Path,
+        help="also write the computed values here (tests/text_numbers_"
+        "computed.json); the other sections of the file stay",
     )
     a = ap.parse_args(argv)
     if a.mode is not None:  # the models read it; pool workers inherit it
@@ -630,6 +668,8 @@ def main(argv: list[str] | None = None) -> None:
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "text_numbers.json").write_text(json.dumps(record, indent=1))
+    if a.store:
+        store(record, a.store)
     if bad:
         sys.exit(1)
 
