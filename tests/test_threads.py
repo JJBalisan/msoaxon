@@ -92,7 +92,7 @@ def cheap(monkeypatch):
     monkeypatch.setattr(_dispatch, "run_model", lambda *a, **k: (t, x))
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
-    monkeypatch.setattr(multi, "_contents", lambda mem, jac: (mem.tag,))
+    monkeypatch.setattr(multi, "_contents", lambda mem: (mem.tag,))
 
 
 @pytest.mark.parametrize("name", CACHES)

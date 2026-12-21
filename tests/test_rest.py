@@ -455,13 +455,12 @@ def _rest_by_the_reference(kw):
         mem = multi.membrane(**kw)
     g_klt = mem.g_klt
     V, vlk = solve.rest(mem, kw["v0"], kw.get("axon_rest", multi.AXON_REST))
-    g_lk = mem.morph.g_lk
+    g_lk = mem.g_lk
     if kind:
         more, e = solve.klt_as_leak(kind, g_klt, V)
         vlk = (g_lk * vlk + more * e) / (g_lk + more)
         g_lk, g_klt = g_lk + more, 0 * g_klt
-    morph = dataclasses.replace(mem.morph, g_lk=g_lk)
-    mem = dataclasses.replace(mem, morph=morph, g_klt=g_klt, vlk=vlk)
+    mem = dataclasses.replace(mem, g_lk=g_lk, g_klt=g_klt, vlk=vlk)
     rhs = multi_reference(("none", 0, 0, 0, 1, None), mem)
     x = np.concatenate([V, *rhs.steady(V)])
     return x, vlk, solve.leading_eigenvalue(rhs, x)
@@ -696,27 +695,3 @@ def test_a_cached_spike_height_still_names_the_proximal_ais(monkeypatch):
     for _ in range(2):
         with pytest.warns(UserWarning, match="node 3 is the proximal AIS"):
             coincidence.axon_spike_height(cell)
-
-
-@pytest.mark.parametrize("workers", [1, 2])
-def test_an_old_and_unstable_multi_gives_both_warnings_once(workers):
-    """A morphology from an old pickle (#304) in an unstable cell (#317)."""
-    old = dataclasses.replace(multi.LUMPED, applied=None)
-    cell = dataclasses.replace(UNSTABLE, morph=old)
-    for _ in range(2):
-        with warnings.catch_warnings(record=True) as record:
-            warnings.simplefilter("always")
-            resonance.best_frequency(
-                resonance.soma_impedance,
-                cell,
-                (500.0, 600.0, 700.0),
-                maximum=True,
-                key=abs,
-                kw={"cycles": 1, "settle": 1.0},
-                workers=workers,
-                n_fine=0,
-            )
-        assert [(w.category, w.filename) for w in record] == [
-            (multi.UnstableRestWarning, __file__),
-            (UserWarning, __file__),
-        ]

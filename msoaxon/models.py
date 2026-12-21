@@ -104,7 +104,7 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
-    _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
+    _contents: tuple[Any, ...],  # morph's, whose key may be a copy's (#294)
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
@@ -125,8 +125,6 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         TypeError: If cell is neither a Multi nor a Two.
 
     Warns:
-        UserWarning: If the settings that a Multi's morph holds are not
-            known (multi.warn_if_unknown).
         UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
             the first caller outside msoaxon. A Two's runs warn themselves.
     """
@@ -136,19 +134,14 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
-        morph = cell.morph or multi.LUMPED
-        # an unknown morph's default membrane is built here too: each run
-        # would build, and warn, by itself
-        if cell.membrane is not None or morph.applied is None:
-            contents = multi._contents(morph)
-            knobs = cell.membrane or ()
+        if cell.membrane is not None:
+            contents = multi._contents(cell.morph or multi.LUMPED)
             kw["mem"], unstable = _membrane(
-                cell.v0, cell.morph, knobs, contents
+                cell.v0, cell.morph, cell.membrane, contents
             )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
-            if cell.morph is not None:  # with the membrane's densities
+            if cell.morph is not None:  # the one it was built for
                 kw["morph"] = kw["mem"].morph
-            multi.warn_if_unknown(morph)
         return "multi", cell.v0, cell.node, kw
     return "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}

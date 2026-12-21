@@ -218,24 +218,18 @@ def test_klt_to_leak_moves_the_conductance_into_the_leak(kind):
     ref = multi.membrane(-68.0, **REBALANCED)
     assert not m.g_klt.any()
     # the leak grew exactly where KLT was, and nowhere else
-    grew = m.morph.g_lk > multi.LUMPED.g_lk
+    grew = m.g_lk > multi.LUMPED.g_lk
     np.testing.assert_array_equal(grew, ref.g_klt > 0)
-    np.testing.assert_array_equal(m.morph.g_lk[~grew], multi.LUMPED.g_lk[~grew])
-    assert m.morph_key != multi.LUMPED.key
-    assert m.morph.key != ref.morph.key
+    np.testing.assert_array_equal(m.g_lk[~grew], multi.LUMPED.g_lk[~grew])
     assert np.isfinite(m.vlk).all()
-    # everything else in the morphology is shared, not copied
-    assert m.morph.g_klt is multi.LUMPED.g_klt
-    assert m.morph.jac is multi.LUMPED.jac
+    assert m.morph is multi.LUMPED
 
 
 def test_chord_leak_is_the_klt_conductance_at_rest():
     m = multi.membrane(-68.0, klt_to_leak="chord")
     v = np.full(multi.N, -68.0)
     g_rest = multi.LUMPED.g_klt * multi.C.winf(v) ** 4 * multi.C.zinf(v)
-    np.testing.assert_allclose(
-        m.morph.g_lk - multi.LUMPED.g_lk, g_rest, rtol=1e-12
-    )
+    np.testing.assert_allclose(m.g_lk - multi.LUMPED.g_lk, g_rest, rtol=1e-12)
 
 
 @pytest.mark.parametrize("kind", ["chord", "slope"])
@@ -269,10 +263,9 @@ def test_klt_scales_carry_into_the_substitution():
     soma = multi.membrane(
         -68.0, soma_klt_scale=2.0, klt_to_leak="chord", **REBALANCED
     )
-    assert soma.morph.key != base.morph.key
-    extra = base.morph.g_lk[0] - multi.LUMPED.g_lk[0]
-    assert soma.morph.g_lk[0] - multi.LUMPED.g_lk[0] == pytest.approx(2 * extra)
-    assert soma.morph.g_lk[1] == base.morph.g_lk[1]
+    extra = base.g_lk[0] - multi.LUMPED.g_lk[0]
+    assert soma.g_lk[0] - multi.LUMPED.g_lk[0] == pytest.approx(2 * extra)
+    assert soma.g_lk[1] == base.g_lk[1]
 
 
 def test_klt_to_leak_with_dendrites():
@@ -280,7 +273,7 @@ def test_klt_to_leak_with_dendrites():
     m = multi.membrane(-68.0, morph=d, klt_to_leak="slope", **REBALANCED)
     assert m.morph.n == d.n
     assert not m.g_klt.any()
-    assert (m.morph.g_lk[multi.N :] > d.g_lk[multi.N :]).all()
+    assert (m.g_lk[multi.N :] > d.g_lk[multi.N :]).all()
 
 
 def test_the_slope_leak_needs_a_positive_slope_conductance():
@@ -297,12 +290,14 @@ def test_klt_to_leak_rejects_unknown_kinds():
         multi.membrane(-68.0, klt_to_leak=True)
 
 
-def test_mem_with_the_leak_replaces_the_morphology_of_the_run():
+def test_mem_carries_the_leak_into_the_run():
     m = multi.membrane(-68.0, klt_to_leak="chord", **REBALANCED)
     args = ("step", 5, 10, 0.0, 3, "active-full", 20, -68.0, 1)
-    multi.mso_axon(*args, mem=m)  # morph comes from mem
+    alone = multi.mso_axon(*args, mem=m)
+    beside = multi.mso_axon(*args, mem=m, morph=multi.LUMPED)
+    np.testing.assert_array_equal(alone[1], beside[1])
     with pytest.raises(ValueError, match="different morphology"):
-        multi.mso_axon(*args, mem=m, morph=multi.LUMPED)
+        multi.mso_axon(*args, mem=m, morph=multi.with_axon(diameter=0.9))
 
 
 def test_the_leak_substitution_removes_the_subthreshold_resonance():

@@ -42,15 +42,15 @@ class Multi:
 
     def currents(self, V, gates):
         """The channels' currents [pA/um^2]: all but M's, and M's."""
-        mem, morph = self.mem, self.mem.morph
+        mem = self.mem
         m, h, p, w, z, a, *more = gates
         if self.two_gate is not None:
             a = h_open(a, more[-1], self.two_gate)
         total = (
             na_open(m, h, mem.g_na) * (V - E_NA)
-            + morph.g_kht * p_open(p, mem.fits.kht_power) * (V - E_K)
+            + mem.g_kht * p_open(p, mem.fits.kht_power) * (V - E_K)
             + mem.g_klt * w**4 * z * (V - E_K)
-            + morph.g_h * a * (V - self.e_h)
+            + mem.g_h * a * (V - self.e_h)
         )
         return total, 0.0 if mem.g_m is None else mem.g_m * more[0] * (V - E_K)
 
@@ -59,13 +59,13 @@ class Multi:
         mem, morph = self.mem, self.mem.morph
         V, *gates = x.reshape(-1, self.n)
         total, m_type = self.currents(V, gates)
-        total = total + morph.g_lk * (V - mem.vlk) + m_type
+        total = total + mem.g_lk * (V - mem.vlk) + m_type
         total = total + self.stimulus.density(t, V, morph.sa)
         flow = morph.g_ax * (V[morph.parent] - V[morph.child])  # [mA]
         axial = np.zeros(self.n)
         np.subtract.at(axial, morph.parent, flow)
         np.add.at(axial, morph.child, flow)
-        return -(total + -axial * 1e9 / morph.sa) / morph.cap
+        return -(total + -axial * 1e9 / morph.sa) / mem.cap
 
     def steady(self, V):
         mem = self.mem

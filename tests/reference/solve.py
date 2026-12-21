@@ -63,7 +63,7 @@ def rest(mem, v0, axon_rest=-68.0):
     axon = np.isin(mem.morph.labels, ["internode", "node"])
     V = np.where(axon, axon_rest, float(v0))
     rhs = Multi(mem, quiet)
-    leak = V + sum(rhs.currents(V, rhs.steady(V))) / mem.morph.g_lk
+    leak = V + sum(rhs.currents(V, rhs.steady(V))) / mem.g_lk
     if axon_rest == v0:
         return V, leak
 

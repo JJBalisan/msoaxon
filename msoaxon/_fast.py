@@ -895,13 +895,13 @@ def _build(
         )
     return _ext.MultiRhs(
         g_na=_f64(mem.g_na),
-        g_kht=_f64(morph.g_kht),
+        g_kht=_f64(mem.g_kht),
         g_klt=_f64(mem.g_klt),
-        g_h=_f64(morph.g_h),
-        g_lk=_f64(morph.g_lk),
+        g_h=_f64(mem.g_h),
+        g_lk=_f64(mem.g_lk),
         vlk=_f64(mem.vlk),
         na_vhalf=_f64(mem.na_vhalf),
-        cap=_f64(morph.cap),
+        cap=_f64(mem.cap),
         sa=_f64(morph.sa),
         g_ax=_f64(morph.g_ax),
         parent=np.asarray(morph.parent, dtype=np.int64),

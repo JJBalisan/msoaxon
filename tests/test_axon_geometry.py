@@ -90,7 +90,7 @@ def test_distal_shortening_vector_is_per_pair():
 def test_ais_start_inserts_a_hillock_in_physical_order():
     m = multi.with_axon(ais_start=5.0)
     assert m.n == 46 and m.chain
-    assert m.labels == ["soma", "hillock", *multi.LUMPED.labels[1:]]
+    assert m.labels == ("soma", "hillock", *multi.LUMPED.labels[1:])
     assert m.g_na[1] == 0.0 and m.g_kht[1] == 0.0
     for name in ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk"):
         got, want = getattr(m, name), getattr(multi.LUMPED, name)
@@ -299,7 +299,7 @@ def test_dendrite_knobs_and_temperature_on_a_hillock_chain():
         multi.membrane(-68.0, morph=m, dendrite_kht_scale=1.0)
     mem = multi.membrane(-68.0, morph=m, temperature=45.0)
     np.testing.assert_array_equal(mem.g_na, m.g_na * 2.0)
-    assert mem.morph.g_kht[1] == 0.0  # the hillock still has no KHT
+    assert mem.g_kht[1] == 0.0  # the hillock still has no KHT
 
 
 def test_hillock_klt_off_zeroes_only_the_hillock_klt():

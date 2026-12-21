@@ -114,9 +114,7 @@ def test_resistance_and_impedance_follow_the_linearised_equations(kw):
         e[k] = h
         jac[:, k] = (rhs(x0 + e) - rhs(x0 - e)) / (2 * h)
     drive = np.zeros(n)
-    drive[0] = 1 / (
-        mem.morph.sa[0] * mem.morph.cap[0]
-    )  # mV/ms per pA into the soma
+    drive[0] = 1 / (mem.morph.sa[0] * mem.cap[0])  # mV/ms per pA into the soma
     steady = -np.linalg.solve(jac, drive)
     grid = np.arange(0, 3.0, 0.002)  # the peak is early
     step = la.expm(jac * 0.002)

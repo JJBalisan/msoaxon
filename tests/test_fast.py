@@ -165,8 +165,6 @@ def configs():
         "q10": 2.4,
         "q10_conductance": 1.3,
     }
-    # the morph is each mem's own: ih_density_scale and dendrite_kht_scale
-    # live in mem.morph, so only it carries them into either right-hand side
     lumped_knobbed = multi.membrane(
         -60.0, soma_klt_scale=3, rebalance_rest=True, **knobs
     )

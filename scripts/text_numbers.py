@@ -843,7 +843,7 @@ def resonance_text() -> Numbers:
     )
     soma = multi.LUMPED
     # klt_to_leak="slope" adds the steady-state current's slope to the leak
-    leak = multi.membrane(-68.0, klt_to_leak="slope").morph.g_lk[0]
+    leak = multi.membrane(-68.0, klt_to_leak="slope").g_lk[0]
     heavy = soma.cap.copy()
     heavy[0] *= 2
     heavy = dataclasses.replace(soma, cap=heavy, key=("soma capacitance x2",))
