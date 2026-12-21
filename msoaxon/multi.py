@@ -291,6 +291,10 @@ class Morphology(_Bundle):
     (#294). Cells and caches go by this.
     The arrays are read-only copies of those given, and `labels` is a
     tuple, since every run that uses a Morphology shares it.
+    Treat it as frozen: changing it in place by any means numpy still
+    allows (__setstate__, strides, the buffer behind an np.frombuffer
+    input, resizing jac) is unsupported. Build a new one, with
+    dataclasses.replace or with_axon(), with_dendrites().
 
     Attributes:
         key: A label that says how it was built. Nothing compares it.
@@ -354,7 +358,8 @@ class Membrane(_Bundle):
 
     The densities are final: a run takes them as they are, and from `morph`
     only the geometry. The arrays are read-only copies of those given.
-    eq=False keeps identity equality and hashing.
+    eq=False keeps identity equality and hashing. Treat it as frozen, as a
+    Morphology: build a new one with membrane() or dataclasses.replace.
 
     Attributes:
         v0: The resting potential it was built for [mV].
@@ -620,11 +625,12 @@ LUMPED = Morphology(
 def _plain(value: Any) -> Any:
     """Returns a numpy number as a Python one, an iterator as a tuple.
 
-    An iterator is read once, and a cell keeps its settings. Anything else
-    is returned as it is.
+    An iterator is read once, and a cell keeps its settings: one in a list
+    or a tuple, at any depth, is a tuple too. Anything else is returned as
+    it is.
     """
-    if isinstance(value, Iterator):
-        return tuple(value)
+    if isinstance(value, Iterator | list | tuple):
+        return _no_iterators(value)
     if isinstance(value, np.floating):  # longdouble's item() is itself
         return float(value)
     if isinstance(value, np.generic) or (
@@ -632,6 +638,26 @@ def _plain(value: Any) -> Any:
     ):
         return value.item()
     return value
+
+
+def _no_iterators(value: Any) -> Any:
+    """Returns value with every iterator in it, at any depth, as a tuple.
+
+    A list or tuple keeps its type, and is value itself if nothing in it
+    changes.
+    """
+    if isinstance(value, Iterator):
+        return tuple(map(_no_iterators, value))
+    if not isinstance(value, list | tuple):
+        return value
+    items = [_no_iterators(item) for item in value]
+    if all(a is b for a, b in zip(items, value, strict=True)):
+        return value
+    if isinstance(value, list):
+        return items
+    if hasattr(value, "_make"):  # a NamedTuple
+        return value._make(items)
+    return type(value)(items)
 
 
 def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
@@ -1200,15 +1226,17 @@ def _is_default(value: Any, default: Any) -> bool:
 
 
 def _owned(value: Any) -> Any:
-    """Returns a setting as a value of its own.
+    """Returns a setting as a value of its own, at any depth.
 
-    A list as a tuple, an array as a _fixed copy, so that a change to what
-    was given changes neither.
+    A list as a tuple, an array as a read-only copy of its own, so that a
+    change to what was given changes neither.
     """
     if isinstance(value, np.ndarray):
-        return _fixed(value)
+        return np.ndarray(value.shape, value.dtype, value.tobytes())
     if type(value) in (list, tuple):
         return tuple(map(_owned, value))
+    if isinstance(value, tuple) and hasattr(value, "_make"):  # NamedTuple
+        return value._make(map(_owned, value))
     return value
 
 

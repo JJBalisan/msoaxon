@@ -13,7 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
-from msoaxon import _solve, multi
+from msoaxon import _solve, constants as C, multi
 
 ARGS = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
 
@@ -98,3 +98,23 @@ def test_equal_contents_pickle_alike():
     assert pickle.dumps(multi._contents(cell)) == pickle.dumps(
         multi._contents(multi.LUMPED)
     )
+
+
+def test_an_iterator_at_any_depth_is_read_once_and_kept():
+    pair = C.IH_TWO_GATE_KHURANA_2011
+    mem = multi.membrane(
+        -68.0, ih_two_gate=(pair[0], (x for x in pair[1]), list(pair[2]))
+    )
+    want = multi.membrane(-68.0, ih_two_gate=pair)
+    assert mem.fits == want.fits
+    kept = dict(mem.settings)["ih_two_gate"]
+    assert kept == (pair[0], tuple(pair[1]), tuple(pair[2]))
+    pickle.dumps(mem.settings)
+
+
+def test_a_setting_s_array_is_a_copy_of_its_own():
+    raw = bytes(np.array([-80.0, 10.0]))
+    curve = np.frombuffer(raw)
+    mem = multi.membrane(-68.0, ih_axon_curve=curve)
+    kept = dict(mem.settings)["ih_axon_curve"]
+    assert kept.base is not raw and not kept.flags.writeable
