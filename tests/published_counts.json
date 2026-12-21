@@ -1,14 +1,110 @@
 {
 "provenance": {
  "mode": "exact",
- "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
- "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
- "platform": "Windows-11-10.0.26300-SP0",
- "python": "3.13.18",
- "versions": {
-  "msoaxon": "1.15.0.dev0",
-  "numpy": "2.5.3",
-  "scipy": "1.18.1"
+ "runs": {
+  "jing_deprivation": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "initiation_site": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "event_protocols": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "coincidence_window": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "inhibition_window": {
+   "effective": "exact",
+   "commit": "2ba0f0127db7c2881c16231423572c404c9a494b",
+   "main": "2c73deb5521b2c15a45dfaa1cb5640c65e59d247",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   }
+  },
+  "axon_geometry": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "axon_geometry_0.5": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  },
+  "axon_geometry_0.7": {
+   "effective": "exact",
+   "commit": "89f1807ec6e7b26cc8345374d7566c49eae3caac",
+   "main": "9fd232acd641557e94ddb5eb329fa3735c9ec79f",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "python": "3.13.18",
+   "versions": {
+    "msoaxon": "1.15.0.dev0",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1"
+   },
+   "basis": "added by hand after the run: driver.py ran it with MSOAXON_MODE=exact, driver.log says finished (ALL DONE 2026-12-21 17:27:40); no re-run"
+  }
  }
 },
 "counts": {
@@ -44,7 +140,7 @@
  "event_protocols, itd, two": [0, 0, 3, 18, 29, 30, 28, 23, 2, 0, 0],
  "coincidence_window, noisy_check": [199, 198, 199, 193, 164, 100, 28, 0, 0, 0, 0, 0, 0, 0, 0, 0],
  "coincidence_window, noisy_check_default_noise": [160, 156, 157, 136, 110, 97, 65, 37, 19, 3, 0, 0, 0, 0, 0, 0],
- "inhibition_window, noisy_check": [30, 0.212368421, 0.001184211, 0.001490683],
+ "inhibition_window, noisy_check": [[0, 0, 0, 0, 0, 0, 0, 9, 25, 30, 30, 30, 28, 9, 0, 0, 0, 0, 0, 0, 0], 0.212368421, 0.001184211, 0.001490683],
  "axon_geometry, lehnert, default, sites": [[80, 29, 1], [165, 13, 1]],
  "axon_geometry, lehnert, default, peak_sites": [[80, 19, 1], [165, 6, 0]],
  "axon_geometry, lehnert, AIS 14 um, sites": [[56, 20, 2], [157, 16, 2]],
