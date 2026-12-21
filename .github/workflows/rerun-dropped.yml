@@ -9,8 +9,11 @@ name: rerun dropped jobs
 # a name that a branch can have too.
 #
 # GitHub runs main's copy of this file, whatever branch the run was on.
+# zizmor's dangerous-triggers (workflow_run): meant here. This workflow checks
+# out no code and runs none of the run's; the run's text reaches the shell
+# only through `env:`.
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     # names, not files: a renamed one is no longer restarted
     workflows: [tests, nightly, wheels, "wheels (macOS)", "wheels (main)"]
     types: [completed]

@@ -39,16 +39,39 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           # every cache here is saved from main only: pytest-fast says why
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       # same ruff as .pre-commit-config.yaml
       - run: uvx ruff@0.16.10 format --check .
       - run: uvx ruff@0.16.10 check .
+      # The workflows themselves (#341), each at a pinned version: a new one
+      # can report new things, so it is bumped in a pull request that fixes
+      # them. zizmor reads .github/zizmor.yml, actionlint .github/actionlint.yaml;
+      # both say why each exception is there. zizmor's online checks (known
+      # bad actions, commits that belong to another repository) use the
+      # read-only token. actionlint runs the runner's shellcheck on every
+      # script, so a script is checked as it will run.
+      - run: uvx zizmor@1.33.1 .github
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          version=1.7.12
+          archive=$RUNNER_TEMP/actionlint.tar.gz
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}_linux_amd64.tar.gz"
+          # from the release's actionlint_1.7.12_checksums.txt
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
 
   pytest:
     runs-on: ubuntu-24.04
@@ -58,10 +81,12 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: ${{ matrix.python-version }}
@@ -79,7 +104,7 @@ jobs:
         env:
           MPLBACKEND: Agg
       - if: matrix.python-version == '3.14'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-pure
           path: .coverage
@@ -98,10 +123,12 @@ jobs:
       matrix:
         half: [1, 2]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.14"
@@ -109,7 +136,7 @@ jobs:
       - run: uv run pytest -q --cov --cov-report=term -m slow -k "${{ matrix.half == 2 && 'not ' || '' }}(test_scripts and not (kv7 or phase0))"
         env:
           MPLBACKEND: Agg
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-slow-${{ matrix.half }}
           path: .coverage
@@ -127,10 +154,12 @@ jobs:
     # (15b) took the Windows run past 10 minutes
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
@@ -148,10 +177,12 @@ jobs:
     # (15b) took the Windows run past 10 minutes
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.12"
@@ -176,8 +207,9 @@ jobs:
       mac: ${{ steps.fast.outputs.mac }}
       fast: ${{ steps.fast.outputs.matrix }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 2  # a pull request's merge commit and its two parents
       - id: fast
         # false only when git says that none of the paths changed; any doubt
@@ -231,10 +263,12 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.fast) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # the toolchain is pinned (rust/rust-toolchain.toml says why); the
       # action stays on its major tag, the compiler version is its input
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
@@ -247,13 +281,13 @@ jobs:
       # and those filled GitHub's 10 GB. Pull requests and tags read main's.
       # Never saved half-built (a job cancelled while compiling): it would be
       # restored as complete and never replaced. See "The Rust builds are done".
-      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           # 3.14 where coverage is measured, like the other two data files
@@ -313,7 +347,7 @@ jobs:
         env:
           MPLBACKEND: Agg
       - if: matrix.os == 'ubuntu-24.04'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-fast
           path: .coverage
@@ -358,15 +392,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.14"
       - run: uv sync --locked
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           path: coverage-data
