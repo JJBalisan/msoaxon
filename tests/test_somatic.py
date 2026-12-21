@@ -206,7 +206,7 @@ def test_a_spike_start_between_two_grid_points_has_one_amplitude(mode, tol):
     25.936 mV is the value at a tolerance of 1e-11 and steps of 0.5 us.
     """
     if mode != "exact" and not _fast.available():
-        pytest.skip("needs the msoaxon-fast extension")
+        pytest.skip("needs the msoaxon-core extension")
     kw = {
         "morph": multi.with_dendrites(conserve_totals=False),
         "mode": mode,
@@ -225,7 +225,7 @@ def test_a_spike_starts_inside_the_search_window(
 ):
     """At these tolerances the polynomial peaks before it, by under 1 us."""
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the msoaxon-fast extension")
+        pytest.skip("needs the msoaxon-core extension")
     placed = []
     real = somatic._sharpest
 

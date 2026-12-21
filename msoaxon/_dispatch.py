@@ -224,10 +224,11 @@ def run(
     )
 
 
-# spikes() stops runs once the input is over and the run has settled (A1 in the
-# search-speed plan), a heuristic (_solve.settled_event); False restores
+# True: spikes() stops runs once the input is over and the run has settled (A1
+# in the search-speed plan). That heuristic (_solve.settled_event) can stop a
+# run milliseconds before the cell fires (#363), so it is off. False means
 # running every non-spiking run to t_end
-STOP_WHEN_SETTLED = True
+STOP_WHEN_SETTLED = False
 
 
 def settled_stop() -> bool:
@@ -323,8 +324,7 @@ def response(
     For a run that didn't spike the peak says how close it came, which
     lets a search interpolate towards the threshold instead of halving
     (_bisect.crossing); for one that did, the run stopped at the
-    crossing, so the peak is ~factor. The settled stop nearly always
-    keeps the peak: it ends runs whose axon - soma no longer grows.
+    crossing, so the peak is ~factor.
 
     Args:
         model: "multi" or "two".
@@ -443,8 +443,8 @@ def spikes(
 ) -> bool:
     """Returns whether compartment `node` rises `factor` mV above the soma.
 
-    The run stops at that first spike (stop_on_spike) or, once the input
-    is over, once it has settled (stop_when_settled). Both
+    The run stops at that first spike (stop_on_spike) or, only with
+    STOP_WHEN_SETTLED, once the input is over and it has settled. Both
     end before t_end, so the final state tells them apart: a spike stop
     ends with axon - soma at `factor`, a settled stop at or below
     factor / 2 (see _solve.settled_event). The test sits at

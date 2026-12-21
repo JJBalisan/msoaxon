@@ -255,7 +255,7 @@ def find_spikes(
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
         mode: As in mso_axon: native mode (the default with the fast
-            extension) reads the run in Rust (msoaxon_fast.find_spikes,
+            extension) reads the run in Rust (msoaxon_core.find_spikes,
             the same arithmetic with the crate's spline, which is
             scipy's to the bit on x86_64); the other modes in Python.
 

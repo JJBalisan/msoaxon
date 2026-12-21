@@ -24,7 +24,7 @@ from msoaxon import (
     threshold,
 )
 
-pytest.importorskip("msoaxon_fast")
+pytest.importorskip("msoaxon_core")
 START, T_END = synaptic.T0, coincidence.T_END
 
 

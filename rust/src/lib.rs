@@ -2,14 +2,14 @@
 //! 45-compartment and two-compartment models.
 //!
 //! The models themselves are in [`core`] and [`two`], re-exported from the
-//! pyo3-free `msoaxon-core` crate (`rust/msoaxon-core`, #28 D4a). This file only converts the numpy
+//! pyo3-free `msoaxon-engine` crate (`rust/msoaxon-engine`, #28 D4a). This file only converts the numpy
 //! arguments, calls the constructors and wraps the results as the
 //! `MultiRhs` and `TwoCptRhs` classes that scipy's BDF solver calls as
 //! `f(t, x)`; msoaxon builds one per `mso_axon` or `two_cpt` call. Their
 //! `integrator()` wraps [`integrate`]'s BDF integrator for
 //! `mode="native"`, where Rust runs the whole integration.
 
-pub use msoaxon_core::{
+pub use msoaxon_engine::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
     two_gate_h,
 };
@@ -260,7 +260,7 @@ fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::
 }
 
 /// The right-hand side of one `mso_axon` run: f(t, x) -> dx/dt.
-#[pyclass(frozen, module = "msoaxon_fast")]
+#[pyclass(frozen, module = "msoaxon_core")]
 struct MultiRhs {
     inner: core::MultiRhs,
 }
@@ -407,7 +407,7 @@ impl MultiRhs {
 }
 
 /// The right-hand side of one `two_cpt` run: f(t, x) -> dx/dt.
-#[pyclass(frozen, module = "msoaxon_fast")]
+#[pyclass(frozen, module = "msoaxon_core")]
 struct TwoCptRhs {
     inner: two::TwoCptRhs,
 }
@@ -726,7 +726,7 @@ type Columns = (
 ///
 /// diffsol keeps scratch space in `RefCell`s, so the integrator is `Send`
 /// but not `Sync`; the lock makes the class shareable as pyo3 requires.
-#[pyclass(frozen, module = "msoaxon_fast")]
+#[pyclass(frozen, module = "msoaxon_core")]
 struct Integrator {
     inner: Shared<AnyIntegrator>,
     /// The number of voltages, the first states: the events' columns are
@@ -1251,7 +1251,7 @@ fn find_spikes<'py>(
     ))
 }
 
-/// The crate's shared constants (`msoaxon_core::consts`) by their Python
+/// The crate's shared constants (`msoaxon_engine::consts`) by their Python
 /// names, so tests/test_fast.py can hold them equal to Python's.
 #[pyfunction(name = "consts")]
 fn shared_consts() -> HashMap<&'static str, f64> {
@@ -1398,7 +1398,7 @@ fn lowest_crossing(
 
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
-fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
     m.add_class::<MultiRhs>()?;

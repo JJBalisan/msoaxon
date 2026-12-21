@@ -288,7 +288,7 @@ def test_golden_covers_every_case(golden):
 
 
 NEEDS_EXT = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 RUNS = [(name, "exact") for name in sorted(CASES)] + [
     pytest.param(name, mode, marks=NEEDS_EXT)

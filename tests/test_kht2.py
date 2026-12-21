@@ -18,7 +18,7 @@ from msoaxon import _common, _fast, coincidence, constants as C, synaptic, two
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 # Goldwyn et al 2019's passive calibration and Jing et al 2025's deprivation
 # scenario on it, as in test_kv7.py

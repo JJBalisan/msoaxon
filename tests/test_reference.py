@@ -65,7 +65,7 @@ CROSSING_MS = 1e-4  # when a spike begins or ends; JJ, 17 Dec 2026
 REPEATS = sys.platform != "darwin"
 
 NEEDS_EXT = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 NEEDS_EXACT = pytest.mark.skipif(
     "exact" not in _fast.MODES, reason='mode="exact" is gone'

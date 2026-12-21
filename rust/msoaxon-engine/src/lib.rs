@@ -2,8 +2,8 @@
 //!
 //! [`core`] is the 45-compartment right-hand side, [`two`] the
 //! two-compartment one, and [`integrate`] the BDF integrator (diffsol) that
-//! runs either. The PyO3 binding is the `msoaxon-fast` crate in `rust/`;
-//! nothing here depends on pyo3 (CI checks `cargo tree -p msoaxon-core`).
+//! runs either. The PyO3 binding is the `msoaxon-core` crate in `rust/`;
+//! nothing here depends on pyo3 (CI checks `cargo tree -p msoaxon-engine`).
 
 pub mod consts;
 pub mod core;

@@ -21,7 +21,7 @@ from msoaxon import (
 from msoaxon.models import Multi, Two
 
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-fast extension"
+    not _fast.available(), reason="needs the msoaxon-core extension"
 )
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
@@ -434,7 +434,7 @@ def test_tau_keeps_its_digits_in_the_whole_accepted_range():
 def test_a_term_that_is_off_stays_off_outside_the_checked_range(mode):
     """b = 0 times exp(712) at -256 mV was nan, and stopped such a run."""
     if mode != "exact" and not _fast.available():
-        pytest.skip("needs the msoaxon-fast extension")
+        pytest.skip("needs the msoaxon-core extension")
     tau = C.HTau(1e4, 1.0, -200.0, 20.0, 0.0, 100.0, 0.5)
     assert C.tau_ih(-256.0, 1.0, tau) == pytest.approx(2757.97, abs=0.01)
     times, v = [], []

@@ -289,12 +289,12 @@ def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
     (#293). A cell that lingers above it runs on, which takes
     "active-sodium" Multi searches up to twice the steps.
 
-    This is a heuristic for "no spike will follow", not a proof. With
-    the cutoff, random sweeps of 807,700 decisions (native mode, criteria
-    2.5-40 mV) found none that differs from the full run's.
-    The searches, which only need a run's yes/no, stop here instead of
-    integrating the return to rest (scripts/benchmark_search.py measures
-    the saving and checks the answers).
+    This is a heuristic for "no spike will follow", not a proof. Near an
+    unstable rest it fails: a cell can hesitate for milliseconds, with
+    every voltage falling, and then fire (#363). So the searches no
+    longer stop here by default (_dispatch.STOP_WHEN_SETTLED);
+    scripts/benchmark_search.py measures the saving and checks the
+    answers.
 
     The event is -1 until then and only switches sign when the condition
     holds, so it never alters the solver's steps: a run that doesn't
@@ -423,7 +423,7 @@ def clear_quiet_cache() -> None:
 
 
 def _native_quiet(name: str, default: Callable[[], Any]) -> Callable[[], Any]:
-    """msoaxon_fast's `name` function, or `default` without the extension."""
+    """msoaxon_core's `name` function, or `default` without the extension."""
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
     return getattr(_fast._ext, name, default)

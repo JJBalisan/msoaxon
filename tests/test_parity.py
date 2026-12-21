@@ -2,9 +2,9 @@
 
 Runs the Python reference (mode="exact") on a golden case and compares it
 with the port at the golden-trace tolerance (decision A4). The port is the
-crate driving a whole run, reached through the PyO3 binding (msoaxon_fast,
+crate driving a whole run, reached through the PyO3 binding (msoaxon_core,
 Q6): since PR 5, native mode's _solve.integrate makes one call to the
-crate's whole-run driver, msoaxon_fast.Integrator.run_segments, per run.
+crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
 
 PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
 scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
@@ -154,7 +154,7 @@ def test_compare_rejects_a_perturbed_trace(golden):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_port_matches_python_reference(golden, monkeypatch):
     want = test_golden.sample(CASE, mode="exact")
@@ -327,7 +327,7 @@ def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(
     monkeypatch,
@@ -376,7 +376,7 @@ def test_fixtures_name_their_runner(fixtures):
 @NEEDS_FIXTURES
 @pytest.mark.slow
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
 def test_native_matches_fixtures(fixtures, check, monkeypatch):

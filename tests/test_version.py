@@ -1,6 +1,7 @@
 """The package version matches pyproject.toml, the changelog and the crate."""
 
 import pathlib
+import re
 import subprocess
 import sys
 import tomllib
@@ -47,7 +48,7 @@ def test_changelog_has_an_entry_for_this_version():
 
 @pytest.mark.repository("rust/")
 def test_crate_version_matches_the_package():
-    # msoaxon-fast carries msoaxon's version, bumped in the same release PR
+    # msoaxon-core carries msoaxon's version, bumped in the same release PR
     # (#57); the crate's pyproject.toml, Cargo.toml and Cargo.lock all say so.
     with (ROOT / "rust" / "pyproject.toml").open("rb") as f:
         assert tomllib.load(f)["project"]["version"] == msoaxon.__version__
@@ -56,9 +57,27 @@ def test_crate_version_matches_the_package():
         assert tomllib.load(f)["package"]["version"] == cargos
     with (ROOT / "rust" / "Cargo.lock").open("rb") as f:
         crate = [
-            p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-fast"
+            p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-core"
         ]
     assert [p["version"] for p in crate] == [cargos]
+    # and msoaxon's `fast` extra demands that very version
+    with (ROOT / "pyproject.toml").open("rb") as f:
+        extras = tomllib.load(f)["project"]["optional-dependencies"]
+    assert extras["fast"] == [f"msoaxon-core=={msoaxon.__version__}"]
+
+
+@pytest.mark.repository("rust/")
+@pytest.mark.parametrize(
+    "folder", [ROOT, ROOT / "rust"], ids=["msoaxon", "core"]
+)
+def test_the_readme_works_on_pypi(folder):
+    """PyPI shows it without the repository: a relative link is dead there."""
+    project = (folder / "pyproject.toml").read_text(encoding="utf-8")
+    assert tomllib.loads(project)["project"]["readme"] == "README.md"
+    text = (folder / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\(([^)\s]+)", text)
+    assert links
+    assert [x for x in links if not x.startswith("https://")] == []
 
 
 @pytest.mark.repository("rust/")

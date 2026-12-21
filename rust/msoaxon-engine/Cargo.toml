@@ -1,7 +1,7 @@
 [package]
-name = "msoaxon-core"
+name = "msoaxon-engine"
 # unversioned: internal and never published; the release version lives on
-# msoaxon-fast, which tests/test_version.py checks
+# msoaxon-core, which tests/test_version.py checks
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.99"  # see ../rust-toolchain.toml
@@ -9,7 +9,7 @@ description = "msoaxon's two models and their BDF integrator, without Python"
 publish = false
 
 # pyo3 never enters this crate (D4a); CI fails if `cargo tree -p
-# msoaxon-core` shows it. The pins moved here from msoaxon-fast unchanged.
+# msoaxon-engine` shows it. The pins moved here from the binding unchanged.
 [dependencies]
 # default-features = false: the `nalgebra`/`faer` features only forward to
 # diffsol-la/-nl, which diffsol already enables unconditionally, so the empty

@@ -13,7 +13,7 @@ import msoaxon
 from msoaxon import _fast, constants, somatic
 
 native = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 

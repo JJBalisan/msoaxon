@@ -68,7 +68,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
 | `msoaxon/_fast.py` | the optional Rust extension: mode selection, self-check, `DriftWarning` |
-| `rust/` | the `msoaxon-fast` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
+| `rust/` | the `msoaxon-core` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
 
 ## The new API
 
@@ -638,10 +638,12 @@ uv sync --extra fast        # builds rust/ with maturin; needs cargo (rustup.rs)
 uv sync                     # numpy only: no Rust toolchain needed
 ```
 
-**Without cargo.** Each release carries prebuilt `msoaxon-fast` wheels (Linux
+**Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
 platform covers Python 3.11 and later). A wheel works only with the msoaxon of
-the same version, so check out the release's tag too. In an empty folder:
+the same version, so check out the release's tag too. Up to 1.14.0 the package
+was called `msoaxon-fast` and its files `msoaxon_fast-*`; later releases need
+`msoaxon-core` and `msoaxon_core-*` here. In an empty folder:
 
 ```bash
 git clone --branch v1.14.0 https://github.com/JJBalisan/msoaxon
@@ -654,12 +656,12 @@ uv pip install --no-index --find-links wheels msoaxon-fast
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
 (use `uv sync --inexact`). `main` is ahead of the last release and its version
 ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
-wheel of another version msoaxon warns on import and runs in exact mode, as
-without the wheel (#325). The path source stays for development: it is what
+wheel of another version, or only the old `msoaxon-fast`, msoaxon warns on
+import and runs in exact mode, as without the wheel (#325, #321). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
 
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
---sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_fast-X.Y.Z.tar.gz`.
+--sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
 Installing both compiles the crate, for a platform without a wheel; it needs
 cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 `sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
@@ -677,7 +679,7 @@ are what their metadata says).
 stored): `pypi-core` the crate (five wheels and its source package), then
 `pypi` msoaxon (its wheel and source package). A job `preflight` first checks
 both packages whole (the five platforms, the version inside each file, msoaxon
-requiring `msoaxon-core==` this very version, `twine check`) and hashes the
+requiring `msoaxon-core==` this very version, `twine check --strict`) and hashes the
 files; both uploads use exactly those files. Each upload uses a GitHub environment of
 its own and waits there for the maintainer's approval; PyPI allows one pending
 publisher for each combination of repository, workflow and environment, so two
@@ -687,14 +689,12 @@ is there, `uv sync --extra fast` resolves the wheel from the index and needs
 neither cargo nor a download; `[tool.uv.sources]` stays for development only
 (it makes uv build `rust/` instead of using the index).
 
-The crate is called `msoaxon-fast` until 2.0.0, which renames it
-`msoaxon-core` in a pull request of its own (then `CRATE_PACKAGE` in
-`wheels.yml` changes). Until then `preflight` fails, before any approval is
-asked for, and neither upload runs, on purpose:
-nothing is uploaded under the old name, and msoaxon's `fast` extra must name
-the new one first, as `msoaxon-core==X.Y.Z` with the version of the release.
+The crate was called `msoaxon-fast` up to 1.14.0. `preflight` uploads nothing
+under that name (`CRATE_PACKAGE` in `wheels.yml` is the name). It also fails,
+before any approval is asked for, unless msoaxon's `fast` extra demands
+`msoaxon-core==X.Y.Z` with the version of the release.
 
-Before the first tag after that, once (no job of the repository can do this):
+Before the first upload, once (no job of the repository can do this):
 
 1. Settings > Environments > New environment, twice: `pypi-core` and `pypi`.
    In each: Required reviewers: the repository's owner, alone (the
@@ -733,7 +733,7 @@ wait 15 minutes and re-run the failed jobs again.
 `mso_axon(..., mode=...)` and `two_cpt(..., mode=...)` keep the argument, and
 so do the deprecated old names until 2.0.0 (`coincidence.threshold("multi",
 0.1, model_kw={"mode": "exact"})`). Both models take the same modes
-(#108): `two._rhs` is ported too (`rust/msoaxon-core/src/two.rs`), and
+(#108): `two._rhs` is ported too (`rust/msoaxon-engine/src/two.rs`), and
 the table below holds for it with `two._rhs` in place of `multi._rhs`.
 
 | `mode` | Right-hand side |
@@ -824,13 +824,13 @@ recovers (#245), so native applies that limit to each step instead.
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and builds the two event closures; `_solve.integrate` hands every segment after
 the cached prefix to `_fast.Native.run_segments`, one call to
-`msoaxon_fast.Integrator.run_segments` (`rust/msoaxon-core/src/integrate.rs`).
+`msoaxon_core.Integrator.run_segments` (`rust/msoaxon-engine/src/integrate.rs`).
 Rust then runs the segment loop: each segment from the last state of the one
 before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
 start, every accepted step, and the end or the event. The pre-stimulus prefix
-comes from Rust's own cache (`msoaxon_fast.Integrator.quiet_prefix`,
-`rust/msoaxon-core/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
+comes from Rust's own cache (`msoaxon_core.Integrator.quiet_prefix`,
+`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
 compared by their bits. The dict keeps its own 64 for fast and exact mode, so a
 process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
@@ -991,8 +991,8 @@ and Python is a front end over it (A2); `mode="exact"`, the numpy and scipy
 code, stays the reference until 2.0.0 removes it with the old API names
 (A3, D3a, N1a).
 
-**Layout.** `rust/msoaxon-core` holds the models and everything that runs
-them, with no pyo3 (`cargo tree -p msoaxon-core` shows none): both
+**Layout.** `rust/msoaxon-engine` holds the models and everything that runs
+them, with no pyo3 (`cargo tree -p msoaxon-engine` shows none): both
 right-hand sides and their analytic Jacobians (`core.rs`, `two.rs`), the
 BDF integrator and the whole-run driver (`integrate.rs`), the segment rules
 (`segments.rs`: breakpoints, input end, the quiet-prefix test), the
@@ -1002,7 +1002,7 @@ predictive and halving searches behind `coincident_threshold`,
 not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
 (`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
 and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
-`msoaxon_fast`, built by maturin as the `fast` extra. What stays in Python
+`msoaxon_core`, built by maturin as the `fast` extra. What stays in Python
 by decision: plotting, the builders (`multi.membrane`, `two.get_params`,
 `synaptic`), the scripts (A7, D5); the Synaptic tables and every seed,
 drawn in Python and passed to the crate as inputs (A6); `measure`, which
@@ -1148,22 +1148,22 @@ reference these are history; they are not reverted.
   smoothly through 10 mV like the EPSG pairs, so it takes 10–11 runs instead of
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
-- **Settled stop:** searches end a non-spiking run once the input is over, every
-  voltage falls and is below −50 mV, and axon − soma is small and does not grow
-  (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`; the single-run models leave it
-  off). That is a heuristic, not a proof that no spike can follow. The cutoff
-  (`_solve.SETTLED_BELOW`) is there because a depolarised cell can rebound
-  milliseconds after a strong step (#293). With it, random sweeps of 807,700
-  decisions in native mode (all model types, steps up to 100 nA, criteria from
-  2.5 to 40 mV) found none that differs from the full run's. It costs
-  45-compartment `active-sodium` cells solver steps, as they linger above −50
-  mV: at node 3 and −68 mV about twice as many for a pair threshold or a window
-  and 10% more for a rheobase. In the other model types' default
-  pair, window and rheobase searches, at −68 and −58 mV, it costs 3.4% at most;
-  the search benchmark's ramps, up to 15 nA, take 13% more and the whole
-  benchmark 1% more. While any voltage is at −50 mV or above, a run does not
-  stop as settled. The stop stays: in the search benchmark it changed 0 of 365
-  spike decisions, for about 6% less solver time.
+- **Settled stop, off:** until #363, searches ended a non-spiking run once the
+  input was over, every voltage fell and was below −50 mV, and axon − soma was
+  small and did not grow. That is a heuristic, and near an unstable rest it is
+  wrong: a cell can hesitate for milliseconds and then fire. In 2,128 cases
+  built to have a spike after the input, it stopped 785 before the spike. One
+  threshold came out 4% too high, another six times too high. Other rules on
+  the voltages and the gates still failed in 675 or more; rules that wait
+  longer failed in 22 to 643, the best of them at almost the cost of no stop.
+  Now every run that does not spike goes on to its end. For
+  `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
+  that takes 0 to 2% more solver steps for a train or sine threshold, 3 to 4%
+  (45 compartments) and 22 to 24% (two) for a pair threshold or a window, and
+  14% and 4% for a rheobase, without the 5 ms before the input (25 ms at most
+  for a pair, a window or a rheobase).
+  The stop is still there (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`), for
+  `scripts/benchmark_search.py` to compare.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays
@@ -1462,7 +1462,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Since #275
   no point fails in exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
-  threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
+  threshold at (0.1, 0.1) does fall (9.15 nS at 2e4 nS), so "none" means
   none in the bracket.
 - **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
   point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
@@ -2107,9 +2107,9 @@ t, x = msoaxon.two_cpt("Events", 0, 0, 1.0, 3, "active-full", 20, -68, 1, syn)
 ```
 
 What it shares with the other stimuli: every onset is a breakpoint, the
-stimulus-free prefix before the first onset is cached, the settled stop uses
-the slowest event's decay, and `two_cpt` maps node 1 to the soma and any other
-node to the axon. Two things it does differently, on purpose:
+stimulus-free prefix before the first onset is cached, the settled stop (off by
+default) uses the slowest event's decay, and `two_cpt` maps node 1 to the soma
+and any other node to the axon. Two things it does differently, on purpose:
 
 - **It is not bit-identical to `EPSGpair`.** The pair multiplies amplitude and
   driving force after summing its two waveforms; a list sums per event. The

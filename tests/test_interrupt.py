@@ -30,7 +30,7 @@ from msoaxon import (
 )
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 # steps short enough that each call below takes seconds
@@ -149,7 +149,7 @@ SETUP = """
     import threading
     import time
 
-    import msoaxon_fast
+    import msoaxon_core
     import numpy as np
 
     from msoaxon import _common, _fast, synaptic, two
@@ -305,7 +305,7 @@ def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
             "nnz": lambda it: it.nnz,
             "hold_events": lambda it: it.hold_events(0),
         }
-        methods = {n for n in dir(msoaxon_fast.Integrator) if n[0] != "_"}
+        methods = {n for n in dir(msoaxon_core.Integrator) if n[0] != "_"}
         assert methods == {*(n.split(",")[0] for n in RUNS), *BRIEF}
 
         def short(it):
@@ -333,8 +333,8 @@ def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
                 if any(it in held for it in used):
                     assert busy(call)
             # what the run does not hold still works, and gives the same
-            assert msoaxon_fast.quiet_cache_len() == 0
-            msoaxon_fast.quiet_cache_clear()
+            assert msoaxon_core.quiet_cache_len() == 0
+            msoaxon_core.quiet_cache_clear()
             same(short(other), want[other])
             raise Done
 

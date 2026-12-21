@@ -340,7 +340,7 @@ def _spline(
     """Evaluates the not-a-knot cubic spline through (t, v) on `grid`.
 
     scipy's CubicSpline, or in native mode the crate's port
-    (msoaxon_fast.cubic_spline: equal to it to rel 1e-12 and, on linux
+    (msoaxon_core.cubic_spline: equal to it to rel 1e-12 and, on linux
     x86_64, to the bit on the solver's samples).
 
     Returns:

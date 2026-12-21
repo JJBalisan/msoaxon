@@ -45,9 +45,9 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 2956 pA
 ```
 
-The [quickstart](docs/quickstart.md) goes through a first spike, the thresholds
+The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.md) goes through a first spike, the thresholds
 and a changed cell step by step; you need no Python experience.
-[PYTHON.md](PYTHON.md) has the details: validation, the Rust modes, calibration
+[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust modes, calibration
 presets, the somatic spike, the coincidence window and benchmarks.
 
 ## Installing and testing
@@ -109,8 +109,8 @@ compared with.
 ## Contributing
 
 Questions, error reports and small fixes are welcome:
-[CONTRIBUTING.md](CONTRIBUTING.md) says how.
+[CONTRIBUTING.md](https://github.com/JJBalisan/msoaxon/blob/main/CONTRIBUTING.md) says how.
 
 ## Licence
 
-GNU General Public License v3.0; see [LICENSE](LICENSE).
+GNU General Public License v3.0; see [LICENSE](https://github.com/JJBalisan/msoaxon/blob/main/LICENSE).

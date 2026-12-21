@@ -30,7 +30,7 @@ from msoaxon import (
 )
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 SPIKE = {"stop_on_spike": 20.0}

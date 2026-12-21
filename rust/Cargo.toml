@@ -1,5 +1,5 @@
 [package]
-name = "msoaxon-fast"
+name = "msoaxon-core"
 version = "1.15.0-dev.0"  # pyproject.toml's 1.15.0.dev0, as Cargo spells it
 edition = "2021"
 rust-version = "1.99"  # see rust-toolchain.toml
@@ -7,20 +7,20 @@ description = "Rust right-hand sides for msoaxon's two models"
 publish = false
 
 # #28 port (D4a, docs/design/rust-port-decisions.md): this crate is the
-# PyO3 binding; the models live in the pyo3-free msoaxon-core. `cargo test`
-# here tests only msoaxon-fast; CI runs the member with -p msoaxon-core.
+# PyO3 binding; the models live in the pyo3-free msoaxon-engine. `cargo test`
+# here tests only msoaxon-core; CI runs the member with -p msoaxon-engine.
 [workspace]
-members = ["msoaxon-core"]
+members = ["msoaxon-engine"]
 
 [lib]
-name = "msoaxon_fast"
+name = "msoaxon_core"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pyo3 = { version = "0.25", features = ["abi3-py311"] }
 numpy = "0.25"
 # the models and the integrator, without pyo3
-msoaxon-core = { path = "msoaxon-core" }
+msoaxon-engine = { path = "msoaxon-engine" }
 
 [profile.release]
 opt-level = 3

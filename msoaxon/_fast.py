@@ -1,6 +1,6 @@
 """The optional Rust right-hand sides of both models.
 
-`msoaxon_fast` (rust/, the `fast` extra) ports multi._rhs and two._rhs to
+`msoaxon_core` (rust/, the `fast` extra) ports multi._rhs and two._rhs to
 Rust, expression for expression in numpy's floating-point order. The numpy
 functions stay the reference: mode="exact" runs them, mode="fast" runs the
 port under scipy's BDF, and mode="native" runs the port under a Rust BDF
@@ -9,8 +9,8 @@ integrator (diffsol), so no Python is left in the time loop (Native).
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
 MSOAXON_MODE environment variable, then the default, which is "native" when
 the extension imports, else "exact" (silently when the extra is not
-installed; with a warning when it is installed but fails to load or has
-another version than msoaxon). Every
+installed; with a warning when it is installed but fails to load, has
+another version than msoaxon or its old name, msoaxon-fast). Every
 configuration of either model is ported. Asking for "fast" or "native" (by
 argument or environment) when it can't run warns and runs "exact".
 
@@ -50,7 +50,7 @@ def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
     version: Callable[[str], str] = importlib.metadata.version,
 ) -> object | None:
-    """Imports msoaxon_fast, or returns None.
+    """Imports msoaxon_core, or returns None.
 
     Not installed (ModuleNotFoundError for the package itself) is the
     numpy-only configuration and stays silent. Anything else, an
@@ -60,7 +60,8 @@ def _import_ext(
     silently would hide a 2.7x slowdown and last-bit differences behind
     results that look fine. An extension of another version than msoaxon
     warns too and is not used: the two exchange the model's constants by
-    name, so it fails or, worse, could give wrong results (#325).
+    name, so it fails or, worse, could give wrong results (#325). So does
+    the package under its old name, msoaxon-fast, on its own (#321).
 
     Args:
         import_module: The importer (a parameter for the tests).
@@ -70,12 +71,13 @@ def _import_ext(
         The module, or None.
     """
     try:
-        ext = import_module("msoaxon_fast")
+        ext = import_module("msoaxon_core")
     except ImportError as e:
-        if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_fast":
+        if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_core":
+            _warn_once(_old_name(version))
             return None
         warnings.warn(
-            "msoaxon-fast is installed but failed to import "
+            "msoaxon-core is installed but failed to import "
             f'({e}); running mode="exact"',
             stacklevel=2,
         )
@@ -83,11 +85,28 @@ def _import_ext(
     problem = _mismatch(version)
     if problem is None:
         return ext
+    _warn_once(problem)
+    return None
+
+
+def _warn_once(problem: str | None) -> None:
+    """Warns of a problem, if any, for the caller of _import_ext."""
     # once, not from every worker: the process that started them said it. The
     # name, as parent_process() is still None while a worker loads the script
-    if multiprocessing.current_process().name == "MainProcess":
-        warnings.warn(problem, stacklevel=2)
-    return None
+    if problem and multiprocessing.current_process().name == "MainProcess":
+        warnings.warn(problem, stacklevel=3)
+
+
+def _old_name(version: Callable[[str], str]) -> str | None:
+    """Returns what to do if only msoaxon-fast is installed, or None.
+
+    That was msoaxon-core's name up to 1.14.0 (#321).
+    """
+    try:
+        theirs = version("msoaxon-fast")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    return _unusable("msoaxon-fast", theirs, "it is now called msoaxon-core")
 
 
 def _mismatch(version: Callable[[str], str]) -> str | None:
@@ -97,22 +116,26 @@ def _mismatch(version: Callable[[str], str]) -> str | None:
     metadata: the released extensions don't tell the version they were built
     as. They are installed as a whole, so theirs is not out of date.
     """
-    ours = _version.__version__
     try:
-        theirs = version("msoaxon-fast")
+        theirs = version("msoaxon-core")
     except importlib.metadata.PackageNotFoundError:
         theirs = "of unknown version"
-    if theirs == ours:
+    if theirs == _version.__version__:
         return None
+    return _unusable("msoaxon-core", theirs, "their versions must be equal")
+
+
+def _unusable(package: str, theirs: str, why: str) -> str:
+    """Returns the warning about an installed package that cannot be used."""
     advice = "run `uv sync --extra fast` in the clone (needs cargo)"
     if re.fullmatch(r"[0-9.]+", theirs):
         advice += (
-            f", or use the msoaxon that this msoaxon-fast belongs to: "
+            f", or use the msoaxon that this {package} belongs to: "
             f"`git checkout v{theirs}`, then `uv sync --inexact`"
         )
     return (
-        f"msoaxon {ours} cannot use the installed msoaxon-fast {theirs}: "
-        'their versions must be equal. Running without it, in mode="exact": '
+        f"msoaxon {_version.__version__} cannot use the installed {package} "
+        f'{theirs}: {why}. Running without it, in mode="exact": '
         f"the results are right, but it is slower. To get the fast mode, "
         f"{advice}."
     )
@@ -152,7 +175,7 @@ class DriftWarning(UserWarning):
 
 
 def available() -> bool:
-    """Returns whether the msoaxon_fast extension imported."""
+    """Returns whether the msoaxon_core extension imported."""
     return _ext is not None
 
 
@@ -207,7 +230,7 @@ def resolve(mode: str | None) -> str:
     want = requested(mode)
     if got == "exact" and want in ("fast", "native"):
         warnings.warn(
-            f'mode="{want}" asked for, but the msoaxon-fast extension is '
+            f'mode="{want}" asked for, but the msoaxon-core extension is '
             "not installed or cannot be used (uv sync --extra fast); running "
             'mode="exact"',
             stacklevel=3,
@@ -542,7 +565,7 @@ class Native:
     """
 
     def __init__(self, rhs: Rhs) -> None:
-        """Wraps `rhs`, an msoaxon_fast.MultiRhs or TwoCptRhs."""
+        """Wraps `rhs`, an msoaxon_core.MultiRhs or TwoCptRhs."""
         self._rhs = rhs
         self._integrator = None
 
@@ -667,7 +690,7 @@ class Native:
             values), decide_segments()'s (spiked, t_last) on this run with
             those events, and its edges, quiet prefix (quiet's, keyed as
             quiet_prefix() keys it) and settled stop (if settled) rebuilt
-            as _solve does (msoaxon_fast.Integrator.event_trials).
+            as _solve does (msoaxon_core.Integrator.event_trials).
         """
         return functools.partial(
             self._integrator_for([0.0, t_end]).event_trials,
@@ -689,7 +712,7 @@ class Native:
     ) -> tuple[np.ndarray, np.ndarray]:
         """_solve._quiet_prefix in Rust: [0, b] from y0, cached there.
 
-        The process's native cache (msoaxon_fast.Integrator.quiet_prefix)
+        The process's native cache (msoaxon_core.Integrator.quiet_prefix)
         is keyed as _quiet_prefix's dict, with `key` pickled: equal bytes
         for the same settings, and never for different ones.
 
@@ -723,7 +746,7 @@ class Native:
         Solves each segment between consecutive edges (two or more), the
         first from y and each later one from the last state of the one
         before, until edges[-1] or an event; see
-        msoaxon_fast.Integrator.run_segments. segment() is one of them.
+        msoaxon_core.Integrator.run_segments. segment() is one of them.
 
         Returns:
             (t, y, stopped): t from edges[0] (y included), each later
@@ -753,7 +776,7 @@ class Native:
         """run_segments(), which segment() and decide_segments() call too.
 
         Names for one body, so a spy on one sees only its callers; `method`
-        is the msoaxon_fast.Integrator method that solves.
+        is the msoaxon_core.Integrator method that solves.
         """
         spike, settled = _specs(events)
         return getattr(self._integrator_for(edges[:2]), method)(
@@ -828,7 +851,7 @@ class NativeSearch:
     ) -> float:
         """The smallest amplitude that spikes, or inf.
 
-        msoaxon_fast.Integrator.smallest_crossing; descent as in
+        msoaxon_core.Integrator.smallest_crossing; descent as in
         _bisect.smallest_crossing. With scan it is _bisect.lowest_crossing,
         which has no descent.
 
@@ -854,9 +877,9 @@ class NativeSearch:
             if not scan or "scan" not in str(e):
                 raise
             raise RuntimeError(
-                "the installed msoaxon-fast extension is older than this "
+                "the installed msoaxon-core extension is older than this "
                 "msoaxon and cannot search a train's threshold; rebuild it "
-                "(uv sync --extra fast --reinstall-package msoaxon-fast)"
+                "(uv sync --extra fast --reinstall-package msoaxon-core)"
             ) from e
 
     def hold(self, n: int) -> 'NativeSearch':
@@ -864,7 +887,7 @@ class NativeSearch:
 
         The amplitude then scales only the later events, as an event
         source run with I = 1 scales only some (an "Events" run;
-        msoaxon_fast.Integrator.hold_events).
+        msoaxon_core.Integrator.hold_events).
         """
         self._it.hold_events(int(n))
         return self
@@ -873,7 +896,7 @@ class NativeSearch:
         """BinarySearch.m's search over this run's amplitude.
 
         threshold._search over the run's yes/no
-        (msoaxon_fast.Integrator.halving).
+        (msoaxon_core.Integrator.halving).
 
         Returns:
             The last amplitude tested.
@@ -900,7 +923,7 @@ class NativeSearch:
         The run must be the pair at delay 0 (its settled stop then ends
         soonest); each probe moves the second EPSG to start + delay and
         rebuilds the run's edges and settled stop as _solve does
-        (msoaxon_fast.Integrator.delay_crossing).
+        (msoaxon_core.Integrator.delay_crossing).
 
         Returns:
             None if the run at max_delay spiked, else the final
@@ -932,7 +955,7 @@ class NativeSearch:
         the amplitude and the onsets (min and max of t1, t2, as
         coincidence._trial passes them) and rebuilds the run's edges,
         quiet prefix (solved, not cached) and settled stop as _solve does
-        (msoaxon_fast.Integrator.pair_trials): settled is the caller's
+        (msoaxon_core.Integrator.pair_trials): settled is the caller's
         stop_when_settled, which each trial applies when its own input
         ends before t_end (this run's settled stop is not used).
         """
@@ -1307,7 +1330,7 @@ def _warn_native() -> None:
     """Issues the native DriftWarning."""
     warnings.warn(
         'msoaxon is running its Rust BDF integrator (mode="native", the '
-        "default when the msoaxon-fast extension is installed): diffsol's "
+        "default when the msoaxon-core extension is installed): diffsol's "
         "BDF over the Rust right-hand side, in place of scipy's. Results "
         "agree with the numpy reference within the solver tolerance, not "
         "bit for bit: the steps, and so the last digits and event times, "
