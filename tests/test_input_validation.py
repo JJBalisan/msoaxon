@@ -324,7 +324,7 @@ def test_matlab_round_is_exact_for_positive_digits():
 
 
 def test_matlab_round_is_unchanged_for_the_digits_callers_use():
-    """threshold.binary_search passes 0 and -1 only: same bits as before."""
+    """threshold.halving_threshold passes 0 and -1 only: same bits as before."""
 
     def old(x, digits):
         scale = 10.0**digits

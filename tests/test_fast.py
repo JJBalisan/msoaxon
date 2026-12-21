@@ -686,8 +686,12 @@ TAKES_MODE = {
     "calibrate_gna2": lambda **kw: coincidence.calibrate_gna2(
         45.0, 5, model_kw=kw
     ),
-    "impedance": lambda **kw: resonance.impedance("two", 500.0, model_kw=kw),
-    "binary_search": lambda **kw: threshold.binary_search(
+    "subthreshold_resonance_scan": lambda **kw: (
+        resonance.subthreshold_resonance_scan(
+            Two(), freqs=(500.0,), workers=1, **kw
+        )
+    ),
+    "halving_threshold": lambda **kw: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 10.0, workers=1, model_kw=kw
     ),
     # these answer without a run
@@ -763,6 +767,17 @@ READS_MODE = {
         Two(), 0.0, ceiling=1.0
     ),
     "a stored height": lambda: coincidence.axon_spike_height(Two()),
+    "sample times": lambda: resonance.impedance_times(350.0),
+    "a train": lambda: resonance.epsg_train_events(300.0),
+    "a low train ceiling": lambda: resonance.epsg_train_threshold_conductance(
+        Two(), 300.0, guess=10.0, ceiling=1.0
+    ),
+    "a sweep of no points": lambda: threshold.halving_threshold(
+        "step", 0, 3, 30.0, 15000.0, workers=1
+    ),
+    "a scan's bad frequencies": lambda: resonance.spike_resonance_scan(
+        Two(), freqs=(3.0, 1.0)
+    ),
     # one error for the call, not one in each row
     "batch": lambda: msoaxon.batch(
         coincidence.axon_spike_height, [Two()], workers=1

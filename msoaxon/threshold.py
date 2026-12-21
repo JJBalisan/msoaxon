@@ -8,7 +8,6 @@ from msoaxon import (
     _bisect,
     _checks,
     _common,
-    _deprecate,
     _dispatch,
     _parallel,
     models,
@@ -173,8 +172,7 @@ def _point(
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
 
 
-@_deprecate.renamed("threshold.halving_threshold")
-def binary_search(
+def halving_threshold(
     stim_type: str,
     n_points: int,
     node: int,
@@ -188,8 +186,10 @@ def binary_search(
     *,
     model_kw: dict[str, Any] | None = None,
 ) -> tuple[list[float], list[float]]:
-    """Runs BinarySearch.m's threshold search for both models.
+    """Both models' thresholds by BinarySearch.m's halving search.
 
+    A sweep runs both models at BinarySearch.m's own settings, so it
+    takes no cell. Searches (seconds to minutes, not one run).
     BinarySearch.m tests location1 (the multi-compartment variable) in
     the second loop's while condition; here each search tests its own
     location.
@@ -221,13 +221,19 @@ def binary_search(
             r1, tau_est for "two") fails in the other.
 
     Returns:
-        (thresholds_multi, thresholds_two), one value per sweep point.
+        (thresholds_multi, thresholds_two), one value per sweep point;
+        max_I where nothing fires below it, rounded like the other values
+        unless rounded is False.
 
     Raises:
         ValueError: If zoom, factor or max_I is not > 0 and finite,
             epsg_pair_dt is not finite, or n_points is not a whole
-            number >= 0 (checked before any run).
+            number >= 0 (checked before any run), or if MSOAXON_MODE asks
+            for a mode 2.0.0 removed.
+        TypeError: If model_kw has 1.x's mode.
     """
+    _checks.check_environment()  # before the arguments, as since #321
+    _checks.refuse_mode(model_kw)
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
         _bisect.check_positive(name, value)
@@ -251,45 +257,3 @@ def binary_search(
     )
     results = [finish(v) for v in results]
     return results[:n_points], results[n_points:]
-
-
-def halving_threshold(
-    stim_type: str,
-    n_points: int,
-    node: int,
-    factor: float,
-    max_I: float,
-    zoom: float = 1.0,
-    epsg_pair_dt: float = 1 / 25,
-    rounded: bool = True,
-    workers: int | None = None,
-    executor: futures.Executor | None = None,
-    *,
-    model_kw: dict[str, Any] | None = None,
-) -> tuple[list[float], list[float]]:
-    """Both models' thresholds by BinarySearch.m's halving search.
-
-    binary_search() under its new name, with the same arguments: a sweep
-    runs both models at BinarySearch.m's own settings, so it takes no
-    cell. Searches (seconds to minutes, not one run); see binary_search()
-    for the arguments, the main-module guard that workers need, and the
-    errors.
-
-    Returns:
-        (thresholds_multi, thresholds_two), one value per sweep point;
-        max_I where nothing fires below it, rounded like the other values
-        unless rounded is False.
-    """
-    return binary_search(
-        stim_type,
-        n_points,
-        node,
-        factor,
-        max_I,
-        zoom,
-        epsg_pair_dt,
-        rounded,
-        workers,
-        executor,
-        model_kw=model_kw,
-    )

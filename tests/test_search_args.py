@@ -171,7 +171,7 @@ def test_rheobase_checks_before_a_relative_criterion_runs_anything():
 @pytest.mark.parametrize("bad", BAD)
 def test_binary_search_rejects_a_zoom_that_is_not_positive(bad):
     with pytest.raises(ValueError, match=r"zoom must be > 0"):
-        threshold.binary_search(
+        threshold.halving_threshold(
             "EPSGpair", 2, 3, 10.0, 150.0, zoom=bad, workers=1
         )
 

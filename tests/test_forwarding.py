@@ -39,12 +39,26 @@ from msoaxon import (
 # the modules whose every public function is a new name with a row in TABLE
 MODULES = (co, ini, measure, R, somatic, threshold)
 HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
+# new names whose old functions 2.0.0 has removed (#323): they have bodies of
+# their own, and test_api_resonance.py has their signatures
+OWN = {
+    f"resonance.{name}"
+    for name in (
+        "impedance_times",
+        "soma_impedance",
+        "sine_threshold_current",
+        "epsg_train_events",
+        "epsg_train_threshold_conductance",
+        "best_frequency",
+        "subthreshold_resonance_scan",
+        "spike_resonance_scan",
+        "epsg_resonance_scan",
+    )
+} | {"threshold.halving_threshold"}
 
 # where the keywords for a ** end up
 TAKES_STAR = (
     multi.mso_axon,
-    R.impedance,
-    R.epsg_train_threshold,
     co.bilateral_probability,
     synaptic.bilateral_events,
     synaptic.fibre_events,
@@ -298,65 +312,6 @@ TABLE = {
         "criterion",
         result=co.PrepulseThresholds,
         fields="th0 thresholds",
-    ),
-    "resonance.impedance_times": Row(
-        "resonance.sample_times", "f * settle cycles"
-    ),
-    "resonance.soma_impedance": Row(
-        "resonance.impedance", "cell f * amp settle cycles"
-    ),
-    "resonance.sine_threshold_current": Row(
-        "resonance.sine_threshold", "cell f * dur rel_tol guess ceiling"
-    ),
-    "resonance.epsg_train_events": Row(
-        "resonance.epsg_train",
-        "rate * dur input_node",
-        to={"input_node": "node"},
-    ),
-    "resonance.epsg_train_threshold_conductance": Row(
-        "resonance.epsg_train_threshold",
-        "cell rate * dur rel_tol guess ceiling",
-    ),
-    "resonance.best_frequency": Row(
-        "resonance.scan",
-        "fn cell freqs * maximum kw workers executor key n_fine",
-        to={"cell": "model"},  # fn takes the cell itself
-        result=R.Scan,
-        fields="f_best value at_edge freqs values",
-        raw=dict,
-    ),
-    "resonance.subthreshold_resonance_scan": Row(
-        "resonance.subthreshold",
-        "cell * freqs workers executor n_fine ** amp settle cycles",
-        defaults={"freqs": None},
-        sent={"freqs": R.IMPEDANCE_FREQS},
-        result=R.SubthresholdResonance,
-        fields="f_res z_peak q z_low f_low resonant freqs z phase",
-        raw=dict,
-    ),
-    "resonance.spike_resonance_scan": Row(
-        "resonance.spike_resonance",
-        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
-        defaults={"freqs": None},
-        sent={"freqs": R.SINE_FREQS},
-        result=R.ThresholdResonance,
-        fields="f_best threshold dip resonant at_edge freqs thresholds",
-        raw=dict,
-    ),
-    "resonance.epsg_resonance_scan": Row(
-        "resonance.epsg_resonance",
-        "cell * freqs workers executor n_fine ** dur rel_tol guess ceiling",
-        to={"freqs": "rates"},
-        defaults={"freqs": None},
-        sent={"freqs": R.EPSG_RATES},
-        result=R.ThresholdResonance,
-        fields="f_best threshold dip resonant at_edge freqs thresholds",
-        raw=dict,
-    ),
-    "threshold.halving_threshold": Row(
-        "threshold.binary_search",
-        "stim_type n_points node factor max_I zoom epsg_pair_dt rounded "
-        "workers executor * model_kw",
     ),
 }
 CASES = [
@@ -652,7 +607,8 @@ def test_every_new_name_has_a_row():
         if not k.startswith("_")
     }
     renamed = set(_deprecate.RENAMED.values())
-    assert public - set(OLD) - HELPERS | renamed == set(TABLE)
+    assert public >= OWN
+    assert public - set(OLD) - HELPERS - OWN | renamed == set(TABLE)
     # the package's own: batch has its test in test_batch.py
     kept = {"map_tasks", "mso_axon", "process_pool", "two_cpt"}
     top = {
@@ -685,9 +641,6 @@ STARRED = {
     "coincidence.bilateral_spike_probability": ([[0.0]], FEW),
     "coincidence.fibre_window": ([[0.0]], {**FEW, "repeats": 1}),
     "coincidence.itd_tuning": ([[0.0]], {**FEW, "n_syn": 1, "release_p": 1.0}),
-    "resonance.subthreshold_resonance_scan": ([], {"workers": 1}),
-    "resonance.spike_resonance_scan": ([], {"workers": 1}),
-    "resonance.epsg_resonance_scan": ([], {"workers": 1}),
 }
 
 

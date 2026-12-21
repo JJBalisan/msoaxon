@@ -125,7 +125,9 @@ Each returns exactly what its old function returns. The old
 names still work until 2.0.0, and a call from outside msoaxon warns
 `DeprecationWarning` naming the new one. `_dispatch.run_model`,
 `msoaxon.run`'s old name, is gone in 2.0.0 (#323): msoaxon's own functions
-hand on a cell too, and `_dispatch` takes nothing else.
+hand on a cell too, and `_dispatch` takes nothing else. So are the 9 old
+names in `resonance` and `threshold.binary_search`: the new ones have the
+bodies now, and returned the old ones' results to the bit before they went.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,

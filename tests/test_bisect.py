@@ -632,7 +632,7 @@ def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
 
 ENDLESS = """
 import sys
-from msoaxon import coincidence, resonance, somatic
+from msoaxon import Two, coincidence, resonance, somatic
 call = sys.argv[1]
 for tol in (1e-4, 1e-20):
     print(eval(call))
@@ -645,7 +645,7 @@ for tol in (1e-4, 1e-20):
         "coincidence.threshold('two', 0.1, rel_tol=tol)",
         "somatic.rheobase('two', rel_tol=tol)",
         "coincidence.window('two', 0.2, delay_tol=tol)[0]",
-        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol)",
+        "resonance.sine_threshold_current(Two(), 1e3, dur=1, rel_tol=tol)",
     ],
 )
 def test_public_searches_end_at_any_tolerance(call):

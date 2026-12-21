@@ -1,4 +1,4 @@
-"""Model keywords through somatic.* and threshold.binary_search (issue #40).
+"""Model keywords through somatic.* and threshold.halving_threshold (issue #40).
 
 somatic and the MATLAB-port threshold search used to take only mem=, so
 r1=/tau_est= and the rest reached the models only through a direct _dispatch
@@ -202,7 +202,7 @@ def test_model_kw_distinguishes_spike_height_cache_entries():
 
 
 def test_binary_search_model_kw_reaches_the_model(seen):
-    threshold.binary_search(
+    threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 10.0, zoom=1.0, workers=1, model_kw=KW
     )
     assert len(seen) >= 2  # both models
@@ -210,14 +210,14 @@ def test_binary_search_model_kw_reaches_the_model(seen):
 
 
 def test_binary_search_defaults_are_unchanged(seen):
-    threshold.binary_search("EPSGpair", 1, 3, 10.0, 10.0, workers=1)
+    threshold.halving_threshold("EPSGpair", 1, 3, 10.0, 10.0, workers=1)
     assert seen and all(
         kw == {"model_type": threshold.MODEL_TYPE} for kw in seen
     )
 
 
 def test_binary_search_model_kw_overrides_model_type(seen):
-    threshold.binary_search(
+    threshold.halving_threshold(
         "EPSGpair",
         1,
         3,

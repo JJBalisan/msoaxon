@@ -9,7 +9,6 @@ The names 2.0.0 has removed (#323) are gone, in GONE.
 import ast
 import collections
 import dataclasses
-import inspect
 import pathlib
 import re
 import runpy
@@ -27,7 +26,6 @@ from msoaxon import (
     coincidence as co,
     initiation as ini,
     multi,
-    resonance as R,
     synaptic,
 )
 
@@ -35,8 +33,6 @@ SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
 TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
 OLD_GC = {"v0": -65.0, "model_kw": {"gC": 56.4}}
 LOOSE = {"rel_tol": 1e-2}
-COARSE = (20.0, 200.0, 350.0, 500.0)
-SCAN = {"dur": 5.0, "rel_tol": 1e-2}
 TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
 DELAYS = [-0.2, 0.0, 0.2]
 X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
@@ -144,46 +140,6 @@ CASES = {
         lambda f: f("two", rate=400.0, n=6, amp=300.0),
         lambda f: f(TWO, rate=400.0, n=6, amp=300.0),
     ),
-    "resonance.sample_times": (lambda f: f(350.0), lambda f: f(350.0)),
-    "resonance.impedance": (
-        lambda f: f("two", 350.0),
-        lambda f: f(TWO, 350.0),
-    ),
-    "resonance.sine_threshold": (
-        lambda f: f("two", 350.0, **SCAN),
-        lambda f: f(TWO, 350.0, **SCAN),
-    ),
-    "resonance.epsg_train": (lambda f: f(300.0), lambda f: f(300.0)),
-    "resonance.epsg_train_threshold": (
-        lambda f: f("two", 400.0, 5.0, 3, -68.0, None, 1e-2, 30.0),
-        lambda f: f(TWO, 400.0, guess=30.0, **SCAN),
-    ),
-    "resonance.scan": (
-        lambda f: f(
-            R.impedance, "two", COARSE, True, None, 1, key=abs, n_fine=3
-        ),
-        lambda f: f(
-            R.soma_impedance,
-            TWO,
-            COARSE,
-            maximum=True,
-            workers=1,
-            key=abs,
-            n_fine=3,
-        ),
-    ),
-    "resonance.subthreshold": (
-        lambda f: f("two", COARSE, None, 1, None, 3),
-        lambda f: f(TWO, freqs=COARSE, workers=1, n_fine=3),
-    ),
-    "resonance.spike_resonance": (
-        lambda f: f("two", (100.0, 500.0), None, 1, None, 3, **SCAN),
-        lambda f: f(TWO, freqs=(100.0, 500.0), workers=1, n_fine=3, **SCAN),
-    ),
-    "resonance.epsg_resonance": (
-        lambda f: f("two", (100.0, 500.0), None, 1, None, 3, **SCAN),
-        lambda f: f(TWO, freqs=(100.0, 500.0), workers=1, n_fine=3, **SCAN),
-    ),
     "initiation.find_spikes": (
         lambda f: f(*synaptic_run()),
         lambda f: f(*synaptic_run()),
@@ -196,13 +152,23 @@ CASES = {
         lambda f: f(t_end=20.0, g_e=1.04e8),
         lambda f: f(Multi(), t_end=20.0, g_e=1.04e8),
     ),
-    "threshold.binary_search": (
-        lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
-        lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
-    ),
 }
 # old name -> its new name, for the names 2.0.0 has removed (#323)
-GONE = {"_dispatch.run_model": "msoaxon.run"}
+GONE = {
+    "_dispatch.run_model": "msoaxon.run",
+    "resonance.sample_times": "resonance.impedance_times",
+    "resonance.impedance": "resonance.soma_impedance",
+    "resonance.sine_threshold": "resonance.sine_threshold_current",
+    "resonance.epsg_train": "resonance.epsg_train_events",
+    "resonance.epsg_train_threshold": (
+        "resonance.epsg_train_threshold_conductance"
+    ),
+    "resonance.scan": "resonance.best_frequency",
+    "resonance.subthreshold": "resonance.subthreshold_resonance_scan",
+    "resonance.spike_resonance": "resonance.spike_resonance_scan",
+    "resonance.epsg_resonance": "resonance.epsg_resonance_scan",
+    "threshold.binary_search": "threshold.halving_threshold",
+}
 
 
 def resolve(name):
@@ -319,7 +285,6 @@ def test_the_script_check_sees_old_names(tmp_path):
         "co.threshold('multi', 0.0)\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
         "measure.passive_step('two')\n"
-        "threshold.binary_search('step', 1, 3, 30, 15000)\n"
         "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
         "msoaxon.sustained_input()\n"
     )
@@ -328,16 +293,7 @@ def test_the_script_check_sees_old_names(tmp_path):
         "msoaxon.initiation.find_spikes",
         "msoaxon.measure.passive_step",
         "msoaxon.sustained_input",
-        "msoaxon.threshold.binary_search",
     ]
-
-
-def test_halving_threshold_keeps_binary_searchs_signature():
-    old, new = (
-        resolve("threshold.binary_search"),
-        resolve("threshold.halving_threshold"),
-    )
-    assert inspect.signature(new) == inspect.signature(old)
 
 
 def test_searches_under_a_run_stand_in_do_not_warn(monkeypatch):

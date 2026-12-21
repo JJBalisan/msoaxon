@@ -214,7 +214,7 @@ def test_epsgpair_jpg_grid_thresholds(node):
     _, factor, max_I, *_ = script["SWEEPS"]["EPSGpair"]
     rows = [r for r in JPG_GRID if r[0] == node]
     n = len(rows) // 2  # the jpg grid's first 7 points
-    multi, two = threshold_mod.binary_search(
+    multi, two = threshold_mod.halving_threshold(
         "EPSGpair", n, node, factor, max_I, workers=4, **kw
     )
     got = [
@@ -233,10 +233,14 @@ def test_epsgpair_jpg_grid_thresholds(node):
 
 
 def test_binary_search_rounding_and_ceiling():
-    multi, two = threshold_mod.binary_search("step", 1, 3, 30, 15000, workers=1)
+    multi, two = threshold_mod.halving_threshold(
+        "step", 1, 3, 30, 15000, workers=1
+    )
     assert all(v % 10 == 0 and 0 < v < 15000 for v in multi + two)
     # a stimulus that never fires reports the ceiling, as BinarySearch.m does
-    multi, _ = threshold_mod.binary_search("EPSG", 1, 3, 30, 15000, workers=1)
+    multi, _ = threshold_mod.halving_threshold(
+        "EPSG", 1, 3, 30, 15000, workers=1
+    )
     assert multi == [15000]
 
 
@@ -462,11 +466,11 @@ def test_model_modules_are_importable():
 
 def test_parallel_runs_match_serial():
 
-    serial = threshold_mod.binary_search(
+    serial = threshold_mod.halving_threshold(
         "EPSGpair", 2, 3, 10, 150, epsg_pair_dt=0.3, workers=1
     )
     assert (
-        threshold_mod.binary_search(
+        threshold_mod.halving_threshold(
             "EPSGpair", 2, 3, 10, 150, epsg_pair_dt=0.3, workers=2
         )
         == serial
@@ -474,7 +478,7 @@ def test_parallel_runs_match_serial():
     curve = coincidence.threshold_curve("two", [0.0, 0.2], workers=1)
     with _parallel.process_pool(2) as pool:  # one pool reused across calls
         assert (
-            threshold_mod.binary_search(
+            threshold_mod.halving_threshold(
                 "EPSGpair", 2, 3, 10, 150, epsg_pair_dt=0.3, executor=pool
             )
             == serial
