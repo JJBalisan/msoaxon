@@ -159,17 +159,19 @@ jobs:
           # pytest-args). Every Python version on Linux, 3.12 elsewhere. `rust`:
           # run the crate's own tests, which need one Python version only.
           # macos-15-intel is the runner most likely to disappear; it is built
-          # and smoke-tested in wheels-macos.yml too
+          # and smoke-tested in wheels-macos.yml too. The Macs' timeouts allow
+          # for building the crate without a cache (none on main yet): more
+          # than 15 minutes on macos-26; a whole run took 29 on macos-15-intel
           SUITE: |
             [
               {"os": "ubuntu-24.04", "python": "3.11", "timeout": 25, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04", "python": "3.12", "timeout": 25, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04", "python": "3.13", "timeout": 25, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04", "python": "3.14", "timeout": 25, "lint": true, "rust": true, "pytest-args": "-m \"not slow\""},
-              {"os": "macos-26", "python": "3.12", "timeout": 25, "lint": true, "rust": true, "pytest-args": ""},
+              {"os": "macos-26", "python": "3.12", "timeout": 40, "lint": true, "rust": true, "pytest-args": ""},
               {"os": "windows-2025-vs2026", "python": "3.12", "timeout": 25, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04-arm", "python": "3.12", "timeout": 25, "lint": false, "rust": true, "pytest-args": ""},
-              {"os": "macos-15-intel", "python": "3.12", "timeout": 35, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
+              {"os": "macos-15-intel", "python": "3.12", "timeout": 45, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
             ]
 
   # the Rust extension (rust/): lint the crate, build it, and run the suite.
