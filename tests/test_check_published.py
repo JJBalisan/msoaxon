@@ -294,8 +294,8 @@ def resonance_arms():
         return (f, 2.0, False, True)
 
     return {
-        "a": arm(2.48, (363.0, 2.79), peak(428.0), peak(430.0)),
-        "b": arm(2.43, (367.0, 2.82), peak(439.0), peak(446.0)),
+        "a": arm(2.48, (363.0, 2.79), peak(428.0), peak(427.0)),
+        "b": arm(2.43, (367.0, 2.82), peak(439.0), peak(430.0)),
         "c": arm(
             *(9.12, (None, 1.0), (100.0, 1.0, True, False)),
             (800.0, 1.28, True, False),
