@@ -689,8 +689,8 @@ neither cargo nor a download; `[tool.uv.sources]` stays for development only
 
 The crate is called `msoaxon-fast` until 2.0.0, which renames it
 `msoaxon-core` in a pull request of its own (then `CRATE_PACKAGE` in
-`wheels.yml` changes). Until then `pypi-core` fails at its check of the files
-(after the approval has been given) and `pypi` does not run, on purpose:
+`wheels.yml` changes). Until then `preflight` fails, before any approval is
+asked for, and neither upload runs, on purpose:
 nothing is uploaded under the old name, and msoaxon's `fast` extra must name
 the new one first, as `msoaxon-core==X.Y.Z` with the version of the release.
 
@@ -722,8 +722,10 @@ job first asks PyPI which of its files exist: it leaves out a file whose
 SHA-256 is the same, uploads the rest, and fails if a file on PyPI differs
 (that is a different build under the same name; it cannot be replaced: yank the
 version on PyPI and release the next one). If `pypi-core` is done and `pypi`
-failed, re-running the failed jobs runs only `pypi`. Nothing else is needed,
-and nothing is uploaded twice.
+failed, re-running the failed jobs runs only `pypi`. PyPI's list of files can
+lag behind an upload for some minutes. A retry in that time may offer a file
+that is there already; PyPI refuses it, the job fails and nothing is harmed:
+wait 15 minutes and re-run the failed jobs again.
 
 `MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
 (API7 (a)): `MSOAXON_MODE=exact` runs
