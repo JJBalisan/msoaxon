@@ -954,9 +954,10 @@ node 6 at −60 and −58 mV (1.7 /ms at node 6, 38 at node 13, 57 at node 45). 
 −0.0033 /ms, and the least unstable rest found, node 32 at −65 mV, at +0.0088 /ms.
 Exact mode starts exactly on that fixed
 point and can hold it, and native falls off it, sometimes before any input
-arrives: with no input at node 13 at −58 mV, exact stays at −58 mV and native is
-at −71.7 mV by 15 ms, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in
-exact mode and never rises in native. Neither is a resting cell's response, so
+arrives: with no input at node 13 at −58 mV, exact stays at −58 mV, while
+native can fall off it: on Windows it is at −71.7 mV by 15 ms, on Linux it
+stays, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in exact mode
+and never rises in native. Neither is a resting cell's response, so
 `two_cpt` issues `UnstableRestWarning` in every mode, as `multi.membrane` does
 for a rest it rebalances. A function that takes a `Two` warns for each of its
 runs, and one that takes a `Multi` once a call, at the line that calls it. The

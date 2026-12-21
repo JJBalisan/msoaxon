@@ -382,7 +382,7 @@ def native_digits() -> Numbers:
     "node 4 does not, at −55 mV ({=} /ms) and −50 mV ({=} /ms)",
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
-    "native is at {unstable} mV by 15 ms",
+    "on Windows it is at {unstable} mV by 15 ms",
     native=True,
     count=15,
 )
