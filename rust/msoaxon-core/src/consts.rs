@@ -63,8 +63,7 @@ pub const PAD: usize = 8;
 /// `initiation.STAND_OUT`: a slope peak counts if it stands out by more than
 /// this share of the reference's steepest rise.
 pub const STAND_OUT: f64 = 1e-7;
-/// `initiation.SPACING`: the least time between two samples that are read
-/// [ms].
+/// `initiation.SPACING`: the least time between two samples of a spline [ms].
 pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
