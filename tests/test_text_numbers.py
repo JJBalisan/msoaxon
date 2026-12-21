@@ -528,15 +528,15 @@ def test_an_asked_for_mode_that_cannot_run_fails_the_run(tn, run, monkeypatch):
     assert run("48.01", 48.01, args=("--mode", "exact"))[0] == 0
 
 
-def test_the_settled_voltage_is_read_after_it_has_settled(tn, monkeypatch):
+def test_the_soma_voltage_is_read_where_the_step_starts(tn, monkeypatch):
     """The default membrane is at -68.13 mV at 5 ms, -68.08 at 200, -68.04."""
     asked = []
 
     def run(cell, kind, start, length, amp, end):
-        asked.append(end)
-        t = np.linspace(0, end, 5)
+        asked.append((start, end))
+        t = np.array([0.0, 4.0, 6.0, 100.0, end])
         x = np.zeros((5, 45))
-        x[:, 0] = [-68.13, -68.1, -68.08, -68.05, -68.04]
+        x[:, 0] = [-68.2, -68.14, -68.12, -68.08, -68.04]
         return t, x
 
     fake = SimpleNamespace(rin_steady=1.0, rin_peak=2.0)
@@ -544,10 +544,10 @@ def test_the_settled_voltage_is_read_after_it_has_settled(tn, monkeypatch):
     monkeypatch.setattr(tn.measure, "passive_response", lambda *a, **k: fake)
     monkeypatch.setattr(tn.somatic, "rheobase_current", lambda cell: 0.0)
     values = tn.cell_values()
-    assert asked == [tn.SETTLE_MS] and tn.SETTLE_MS >= 10000
-    assert values[6] == -68.04
-    assert tn.compare("=", "-68.04", values[6])[1]
-    assert not tn.compare("=", "-68.13", values[6])[1]
+    assert asked == [(5.0, 200.0)]
+    assert values[6] == pytest.approx(-68.13)
+    assert tn.compare("=", "-68.13", values[6])[1]
+    assert not tn.compare("=", "-68.08", values[6])[1]
 
 
 def test_the_goldwyn_window_at_rtol_1e_10_is_searched_finely(tn, monkeypatch):
@@ -609,12 +609,6 @@ STORE = (
     "uv run python scripts/text_numbers.py "
     "--store tests/text_numbers_computed.json"
 )
-# a number that the page prints and the code does not compute: named, so that
-# no other one passes as this one does. Taking one out is JJ's decision.
-KNOWN_OUTSIDE = {
-    ("cell_values", 7): "PYTHON.md says -68.13 mV (the value at 5 ms); the "
-    "default membrane settles at -68.04 mV",
-}
 # the cheap sections (about 12 s together) are computed again in every run;
 # these take longer (4 to 18 s each) and are slow tests
 SLOW_TO_COMPUTE = {
@@ -728,11 +722,12 @@ def _recompute(tn, name):
     if name in tn.NATIVE_ONLY and tn._fast.effective(None) != "native":
         pytest.skip("the stored values are native mode's")
     stored = _stored(tn)[name]
-    new, extra = tn.compute(name)
-    new += [tn.by_point(x.values) for x in extra if x.values is not None]
-    assert len(new) == len(stored), (name, STORE)
+    computed = tn.compute(name)
+    new, extra = computed
+    every = new + [tn.by_point(x.values) for x in extra if x.values is not None]
+    assert len(every) == len(stored), (name, STORE)
     wrong = []
-    for i, (now, rows) in enumerate(zip(new, stored, strict=True), 1):
+    for i, (now, rows) in enumerate(zip(every, stored, strict=True), 1):
         if set(now) != set(rows):
             wrong.append((name, i, "points", sorted(now), sorted(rows)))
             continue
@@ -740,6 +735,13 @@ def _recompute(tn, name):
             if not _close(tn, row["kind"], row["computed"], now[point]):
                 wrong.append((name, i, point, row["computed"], now[point]))
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
+    # and what was computed now must be what the page prints: a stored value
+    # that moves with the code is not a pass
+    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    shown = {name: tn.shown_numbers(page, name)}
+    record, bad = tn.judge(shown, {name: computed})
+    outside = [x for x in record[name] if x.get("outside")]
+    assert not bad, f"outside the page's numbers: {outside}"
 
 
 LIVE = (
@@ -776,7 +778,7 @@ LIVE = (
                 *(
                     [
                         pytest.mark.skipif(
-                            not os.environ.get(FULL),
+                            os.environ.get(FULL) != "1",
                             reason=f"minutes: by hand, with {FULL}=1",
                         )
                     ]
@@ -800,8 +802,8 @@ def test_every_section_has_a_live_comparison(tn):
 def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
     """Each checked number is changed alone; the stored values are kept.
 
-    The failure must be at the number that was changed, and the number must
-    pass before. So this shows that the script notices a wrong number, for
+    The failure must be at the number that was changed, and nothing may be
+    outside before. So this shows that the script notices a wrong number, for
     every one of them, and not that something else already fails.
     """
     page = " ".join((REPO / "PYTHON.md").read_text("utf-8").split())
@@ -809,19 +811,11 @@ def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
     survived, excused = [], {}
     for name in results:
         before, _ = _outside(tn, page, name, results)
-        assert before <= {i for n, i in KNOWN_OUTSIDE if n == name}, before
+        assert not before, (name, before)  # nothing is outside to begin with
         for listed in _slots(tn, page, name):
             slot = listed
             i, kind, old, *_ = slot
             base = page
-            if i in before:
-                # the page's number is known to be wrong: print the computed
-                # one first, which must pass, and change that
-                digits = len(old.partition(".")[2])
-                old = f"{min(results[name][0][i - 1].values()):.{digits}f}"
-                base = _with(page, slot, old)
-                slot = (i, kind, old, slot[3], slot[3] + len(old))
-                assert i not in _outside(tn, base, name, results)[0]
             digits = len(old.partition(".")[2])
             unit = 10.0**-digits
             if kind in ("<", "<="):  # tighter: a looser one is not noticed
