@@ -105,6 +105,36 @@ ON_THE_REST = 0.01  # mV
 # page does not use this.
 DIFFERENCE_ALLOWANCE = 0.1
 
+# The numbers (from 1, as the quotes give them) that are the difference of
+# two computed quantities, section by section: each is percent(a, b) of two
+# runs or searches in that section's function, which carry the noise above.
+# A count's share (initiation_sites, detector_choices: 30 of 80), a ratio
+# (two_parameters), a rest, a bound on a search for a target (axonal_na 10:
+# 0.002 against the allowance's 0.1) and the like are NOT here. The numbers
+# that Between and Implied(difference=True) extras give are, by their flags.
+DIFFERENCES = {
+    "spike_criterion": (12, 13, 14, 15),  # percent(threshold/peak/window, ...)
+    "relative_criteria": (*range(7, 9), *range(16, 29)),  # percent(window, ...)
+    "rest_at_58": (4, 7),  # -percent(b, a) of two rheobases
+    "resonance_text": (3, 4, 12),  # percent(steady, low), percent(largest, ...)
+    "impedance_settings": (1, 2, 3),  # abs(percent(z, base))
+    "hillock": (4, 5, 6, 7),  # abs(percent(fn(third), fn(fourth)))
+    "train_length": (1, 2, 3),  # -percent(after, x), by falls()
+}
+
+# The place of a flat optimum is not well determined by a scan: resonance_text
+# 11, where |Z| of GOLDWYN_2019 falls only 1.7% within 50 Hz of its peak at
+# about 530 Hz. The scan takes the 5 points around the best of 11 on a 10 Hz
+# grid, and |Z| has a jag of 0.06% from point to point (a sine of 10 cycles,
+# not the solver: it stays at rtol 1e-10), so the vertex lands anywhere from
+# 528 to 531 Hz: 530.68 (Windows), 528.75 (rtol 1e-10), 528.12 (Linux), and
+# 529.1 with 40 cycles, which is the better value. The stored value is still
+# compared with the page strictly; a run now may differ from it by this much
+# [Hz] (tests/test_text_numbers.py), and is then judged by the stored value.
+# 250 and 260 Hz (resonance_text 9, 10) are determined to 0.3 Hz.
+OPTIMA = {"resonance_text": (11,)}
+OPTIMUM_ALLOWANCE = 3.0
+
 
 class Known(NamedTuple):
     """A number outside its tolerance: what it must print and compute."""
@@ -1374,12 +1404,10 @@ def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
         digits = max(len(x.partition(".")[2]) for x in ends)
         low, high = map(float, ends)
         return (low <= round(new, digits) <= high,) * 2
-    if (
-        kind == "unstable"
-        and old == UNSTABLE_PRINTED
-        and abs(new - UNSTABLE_REST) <= ON_THE_REST
-    ):
-        return False, True
+    if kind == "unstable" and abs(new - UNSTABLE_REST) <= ON_THE_REST:
+        return False, old == UNSTABLE_PRINTED
+    if kind == "unstable" and old != UNSTABLE_PRINTED:
+        return False, False  # the page's value is the one there is
     value = float(old)
     if kind in ("<", "<="):
         return (new < value if kind == "<" else new <= value,) * 2
@@ -1445,18 +1473,6 @@ def shown_numbers(page: str, name: str) -> list[tuple[str, str]]:
     return [x for q in SECTIONS[name][1] for x in printed(page, q)]
 
 
-def percentages(name: str) -> set[int]:
-    """The numbers of a section that its quotes give in % or in points."""
-    found, i = set(), 0
-    for quote in SECTIONS[name][1]:
-        texts = SLOT.split(quote)
-        for after in texts[2::2]:
-            i += 1
-            if after.startswith(("%", " points")):
-                found.add(i)
-    return found
-
-
 def record_total(record: dict[str, list[dict[str, Any]]]) -> int:
     """How many values were compared."""
     return sum(len(x) for x in record.values())
@@ -1487,7 +1503,7 @@ def judge(
         ]
         old_new = [*zip(shown[name], new, strict=True)]
         first: dict[int, int] = {}  # of a range, by its number
-        differences = percentages(name)
+        differences = set(DIFFERENCES.get(name, ()))
         for x in extra:
             if isinstance(x, Between) or x.difference:
                 differences.add(1 + len(old_new))

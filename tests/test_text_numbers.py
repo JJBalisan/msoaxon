@@ -5,6 +5,7 @@ cheapest one is computed.
 """
 
 import importlib.util
+import inspect
 import json
 import os
 import pathlib
@@ -460,7 +461,9 @@ def test_a_statement_without_a_value_fails_the_run(tn, run):
 def test_a_missing_ais_rise_stops_the_section(tn, monkeypatch, factor):
     """At 1.04x and at 2x min() and max() passed over it."""
     cell = tn.CELLS[0]
-    pair, rises = tn.pair, tn.ais_rises
+    pair, rises, threshold = tn.pair, tn.ais_rises, tn.threshold
+    wanted = threshold(cell)  # one search; the guard below asks again
+    monkeypatch.setattr(tn, "threshold", lambda *args, **kw: wanted)
     amps = []
 
     def noted(which, amp):
@@ -469,14 +472,14 @@ def test_a_missing_ais_rise_stops_the_section(tn, monkeypatch, factor):
 
     def without(t, x, spikes):
         found = rises(t, x, spikes)
-        missing = amps[-1] == pytest.approx(factor * tn.threshold(cell))
+        missing = amps[-1] == pytest.approx(factor * wanted)
         return [float("nan")] * len(found) if missing else found
 
     monkeypatch.setattr(tn, "pair", noted)
     monkeypatch.setattr(tn, "ais_rises", without)
     with pytest.raises(ValueError, match="a value is missing"):
         tn.initiation_sites()
-    assert amps[-1] == pytest.approx(factor * tn.threshold(cell))
+    assert amps[-1] == pytest.approx(factor * wanted)  # and it stopped there
 
 
 def test_the_words_belong_to_their_row(tn):
@@ -749,19 +752,20 @@ def _with(page, slot, text):
 PLATFORM = {"% us": 0.3}
 
 
-def _close(tn, row, new):
+def _close(tn, row, new, optimum=False):
     """Whether a value computed again is the stored one, as far as a platform
     and a solver can move it: the kind's tolerance, or half a percent; for a
     number in % or points (a difference of two computed quantities), also
     tn.DIFFERENCE_ALLOWANCE points; for the unstable rest, either outcome."""
     kind, old = row["kind"], row["computed"]
-    if kind == "unstable":  # exactly two outcomes, no tolerance
-        on_the_rest = abs(new - tn.UNSTABLE_REST) <= tn.ON_THE_REST
-        return on_the_rest or abs(new - old) <= 0.05
+    if kind == "unstable" and abs(new - tn.UNSTABLE_REST) <= tn.ON_THE_REST:
+        return True  # the other outcome: still on the rest; else as "="
     relative, absolute = tn.KINDS.get(kind, (0.0, 0.0))
     absolute = max(absolute, PLATFORM.get(kind, 0.0))
     if row.get("difference"):
         absolute = max(absolute, tn.DIFFERENCE_ALLOWANCE)
+    if optimum:  # the place of a flat optimum: see OPTIMUM_ALLOWANCE
+        absolute = max(absolute, tn.OPTIMUM_ALLOWANCE)
     limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
@@ -779,6 +783,20 @@ def test_the_stored_values_are_those_of_the_sections(tn):
             assert {r["kind"] for r in row.values()} == {kind}, (name, STORE)
 
 
+# sections that exact mode (no extension) cannot check here, and why
+NOT_IN_EXACT_MODE: dict[str, str] = {}
+
+
+def _needs_native(tn, name):
+    """Skips a section that only native mode can compute, without it."""
+    if tn._fast.available():
+        return
+    if name in tn.NATIVE_ONLY:
+        pytest.skip("native mode only, and no native extension")
+    if name in NOT_IN_EXACT_MODE:
+        pytest.skip(NOT_IN_EXACT_MODE[name])
+
+
 def _recompute(tn, name):
     """Compares a section, computed now, with the stored values."""
     stored = _stored(tn)[name]
@@ -792,8 +810,11 @@ def _recompute(tn, name):
             wrong.append((name, i, "points", sorted(now), sorted(rows)))
             continue
         for point, row in rows.items():
-            if not _close(tn, row, now[point]):
+            optimum = i in tn.OPTIMA.get(name, ())
+            if not _close(tn, row, now[point], optimum):
                 wrong.append((name, i, point, row["computed"], now[point]))
+            elif optimum:  # judged by the stored value, strictly, below
+                now[point] = row["computed"]
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
     # and what was computed now must be what the page prints: a stored value
     # that moves with the code is not a pass
@@ -852,8 +873,16 @@ LIVE = (
         for n in LIVE
     ],
 )
-def test_the_stored_values_are_what_the_code_computes(tn, native, name):
-    """So that a change to a section cannot leave the file behind."""
+def test_the_stored_values_are_what_the_code_computes(tn, monkeypatch, name):
+    """So that a change to a section cannot leave the file behind.
+
+    A section runs in native mode where the extension is there, and in exact
+    mode where it is not, unless it is about native mode alone or is listed in
+    NOT_IN_EXACT_MODE, with its reason.
+    """
+    _needs_native(tn, name)
+    if tn._fast.available():
+        monkeypatch.setenv("MSOAXON_MODE", "native")
     _recompute(tn, name)
 
 
@@ -945,27 +974,72 @@ def _row(kind, computed, **more):
 
 def test_the_unstable_rest_has_exactly_two_outcomes(tn):
     """-58 mV (the rest, which a platform may not leave) or the page's value."""
-    for new in (-58.0, -58.009, -57.991, -71.667, -71.7):
-        assert tn.compare("unstable", "-71.7", new)[1], new
-    for new in (-57.9, -58.02, -71.9, -71.4, -99.99, -45.0):
-        assert not tn.compare("unstable", "-71.7", new)[1], new
+    printed = tn.UNSTABLE_PRINTED
+    for new in (-58.0, -58.009, -57.991, -71.667, -71.7, -71.74):
+        assert tn.compare("unstable", printed, new)[1], new
+    for new in (-57.9, -58.02, -71.9, -71.4, -99.99, -45.0):  # page: strict
+        assert not tn.compare("unstable", printed, new)[1], new
     row = _row("unstable", -71.667)
-    for new in (-58.0, -58.005, -71.667, -71.68):
+    for new in (-58.0, -58.005, -71.667, -71.68, -71.74):  # prints -71.7
         assert _close(tn, row, new), new
-    for new in (-57.9, -65.0, -71.9, -99.99):
+    for new in (-57.9, -65.0, -72.1, -71.2, -99.99):  # beyond half a percent
         assert not _close(tn, row, new), new
 
 
-def test_the_page_test_fails_for_a_wrong_unstable_value(tn):
-    """Neither a printed nor a computed value besides the two is accepted."""
-    for printed in ("-71.4", "-72.0", "-58.5", "-70.0"):
+def test_a_changed_unstable_value_fails_whatever_the_run_does(tn):
+    """No printed value but the page's passes: not with the run on the rest
+    (-58.0 printed would be the run's own), nor with the fallen one."""
+    for printed in ("-58.0", "-71.4", "-72.0", "-58.5", "-70.0", "-71.6"):
         for computed in (-71.667, -58.0, -58.005):
-            assert not tn.compare("unstable", printed, computed)[1], (
+            assert tn.compare("unstable", printed, computed) == (
+                False,
+                False,
+            ), (
                 printed,
                 computed,
             )
     assert tn.compare("unstable", tn.UNSTABLE_PRINTED, -71.667)[1]
     assert tn.compare("unstable", tn.UNSTABLE_PRINTED, -58.0)[1]
+
+
+def test_the_differences_are_listed_by_section_and_each_exists(tn):
+    """Each listed number is in the section, which computes it by percent();
+    the counts, ratios and bounds that merely look like percentages are not."""
+    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    for name, numbers in tn.DIFFERENCES.items():
+        assert name in tn.SECTIONS, name
+        shown = tn.shown_numbers(page, name)
+        assert max(numbers) <= len(shown), (name, numbers, len(shown))
+        assert len(set(numbers)) == len(numbers), name
+        function = tn.SECTIONS[name][0]
+        source = inspect.getsource(
+            function
+        )  # falls() is percent() of two scans
+        assert "percent(" in source or "falls(" in source, name
+    for name, number in (
+        ("two_parameters", 1),  # 100 * KHT_FRAC: a share, not a difference
+        ("initiation_sites", 10),  # 30 of 80
+        ("detector_choices", 5),  # points between two counts
+        ("axonal_na", 10),  # a bound 50 times smaller than the allowance
+        ("rest_at_58", 2),  # 10 * (the rest's offset)
+    ):
+        assert number not in tn.DIFFERENCES.get(name, ()), (name, number)
+    # and the stored file flags exactly these (and the extras that are)
+    for name, rows in _stored(tn).items():
+        slots = len(tn.shown_numbers(page, name))
+        for number, group in rows_by_number(rows):
+            flagged = {bool(r.get("difference")) for r in group.values()}
+            if number <= slots:
+                assert flagged == {number in tn.DIFFERENCES.get(name, ())}, (
+                    name,
+                    number,
+                )
+            assert len(flagged) == 1, (name, number)
+
+
+def rows_by_number(stored):
+    """The stored rows of a section, as (number, [rows]) from 1."""
+    return list(enumerate(stored, 1))
 
 
 def test_a_difference_has_an_absolute_allowance_and_one_percent_is_caught(tn):
@@ -982,19 +1056,51 @@ def test_a_difference_has_an_absolute_allowance_and_one_percent_is_caught(tn):
     # 1% of a 100 -> 101 quantity: the percent change moves by 1 point
     assert abs(tn.percent(101.0 * 1.01, 100.0) - tn.percent(101.0, 100.0)) > 0.9
     assert not _close(tn, row, 0.85389 + 1.0)
-    # the page's comparison is not the allowance: noise passes the stored
-    # file but a printed value that is not the computed one still fails
-    assert (
-        not tn.compare("=", "0.8", 0.89635)[1] or tn.compare("=", "0.8", 0.8)[1]
-    )
+
+
+def test_a_number_that_is_no_difference_has_no_allowance(tn):
+    """two_parameters 1 (a share: 0.459207 -> 0.463799 is a 1% error) fails."""
+    row = _stored(tn)["two_parameters"][0][""]
+    assert not row.get("difference")
+    assert not _close(tn, row, row["computed"] * 1.01)
 
 
 def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
-    tn, native, monkeypatch
+    tn, monkeypatch
 ):
     """The allowance on a difference is 0.1 points; 1% of what it is made of
     moves the difference by about a point, and the stored values catch it."""
+    _needs_native(tn, "relative_criteria")
+    if tn._fast.available():
+        monkeypatch.setenv("MSOAXON_MODE", "native")
     real = tn.percent
     monkeypatch.setattr(tn, "percent", lambda new, old: real(new * 1.01, old))
     with pytest.raises(AssertionError, match="stale|outside"):
         _recompute(tn, "relative_criteria")
+
+
+def test_the_place_of_a_flat_optimum_has_its_own_allowance(tn):
+    """resonance_text 11: 528.12 Hz (Linux) against 530.68 stored passes the
+    stored-against-live check; the page (531, 2 Hz and a half digit) still
+    judges the live value strictly, and the stored one passes it."""
+    assert tn.OPTIMA == {"resonance_text": (11,)}  # 250 and 260 Hz are not
+    row = _row("Hz", 530.6774782107016)
+    for new in (528.12, 527.9, 528.75, 529.1, 532.9):
+        assert _close(tn, row, new, optimum=True), new
+    for new in (526.0, 534.0, 545.0):
+        assert not _close(tn, row, new, optimum=True), new
+    assert not _close(tn, row, 527.5)  # another Hz number's own rule
+    assert not tn.compare("Hz", "531", 528.12)[1]  # the page stays strict
+    assert tn.compare("Hz", "531", 530.6774782107016)[1]
+    assert not tn.compare("Hz", "531", 528.0)[1]
+
+
+@pytest.mark.slow
+def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, monkeypatch):
+    """The allowance on resonance_text 11 does not hide a real error: with
+    tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
+    _needs_native(tn, "resonance_text")
+    if tn._fast.available():
+        monkeypatch.setenv("MSOAXON_MODE", "native")
+    with tn.doubled_tauw(1.05), pytest.raises(AssertionError, match="stale"):
+        _recompute(tn, "resonance_text")
