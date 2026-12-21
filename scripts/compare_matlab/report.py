@@ -32,29 +32,36 @@ CAUSES = (
     "No cause is given here: causes of differences are examined by hand "
     "from the raw files (the artifact). The candidates are the three known "
     "changes. (1) `gKHT`: TwoCpt.m's value against the one two.py computes "
-    "(PYTHON.md, Deliberate differences); 'with TwoCpt.m's gKHT' is "
-    "msoaxon's 2-CPT with TwoCpt.m's value and tolerance. (2) `location1` "
+    "(PYTHON.md, Deliberate differences); the columns 'with TwoCpt.m's "
+    "gKHT' are msoaxon's 2-CPT with TwoCpt.m's value and tolerance. "
+    "(2) `location1` "
     "in BinarySearch.m's second loop, which leaves a 2-CPT threshold at 0 "
     "where the 45-CPT search ended at the maximum: a 0 in MATLAB's 2-CPT "
-    "column. (3) The tolerance: 'change at tight tolerance' is msoaxon's "
-    "own change between its tolerance and the tight one. MATLAB's own "
+    "column. (3) The tolerance: the columns 'msoaxon and its tight run' and "
+    "'change at tight tolerance' are msoaxon's own change between its "
+    "tolerance and the tight one. MATLAB's own "
     "solver error is in the accuracy section.\n\n"
 )
 RUNS_NOTE = (
-    " {} runs were run directly at the thresholds found at the first {} "
-    "delays and 1 nS either side, and at the rheobase and 10 pA either "
-    "side; they reached their end time. The other {} delays of the sweep "
-    "were not checked."
+    " {} runs were run directly, in both models, at each threshold found at "
+    "the first {} delays and 1 nS either side, and at the rheobase and 10 pA "
+    "either side; they reached their end time. The other {} delays of the "
+    "sweep were not checked."
 )
 NOTES = (
+    "- **Model runs per threshold** (BinarySearch.m, from MATLAB's "
+    "profiler, over a sweep of the first delays): {per0} (45 compartments) "
+    "and {per1} (2 compartments). msoaxon's count: not measured; native "
+    "mode runs the search inside Rust.\n"
     "- **End times:** BinarySearch.m's own inner runs cannot be checked for "
     "reaching their end time without changing the file.{checked} "
     "`MATLAB:ode15s:IntegrationTolNotMet` is an error.\n"
-    "- **Warm-up:** both sides time only the model call, after one untimed "
-    "call of each model and of a one-point sweep.\n"
+    "- **Warm-up:** both sides time only the model call. Before the timed "
+    "runs each side makes one call of each model and a one-point sweep, not "
+    "timed; MATLAB's first call is timed apart (below).\n"
     "- **One core against all cores:** MATLAB's files are serial and "
-    "unchanged; its all-cores time is not measured. A pool's start-up is "
-    "inside msoaxon's all-cores time.\n"
+    "unchanged. In the 'all cores' rows MATLAB's column is its serial time. "
+    "A pool's start-up is inside msoaxon's all-cores time.\n"
     "- **Start-up:** MATLAB's first call (loading the files) {first}; "
     "msoaxon, fresh process: import {imp}, first run {run}. MATLAB's own "
     "start-up is not measured.\n"
@@ -159,8 +166,12 @@ def as_list(x: Any) -> Any:
 
 def finite(x: Any) -> bool:
     """Returns whether x is a finite number (not a bool)."""
-    ok = isinstance(x, (int, float)) and not isinstance(x, bool)
-    return ok and math.isfinite(x)
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 def numbers(x: Any, n: int) -> str | None:
@@ -226,27 +237,44 @@ def chk(x: Any, s: Any, path: str, gaps: list[str]) -> Any:
     return x
 
 
-def mismatch(data: dict) -> list[str]:
-    """Returns what the files of the two sides do not agree on."""
+def mismatch(data: dict) -> list[tuple[list[str], str]]:
+    """Returns what the two sides' files do not agree on: (files, what)."""
     ma, pa = data["matlab_accuracy.json"], data["python_accuracy.json"]
     mr, pr = data["matlab_results.json"], data["python_results.json"]
     out = []
     if ma and pa:
+        acc = ["matlab_accuracy.json", "python_accuracy.json"]
         if ma["tight_tol"] != pa["tight_tol"]:
-            out.append("the two sides' tight tolerances differ")
-        if [c["case"] for c in ma["cases"]] != [c["case"] for c in pa["cases"]]:
-            out.append("the two sides' accuracy inputs differ")
-        same = [
-            c[k]["default"]["file"] == c[k]["tight"]["file"]
-            for c in ma["cases"]
-            for k in BOTH
-        ]
-        if any(same):
-            out.append("MATLAB's tight run called its default run's file")
+            out.append((acc, "the two sides' tight tolerances differ"))
+        if sorted(c["case"] for c in ma["cases"]) != sorted(
+            c["case"] for c in pa["cases"]
+        ):
+            out.append((acc, "the two sides' accuracy inputs differ"))
+    if ma and any(
+        c[k]["default"]["file"] == c[k]["tight"]["file"]
+        for c in ma["cases"]
+        for k in BOTH
+    ):
+        out.append(
+            (
+                ["matlab_accuracy.json"],
+                "MATLAB's tight run called its default run's file",
+            )
+        )
     if pr and pr["own_noise_used"]:
-        out.append("MATLAB's noise trace was not used for Synaptic")
+        out.append(
+            (
+                ["python_results.json"],
+                "MATLAB's noise trace was not used for Synaptic",
+            )
+        )
     if mr and len(mr["synaptic"]["noise_t"]) != len(mr["synaptic"]["noise_g"]):
-        out.append("the noise trace's t and g differ in length")
+        out.append(
+            (
+                ["matlab_results.json"],
+                "the noise trace's t and g differ in length",
+            )
+        )
     return out
 
 
@@ -276,7 +304,10 @@ def validate(d: pathlib.Path, cj: dict) -> tuple[dict, list[str]]:
             data[name] = x
         gaps += here[:5]
         gaps += [f"{name}: and {len(here) - 5} more"] * (len(here) > 5)
-    gaps += [f"files disagree: {w}" for w in mismatch(data)]
+    for files, what in mismatch(data):
+        gaps.append(f"{' and '.join(files)}: {what}")
+        for n in files:
+            data[n] = None
     return data, gaps
 
 
@@ -296,7 +327,7 @@ def fmt(*xs: float) -> list[str]:
 def med(v: Any, scale: float = 1.0, unit: str = "") -> str:
     """Returns "median (min–max)" of v, scaled, with a unit."""
     v = arr(v) * scale
-    return f"{np.median(v):.4g} ({v.min():.3g}–{v.max():.3g}){unit}"
+    return f"{np.median(v):.4g} ({v.min():.4g}–{v.max():.4g}){unit}"
 
 
 def table(head: list[str], rows: list[list[Any]]) -> str:
@@ -330,21 +361,31 @@ def width(th: Any) -> float:
 # ---- sections: text built from checked data only ---------------------------
 
 VOLT = [
-    "input", "model", "soma peak, MATLAB", "msoaxon", "axon peak, MATLAB",
-    "msoaxon", "largest difference [mV]", "change at tight tolerance [mV]",
-    "with TwoCpt.m's gKHT [mV]",
+    "input", "model", "soma peak, MATLAB", "soma peak, msoaxon",
+    "axon peak, MATLAB", "axon peak, msoaxon",
+    "largest difference, MATLAB and msoaxon [mV]",
+    "largest difference, msoaxon and its tight run [mV]",
+    "largest difference, MATLAB and msoaxon with TwoCpt.m's gKHT [mV]",
 ]  # fmt: skip
 THRESH = [
-    "delay [ms]", "multi, MATLAB", "msoaxon, same search",
-    "change at tight tolerance", "msoaxon, own search", "two, MATLAB",
-    "msoaxon, same search", "change at tight tolerance",
-    "msoaxon, own search", "own search, with TwoCpt.m's gKHT",
+    "delay [ms]", "multi, MATLAB", "multi, msoaxon same search",
+    "multi, same search, change at tight tolerance",
+    "multi, msoaxon own search",
+    "two, MATLAB", "two, msoaxon same search",
+    "two, same search, change at tight tolerance", "two, msoaxon own search",
+    "two, own search, with TwoCpt.m's gKHT",
 ]  # fmt: skip
 
 
-def not_assessed(what: str) -> str:
-    """Returns the section for data that has gaps."""
-    return f"Not assessed: {what} has gaps or is missing (see the top).\n\n"
+def shown(D: dict, names: list[str]) -> str | None:
+    """Returns the text of a section whose files have a gap, else None."""
+    if all(D[n] for n in names):
+        return None
+    gaps = [g for g in D["gaps"] if any(n in g for n in names)]
+    return (
+        "Not shown: " + "; ".join(gaps) + ".\n\nRaw files: "
+        + ", ".join(names) + " (the artifact).\n\n"
+    )  # fmt: skip
 
 
 def label_of(k: int, c: dict) -> str:
@@ -352,11 +393,21 @@ def label_of(k: int, c: dict) -> str:
     return f"{k + 1}: {c['stim']} {c['amp']}, node {c['node']}"
 
 
+def speed_names(cj: dict, sides: tuple = ("matlab", "python")) -> list[str]:
+    """Returns the speed files of every round."""
+    return [
+        f"{s}_speed_r{r}.json"
+        for s in sides
+        for r in range(1, cj["rounds"] + 1)
+    ]
+
+
 def voltage_section(D: dict, cj: dict) -> str:
-    """Returns the voltage, resting potential and Synaptic tables."""
-    m, p = D["matlab_results.json"], D["python_results.json"]
-    if not (m and p):
-        return not_assessed("the results files")
+    """Returns the voltage, rest and Synaptic table."""
+    names = ["matlab_results.json", "python_results.json"]
+    if text := shown(D, names):
+        return text
+    m, p = D[names[0]], D[names[1]]
     o, t = p["own"], p["tight"]
     items = [
         (label_of(k, c), m["traces"][k], o["traces"][k], t["traces"][k])
@@ -377,19 +428,22 @@ def voltage_section(D: dict, cj: dict) -> str:
             )
     where = "MATLAB's Area.mat" if p["gkht_from_matlab"] else "PYTHON.md"
     return (
-        "Peaks of the soma and axon voltage [mV]; the largest difference is "
+        "Peaks of the soma and axon voltage [mV]. A largest difference is "
         "over time, soma and axon, on both runs' own time points, "
-        f"interpolated linearly. TwoCpt.m's gKHT is {p['gkht']:.4g} nS, "
-        f"from {where}. The last rows are Synaptic on MATLAB's noise trace "
-        "and the rest run (no input).\n\n" + table(VOLT, rows)
+        "interpolated linearly. 'msoaxon with TwoCpt.m's gKHT' is `two` "
+        f"only. TwoCpt.m's gKHT is {p['gkht']:.4g} nS, from {where}. After "
+        "the inputs: Synaptic on MATLAB's saved noise trace, and the rest "
+        "run (no input).\n\n" + table(VOLT, rows)
     )
 
 
 def threshold_section(D: dict, cj: dict) -> str:
     """Returns the rheobase, threshold curve and window tables."""
-    m, p = D["matlab_results.json"], D["python_results.json"]
-    if not (m and p):
-        return not_assessed("the results files")
+    names = ["matlab_results.json", "python_results.json"]
+    names += speed_names(cj, ("matlab",))
+    if text := shown(D, names):
+        return text
+    m, p = D[names[0]], D[names[1]]
     o, t = p["own"], p["tight"]
     rh = [[k, *fmt(*(x["rheobase"][k] for x in (m, o, t)))] for k in BOTH]
     text = (
@@ -397,10 +451,7 @@ def threshold_section(D: dict, cj: dict) -> str:
         "10 ms step):\n\n"
         + table(["model", "MATLAB", "msoaxon", "msoaxon, tight tolerance"], rh)
     )
-    names = [f"matlab_speed_r{r}.json" for r in range(1, cj["rounds"] + 1)]
-    sweeps = [D[n]["sweep25"] for n in names if D[n]]
-    if not sweeps:
-        return text + not_assessed("every MATLAB speed round (its sweep)")
+    sweeps = [D[n]["sweep25"] for n in names[2:]]
     mm = {k: arr(sweeps[0][k]) for k in BOTH}
     rows = []
     for i in range(len(mm["multi"])):
@@ -410,31 +461,44 @@ def threshold_section(D: dict, cj: dict) -> str:
             row += fmt(mm[k][i], o["halving"][k][i], step, o["search"][k][i])
         rows.append([*row, *fmt(o["search"]["two_compat"][i])])
     win = [
-        [k, *fmt(width(mm[kk]), width(o["search"][k]), width(t["search"][k]))]
-        for k, kk in (("multi", "multi"), ("two", "two"), ("two_compat", "two"))
+        [lab, *fmt(width(mm[kk]), width(o["search"][k]), width(t["search"][k]))]
+        for lab, k, kk in (
+            ("multi", "multi", "multi"),
+            ("two", "two", "two"),
+            ("two, msoaxon with TwoCpt.m's gKHT", "two_compat", "two"),
+        )
     ]
-    again = max(
-        float(np.max(np.abs(arr(s[k]) - mm[k]))) for s in sweeps for k in BOTH
+    spread = max(
+        float(np.ptp([arr(s[k]) for s in sweeps], axis=0).max()) for k in BOTH
     )
     return (
         text
-        + "Threshold [nS] of an EPSG pair against the delay between the two, "
-        f"from MATLAB's sweep in the first complete round of {len(sweeps)}; "
-        f"the largest difference between MATLAB's rounds is {again:.3g} nS. "
-        "'Same search' is `halving_threshold`, the port of BinarySearch.m's "
-        "bisection on the same grid (1 nS); 'own search' is the package's, "
-        "to a relative 1e-4.\n\n"
+        + "Threshold [nS] of an EPSG pair against the delay between the two. "
+        f"MATLAB's column is its sweep in round 1 of {len(sweeps)}; the "
+        "largest spread between MATLAB's rounds (maximum minus minimum, over "
+        f"all delays and both models) is {spread:.3g} nS. 'Same search' is "
+        "`halving_threshold`, the port of BinarySearch.m's bisection on the "
+        "same grid (1 nS); 'own search' is the package's, to a relative "
+        "1e-4. 'Change at tight tolerance' is the difference between "
+        "msoaxon's same-search value and its tight-tolerance one.\n\n"
         + table(THRESH, rows)
-        + f"Coincidence window at {MARGIN:.0%} [ms], read off each curve the "
-        "same way (MATLAB's grid is 1 nS):\n\n"
+        + f"Coincidence window at {MARGIN:.0%} [ms], read off MATLAB's "
+        "curve and msoaxon's own-search curves the same way (MATLAB's grid "
+        "is 1 nS):\n\n"
         + table(
-            ["model", "MATLAB", "msoaxon, own search", "msoaxon, tight"], win
+            [
+                "model",
+                "MATLAB",
+                "msoaxon, own search",
+                "msoaxon, own search, tight tolerance",
+            ],
+            win,
         )
     )
 
 
 def err(run: dict) -> float:
-    """Largest difference of a run from its tight run, at its own steps."""
+    """Largest difference between a run and its tight run, over time."""
     keys = ("t", "soma", "axon")
     return max_diff(
         {k: run["default"][k] for k in keys}, {k: run["tight"][k] for k in keys}
@@ -443,11 +507,14 @@ def err(run: dict) -> float:
 
 def accuracy_section(D: dict, cj: dict) -> str:
     """Returns the accuracy table."""
-    m, p = D["matlab_accuracy.json"], D["python_accuracy.json"]
-    if not (m and p):
-        return not_assessed("the accuracy files")
+    names = ["matlab_accuracy.json", "python_accuracy.json"]
+    if text := shown(D, names):
+        return text
+    m, p = D[names[0]], D[names[1]]
+    pc = {c["case"]: c for c in p["cases"]}  # paired by id, never by position
     rows = []
-    for cm, cp in zip(m["cases"], p["cases"], strict=True):
+    for cm in m["cases"]:
+        cp = pc[cm["case"]]
         label = f"{cm['case']:.0f}: {cj['runs'][int(cm['case']) - 1]['stim']}"
         for model in BOTH:
             for side, r in (("MATLAB", cm[model]), ("msoaxon", cp[model])):
@@ -456,37 +523,42 @@ def accuracy_section(D: dict, cj: dict) -> str:
                     for k in ("default", "tight")
                 ]
                 rows.append([label, model, side, *fmt(err(r)), *secs])
-    head = ["input", "model", "side", "error [mV]", "time", "time, tight"]
+    head = [
+        "input",
+        "model",
+        "side",
+        "error [mV]",
+        "time of the run",
+        "time of the tight run",
+    ]
     return (
-        f"Error against the same code at a tolerance of {m['tight_tol']:g} "
-        f"(MATLAB: {m['tight_copy']}), at each run's own steps.\n\n"
+        "Error: the largest difference over time [mV] between the run and "
+        "the same code at a tolerance of "
+        f"{m['tight_tol']:g} (MATLAB: {m['tight_copy']}), on both runs' own "
+        "time points. Times: median (range) of the repeats.\n\n"
         + table(head, rows)
     )
 
 
 def speed_section(D: dict, cj: dict) -> str:
     """Returns the speed tables and notes."""
-    use = [
-        r
-        for r in range(1, cj["rounds"] + 1)
-        if D[f"matlab_speed_r{r}.json"] and D[f"python_speed_r{r}.json"]
-    ]
-    if not use:
-        return not_assessed("every speed round")
-    ms = [D[f"matlab_speed_r{r}.json"] for r in use]
-    ps = [D[f"python_speed_r{r}.json"] for r in use]
+    names = [*speed_names(cj), "matlab_results.json"]
+    if text := shown(D, names):
+        return text
+    ms = [D[n] for n in speed_names(cj, ("matlab",))]
+    ps = [D[n] for n in speed_names(cj, ("python",))]
     text = (
-        f"Rounds used, with both sides complete: {', '.join(map(str, use))}. "
-        "Medians over the rounds, with the range.\n\n"
+        f"{len(ms)} rounds. Each round's time is the median of its repeats "
+        "(a sweep is timed once per round); the table gives the median over "
+        "the rounds and, in brackets, their range. The ratio is MATLAB's "
+        "time over msoaxon's, of each round.\n\n"
     )
     rows = []
     for k, c in enumerate(cj["runs"]):
         for model in BOTH:
-            a = [r["runs"][k][model] for r in ms]
-            b = [r["runs"][k][model] for r in ps]
-            ratio = [
-                np.median(x) / np.median(y) for x, y in zip(a, b, strict=True)
-            ]
+            a = [np.median(r["runs"][k][model]) for r in ms]
+            b = [np.median(r["runs"][k][model]) for r in ps]
+            ratio = [x / y for x, y in zip(a, b, strict=True)]
             rows.append(
                 [
                     label_of(k, c),
@@ -496,13 +568,7 @@ def speed_section(D: dict, cj: dict) -> str:
                     med(ratio, 1, "×"),
                 ]
             )
-    head = [
-        "one run",
-        "model",
-        "MATLAB",
-        "msoaxon, native",
-        "MATLAB / msoaxon, per round",
-    ]
+    head = ["one run", "model", "MATLAB", "msoaxon, native", "ratio"]
     text += table(head, rows)
     rows = []
     for key, n in (("sweep5", cj["sweep_small"]), ("sweep25", cj["sweep_big"])):
@@ -510,42 +576,33 @@ def speed_section(D: dict, cj: dict) -> str:
         for w, what in (("1", "one core"), ("all", "all cores")):
             b = [r[f"halving{n}_{w}"] for r in ps]
             ratio = [x / y for x, y in zip(a, b, strict=True)]
-            name = f"{n} thresholds, BinarySearch.m's search, {what}"
+            name = f"sweep of {n} delays, both models, bisection, {what}"
             rows.append(
                 [name, med(a, 1, " s"), med(b, 1, " s"), med(ratio, 1, "×")]
             )
     for w, what in (("1", "one core"), ("all", "all cores")):
         b = [r[f"search{cj['sweep_big']}_{w}"] for r in ps]
-        name = f"{cj['sweep_big']} thresholds, msoaxon's own search, {what}"
+        name = (
+            f"sweep of {cj['sweep_big']} delays, msoaxon's own search, {what}"
+        )
         rows.append([name, "not measured", med(b, 1, " s"), "-"])
-    text += table(
-        ["sweep", "MATLAB", "msoaxon, native", "ratio, per round"], rows
-    )
+    text += table(["sweep", "MATLAB", "msoaxon, native", "ratio"], rows)
     mr = D["matlab_results.json"]
-    runs, checked = "not assessed (MATLAB's results file has gaps)", ""
-    if mr:
-        per = [mr["runs"][k] / mr["runs"]["points"] for k in BOTH]
-        runs = (
-            f"{per[0]:.1f} (45 compartments) and {per[1]:.1f} (2 compartments)"
-        )
-        small, big = cj["sweep_small"], cj["sweep_big"]
-        checked = RUNS_NOTE.format(
-            f"{mr['checked_runs']:.0f}", small, big - small
-        )
+    per = [mr["runs"][k] / mr["runs"]["points"] for k in BOTH]
+    small, big = cj["sweep_small"], cj["sweep_big"]
     notes = NOTES.format(
-        checked=checked,
+        per0=f"{per[0]:.1f}",
+        per1=f"{per[1]:.1f}",
+        checked=RUNS_NOTE.format(
+            f"{mr['checked_runs']:.0f}", small, big - small
+        ),
         first=med([r["first_call_s"] for r in ms], 1, " s"),
         imp=med([r["startup"]["import_s"] for r in ps], 1, " s"),
         run=med([r["startup"]["first_run_s"] for r in ps], 1, " s"),
         mm=med([r["peak_rss_mb"] for r in ms], 1, " MB"),
         pm=med([r["peak_rss_mb"] for r in ps], 1, " MB"),
     )
-    runs_line = (
-        "- **Model runs per threshold** (BinarySearch.m, from MATLAB's "
-        f"profiler): {runs}. msoaxon's count: not measured; native mode runs "
-        "the search inside Rust.\n"
-    )
-    return text + runs_line + notes
+    return text + notes
 
 
 def header(D: dict) -> str:
@@ -556,21 +613,23 @@ def header(D: dict) -> str:
     p = next(
         (v for k, v in D.items() if k.startswith("python_speed") and v), {}
     )
-    line = ", ".join(
-        f"{n} {x.get(k, 'not recorded')}"
-        for n, x, k in (
-            ("MATLAB", m, "matlab"), ("on", m, "cpu"),
-            ("msoaxon", p, "msoaxon"),
-            ("Python", p, "python"), ("numpy", p, "numpy"), ("on", p, "cpu"),
-            ("cores", p, "cores"), ("date", p, "date"),
-        )
-    )  # fmt: skip
-    return f"# msoaxon against the original MATLAB code\n\n{line}.\n\n"
+
+    def g(x: dict, k: str) -> Any:
+        return x.get(k, "not recorded")
+
+    return (
+        "# msoaxon against the original MATLAB code\n\n"
+        f"MATLAB {g(m, 'matlab')} on {g(m, 'cpu')}. msoaxon {g(p, 'msoaxon')}, "
+        f"Python {g(p, 'python')}, numpy {g(p, 'numpy')}, on {g(p, 'cpu')} "
+        f"({g(p, 'cores')} cores). Date of the msoaxon files: {g(p, 'date')}."
+        "\n\n"
+    )
 
 
 def build_page(d: pathlib.Path, cj: dict) -> tuple[str, bool]:
     """Returns the page and whether it is complete (no gap, no failure)."""
     D, gaps = validate(d, cj)
+    D["gaps"] = gaps  # the sections quote the gaps of the files they use
     out = []
     for title, fn in (
         ("Voltage, rest, Synaptic", voltage_section),

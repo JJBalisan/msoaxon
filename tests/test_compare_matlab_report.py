@@ -401,3 +401,82 @@ def test_workflow_rounds_pin_and_summary_before_failing():
     assert "persist-credentials: false" in w
     step = w.split("name: Write the page")[1].split("upload-artifact")[0]
     assert step.index("GITHUB_STEP_SUMMARY") < step.index("exit")
+
+
+def body_of(text: str, title: str) -> str:
+    return text.split(f"## {title}\n\n")[1].split("\n## ", maxsplit=1)[0]
+
+
+def test_spread_is_maximum_minus_minimum(tmp_path):
+    content = files()
+    for r, v in enumerate((20, 19, 21, 20, 20), 1):
+        content[f"matlab_speed_r{r}.json"]["sweep25"]["multi"][0] = float(v)
+    text, complete = page(tmp_path, content)
+    assert complete
+    assert (
+        "(maximum minus minimum, over all delays and both models) is 2 nS"
+        in text
+    )
+
+
+def test_single_run_times_are_medians_of_round_medians(tmp_path):
+    content = files()
+    for r in range(1, ROUNDS + 1):  # round medians 0.1 s, 0.1 s, 5 s, 5 s, 5 s
+        reps = [0.1] * 3 if r < 3 else [0.05, 5.0, 5.0]
+        content[f"matlab_speed_r{r}.json"]["runs"][0]["multi"] = reps
+    text, _ = page(tmp_path, content)
+    row = next(
+        r
+        for r in body_of(text, "Speed and cost").splitlines()
+        if r.startswith("| 1: EPSGpair 60, node 3 | multi")
+    )
+    assert "| 5000 (100–5000) ms |" in row  # pooling the repeats would say 100
+
+
+def test_different_accuracy_ids_show_no_accuracy_table(tmp_path):
+    content = files()
+    content["python_accuracy.json"]["cases"][0]["case"] = 2
+    text, complete = page(tmp_path, content)
+    assert not complete
+    body = body_of(text, "Accuracy for the time spent")
+    assert body.startswith("Not shown: ")
+    assert "accuracy inputs differ" in body
+    assert "| input |" not in body
+
+
+def test_accuracy_is_paired_by_id_not_position(tmp_path):
+    content = files()
+    content["python_accuracy.json"]["cases"].reverse()
+    text, complete = page(tmp_path, content)
+    assert complete
+    assert "| input |" in body_of(text, "Accuracy for the time spent")
+
+
+def test_a_section_with_a_gap_shows_only_the_gap(tmp_path):
+    content = files()
+    content["python_results.json"]["own_noise_used"] = True
+    text, complete = page(tmp_path, content)
+    assert not complete
+    for title in ("Voltage, rest, Synaptic", "Thresholds, window, rheobase"):
+        body = body_of(text, title)
+        assert body.startswith("Not shown: "), title
+        assert "python_results.json" in body
+        assert "| delay" not in body
+        assert "saved noise" not in body
+    assert "| input |" in body_of(text, "Accuracy for the time spent")
+
+
+def test_a_gap_in_a_speed_file_leaves_the_other_sections(tmp_path):
+    content = files()
+    del content["python_speed_r3.json"]
+    text, _ = page(tmp_path, content)
+    assert body_of(text, "Speed and cost").startswith("Not shown: ")
+    assert "| delay" in body_of(text, "Thresholds, window, rheobase")
+
+
+def test_a_huge_integer_is_a_gap(tmp_path):
+    content = files()
+    content["matlab_results.json"]["rheobase"]["multi"] = 10**350
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "rheobase.multi: not a finite number" in text
