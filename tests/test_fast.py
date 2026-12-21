@@ -334,6 +334,35 @@ def test_rust_rhs_follows_a_changed_python_constant(
     assert_same(_fast._build(*args)(5.1, x), before, n)
 
 
+@pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize(
+    ("module", "name", "value"),
+    [case[:3] for case in PASSED_CONSTANTS],
+    ids=[f"{m.__name__}.{n}" for m, n, *_ in PASSED_CONSTANTS],
+)
+def test_a_changed_constant_does_not_reuse_the_old_quiet_prefix(
+    monkeypatch, fresh_quiet_cache, module, name, value, model
+):
+    # the constants are read at each run, but the stored start of a run was
+    # keyed by the cell alone
+    def run():
+        if model == "two":
+            return two.two_cpt(*args)
+        return multi.mso_axon(*args, mem=mem)
+
+    args = ("EPSGpair", 5.0, 5.0, 60.0, 3, "active-full", 7.0, -66.0, 1)
+    mem = multi.membrane(-68.0)
+    before = run()
+    monkeypatch.setattr(module, name, value)
+    got = run()
+    _solve.clear_quiet_cache()
+    want = run()
+    np.testing.assert_array_equal(got[0], want[0])
+    np.testing.assert_array_equal(got[1], want[1])
+    if model == "multi":  # Two has its reversal potentials in its parameters
+        assert not np.array_equal(want[1], before[1])
+
+
 @pytest.mark.parametrize("change", ["unknown", "missing"])
 def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
     args, _ = setup("EPSGpair")

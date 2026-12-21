@@ -275,6 +275,17 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     return gating
 
 
+def _prefix_key(key: Hashable) -> bytes:
+    """A quiet prefix's key for msoaxon_core's cache.
+
+    Pickled: equal bytes for the same settings, and never for different
+    ones. `key` names the cell; the reversal potentials and Q10 factors that
+    _gating() reads from the modules at each run belong to it too.
+    """
+    constants_now = tuple(_gating().values())
+    return pickle.dumps((key, constants_now), protocol=5)
+
+
 def _set_fits(
     gating: dict[str, float], cell: 'multi.Membrane | two.TwoCptParams'
 ) -> None:
@@ -522,7 +533,7 @@ class Native:
         return functools.partial(
             self._integrator_for([0.0, t_end]).event_trials,
             quiet[1]._integrator_for([0.0, t_end]),
-            pickle.dumps(quiet[0], protocol=5),
+            _prefix_key(quiet[0]),
             np.ascontiguousarray(y0, dtype=np.float64),
             *(float(x) for x in (t_end, rtol, atol, max_step)),
             _specs(events)[0],
@@ -541,8 +552,7 @@ class Native:
 
         Computed once per (key, y0, b, tolerances) and process, in
         msoaxon_core's own cache (Integrator.quiet_prefix). `key` goes
-        there pickled: equal bytes for the same settings, and never for
-        different ones.
+        there by way of _prefix_key().
 
         Returns:
             (t, y), y shaped (n_states, len(t)) like solve_ivp's.
@@ -551,7 +561,7 @@ class Native:
             RuntimeError: If diffsol fails, as segment() does.
         """
         t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
-            pickle.dumps(key, protocol=5),
+            _prefix_key(key),
             np.ascontiguousarray(y0, dtype=np.float64),
             float(b),
             float(rtol),
