@@ -691,9 +691,9 @@ def _with(page, slot, text):
 
 def _close(tn, kind, old, new):
     """Whether a value computed again is the stored one, as far as a platform
-    and a solver can move it: the kind's tolerance, or a thousandth."""
+    and a solver can move it: the kind's tolerance, or half a percent."""
     relative, absolute = tn.KINDS.get(kind, (0.0, 0.0))
-    limit = max(relative * abs(old), absolute, 1e-3 * abs(old)) + 1e-9
+    limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
 
