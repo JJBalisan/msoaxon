@@ -656,8 +656,8 @@ uv pip install --no-index --find-links wheels msoaxon-fast
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
 (use `uv sync --inexact`). `main` is ahead of the last release and its version
 ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
-wheel of another version msoaxon warns on import and runs in exact mode, as
-without the wheel (#325). The path source stays for development: it is what
+wheel of another version, or only the old `msoaxon-fast`, msoaxon warns on
+import and runs in exact mode, as without the wheel (#325, #321). The path source stays for development: it is what
 `uv sync --extra fast` builds when you change `rust/`.
 
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build

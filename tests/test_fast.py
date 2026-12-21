@@ -987,6 +987,27 @@ def test_an_extension_of_another_version_warns_and_is_not_used(
     assert "git checkout v1.14" not in message
 
 
+def test_the_package_under_its_old_name_warns_and_is_not_used(monkeypatch):
+    """Without msoaxon-core, an old msoaxon-fast is not passed over (#321)."""
+    monkeypatch.setattr(_fast._version, "__version__", "1.15.0")
+    tried = []
+
+    def missing(name):
+        tried.append(name)
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    with pytest.warns(UserWarning) as record:
+        ext = _fast._import_ext(missing, {"msoaxon-fast": "1.14.0"}.__getitem__)
+    assert ext is None and tried == ["msoaxon_core"]
+    (message,) = [str(w.message) for w in record]
+    assert message.startswith(
+        "msoaxon 1.15.0 cannot use the installed msoaxon-fast 1.14.0: "
+        "it is now called msoaxon-core."
+    )
+    assert "uv sync --extra fast" in message
+    assert "git checkout v1.14.0" in message
+
+
 def test_workers_do_not_repeat_the_version_warning(monkeypatch):
     worker = multiprocessing.current_process()
     monkeypatch.setattr(worker, "name", "SpawnProcess-1")

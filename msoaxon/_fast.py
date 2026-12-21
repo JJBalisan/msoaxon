@@ -9,8 +9,8 @@ integrator (diffsol), so no Python is left in the time loop (Native).
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
 MSOAXON_MODE environment variable, then the default, which is "native" when
 the extension imports, else "exact" (silently when the extra is not
-installed; with a warning when it is installed but fails to load or has
-another version than msoaxon). Every
+installed; with a warning when it is installed but fails to load, has
+another version than msoaxon or its old name, msoaxon-fast). Every
 configuration of either model is ported. Asking for "fast" or "native" (by
 argument or environment) when it can't run warns and runs "exact".
 
@@ -60,7 +60,8 @@ def _import_ext(
     silently would hide a 2.7x slowdown and last-bit differences behind
     results that look fine. An extension of another version than msoaxon
     warns too and is not used: the two exchange the model's constants by
-    name, so it fails or, worse, could give wrong results (#325).
+    name, so it fails or, worse, could give wrong results (#325). So does
+    the package under its old name, msoaxon-fast, on its own (#321).
 
     Args:
         import_module: The importer (a parameter for the tests).
@@ -73,6 +74,7 @@ def _import_ext(
         ext = import_module("msoaxon_core")
     except ImportError as e:
         if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_core":
+            _warn_once(_old_name(version))
             return None
         warnings.warn(
             "msoaxon-core is installed but failed to import "
@@ -83,11 +85,28 @@ def _import_ext(
     problem = _mismatch(version)
     if problem is None:
         return ext
+    _warn_once(problem)
+    return None
+
+
+def _warn_once(problem: str | None) -> None:
+    """Warns of a problem, if any, for the caller of _import_ext."""
     # once, not from every worker: the process that started them said it. The
     # name, as parent_process() is still None while a worker loads the script
-    if multiprocessing.current_process().name == "MainProcess":
-        warnings.warn(problem, stacklevel=2)
-    return None
+    if problem and multiprocessing.current_process().name == "MainProcess":
+        warnings.warn(problem, stacklevel=3)
+
+
+def _old_name(version: Callable[[str], str]) -> str | None:
+    """Returns what to do if only msoaxon-fast is installed, or None.
+
+    That was msoaxon-core's name up to 1.14.0 (#321).
+    """
+    try:
+        theirs = version("msoaxon-fast")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    return _unusable("msoaxon-fast", theirs, "it is now called msoaxon-core")
 
 
 def _mismatch(version: Callable[[str], str]) -> str | None:
@@ -97,22 +116,26 @@ def _mismatch(version: Callable[[str], str]) -> str | None:
     metadata: the released extensions don't tell the version they were built
     as. They are installed as a whole, so theirs is not out of date.
     """
-    ours = _version.__version__
     try:
         theirs = version("msoaxon-core")
     except importlib.metadata.PackageNotFoundError:
         theirs = "of unknown version"
-    if theirs == ours:
+    if theirs == _version.__version__:
         return None
+    return _unusable("msoaxon-core", theirs, "their versions must be equal")
+
+
+def _unusable(package: str, theirs: str, why: str) -> str:
+    """Returns the warning about an installed package that cannot be used."""
     advice = "run `uv sync --extra fast` in the clone (needs cargo)"
     if re.fullmatch(r"[0-9.]+", theirs):
         advice += (
-            f", or use the msoaxon that this msoaxon-core belongs to: "
+            f", or use the msoaxon that this {package} belongs to: "
             f"`git checkout v{theirs}`, then `uv sync --inexact`"
         )
     return (
-        f"msoaxon {ours} cannot use the installed msoaxon-core {theirs}: "
-        'their versions must be equal. Running without it, in mode="exact": '
+        f"msoaxon {_version.__version__} cannot use the installed {package} "
+        f'{theirs}: {why}. Running without it, in mode="exact": '
         f"the results are right, but it is slower. To get the fast mode, "
         f"{advice}."
     )
