@@ -45,6 +45,9 @@ def test_only_a_test_that_is_slow_every_time_fails(
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     source = f"import pathlib\nimport time\n\n\n{body}"
     (tmp_path / "tests" / "test_x.py").write_text(source)
+    # a file skipped whole is in the report too, with no test to time
+    skipped = "import pytest\n\npytest.importorskip('no_such_module')\n"
+    (tmp_path / "tests" / "test_skipped.py").write_text(skipped)
 
     # CI's options are this suite's; the one above does not know them
     env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}

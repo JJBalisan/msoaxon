@@ -38,6 +38,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -48,6 +51,47 @@ jobs:
       - run: uv run pytest -q -m exact_equivalence
         env:
           MPLBACKEND: Agg
+
+  # PYTHON.md's tables against a native run of the scripts behind them, and
+  # benchmark_search.py --check (#28, exit conditions 2 and 3). It fails on a
+  # number outside the tolerance approved for it (scripts/check_published.py).
+  published:
+    if: github.ref_type != 'tag'
+    runs-on: >-
+      ${{ vars.CI_RUNNER_PUBLISHED == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
+    timeout-minutes: 45  # 7 min with two workers, and the crate's build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the pinned toolchain and the cache of test.yml's pytest-fast, which
+      # says why; the key is this job's own
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          python-version: "3.13"
+      - run: uv sync --locked --extra fast
+      # under figures/, which git ignores: the provenance of each run says
+      # whether the checkout is clean, so nothing here may make it dirty
+      - run: uv run --locked --extra fast scripts/check_published.py --out-dir figures/published
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
+      # the scripts' own output and JSON, to see what moved
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published
+          path: figures/published
+          retention-days: 14
 
   # The NeuroML export (#86) against the schema and in the EDEN simulator,
   # which compiles each model with gcc. Nowhere else: without the `neuroml`
@@ -64,12 +108,15 @@ jobs:
       ${{ vars.CI_RUNNER_NEUROML == 'ubuntu-latest' &&
       'ubuntu-latest' || 'ubuntu-24.04' }}
     container: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
-    timeout-minutes: 10  # 72 s in all on a local machine
+    timeout-minutes: 25  # 72 s on a local machine, and the crate's build
     steps:
       - run: dnf -y install gcc git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
