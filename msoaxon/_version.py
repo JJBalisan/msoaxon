@@ -4,4 +4,4 @@ Not read from the installed package's metadata: an editable install keeps the
 version of its last sync, whatever is checked out since (#325).
 """
 
-__version__ = "1.14.0.dev0"
+__version__ = "1.15.0.dev0"

@@ -1066,7 +1066,9 @@ fn find_spikes<'py>(
         reference,
         soma,
     };
-    let spikes = py.allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead));
+    let spikes = py
+        .allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead))
+        .map_err(PyValueError::new_err)?;
     let mut times = Vec::new();
     times
         .try_reserve_exact(spikes.len() * n)

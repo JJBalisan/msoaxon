@@ -133,3 +133,66 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 
 msoaxon is under the [GNU General Public License, version 3](LICENSE), and so is
 what you contribute.
+
+## Wheel build runners
+
+The five native builds use their own hosted images by default. A maintainer
+can route selected trusted builds by setting the repository variable
+`CI_RUNNER_WHEELS` to a JSON object. For example,
+
+```json
+{"linux":{"linux-x86_64":"wheel-pc"}}
+```
+
+requires a runner labelled `self-hosted`, `Linux`, `X64` and `wheel-pc` for
+that target alone. Ensure the runner is available and has the required
+toolchain before enabling it. The other four builds stay on their native
+hosted images. Delete the variable to restore all hosted defaults.
+
+| OS group | Wheel keys |
+| --- | --- |
+| linux | linux-x86_64, linux-aarch64 |
+| macos | macos-arm64, macos-x86_64 |
+| windows | windows-x86_64 |
+
+Each value is a custom label of 1 to 63 ASCII letters, digits, dots,
+underscores or hyphens, starting with a letter or digit. Built-in OS,
+architecture and self-hosted labels are reserved. The entire map must fit
+in 2,048 UTF-8 bytes. A hosted Ubuntu job validates the whole map before
+scheduling any native builds. Duplicate keys, unknown groups and mismatched
+targets fail planning. Keep the caller matrices and the platform table in
+`.github/wheel_runners.py` in sync when changing an image or target.
+
+Only pushes, scheduled runs and manual runs on main or a v-prefixed tag
+use the map. Pull requests and other branches ignore it. This setting
+does not change repository runner access policies or other workflows.
+
+## Hosted Ubuntu jobs
+
+The following jobs default to GitHub's Ubuntu 24.04 image. To test a new
+hosted image, set only the relevant repository variable to `ubuntu-latest`.
+Any other value uses Ubuntu 24.04. Delete the variable to roll back.
+
+| Variable | Job |
+| --- | --- |
+| `CI_RUNNER_CHANGES` | Main wheel change detection |
+| `CI_RUNNER_EXACT` | Nightly exact equivalence |
+| `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
+| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13 |
+
+These settings cannot select a self-hosted runner. Check the runner image
+in the job log and the results before keeping an override. The latest label
+can move between Ubuntu releases.
+
+### Parity fixtures
+
+Keep `CI_RUNNER_PARITY` unset for the Ubuntu 24.04 reference. Pull requests
+touching parity generation also run the other hosted label and compare all
+four result groups exactly on the same commit and run. The separate
+`parity-review-only` artifact retains the candidate and its provenance,
+including on comparison failure. Never promote that artifact.
+
+Before selecting `ubuntu-latest`, verify P1 through P4 and compare ImageOS
+and ImageVersion in both job summaries. Matching images do not demonstrate
+cross-image parity. An alternate reference must match fresh Ubuntu 24.04
+results before upload. Clear the variable to restore the original reference job.
