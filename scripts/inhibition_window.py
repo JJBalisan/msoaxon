@@ -154,7 +154,7 @@ def noisy_check(
     cfgs: dict[str, msoaxon.Multi | msoaxon.Two],
     jobs: dict[tuple[str, float | None], futures.Future],
     dts: tuple[float, ...],
-) -> dict[str, float]:
+) -> dict[str, Any]:
     """Checks window_edges against noisy trials (two-compartment, one dt_inh).
 
     Trials jitter each EPSG's onset by 5 us and the amplitude by 1% (as in
@@ -171,17 +171,20 @@ def noisy_check(
 
     Returns:
         dict(dt_inh, peak, width, centre, centroid, lo, hi from
-        measure.curve_summary [ms], window_width, window_lo [ms]).
+        measure.curve_summary [ms], window_width, window_lo [ms], and
+        the curve itself: delays [ms], probability and n_trials, which
+        scripts/check_published.py takes the counts from).
     """
     name = "2-cpt, TwoCpt.m, KLT present"
     dt = -0.2 if -0.2 in dts else dts[0]
     lo, hi, best, th0 = jobs[name, dt].result()
     delays = np.round(np.arange(-0.4, 0.4001, 0.04 if not a.quick else 0.1), 3)
+    n_trials = a.trials if not a.quick else 4
     prob = coincidence.spike_probability(
         cfgs[name],
         delays,
         (1 + MARGIN) * th0,
-        n_trials=a.trials if not a.quick else 4,
+        n_trials=n_trials,
         amp_cv=0.01,
         jitter=0.005,
         inh_jitter=0.0,
@@ -202,6 +205,9 @@ def noisy_check(
         **s._asdict(),
         "window_width": hi - lo,
         "window_lo": lo,
+        "delays": [float(d) for d in delays],
+        "probability": [float(p) for p in prob],
+        "n_trials": n_trials,
     }
 
 

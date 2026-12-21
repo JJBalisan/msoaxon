@@ -150,6 +150,7 @@ def instrument(stats: dict[str, float], check: bool) -> None:
                 False,
             )
             n, ms = stats["runs"], stats["sim_ms"]
+            stats["decisions"] += 1
             if spikes(*a, **kw) != answer:
                 stats["mismatches"] += 1
             stats["runs"], stats["sim_ms"] = (
@@ -170,6 +171,7 @@ def instrument(stats: dict[str, float], check: bool) -> None:
             saved = _dispatch.STOP_WHEN_SETTLED
             _dispatch.STOP_WHEN_SETTLED = False
             n, ms = stats["runs"], stats["sim_ms"]
+            stats["decisions"] += 1
             try:
                 if response(*a, **kw)[0] != answer[0]:
                     stats["mismatches"] += 1
@@ -255,9 +257,10 @@ def main() -> None:
             "mismatches": int(
                 stats["mismatches"] - before.get("mismatches", 0)
             ),
+            "decisions": int(stats["decisions"] - before.get("decisions", 0)),
         }
         rows.append(row)
-        for k in ("runs", "sim_ms", "wall_s", "mismatches"):
+        for k in ("runs", "sim_ms", "wall_s", "mismatches", "decisions"):
             by_stim[stim][k] += row[k]
         print(
             f"{name:38s} runs {row['runs']:4d}  sim {row['sim_ms']:8.1f} ms  "
@@ -276,13 +279,18 @@ def main() -> None:
         )
     total = {
         k: sum(r[k] for r in rows)
-        for k in ("runs", "sim_ms", "wall_s", "mismatches")
+        for k in ("runs", "sim_ms", "wall_s", "mismatches", "decisions")
     }
     print(
         f"  {'total':15s} runs {total['runs']:4d}  "
         f"sim {total['sim_ms']:9.1f} ms  "
         f"wall {total['wall_s']:7.2f} s"
-        + (f"  mismatches {total['mismatches']}" if a.check else "")
+        + (
+            f"  mismatches {total['mismatches']} of "
+            f"{total['decisions']} decisions"
+            if a.check
+            else ""
+        )
     )
     method = "full runs" if a.no_settled_stop else "settled stop"
     tag = method.replace(" ", "-") + f"_tol{a.rel_tol:g}"
