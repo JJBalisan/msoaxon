@@ -76,12 +76,14 @@ def replace(monkeypatch):
     """Puts response(amp, delay) -> (spiked, peak) in place of the model.
 
     The amplitude and the delay are those of the last two events, or of the
-    pair, or the step's or sine's current. Give the response a third argument
-    to receive gNa2.
+    pair, or the step's or sine's current; a train's or sine's delay is its
+    period. Give the response a third argument to receive gNa2.
     """
 
     def install(response):
         def read(stim, start, stop, amp, syn):
+            if stim == "sine":
+                return amp, 1e3 / syn.f
             if stim != "Events":
                 return amp, stop - start
             first, last = syn.events[-2:]
@@ -266,9 +268,12 @@ def fires_within(*ranges):
 
 
 def two_best(low, high):
-    """Two dips: `low` nS at -0.25 ms and `high` at 0.2."""
+    """Two dips: `low` nS at -0.233 ms and `high` at 0.217.
+
+    Neither is a delay that lowest_threshold tries first (every 0.05 ms).
+    """
     return lambda d: min(
-        low + 400 * (d + 0.25) ** 2, high + 400 * (d - 0.2) ** 2
+        low + 400 * (d + 0.233) ** 2, high + 400 * (d - 0.217) ** 2
     )
 
 
@@ -331,9 +336,9 @@ def test_every_search_of_a_window(name, case, replace):
 
 # where the threshold is lowest, and there
 BEST = {
-    "two best delays, the later": (two_best(50, 48), (0.2, 48)),
-    "two best delays, the earlier": (two_best(48, 50), (-0.25, 48)),
-    "two best delays, nearly equal": (two_best(48, 48.02), (-0.25, 48)),
+    "two best delays, the later": (two_best(50, 48), (0.217, 48)),
+    "two best delays, the earlier": (two_best(48, 50), (-0.233, 48)),
+    "two best delays, nearly equal": (two_best(48, 48.2), (-0.233, 48)),
     "nothing fires": (lambda _d: math.inf, (math.nan, math.inf)),
 }
 
@@ -347,6 +352,56 @@ def test_the_best_of_two_delays(case, tol, replace):
     # 400 nS/ms^2: within tol of the lowest is within 4e-3 ms
     assert got.delay == pytest.approx(delay, abs=5e-3, nan_ok=True)
     assert got.threshold == pytest.approx(lowest, rel=2e-4)
+
+
+def test_every_number_of_a_window_with_two_dips(replace):
+    # at 1.5 times 48 nS the two dips make one window
+    replace(by_delay(two_best(50, 48)))
+    got = C.coincidence_window_edges(CELL, 0.5, events=source, delay_tol=1e-6)
+    assert got.th0 == pytest.approx(48, rel=2e-4)
+    assert got.best == pytest.approx(0.217, abs=5e-3)
+    assert got.lo == pytest.approx(-0.233 - (22 / 400) ** 0.5, abs=5e-5)
+    assert got.hi == pytest.approx(0.217 + (24 / 400) ** 0.5, abs=5e-5)
+
+
+# --- each point of a curve gets its own search -------------------------------
+
+
+def test_a_curve_over_the_delay(replace):
+    delays = [0.3, 0.0, 0.15]
+    replace(by_delay(lambda d: 40 + 50 * d))
+    got = C.coincident_threshold_curve(CELL, delays, workers=1)
+    assert got == pytest.approx([55, 40, 47.5], rel=1e-4)
+
+
+def test_a_curve_over_the_prepulse(monkeypatch):
+    def search(_model, _stim, _start, _stop, amp, *rest, **_kw):
+        them = rest[4].events
+        limit = 40 + 10 * (them[-2].t - them[0].t)
+        return Native(lambda x, _: (x >= limit, approach(x, limit)), amp, 0.0)
+
+    monkeypatch.setattr(_dispatch, "search", search)
+    got = C.prepulse_coincident_thresholds(CELL, (-1.0, -0.4), workers=1)
+    assert got.th0 == pytest.approx(40, rel=1e-4)
+    assert got.thresholds == pytest.approx([50, 44], rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    "scan", [Q.spike_resonance_scan, Q.epsg_resonance_scan]
+)
+def test_a_curve_over_the_frequency(scan, replace):
+    def limit(f):
+        return 500 + (f - 230) ** 2 / 100
+
+    replace(by_delay(lambda period: limit(1e3 / period)))
+    got = scan(CELL, freqs=(100.0, 200.0, 300.0), workers=1)
+    wanted = [limit(f) for f in got.freqs]
+    assert got.thresholds == pytest.approx(wanted, rel=1e-4)
+    # flat there: the tolerance of a threshold is 2 Hz
+    assert got.f_best == pytest.approx(230, abs=5)
+    assert got.threshold == pytest.approx(min(wanted), rel=1e-4)
+    assert got.dip == pytest.approx(limit(100) / min(wanted), rel=2e-4)
+    assert (got.resonant, got.at_edge) == (True, False)
 
 
 # --- the two searches with rules of their own --------------------------------
