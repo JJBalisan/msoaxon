@@ -1773,7 +1773,9 @@ def spike_height(
     )
     axon = _dispatch.axon_column(model, node)
     height = float((x[:, axon] - x[:, 0]).max())
-    _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
+    # not if another thread changed the cell or a constant during the runs
+    if key == _height_key(model, node, v0, epsg_tau, model_kw, **site):
+        _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
     return height
 
 
