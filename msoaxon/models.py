@@ -104,11 +104,13 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
+    _contents: tuple[Any, ...],
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
     The build itself is silent: _args warns on every use of the cell, also
-    when the membrane comes from the cache (#317).
+    when the membrane comes from the cache (#317). `_contents` is morph's
+    (multi._contents): a subclass's own == may go by less (#322).
     """
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
     return mem, multi._unstable_rest(mem)
@@ -134,7 +136,10 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            kw["mem"], unstable = _membrane(cell.v0, cell.morph, cell.membrane)
+            contents = multi._contents(cell.morph or multi.LUMPED)
+            kw["mem"], unstable = _membrane(
+                cell.v0, cell.morph, cell.membrane, contents
+            )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for
