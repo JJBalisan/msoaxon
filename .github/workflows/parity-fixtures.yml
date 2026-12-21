@@ -72,6 +72,7 @@ jobs:
           name: parity-review-only
           path: review
       - name: Require exact parity between images
+        id: parity
         if: needs.compare.result == 'success'
         run: python3 -I .github/check_parity_image.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -80,9 +81,11 @@ jobs:
           path: parity_fixtures.json
           if-no-files-found: error
       # the candidate of a failed comparison, for review only: never
-      # promote it (CONTRIBUTING.md, "Parity fixtures")
+      # promote it (CONTRIBUTING.md, "Parity fixtures"). Only when the
+      # comparison failed: after a failed setup or generation the file
+      # would not be a candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() && steps.parity.outcome == 'failure'
         with:
           name: parity-review-only-rejected
           path: parity_fixtures.json
