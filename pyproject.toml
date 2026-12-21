@@ -38,7 +38,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["msoaxon"]
 
-# The source package: no MATLAB files, prototypes, crate or workflows. Hatchling
+# The source package: no 2019 MATLAB files, prototypes, crate or workflows. Hatchling
 # adds pyproject.toml, the licence and .gitignore itself. By kind of file, so
 # that a local one is not packed; the sdist job of wheels.yml compares the list
 # with git's.
@@ -48,6 +48,9 @@ include = [
   "/msoaxon/data/*.json",
   "/msoaxon/msoaxon.mplstyle",
   "/scripts/*.py",
+  "/scripts/compare_matlab/*.py",
+  "/scripts/compare_matlab/*.m",
+  "/scripts/compare_matlab/cases.json",
   "/tests/**/*.py",
   "/tests/**/*.json",
   "/README.md",
