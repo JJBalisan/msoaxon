@@ -779,7 +779,6 @@ def threshold_curve(
 
 
 @_deprecate.renamed("coincidence.threshold_curve_width")
-@_checks.no_mode
 def half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
@@ -814,7 +813,6 @@ def half_width(
             not finite, delays is empty or falls anywhere, or thresholds
             is not one value per delay. Thresholds and margin may be inf.
     """
-    _fast.check_environment()
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)

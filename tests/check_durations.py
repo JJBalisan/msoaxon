@@ -37,9 +37,17 @@ def node_id(case: ET.Element) -> str:
 
 
 def durations(junit: pathlib.Path) -> dict[str, float]:
-    """Returns the seconds each test of a run took."""
+    """Returns the seconds each test of a run took.
+
+    A file that is skipped whole is a testcase without a classname: it has
+    no test to time.
+    """
     cases = ET.parse(junit).iter("testcase")  # noqa: S314  (pytest wrote it)
-    return {node_id(c): float(c.attrib["time"]) for c in cases}
+    return {
+        node_id(c): float(c.attrib["time"])
+        for c in cases
+        if c.attrib["classname"] or c.find("skipped") is None
+    }
 
 
 def alone(test: str) -> float:

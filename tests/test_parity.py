@@ -10,11 +10,10 @@ scripts/parity.py wrote (tests/parity_fixtures.json, generated only by the
 "parity fixtures" workflow on ubuntu-24.04, Q4; P2 to P4 came from msoaxon
 1.x's exact mode and stay as they are, #321). The run checked against
 them is the port; TOLERANCES is D8's table. They are
-slow, need the fast extra, and skip while no fixtures are committed.
+slow, and skip while no fixtures are committed.
 
-The port test needs the fast extra:
+The port test alone:
 
-    uv sync --extra fast
     uv run pytest tests/test_parity.py -n 0 -rxXs
 """
 
