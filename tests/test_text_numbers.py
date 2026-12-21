@@ -689,10 +689,16 @@ def _with(page, slot, text):
     return page[: slot[3]] + text + page[slot[4] :]
 
 
+# a window moves by up to 0.3 us between platforms ("Native mode"), which is
+# 0.2 points of the 0.5% windows' change against another
+PLATFORM = {"% us": 0.3}
+
+
 def _close(tn, kind, old, new):
     """Whether a value computed again is the stored one, as far as a platform
     and a solver can move it: the kind's tolerance, or half a percent."""
     relative, absolute = tn.KINDS.get(kind, (0.0, 0.0))
+    absolute = max(absolute, PLATFORM.get(kind, 0.0))
     limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
