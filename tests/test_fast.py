@@ -361,6 +361,44 @@ def test_a_changed_constant_does_not_reuse_the_old_quiet_prefix(
         assert not np.array_equal(want[1], before[1])
 
 
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_a_quiet_prefix_is_kept_under_the_constants_it_was_built_with(
+    monkeypatch, fresh_quiet_cache, model
+):
+    # as a change by another thread, between the build and the first segment
+    build = f"build_{'native' if model == 'multi' else 'two_native'}"
+    real = getattr(_fast, build)
+
+    def run():
+        args = ("EPSGpair", 5.0, 5.0, 60.0, 3, "active-full", 7.0, -66.0, 1)
+        if model == "two":
+            return two.two_cpt(*args)
+        return multi.mso_axon(*args, mem=mem)
+
+    def then_change(*args):
+        built = real(*args)
+        if args[0] == "none":  # the prefix's own equations
+            monkeypatch.setattr(constants, "_P_TEMP", 0.5)
+        return built
+
+    def spy(key, gating):
+        keyed.append(gating["taup_temp"])
+        return real_key(key, gating)
+
+    mem = multi.membrane(-68.0)
+    keyed, real_key, built_with = [], _fast._prefix_key, constants._P_TEMP
+    with monkeypatch.context() as m:
+        m.setattr(_fast, build, then_change)
+        m.setattr(_fast, "_prefix_key", spy)
+        run()
+    # the key itself: two_cpt's start is at rest, the same for any _P_TEMP
+    assert set(keyed) == {built_with} != {constants._P_TEMP}
+    got = run()
+    _solve.clear_quiet_cache()
+    want = run()
+    np.testing.assert_array_equal(got[1], want[1])
+
+
 @pytest.mark.parametrize("change", ["unknown", "missing"])
 def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
     args, _ = setup("EPSGpair")
