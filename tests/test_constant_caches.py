@@ -222,8 +222,13 @@ def test_every_constant_is_digested():
                 _watch._named(name, attr, value)  # raises if it is not
 
 
-def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch):
-    monkeypatch.setattr(multi, "_NEW_THING", object(), raising=False)
+@pytest.mark.parametrize(
+    "value",
+    [object(), np.ma.masked_array([1.0, 2.0], mask=[False, True])],
+    ids=["object", "masked array"],
+)
+def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch, value):
+    monkeypatch.setattr(multi, "_NEW_THING", value, raising=False)
     with pytest.raises(TypeError, match="msoaxon.multi._NEW_THING"):
         _watch.key()
 
@@ -241,12 +246,13 @@ def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch):
 def test_containers_count_in_the_key(fresh, monkeypatch, first, then):
     monkeypatch.setattr(multi, "_AXON_LABELS", first)
     before = _watch.key()
-    cell = Multi(membrane={"rebalance_rest": True})
+    # at -65 mV the axon's rest differs from the soma's, so the labels count
+    cell = Multi(v0=-65.0, membrane={"rebalance_rest": True})
     if isinstance(then, list):  # the review's case: the axon's rest moves
         cached = membrane_of(cell)
     monkeypatch.setattr(multi, "_AXON_LABELS", then)
     assert _watch.key() != before
     if isinstance(then, list):
         now = membrane_of(cell)
-        assert now is not cached
-        assert same(now, multi._silent_membrane(-68.0, rebalance_rest=True))
+        assert not same(now, cached)
+        assert same(now, multi._silent_membrane(-65.0, rebalance_rest=True))

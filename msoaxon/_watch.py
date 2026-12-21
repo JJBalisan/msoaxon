@@ -128,7 +128,7 @@ def _plain(value: Any) -> Any:  # noqa: C901, PLR0911  (one return per kind)
         return value
     if isinstance(value, np.generic):
         return value.item()
-    if isinstance(value, np.ndarray):
+    if type(value) is np.ndarray:  # a subclass (np.ma, ...) is an error
         if value.dtype.hasobject:
             return ("objects", value.shape, _plain(value.tolist()))
         return ("array", value.dtype.str, value.shape, value.tobytes())
