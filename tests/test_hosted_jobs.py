@@ -15,6 +15,7 @@ WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
         ("nightly", "neuroml", "NEUROML"),
         ("nightly", "native-pythons", "NATIVE"),
         ("nightly", "random-searches", "NATIVE"),
+        ("nightly", "published", "PUBLISHED"),
     ],
 )
 def test_hosted_image_allowlist(workflow, job, setting):
