@@ -645,7 +645,7 @@ def _plain(value: Any) -> Any:
     or a tuple, at any depth, is a tuple too. Anything else is returned as
     it is.
     """
-    if isinstance(value, Iterator | list | tuple):
+    if isinstance(value, Iterator | list | tuple) or _is_objects(value):
         return _no_iterators(value)
     if isinstance(value, np.floating):  # longdouble's item() is itself
         return float(value)
@@ -656,12 +656,21 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _is_objects(value: Any) -> bool:
+    """Whether value is a numpy array of Python objects."""
+    return isinstance(value, np.ndarray) and value.dtype.hasobject
+
+
 def _no_iterators(value: Any) -> Any:
     """Returns value with every iterator in it, at any depth, as a tuple.
+
+    An array of objects is a tuple too, of its items (as lists: tolist()).
 
     A list or tuple keeps its type, and is value itself if nothing in it
     changes.
     """
+    if _is_objects(value):  # numpy's container of anything: as a tuple
+        value = iter(value.tolist())
     if isinstance(value, Iterator):
         return tuple(map(_no_iterators, value))
     if not isinstance(value, list | tuple):
@@ -1247,6 +1256,8 @@ def _owned(value: Any) -> Any:
     A list as a tuple, an array as a read-only copy of its own, so that a
     change to what was given changes neither.
     """
+    if _is_objects(value):
+        return tuple(map(_owned, value.tolist()))
     if isinstance(value, np.ndarray):
         return np.ndarray(value.shape, value.dtype, value.tobytes())
     if type(value) in (list, tuple):
