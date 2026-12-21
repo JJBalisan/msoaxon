@@ -2460,24 +2460,25 @@ def mso_axon(
     Args:
         stim_type: One of MSO_STIM_TYPES. What `start`, `stop` and `I`
             mean depends on it:
-            step, sine: current [pA] on from start to stop (step always
-                into the soma);
-            ramp: rises from 0 at start to I [pA] at stop, then off;
-            ramp2: rises with slope I/(stop - start) from start, then
-                holds at I [pA];
-            EPSG: peak conductance [nS] of the unitary EPSG waveform,
-                onset at start (in this model it is also cut off at
-                stop);
-            EPSGpair: two EPSGs at input_node, onsets at start and stop;
-            EPSGbilateral: first EPSG at input_node at start, second at
-                input_node2 at stop;
-            Synaptic, SynapticPair: I is ignored; the conductance comes
-                from `syn`, applied from start to stop;
-            Events: the event list in `syn.events` (synaptic.Event: any
-                number of EPSG-shaped conductances, each with its own
-                onset, compartment, peak, kinetics and reversal, never
-                cut off); I scales every peak (1.0 uses them as given);
-                start, stop and input_node are ignored.
+
+            - step, sine: current [pA] on from start to stop (step always
+              into the soma);
+            - ramp: rises from 0 at start to I [pA] at stop, then off;
+            - ramp2: rises with slope I/(stop - start) from start, then
+              holds at I [pA];
+            - EPSG: peak conductance [nS] of the unitary EPSG waveform,
+              onset at start (in this model it is also cut off at
+              stop);
+            - EPSGpair: two EPSGs at input_node, onsets at start and stop;
+            - EPSGbilateral: first EPSG at input_node at start, second at
+              input_node2 at stop;
+            - Synaptic, SynapticPair: I is ignored; the conductance comes
+              from `syn`, applied from start to stop;
+            - Events: the event list in `syn.events` (synaptic.Event: any
+              number of EPSG-shaped conductances, each with its own
+              onset, compartment, peak, kinetics and reversal, never
+              cut off); I scales every peak (1.0 uses them as given);
+              start, stop and input_node are ignored.
         start: See stim_type [ms].
         stop: See stim_type [ms].
         I: See stim_type.
