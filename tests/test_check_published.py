@@ -138,13 +138,18 @@ def exits(check, args):
 def run(check, monkeypatch, tmp_path):
     """Returns a function that runs main() on made-up results."""
 
-    def call(tables, saved, page=None, flips=0, counts=None, exact=None):
+    def call(
+        tables, saved, page=None, flips=0, counts=None, exact=None, decisions=9
+    ):
         if page is not None:
             monkeypatch.setattr(check, "REPO", tmp_path)
             (tmp_path / "PYTHON.md").write_text(page, encoding="utf-8")
         reference = tmp_path / "counts.json"
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
-        saved = saved | {"benchmark_search": {"total": {"mismatches": flips}}}
+        total = {"mismatches": flips, "decisions": decisions}
+        saved = saved | {"benchmark_search": {"total": total}}
+        saved_run = {"mode": "native", "effective": "native"}
+        monkeypatch.setattr(check, "read_provenance", lambda *_: saved_run)
         monkeypatch.setenv("MSOAXON_MODE", "native")  # main sets it: undo that
         monkeypatch.setattr(check, "COUNTS", reference)
         monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
@@ -379,8 +384,28 @@ def test_results_of_another_mode_are_refused(check, run):
     assert run([], saved) == "not from native mode: axon_geometry (exact)"
 
 
+def save_run(out, name, **kw):
+    """What run_scripts saves beside a run, with these fields changed."""
+    found = {
+        "mode": "exact",
+        "effective": "exact",
+        "commit": "c" * 40,
+        "main": "d" * 40,
+        "dirty": False,
+        "platform": "p",
+        "python": "3",
+        "versions": {},
+    } | kw
+    (out / name).mkdir(exist_ok=True)
+    (out / name / "provenance.json").write_text(
+        json.dumps(found), encoding="utf-8"
+    )
+
+
 def test_counts_are_only_recorded_from_exact_mode(check, monkeypatch, tmp_path):
     results = {"event_protocols": {"mode": "native"}, "initiation_site": {}}
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
     monkeypatch.setattr(check, "COUNTS", tmp_path / "counts.json")
     monkeypatch.setattr(check, "load", lambda *_: results)
     monkeypatch.setattr(check, "counts", lambda _: {"a": [1]})
@@ -392,3 +417,118 @@ def test_counts_are_only_recorded_from_exact_mode(check, monkeypatch, tmp_path):
     saved = json.loads(check.COUNTS.read_text(encoding="utf-8"))
     assert saved["counts"] == {"a": [1]}
     assert saved["provenance"]["mode"] == "exact"
+
+
+def record(check, monkeypatch, tmp_path):
+    """The exit of --record-counts --reuse on what tmp_path holds."""
+    results = {"event_protocols": {"mode": "exact"}, "initiation_site": {}}
+    monkeypatch.setattr(check, "COUNTS", tmp_path / "counts.json")
+    monkeypatch.setattr(check, "load", lambda *_: results)
+    monkeypatch.setattr(check, "counts", lambda _: {"a": [1]})
+    args = ["--record-counts", "--reuse", "--out-dir", str(tmp_path)]
+    return exits(check, args)
+
+
+def test_a_native_initiation_site_is_not_a_baseline(
+    check, monkeypatch, tmp_path
+):
+    # initiation_site.py saves no mode of its own
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
+    save_run(tmp_path, "initiation_site", mode="native", effective="native")
+    message = record(check, monkeypatch, tmp_path)
+    assert message == "not from exact mode: initiation_site (native)"
+    assert not check.COUNTS.exists()
+
+
+def test_a_run_without_provenance_is_not_recorded(check, monkeypatch, tmp_path):
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
+    (tmp_path / "coincidence_window" / "provenance.json").unlink()
+    message = record(check, monkeypatch, tmp_path)
+    assert "coincidence_window (no provenance.json)" in message
+    assert not check.COUNTS.exists()
+
+
+def test_a_run_that_fell_back_is_not_recorded(check, monkeypatch, tmp_path):
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
+    save_run(tmp_path, "inhibition_window", effective="native")
+    assert "inhibition_window (native)" in record(check, monkeypatch, tmp_path)
+
+
+def test_a_run_outside_counted_is_checked_for_its_mode(
+    check, monkeypatch, tmp_path
+):
+    # resonance.py saves no mode of its own
+    for name in check.SCRIPTS:
+        save_run(tmp_path, name, mode="native", effective="native")
+    save_run(tmp_path, "resonance", mode="native", effective="exact")
+    reference = tmp_path / "counts.json"
+    reference.write_text(json.dumps({"counts": {}}))
+    saved = {"benchmark_search": {"total": {"mismatches": 0, "decisions": 1}}}
+    monkeypatch.setenv("MSOAXON_MODE", "native")
+    monkeypatch.setattr(check, "COUNTS", reference)
+    monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
+    monkeypatch.setattr(check, "load", lambda _: saved)
+    monkeypatch.setattr(check, "counts", lambda _: {})
+    monkeypatch.setattr(check, "TABLES", [])
+    monkeypatch.setattr(check, "REPO", tmp_path)
+    (tmp_path / "PYTHON.md").write_text("", encoding="utf-8")
+    args = ["--reuse", "--out-dir", str(tmp_path)]
+    assert exits(check, args) == "not from native mode: resonance (exact)"
+
+
+def test_the_counts_keep_the_provenance_of_each_run(
+    check, monkeypatch, tmp_path
+):
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
+    save_run(tmp_path, "inhibition_window", commit="e" * 40, basis="why")
+    assert record(check, monkeypatch, tmp_path) == 0
+    saved = json.loads(check.COUNTS.read_text(encoding="utf-8"))
+    runs = saved["provenance"]["runs"]
+    assert set(runs) == set(check.COUNTED)
+    assert runs["inhibition_window"]["commit"] == "e" * 40
+    assert runs["inhibition_window"]["basis"] == "why"
+    assert runs["jing_deprivation"]["commit"] == "c" * 40
+    assert runs["jing_deprivation"]["main"] == "d" * 40
+
+
+def test_a_run_from_a_dirty_checkout_is_not_recorded(
+    check, monkeypatch, tmp_path
+):
+    for name in check.COUNTED:
+        save_run(tmp_path, name)
+    save_run(tmp_path, "event_protocols", dirty=True)
+    assert "event_protocols" in record(check, monkeypatch, tmp_path)
+
+
+def test_run_scripts_saves_the_mode_each_run_got(check, monkeypatch, tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "good.py").write_text("print('fine')")
+    monkeypatch.setattr(check, "REPO", tmp_path)
+    monkeypatch.setattr(check, "SCRIPTS", {"good": ["good.py"]})
+    monkeypatch.setattr(check._fast, "effective", lambda _: "exact")
+    assert check.run_scripts(tmp_path, ["good"], "native") == []
+    saved = check.read_provenance(tmp_path, "good")
+    assert (saved["mode"], saved["effective"]) == ("native", "exact")
+    assert check.wrong_modes(tmp_path, ["good"], "native") == ["good (exact)"]
+    assert check.wrong_modes(tmp_path, ["none"], "native") == [
+        "none (no provenance.json)"
+    ]
+
+
+def test_the_inhibition_check_counts_every_delay(check):
+    x = {"n_trials": 30, "width": 0.1, "centre": 0.0, "centroid": 0.0}
+    one = check.inhibition_counts(x | {"probability": [0.0, 0.5, 1.0, 0.1]})
+    two = check.inhibition_counts(x | {"probability": [0.0, 0.5, 1.0, 0.0]})
+    assert one[0] == [0, 15, 30, 3]
+    assert one != two  # a count in the tail, where peak and width do not move
+
+
+def test_a_decision_check_that_compared_nothing_fails(check, run):
+    assert run([], {}, decisions=5) == 0
+    assert run([], {}, decisions=0) == (
+        "benchmark_search.py --check compared no decisions"
+    )

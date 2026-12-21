@@ -258,6 +258,17 @@ def whole(x: float) -> int:
     return round(x)
 
 
+def inhibition_counts(x: dict[str, Any]) -> list[Any]:
+    """The counts of inhibition_window.py's noisy check and its curve [ms].
+
+    That is the count at every delay, then the width, centre and centroid.
+    """
+    return [
+        [whole(x["n_trials"] * p) for p in x["probability"]],
+        *(round(x[k], 9) for k in ("width", "centre", "centroid")),
+    ]
+
+
 def counts(r: Results) -> dict[str, Any]:
     """Every spike count and site at fixed seeds behind the tables."""
     out: dict[str, Any] = {}
@@ -291,11 +302,9 @@ def counts(r: Results) -> dict[str, Any]:
             whole(x["n_trials"] * p) for p in x["probability"]
         ]
     # the count at every delay, then the three numbers of the curve
-    x = r["inhibition_window"]["noisy_check"]
-    out["inhibition_window, noisy_check"] = [
-        [whole(x["n_trials"] * p) for p in x["probability"]],
-        *(round(x[k], 9) for k in ("width", "centre", "centroid")),
-    ]
+    out["inhibition_window, noisy_check"] = inhibition_counts(
+        r["inhibition_window"]["noisy_check"]
+    )
     for run in ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7"):
         for section in ("lehnert", "ld"):
             for x in r[run][section]:

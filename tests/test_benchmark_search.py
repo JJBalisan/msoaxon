@@ -146,6 +146,7 @@ def test_check_passes_agreeing_model(instrumented):
     assert _spikes_decision() is True
     assert stats["mismatches"] == 0
     assert stats["runs"] == 2
+    assert stats["decisions"] == 2  # both were compared: check_published.py
 
 
 def test_check_compares_spike_flag_not_peak(instrumented):
