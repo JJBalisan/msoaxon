@@ -1,0 +1,16 @@
+Shortened copies of the object lists (objects.inv) that these projects publish
+with their documentation. They hold names and addresses only, and the website
+build uses them when a site is down. docs/renew_inventories.py makes them.
+
+python.inv  https://docs.python.org/3/objects.inv
+            Copyright Python Software Foundation. PSF License Version 2:
+            https://docs.python.org/3/license.html
+numpy.inv   https://numpy.org/doc/stable/objects.inv
+            Copyright NumPy Developers. BSD 3-Clause License:
+            https://numpy.org/doc/stable/license.html
+scipy.inv   https://docs.scipy.org/doc/scipy/objects.inv
+            Copyright SciPy Developers. BSD 3-Clause License:
+            https://github.com/scipy/scipy/blob/main/LICENSE.txt
+
+Changed here: only the py:class, py:function, py:exception and py:module
+entries are kept.
