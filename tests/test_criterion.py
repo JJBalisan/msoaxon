@@ -10,7 +10,6 @@ import pytest
 from msoaxon import (
     _bisect,
     _dispatch,
-    _fast,
     coincidence,
     multi,
     somatic,
@@ -246,16 +245,18 @@ RUNS = {
 def test_search_run_counts_at_both_criteria(monkeypatch, config):
     v0 = -68.0 if config == "two" else two.GOLDWYN_2019["v0"]
     kw = GOLDWYN_KW if config == "goldwyn" else {}
-    # the same search from Python, where its runs can be counted: the crate
-    # makes the same probes (test_searches.py)
-    monkeypatch.delattr(_fast.Native, "search")
     counts = []
     run_model = _dispatch.run_model
 
     def counted(*args, **kwargs):
-        # the cell's one check before a search (#280) is no run
-        counts[-1] += kwargs.get("_decide") != "search"
-        return run_model(*args, **kwargs)
+        out = run_model(*args, **kwargs)
+        if kwargs.get("_decide") == "search":
+            # The cell's one check before a search (#280) is no run. None:
+            # search from Python, where the runs can be counted (the crate
+            # makes the same probes, test_searches.py).
+            return None
+        counts[-1] += 1
+        return out
 
     monkeypatch.setattr(_dispatch, "run_model", counted)
 

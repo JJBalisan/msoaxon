@@ -200,7 +200,7 @@ def test_the_quiet_prefix_cache_is_keyed_by_each_solver_setting(
 
     def prefix(**change):
         s = {**base, **change}
-        return _fast.Native(rhs).quiet_prefix(
+        return rhs.quiet_prefix(
             "key", 5.0, y0, s["rtol"], s["atol"], s["max_step"]
         )
 
