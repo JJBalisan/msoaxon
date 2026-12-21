@@ -665,8 +665,15 @@ def _plain(value: Any) -> Any:
 
 
 def _is_objects(value: Any) -> bool:
-    """Whether value is a numpy array of Python objects."""
-    return isinstance(value, np.ndarray) and value.dtype.hasobject
+    """Whether value is a numpy array of Python objects, not a 0-d one.
+
+    A 0-d array is one value, which _plain and _owned take as such.
+    """
+    return (
+        isinstance(value, np.ndarray)
+        and value.dtype.hasobject
+        and value.ndim > 0
+    )
 
 
 def _no_iterators(value: Any) -> Any:
