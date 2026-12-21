@@ -41,3 +41,19 @@ def test_the_source_package_has_every_file_of_its_folders():
         for f in files
         if f not in left_out and not any(p.fullmatch(f) for p in include)
     ]
+
+
+def test_a_test_file_that_reads_what_is_left_out_is_marked():
+    """The sdist job runs the tests in the unpacked package, but not on every
+    pull request. By file: one mark is enough here, the job sees the rest."""
+    packed = {"msoaxon", "scripts", "tests"}
+    packed |= {"README.md", "CHANGELOG.md", "pyproject.toml", "LICENSE"}
+    path = re.compile(r'(?:REPO|ROOT|parents\[1\]) / "([^"]+)"')
+    found = {}
+    for file in sorted((REPO / "tests").rglob("test_*.py")):
+        text = file.read_text(encoding="utf-8")
+        outside = {p.split("/")[0] for p in path.findall(text)} - packed
+        if outside:
+            found[file.name] = "mark.repository(" in text
+    assert found.get("test_text_numbers.py"), "the pattern finds nothing"
+    assert all(found.values()), found
