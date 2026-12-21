@@ -237,8 +237,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false
-      # the metadata, as PyPI reads it. Not --strict: the packages have no long description yet
-      - run: uvx twine@7.0.0 check checked/core/* checked/msoaxon/*
+      # the metadata and the README, as PyPI reads them
+      - run: uvx twine@7.0.0 check --strict checked/core/* checked/msoaxon/*
       - id: sums
         run: echo "sums=$(sha256sum checked/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

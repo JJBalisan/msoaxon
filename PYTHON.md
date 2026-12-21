@@ -679,7 +679,7 @@ are what their metadata says).
 stored): `pypi-core` the crate (five wheels and its source package), then
 `pypi` msoaxon (its wheel and source package). A job `preflight` first checks
 both packages whole (the five platforms, the version inside each file, msoaxon
-requiring `msoaxon-core==` this very version, `twine check`) and hashes the
+requiring `msoaxon-core==` this very version, `twine check --strict`) and hashes the
 files; both uploads use exactly those files. Each upload uses a GitHub environment of
 its own and waits there for the maintainer's approval; PyPI allows one pending
 publisher for each combination of repository, workflow and environment, so two

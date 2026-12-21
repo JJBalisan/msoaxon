@@ -2,6 +2,7 @@
 name = "msoaxon"
 version = "1.15.0.dev0"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
+readme = "README.md"  # the PyPI page too: absolute links only
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0"]
 license-files = ["LICENSE"]
@@ -12,7 +13,8 @@ classifiers = [
 [project.optional-dependencies]
 # the Rust right-hand sides of both models (rust/, built with
 # maturin; needs cargo). Without it msoaxon runs the numpy reference.
-fast = ["msoaxon-core"]
+# Exactly this version (tests/test_version.py).
+fast = ["msoaxon-core==1.15.0.dev0"]
 
 [tool.uv.sources]
 msoaxon-core = { path = "rust" }
