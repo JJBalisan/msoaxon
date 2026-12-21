@@ -547,9 +547,10 @@ def test_a_rise_no_faster_than_the_somas_is_not_the_ais_s(tn):
     """The page's rule: at 1.02x the AIS follows the soma, and at 1.05x only
     its second compartment fires."""
     cell = tn.CELLS[0]
+    amp = tn.threshold(cell)  # one search, not four
     late = []
     for factor in (1.02, 1.05):
-        run = tn.pair(cell, factor * tn.threshold(cell))
+        run = tn.pair(cell, factor * amp)
         spikes = tn.initiation.spike_sites(*run)
         (ais,) = tn.ais_rises(*run, spikes)
         late.append(1e3 * (ais - spikes[0].times[4]))
@@ -674,6 +675,9 @@ STORE = (
 # the cheap sections (about 12 s together) are computed again in every run;
 # these take longer (4 s to 3 minutes each) and are slow tests
 SLOW_TO_COMPUTE = {
+    "deprived_ais",  # 14 s in exact mode
+    "rest_at_58",  # 60 s in exact mode
+    "hillock",  # 34 s in exact mode
     "initiation_sites",
     "somatic_range",
     "resonance_text",
@@ -784,7 +788,16 @@ def test_the_stored_values_are_those_of_the_sections(tn):
 
 
 # sections that exact mode (no extension) cannot check here, and why
-NOT_IN_EXACT_MODE: dict[str, str] = {}
+# (run without the extension, against the stored native values, on 21 Dec 2026)
+NOT_IN_EXACT_MODE: dict[str, str] = {
+    "axonal_na": "number 10 is the residual of a search, 8.8e-5 % in native "
+    "mode and 7.5e-5 % in exact mode: no tolerance fits a residual",
+    "coupling": "the page's 238 is native mode's; exact mode gives 237.25",
+    "spike_criterion": "number 14 is 3.364 in native mode and 3.465 in exact "
+    "mode, 0.101 points apart (the allowance is 0.1)",
+    "relative_criteria": "numbers 8 and 23 print native mode's 0.8 and 16.9; "
+    "exact mode gives 0.732 and 16.81 (and takes 150 s)",
+}
 
 
 def _needs_native(tn, name):
@@ -1070,9 +1083,9 @@ def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
 ):
     """The allowance on a difference is 0.1 points; 1% of what it is made of
     moves the difference by about a point, and the stored values catch it."""
-    _needs_native(tn, "relative_criteria")
-    if tn._fast.available():
-        monkeypatch.setenv("MSOAXON_MODE", "native")
+    if not tn._fast.available():
+        pytest.skip("no native extension: a section twice takes minutes")
+    monkeypatch.setenv("MSOAXON_MODE", "native")
     real = tn.percent
     monkeypatch.setattr(tn, "percent", lambda new, old: real(new * 1.01, old))
     with pytest.raises(AssertionError, match="stale|outside"):
@@ -1099,8 +1112,8 @@ def test_the_place_of_a_flat_optimum_has_its_own_allowance(tn):
 def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, monkeypatch):
     """The allowance on resonance_text 11 does not hide a real error: with
     tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
-    _needs_native(tn, "resonance_text")
-    if tn._fast.available():
-        monkeypatch.setenv("MSOAXON_MODE", "native")
+    if not tn._fast.available():
+        pytest.skip("no native extension: a section twice takes minutes")
+    monkeypatch.setenv("MSOAXON_MODE", "native")
     with tn.doubled_tauw(1.05), pytest.raises(AssertionError, match="stale"):
         _recompute(tn, "resonance_text")
