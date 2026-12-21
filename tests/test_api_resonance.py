@@ -25,10 +25,12 @@ COARSE = (20.0, 200.0, 350.0, 500.0)
 FAST = {"dur": 20.0, "rel_tol": 1e-2}  # short trains, coarse thresholds
 
 
-def fast(mode):
-    """FAST; in exact mode with trains of 5 ms, for nightly's limit of 30 s a
-    test: a train's search takes about 35 runs since #305."""
-    return {**FAST, "dur": 5.0} if mode == "exact" else FAST
+def fast(model, mode):
+    """FAST; for 45 compartments and in exact mode with trains of 5 ms, for
+    CI's limit of 30 s a test: a train's search takes about 35 runs since
+    #305."""
+    long = model == "two" and mode == "native"
+    return FAST if long else {**FAST, "dur": 5.0}
 
 
 EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
@@ -61,7 +63,7 @@ def test_one_frequency(name, mode):
     assert R.soma_impedance(cell, 200.0, amp=40.0, settle=20.0, cycles=5) == z
     if mode == "exact" and model == "multi":
         return  # a minute per search; native covers the multi searches
-    short = fast(mode)
+    short = fast(model, mode)
     dur = short["dur"]
     old = R.sine_threshold(model, 350.0, node=node, v0=v0, model_kw=kw, **short)
     assert R.sine_threshold_current(cell, 350.0, **short) == old
@@ -107,9 +109,9 @@ def test_best_frequency(mode):
         ("two", "subthreshold", {}),
         ("multi-60", "subthreshold", {"amp": 10.0}),
         ("two-node5", "subthreshold", {}),
-        ("two", "spike", FAST),
-        ("two", "epsg", FAST),
-        ("multi-scott", "epsg", FAST),
+        ("two", "spike", {}),
+        ("two", "epsg", {}),
+        ("multi-scott", "epsg", {}),
     ],
 )
 def test_resonance_scans(name, kind, kw, mode):
@@ -122,9 +124,11 @@ def test_resonance_scans(name, kind, kw, mode):
         "epsg": (R.epsg_resonance, R.epsg_resonance_scan),
     }[kind]
     freqs = COARSE if kind == "subthreshold" else (100.0, 300.0, 500.0)
-    if mode == "exact" and kind != "subthreshold":
-        # two frequencies, so no second pass: test_best_frequency has one
-        kw, freqs = fast(mode), freqs[1:]
+    if kind != "subthreshold":
+        kw = fast(model, mode)
+        if mode == "exact":
+            # so no second pass: test_best_frequency has one
+            freqs = freqs[1:]
     model_kw = {**model_kw, "mode": mode}
     old = old_fn(model, freqs, model_kw, 1, None, 3, v0=v0, node=node, **kw)
     new = new_fn(cell, freqs=freqs, workers=1, n_fine=3, **kw)

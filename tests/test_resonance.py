@@ -499,7 +499,10 @@ def test_fast_has_the_same_range_of_a_train(monkeypatch):
     [
         ("two", R.epsg_train_threshold, 430.0),
         ("two", R.sine_threshold, 430.0),
-        ("multi", R.epsg_train_threshold, 430.0),
+        # 26 s alone, too near CI's limit of 30
+        pytest.param(
+            *("multi", R.epsg_train_threshold, 430.0), marks=pytest.mark.slow
+        ),
         pytest.param(
             *("multi", R.epsg_train_threshold, 425.0), marks=pytest.mark.slow
         ),
