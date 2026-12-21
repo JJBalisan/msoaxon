@@ -1,16 +1,18 @@
-"""Tests for msoaxon.measure.passive_step (issue #68)."""
+"""Tests for msoaxon.measure.passive_response (issue #68)."""
 
 import numpy as np
 import pytest
 
-from msoaxon import measure, multi
+from msoaxon import Multi, measure, models, multi
 
 N_GRID = 20001  # coarser than the default; plenty for these tolerances
 DEFAULT_RTOL = 1e-2  # the steps move rin_peak by ~1e-3 (test_analysis)
 
 
-def _step(model="multi", **kw):
-    return measure.passive_step(model, n_grid=N_GRID, **kw)
+def _step(model="multi", v0=-68.0, node=3, amp=-2.0, **kw):
+    """passive_response of the arguments themselves, as a dict."""
+    cell = models._Resolved(model, v0, node, kw)
+    return measure.passive_response(cell, amp=amp, n_grid=N_GRID)._asdict()
 
 
 def test_default_membrane_matches_the_rebalanced_values():
@@ -76,8 +78,8 @@ def test_rebalancing_at_the_settled_voltage_explains_the_default_offset():
     ],
 )
 def test_positive_step_matches_negative_for_a_passive_cell(kw):
-    neg = _step(I=-2.0, **kw)
-    pos = _step(I=2.0, **kw)
+    neg = _step(amp=-2.0, **kw)
+    pos = _step(amp=2.0, **kw)
     for k in ("rin_steady", "rin_peak"):
         assert neg[k] > 0
         assert np.isclose(pos[k], neg[k], rtol=1e-4)
@@ -86,8 +88,8 @@ def test_positive_step_matches_negative_for_a_passive_cell(kw):
 
 def test_positive_step_matches_negative_with_active_channels():
     # Rectification makes the two signs differ slightly (~0.1%).
-    neg = _step(I=-2.0)
-    pos = _step(I=2.0)
+    neg = _step(amp=-2.0)
+    pos = _step(amp=2.0)
     assert np.isclose(pos["rin_steady"], neg["rin_steady"], rtol=5e-3)
     assert np.isclose(pos["rin_peak"], neg["rin_peak"], rtol=5e-3)
     assert np.isclose(pos["tau"], neg["tau"], atol=0.005)
@@ -102,7 +104,7 @@ def test_passive_membrane_gives_a_positive_resistance():
 
 def test_two_compartment_positive_step_has_a_peak():
     # Before the fix: peak 0.09 MOhm and tau 0.0 for I = +2.
-    r = _step("two", I=2.0)
+    r = _step("two", amp=2.0)
     assert np.isclose(r["rin_steady"], 2.4158, rtol=1e-3)
     assert np.isclose(r["rin_peak"], 4.8669, rtol=1e-3)
     assert np.isclose(r["tau"], 0.1197, atol=1e-3)
@@ -118,4 +120,4 @@ def test_response_does_not_depend_on_the_initial_potential():
 
 def test_zero_current_is_rejected():
     with pytest.raises(ValueError, match="nonzero"):
-        measure.passive_step("multi", I=0.0)
+        measure.passive_response(Multi(), amp=0.0)

@@ -46,11 +46,10 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
 import dataclasses
 from collections.abc import Sequence
-from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _common, _deprecate, _fast, models, multi, synaptic
+from msoaxon import _checks, _common, _fast, models, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -78,7 +77,7 @@ STAND_OUT = 1e-7
 # over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
 # the 2e-4 that STAND_OUT asks for.
 SPACING = 1e-5
-# the groups group_fractions() reports, in its order
+# the groups site_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
 
 
@@ -137,11 +136,11 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
-@_deprecate.renamed("initiation.spike_sites")
-def find_spikes(
+def spike_sites(
     t: np.ndarray,
     x: np.ndarray,
-    morph: multi.Morphology = multi.LUMPED,
+    morph: multi.Morphology | None = None,
+    *,
     reference: int | None = None,
     rise: float = RISE,
     labels: Sequence[str] = SITE_LABELS,
@@ -154,7 +153,7 @@ def find_spikes(
     Args:
         t: The run's times [ms].
         x: The run's state, compartment voltages in the first columns.
-        morph: The morphology the run used.
+        morph: The morphology the run used; None is multi.LUMPED.
         reference: The 1-indexed node spikes are detected on; None is the
             most distal compartment whose label is in `labels`.
         rise: A spike is the reference rising this far above its resting
@@ -176,6 +175,8 @@ def find_spikes(
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
     """
+    _checks.check_environment()
+    morph = morph or multi.LUMPED
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
@@ -204,9 +205,8 @@ def find_spikes(
     ]
 
 
-@_deprecate.renamed("initiation.site_fractions")
-def group_fractions(
-    spikes: Sequence[Spike], morph: multi.Morphology = multi.LUMPED
+def site_fractions(
+    spikes: Sequence[Spike], morph: multi.Morphology | None = None
 ) -> Fractions:
     """Sorts spikes into AIS / node 1 / node 2 / other, by label.
 
@@ -214,12 +214,14 @@ def group_fractions(
     the second.
 
     Args:
-        spikes: find_spikes' result.
-        morph: The morphology the run used.
+        spikes: spike_sites' result.
+        morph: The morphology the run used; None is multi.LUMPED.
 
     Returns:
         The fractions; all nan if there are no spikes.
     """
+    _checks.check_environment()
+    morph = morph or multi.LUMPED
     ais = set(_sites(morph, ("AIS",)) + 1)
     nodes = _sites(morph, ("node",)) + 1
     where = {int(nodes[0]): "node 1", int(nodes[1]): "node 2"}
@@ -238,42 +240,45 @@ def group_fractions(
     )
 
 
-@_deprecate.renamed("initiation.initiation_fractions")
-def sustained_input(
+def initiation_fractions(
+    cell: models.Multi,
+    *,
     freq: float = 350.0,
     g_e: float = 1.3e7,
     t_end: float = 100.0,
     random_in: int = 1396,
-    morph: multi.Morphology | None = None,
-    *,
-    v0: float = -68.0,
-    node: int = 3,
-    model_type: str = "active-full",
-    **model_kw: Any,
 ) -> Fractions:
     """Runs the model on sustained Synaptic input and reads where it fires.
 
     The input is the gammatone-filtered noise of synaptic.synaptic at
     `freq`, on from 5 ms (_common.START) to the end of the run, into the
-    soma.
+    soma. One run of the 45-compartment model.
 
     Args:
+        cell: The model. cell.node is only range-checked: mso_axon reads
+            node to stop on a spike, which this run never does, so no
+            valid node changes the result.
         freq: The input's centre frequency [Hz].
         g_e: The EPSG conductance (SynParams.gE).
         t_end: The run's length [ms]; 100 ms gives ~20 spikes at the
             defaults.
         random_in: The noise seed (SynParams.random_in).
-        morph: The morphology; default the one mem was built for, else
-            multi.LUMPED.
-        v0: Initial potential [mV].
-        node: mso_axon's node.
-        model_type: Which channels are active.
-        **model_kw: Further mso_axon keywords (mem, max_step, ...).
 
     Returns:
         The fractions of spikes by site.
+
+    Raises:
+        TypeError: If cell is not a Multi.
+        ValueError: If cell.node is out of range.
     """
-    mem = model_kw.get("mem")
+    if not isinstance(cell, models.Multi):
+        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+    _, v0, node, kw = models._resolve(cell)
+    _checks.check_environment()
+    kw = dict(kw)
+    morph = kw.pop("morph", None)
+    model_type = kw.pop("model_type")
+    mem = kw.get("mem")
     morph = morph or (mem.morph if mem is not None else multi.LUMPED)
     syn = synaptic.SynParams(
         t_end=t_end, freq=freq, gE=g_e, random_in=random_in
@@ -290,60 +295,6 @@ def sustained_input(
         1,
         syn=syn,
         morph=morph,
-        **model_kw,
+        **kw,
     )
-    spikes = find_spikes(t, x, morph)
-    return group_fractions(spikes, morph)
-
-
-# The new API (plan row 15a): the functions above under new names; each
-# computes what its old function does. Fractions is kept as the result.
-
-
-def spike_sites(
-    t: np.ndarray,
-    x: np.ndarray,
-    morph: multi.Morphology | None = None,
-    *,
-    reference: int | None = None,
-    rise: float = RISE,
-    labels: Sequence[str] = SITE_LABELS,
-    lead: float = LEAD,
-) -> list[Spike]:
-    """A run's spikes and the compartment each starts in: find_spikes().
-
-    morph None is multi.LUMPED; see find_spikes() for the rest.
-    """
-    morph = morph or multi.LUMPED
-    return find_spikes(t, x, morph, reference, rise, labels, lead)
-
-
-def site_fractions(
-    spikes: Sequence[Spike], morph: multi.Morphology | None = None
-) -> Fractions:
-    """The share of spikes by site: group_fractions(); morph None is LUMPED."""
-    return group_fractions(spikes, morph or multi.LUMPED)
-
-
-def initiation_fractions(
-    cell: models.Multi,
-    *,
-    freq: float = 350.0,
-    g_e: float = 1.3e7,
-    t_end: float = 100.0,
-    random_in: int = 1396,
-) -> Fractions:
-    """Where spikes start under sustained input: sustained_input() on cell.
-
-    One run of the 45-compartment model; see sustained_input(). cell.node
-    is only range-checked: mso_axon reads node to stop on a spike, which
-    this run never does, so no valid node changes the result.
-
-    Raises:
-        TypeError: If cell is not a Multi.
-        ValueError: If cell.node is out of range.
-    """
-    if not isinstance(cell, models.Multi):
-        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
-    _, v0, node, kw = models._resolve(cell)
-    return sustained_input(freq, g_e, t_end, random_in, v0=v0, node=node, **kw)
+    return site_fractions(spike_sites(t, x, morph), morph)

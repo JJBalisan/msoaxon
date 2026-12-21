@@ -45,8 +45,8 @@ threshold.
   and at the nodes (Battefeld et al 2014: Kv7.2/7.3 rises along the AIS and
   sits at nodes), rebalanced to -68 mV.
 
-Threshold is somatic.rheobase: the smallest 100 ms somatic step that makes
-the compared compartment rise 10 mV above the soma. Firing type: spikes
+Threshold is somatic.rheobase_current: the smallest 100 ms somatic step that
+makes the compared compartment rise 10 mV above the soma. Firing type: spikes
 during the 100 ms step at 1.2, 2 and 3 times threshold; "phasic" if every one
 fires once and none ends in depolarisation block, "tonic" if the 3x step
 fires 3 or more times, "1 spike, block" if every step fires once and at

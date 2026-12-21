@@ -319,11 +319,11 @@ def deprived_ais() -> Numbers:
     "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
     "`GOLDWYN_2019`'s rheobase is 2069.6 "
     "and {pA} pA",
-    "(`passive_step`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both give "
-    "{MOhm} at rtol 1e-10",
+    "(`passive_response`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both "
+    "give {MOhm} at rtol 1e-10",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
-    "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}. The golden "
-    "tolerance",
+    "1e-10, and on `passive_response`'s default grid {=}, {=} and {=}. The "
+    "golden tolerance",
     count=13,
 )
 def native_digits() -> Numbers:
@@ -1029,7 +1029,7 @@ def detectors() -> Numbers:
     count=2,
 )
 def pair_spikes() -> Numbers:
-    """somatic.spike_amplitude's inflection, on a pair at 2x threshold (#4)."""
+    """somatic.ap_amplitude's inflection, on a pair at 2x threshold (#4)."""
     out = []
     for i, cell in enumerate(CELLS[:2]):
         amp = 2 * threshold(cell)

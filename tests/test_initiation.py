@@ -70,7 +70,7 @@ def pair():
 
 
 def test_pair_initiates_in_the_ais(pair):
-    (spike,) = initiation.find_spikes(*pair)
+    (spike,) = initiation.spike_sites(*pair)
     assert spike.compartment in AIS
     assert 5.0 < spike.time < 6.0
     # the whole profile is returned, and it climbs the axon
@@ -80,7 +80,7 @@ def test_pair_initiates_in_the_ais(pair):
 
 
 def test_readout_is_deterministic(pair):
-    a, b = initiation.find_spikes(*pair), initiation.find_spikes(*pair)
+    a, b = initiation.spike_sites(*pair), initiation.spike_sites(*pair)
     assert [s.compartment for s in a] == [s.compartment for s in b]
     assert [s.time for s in a] == [s.time for s in b]
     np.testing.assert_array_equal(a[0].times, b[0].times)
@@ -89,7 +89,7 @@ def test_readout_is_deterministic(pair):
 @pytest.mark.parametrize("first", [AIS[1], NODES[0], NODES[1], NODES[5]])
 def test_synthetic_first_site_is_recovered(first):
     t, x = synthetic([chain(first, 8.0)])
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == first
     assert spike.time == pytest.approx(8.0, abs=2e-3)
     # the profile matches the construction
@@ -103,7 +103,7 @@ def test_the_soma_and_internodes_never_win():
     # sandwiched by their nodes', but only AIS and nodes compete
     t, x = synthetic([chain(AIS[0], 8.0)])
     x[:, 3] = x[:, 4]  # compartment 4, an internode, rises with node 1
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == AIS[0]
 
 
@@ -111,22 +111,22 @@ def test_a_compartment_slower_than_the_soma_is_not_firing():
     # the earliest rise is in AIS compartment 2, but gentler than the EPSP
     t, x = synthetic([chain(AIS[1], 8.0)])
     x[:, AIS[0] - 1] = -68.0 + 4 * special.expit((t - 7.9) / 0.3)
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == AIS[1]
     assert spike.times[AIS[0] - 1] == pytest.approx(7.9, abs=0.05)
 
 
 def test_each_spike_gets_its_own_window():
     t, x = synthetic([chain(AIS[1], 6.0), chain(NODES[1], 10.0)])
-    first, second = initiation.find_spikes(t, x)
+    first, second = initiation.spike_sites(t, x)
     assert (first.compartment, second.compartment) == (AIS[1], NODES[1])
     assert second.time == pytest.approx(10.0, abs=2e-3)
 
 
 def test_no_spike_gives_no_spikes_and_nan_fractions():
     t, x = synthetic([])
-    assert initiation.find_spikes(t, x) == []
-    fractions = initiation.group_fractions([])
+    assert initiation.spike_sites(t, x) == []
+    fractions = initiation.site_fractions([])
     assert fractions.n_spikes == 0
     assert math.isnan(fractions.ais)
 
@@ -134,7 +134,7 @@ def test_no_spike_gives_no_spikes_and_nan_fractions():
 def test_a_spike_without_an_axon_to_fire_is_skipped():
     # the reference is the soma, the only thing that rises
     t, x = synthetic([{1: 8.0}])
-    assert initiation.find_spikes(t, x, reference=1) == []
+    assert initiation.spike_sites(t, x, reference=1) == []
 
 
 def test_a_trace_too_sparse_to_slope_is_skipped():
@@ -146,7 +146,7 @@ def test_a_trace_too_sparse_to_slope_is_skipped():
     ):
         x = np.full((len(t), n), -68.0)
         x[:, last] = ref
-        assert initiation.find_spikes(t, x) == []
+        assert initiation.spike_sites(t, x) == []
 
 
 def test_a_repeated_time_is_tolerated():
@@ -154,7 +154,7 @@ def test_a_repeated_time_is_tolerated():
     t, x = synthetic([chain(NODES[0], 8.0)])
     t = np.insert(t, 100, t[100])
     x = np.insert(x, 100, x[100], axis=0)
-    assert initiation.find_spikes(t, x)[0].compartment == NODES[0]
+    assert initiation.spike_sites(t, x)[0].compartment == NODES[0]
 
 
 def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
@@ -163,7 +163,7 @@ def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
     t, x = synthetic([chain(NODES[0], 8.0)])
     x[:, AIS[0] - 1] += 60 * special.expit((t - 7.8) / 0.01)
     x[:, AIS[0] - 1] -= 60 * special.expit((t - 8.3) / 0.01)
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == NODES[0]
     assert spike.times[AIS[0] - 1] == pytest.approx(8.03, abs=2e-3)
 
@@ -171,9 +171,9 @@ def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
 def test_unknown_reference_or_labels_are_rejected():
     t, x = synthetic([])
     with pytest.raises(ValueError, match="reference"):
-        initiation.find_spikes(t, x, reference=99)
+        initiation.spike_sites(t, x, reference=99)
     with pytest.raises(ValueError, match="labelled"):
-        initiation.find_spikes(t, x, labels=("dendrite",))
+        initiation.spike_sites(t, x, labels=("dendrite",))
 
 
 def test_fractions_are_by_label():
@@ -181,22 +181,24 @@ def test_fractions_are_by_label():
         initiation.Spike(c, 0.0, np.zeros(multi.LUMPED.n))
         for c in (2, 3, 3, 5, 7, 9, 4, 5)
     ]
-    f = initiation.group_fractions(found)
+    f = initiation.site_fractions(found)
     assert f.n_spikes == 8
     assert (f.ais, f.node1, f.node2, f.other) == (3 / 8, 2 / 8, 1 / 8, 2 / 8)
     assert f.ais + f.node1 + f.node2 + f.other == pytest.approx(1.0)
     assert f.distal == f.node1 + f.node2
 
 
-def test_sustained_input_fractions_sum_to_one():
-    f = initiation.sustained_input(freq=350.0, g_e=1.04e8, t_end=20.0)
+def test_initiation_fractions_fractions_sum_to_one():
+    f = initiation.initiation_fractions(
+        Multi(), freq=350.0, g_e=1.04e8, t_end=20.0
+    )
     assert f.n_spikes >= 1
     assert f.ais + f.node1 + f.node2 + f.other == pytest.approx(1.0)
     assert all(0.0 <= v <= 1.0 for v in (f.ais, f.node1, f.node2, f.other))
 
 
-def test_sustained_input_without_spikes():
-    f = initiation.sustained_input(g_e=1.0e5, t_end=8.0)
+def test_initiation_fractions_without_spikes():
+    f = initiation.initiation_fractions(Multi(), g_e=1.0e5, t_end=8.0)
     assert f.n_spikes == 0
     assert math.isnan(f.other)
 
@@ -222,7 +224,7 @@ def test_the_site_holds_with_samples_further_apart_or_shifted(
     spike = {AIS[1]: opens + inside, NODES[0]: 7.7, NODES[-1]: 8.0}
     for shift in np.arange(0.0, step, 0.001):
         t, x = synthetic([spike], t=np.arange(shift, 20.0, step))
-        (found,) = initiation.find_spikes(t, x)
+        (found,) = initiation.spike_sites(t, x)
         assert found.compartment == site, shift
 
 
@@ -246,7 +248,7 @@ def test_a_rise_without_a_real_peak_is_not_the_site(shape):
     x[:, AIS[1] - 1] += shape(t)
     for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
         x[:, c - 1] += 100 * special.expit(100 * (t - t0))
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == NODES[0]
     assert spike.time == pytest.approx(0.4375, abs=1e-3)
     assert math.isnan(spike.times[AIS[1] - 1])
@@ -255,11 +257,11 @@ def test_a_rise_without_a_real_peak_is_not_the_site(shape):
 def test_only_voltages_a_slope_is_read_from_must_be_finite():
     t = np.arange(18) / 32
     x = np.full((18, multi.LUMPED.n), -68.0)
-    assert initiation.find_spikes(t, x * math.nan) == []
+    assert initiation.spike_sites(t, x * math.nan) == []
     x[:, -1] += 100 * special.expit(100 * (t - 0.5))
     x[9, AIS[1] - 1] = math.nan
     with pytest.raises(ValueError, match="finite"):
-        initiation.find_spikes(t, x)
+        initiation.spike_sites(t, x)
 
 
 def test_close_samples_give_a_straight_rise_no_peak():
@@ -275,7 +277,7 @@ def test_close_samples_give_a_straight_rise_no_peak():
                 x[:, AIS[1] - 1] += 16 * t
                 for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
                     x[:, c - 1] += 100 * special.expit(100 * (t - t0))
-                (spike,) = initiation.find_spikes(t, x)
+                (spike,) = initiation.spike_sites(t, x)
                 where = (gap, len(close), k)
                 assert spike.compartment == NODES[0], where
                 assert spike.time == pytest.approx(0.4375, abs=2e-3), where
@@ -289,7 +291,7 @@ def test_a_spike_found_by_a_close_last_sample_counts():
     level = x[0, -1] + initiation.RISE
     i = np.flatnonzero(x[:, -1] >= level)[0]
     t, x = np.r_[t[:i], t[i - 1] + 5e-6], x[: i + 1]
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == AIS[1]
     assert spike.time == pytest.approx(5.0, abs=1e-4)
 
@@ -299,11 +301,11 @@ def test_a_close_sample_counts_towards_the_three_in_a_window():
     t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == NODES[-1]
     assert spike.time == pytest.approx(0.929146, abs=1e-6)
     few = np.delete(np.arange(len(t)), 3)
-    assert initiation.find_spikes(t[few], x[few]) == []
+    assert initiation.spike_sites(t[few], x[few]) == []
 
 
 def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike():
@@ -322,7 +324,7 @@ def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike():
         syn=synaptic.SynParams(t_end=18, freq=350, gE=2.6e7),
         tol=3.944206059437648e-10,
     )
-    (spike,) = initiation.find_spikes(t, x)
+    (spike,) = initiation.spike_sites(t, x)
     assert spike.compartment == NODES[0]
     assert spike.time == pytest.approx(16.504237, abs=1e-5)
 
@@ -336,7 +338,7 @@ def test_the_soma_is_never_the_site():
         x = np.full((len(t), multi.LUMPED.n), -68.0)
         x[:, 0] += 50 * special.expit(20 * (t - onset))
         x[:, -1] += 100 * special.expit(20 * (t - 2.6))
-        (spike,) = initiation.find_spikes(t, x, labels=labels)
+        (spike,) = initiation.spike_sites(t, x, labels=labels)
         assert spike.compartment == NODES[-1], onset
 
 
@@ -352,7 +354,7 @@ def test_the_solvers_agree_on_a_rise_at_the_windows_edge():
         "the reference": against_reference.run(Multi(), *noise, syn=syn),
     }
     for name, (t, x) in runs.items():
-        (spike,) = initiation.find_spikes(t, x, lead=0.7)
+        (spike,) = initiation.spike_sites(t, x, lead=0.7)
         assert spike.compartment == AIS[1], name
         ((site, _),) = spike_sites(t, x, LABELS, lead=0.7)
         assert site == AIS[1], name
@@ -369,7 +371,7 @@ SAME_BITS = sys.platform != "darwin" and platform.machine() in (
 def same_spikes(t, x, labels=("AIS", "node"), **kw):
     """Holds the readout to the reference's and returns it: the same sites,
     and times equal to the bit, or to 1e-9 ms where SAME_BITS is False."""
-    got = initiation.find_spikes(t, x, labels=labels, **kw)
+    got = initiation.spike_sites(t, x, labels=labels, **kw)
     want = spikes(t, x, LABELS, labels, **kw)
     assert [s.compartment for s in got] == [site for site, _, _ in want]
     atol = 0.0 if SAME_BITS else 1e-9

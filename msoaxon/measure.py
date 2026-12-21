@@ -3,23 +3,29 @@
 Shared by the scripts and the tests.
 """
 
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _deprecate, _dispatch, models, synaptic
+from msoaxon import _bisect, _checks, _dispatch, models, synaptic
 
 
-@_deprecate.renamed("measure.soma_voltage")
-def soma_on_grid(
+class SomaGrid(NamedTuple):
+    """soma_voltage's result."""
+
+    t: np.ndarray  # the grid [ms]
+    v: np.ndarray  # soma voltage relative to rest on it [mV]
+
+
+def soma_voltage(
     t: np.ndarray,
     x: np.ndarray,
     v0: float,
     t0: float,
     t1: float,
     dt: float = 0.001,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Interpolates the soma voltage onto a uniform grid.
+) -> SomaGrid:
+    """Interpolates a run's soma voltage onto a uniform grid.
 
     Args:
         t: Times of the run [ms].
@@ -30,33 +36,34 @@ def soma_on_grid(
         dt: Grid spacing [ms].
 
     Returns:
-        (grid, soma voltage relative to v0 on it).
+        SomaGrid(t, v): the grid, and the soma voltage relative to v0 on it.
 
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
             is before t0, t is empty or falls anywhere, or x is not one
             row per time.
     """
+    _checks.check_environment()
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     _bisect.check_positive("dt", dt)
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     _checks.check_run(t, x)
     g = np.arange(t0, t1, dt)
-    return g, np.interp(g, t, x[:, 0]) - v0
+    return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
 
 
-@_deprecate.renamed("measure.passive_response")
-def passive_step(
-    model: str,
-    v0: float = -68.0,
-    model_type: str = "active-full",
-    I: float = -2.0,
-    n_grid: int = 200001,
-    *,
-    node: int = 3,
-    **model_kw: Any,
-) -> dict[str, float]:
+class Passive(NamedTuple):
+    """passive_response's result."""
+
+    rin_steady: float  # [MOhm]
+    rin_peak: float  # [MOhm]
+    tau: float  # time to 63% of the steady response [ms]
+
+
+def passive_response(
+    cell: models.Cell, *, amp: float = -2.0, n_grid: int = 200001
+) -> Passive:
     """Measures soma input resistance and time constant from a current step.
 
     The step lasts 40 ms (5 to 45 ms). The response is the soma voltage
@@ -78,48 +85,53 @@ def passive_step(
     little below v0) reads about 2% above the rest-balanced one.
 
     Args:
-        model: "multi" or "two".
-        v0: Initial potential [mV].
-        model_type: Which channels are active.
-        I: Step amplitude [pA], nonzero.
+        cell: The model (models.Multi or models.Two). For a Two, the node
+            is the compartment it stands for.
+        amp: The step's amplitude [pA], nonzero.
         n_grid: Points of the analysis grid.
-        node: The model's node (for "two", the compartment it stands for).
-        **model_kw: Further _dispatch._run keywords (mem, morph, r1, ...).
 
     Returns:
-        dict(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time to
-        63% of the steady response.
+        Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
+        to 63% of the steady response.
 
     Raises:
-        ValueError: If I is zero, or n_grid is not a whole number >= 2.
+        ValueError: If amp is zero, or n_grid is not a whole number >= 2.
     """
-    if I == 0:
-        raise ValueError("passive_step needs a nonzero step current I")
+    cell = models._resolve(cell)
+    if amp == 0:
+        raise ValueError("passive_response needs a nonzero step amp")
     n_grid = _checks.count("n_grid", n_grid, 2)
     start = 5
-    cell = models._Resolved(
-        model, v0, node, {"model_type": model_type, **model_kw}
-    )
 
     def soma(current: float) -> np.ndarray:
         t, x = _dispatch._run(cell, "step", start, 45, current, 50)
         return np.interp(g, t, x[:, 0])
 
     g = np.linspace(start, 44.9, n_grid)
-    dv = soma(I) - soma(0.0)
-    w = dv * np.sign(I)  # the response in the direction of the step
+    dv = soma(amp) - soma(0.0)
+    w = dv * np.sign(amp)  # the response in the direction of the step
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
-    return {
-        "rin_steady": dv[-1] / I * 1e3,
-        "rin_peak": dv[np.argmax(w)] / I * 1e3,
-        "tau": tau,
-    }
+    return Passive(
+        rin_steady=dv[-1] / amp * 1e3,
+        rin_peak=dv[np.argmax(w)] / amp * 1e3,
+        tau=tau,
+    )
 
 
-@_deprecate.renamed("measure.tuning_summary")
-def curve_summary(
+class Tuning(NamedTuple):
+    """tuning_summary's result."""
+
+    peak: float
+    width: float  # full width at half maximum [x's unit]
+    centre: float  # midpoint of lo and hi
+    centroid: float  # probability-weighted mean of x
+    lo: float  # the half-maximum points
+    hi: float
+
+
+def tuning_summary(
     x: np.ndarray | list[float], p: np.ndarray | list[float]
-) -> dict[str, float]:
+) -> Tuning:
     """Summarises a tuning curve (spike probability against delay or ITD).
 
     The width is the full width at half maximum: the distance between the
@@ -133,7 +145,7 @@ def curve_summary(
         p: The curve at them.
 
     Returns:
-        dict(peak, width, centre, centroid, lo, hi), lo and hi being the
+        Tuning(peak, width, centre, centroid, lo, hi), lo and hi being the
         half-maximum points in x. width, centre, lo and hi are nan when
         the curve never falls below half its peak on that side (so all
         four are nan for a flat curve), and everything but peak is nan
@@ -143,20 +155,14 @@ def curve_summary(
         ValueError: If x is empty or falls anywhere, or p is not one
             value for each of x.
     """
+    _checks.check_environment()
     _checks.check_curve("x", x, "p", p)
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])
     nan = float("nan")
     if peak <= 0:
-        return {
-            "peak": peak,
-            "width": nan,
-            "centre": nan,
-            "centroid": nan,
-            "lo": nan,
-            "hi": nan,
-        }
+        return Tuning(peak, nan, nan, nan, nan, nan)
     half = peak / 2
 
     def edge(step: int) -> float:
@@ -171,30 +177,34 @@ def curve_summary(
         return nan
 
     lo, hi = edge(-1), edge(1)
-    return {
-        "peak": peak,
-        "width": hi - lo,
-        "centre": (lo + hi) / 2,
-        "centroid": float(np.sum(x * p) / np.sum(p)),
-        "lo": lo,
-        "hi": hi,
-    }
+    return Tuning(
+        peak=peak,
+        width=hi - lo,
+        centre=(lo + hi) / 2,
+        centroid=float(np.sum(x * p) / np.sum(p)),
+        lo=lo,
+        hi=hi,
+    )
 
 
-@_deprecate.renamed("measure.train_resistance")
-def train_rin(
-    model: str,
+class TrainResistance(NamedTuple):
+    """train_resistance's result."""
+
+    rin_rest: float  # [MOhm]
+    rin_train: float  # [MOhm]
+    change: float  # rin_train / rin_rest - 1
+    depolarisation: float  # the train's own, at the probe's peak [mV]
+
+
+def train_resistance(
+    cell: models.Cell,
+    *,
     rate: float = 300.0,
     n: int = 10,
     amp: float = 30.0,
     probe: float = -100.0,
     probe_tau: tuple[float, float] = (2.0, 4.0),
-    v0: float = -68.0,
-    model_type: str = "active-full",
-    *,
-    node: int = 3,
-    **model_kw: Any,
-) -> dict[str, float]:
+) -> TrainResistance:
     """Measures the soma input resistance during an EPSC train.
 
     Khurana et al 2011 saw it rise by up to 60% during trains while the
@@ -216,22 +226,21 @@ def train_rin(
     Assumes the train stays subthreshold (the model does not spike during
     the probe's peak) and the probe is small enough to stay linear.
 
+    Four runs.
+
     Args:
-        model: "multi" or "two".
+        cell: The model (models.Multi or models.Two). For a Two, the node
+            is the compartment it stands for.
         rate: The train rate [Hz].
         n: The number of pulses.
         amp: Each pulse's peak current [pA].
         probe: The probe's peak current [pA], nonzero.
         probe_tau: The probe's (rise, decay) time constants [ms].
-        v0: Initial potential [mV].
-        model_type: Which channels are active.
-        node: The model's node (for "two", the compartment it stands for).
-        **model_kw: Further _dispatch._run keywords (mem, morph, r1, ...).
 
     Returns:
-        dict(rin_rest, rin_train [MOhm], change = rin_train / rin_rest -
-        1, depolarisation [mV], the train's own soma depolarisation at
-        the probe's peak).
+        TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
+        rin_rest - 1, depolarisation [mV], the train's own soma
+        depolarisation at the probe's peak).
 
     Raises:
         ValueError: If probe is zero, the train is too short to hold
@@ -239,12 +248,13 @@ def train_rin(
             finite, rate is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
     """
+    cell = models._resolve(cell)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("rate", rate)
     n = _checks.count("n", n)
     if probe == 0:
-        raise ValueError("train_rin needs a nonzero probe current")
+        raise ValueError("train_resistance needs a nonzero probe current")
     rise, decay = probe_tau
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     dt = 1000.0 / rate
@@ -256,9 +266,8 @@ def train_rin(
             f"probe peaking {t_peak:.1f} ms after its onset"
         )
     t_end = t0 + n * dt + 10.0
-    model_kw = {"max_step": 0.01, **model_kw}
     cell = models._Resolved(
-        model, v0, node, {"model_type": model_type, **model_kw}
+        cell.model, cell.v0, cell.node, {"max_step": 0.01, **cell.kw}
     )
     when = t_probe + t_peak
     train = synaptic.epsc_train(n, rate, amp, t0)
@@ -289,99 +298,9 @@ def train_rin(
     rin_rest = resistance(soma((pulse,)) - v_rest)
     v_train = soma(train)
     rin_train = resistance(soma((*train, pulse)) - v_train)
-    return {
-        "rin_rest": rin_rest,
-        "rin_train": rin_train,
-        "change": rin_train / rin_rest - 1,
-        "depolarisation": float(np.mean(v_train - v_rest)),
-    }
-
-
-# The new API (plan row 15a): the functions above under new names, taking a
-# models.Multi or models.Two; each computes what its old function does.
-
-
-class Passive(NamedTuple):
-    """passive_response's result."""
-
-    rin_steady: float  # [MOhm]
-    rin_peak: float  # [MOhm]
-    tau: float  # time to 63% of the steady response [ms]
-
-
-def passive_response(
-    cell: models.Cell, *, amp: float = -2.0, n_grid: int = 200001
-) -> Passive:
-    """Soma input resistance and time constant: passive_step() on cell.
-
-    amp is the 40 ms step [pA], nonzero; see passive_step().
-    """
-    model, v0, node, kw = models._resolve(cell)
-    return Passive(
-        **passive_step(model, v0, I=amp, n_grid=n_grid, node=node, **kw)
-    )
-
-
-class SomaGrid(NamedTuple):
-    """soma_voltage's result."""
-
-    t: np.ndarray  # the grid [ms]
-    v: np.ndarray  # soma voltage relative to rest on it [mV]
-
-
-def soma_voltage(
-    t: np.ndarray,
-    x: np.ndarray,
-    v0: float,
-    t0: float,
-    t1: float,
-    dt: float = 0.001,
-) -> SomaGrid:
-    """A run's soma voltage minus v0 on a uniform grid: soma_on_grid()."""
-    return SomaGrid(*soma_on_grid(t, x, v0, t0, t1, dt))
-
-
-class Tuning(NamedTuple):
-    """tuning_summary's result; see curve_summary()."""
-
-    peak: float
-    width: float  # full width at half maximum [x's unit]
-    centre: float  # midpoint of lo and hi
-    centroid: float  # probability-weighted mean of x
-    lo: float  # the half-maximum points
-    hi: float
-
-
-def tuning_summary(
-    x: np.ndarray | list[float], p: np.ndarray | list[float]
-) -> Tuning:
-    """A tuning curve's peak, half-width and centre: curve_summary()."""
-    return Tuning(**curve_summary(x, p))
-
-
-class TrainResistance(NamedTuple):
-    """train_resistance's result."""
-
-    rin_rest: float  # [MOhm]
-    rin_train: float  # [MOhm]
-    change: float  # rin_train / rin_rest - 1
-    depolarisation: float  # the train's own, at the probe's peak [mV]
-
-
-def train_resistance(
-    cell: models.Cell,
-    *,
-    rate: float = 300.0,
-    n: int = 10,
-    amp: float = 30.0,
-    probe: float = -100.0,
-    probe_tau: tuple[float, float] = (2.0, 4.0),
-) -> TrainResistance:
-    """Soma input resistance during an EPSC train: train_rin() on cell.
-
-    Four runs; see train_rin() for the protocol, arguments and errors.
-    """
-    model, v0, node, kw = models._resolve(cell)
     return TrainResistance(
-        **train_rin(model, rate, n, amp, probe, probe_tau, v0, node=node, **kw)
+        rin_rest=rin_rest,
+        rin_train=rin_train,
+        change=rin_train / rin_rest - 1,
+        depolarisation=float(np.mean(v_train - v_rest)),
     )

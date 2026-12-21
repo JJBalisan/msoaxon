@@ -222,45 +222,52 @@ def test_remaining_argument_errors():
 
 def test_subthreshold_step_has_no_spike_amplitude():
 
-    assert not somatic.fires("two", 100.0)
-    assert somatic.spike_amplitude("two", 100.0) is None
+    assert not somatic.step_fires(msoaxon.Two(), 100.0)
+    assert somatic.ap_amplitude(msoaxon.Two(), 100.0) is None
 
 
 def test_spike_amplitude_trace_is_the_measured_run():
 
-    r = somatic.spike_amplitude("two", 6000.0)
-    t, x = r["trace"]
-    assert np.isclose(t[-1], r["t_spike"] + 2.0)
+    r = somatic.ap_amplitude(msoaxon.Two(), 6000.0, with_trace=True)
+    t, x = r.trace
+    assert np.isclose(t[-1], r.t_spike + 2.0)
     assert np.isclose(
-        np.interp(r["t_inflection"], t, x[:, 0]), r["v_inflection"], atol=0.05
+        np.interp(r.t_inflection, t, x[:, 0]), r.v_inflection, atol=0.05
     )
 
 
-def test_passive_step_matches_the_dendrites_table():
+def test_passive_response_matches_the_dendrites_table():
     # PYTHON.md / figures/dendrites: lumped model, rest-rebalanced, 2.4 / 4.7
-    # MOhm. passive_step reads a microvolt difference of two runs on straight
-    # lines between the solver's steps, which at the default tol cost 0.2% of
-    # rin_peak. tests/reference with scipy's own interpolation gives 2.43090,
-    # 4.68668 and 0.11910 at tol=1e-12
+    # MOhm. passive_response reads a microvolt difference of two runs on
+    # straight lines between the solver's steps, which at the default tol
+    # cost 0.2% of rin_peak. tests/reference with scipy's own interpolation
+    # gives 2.43090, 4.68668 and 0.11910 at tol=1e-12
     mem = multi.membrane(-68.0, rebalance_rest=True)
-    r = measure.passive_step("multi", mem=mem, tol=1e-12)
-    assert np.isclose(r["rin_steady"], 2.4309, rtol=1e-4)
-    assert np.isclose(r["rin_peak"], 4.6867, rtol=1e-4)
-    assert np.isclose(r["tau"], 0.1191, atol=1e-4)
+    r = measure.passive_response(
+        models._Resolved("multi", -68.0, 3, {"mem": mem, "tol": 1e-12})
+    )
+    assert np.isclose(r.rin_steady, 2.4309, rtol=1e-4)
+    assert np.isclose(r.rin_peak, 4.6867, rtol=1e-4)
+    assert np.isclose(r.tau, 0.1191, atol=1e-4)
 
 
-def test_passive_step_matches_the_dendrites_table_at_the_default_tol():
+def test_passive_response_matches_the_dendrites_table_at_the_default_tol():
     # the same values to 1e-2, and the table's one decimal exactly
-    r = measure.passive_step(
-        "multi", mem=multi.membrane(-68.0, rebalance_rest=True)
+    r = measure.passive_response(
+        models._Resolved(
+            "multi",
+            -68.0,
+            3,
+            {"mem": multi.membrane(-68.0, rebalance_rest=True)},
+        )
     )
     for key, want in (
         ("rin_steady", 2.4307),
         ("rin_peak", 4.6815),
         ("tau", 0.1191),
     ):
-        assert np.isclose(r[key], want, rtol=1e-2)
-    assert (round(r["rin_steady"], 1), round(r["rin_peak"], 1)) == (2.4, 4.7)
+        assert np.isclose(getattr(r, key), want, rtol=1e-2)
+    assert (round(r.rin_steady, 1), round(r.rin_peak, 1)) == (2.4, 4.7)
 
 
 def test_count_rising_edges():

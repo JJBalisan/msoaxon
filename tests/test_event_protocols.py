@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from msoaxon import Event, _common, coincidence, measure, somatic, synaptic
+from msoaxon import Event, Two, _common, coincidence, measure, somatic, synaptic
 
 TWO: dict[str, Any] = {"workers": 1}  # serial: the tests are small
 
@@ -395,49 +395,49 @@ def test_itd_sweep_defaults_are_the_small_casarez_sweep():
 # --- measurements -----------------------------------------------------------
 
 
-def test_curve_summary_of_a_gaussian():
+def test_tuning_summary_of_a_gaussian():
     x = np.linspace(-1, 1, 401)
     sigma = 0.2
-    s = measure.curve_summary(
+    s = measure.tuning_summary(
         x, 0.9 * np.exp(-((x - 0.1) ** 2) / (2 * sigma**2))
     )
     fwhm = 2 * np.sqrt(2 * np.log(2)) * sigma
-    assert s["peak"] == pytest.approx(0.9)
-    assert s["width"] == pytest.approx(fwhm, abs=2e-3)
-    assert s["centre"] == pytest.approx(0.1, abs=2e-3)
-    assert s["centroid"] == pytest.approx(0.1, abs=5e-3)
+    assert s.peak == pytest.approx(0.9)
+    assert s.width == pytest.approx(fwhm, abs=2e-3)
+    assert s.centre == pytest.approx(0.1, abs=2e-3)
+    assert s.centroid == pytest.approx(0.1, abs=5e-3)
 
 
-def test_curve_summary_edge_cases():
+def test_tuning_summary_edge_cases():
     x = np.array([0.0, 1.0, 2.0])
-    flat = measure.curve_summary(x, [0.8, 0.8, 0.8])
-    assert flat["peak"] == 0.8 and np.isnan(flat["width"])
-    assert np.isnan(measure.curve_summary(x, [0.0, 0.0, 0.0])["centroid"])
-    one_sided = measure.curve_summary(x, [1.0, 0.2, 0.0])
-    assert np.isnan(one_sided["lo"]) and one_sided["hi"] == pytest.approx(0.625)
+    flat = measure.tuning_summary(x, [0.8, 0.8, 0.8])
+    assert flat.peak == 0.8 and np.isnan(flat.width)
+    assert np.isnan(measure.tuning_summary(x, [0.0, 0.0, 0.0]).centroid)
+    one_sided = measure.tuning_summary(x, [1.0, 0.2, 0.0])
+    assert np.isnan(one_sided.lo) and one_sided.hi == pytest.approx(0.625)
 
 
-def test_train_rin_rest_is_the_passive_value():
-    r = measure.train_rin("two", rate=200.0, n=12, amp=0.001)
-    assert r["change"] == pytest.approx(0.0, abs=1e-3)
-    assert r["depolarisation"] == pytest.approx(0.0, abs=1e-3)
-    assert 2.3 < r["rin_rest"] < 3.2  # MOhm, the lumped soma
+def test_train_resistance_rest_is_the_passive_value():
+    r = measure.train_resistance(Two(), rate=200.0, n=12, amp=0.001)
+    assert r.change == pytest.approx(0.0, abs=1e-3)
+    assert r.depolarisation == pytest.approx(0.0, abs=1e-3)
+    assert 2.3 < r.rin_rest < 3.2  # MOhm, the lumped soma
 
 
-def test_train_rin_falls_as_the_train_depolarises():
+def test_train_resistance_falls_as_the_train_depolarises():
     # KLT opens in the train, so the input resistance falls (the models do
     # not reproduce Khurana et al 2011's rise; see PYTHON.md)
-    slow = measure.train_rin("two", rate=200.0, n=12, amp=3000.0)
-    fast = measure.train_rin("two", rate=400.0, n=12, amp=3000.0)
-    assert fast["depolarisation"] > slow["depolarisation"] > 0
-    assert fast["change"] < slow["change"] < 0.01
+    slow = measure.train_resistance(Two(), rate=200.0, n=12, amp=3000.0)
+    fast = measure.train_resistance(Two(), rate=400.0, n=12, amp=3000.0)
+    assert fast.depolarisation > slow.depolarisation > 0
+    assert fast.change < slow.change < 0.01
 
 
-def test_train_rin_rejects_a_zero_probe_and_a_short_train():
+def test_train_resistance_rejects_a_zero_probe_and_a_short_train():
     with pytest.raises(ValueError, match="nonzero probe"):
-        measure.train_rin("two", probe=0.0)
+        measure.train_resistance(Two(), probe=0.0)
     with pytest.raises(ValueError, match="too short"):
-        measure.train_rin("two", n=2, probe_tau=(10.0, 30.0))
+        measure.train_resistance(Two(), n=2, probe_tau=(10.0, 30.0))
 
 
 # --- somatic ----------------------------------------------------------------
@@ -445,18 +445,22 @@ def test_train_rin_rejects_a_zero_probe_and_a_short_train():
 
 def test_somatic_search_takes_an_event_list():
     train = tuple(Event(5.0 + 2.5 * k, 1, 1.0) for k in range(20))
-    assert not somatic.fires("two", 20.0, events=train)
-    assert somatic.fires("two", 100.0, events=train)
-    spiked, peak = somatic.response("two", 20.0, events=train)
+    assert not somatic.step_fires(Two(), 20.0, events=train)
+    assert somatic.step_fires(Two(), 100.0, events=train)
+    spiked, peak = somatic.step_response(Two(), 20.0, events=train)
     assert not spiked and 0 < peak < 10
-    rheo = somatic.rheobase("two", guess=50.0, rel_tol=1e-3, events=train)
+    rheo = somatic.rheobase_current(
+        Two(), guess=50.0, rel_tol=1e-3, events=train
+    )
     assert 60 < rheo < 100
-    assert somatic.fires("two", rheo * 1.001, events=train)
-    assert not somatic.fires("two", rheo * 0.99, events=train)
+    assert somatic.step_fires(Two(), rheo * 1.001, events=train)
+    assert not somatic.step_fires(Two(), rheo * 0.99, events=train)
 
 
 def test_somatic_step_is_unchanged_without_events():
-    assert somatic.fires("two", 4000.0) and not somatic.fires("two", 3000.0)
+    assert somatic.step_fires(Two(), 4000.0) and not somatic.step_fires(
+        Two(), 3000.0
+    )
 
 
 def test_a_trial_without_a_release_does_not_spike():

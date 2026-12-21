@@ -12,6 +12,7 @@ from msoaxon import (
     _dispatch,
     coincidence,
     constants,
+    models,
     multi,
     somatic,
     synaptic,
@@ -20,6 +21,7 @@ from msoaxon import (
 
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 TH = 40.0  # the fake model's threshold
+TWO = models._Resolved("two", -68.0, 3, {})  # the arguments themselves
 HEIGHT = 30.0  # the fake spike height
 
 
@@ -82,8 +84,8 @@ def _every_search(criterion=None):
     coincidence.window("two", 0.03, threshold0=TH, delay_tol=0.01, **kw)
     coincidence.threshold_curve("two", [0.0, 0.1], workers=1, **kw)
     coincidence.probability_trials("two", [0.0], TH, 3, workers=1, **kw)
-    somatic.rheobase("two", rel_tol=1e-2, **kw)
-    somatic.spike_amplitude("two", 1.0, **kw)
+    somatic.rheobase_current(TWO, rel_tol=1e-2, **kw)
+    somatic.ap_amplitude(TWO, 1.0, **kw)
     return th
 
 
@@ -122,14 +124,16 @@ def test_curves_and_trials_resolve_once_not_per_task(factors, heights):
 
 def test_somatic_measures_height_on_its_own_membrane(factors, heights):
     mem = multi.membrane(-60.0)
-    somatic.fires(
-        "multi", 1.0, 3, -60.0, mem, criterion=coincidence.Relative(0.5)
+    somatic.step_fires(
+        models._Resolved("multi", -60.0, 3, {"mem": mem}),
+        1.0,
+        criterion=coincidence.Relative(0.5),
     )
     (asked,) = heights
     assert (asked["model"], asked["node"], asked["v0"]) == ("multi", 3, -60.0)
     assert list(asked["model_kw"]) == ["mem"]
     assert asked["model_kw"]["mem"] is mem
-    somatic.fires("two", 1.0, criterion=coincidence.Relative(0.5))
+    somatic.step_fires(TWO, 1.0, criterion=coincidence.Relative(0.5))
     assert heights[1]["model_kw"] == {}
 
 
@@ -323,7 +327,9 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
             threshold0=th,
         )
         _, n_rb = count(
-            somatic.rheobase, "two", v0=v0, model_kw=kw, criterion=crit
+            somatic.rheobase_current,
+            models._Resolved("two", v0, 3, kw),
+            criterion=crit,
         )
         expected = RUNS[config][level]
         # a last-bit difference between platforms can move one probe

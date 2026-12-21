@@ -1943,7 +1943,7 @@ def fibre_window_trials(
         jitter=jitter,
         **kw,
     )
-    return prob, [measure.curve_summary(delays, row) for row in prob]
+    return prob, [measure.tuning_summary(delays, row)._asdict() for row in prob]
 
 
 @_deprecate.renamed("coincidence.itd_tuning")
@@ -2003,7 +2003,7 @@ def itd_sweep(
         jitter=jitter,
         **kw,
     )[0]
-    return prob, measure.curve_summary(itds, prob)
+    return prob, measure.tuning_summary(itds, prob)._asdict()
 
 
 @_deprecate.renamed("coincidence.prepulse_coincident_thresholds")

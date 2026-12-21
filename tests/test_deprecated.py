@@ -25,7 +25,6 @@ from msoaxon import (
     _deprecate,
     _dispatch,
     coincidence as co,
-    initiation as ini,
     multi,
     resonance as R,
     synaptic,
@@ -39,20 +38,8 @@ COARSE = (20.0, 200.0, 350.0, 500.0)
 SCAN = {"dur": 5.0, "rel_tol": 1e-2}
 TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
 DELAYS = [-0.2, 0.0, 0.2]
-X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
-T = np.linspace(0.0, 2.0, 21)
-STATE = np.column_stack([np.sin(T), np.cos(T)])
 SWEEP = ("EPSGpair", 2, 3, 10.0, 150.0)
 PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
-SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
-
-
-def synaptic_run():
-    return msoaxon.run(Multi(), "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=SYN)
-
-
-def spikes():
-    return ini.spike_sites(*synaptic_run())
 
 
 # old name -> (call of the old function, call of the new one)
@@ -118,32 +105,6 @@ CASES = {
         lambda f: f("two", pre_dts=(-0.75,), workers=1, **LOOSE),
         lambda f: f(TWO, pre_dts=(-0.75,), workers=1, **LOOSE),
     ),
-    "somatic.fires": (lambda f: f("two", 6000.0), lambda f: f(TWO, 6000.0)),
-    "somatic.response": (
-        lambda f: f("two", 2000.0),
-        lambda f: f(TWO, 2000.0),
-    ),
-    "somatic.rheobase": (
-        lambda f: f("two", **LOOSE),
-        lambda f: f(TWO, **LOOSE),
-    ),
-    "somatic.spike_amplitude": (
-        lambda f: f("two", 6000.0),
-        lambda f: f(TWO, 6000.0, with_trace=True),
-    ),
-    "measure.passive_step": (
-        lambda f: f("two", n_grid=2001),
-        lambda f: f(TWO, n_grid=2001),
-    ),
-    "measure.soma_on_grid": (
-        lambda f: f(T, STATE, -1.0, 0.5, 1.5, 0.01),
-        lambda f: f(T, STATE, -1.0, 0.5, 1.5, 0.01),
-    ),
-    "measure.curve_summary": (lambda f: f(X, P), lambda f: f(X, P)),
-    "measure.train_rin": (
-        lambda f: f("two", rate=400.0, n=6, amp=300.0),
-        lambda f: f(TWO, rate=400.0, n=6, amp=300.0),
-    ),
     "resonance.sample_times": (lambda f: f(350.0), lambda f: f(350.0)),
     "resonance.impedance": (
         lambda f: f("two", 350.0),
@@ -184,25 +145,26 @@ CASES = {
         lambda f: f("two", (100.0, 500.0), None, 1, None, 3, **SCAN),
         lambda f: f(TWO, freqs=(100.0, 500.0), workers=1, n_fine=3, **SCAN),
     ),
-    "initiation.find_spikes": (
-        lambda f: f(*synaptic_run()),
-        lambda f: f(*synaptic_run()),
-    ),
-    "initiation.group_fractions": (
-        lambda f: f(spikes()),
-        lambda f: f(spikes()),
-    ),
-    "initiation.sustained_input": (
-        lambda f: f(t_end=20.0, g_e=1.04e8),
-        lambda f: f(Multi(), t_end=20.0, g_e=1.04e8),
-    ),
     "threshold.binary_search": (
         lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
         lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
     ),
 }
 # old name -> its new name, for the names 2.0.0 has removed (#323)
-GONE = {"_dispatch.run_model": "msoaxon.run"}
+GONE = {
+    "_dispatch.run_model": "msoaxon.run",
+    "somatic.fires": "somatic.step_fires",
+    "somatic.response": "somatic.step_response",
+    "somatic.rheobase": "somatic.rheobase_current",
+    "somatic.spike_amplitude": "somatic.ap_amplitude",
+    "measure.passive_step": "measure.passive_response",
+    "measure.soma_on_grid": "measure.soma_voltage",
+    "measure.curve_summary": "measure.tuning_summary",
+    "measure.train_rin": "measure.train_resistance",
+    "initiation.find_spikes": "initiation.spike_sites",
+    "initiation.group_fractions": "initiation.site_fractions",
+    "initiation.sustained_input": "initiation.initiation_fractions",
+}
 
 
 def resolve(name):
@@ -262,12 +224,20 @@ def test_old_name_warns_and_returns_what_the_new_name_does(old_name):
     same(new, old)
 
 
+@pytest.mark.parametrize(
+    "name", ["find_spikes", "group_fractions", "sustained_input"]
+)
+def test_the_initiation_names_are_gone_from_the_package_too(name):
+    with pytest.raises(AttributeError):
+        getattr(msoaxon, name)
+    assert name not in msoaxon.__all__
+
+
 def test_old_names_keep_their_signature_and_docstring():
     for name in CASES:
         fn = resolve(name)
         assert fn.__wrapped__.__doc__ == fn.__doc__
         assert fn.__name__ == name.rsplit(".", 1)[1]
-    assert msoaxon.find_spikes is ini.find_spikes  # the re-export warns too
 
 
 def deprecated_calls(path):
@@ -314,20 +284,14 @@ def test_the_script_check_sees_old_names(tmp_path):
     script = tmp_path / "s.py"
     script.write_text(
         "import msoaxon\n"
-        "from msoaxon import coincidence as co, measure, threshold\n"
-        "from msoaxon.initiation import find_spikes\n"
+        "from msoaxon import coincidence as co, threshold\n"
         "co.threshold('multi', 0.0)\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
-        "measure.passive_step('two')\n"
         "threshold.binary_search('step', 1, 3, 30, 15000)\n"
         "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
-        "msoaxon.sustained_input()\n"
     )
     assert sorted(deprecated_calls(script)) == [
         "msoaxon.coincidence.threshold",
-        "msoaxon.initiation.find_spikes",
-        "msoaxon.measure.passive_step",
-        "msoaxon.sustained_input",
         "msoaxon.threshold.binary_search",
     ]
 

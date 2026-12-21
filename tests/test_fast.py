@@ -39,10 +39,8 @@ from msoaxon import (
     coincidence,
     constants,
     initiation,
-    measure,
     multi,
     resonance,
-    somatic,
     synaptic,
     threshold,
     two,
@@ -667,15 +665,6 @@ TAKES_MODE = {
     ),
     "half_width": lambda **kw: coincidence.half_width(
         [0.0, 0.4], [50.0, 60.0], 0.1, **kw
-    ),
-    "find_spikes": lambda **kw: initiation.find_spikes(*ONE_SPIKE, **kw),
-    "sustained_input": lambda **kw: initiation.sustained_input(t_end=1.0, **kw),
-    "passive_step": lambda **kw: measure.passive_step("two", n_grid=2001, **kw),
-    "train_rin": lambda **kw: measure.train_rin("two", n=1, **kw),
-    "response": lambda **kw: somatic.response("two", 100.0, model_kw=kw),
-    "rheobase": lambda **kw: somatic.rheobase("two", model_kw=kw),
-    "spike_amplitude": lambda **kw: somatic.spike_amplitude(
-        "two", 6000.0, model_kw=kw
     ),
     "threshold": lambda **kw: coincidence.threshold("two", 0.0, model_kw=kw),
     "window": lambda **kw: coincidence.window("two", 0.1, model_kw=kw),

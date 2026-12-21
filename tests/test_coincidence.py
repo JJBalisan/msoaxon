@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, coincidence, measure, synaptic, two
+from msoaxon import _solve, coincidence, measure, models, synaptic, two
 
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 
@@ -24,10 +24,11 @@ def test_default_epsg_is_the_matlab_expression():
 
 
 def _passive_response(v0=-68.0, **kw):
-    r = measure.passive_step(
-        "two", v0, model_type="passive", n_grid=399001, **kw
+    r = measure.passive_response(
+        models._Resolved("two", v0, 3, {"model_type": "passive", **kw}),
+        n_grid=399001,
     )
-    return r["rin_steady"], r["tau"]
+    return r.rin_steady, r.tau
 
 
 def test_goldwyn_calibration_hits_its_passive_targets():
