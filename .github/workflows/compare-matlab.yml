@@ -1,0 +1,180 @@
+name: compare matlab
+
+# Compares msoaxon with the original 2020 MATLAB code (issue #329): results,
+# speed and accuracy, on one GitHub machine, MATLAB and msoaxon taking turns
+# for several rounds. By hand only: it never runs on a pull request. The 2020
+# files leave main with 2.0.0, so they come from the tag that keeps them. Every
+# part has its own step and file, and a failed part leaves the others; the last
+# step fails the run if any part did. The raw results are the artifact, the page
+# is the job summary (scripts/compare_matlab/report.py).
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      OUT: ${{ github.workspace }}/results
+      ORIG: ${{ github.workspace }}/original
+      TOOL: ${{ github.workspace }}/scripts/compare_matlab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the 2020 files, unchanged, from the tag that keeps them
+      - name: The 2020 files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v1.14.0
+          path: original
+          persist-credentials: false
+          sparse-checkout: |
+            *.m
+            *.mat
+          sparse-checkout-cone-mode: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: false
+          python-version: "3.13"
+      - name: Build msoaxon with its native extension
+        run: |
+          mkdir -p "$OUT"
+          rustup toolchain install stable --profile minimal
+          # all extras: today `fast`, the native extension; 2.0.0 builds it by default
+          uv sync --locked --all-extras
+      - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c # v3.2.1
+      - name: MATLAB, results
+        id: m_results
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('results', '${{ env.OUT }}/matlab_results.json', '${{ env.ORIG }}')
+      - name: msoaxon, results
+        id: p_results
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" results
+          "$OUT/python_results.json"
+          --matlab-results "$OUT/matlab_results.json"
+      - name: MATLAB, accuracy
+        id: m_accuracy
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('accuracy', '${{ env.OUT }}/matlab_accuracy.json', '${{ env.ORIG }}')
+      - name: msoaxon, accuracy
+        id: p_accuracy
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" accuracy
+          "$OUT/python_accuracy.json"
+          --matlab-results "$OUT/matlab_results.json"
+      - name: MATLAB, speed round 1
+        id: m_speed_round_1
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r1.json', '${{ env.ORIG }}', 1)
+      - name: msoaxon, speed round 1
+        id: p_speed_round_1
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" speed
+          "$OUT/python_speed_r1.json"
+          --matlab-results "$OUT/matlab_results.json" --round 1
+      - name: msoaxon, speed round 2
+        id: p_speed_round_2
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" speed
+          "$OUT/python_speed_r2.json"
+          --matlab-results "$OUT/matlab_results.json" --round 2
+      - name: MATLAB, speed round 2
+        id: m_speed_round_2
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r2.json', '${{ env.ORIG }}', 2)
+      - name: MATLAB, speed round 3
+        id: m_speed_round_3
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r3.json', '${{ env.ORIG }}', 3)
+      - name: msoaxon, speed round 3
+        id: p_speed_round_3
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" speed
+          "$OUT/python_speed_r3.json"
+          --matlab-results "$OUT/matlab_results.json" --round 3
+      - name: msoaxon, speed round 4
+        id: p_speed_round_4
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" speed
+          "$OUT/python_speed_r4.json"
+          --matlab-results "$OUT/matlab_results.json" --round 4
+      - name: MATLAB, speed round 4
+        id: m_speed_round_4
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r4.json', '${{ env.ORIG }}', 4)
+      - name: MATLAB, speed round 5
+        id: m_speed_round_5
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r5.json', '${{ env.ORIG }}', 5)
+      - name: msoaxon, speed round 5
+        id: p_speed_round_5
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_MODE: native
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" speed
+          "$OUT/python_speed_r5.json"
+          --matlab-results "$OUT/matlab_results.json" --round 5
+      - name: Write the page
+        if: ${{ !cancelled() }}
+        run: |
+          # the page goes into the summary first; an incomplete page fails the run after
+          status=0
+          uv run --no-sync python "$TOOL/report.py" "$OUT" "$OUT/report.md" || status=$?
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: compare-matlab
+          path: results
+          retention-days: 90
+      - name: Fail if a part failed
+        if: ${{ !cancelled() && contains(steps.*.outcome, 'failure') }}
+        run: |
+          echo "A part failed: see its step. The others and the page are kept."
+          exit 1
