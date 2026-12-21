@@ -383,12 +383,18 @@ def test_a_quiet_prefix_is_kept_under_the_constants_it_was_built_with(
             monkeypatch.setattr(constants, "_P_TEMP", 0.5)
         return built
 
+    def spy(key, gating):
+        keyed.append(gating["taup_temp"])
+        return real_key(key, gating)
+
     mem = multi.membrane(-68.0)
-    want_key = _fast._prefix_key("cell", _fast._gating())
+    keyed, real_key, built_with = [], _fast._prefix_key, constants._P_TEMP
     with monkeypatch.context() as m:
         m.setattr(_fast, build, then_change)
+        m.setattr(_fast, "_prefix_key", spy)
         run()
-    assert _fast._prefix_key("cell", _fast._gating()) != want_key
+    # the key itself: two_cpt's start is at rest, the same for any _P_TEMP
+    assert set(keyed) == {built_with} != {constants._P_TEMP}
     got = run()
     _solve.clear_quiet_cache()
     want = run()
