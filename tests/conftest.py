@@ -133,6 +133,7 @@ def pytest_collection_modifyitems(config, items):
 # TODO(#321): the files whose tests still use exact or fast mode; the next
 # pull request empties this
 STILL_USE_OLD_MODES = {
+    "test_checked_run",  # by scripts/random_sweep.py
     "test_fast",
     "test_initiation",
     "test_input_validation",
