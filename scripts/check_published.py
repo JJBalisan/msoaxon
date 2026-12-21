@@ -2,7 +2,6 @@
 
     uv run scripts/check_published.py                       # run, then compare
     uv run scripts/check_published.py --reuse --out-dir DIR  # compare only
-    uv run scripts/check_published.py --record-counts        # once; see below
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
@@ -20,9 +19,10 @@ It lists as well every number within tolerance that would print differently
 now. KNOWN holds the numbers outside their tolerance that are understood, each
 for one printed value and a narrow band of computed ones.
 
-tests/published_counts.json, the counts, comes from exact mode alone
-(--record-counts, hours). Never record it from native mode: a count that
-differs is for JJ to decide (rust-port-decisions.md, N3a).
+tests/published_counts.json, the counts, came from exact mode, which goes in
+2.0.0 (#321): the scripts run in native mode only, so nothing can record it
+again. Never fill it from native mode: a count that differs is for JJ to decide
+(rust-port-decisions.md, N3a).
 
 Not checked: the numbers in running text, the row and column labels, other
 people's numbers, and the tables that only sort other tables' rows or hold
@@ -77,7 +77,7 @@ class Known(NamedTuple):
 # (table, row, number), counted from 1; none now
 KNOWN: dict[tuple[str, int, int], Known] = {}
 
-# The spike counts at fixed seeds that exact mode gave (--record-counts).
+# The spike counts at fixed seeds that exact mode gave; the file says when.
 # They must be equal: "the rule is not loosened" (N3a, JJ's first ruling).
 COUNTS = REPO / "tests" / "published_counts.json"
 COUNTED = (
@@ -147,17 +147,17 @@ def git(*args: str) -> str | None:
         return None
 
 
-def run_provenance(mode: str) -> dict[str, Any]:
+def run_provenance() -> dict[str, Any]:
     """Where a run is from; written beside the results of each run.
 
-    That is the mode asked for and the one it got, the commit (and the commit
-    of main that it contains), a dirty tree, the platform and the versions.
+    That is the mode, the commit (and the commit of main that it contains), a
+    dirty tree, the platform and the versions.
     """
     status = git("status", "--porcelain")
     return {
-        "mode": mode,
-        "effective": _fast.effective(mode),
-        # "unknown" where git fails; recording takes nothing of the kind
+        "mode": "native",
+        "effective": _fast.effective(None),  # what a script gets here
+        # "unknown" where git fails
         "commit": git("rev-parse", "HEAD") or "unknown",
         "main": git("merge-base", "HEAD", "origin/main") or "unknown",
         "dirty": "unknown" if status is None else bool(status),
@@ -195,12 +195,10 @@ def digest(path: pathlib.Path) -> str | None:
         return None
 
 
-def wrong_modes(
-    out: pathlib.Path, names: Iterable[str], mode: str
-) -> list[str]:
+def wrong_modes(out: pathlib.Path, names: Iterable[str]) -> list[str]:
     """The runs whose own provenance does not vouch for their results.
 
-    It must say that the run got this mode, and the digest in it must be that
+    It must say that the run got native mode, and the digest in it must be that
     of the result as it is now: a result that was written again since (by
     another mode, over the same path) is not the run that it describes. No
     provenance, or none of the digest, is wrong too: nothing is assumed.
@@ -210,25 +208,15 @@ def wrong_modes(
         saved = read_provenance(out, name)
         if saved is None:
             bad.append(f"{name} (no {PROVENANCE})")
-        elif (saved.get("mode"), saved.get("effective")) != (mode, mode):
+        elif {saved.get("mode"), saved.get("effective")} != {"native"}:
             bad.append(f"{name} ({saved.get('effective')})")
         elif saved.get("result_sha256") != digest(result_file(out, name)):
             bad.append(f"{name} (result changed since its provenance)")
     return bad
 
 
-def run_scripts(
-    out: pathlib.Path, names: Iterable[str], mode: str = "native"
-) -> list[str]:
-    """Runs the scripts in one mode; returns the names of those that fail.
-
-    A fall-back to another mode is an error in the scripts and their workers.
-    """
-    env = dict(os.environ, MSOAXON_MODE=mode)
-    fallback = 'error:mode="native" asked for:UserWarning'
-    env["PYTHONWARNINGS"] = ",".join(
-        w for w in (env.get("PYTHONWARNINGS"), fallback) if w
-    )
+def run_scripts(out: pathlib.Path, names: Iterable[str]) -> list[str]:
+    """Runs the scripts; returns the names of those that fail."""
     failed = []
     for name in names:
         script, *args = SCRIPTS[name]
@@ -244,14 +232,14 @@ def run_scripts(
         with open(out / f"{name}.txt", "w", encoding="utf-8") as log:
             # this interpreter on the repo's own scripts
             status = subprocess.run(  # noqa: S603
-                cmd, env=env, stdout=log, stderr=subprocess.STDOUT, check=False
+                cmd, stdout=log, stderr=subprocess.STDOUT, check=False
             ).returncode
         wall = time.perf_counter() - start
         print(f"ran {name}: exit {status}, {wall:.0f} s", flush=True)
         if status != 0:
             failed.append(name)
         else:
-            saved = run_provenance(mode) | {
+            saved = run_provenance() | {
                 "result_sha256": digest(result_file(out, name))
             }
             (out / name / PROVENANCE).write_text(
@@ -356,71 +344,6 @@ def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
         for k in sorted({*now, *exact})
         if now.get(k) != exact.get(k)
     ]
-
-
-def other_mode(results: Results, mode: str) -> list[str]:
-    """The runs whose file does not say that they ran in this mode.
-
-    initiation_site.py does not save its mode; wrong_modes() covers every run
-    by what run_scripts saved beside it.
-    """
-    said = {
-        name: x.get(
-            "mode", x.get("mode_requested", x.get("meta", {}).get("mode"))
-        )
-        for name, x in results.items()
-        if name in COUNTED and name != "initiation_site"
-    }
-    return [f"{name} ({got})" for name, got in said.items() if got != mode]
-
-
-def record_counts(out: pathlib.Path, reuse: bool = False) -> None:
-    """Writes COUNTS from exact-mode runs of the scripts that count spikes.
-
-    Args:
-        out: The folder for the scripts' results.
-        reuse: Take the results that out holds instead of running.
-
-    Raises:
-        SystemExit: If a script fails, or a result is not exact mode's.
-    """
-    if not reuse and (failed := run_scripts(out, COUNTED, "exact")):
-        sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
-    results = load(out, COUNTED)
-    wrong = [*other_mode(results, "exact"), *wrong_modes(out, COUNTED, "exact")]
-    if wrong:
-        sys.exit(f"not from exact mode: {', '.join(wrong)}")
-    runs = {n: read_provenance(out, n) or {} for n in COUNTED}
-    unsure = [
-        n
-        for n, p in runs.items()
-        if p.get("dirty") is not False
-        or not re.fullmatch(r"[0-9a-f]{40}", str(p.get("commit")))
-    ]
-    if unsure:
-        sys.exit("not from a known, clean commit: " + ", ".join(unsure))
-    reference = {
-        "provenance": {
-            "mode": "exact",
-            # each run's own: commit, the commit of main in it, platform,
-            # versions (and, for output adopted by hand, why it is exact)
-            "runs": {
-                n: {k: v for k, v in p.items() if k not in ("mode", "dirty")}
-                for n, p in runs.items()
-            },
-        },
-        "counts": counts(results),
-    }
-    lines = [
-        f" {json.dumps(k)}: {json.dumps(v)}"
-        for k, v in reference["counts"].items()
-    ]
-    text = (
-        f'{{\n"provenance": {json.dumps(reference["provenance"], indent=1)},'
-        '\n"counts": {\n' + ",\n".join(lines) + "\n}\n}\n"
-    )
-    COUNTS.write_text(text, encoding="utf-8", newline="\n")
-    print(f"saved {COUNTS}")
 
 
 # --- the rows of each table, in the order PYTHON.md prints them ------------
@@ -1111,31 +1034,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--reuse", action="store_true", help="compare what --out-dir holds"
     )
-    ap.add_argument(
-        "--record-counts",
-        action="store_true",
-        help=f"write {COUNTS.name} from exact-mode runs (hours), and stop",
-    )
     a = ap.parse_args(argv)
-    if a.record_counts:
-        out = pathlib.Path(a.out_dir).resolve()
-        out.mkdir(parents=True, exist_ok=True)
-        record_counts(out, a.reuse)
-        return
     if _fast.effective("native") != "native":
         print("native mode cannot run here: uv sync --extra fast")
         sys.exit(2)
-    os.environ["MSOAXON_MODE"] = "native"  # for the table computed here
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)
-    wrong = [
-        *other_mode(results, "native"),
-        *wrong_modes(out, SCRIPTS, "native"),
-    ]
-    if wrong:
+    if wrong := wrong_modes(out, SCRIPTS):
         sys.exit(f"not from native mode: {', '.join(wrong)}")
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     total = 0
@@ -1160,4 +1068,6 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the scripts inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()
