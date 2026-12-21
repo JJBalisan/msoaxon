@@ -15,6 +15,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Same ruff as .pre-commit-config.yaml and the lint job.
 uvx ruff@0.16.10 format --check .
 uvx ruff@0.16.10 check .
+# The workflows, as the lint job checks them. zizmor offline here: its online
+# checks need a GitHub token. actionlint only if it is installed.
+uvx zizmor@1.33.1 --offline .github
+if command -v actionlint > /dev/null; then actionlint; else echo "actionlint is not installed: skipped"; fi
 # The 3.14 row of the pytest job and both pytest-slow jobs: the whole suite.
 uv sync --locked --python 3.14
 MPLBACKEND=Agg uv run --python 3.14 pytest -q
