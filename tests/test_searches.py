@@ -231,6 +231,52 @@ def test_lowest_crossing_probes_as_python(respond, guess, rel_tol):
     assert_same("lowest_crossing", respond, guess, 2e3, rel_tol, 10.0)
 
 
+INF, NAN = np.inf, np.nan
+
+
+@pytest.mark.parametrize(
+    "search", ["smallest_firing", "smallest_crossing", "lowest_crossing"]
+)
+@pytest.mark.parametrize(
+    "respond",
+    [
+        lambda x: (False, 5.0),
+        lambda x: (x > 0, 5.0),
+        lambda x: (True, 20.0),
+        lambda x: (x >= 48.0, 5.0),
+        lambda x: (x >= 1e-310, 5.0),
+        lambda x: (x >= 1.797e308, 5.0),
+    ],
+)
+def test_absurd_inputs_end_as_in_python(search, respond):
+    """The same value or error, after the same probes, and none for ever."""
+
+    def bounded(x):
+        runs.append(x)
+        assert len(runs) < 5000  # each step at least 1%
+        return respond(x) if level else respond(x)[0]
+
+    level = () if search == "smallest_firing" else (10.0,)
+    small = [5e-324, 1.5e-323, 1e-310, 1e-300]
+    large = [1e300, 1e308, np.finfo(float).max, INF]
+    bad = [NAN, -INF, -1.0, 0.0]
+    cases = [(g, INF, 1e-20) for g in [*bad, *small, 50.0, *large]]
+    cases += [(g, c, 1e-3) for g in (50.0, 1e308) for c in bad + small + large]
+    cases += [(50.0, 2e3, t) for t in [*bad, *small, *large]]
+    for guess, ceiling, rel_tol in cases:
+        out = []
+        for impl in (getattr(_bisect, search), getattr(ext(), search)):
+            runs = []
+            try:
+                got = impl(bounded, guess, ceiling, rel_tol, *level)
+            except ValueError as e:
+                got = type(e), str(e)
+            out.append((got, runs))
+        assert out[0] == out[1], (guess, ceiling, rel_tol)
+        if NAN in (guess, ceiling, rel_tol) or INF in (guess, rel_tol):
+            assert out[0][0][0] is ValueError and not runs
+
+
 def test_lowest_crossings_errors_are_pythons():
     fires = power(48.0, 10.0)
     for args in [(0.0, 2e3, 1e-4), (40.0, 2e3, -1.0), (50.0, 10.0, 1e-3)]:

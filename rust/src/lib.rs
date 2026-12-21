@@ -1135,7 +1135,14 @@ fn search_err(py: Python<'_>, e: searches::SearchError<PyErr>) -> PyErr {
         Invalid("descent", v) => {
             PyValueError::new_err(format!("descent must be > 1, got {}", repr(v)))
         }
-        Invalid(name, v) => PyValueError::new_err(format!("{name} must be > 0, got {}", repr(v))),
+        Invalid(name, v) => {
+            let must = match name {
+                "ceiling" => "finite or inf",
+                _ if v == f64::INFINITY => "finite",
+                _ => "> 0",
+            };
+            PyValueError::new_err(format!("{name} must be {must}, got {}", repr(v)))
+        }
         FiresWithoutInput => py
             .import("msoaxon._bisect")
             .and_then(|m| m.getattr("_check_quiet")?.call1((true,)).map(|_| ()))

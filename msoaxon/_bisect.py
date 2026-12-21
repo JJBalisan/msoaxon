@@ -14,7 +14,6 @@ for ~1000 runs, smallest_crossing for ever).
 """
 
 import math
-import sys
 from collections.abc import Callable, Iterable
 
 from msoaxon import _checks
@@ -36,6 +35,10 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
+# the searches try no input outside this range (by more than a few percent):
+# in it no step, sum or product of theirs overflows or underflows
+LEAST = 1e-300
+MOST = 1e300
 # lowest_crossing's threshold is the lower edge of a firing range at least this
 # wide, over that edge; narrower ranges are left out (#305)
 MIN_WIDTH = 1e-3
@@ -63,19 +66,13 @@ def _exp(x: float) -> float:
         return math.inf
 
 
-def _middle(a: float, b: float) -> float:
-    """(a + b) / 2, also where the sum of two finite values overflows."""
-    middle = (a + b) / 2
-    return middle if math.isfinite(middle) else a / 2 + b / 2
-
-
 def _divisible(a: float, b: float) -> bool:
     """Whether a value lies between a and b: a bracket can still narrow.
 
     Every bisection here stops where none does, so that a tolerance below
     the spacing of floats ends too (#337).
     """
-    return min(a, b) < _middle(a, b) < max(a, b)
+    return min(a, b) < (a + b) / 2 < max(a, b)
 
 
 def smallest_firing(
@@ -103,16 +100,11 @@ def smallest_firing(
         hi, the smallest value seen to fire, or inf.
 
     Raises:
-        ValueError: If `guess` or `rel_tol` is not > 0.
+        ValueError: See _limits.
         FiresWithoutInputError: If fires(0.0), tested only when `guess`
             fires.
     """
-    check_positive("guess", guess)
-    check_positive("rel_tol", rel_tol)
-    # in floats: an array or a narrow NumPy scalar computes otherwise. No
-    # ceiling is above the largest float, so infinity is never tried
-    guess, rel_tol = float(guess), float(rel_tol)
-    ceiling = min(float(ceiling), sys.float_info.max)
+    guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     lo, hi = 0.0, guess
     while not fires(hi):
         lo, hi = hi, hi * 2
@@ -121,7 +113,8 @@ def smallest_firing(
     if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
         _check_quiet(fires(0.0))
     while hi - lo > rel_tol * hi and _divisible(lo, hi):
-        mid = _middle(lo, hi)
+        mid = (lo + hi) / 2
+        _check_quiet(mid < LEAST)
         lo, hi = (lo, mid) if fires(mid) else (mid, hi)
     return hi
 
@@ -195,7 +188,7 @@ def crossing(
             if overshot:  # just short of the overshoot, not the midpoint
                 x, split = x_yes - HEDGE * (x_yes - x_no), hi - lo
             else:
-                x = _middle(lo, hi)
+                x = (lo + hi) / 2
         else:
             # hi - lo > tol = t / PREDICT_MARGIN > 2 * t, so lo + t < hi - t
             x, predicted = min(max(x, lo + t), hi - t), True
@@ -295,17 +288,13 @@ def smallest_crossing(
         it, or inf if the ceiling does not spike.
 
     Raises:
-        ValueError: If `guess` or `rel_tol` is not > 0, or `descent` is
-            not > 1.
+        ValueError: See _limits; or if `descent` is not > 1.
         FiresWithoutInputError: If respond(0.0) spikes, tested only when
             `guess` spikes.
     """
-    check_positive("guess", guess)
-    check_positive("rel_tol", rel_tol)
+    guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     if not descent > 1:
         raise ValueError(f"descent must be > 1, got {descent!r}")
-    guess, rel_tol = float(guess), float(rel_tol)  # as in smallest_firing
-    ceiling = min(float(ceiling), sys.float_info.max)
     pts, x = [], guess
     lo = hi = None
     while lo is None or hi is None:
@@ -333,6 +322,7 @@ def smallest_crossing(
             lo is None
         ):  # everything spikes: come down, 1.25x first, then halving
             x = hi / descent if hi == guess else hi / 2
+            _check_quiet(x < LEAST)
     _, hi = crossing(
         respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True
     )
@@ -364,6 +354,27 @@ def check_positive(name: str, value: float) -> None:
         raise ValueError(f"{name} must be > 0, got {value!r}")
     if value == math.inf:
         raise ValueError(f"{name} must be finite, got {value!r}")
+
+
+def _limits(
+    guess: float, ceiling: float, rel_tol: float
+) -> tuple[float, float, float]:
+    """A search's guess, ceiling and rel_tol, checked, as floats, in range.
+
+    In floats, as an array or a narrow NumPy scalar computes otherwise. A
+    guess or ceiling outside LEAST to MOST is cut to it, not refused: a guess
+    under the range still finds the threshold, and one above the ceiling
+    still gives inf with no run. An infinite ceiling is cut too.
+
+    Raises:
+        ValueError: If guess or rel_tol is not > 0 and finite, or ceiling is
+            nan or -inf.
+    """
+    check_positive("guess", guess)
+    check_positive("rel_tol", rel_tol)
+    _checks.check_finite_or_inf(ceiling=ceiling)
+    guess = min(max(float(guess), LEAST), MOST)
+    return guess, min(float(ceiling), MOST), float(rel_tol)
 
 
 # --- a cell that fires with no input ------------------------------------------
@@ -403,11 +414,14 @@ def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
 
 
 def _check_quiet(spiked_at_zero: bool) -> None:
-    """Raises FiresWithoutInputError if the run at zero input spiked."""
+    """Raises FiresWithoutInputError if the run at zero input spiked.
+
+    A cell that still fires as the searches step down past LEAST counts too.
+    """
     if spiked_at_zero:
         raise FiresWithoutInputError(
-            "the cell fires with no input (x = 0), so there is no smallest "
-            "input that fires. " + REST_HINT
+            "the cell fires with no input (x = 0, or under 1e-300), so there "
+            "is no smallest input that fires. " + REST_HINT
         )
 
 
@@ -479,10 +493,7 @@ def lowest_crossing(
     Raises:
         As smallest_crossing.
     """
-    check_positive("guess", guess)
-    check_positive("rel_tol", rel_tol)
-    guess, rel_tol = float(guess), float(rel_tol)  # as in smallest_firing
-    ceiling = min(float(ceiling), sys.float_info.max)
+    guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     seen: dict[float, tuple[bool, float]] = {}
 
     def probe(x: float) -> tuple[bool, float]:
@@ -510,7 +521,7 @@ def lowest_crossing(
             no = max(_silent(seen, yes))
             # the edge first, so that the value tested is the one returned
             while yes - no > tol * yes and _divisible(no, yes):
-                middle = _middle(no, yes)
+                middle = (no + yes) / 2
                 no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
             for j in range(1, WIDTH_PROBES + 1):
                 x = yes * (1 + j / WIDTH_PROBES * MIN_WIDTH)
@@ -569,7 +580,7 @@ def _scan(
             halve(k, above, n // 2, middle)
             halve(k - n // 2, middle, n // 2, below)
 
-    above = at(k)
+    above = probe(top)  # known; exp(k * SCAN_STEP) can round to just below it
     while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
         below = at(k - SCAN_COARSE)
         halve(k, above, SCAN_COARSE, below)

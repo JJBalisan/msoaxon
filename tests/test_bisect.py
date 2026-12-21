@@ -25,6 +25,7 @@ from msoaxon import (
 
 LEVEL = 10.0  # the searches' spike criterion, axon - soma [mV]
 MAX_CALLS = 200
+MAX = sys.float_info.max
 
 
 class Fake:
@@ -702,23 +703,38 @@ def test_the_scan_reaches_all_its_steps_below_the_edge(rust):
     assert 0.948 <= got <= 0.948 * (1 + _bisect.EDGE_TOL)
 
 
+def run_search(rust, search, fake, *args):
+    """The search's result and probes; args: guess, ceiling, rel_tol."""
+    fake.calls.clear()
+    f = getattr(module(rust), search)
+    if search == "smallest_firing":
+        return f(lambda x: fake(x)[0], *args), list(fake.calls)
+    return f(fake, *args, LEVEL), list(fake.calls)
+
+
 @pytest.mark.parametrize("rust", [False, True])
 @pytest.mark.parametrize("search", ["smallest_firing", *SEARCHES])
-def test_searches_compute_in_floats(search, rust):
-    """An array has no hash, and a float16 rounds the points tested."""
-
-    def run(guess, ceiling, rel_tol):
-        fake = Flat((100.0, 100.115), (101.0, math.inf))
-        f = getattr(module(rust), search)
-        if search == "smallest_firing":
-            return f(lambda x: fake(x)[0], guess, ceiling, rel_tol), fake.calls
-        return f(fake, guess, ceiling, rel_tol, LEVEL), fake.calls
-
-    want = run(100.0, 2000.0, 2**-10)
-    assert 100.0 <= want[0] < 100.115
-    half = np.float16
-    assert run(half(100), half(2000), half(2**-10)) == want
-    assert run(np.array(100.0), np.array(2000.0), np.array(2**-10)) == want
+@pytest.mark.parametrize(
+    ("which", "args"),
+    [
+        (0, (100.0, 2000.0, 2**-10)),  # the points of the width test round
+        (1, (1000.2, 2000.0, 2**-10)),  # 2000.4 is not above it in float16
+        (2, (1e8, 1e9, 2**-14)),  # its product with 1e8 overflows in float16
+    ],
+)
+def test_searches_compute_in_floats(which, args, search, rust):
+    """Each argument alone; an array has no hash, too."""
+    fake = Flat((100.0, 100.115), (101.0, 500.0), (2000.2, 3e3), (1e8, 2e9))
+    want = run_search(rust, search, fake, *args)
+    assert want[0] == math.inf if which == 1 else want[0] < math.inf
+    for kind in (np.float16, np.array):
+        if kind is np.float16 and args[which] > 65504:
+            continue
+        given = [kind(a) if i == which else a for i, a in enumerate(args)]
+        exact = [float(a) for a in given]
+        got = run_search(rust, search, fake, *given)
+        assert got == run_search(rust, search, fake, *exact)
+        assert {type(x) for x in (got[0], *got[1])} == {float}
 
 
 def test_a_public_train_search_takes_an_array(monkeypatch):
@@ -733,33 +749,39 @@ def test_a_public_train_search_takes_an_array(monkeypatch):
 
 @pytest.mark.parametrize("rust", [False, True])
 @pytest.mark.parametrize("search", ["smallest_firing", *SEARCHES])
-def test_searches_end_at_the_largest_float(search, rust):
-    """A silent response stepped up to infinity, and stayed there for ever."""
-    runs = []
+@pytest.mark.parametrize("guess", [5e-324, 1e-305, 50.0, 1e305, MAX])
+def test_searches_stay_in_their_range(search, guess, rust):
+    """A step up went to infinity, one down rounded back up, for ever."""
+    least, most = _bisect.LEAST, _bisect.MOST
 
-    def respond(x):
-        runs.append(x)
-        assert len(runs) < 300 and x < math.inf
-        return False, 5.0
+    def probes(fake, ceiling=math.inf):
+        got, xs = run_search(rust, search, fake, guess, ceiling, 1e-20)
+        # the scan and the width test go a few percent further
+        assert all(x == 0 or 0.94 * least < x < 1.01 * most for x in xs)
+        return got
 
-    f = getattr(module(rust), search)
-    if search == "smallest_firing":
-        got = f(lambda x: respond(x)[0], 1e308, math.inf, 1e-20)
-    else:
-        got = f(respond, 1e308, math.inf, 1e-20, LEVEL)
-    assert got == math.inf
+    assert probes(Flat()) == math.inf
+    fires = Flat((5e-324, math.inf))
+    with pytest.raises(_bisect.FiresWithoutInputError):
+        probes(fires)
+    # a guess outside is no error: it finds the threshold, or is above
+    # the ceiling
+    fake = Flat((48.1, math.inf))
+    assert probes(fake) == 48.1
+    if search == "smallest_firing":  # tries any guess, but not the ceiling
+        return
+    assert probes(fake, 2000.0) == (48.1 if guess < 2000.0 else math.inf)
+    assert probes(Flat((0.9 * most, math.inf))) == pytest.approx(0.9 * most)
 
 
 @pytest.mark.parametrize("rust", [False, True])
-@pytest.mark.parametrize("search", ["smallest_firing", *SEARCHES])
-def test_a_bracket_whose_sum_overflows_is_narrowed(search, rust):
-    fake = Flat((1.3e308, math.inf))
-    f = getattr(module(rust), search)
-    if search == "smallest_firing":
-        got = f(lambda x: fake(x)[0], 0.8e308, 1.7e308, 1e-6)
-    else:
-        got = f(fake, 1.6e308, 1.7e308, 1e-6, LEVEL)
-    assert 1.3e308 <= got <= 1.3e308 * (1 + 1e-6)
+def test_the_scan_starts_at_the_ceiling_itself(rust):
+    """The grid's point there rounds to just below it: one run more."""
+    fake, top = Fake(math.inf, peak=lambda x: 5.0), 2.2832503046091994
+    n = math.log(top) / _bisect.SCAN_STEP
+    assert math.exp(round(n) * _bisect.SCAN_STEP) < top
+    module(rust).lowest_crossing(fake.respond, top, top, 1e-3, LEVEL)
+    assert len(fake.calls) == 1 + _bisect.SCAN_STEPS + _bisect.SCAN_COARSE
 
 
 @pytest.mark.parametrize("rust", [False, True])
