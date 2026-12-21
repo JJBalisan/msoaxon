@@ -122,8 +122,8 @@ def test_two_threads_evict_at_once(name, cheap, monkeypatch):
         runs = [pool.submit(use, i) for i in range(2)]
         got = [run.result(WAIT) for run in runs]
     np.testing.assert_equal(got, want)
-    # both dropped the same one; the next to store drops two
-    assert len(full) == size + 1
+    # both dropped the same one, so one too many at most, until the next
+    assert size <= len(full) <= size + 1
     monkeypatch.setattr(module, cache, dict(full))
     use(2)
     assert len(getattr(module, cache)) == size
@@ -138,6 +138,25 @@ def test_a_cache_changed_while_evicting(name, kind, cheap, monkeypatch):
     old = kind({("old", i): None for i in range(size)})
     monkeypatch.setattr(module, cache, old)
     np.testing.assert_equal(use(0), want)
+
+
+def test_a_cache_does_not_grow_while_threads_collide():
+    """At every store, another thread evicts first and adds after."""
+
+    class Collided(dict):
+        def __iter__(self):
+            keys = super().__iter__()
+            self.pop(next(super().__iter__()))
+            return keys
+
+        def __setitem__(self, key, value):
+            super().__setitem__(key, value)
+            super().__setitem__(("other", key), value)
+
+    cache = Collided(dict.fromkeys(range(4)))
+    for i in range(100):
+        _solve.store(cache, 4, ("new", i), None)
+        assert len(cache) <= 5
 
 
 def test_an_unstable_rest_evicted_at_once_is_still_an_error(monkeypatch):
@@ -166,9 +185,8 @@ def test_a_verdict_stays_with_the_contents_it_is_for(cheap, monkeypatch):
     """Two membranes with one key, the second stored within the first."""
 
     def other():
-        with futures.ThreadPoolExecutor(1) as pool:
-            b = pool.submit(multi._unstable_rest, _mem(0, "b"))
-            assert b.result(WAIT) == "b"
+        b = _in_thread("other", lambda: multi._unstable_rest(_mem(0, "b")))
+        assert b.result(WAIT) == "b"
 
     monkeypatch.setattr(multi, "_STABILITY", _once_stored(other))
     for tag in ("a", "a", "b"):

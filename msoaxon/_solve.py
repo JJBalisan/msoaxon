@@ -22,16 +22,20 @@ def store(
     """Stores value in cache, dropping the oldest if size are there.
 
     Other threads may do so at the same time, without a lock: each step
-    on the dict is atomic. So the entry can be gone at once (a caller
-    goes on with its own value), and a few too many can be kept, until a
-    later call drops them.
+    on the dict is atomic. If another thread gets in the way, the value
+    may not be kept, so a caller goes on with its own. At most one entry
+    too many per thread is kept, until a later call drops it.
     """
     if key not in cache:
         try:
             for _ in range(len(cache) - size + 1):
                 cache.pop(next(iter(cache)), None)
-        except (StopIteration, RuntimeError):
-            pass  # emptied or changed between iter() and next()
+        except StopIteration:
+            pass  # emptied between iter() and next()
+        except RuntimeError:
+            return  # changed between iter() and next()
+        if len(cache) >= size:
+            return  # another thread dropped the same entry, or was faster
     cache[key] = value
 
 
