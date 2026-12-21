@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import _checks, _common, multi, two
+from msoaxon import _checks, _common, _watch, multi, two
 
 
 def _frozen(
@@ -116,7 +116,7 @@ def _membrane(
     The build itself is silent: _args warns on every use of the cell, also
     when the membrane comes from the cache (#317). `_contents` is morph's
     (multi._contents): a subclass's own == may go by less (#322).
-    `constants` is multi._constants(), read once by the caller, so that a
+    `constants` is _watch.key(), read once by the caller, so that a
     membrane is never reused under other constants (#321): an entry under
     constants since changed is right should they come back.
 
@@ -126,7 +126,7 @@ def _membrane(
     """
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
     unstable = multi._unstable_rest(mem)
-    if multi._constants() != constants:
+    if _watch.key() != constants:
         raise _ConstantChangedError
     return mem, unstable
 
@@ -154,9 +154,7 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             given = cell.v0, cell.morph, cell.membrane
             contents = multi._contents(cell.morph or multi.LUMPED)
             try:
-                kw["mem"], unstable = _membrane(
-                    *given, contents, multi._constants()
-                )
+                kw["mem"], unstable = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])

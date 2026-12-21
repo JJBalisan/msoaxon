@@ -5,10 +5,12 @@ constants its result was built with, and one built while a constant
 changed is not kept.
 """
 
+import sys
+
 import numpy as np
 import pytest
 
-from msoaxon import Multi, _fast, constants, models, multi, two
+from msoaxon import Multi, _common, _fast, _watch, constants, models, multi, two
 
 REBALANCED = {"soma_klt_scale": 0.8, "rebalance_rest": True}
 CHANGES = [
@@ -63,13 +65,59 @@ def test_a_cell_gets_the_membrane_of_the_constants_now(
     assert membrane_of(cell) is before
 
 
-def test_the_constants_name_what_membrane_reads(monkeypatch):
-    before = multi._constants()
-    for module, name, value in [*CHANGES, (constants, "E_H", -30.0)]:
+def numbers_of(module):
+    for name, value in sorted(vars(module).items()):
+        if _watch._CONSTANT.fullmatch(name) and type(value) in (int, float):
+            yield name, value
+
+
+@pytest.mark.parametrize("name", _watch.WATCHED[:3])
+def test_the_key_holds_every_constant(monkeypatch, name):
+    module = sys.modules[name]
+    before = _watch.key()
+    found = list(numbers_of(module))
+    assert found
+    for attr, value in found:
         with monkeypatch.context() as m:
-            m.setattr(module, name, value)
-            assert multi._constants() != before
-    assert multi._constants() == before
+            m.setattr(module, attr, value + 1)
+            assert _watch.key() != before, attr
+    assert _watch.key() == before
+
+
+def test_the_key_holds_arrays_and_frozen_values(monkeypatch):
+    before = _watch.key()
+    changes = [
+        (constants, "G_NA", constants.G_NA * 2),
+        (constants, "GATE_FITS", constants.GATE_FITS._replace(kht_power=2)),
+        (multi, "_AXON_LABELS", ("internode", "node", "x")),
+        (multi, "LUMPED", multi.with_dendrites()),
+        (_fast, "_GATING", {**_fast._GATING, "taum_a": 0.2}),
+    ]
+    for module, attr, value in changes:
+        with monkeypatch.context() as m:
+            m.setattr(module, attr, value)
+            assert _watch.key() != before, attr
+    assert _watch.key() == before
+
+
+def test_a_cell_follows_the_axon_rest(fresh, monkeypatch):
+    knobs = {"rebalance_rest": True}
+    cell = Multi(membrane=knobs)
+    before = membrane_of(cell)
+    monkeypatch.setattr(multi, "AXON_REST", -65.0)
+    now = membrane_of(cell)
+    assert same(now, multi._silent_membrane(-68.0, **knobs))
+    assert not same(now, before)
+
+
+def test_two_cpt_s_verdict_follows_its_na_slope(fresh, monkeypatch):
+    calls = counted(monkeypatch, two, "_leading_eigenvalue")
+    P = two.get_params(-58.0, 3, 1, "active-full", gNa2=800.0)
+    with pytest.warns(_common.UnstableRestWarning):  # stable at slope 2
+        two._warn_if_unstable(P, 3, -58.0)
+    monkeypatch.setattr(constants, "NA_H_SLOPE", 2.0)
+    two._warn_if_unstable(P, 3, -58.0)
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("change", [(multi, "V_H", -30.0), CHANGES[2]])
@@ -138,8 +186,7 @@ def test_a_verdict_reached_during_a_change_is_not_kept(
 
 
 def test_the_default_cells_are_unchanged():
-    gating = tuple(_fast._gating().items())
-    assert multi._constants()[: len(gating)] == gating
+    assert isinstance(_watch.key(), bytes)
     a = multi.mso_axon("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
     kw = models._args(Multi(membrane=REBALANCED))[3]
     b = multi.mso_axon(

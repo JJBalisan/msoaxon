@@ -19,7 +19,15 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _solve,
+    _watch,
+    constants as C,
+    synaptic,
+)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -1330,12 +1338,12 @@ def _warn_if_unstable(
         level: The frame to warn at, as _common.warn_rest counts: 3 is the
             caller of what calls this.
     """
-    # with the constants the Rust side reads; not stored if one changed
-    key = (*vars(P).values(), tuple(_fast._gating().items()))
+    # with the module constants; not stored if one changed (_watch)
+    key = (*vars(P).values(), _watch.key())
     lead = _STABILITY.get(key)
     if lead is None:
         lead = _leading_eigenvalue(P)
-        if key[-1] == tuple(_fast._gating().items()):
+        if key[-1] == _watch.key():
             _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
     if lead > _UNSTABLE_ABOVE:
         _common.warn_rest(
@@ -1683,3 +1691,6 @@ def two_cpt(
         ),
         decide=_decide,
     )
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
