@@ -240,8 +240,9 @@ def sine_threshold(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         model_kw: Further model keywords, e.g. mem or mode.
-        rel_tol: The relative tolerance of the threshold. It does not
-            decide which range is found; above 1e-4 it acts as 1e-4.
+        rel_tol: The relative tolerance of the threshold; above 1e-4 it
+            acts as 1e-4. A smaller one can decide whether a range about
+            0.1% wide counts, and so which range is found.
         guess: The first amplitude tried [pA].
         ceiling: The largest amplitude worth trying [pA].
 
@@ -289,8 +290,9 @@ def _threshold(
         kw: Further model keywords.
         guess: The first amplitude tried.
         ceiling: The largest amplitude worth trying.
-        rel_tol: The relative tolerance of the threshold. It does not
-            decide which range is found; above 1e-4 it acts as 1e-4.
+        rel_tol: The relative tolerance of the threshold; above 1e-4 it
+            acts as 1e-4. A smaller one can decide whether a range about
+            0.1% wide counts, and so which range is found.
 
     Returns:
         The threshold, or inf if no range at least _bisect.MIN_WIDTH wide
@@ -376,8 +378,9 @@ def epsg_train_threshold(
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
         model_kw: Further model keywords, e.g. mem or mode.
-        rel_tol: The relative tolerance of the threshold. It does not
-            decide which range is found; above 1e-4 it acts as 1e-4.
+        rel_tol: The relative tolerance of the threshold; above 1e-4 it
+            acts as 1e-4. A smaller one can decide whether a range about
+            0.1% wide counts, and so which range is found.
         guess: The first peak conductance tried [nS].
         ceiling: The largest peak conductance worth trying [nS].
 
@@ -823,7 +826,7 @@ def best_frequency(
     key: Callable[[Any], float] = float,
     n_fine: int = N_FINE,
 ) -> Scan:
-    """The frequency that extremises fn(cell, f, **kw): scan() on cell.
+    """The frequency that extremises `fn(cell, f, **kw)`: scan() on cell.
 
     fn is soma_impedance, sine_threshold_current or
     epsg_train_threshold_conductance (key=abs for the impedance); see
@@ -878,7 +881,7 @@ def subthreshold_resonance_scan(
     n_fine: int = N_FINE,
     **kw: Any,
 ) -> SubthresholdResonance:
-    """Where the soma's |Z| peaks, and how sharply: subthreshold() on cell.
+    """Where the soma's `|Z|` peaks, and how sharply: subthreshold() on cell.
 
     Scans (many runs, in parallel). freqs None is IMPEDANCE_FREQS; kw:
     amp, settle, cycles. See subthreshold() for the rest.

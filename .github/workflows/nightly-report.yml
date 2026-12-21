@@ -2,18 +2,21 @@ name: nightly report
 
 # A red night opens an issue: one per workflow and branch, and a comment on it
 # while it is open. Covers nightly.yml (a run started by hand on a branch too)
-# and the scheduled runs of wheels.yml and wheels-macos.yml, never a pull
-# request, a push or a tag (#230).
+# and the scheduled runs of wheels.yml, wheels-macos.yml and dependencies.yml
+# (weekly, #341), never a pull request, a push or a tag (#230).
 #
-# A workflow of its own, not a job in those three: wheels.yml calls
+# A workflow of its own, not a job in those: wheels.yml calls
 # wheels-macos.yml with a read-only token, and GitHub refuses a called
 # workflow whose jobs ask for more, so a job with `issues: write` there would
 # stop the release run of a tag. It also sees a run that never started a job.
 # GitHub runs main's copy of this file, whatever branch the red run was on.
+# zizmor's dangerous-triggers (workflow_run): meant here. This workflow checks
+# out no code and runs none of the run's; the run's text reaches jq and the
+# shell only through the event file and `env:`.
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     # names, not files: a renamed one no longer starts a report by itself
-    workflows: [nightly, wheels, "wheels (macOS)"]
+    workflows: [nightly, wheels, "wheels (macOS)", dependencies]
     types: [completed]
 
 permissions: {}
@@ -52,7 +55,7 @@ jobs:
           jq -r ".workflow_run | $RED" "$GITHUB_EVENT_PATH" > red.tsv
           : > attempts.txt
           status=0
-          for q in "nightly.yml/runs?" "wheels.yml/runs?event=schedule&" "wheels-macos.yml/runs?event=schedule&"; do
+          for q in "nightly.yml/runs?" "wheels.yml/runs?event=schedule&" "wheels-macos.yml/runs?event=schedule&" "dependencies.yml/runs?event=schedule&"; do
             api "actions/workflows/${q}per_page=100&created=%3E%3D$since" "$ATTEMPTS" >> attempts.txt || status=1
           done
           while read -r attempt; do
@@ -86,7 +89,7 @@ jobs:
             if [ -n "${issue[$key]:-}" ]; then
               gh issue comment "${issue[$key]}" --body-file body.md || { status=1; continue; }
             else
-              title="Red nightly run: $workflow on $branch"  # GitHub allows 256
+              title="Red scheduled run: $workflow on $branch"  # GitHub allows 256
               new=$(gh issue create --title "${title:0:250}" --body-file body.md) || { status=1; continue; }
               issue[$key]=${new##*/}
             fi

@@ -13,10 +13,19 @@ import warnings
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _dispatch, _fast, coincidence, somatic
+from msoaxon import (
+    Two,
+    _bisect,
+    _dispatch,
+    _fast,
+    coincidence,
+    resonance,
+    somatic,
+)
 
 LEVEL = 10.0  # the searches' spike criterion, axon - soma [mV]
 MAX_CALLS = 200
+MAX = sys.float_info.max
 
 
 class Fake:
@@ -495,7 +504,7 @@ def test_a_range_with_a_gap_is_two_ranges():
 
 @pytest.mark.parametrize("rel_tol", [0.5, 1e-2, 1e-3, 1e-4, 1e-6])
 @pytest.mark.parametrize("guess", [20.0, 82.31, 82.95, 83.2, 300.0])
-def test_neither_tolerance_nor_guess_decides_the_range(guess, rel_tol):
+def test_neither_tolerance_nor_guess_decides_a_clear_range(guess, rel_tol):
     """guess 82.31 and 82.95 lie in narrow ranges."""
     fake = Ranges(83.4, wide(82.3, 0.5), wide(82.6, 1.5), wide(82.9, 0.7))
     got = lowest(fake, rel_tol, guess)
@@ -660,7 +669,7 @@ def test_public_searches_end_at_any_tolerance(call, mode):
 @pytest.mark.parametrize("rust", [False, True])
 @pytest.mark.parametrize(
     ("peak", "extra"),
-    [(lambda x: 3 * x / (x + 50), 1), (lambda x: 5.0, 68)],
+    [(lambda x: 3 * x / (x + 50), 1), (lambda x: 5.0, 72)],
 )
 def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     """What the scan below a silent ceiling adds where nothing spikes."""
@@ -677,6 +686,111 @@ def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     assert search.lowest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     assert before < len(runs) <= before + extra
     assert len(set(runs)) == len(runs)
+
+
+SEARCHES = ["smallest_crossing", "lowest_crossing"]
+
+
+def module(rust):
+    return pytest.importorskip("msoaxon_fast") if rust else _bisect
+
+
+@pytest.mark.parametrize("rust", [False, True])
+def test_the_scan_reaches_all_its_steps_below_the_edge(rust):
+    """The first point can lie a step above the edge; it ended at 0.9501."""
+    fake = Flat((0.948, 0.9495), (1.001, math.inf))
+    got = module(rust).lowest_crossing(fake, 1.001, 2.0, 1e-3, LEVEL)
+    assert 0.948 <= got <= 0.948 * (1 + _bisect.EDGE_TOL)
+
+
+def run_search(rust, search, fake, *args):
+    """The search's result and probes; args: guess, ceiling, rel_tol."""
+    fake.calls.clear()
+    f = getattr(module(rust), search)
+    if search == "smallest_firing":
+        return f(lambda x: fake(x)[0], *args), list(fake.calls)
+    return f(fake, *args, LEVEL), list(fake.calls)
+
+
+@pytest.mark.parametrize("rust", [False, True])
+@pytest.mark.parametrize("search", ["smallest_firing", *SEARCHES])
+@pytest.mark.parametrize(
+    ("which", "args"),
+    [
+        (0, (100.0, 2000.0, 2**-10)),  # the points of the width test round
+        (1, (1000.2, 2000.0, 2**-10)),  # 2000.4 is not above it in float16
+        (2, (1e8, 1e9, 2**-14)),  # its product with 1e8 overflows in float16
+    ],
+)
+def test_searches_compute_in_floats(which, args, search, rust):
+    """Each argument alone; an array has no hash, too."""
+    fake = Flat((100.0, 100.115), (101.0, 500.0), (2000.2, 3e3), (1e8, 2e9))
+    want = run_search(rust, search, fake, *args)
+    assert want[0] == math.inf if which == 1 else want[0] < math.inf
+    for kind in (np.float16, np.array):
+        if kind is np.float16 and args[which] > 65504:
+            continue
+        given = [kind(a) if i == which else a for i, a in enumerate(args)]
+        exact = [float(a) for a in given]
+        got = run_search(rust, search, fake, *given)
+        assert got == run_search(rust, search, fake, *exact)
+        assert {type(x) for x in (got[0], *got[1])} == {float}
+
+
+def test_a_public_train_search_takes_an_array(monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    kw = {"dur": 1.0, "ceiling": 4000.0}
+    got, want = (
+        resonance.sine_threshold_current(Two(), 1e3, guess=g, **kw)
+        for g in (np.array(3999.0), 3999.0)
+    )
+    assert got == want
+
+
+@pytest.mark.parametrize("rust", [False, True])
+@pytest.mark.parametrize("search", ["smallest_firing", *SEARCHES])
+@pytest.mark.parametrize("guess", [5e-324, 1e-305, 50.0, 1e305, MAX])
+def test_searches_stay_in_their_range(search, guess, rust):
+    """A step up went to infinity, one down rounded back up, for ever."""
+    least, most = _bisect.LEAST, _bisect.MOST
+
+    def probes(fake, ceiling=math.inf):
+        got, xs = run_search(rust, search, fake, guess, ceiling, 1e-20)
+        # the scan and the width test go a few percent further
+        assert all(x == 0 or 0.94 * least < x < 1.01 * most for x in xs)
+        return got
+
+    assert probes(Flat()) == math.inf
+    fires = Flat((5e-324, math.inf))
+    with pytest.raises(_bisect.FiresWithoutInputError):
+        probes(fires)
+    # a guess outside is no error: it finds the threshold, or is above
+    # the ceiling
+    fake = Flat((48.1, math.inf))
+    assert probes(fake) == 48.1
+    if search == "smallest_firing":  # tries any guess, but not the ceiling
+        return
+    assert probes(fake, 2000.0) == (48.1 if guess < 2000.0 else math.inf)
+    assert probes(Flat((0.9 * most, math.inf))) == pytest.approx(0.9 * most)
+
+
+@pytest.mark.parametrize("rust", [False, True])
+def test_the_scan_starts_at_the_ceiling_itself(rust):
+    """The grid's point there rounds to just below it: one run more."""
+    fake, top = Fake(math.inf, peak=lambda x: 5.0), 2.2832503046091994
+    n = math.log(top) / _bisect.SCAN_STEP
+    assert math.exp(round(n) * _bisect.SCAN_STEP) < top
+    module(rust).lowest_crossing(fake.respond, top, top, 1e-3, LEVEL)
+    assert len(fake.calls) == 1 + _bisect.SCAN_STEPS + _bisect.SCAN_COARSE
+
+
+@pytest.mark.parametrize("rust", [False, True])
+def test_a_finer_tolerance_can_decide_whether_a_range_counts(rust):
+    """As resonance's rel_tol says: the width is tested from the edge found."""
+    search = module(rust).lowest_crossing
+    fake = Flat((99.0, 99.102), (100.0, math.inf))
+    assert search(fake, 100.0, 200.0, 1e-7, LEVEL) < 99.0001
+    assert search(fake, 100.0, 200.0, 1e-4, LEVEL) >= 100.0
 
 
 def random_ranges(rng):
