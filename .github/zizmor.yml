@@ -1,0 +1,12 @@
+# zizmor reads this file by itself in this repository (.github/zizmor.yml).
+# Everything else it reports is fixed; the one inline exception is the
+# `workflow_run` trigger of nightly-report.yml and rerun-dropped.yml, each
+# with its reason beside it.
+rules:
+  # Wants `uses: $/.github/workflows/x.yml` for `./.github/workflows/x.yml`
+  # (GitHub's syntax of July 2026). actionlint 1.7.12 rejects it ("is not
+  # following the format"), and it cannot be tried before it runs on GitHub,
+  # so the workflows keep `./`. Remove this once actionlint knows `$/` and a
+  # run has shown it works.
+  self-repository:
+    disable: true

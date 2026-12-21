@@ -81,6 +81,21 @@ uvx ruff@0.16.10 format .
 uvx ruff@0.16.10 check .
 ```
 
+## Changing a workflow
+
+The lint job also runs `uvx zizmor@1.33.1 .github` and
+[actionlint](https://github.com/rhysd/actionlint) 1.7.12 (with shellcheck,
+which GitHub's Ubuntu runners have). Run them before you push; their
+exceptions are in `.github/zizmor.yml`, `.github/actionlint.yaml` and in
+comments next to the line they excuse. An outside action is pinned by its full
+commit, with its version in a comment after it
+(`uses: owner/name@<40 hex> # v1.2.3`); `tests/test_checkout_pins.py` checks
+that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
+`dependencies.yml` runs the suite every Monday with the newest and with the
+oldest numpy, scipy and matplotlib that `pyproject.toml` allows; a red run
+opens an issue. If you raise a lowest version, a run of the `oldest` job must
+have passed with it.
+
 ## Changing Rust
 
 Install [Rust](https://rustup.rs); it fetches the compiler version that
@@ -178,7 +193,7 @@ Any other value uses Ubuntu 24.04. Delete the variable to roll back.
 | `CI_RUNNER_CHANGES` | Main wheel change detection |
 | `CI_RUNNER_EXACT` | Nightly exact equivalence |
 | `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
-| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13 |
+| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13, and random searches |
 
 These settings cannot select a self-hosted runner. Check the runner image
 in the job log and the results before keeping an override. The latest label

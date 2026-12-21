@@ -8,7 +8,7 @@
 //! arithmetic follows Python's order and its `min`/`max` tie rules, so the
 //! probes agree to the bit.
 
-use crate::consts::{EDGE_TOL, MIN_WIDTH, WIDTH_PROBES};
+use crate::consts::{EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
 use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
 
@@ -64,11 +64,24 @@ fn py_max(a: f64, b: f64) -> f64 {
 
 fn check_positive<E>(name: &'static str, value: f64) -> Result<(), SearchError<E>> {
     // `not value > 0`, so NaN is refused too
-    if value > 0.0 {
+    if value > 0.0 && value < f64::INFINITY {
         Ok(())
     } else {
         Err(SearchError::Invalid(name, value))
     }
+}
+
+/// `_bisect._limits`: guess and ceiling, checked and cut to the range from
+/// `LEAST` to `MOST`.
+fn limits<E>(guess: f64, ceiling: f64, rel_tol: f64) -> Result<(f64, f64), SearchError<E>> {
+    check_positive("guess", guess)?;
+    check_positive("rel_tol", rel_tol)?;
+    if ceiling.is_nan() || ceiling == f64::NEG_INFINITY {
+        return Err(SearchError::Invalid("ceiling", ceiling));
+    }
+    // a guess above the ceiling stays above it, also where both are cut
+    let most = if guess > ceiling { MOST / 2.0 } else { MOST };
+    Ok((guess.clamp(LEAST, MOST), ceiling.min(most)))
 }
 
 fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
@@ -79,19 +92,9 @@ fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
     }
 }
 
-/// `_bisect._middle`: `(a + b) / 2`, also where the sum overflows.
-fn middle(a: f64, b: f64) -> f64 {
-    let middle = (a + b) / 2.0;
-    if middle.is_finite() {
-        middle
-    } else {
-        a / 2.0 + b / 2.0
-    }
-}
-
 /// `_bisect._divisible`: whether a value lies between a and b.
 fn divisible(a: f64, b: f64) -> bool {
-    let middle = middle(a, b);
+    let middle = (a + b) / 2.0;
     a.min(b) < middle && middle < a.max(b)
 }
 
@@ -104,9 +107,7 @@ pub fn smallest_firing<E>(
     ceiling: f64,
     rel_tol: f64,
 ) -> Result<f64, SearchError<E>> {
-    check_positive("guess", guess)?;
-    check_positive("rel_tol", rel_tol)?;
-    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
+    let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     let (mut lo, mut hi) = (0.0, guess);
     while !fires(hi)? {
         (lo, hi) = (hi, hi * 2.0);
@@ -118,7 +119,8 @@ pub fn smallest_firing<E>(
         check_quiet(fires(0.0)?)?;
     }
     while hi - lo > rel_tol * hi && divisible(lo, hi) {
-        let mid = middle(lo, hi);
+        let mid = (lo + hi) / 2.0;
+        check_quiet(mid < LEAST)?;
         if fires(mid)? {
             hi = mid;
         } else {
@@ -200,7 +202,7 @@ pub fn crossing<E>(
                     split = Some(hi - lo);
                     x_yes - HEDGE * (x_yes - x_no)
                 } else {
-                    middle(lo, hi)
+                    (lo + hi) / 2.0
                 }
             }
         };
@@ -236,13 +238,11 @@ pub fn smallest_crossing<E>(
     level: f64,
     descent: f64,
 ) -> Result<f64, SearchError<E>> {
-    check_positive("guess", guess)?;
-    check_positive("rel_tol", rel_tol)?;
+    let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     // `not descent > 1`, so NaN is refused too
     if descent.partial_cmp(&1.0) != Some(std::cmp::Ordering::Greater) {
         return Err(SearchError::Invalid("descent", descent));
     }
-    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
     let (mut pts, mut x) = (Vec::new(), guess);
     let (mut lo, mut hi): (Option<f64>, Option<f64>) = (None, None);
     let (lo, hi) = loop {
@@ -273,7 +273,10 @@ pub fn smallest_crossing<E>(
                 x = py_min(py_max(up.unwrap_or(2.0 * l), MIN_STEP_UP * l), 2.0 * l);
             }
             // everything spikes: come down, `descent` first, then halving
-            (None, Some(h)) => x = if h == guess { h / descent } else { h / 2.0 },
+            (None, Some(h)) => {
+                x = if h == guess { h / descent } else { h / 2.0 };
+                check_quiet(x < LEAST)?;
+            }
             _ => {}
         }
     };
@@ -319,7 +322,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
     fn edge(&mut self, mut yes: f64, tol: f64) -> Result<f64, E> {
         let mut no = self.silent(yes);
         while yes - no > tol * yes && divisible(no, yes) {
-            let middle = middle(no, yes);
+            let middle = (no + yes) / 2.0;
             if self.at(middle)?.0 {
                 yes = middle;
             } else {
@@ -353,9 +356,11 @@ struct Scan<'a, F> {
 }
 
 impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
-    fn at(&mut self, k: i64) -> Result<(bool, f64), E> {
-        let got = self.probes.at(py_min(grid(k), self.top))?;
+    fn at(&mut self, k: i64) -> Result<(bool, f64), SearchError<E>> {
+        let x = py_min(grid(k), self.top);
+        let got = self.probes.at(x)?;
         if got.0 {
+            check_quiet(x < LEAST)?;
             self.lowest = self.lowest.min(k);
         }
         Ok(got)
@@ -368,7 +373,13 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
     }
 
     /// Probes between points k and k - n, whose responses are known.
-    fn halve(&mut self, k: i64, above: (bool, f64), n: i64, below: (bool, f64)) -> Result<(), E> {
+    fn halve(
+        &mut self,
+        k: i64,
+        above: (bool, f64),
+        n: i64,
+        below: (bool, f64),
+    ) -> Result<(), SearchError<E>> {
         if n > 1 && !self.passes(below, above) {
             let middle = self.at(k - n / 2)?;
             self.halve(k, above, n / 2, middle)?;
@@ -379,8 +390,9 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
 
     /// Scans from point k until `SCAN_STEPS` points below `lowest`, to
     /// `floor`, or to a passed step with a peak below `SCAN_END`.
-    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), E> {
-        let mut above = self.at(k)?;
+    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), SearchError<E>> {
+        // known; grid(k) can round to just below it
+        let mut above = self.probes.at(self.top)?;
         while k > self.lowest - SCAN_STEPS && grid(k) > floor {
             let below = self.at(k - SCAN_COARSE)?;
             self.halve(k, above, SCAN_COARSE, below)?;
@@ -406,18 +418,16 @@ fn grid(k: i64) -> f64 {
 /// the last gap. Narrower ranges are left out on purpose.
 pub fn lowest_crossing<E>(
     respond: impl FnMut(f64) -> Result<(bool, f64), E>,
-    mut guess: f64,
+    guess: f64,
     ceiling: f64,
     rel_tol: f64,
     level: f64,
 ) -> Result<f64, SearchError<E>> {
-    check_positive("guess", guess)?;
-    check_positive("rel_tol", rel_tol)?;
+    let (mut guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     let mut probes = Probes {
         respond,
         seen: Vec::new(),
     };
-    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
     let tol = rel_tol.min(EDGE_TOL);
     let mut floor = 0.0; // silent, and no range below it is wide
     while guess <= ceiling {
@@ -574,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn searches_end_near_the_largest_float() {
+    fn searches_end_at_the_ends_of_the_range() {
         let silent = |x: f64| -> R {
             assert!(x.is_finite());
             Ok((false, 5.0))
@@ -585,9 +595,12 @@ mod tests {
         let got = smallest_crossing(silent, guess, inf, 1e-20, 10.0, DESCENT);
         assert_eq!(got, Ok(inf));
         assert_eq!(lowest_crossing(silent, guess, inf, 1e-20, 10.0), Ok(inf));
-        // the sum of this bracket's ends overflows
-        assert_eq!(middle(1e308, 1.5e308), 1.25e308);
-        assert!(divisible(1e308, 1.5e308));
+        // and near the smallest, where a step down rounded back up
+        let fires = |x: f64| -> R { Ok((x > 0.0, 10.0)) };
+        for guess in [5e-324, 1e-300, 50.0] {
+            let got = smallest_crossing(fires, guess, inf, 1e-4, 10.0, DESCENT);
+            assert_eq!(got, Err(SearchError::FiresWithoutInput));
+        }
     }
 
     #[test]
