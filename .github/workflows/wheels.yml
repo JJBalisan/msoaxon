@@ -1,6 +1,6 @@
 name: wheels
 
-# Prebuilt msoaxon-core wheels, so fast mode needs no cargo (#39), and the
+# Prebuilt msoaxon-core wheels, so msoaxon needs no cargo (#39), and the
 # source packages (#327, #320).
 #
 # On a v* tag: build and smoke-test all five wheels, build and test the two

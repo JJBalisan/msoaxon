@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import _fast, _solve
+from msoaxon import _solve
 
 if sys.platform == "win32":
     import winreg
@@ -154,7 +154,8 @@ def load_script():
 
 @pytest.fixture
 def native(monkeypatch):
-    """Runs the test in native mode, which 2.0.0 keeps (exact mode goes)."""
-    if _fast.effective("native") != "native":
-        pytest.skip("no native extension")
+    """Runs the test in native mode, which 2.0.0 keeps (exact mode goes).
+
+    The default, but some CI jobs set MSOAXON_MODE=exact.
+    """
     monkeypatch.setenv("MSOAXON_MODE", "native")

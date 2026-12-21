@@ -799,8 +799,8 @@ def half_width(
         thresholds: The threshold at each delay.
         margin: How far above the coincident threshold the input is, as
             a fraction.
-        mode: As in mso_axon: native mode (the default with the fast
-            extension) computes it in Rust (msoaxon_core.half_width, the
+        mode: As in mso_axon: native mode (the default) computes it
+            in Rust (msoaxon_core.half_width, the
             same arithmetic and errors, so the same width to the bit) for
             a float margin and 1-D inputs; the other modes in numpy.
 

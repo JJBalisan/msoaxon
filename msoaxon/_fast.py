@@ -1,18 +1,16 @@
-"""The optional Rust right-hand sides of both models.
+"""The Rust right-hand sides of both models.
 
-`msoaxon_core` (rust/, the `fast` extra) ports multi._rhs and two._rhs to
-Rust, expression for expression in numpy's floating-point order. The numpy
-functions stay the reference: mode="exact" runs them, mode="fast" runs the
-port under scipy's BDF, and mode="native" runs the port under a Rust BDF
-integrator (diffsol), so no Python is left in the time loop (Native).
+`msoaxon_core` (rust/, the package msoaxon-core) ports multi._rhs and
+two._rhs to Rust, expression for expression in numpy's floating-point order.
+msoaxon requires it at its own version: without it `import msoaxon` fails and
+says how to repair that (_import_ext). The numpy functions stay the
+reference: mode="exact" runs them, mode="fast" runs the port under scipy's
+BDF, and mode="native" runs the port under a Rust BDF integrator (diffsol),
+so no Python is left in the time loop (Native).
 
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
-MSOAXON_MODE environment variable, then the default, which is "native" when
-the extension imports, else "exact" (silently when the extra is not
-installed; with a warning when it is installed but fails to load, has
-another version than msoaxon or its old name, msoaxon-fast). Every
-configuration of either model is ported. Asking for "fast" or "native" (by
-argument or environment) when it can't run warns and runs "exact".
+MSOAXON_MODE environment variable, then the default, "native". Every
+configuration of either model is ported.
 
 The first fast run in a process (of either model) checks both ports,
 multi._rhs against MultiRhs and two._rhs against TwoCptRhs, on a few fixed
@@ -30,10 +28,9 @@ import dataclasses
 import functools
 import importlib
 import importlib.metadata
-import multiprocessing
 import os
+import pathlib
 import pickle
-import re
 import warnings
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from typing import TYPE_CHECKING
@@ -49,96 +46,78 @@ if TYPE_CHECKING:  # multi and two import this module
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
     version: Callable[[str], str] = importlib.metadata.version,
-) -> object | None:
-    """Imports msoaxon_core, or returns None.
+) -> object:
+    """Imports msoaxon_core, which msoaxon needs (#321).
 
-    Not installed (ModuleNotFoundError for the package itself) is the
-    numpy-only configuration and stays silent. Anything else, an
-    extension that is present but will not load (a wheel built for
-    another Python or architecture, a missing symbol), is a broken
-    install: it warns with the loader's message, because falling back
-    silently would hide a 2.7x slowdown and last-bit differences behind
-    results that look fine. An extension of another version than msoaxon
-    warns too and is not used: the two exchange the model's constants by
-    name, so it fails or, worse, could give wrong results (#325). So does
-    the package under its old name, msoaxon-fast, on its own (#321).
+    An extension of another version than msoaxon is refused: the two exchange
+    the model's constants by name, so it fails or, worse, could give wrong
+    results (#325).
 
     Args:
         import_module: The importer (a parameter for the tests).
         version: Returns an installed package's version (likewise).
 
     Returns:
-        The module, or None.
+        The module.
+
+    Raises:
+        ImportError: It is missing, does not load (a wheel built for another
+            Python or architecture, a missing symbol) or has another version;
+            the message says which, and the command that repairs it.
     """
     try:
         ext = import_module("msoaxon_core")
     except ImportError as e:
         if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_core":
-            _warn_once(_old_name(version))
-            return None
-        warnings.warn(
-            "msoaxon-core is installed but failed to import "
-            f'({e}); running mode="exact"',
-            stacklevel=2,
+            raise _import_error(_missing(version)) from e
+        raise _import_error(
+            f"cannot load the installed msoaxon-core ({e})"
+        ) from e
+    # Ours is the version of the source that runs. Theirs can only come from
+    # the metadata: the released extensions don't tell the version they were
+    # built as. They are installed as a whole, so theirs is not out of date.
+    theirs = _installed("msoaxon-core", version) or "of unknown version"
+    if theirs != _version.__version__:
+        raise _import_error(
+            f"cannot use the installed msoaxon-core {theirs}: "
+            "their versions must be equal"
         )
-        return None
-    problem = _mismatch(version)
-    if problem is None:
-        return ext
-    _warn_once(problem)
-    return None
+    return ext
 
 
-def _warn_once(problem: str | None) -> None:
-    """Warns of a problem, if any, for the caller of _import_ext."""
-    # once, not from every worker: the process that started them said it. The
-    # name, as parent_process() is still None while a worker loads the script
-    if problem and multiprocessing.current_process().name == "MainProcess":
-        warnings.warn(problem, stacklevel=3)
-
-
-def _old_name(version: Callable[[str], str]) -> str | None:
-    """Returns what to do if only msoaxon-fast is installed, or None.
-
-    That was msoaxon-core's name up to 1.14.0 (#321).
-    """
+def _installed(package: str, version: Callable[[str], str]) -> str | None:
+    """Returns the package's version, or None if it is not installed."""
     try:
-        theirs = version("msoaxon-fast")
+        return version(package)
     except importlib.metadata.PackageNotFoundError:
         return None
-    return _unusable("msoaxon-fast", theirs, "it is now called msoaxon-core")
 
 
-def _mismatch(version: Callable[[str], str]) -> str | None:
-    """Returns what to do if the two packages don't match, or None.
+def _missing(version: Callable[[str], str]) -> str:
+    """Returns the problem when there is no msoaxon_core.
 
-    Ours is the version of the source that runs. Theirs can only come from the
-    metadata: the released extensions don't tell the version they were built
-    as. They are installed as a whole, so theirs is not out of date.
+    Up to 1.14.0 the package was called msoaxon-fast (#321).
     """
-    try:
-        theirs = version("msoaxon-core")
-    except importlib.metadata.PackageNotFoundError:
-        theirs = "of unknown version"
-    if theirs == _version.__version__:
-        return None
-    return _unusable("msoaxon-core", theirs, "their versions must be equal")
-
-
-def _unusable(package: str, theirs: str, why: str) -> str:
-    """Returns the warning about an installed package that cannot be used."""
-    advice = "run `uv sync --extra fast` in the clone (needs cargo)"
-    if re.fullmatch(r"[0-9.]+", theirs):
-        advice += (
-            f", or use the msoaxon that this {package} belongs to: "
-            f"`git checkout v{theirs}`, then `uv sync --inexact`"
-        )
+    old = _installed("msoaxon-fast", version)
+    if old is None:
+        return "needs its compiled part, msoaxon-core, which is not installed"
     return (
-        f"msoaxon {_version.__version__} cannot use the installed {package} "
-        f'{theirs}: {why}. Running without it, in mode="exact": '
-        f"the results are right, but it is slower. To get the fast mode, "
-        f"{advice}."
+        f"cannot use the installed msoaxon-fast {old}: "
+        "it is now called msoaxon-core"
     )
+
+
+def _import_error(problem: str) -> ImportError:
+    """Returns the error for a problem, with the one command that repairs it."""
+    ours = _version.__version__
+    if (pathlib.Path(__file__).parents[1] / "rust" / "Cargo.toml").exists():
+        repair = (
+            "In this clone, run `uv sync --reinstall-package msoaxon-core` "
+            "(it compiles, which needs Rust: https://rustup.rs)."
+        )
+    else:
+        repair = f"Run `pip install --force-reinstall msoaxon-core=={ours}`."
+    return ImportError(f"msoaxon {ours} {problem}. {repair}")
 
 
 _ext = _import_ext()
@@ -879,7 +858,7 @@ class NativeSearch:
             raise RuntimeError(
                 "the installed msoaxon-core extension is older than this "
                 "msoaxon and cannot search a train's threshold; rebuild it "
-                "(uv sync --extra fast --reinstall-package msoaxon-core)"
+                "(uv sync --reinstall-package msoaxon-core)"
             ) from e
 
     def hold(self, n: int) -> 'NativeSearch':

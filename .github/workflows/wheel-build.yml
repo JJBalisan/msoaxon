@@ -93,7 +93,8 @@ jobs:
             venv="$RUNNER_TEMP/venv-$py"
             uv venv --python "$py" "$venv"
             if [ -d "$venv/Scripts" ]; then python="$venv/Scripts/python.exe"; else python="$venv/bin/python"; fi
-            uv pip install --python "$python" . "$wheel"
+            # --no-sources: this wheel, and not rust/ once more
+            uv pip install --no-sources --python "$python" . "$wheel"
             "$python" -c "import msoaxon_core"
             (cd "$RUNNER_TEMP" && "$python" -W ignore smoke.py) | tee line.txt
             echo "- ${{ matrix.name }}, Python $py: $(cat line.txt)" >> summary.txt

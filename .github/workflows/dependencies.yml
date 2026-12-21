@@ -6,7 +6,7 @@ name: dependencies
 # could break users while CI stayed green; and a lowest version that nothing
 # tests is a guess. A red run opens an issue (nightly-report.yml), and blocks
 # nothing: it is not a pull request's check and not in the `coverage` gate.
-# Pure Python, as test.yml's `pytest` jobs: the Rust extension is not built.
+# In exact mode, as test.yml's `pytest` jobs: that is where scipy's solver runs.
 on:
   schedule:
     - cron: "37 4 * * 1"  # UTC; off the hour, when the queue is long
@@ -25,6 +25,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false  # the key is the test jobs'
@@ -39,6 +42,7 @@ jobs:
       - run: uv run pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
+          MSOAXON_MODE: exact
 
   # The lowest version of each direct dependency that pyproject.toml allows,
   # and the newest of what those need, on the oldest supported Python (the
@@ -52,6 +56,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false
@@ -59,16 +66,20 @@ jobs:
       - name: Install the lowest versions
         run: |
           set -euo pipefail
-          uv pip compile pyproject.toml --resolution lowest-direct --python-version 3.11 -o "$RUNNER_TEMP/lowest.txt"
+          # without msoaxon-core: uv would write it as the bare folder name
+          # `rust`, which `-r` reads as PyPI's unrelated package of that name
+          uv pip compile pyproject.toml --resolution lowest-direct --python-version 3.11 \
+            --no-emit-package msoaxon-core -o "$RUNNER_TEMP/lowest.txt"
           uv venv --python 3.11 "$RUNNER_TEMP/venv"
           export VIRTUAL_ENV=$RUNNER_TEMP/venv
           uv pip install -r "$RUNNER_TEMP/lowest.txt"
           # constrained, so that the tools cannot raise what was lowered
           uv pip install -c "$RUNNER_TEMP/lowest.txt" --group dev
-          uv pip install --no-deps -e .
+          uv pip install --no-deps ./rust -e .
           uv pip list --format freeze | grep -iE '^(numpy|scipy|matplotlib|threadpoolctl|pillow|kiwisolver|contourpy)==' | tee versions.txt
           { echo "## Oldest, Python 3.11"; echo '```'; cat versions.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - run: |
           "$RUNNER_TEMP/venv/bin/python" -m pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
+          MSOAXON_MODE: exact

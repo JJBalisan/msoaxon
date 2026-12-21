@@ -9,9 +9,9 @@ the port reproduces the MATLAB, that describes how it was built, not a promise
 for future changes.
 
 ```bash
-uv sync                                                    # or: uv sync --extra fast (Rust, below)
+uv sync                                                    # builds rust/ too; needs cargo (rustup.rs)
 uv run pytest                                              # the tests, in parallel (-n 0: serially)
-uv run pytest --cov                                        # plus line + branch coverage (CI gates 95% on this + the Rust run)
+uv run pytest --cov                                        # plus line + branch coverage (CI gates 95% on exact + native mode)
 uv run scripts/combine_all.py --stim EPSGpair --node 3     # Combine_all.m
 uv run scripts/making_threshold_graphs.py --node 3         # Making_Threshold_graphs.m
 uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the repo's jpgs
@@ -67,7 +67,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
-| `msoaxon/_fast.py` | the optional Rust extension: mode selection, self-check, `DriftWarning` |
+| `msoaxon/_fast.py` | the Rust extension: its import, mode selection, self-check, `DriftWarning` |
 | `rust/` | the `msoaxon-core` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
 
 ## The new API
@@ -633,10 +633,12 @@ their time. `rust/` ports that one function to Rust. scipy's BDF solver, the
 breakpoints, the events and the pre-stimulus cache are unchanged; the solver
 just calls a compiled right-hand side.
 
-```bash
-uv sync --extra fast        # builds rust/ with maturin; needs cargo (rustup.rs)
-uv sync                     # numpy only: no Rust toolchain needed
-```
+msoaxon requires the extension, `msoaxon-core`, at exactly its own version
+(#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
+(rustup.rs). If it is missing, does not load or has another version, `import
+msoaxon` raises an `ImportError` that names the problem and the command that
+repairs it. The extra `fast`, which installed the extension up to 1.14.0, is
+empty: `uv sync --extra fast` and `msoaxon[fast]` still work and add nothing.
 
 **Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
@@ -655,10 +657,10 @@ uv pip install --no-index --find-links wheels msoaxon-fast
 
 `uv run` leaves the wheel in place; a later plain `uv sync` removes it again
 (use `uv sync --inexact`). `main` is ahead of the last release and its version
-ends in `.dev0`: no wheel fits it, so it needs cargo for the fast mode. With a
-wheel of another version, or only the old `msoaxon-fast`, msoaxon warns on
-import and runs in exact mode, as without the wheel (#325, #321). The path source stays for development: it is what
-`uv sync --extra fast` builds when you change `rust/`.
+ends in `.dev0`: no wheel fits it, so it needs cargo. With a wheel of another
+version, or only the old `msoaxon-fast`, importing it fails (#325, #321). The
+path source stays for development: it is what `uv sync` builds when you change
+`rust/`.
 
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
 --sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
@@ -685,14 +687,14 @@ its own and waits there for the maintainer's approval; PyPI allows one pending
 publisher for each combination of repository, workflow and environment, so two
 projects need two environments. Both are skipped until the repository variable
 `PUBLISH_PYPI` is `true`, so nothing reaches PyPI before that. Once the crate
-is there, `uv sync --extra fast` resolves the wheel from the index and needs
-neither cargo nor a download; `[tool.uv.sources]` stays for development only
+is there, `pip install msoaxon` takes the wheel from the index and needs
+neither cargo nor a download by hand; `[tool.uv.sources]` stays for development only
 (it makes uv build `rust/` instead of using the index).
 
 The crate was called `msoaxon-fast` up to 1.14.0. `preflight` uploads nothing
 under that name (`CRATE_PACKAGE` in `wheels.yml` is the name). It also fails,
-before any approval is asked for, unless msoaxon's `fast` extra demands
-`msoaxon-core==X.Y.Z` with the version of the release.
+before any approval is asked for, unless msoaxon demands
+`msoaxon-core==X.Y.Z`, with the version of the release and no condition.
 
 Before the first upload, once (no job of the repository can do this):
 
@@ -739,9 +741,9 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `mode` | Right-hand side |
 |---|---|
 | `"exact"` | `multi._rhs`, the numpy reference |
-| `"fast"` | the Rust port under scipy's BDF; warns and runs `"exact"` if the extension is missing or of another version |
-| `"native"` | the Rust port under a Rust BDF integrator (see below); warns and runs `"exact"` if the extension is missing or of another version |
-| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` when the extension is installed and of msoaxon's own version, else `"exact"` (silently; importing msoaxon warned if the versions differ) |
+| `"fast"` | the Rust port under scipy's BDF |
+| `"native"` | the Rust port under a Rust BDF integrator (see below) |
+| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` |
 
 `MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
 worker processes included (pools hand their workers the parent's setting).
@@ -801,9 +803,8 @@ two-compartment port (#108, timings under "Native mode").
 `tests/test_fast.py` compares the two right-hand sides on sampled states across
 every covered configuration (to 1e-12 relative, and bit for bit on
 darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
-every mode. CI runs the suite without the extension (the fallback) on Linux,
-Windows and macOS, and with it, where the default is `"native"`, on the same
-three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
+every mode. CI runs the suite with `MSOAXON_MODE=exact` on Linux, Windows and
+macOS, and in the default mode, `"native"`, on the same three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
 pull request runs on the Macs only if it changes the crate, the locked
 dependencies or one of the few other files that `changes` in
 `.github/workflows/test.yml` lists; main's own runs always include them.
@@ -813,8 +814,8 @@ dependencies or one of the few other files that `changes` in
 `mode="native"` (or `MSOAXON_MODE=native`) takes the rest of the time loop out
 of Python: the same Rust right-hand side, integrated by a Rust BDF solver
 ([diffsol](https://github.com/martinjrobins/diffsol) 0.18.0, pure Rust, no
-SUNDIALS or SuiteSparse) instead of scipy's. It is the default whenever the
-extension is installed (#106); `mode="fast"` keeps scipy's BDF over the same
+SUNDIALS or SuiteSparse) instead of scipy's. It is the default
+(#106); `mode="fast"` keeps scipy's BDF over the same
 right-hand side and `mode="exact"` the numpy reference, by argument or
 `MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
 [a, b]: diffsol: ...")`, as scipy's does. diffsol gives up on the 51st Newton
@@ -1015,7 +1016,7 @@ P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
-checks native against them (`uv sync --extra fast`, then `uv run pytest
+checks native against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
 the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
 for the two-compartment model only (the 45-compartment one stays at 1e-8),
@@ -1261,7 +1262,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
   ```
 
-  The table is native mode, the default with the extension (targets and
+  The table is native mode, the default (targets and
   calibration both). `mode="exact"` gives the same values to the digits shown
   except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the

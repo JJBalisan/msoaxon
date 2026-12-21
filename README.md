@@ -18,6 +18,9 @@ uv sync                        # needs uv: https://docs.astral.sh/uv
 uv run docs/quickstart.py      # a first spike and some thresholds
 ```
 
+`uv sync` compiles the Rust part of msoaxon, which takes a few minutes the first
+time and needs [Rust](https://rustup.rs).
+
 ```python
 from msoaxon import Multi, coincidence, multi, somatic
 
@@ -53,23 +56,24 @@ presets, the somatic spike, the coincidence window and benchmarks.
 ## Installing and testing
 
 ```bash
-uv sync                  # numpy/scipy only
-uv sync --extra fast     # also builds the Rust extension (needs cargo)
+uv sync                  # builds the Rust extension too (needs cargo)
 uv run pytest            # the tests, in parallel
 ```
 
 These steps are for a checkout of the repository. The source package has no
-`rust/`, so `uv sync` fails there; install it with `uv pip install .`, without
-the Rust extension.
+`rust/`, so `uv sync` fails there. Install it together with the `msoaxon_core`
+wheel or source package of the same release:
+`uv pip install --no-sources . path/to/msoaxon_core-...`.
 
-With the extension installed, runs use native mode by default: the whole
-integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
-then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
-reference (exact mode) runs. The two agree closely, but not digit for digit:
-PYTHON.md gives the limits, the measured differences and the exceptions under
-"Native mode". How to choose a mode is under "Fast mode" there, and so is how to
-get the fast mode without cargo: check out a release's tag and install the
-prebuilt wheel of the same release.
+msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
+`import msoaxon` fails and says how to repair that. Runs use native mode by
+default: the whole integration is in Rust. The threshold searches of
+`scripts/benchmark_search.py` then take 1.5 s instead of 46 s (PYTHON.md has the
+table). `MSOAXON_MODE=exact` runs the numpy reference instead. The two agree
+closely, but not digit for digit: PYTHON.md gives the limits, the measured
+differences and the exceptions under "Native mode". How to choose a mode is
+under "Fast mode" there, and so is how to install without cargo: check out a
+release's tag and install the prebuilt wheel of the same release.
 
 | Script | Produces |
 |---|---|

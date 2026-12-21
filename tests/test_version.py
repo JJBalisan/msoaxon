@@ -22,7 +22,9 @@ def test_version_is_the_source_s_not_the_metadata_s():
     """An editable install without a sync had an old one, or had none (#325)."""
     code = (
         "import importlib.metadata as m\n"
+        "real = m.version\n"
         "def version(name):\n"
+        "    if name != 'msoaxon': return real(name)\n"
         "    raise m.PackageNotFoundError(name)\n"
         "m.version = version\n"
         "import msoaxon\n"
@@ -60,10 +62,15 @@ def test_crate_version_matches_the_package():
             p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-core"
         ]
     assert [p["version"] for p in crate] == [cargos]
-    # and msoaxon's `fast` extra demands that very version
+
+
+def test_msoaxon_requires_the_crate_of_its_own_version():
+    """Always, and not only for the extra `fast`, which is empty now (#321)."""
     with (ROOT / "pyproject.toml").open("rb") as f:
-        extras = tomllib.load(f)["project"]["optional-dependencies"]
-    assert extras["fast"] == [f"msoaxon-core=={msoaxon.__version__}"]
+        project = tomllib.load(f)["project"]
+    core = [d for d in project["dependencies"] if d.startswith("msoaxon")]
+    assert core == [f"msoaxon-core=={msoaxon.__version__}"]
+    assert project["optional-dependencies"] == {"fast": []}
 
 
 @pytest.mark.repository("rust/")

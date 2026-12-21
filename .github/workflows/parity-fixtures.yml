@@ -40,13 +40,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
-      # the reference is pure Python: no fast extra, nothing to fall back
+      # the reference is exact mode, which scripts/parity.py sets itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
@@ -80,13 +83,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false
           python-version: "3.13"
-      # the reference is pure Python: no fast extra, nothing to fall back
+      # the reference is exact mode, which scripts/parity.py sets itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked

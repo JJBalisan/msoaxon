@@ -29,9 +29,7 @@ from msoaxon import (
     two,
 )
 
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
+pytestmark = pytest.mark.usefixtures("native")  # the driver in Rust
 
 SPIKE = {"stop_on_spike": 20.0}
 SETTLED = {"stop_on_spike": 20.0, "stop_when_settled": True}

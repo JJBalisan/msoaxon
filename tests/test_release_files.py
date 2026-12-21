@@ -76,7 +76,7 @@ def test_a_whole_release_passes(tmp_path):
 
 def good(tmp_path, version="2.0.0"):
     """A release whose msoaxon has the pin: what `check` accepts."""
-    req = [f"msoaxon-core=={version}; extra == 'fast'", "numpy>=2"]
+    req = [f"msoaxon-core=={version}", "numpy>=2"]
     return release(tmp_path, requires=req)
 
 
@@ -111,12 +111,12 @@ def test_check_sorts_both_projects_and_hashes_the_files(tmp_path):
 @pytest.mark.parametrize(
     "requires",
     [
-        ["msoaxon-fast; extra == 'fast'"],  # the old crate
-        ["msoaxon-core; extra == 'fast'"],  # any version
-        ["msoaxon-core>=2.0.0; extra == 'fast'"],
-        ["msoaxon-core==1.9.0; extra == 'fast'"],  # another version
-        ["msoaxon-core==2.0.0; extra == 'other'"],  # not what [fast] installs
-        ["msoaxon-core==2.0.0; extra == 'fast' and os_name == 'nt'"],
+        ["msoaxon-fast==2.0.0"],  # the old crate
+        ["msoaxon-core"],  # any version
+        ["msoaxon-core>=2.0.0"],
+        ["msoaxon-core==1.9.0"],  # another version
+        ["msoaxon-core==2.0.0; extra == 'fast'"],  # only for the extra (#321)
+        ["msoaxon-core==2.0.0; os_name == 'nt'"],
         ["numpy>=2"],  # none
     ],
 )
