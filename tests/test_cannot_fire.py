@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _fast, somatic
+from msoaxon import _fast, constants, somatic
 
 native = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -74,4 +74,28 @@ def test_a_voltage_held_where_a_time_constant_overflows(
             np.interp(times, t_exact, x_exact[:, col]),
             rtol=1e-4,
             atol=0.05,
+        )
+
+
+@native
+def test_a_two_gate_h_current_where_its_time_constant_overflows(monkeypatch):
+    # tau = 1e5 / exp(-V / 6.5) is infinite from 4630 mV on: the gate stands
+    # still, and its derivative was NaN
+    tau = constants.HTau(1e5, 0, 0, 10, 1, 0, 6.5)
+    pair = constants.TwoGateH(0.5, tau, tau)
+    cell = msoaxon.Two(model_type="active-H")
+
+    def held():
+        return msoaxon.run(cell, "step", 1.0, 3.0, 5e5, 5.0, ih_two_gate=pair)
+
+    t, x = held()
+    assert np.abs(x[:, :2]).max() > 4631
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    t_exact, x_exact = held()
+    times = np.linspace(1.5, 2.9, 15)
+    for col in (0, 1):
+        np.testing.assert_allclose(
+            np.interp(times, t, x[:, col]),
+            np.interp(times, t_exact, x_exact[:, col]),
+            rtol=1e-3,
         )
