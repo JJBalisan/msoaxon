@@ -124,7 +124,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts, (None or the warning's message,), by the axon's
-# rest and the membrane's _contents, oldest dropped first
+# rest, the membrane's _contents and the constants the Rust side read
+# (_fast._gating()), oldest dropped first
 _STABILITY: dict[tuple[Any, ...], tuple[str | None]] = {}
 _STABILITY_SIZE = 64
 
@@ -1722,19 +1723,33 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
 def _unstable_rest(mem: Membrane) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
-    The verdict is cached by the membrane's contents, so rebuilding a
-    membrane skips the eigenvalue problem; an unstable rest still warns
-    every time.
+    The verdict is cached by the membrane's contents and the module
+    constants that the Jacobian is built with, so rebuilding a membrane
+    skips the eigenvalue problem; an unstable rest still warns every time.
+    A verdict reached while a constant changed is not stored (#321).
     """
     if mem.y0_gates is None:  # not rebalanced
         return None
     axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
-    key = axon_rest, _contents(mem)
+    key = axon_rest, _contents(mem), tuple(_fast._gating().items())
     hit = _STABILITY.get(key)
     if hit is None:
         hit = (_instability(mem, axon_rest),)
-        _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
+        if key[2] == tuple(_fast._gating().items()):
+            _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
     return hit[0]
+
+
+def _constants() -> tuple[Any, ...]:
+    """Returns the module constants that membrane() reads when it runs.
+
+    Its Rust side's (_fast._gating()), and the Python side's that those
+    leave out. A cache of membranes is keyed by them too (#321).
+    """
+    return (
+        *_fast._gating().items(),
+        *(float(x) for x in (C.NA_H_SLOPE, C.E_H, C._MAX_EXP, C.G_KHT[0])),
+    )
 
 
 def _instability(mem: Membrane, axon_rest: float) -> str | None:

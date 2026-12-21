@@ -1318,7 +1318,8 @@ def _warn_if_unstable(
 ) -> None:
     """Issues UnstableRestWarning if two_cpt's starting state is unstable.
 
-    The verdict is cached by the parameters' values, so a search's runs skip
+    The verdict is cached by the parameters' values and the module
+    constants (#321), so a search's runs skip
     the eigenvalue problem; an unstable rest still warns every time, but see
     _common.rest_warnings().
 
@@ -1329,11 +1330,13 @@ def _warn_if_unstable(
         level: The frame to warn at, as _common.warn_rest counts: 3 is the
             caller of what calls this.
     """
-    key = tuple(vars(P).values())
+    # with the constants the Rust side reads; not stored if one changed
+    key = (*vars(P).values(), tuple(_fast._gating().items()))
     lead = _STABILITY.get(key)
     if lead is None:
         lead = _leading_eigenvalue(P)
-        _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
+        if key[-1] == tuple(_fast._gating().items()):
+            _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
     if lead > _UNSTABLE_ABOVE:
         _common.warn_rest(
             f"two_cpt's rest at {v0} mV, node {node}, is unstable: the "
