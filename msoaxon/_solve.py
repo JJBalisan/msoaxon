@@ -15,6 +15,30 @@ Event = Callable[[float, np.ndarray], float]
 _QUIET_CACHE = {}
 _QUIET_CACHE_SIZE = 64
 
+
+def store(
+    cache: dict[Any, Any], size: int, key: Hashable, value: object
+) -> None:
+    """Stores value in cache, dropping the oldest if size are there.
+
+    Other threads may do so at the same time, without a lock: each step
+    on the dict is atomic. If another thread gets in the way, the value
+    may not be kept, so a caller goes on with its own. At most one entry
+    too many per thread is kept, until a later call drops it.
+    """
+    if key not in cache:
+        try:
+            for _ in range(len(cache) - size + 1):
+                cache.pop(next(iter(cache)), None)
+        except StopIteration:
+            pass  # emptied between iter() and next()
+        except RuntimeError:
+            return  # changed between iter() and next()
+        if len(cache) >= size:
+            return  # another thread dropped the same entry, or was faster
+    cache[key] = value
+
+
 # msoAxon.m and TwoCptODE.m hardcode 5 ms in the ramp stimuli: "ramp" is gated
 # on 5 < t <= stop + 5, and "ramp2" in two_cpt rises from t = 5 whatever
 # `start` is. One name for all of those sites (breakpoints, multi, two).
@@ -383,9 +407,7 @@ def _quiet_prefix(
     hit = _QUIET_CACHE.get(full_key)
     if hit is None:
         hit = _segment(rhs, 0.0, b, y0, rtol, atol, max_step, jac_sparsity)[:2]
-        if len(_QUIET_CACHE) >= _QUIET_CACHE_SIZE:
-            _QUIET_CACHE.pop(next(iter(_QUIET_CACHE)))
-        _QUIET_CACHE[full_key] = hit
+        store(_QUIET_CACHE, _QUIET_CACHE_SIZE, full_key, hit)
     return hit
 
 

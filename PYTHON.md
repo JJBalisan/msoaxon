@@ -1659,7 +1659,7 @@ Values are for the Python port.
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
 | Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |
-| EPSG-train threshold minimum: rate with the lowest threshold | 430 Hz (2-compartment: 420 Hz) | 317 Hz (same model, EPSC train) |
+| EPSG-train threshold minimum: rate with the lowest threshold | 427 Hz (2-compartment: 419 Hz) | 317 Hz (same model, EPSC train) |
 
 The initiation site is read from a finished run by `msoaxon.initiation`. It
 cannot use a fraction of each compartment's own peak: the input enters at the
@@ -2007,19 +2007,20 @@ width against a resonance, a mismatch of measure.
   **0.1%** wide (`_bisect.MIN_WIDTH`, over that edge). **Narrower ranges exist
   below it and are left out on purpose.** A range almost exactly 0.1% wide can
   tip either way, and where a range crosses that width the curve steps from one
-  frequency to the next, by over 1% in the rebalanced cell. The result is inf
-  where only narrower ranges fire up to the search's ceiling.
+  frequency to the next, by up to 1.4% in the 45-compartment cells. The result
+  is inf where only narrower ranges fire up to the search's ceiling.
   `_bisect.lowest_crossing` defines the width and says what the search can miss.
-  The values below were measured before this rule and are being checked again.
+  The thresholds below follow this rule. They are native mode's; checked in exact
+  mode, the printed values are the same.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
 |---|---|---|---|---|
 | Mikiel-Hunter 2016 (model, 35 °C) | | 242 Hz, 1.88 | 285 Hz | 317 Hz |
-| 45-compartment (`msoAxon.m`) | 2.5 MΩ | 363 Hz, 2.79 | 428 Hz | 430 Hz |
-| 45-compartment, rest rebalanced | 2.4 MΩ | 367 Hz, 2.82 | 439 Hz | 446 Hz |
+| 45-compartment (`msoAxon.m`) | 2.5 MΩ | 363 Hz, 2.79 | 428 Hz | 427 Hz |
+| 45-compartment, rest rebalanced | 2.4 MΩ | 367 Hz, 2.82 | 438 Hz | 430 Hz |
 | 45-compartment, KLT frozen at its resting conductance (`klt_to_leak="chord"`) | 9.1 MΩ | none (low-pass) | none (rises with frequency) | none (falls to 800 Hz) |
 | 45-compartment, KLT replaced by its slope conductance (`klt_to_leak="slope"`) | 2.6 MΩ | none (Q 1.00) | none (2% dip at 154 Hz) | none (flat) |
-| 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 420 Hz |
+| 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 419 Hz |
 
 What it shows:
 
@@ -2034,9 +2035,9 @@ What it shows:
   conductance, which keeps the steady resistance (2.6 MΩ) but is not a
   conductance the channel ever has at rest. The result is the same for both.
 - **The frequencies are not.** The model resonates 1.3–1.5× higher than the
-  paper's: 363 against 242 Hz, 428 against 285 Hz, 430 against 317 Hz. The
+  paper's: 363 against 242 Hz, 428 against 285 Hz, 427 against 317 Hz. The
   spacing differs too: the paper's three rise from 242 to 317 Hz, here the spike
-  and EPSG minima coincide near 430 Hz. The old row's 400–500 Hz was closer to
+  and EPSG minima coincide near 428 Hz. The old row's 400–500 Hz was closer to
   the sine-train number only by coincidence of measures.
   Why: a linearised soma impedance and single-parameter sweeps on the full model
   put the resonance frequency at about the square root of the KLT slope
@@ -2047,16 +2048,17 @@ What it shows:
   1.51 ms at −58 mV. Doubling the soma capacitance or τ_w in this model each
   brings the resonance to 250–260 Hz, and the 2-compartment model with Goldwyn
   et al. 2019's passive targets (8.5 MΩ, 0.34 ms, −58 mV, the same as
-  Mikiel-Hunter's) resonates at 531 Hz, so the KLT fractions, not the passive
+  Mikiel-Hunter's) resonates at about 529 Hz, so the KLT fractions, not the passive
   properties, set it. The paper's own regression across its recorded cells
   (sine frequency = 390 − 9.3 × R_in, its Fig. 2B) gives about 368 Hz at this
   model's 2.4 MΩ, well outside their 14 MΩ cells but in the same direction.
 - **The two models agree within 3%** on all three, so the resonance is the
   somatic KLT, not the axon's structure.
 - **The minima are broad:** the threshold stays within 1% of its minimum over
-  420–450 Hz (sine) and 430–450 Hz (EPSG), so the arms' differences of 11–16 Hz
-  (default against rebalanced) are inside the flat bottom.
-- **The EPSG-train minimum is shallow:** 13.9% (45-compartment, default or
+  415–450 Hz (sine) and 420–450 Hz (EPSG), so the arms' differences of 10 Hz
+  (sine) and 3 Hz (EPSG; default against rebalanced) are inside the flat bottom.
+  The place of a minimum is uncertain by about 10–15 Hz.
+- **The EPSG-train minimum is shallow:** 14% (45-compartment, default or
   rebalanced rest) and 12.3% (`TwoCpt.m`) below the threshold at 100 Hz
   (which is the single-event one), against the paper's 41.5%; the sine
   threshold at 100 Hz is 2.8× its minimum in the 45-compartment model and
@@ -2067,8 +2069,10 @@ What it shows:
   the dip a train needs the single-event threshold, so the membrane does not
   sum EPSGs at rates that do not match its ring.
 - **Train length:** from 50 to 500 ms (the paper's) the 45-compartment thresholds
-  fall 2–6% (the 2-compartment ones do not move, except the 100 Hz sine, down 5%) and its minima move from 428 to
-  424 Hz (sine) and 430 to 424 Hz (EPSG), measured in native mode.
+  fall 0–12% (sine, most at 100 Hz) and 0–4% (EPSG); the 2-compartment ones do
+  not move, except the sines at 100 Hz (down 5%) and 150 Hz (down 3%). The
+  45-compartment minima move from 428 to 424 Hz (sine) and 427 to 424 Hz (EPSG),
+  measured in native mode.
 - **Not done:** the paper's dV/dt criterion, hyperpolarising half-cycle scaling
   (0.5) and 0.3 ms EPSC are not reproduced; the repo's criterion, a rectified
   sine and the repo's EPSG are used. The two-compartment model has the same
