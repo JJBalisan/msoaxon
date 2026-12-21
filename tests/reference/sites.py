@@ -60,22 +60,32 @@ def steepest(t, v, lo, hi, least=None):
 
 def spike_sites(t, x, labels):
     """(compartment, time) of every spike, 1-indexed; by the last node's."""
-    read = spaced(t)
-    t, v, labels = t[read], x[read, : len(labels)], np.array(labels)
+    new = np.r_[True, np.diff(t) > 0]
+    t, v, labels = t[new], x[new, : len(labels)], np.array(labels)
     can = np.flatnonzero(np.isin(labels, ["AIS", "node"]))
     end, level = v[:, can[-1]], v[0, can[-1]] + 60.0
     i = np.flatnonzero((end[:-1] < level) & (end[1:] >= level))
     at = t[i] + (level - end[i]) / (end[i + 1] - end[i]) * (t[i + 1] - t[i])
+    read = spaced(t)  # by the curves; a spike is found on all samples
+    if len(read) < 2:
+        return []
+    ts, vs = t[read], v[read]
     edges, out = np.r_[t[0], (at[:-1] + at[1:]) / 2, t[-1]], []
     for s, left, right in zip(at, edges, edges[1:], strict=False):
         a, b = max(left, s - 1.5), min(right, s + 1.5)
-        ref, rise = steepest(t, end, a, b)
+        if np.sum((t >= a) & (t <= b)) < 3:
+            continue
+        ref, rise = steepest(ts, vs[:, can[-1]], a, b)
         lo, hi = max(a, ref - 0.6), min(b, ref + 0.1)
+        if np.sum((t >= lo) & (t <= hi)) < 3:
+            continue
         found = np.array(
-            [steepest(t, v[:, c], lo, hi, 1e-7 * rise) for c in can]
+            [steepest(ts, vs[:, c], lo, hi, 1e-7 * rise) for c in can]
         )
         # no faster than the soma is an EPSP going by
-        fires = found[:, 1] > steepest(t, v[:, 0], a, b)[1]
+        fires = found[:, 1] > steepest(ts, vs[:, 0], a, b)[1]
+        if not fires.any():
+            continue
         first = np.argmin(np.where(fires, found[:, 0], np.inf))
         out.append((int(can[first]) + 1, float(found[first, 0])))
     return out

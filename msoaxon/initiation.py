@@ -37,7 +37,8 @@ the solver's samples, including samples outside the window. This makes the site
 less sensitive to where the steps fall (issue #314). A peak of the slope counts
 only if it stands out by more than STAND_OUT of the reference's steepest rise:
 a straight rise has no peak, but rounding in the spline makes tiny ones.
-Samples closer than SPACING to the last one read are left out.
+The splines leave out samples closer than SPACING to the last one they read; a
+spike itself is found on all samples.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
@@ -73,11 +74,11 @@ PAD = 8  # samples on each side of a window that its spline goes through
 # does not bound the solver's own error. 1e-7 moves no spike of the published
 # runs; 1e-6 moves some.
 STAND_OUT = 1e-7
-# Samples less than this [ms] after the last one read are left out: rounding of
-# the voltage, 1.4e-14 mV, over a tiny step is a steep slope. It is worst at an
-# end of the spline, where a short step next to a long one h sets the curve over
-# both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against the
-# 2e-4 that STAND_OUT asks for.
+# A spline leaves out samples less than this [ms] after its last one: rounding
+# of the voltage, 1.4e-14 mV, over a tiny step is a steep slope. It is worst at
+# an end of the spline, where a short step next to a long one h sets the curve
+# over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
+# the 2e-4 that STAND_OUT asks for.
 SPACING = 1e-5
 # the groups group_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
@@ -132,7 +133,7 @@ def _sites(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
 
 
 def _spaced(t: np.ndarray) -> list[int]:
-    """Returns the samples to read: the first, and each SPACING after the last.
+    """Returns the samples for the splines: the first, and each SPACING later.
 
     Chosen on the whole run, before any window, so that a window's edge does
     not decide which of several close samples is read.
@@ -249,7 +250,8 @@ def find_spikes(
             most distal compartment whose label is in `labels`.
         rise: A spike is the reference rising this far above its resting
             level, its first sample [mV].
-        labels: The labels of the compartments eligible as the site.
+        labels: The labels of the compartments eligible as the site. The
+            soma never is: a site must rise faster than it.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
         mode: As in mso_axon: native mode (the default with the fast
@@ -296,11 +298,14 @@ def find_spikes(
             Spike(c + 1, time, row)
             for c, time, row in zip(sites, times, every, strict=True)
         ]
-    keep = _spaced(t)
-    t, v = np.asarray(t)[keep], np.asarray(x)[keep, :n]
+    # the solver repeats a time at a restart
+    new = np.concatenate([[True], np.diff(t) > 0])
+    t, v = np.asarray(t)[new], np.asarray(x)[new, :n]
     onsets = _crossings(t, v[:, ref], v[0, ref] + rise)
-    if len(onsets) == 0:
+    keep = _spaced(t)
+    if len(onsets) == 0 or len(keep) < 2:
         return []
+    ts, vs = t[keep], v[keep]
     edges = np.concatenate([[t[0]], (onsets[:-1] + onsets[1:]) / 2, [t[-1]]])
     spikes = []
     for onset, left, right in zip(onsets, edges[:-1], edges[1:], strict=True):
@@ -309,20 +314,22 @@ def find_spikes(
             continue
         # the reference sits far from the input, so its steepest rise is the
         # spike's; the others' are sought just before it
-        t_ref, steepest = _steepest(t, v[:, ref], lo, hi)
+        t_ref, steepest = _steepest(ts, vs[:, ref], lo, hi)
         start, end = max(lo, t_ref - lead), min(hi, t_ref + LAG)
         if ((t >= start) & (t <= end)).sum() < 3:
             continue
         least = STAND_OUT * steepest
         found = [
-            _steepest(t, v[:, c], start, end, last=True, least=least)
+            _steepest(ts, vs[:, c], start, end, last=True, least=least)
             for c in range(n)
         ]
         times, slopes = (np.array(a) for a in zip(*found, strict=True))
         # a compartment that rises no faster than the soma did, anywhere in
-        # the wide window, is following the EPSP and not firing
-        floor = _steepest(t, v[:, soma[0]], lo, hi)[1] if soma else -np.inf
-        firing = eligible[slopes[eligible] > floor]
+        # the wide window, is following the EPSP and not firing; the soma is
+        # never faster than itself, whatever rounding says
+        floor = _steepest(ts, vs[:, soma[0]], lo, hi)[1] if soma else -np.inf
+        faster = (slopes > floor) & ~np.isin(np.arange(n), soma[:1])
+        firing = eligible[faster[eligible]]
         if len(firing) == 0:  # only if `reference` is not itself eligible
             continue
         first = firing[np.argmin(times[firing])]

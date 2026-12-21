@@ -16,14 +16,13 @@ and Two (msoaxon.models), run, one model run (msoaxon._dispatch.run), and
 batch, which computes one quantity over many cells.
 """
 
-import importlib.metadata
-
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
 from msoaxon._common import ShortInputWarning
 from msoaxon._dispatch import run
 from msoaxon._fast import DriftWarning
 from msoaxon._parallel import map_tasks, process_pool
+from msoaxon._version import __version__
 from msoaxon.initiation import (
     Fractions,
     Spike,
@@ -35,8 +34,6 @@ from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
 from msoaxon.synaptic import Event, SynParams
 from msoaxon.two import two_cpt
-
-__version__ = importlib.metadata.version("msoaxon")
 
 __all__ = [
     "DriftWarning",

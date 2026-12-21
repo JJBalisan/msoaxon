@@ -23,21 +23,18 @@ pub struct Sites<'a> {
     pub soma: Option<usize>,
 }
 
-/// `_spaced`: the samples to read, the first and each `SPACING` after the
-/// last one kept.
-pub fn spaced(t: impl IntoIterator<Item = f64>) -> Vec<usize> {
+/// `_spaced`: the samples for the splines, the first and each `SPACING`
+/// after the last one kept.
+fn spaced(t: &[f64]) -> Vec<usize> {
     let mut last = f64::NEG_INFINITY;
-    t.into_iter()
-        .enumerate()
-        .filter(|&(_, s)| {
-            let keep = s - last >= SPACING;
-            if keep {
-                last = s;
-            }
-            keep
-        })
-        .map(|(i, _)| i)
-        .collect()
+    let mut far = |s: f64| {
+        let keep = s - last >= SPACING;
+        if keep {
+            last = s;
+        }
+        keep
+    };
+    (0..t.len()).filter(|&i| far(t[i])).collect()
 }
 
 /// `_crossings`: the times `v` rises through `level`, linearly
@@ -75,18 +72,19 @@ fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
 /// `_steepest`: the time and slope of a steep rise of v(t) in [lo, hi], read
 /// from the spline through the samples there and `PAD` on each side. `last`
 /// is None for the steepest anywhere, and for the last peak the least a peak
-/// must stand out.
+/// must stand out. `v` gives the voltage of a sample of `t`.
 fn steepest(
     t: &[f64],
-    v: &[f64],
+    v: impl Fn(usize) -> f64,
     lo: f64,
     hi: f64,
     last: Option<f64>,
 ) -> Result<(f64, f64), String> {
     let w = window(t, lo, hi);
     let w = w.start.saturating_sub(PAD)..(w.end + PAD).min(t.len());
-    let (t, v) = (&t[w.clone()], &v[w]);
-    let spline = Spline::not_a_knot(t, v)?;
+    let v: Vec<f64> = w.clone().map(v).collect();
+    let t = &t[w];
+    let spline = Spline::not_a_knot(t, &v)?;
     let bend: Vec<f64> = t.iter().map(|&s| spline.eval(s, 2)).collect();
     let with_slope = |s: f64| (s, spline.eval(s, 1));
     let found = (0..t.len() - 1)
@@ -125,7 +123,8 @@ fn steepest(
 }
 
 /// `find_spikes` on a run: `t` its times and `v` its voltages, one
-/// `Vec` per compartment, both of the samples that [`spaced`] keeps; `rise` and `lead` as the Python arguments.
+/// `Vec` per compartment, both with the solver's repeated times already
+/// dropped; `rise` and `lead` as the Python arguments.
 ///
 /// # Errors
 ///
@@ -142,6 +141,13 @@ pub fn find_spikes(
     let Some(&end) = t.last() else {
         return Ok(Vec::new());
     };
+    // spikes are found on all samples; only the splines leave some out
+    let keep = spaced(t);
+    if keep.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let ts: Vec<f64> = keep.iter().map(|&i| t[i]).collect();
+    let rise_of = |c: usize, lo, hi, last| steepest(&ts, |j| v[c][keep[j]], lo, hi, last);
     let mut edges = vec![t[0]];
     edges.extend(onsets.windows(2).map(|w| (w[0] + w[1]) / 2.0));
     edges.push(end);
@@ -152,25 +158,25 @@ pub fn find_spikes(
         if window(t, lo, hi).len() < 3 {
             continue;
         }
-        let (t_ref, steep) = steepest(t, reference, lo, hi, None)?;
+        let (t_ref, steep) = rise_of(sites.reference, lo, hi, None)?;
         let (start, end) = (lo.max(t_ref - lead), hi.min(t_ref + LAG));
         if window(t, start, end).len() < 3 {
             continue;
         }
-        let found: Vec<(f64, f64)> = v
-            .iter()
-            .map(|c| steepest(t, c, start, end, Some(STAND_OUT * steep)))
+        let found: Vec<(f64, f64)> = (0..v.len())
+            .map(|c| rise_of(c, start, end, Some(STAND_OUT * steep)))
             .collect::<Result<_, _>>()?;
         let floor = match sites.soma {
-            Some(s) => steepest(t, &v[s], lo, hi, None)?.1,
+            Some(s) => rise_of(s, lo, hi, None)?.1,
             None => f64::NEG_INFINITY,
         };
-        // np.argmin over the firing sites: the first of the earliest
+        // np.argmin over the firing sites: the first of the earliest. The
+        // soma is never faster than itself, whatever rounding says
         let first = sites
             .eligible
             .iter()
             .copied()
-            .filter(|&c| found[c].1 > floor)
+            .filter(|&c| found[c].1 > floor && sites.soma != Some(c))
             .reduce(|a, c| if found[c].0 < found[a].0 { c } else { a });
         if let Some(c) = first {
             spikes.push(Spike {
@@ -207,14 +213,14 @@ mod tests {
             1.0 + 18e-6,
             2.0,
         ];
-        assert_eq!(spaced(t), vec![0, 3, 5, 7]);
-        assert_eq!(spaced([]), Vec::<usize>::new());
+        assert_eq!(spaced(&t), vec![0, 3, 5, 7]);
+        assert_eq!(spaced(&[]), Vec::<usize>::new());
     }
 
     /// `steepest` over the whole trace.
     fn whole(v: &[f64], last: Option<f64>) -> (f64, f64) {
         let t: Vec<f64> = (0..v.len()).map(|i| i as f64).collect();
-        steepest(&t, v, f64::NEG_INFINITY, f64::INFINITY, last).unwrap()
+        steepest(&t, |i| v[i], f64::NEG_INFINITY, f64::INFINITY, last).unwrap()
     }
 
     #[test]

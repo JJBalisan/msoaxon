@@ -22,6 +22,7 @@ on:
       - "rust/**"
       - ".github/workflows/wheels.yml"
       - ".github/workflows/wheel-build.yml"
+      - ".github/wheel_runners.py"
 
 # Building only reads the code; the one job that writes (the release upload)
 # raises its own token below.
@@ -59,7 +60,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45  # a build from scratch, and the suite
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.1  # see rust/rust-toolchain.toml
@@ -152,6 +153,11 @@ jobs:
           wheels=(dist/*.whl)
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
+          # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
+          for w in "${wheels[@]}"; do
+            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
+          done
           view=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 || true)
           if [[ "$view" == *"release not found"* ]]; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
@@ -183,9 +189,16 @@ jobs:
           merge-multiple: true
       - name: Check the wheels
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           wheels=(dist/*.whl)
           printf '%s\n' "${wheels[@]}"
           [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
+          # main's version ends in .dev0 until the release PR changes it (#325)
+          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
+          for w in "${wheels[@]}"; do
+            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
+          done
       - uses: pypa/gh-action-pypi-publish@release/v1
