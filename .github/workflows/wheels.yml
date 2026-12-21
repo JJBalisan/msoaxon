@@ -1,11 +1,15 @@
 name: wheels
 
-# Prebuilt msoaxon-fast wheels, so fast mode needs no cargo (#39).
+# Prebuilt msoaxon-fast wheels, so fast mode needs no cargo (#39), and the
+# source packages (#327, #320).
 #
-# On a v* tag: build and smoke-test all five wheels and attach them to that
-# tag's GitHub release. By hand (workflow_dispatch) on a branch: the same
-# five, kept as workflow artifacts only (by hand on a v* tag releases them, as
-# the tag push does). On a pull request and nightly: the Linux and Windows
+# On a v* tag: build and smoke-test all five wheels, build and test the two
+# source packages, and attach all of it, with msoaxon's own wheel, to that
+# tag's GitHub release. Then, if the maintainer has turned it on, the two
+# `pypi*` jobs upload them to PyPI, each after the maintainer's approval in an
+# environment of its own. By hand (workflow_dispatch) on a branch: the same
+# builds, kept as workflow artifacts only (by hand on a v* tag releases them,
+# as the tag push does). On a pull request and nightly: the Linux and Windows
 # wheels only, also kept as artifacts; wheels-macos.yml builds the macOS ones
 # there, in a run of its own (#222). A push to main has wheels-main.yml.
 on:
@@ -25,9 +29,16 @@ on:
       - ".github/wheel_runners.py"
 
 # Building only reads the code; the one job that writes (the release upload)
-# raises its own token below.
+# raises its own token below, and the two that upload to PyPI ask for an OIDC
+# token and nothing else.
 permissions:
   contents: read
+
+env:
+  # The crate's package, as its files are named. The rename to msoaxon-core
+  # (2.0.0) changes this line, and the `pypi-core` job then no longer refuses
+  # to upload (.github/release_files.py).
+  CRATE_PACKAGE: msoaxon_fast
 
 # See test.yml: only a pull request's replaced runs are cancelled.
 concurrency:
@@ -54,8 +65,10 @@ jobs:
     uses: ./.github/workflows/wheels-macos.yml
 
   # The two source packages, for a platform without a wheel (#28, 2.0.0): built
-  # and installed as an installer does it, which compiles the crate. Kept as an
-  # artifact only: `release` and `publish` below still take the five wheels.
+  # and installed as an installer does it, which compiles the crate. With
+  # msoaxon's own wheel (pure Python), built from the source package that was
+  # just tested, they are the artifact `packages` that `release` and the
+  # `pypi*` jobs take, beside the five wheels.
   sdist:
     runs-on: ubuntu-24.04
     timeout-minutes: 45  # a build from scratch, and the suite
@@ -124,83 +137,171 @@ jobs:
             g = coincidence.threshold("multi", 0.1, model_kw={"mode": "native"})
             assert abs(g - 49.43) < 0.01, g
             print(f"self_check {_fast.self_check(64)}; threshold(delay 0.1) {g}")
+      - name: msoaxon's wheel, from its source package
+        run: uv build --wheel --out-dir dist dist/msoaxon-*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sdist  # not wheel-*, which `release` and `publish` collect
-          path: dist/*.tar.gz
+          name: packages  # not wheel-*: those are the crate's five wheels
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
           if-no-files-found: error
 
-  # Tags only: put the five wheels on the release. The release is normally
-  # written by hand after the tag, so this job may run before it exists; then
-  # it creates a *draft* with the wheels on it. Edit and publish that draft
-  # (don't create a second release for the tag). If the release exists
-  # already, the wheels are added to it; re-running replaces them.
+  # Tags only: put every file of the release on it: the five wheels, the two
+  # source packages and msoaxon's wheel. The release is normally written by
+  # hand after the tag, so this job may run before it exists; then it creates
+  # a *draft* with the files on it. Edit and publish that draft (don't create a
+  # second release for the tag). If the release exists already, the files are
+  # added to it; re-running replaces them. All or nothing: it waits for the
+  # source packages too, and `release_files.py` refuses a set that is not
+  # whole or not this tag's.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, macos]
+    needs: [build, macos, sdist]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wheel-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
       - name: Attach to the release
         shell: bash
         run: |
           set -euo pipefail
-          wheels=(dist/*.whl)
-          printf '%s\n' "${wheels[@]}"
-          [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
-          # main's version ends in .dev0 until the release PR changes it (#325)
-          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
-          for w in "${wheels[@]}"; do
-            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
-          done
+          ls -1 dist
+          python3 -I .github/release_files.py release dist "$TAG"
           view=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 || true)
           if [[ "$view" == *"release not found"* ]]; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
               --verify-tag --title "$TAG" \
-              --notes "msoaxon-fast wheels only; write the notes, then publish."
+              --notes "The wheels and source packages only; write the notes, then publish."
           fi
-          gh release upload "$TAG" dist/*.whl --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
 
-  # Tags only, and only once JJ opts in: publish the five wheels to PyPI by
-  # trusted publishing (OIDC; no token is stored anywhere). Until the
-  # repository variable PUBLISH_PYPI is set to "true" this job is skipped, so
-  # nothing reaches PyPI. The steps to enable it are in PYTHON.md ("Fast
-  # mode"); the PyPI project and its trusted publisher must exist first.
-  publish:
+  # Tags only, and only once the maintainer opts in: upload to PyPI by trusted
+  # publishing (OIDC; no token is stored anywhere). Two jobs, because PyPI
+  # lets one workflow file and one environment name belong to one new project
+  # only: the crate first (`pypi-core`: msoaxon-core, five wheels and its
+  # source package), then msoaxon (`pypi`: its wheel and source package,
+  # which requires the crate). Each is guarded three ways:
+  #  1. the repository variable PUBLISH_PYPI must be "true". Until then the
+  #     jobs are skipped, so GitHub does not even create their environments:
+  #     one that does not exist yet is made WITHOUT protection on first use;
+  #  2. the environment's required reviewer: the job waits for the
+  #     maintainer's approval before its first step;
+  #  3. the first step reads the environment's rules and fails unless a
+  #     reviewer is required and administrators cannot bypass it, so an
+  #     environment that was left unprotected uploads nothing.
+  # The steps to set it up are in PYTHON.md ("On PyPI"). The files were
+  # attached to the release first (`release`), and are checked again here.
+  pypi-core:
     if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
-    needs: [build, macos]
+    needs: [build, macos, sdist, release]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10  # the wait for the approval comes before the job
+    environment:
+      name: pypi-core
+      url: https://pypi.org/project/msoaxon-core/
     permissions:
-      id-token: write
+      actions: read  # the environment's rules
+      contents: read  # the checkout
+      id-token: write  # the trusted publisher's token; no other job has it
     steps:
+      - name: The environment requires a reviewer
+        shell: bash
+        run: |
+          set -euo pipefail
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" --jq "$PROTECTED")
+          [ "$protected" = true ] || {
+            echo "$ENVIRONMENT has no required reviewer, or administrators can bypass it: nothing is uploaded" >&2
+            exit 1
+          }
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: pypi-core
+          PROTECTED: >-
+            .can_admins_bypass == false
+            and ([.protection_rules[]? | select(.type == "required_reviewers" and (.reviewers | length) > 0)] | length) > 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wheel-*
-          path: dist
+          path: all
           merge-multiple: true
-      - name: Check the wheels
-        shell: bash
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: all
+      # the crate's six files only, and only as msoaxon-core
+      - name: Check the files
+        run: python3 -I .github/release_files.py core all "$TAG" dist
         env:
           TAG: ${{ github.ref_name }}
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+
+  pypi:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
+    needs: [build, macos, sdist, release, pypi-core]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10  # the wait for the approval comes before the job
+    environment:
+      name: pypi
+      url: https://pypi.org/project/msoaxon/
+    permissions:
+      actions: read  # the environment's rules
+      contents: read  # the checkout
+      id-token: write  # the trusted publisher's token; no other job has it
+    steps:
+      - name: The environment requires a reviewer
+        shell: bash
         run: |
           set -euo pipefail
-          wheels=(dist/*.whl)
-          printf '%s\n' "${wheels[@]}"
-          [ "${#wheels[@]}" -eq 5 ] || { echo "expected five wheels" >&2; exit 1; }
-          # main's version ends in .dev0 until the release PR changes it (#325)
-          [[ "$TAG" != *.dev* ]] || { echo "$TAG is not a release" >&2; exit 1; }
-          for w in "${wheels[@]}"; do
-            [[ "$w" == "dist/msoaxon_fast-${TAG#v}-"* ]] || { echo "$w is not $TAG" >&2; exit 1; }
-          done
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" --jq "$PROTECTED")
+          [ "$protected" = true ] || {
+            echo "$ENVIRONMENT has no required reviewer, or administrators can bypass it: nothing is uploaded" >&2
+            exit 1
+          }
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: pypi
+          PROTECTED: >-
+            .can_admins_bypass == false
+            and ([.protection_rules[]? | select(.type == "required_reviewers" and (.reviewers | length) > 0)] | length) > 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: all
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: all
+      # msoaxon's two files only; it must not require a crate that PyPI lacks
+      - name: Check the files
+        run: python3 -I .github/release_files.py msoaxon all "$TAG" dist
+        env:
+          TAG: ${{ github.ref_name }}
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist

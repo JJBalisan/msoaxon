@@ -666,28 +666,53 @@ cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 and runs msoaxon's tests from its unpacked package on 3.14.
 msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
 prototypes or the workflows. Tests marked `repository` need such files, or the
-git history, and skip there. Neither package is on a release or on PyPI.
+git history, and skip there. The same job builds msoaxon's own wheel from its
+source package. A `v*` tag attaches all eight files (the five wheels, the two
+source packages and that wheel) to the draft release of the tag
+(`.github/release_files.py` first checks that they are whole, are the tag's and
+are what their metadata says).
 
-**On PyPI (prepared, not yet enabled).** The `publish` job in
-`.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
-publishing after a `v*` tag builds them, but it is skipped until the
-repository variable `PUBLISH_PYPI` is `true`, and no `msoaxon-fast` project
-exists on PyPI yet. Once one does, `uv sync --extra fast` resolves the wheel
-from the index and needs neither cargo nor a download; `[tool.uv.sources]`
-stays for development only (it makes uv build `rust/` instead of using the
-index). To enable it:
+**On PyPI (prepared, not yet enabled).** Two jobs of `wheels.yml` upload after a
+`v*` tag has built and released the files, by trusted publishing (no token is
+stored): `pypi-core` the crate (five wheels and its source package), then
+`pypi` msoaxon (its wheel and source package). Each uses a GitHub environment of
+its own and waits there for the maintainer's approval; PyPI allows one pending
+publisher for each combination of repository, workflow and environment, so two
+projects need two environments. Both are skipped until the repository variable
+`PUBLISH_PYPI` is `true`, so nothing reaches PyPI before that. Once the crate
+is there, `uv sync --extra fast` resolves the wheel from the index and needs
+neither cargo nor a download; `[tool.uv.sources]` stays for development only
+(it makes uv build `rust/` instead of using the index).
 
-1. On pypi.org, create the project `msoaxon-fast` (a pending publisher does
-   this on the first upload) with a trusted publisher: owner `JJBalisan`,
-   repository `msoaxon`, workflow `wheels.yml`, environment
-   left blank.
-2. Set the repository variable: `gh variable set PUBLISH_PYPI --body true`
-   (or Settings > Secrets and variables > Actions > Variables).
-3. The next `v*` tag publishes; the crate's version is the package's, so
-   each release has one `msoaxon-fast` version on PyPI.
+The crate is called `msoaxon-fast` until 2.0.0, which renames it
+`msoaxon-core` in a pull request of its own (then `CRATE_PACKAGE` in
+`wheels.yml` changes). Until then `pypi-core` fails at its check of the files
+(after the approval has been given) and `pypi` does not run, on purpose:
+nothing is uploaded under the old name, and msoaxon's `fast` extra must name
+the new one first.
 
-The first upload of a version is final: PyPI never accepts the same file
-name twice, so a re-run of a published tag fails at the upload.
+Before the first tag after that, once (no job of the repository can do this):
+
+1. Settings > Environments > New environment, twice: `pypi-core` and `pypi`.
+   In each: Required reviewers: the maintainer (and leave "Prevent
+   self-review" off if the maintainer pushes the tag); untick "Allow
+   administrators to bypass configured protection rules"; Deployment branches
+   and tags: Selected, with the tag rule `v*`. The first step of each job reads
+   these and fails unless a reviewer is required and administrators cannot
+   bypass it, but only after GitHub has created a missing environment
+   *without* protection, so create them first.
+2. On pypi.org (Your account > Publishing > Add a new pending publisher), one
+   for each project, GitHub tab: owner `JJBalisan`, repository `msoaxon`,
+   workflow `wheels.yml`; project `msoaxon-core` with environment `pypi-core`,
+   project `msoaxon` with environment `pypi`.
+3. Only then set the variable: `gh variable set PUBLISH_PYPI --body true` (or
+   Settings > Secrets and variables > Actions > Variables). Delete it to stop
+   uploads again.
+4. The next `v*` tag builds, attaches to the draft release, and asks for the
+   approval of `pypi-core`, then of `pypi`.
+
+The first upload of a version is final: PyPI never accepts the same file name
+twice, so a re-run of a published tag fails at the upload.
 
 `MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
 (API7 (a)): `MSOAXON_MODE=exact` runs
