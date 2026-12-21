@@ -1,23 +1,45 @@
-"""ode15s stand-in: scipy's or Rust's BDF, split at stimulus breakpoints.
+"""ode15s stand-in: Rust's BDF, split at the stimulus breakpoints.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 (the other MATLAB files: the same address with their name)
 """
 
-import functools
 from collections.abc import Callable, Hashable
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
 from msoaxon import _bisect
 
-# f(t, x) -> dx/dt, and a solve_ivp event function g(t, x)
-Rhs = Callable[[float, np.ndarray], np.ndarray | list[float]]
-Event = Callable[[float, np.ndarray], float]
+if TYPE_CHECKING:  # _fast imports this module
+    from msoaxon import _fast
 
-_QUIET_CACHE = {}
+# how many stimulus-free prefixes msoaxon_core keeps (consts.rs)
 _QUIET_CACHE_SIZE = 64
+
+
+def store(
+    cache: dict[Any, Any], size: int, key: Hashable, value: object
+) -> None:
+    """Stores value in cache, dropping the oldest if size are there.
+
+    Other threads may do so at the same time, without a lock: each step
+    on the dict is atomic. If another thread gets in the way, the value
+    may not be kept, so a caller goes on with its own. At most one entry
+    too many per thread is kept, until a later call drops it.
+    """
+    if key not in cache:
+        try:
+            for _ in range(len(cache) - size + 1):
+                cache.pop(next(iter(cache)), None)
+        except StopIteration:
+            pass  # emptied between iter() and next()
+        except RuntimeError:
+            return  # changed between iter() and next()
+        if len(cache) >= size:
+            return  # another thread dropped the same entry, or was faster
+    cache[key] = value
+
 
 # msoAxon.m and TwoCptODE.m hardcode 5 ms in the ramp stimuli: "ramp" is gated
 # on 5 < t <= stop + 5, and "ramp2" in two_cpt rises from t = 5 whatever
@@ -40,11 +62,6 @@ SPIKE_TEST_FRACTION = 0.75
 # input leaves depolarised can pause there and still spike ms later (#293). In
 # random sweeps -40 mV still left a few wrong stops, -50 mV none.
 SETTLED_BELOW = -50.0
-# The largest step of the numerical Jacobian, relative to the state (_BDF).
-# Columns that are not zero stayed under 2e-3 in 2865 random runs; num_jac
-# tries ten times the factor it is given, and a gate's fourth power still
-# fits a float at 1e31.
-JAC_FACTOR_MAX = 1e30
 
 
 class Decision(NamedTuple):
@@ -149,113 +166,40 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
     return bool(cuts) and cuts[0] <= min(start, stop)
 
 
-@functools.cache
-def _bdf() -> type:
-    """Returns _BDF, built at the first run that needs scipy's solver."""
-    from scipy import integrate as scipy_integrate  # noqa: PLC0415
+class SpikeStop(NamedTuple):
+    """Stops a run where the axon rises `factor` mV above the soma."""
 
-    class _BDF(scipy_integrate.BDF):
-        """scipy's BDF with the steps of its numerical Jacobian kept finite.
-
-        num_jac perturbs each state by jac_factor times its size, and raises
-        the factor tenfold at every Jacobian while the state's column is
-        zero. A gate that the model type freezes has a zero column in every
-        compartment without its conductance, so after some 90 Jacobians in one
-        segment the perturbation overflowed, the Jacobian held nan and the run
-        failed with "Factor is exactly singular" (#276). BDF keeps the factors
-        in self.jac_factor between Jacobians; here they stop at JAC_FACTOR_MAX.
-        Such a column is zero at any finite factor, so nothing else changes.
-
-        jac_factor is not public scipy. A scipy that keeps its factors
-        elsewhere would never set this property: every run would be as without
-        the cap, and tests/test_solve.py would fail.
-        """
-
-        @property
-        def jac_factor(self) -> np.ndarray | None:
-            return self._jac_factor
-
-        @jac_factor.setter
-        def jac_factor(self, factor: np.ndarray | None) -> None:
-            if factor is not None:
-                factor = np.minimum(factor, JAC_FACTOR_MAX)
-            self._jac_factor = factor
-
-    return _BDF
+    axon_col: int  # the state column of the compared compartment
+    factor: float  # axon - soma [mV]
 
 
-def _segment(
-    rhs: Rhs,
-    a: float,
-    b: float,
-    y: np.ndarray,
-    rtol: float,
-    atol: float,
-    max_step: float,
-    jac_sparsity: Any,
-    events: Event | list[Event] | None = None,
-) -> tuple[np.ndarray, np.ndarray, bool]:
-    """Solves one segment.
+class SettledStop(NamedTuple):
+    """Stops a run once it has settled after t_off (settled_event)."""
 
-    A right-hand side with a `segment` method (_fast.Native,
-    mode="native") solves it itself, in Rust; any other goes to scipy's
-    BDF.
-
-    Returns (t, y, stopped), where stopped means a terminal event fired.
-    """
-    segment = getattr(rhs, "segment", None)
-    if segment is not None:
-        return segment(a, b, y, rtol, atol, max_step, events)
-    # only "exact" and "fast" need scipy's solver, so no default path loads it
-    # (tests/test_no_scipy_integrate.py; #28's exit condition 4)
-    from scipy import integrate as scipy_integrate  # noqa: PLC0415
-
-    if events is not None:
-        listed = events if isinstance(events, list | tuple) else [events]
-        events = [_locatable(event) for event in listed]
-    sol = scipy_integrate.solve_ivp(
-        rhs,
-        (a, b),
-        y,
-        method=_bdf(),
-        rtol=rtol,
-        atol=atol,
-        max_step=max_step,
-        jac_sparsity=jac_sparsity,
-        events=events,
-    )
-    if not sol.success:
-        raise RuntimeError(f"integration failed on [{a}, {b}]: {sol.message}")
-    return sol.t, sol.y, sol.status == 1
+    t_off: float  # when the input stops driving the cell [ms]
+    axon_col: int  # the state column of the compared compartment
+    below: float  # axon - soma has to be under this [mV]
 
 
-def spike_event(axon_col: int, factor: float) -> Event:
-    """Returns a terminal event: the axon rises `factor` mV above the soma.
+Event = SpikeStop | SettledStop
+
+
+def spike_event(axon_col: int, factor: float) -> SpikeStop:
+    """Returns a stop where the axon rises `factor` mV above the soma.
 
     The continuous-time version of count_spikes' first detection.
 
     Args:
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
-
-    Returns:
-        An event function for solve_ivp (terminal, rising).
     """
-
-    # solve_ivp calls events as g(t, x); this one needs only x
-    def event(t: float, x: np.ndarray) -> float:  # noqa: ARG001
-        return x[axon_col] - x[0] - factor
-
-    event.terminal = True
-    event.direction = 1
-    event.spec = ("spike", axon_col, factor)  # for mode="native"
-    return event
+    return SpikeStop(axon_col, factor)
 
 
-def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
-    """Returns a terminal event: after t_off, stop once the run has settled.
+def settled_event(t_off: float, axon_col: int, factor: float) -> SettledStop:
+    """Returns a stop after t_off, once the run has settled.
 
-    Fires at the first time after t_off when axon - soma is below
+    It ends the run at the first time after t_off when axon - soma is below
     SETTLED_FRACTION * factor (factor / 2), every compartment's voltage
     is falling and below SETTLED_BELOW (-50 mV), and axon - soma is not
     growing. t_off (input_end)
@@ -269,175 +213,66 @@ def settled_event(dv: Rhs, t_off: float, axon_col: int, factor: float) -> Event:
     (#293). A cell that lingers above it runs on, which takes
     "active-sodium" Multi searches up to twice the steps.
 
-    This is a heuristic for "no spike will follow", not a proof. With
-    the cutoff, random sweeps of 807,700 decisions (native mode, criteria
-    2.5-40 mV) found none that differs from the full run's.
-    The searches, which only need a run's yes/no, stop here instead of
-    integrating the return to rest (scripts/benchmark_search.py measures
-    the saving and checks the answers).
+    This is a heuristic for "no spike will follow", not a proof. Near an
+    unstable rest it fails: a cell can hesitate for milliseconds, with
+    every voltage falling, and then fire (#363). So the searches no
+    longer stop here by default (_dispatch.STOP_WHEN_SETTLED);
+    scripts/benchmark_search.py measures the saving and checks the
+    answers.
 
-    The event is -1 until then and only switches sign when the condition
-    holds, so it never alters the solver's steps: a run that doesn't
-    stop is identical to one without the event, and one that does is
-    identical up to the stop. spikes() tells the two stops apart by the
-    final state: a spike stop ends with axon - soma at factor, a settled
-    stop at or below SETTLED_FRACTION * factor (see SPIKE_TEST_FRACTION).
-
-    Only the voltage derivatives are needed, so the models pass a
-    function that computes those alone (multi._dv, two._dv), bit for bit
-    the leading entries of their right-hand side.
+    It never alters the solver's steps: a run that doesn't stop is
+    identical to one without it, and one that does is identical up to the
+    stop. spikes() tells the two stops apart by the final state: a spike
+    stop ends with axon - soma at factor, a settled stop at or below
+    SETTLED_FRACTION * factor (see SPIKE_TEST_FRACTION).
 
     Args:
-        dv: The model's voltage derivatives, f(t, x) -> dV/dt for every
-            compartment.
         t_off: When the input stops driving the cell (input_end) [ms].
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
-
-    Returns:
-        An event function for solve_ivp (terminal, rising).
     """
-
-    def event(t: float, x: np.ndarray) -> float:
-        if t < t_off or x[axon_col] - x[0] >= factor * SETTLED_FRACTION:
-            return -1.0
-        d = np.asarray(dv(t, x))
-        if not np.all(x[: len(d)] < SETTLED_BELOW):
-            return -1.0
-        return 1.0 if d[axon_col] <= d[0] and np.all(d < 0) else -1.0
-
-    event.terminal = True
-    event.direction = 1
-    # for mode="native", whose Rust root takes dV from its own right-hand
-    # side, the one `dv` slices there
-    event.spec = ("settled", t_off, axon_col, factor * SETTLED_FRACTION)
-    return event
-
-
-def _locatable(event: Event) -> Event:
-    """Returns the event in a form whose crossing scipy can always locate.
-
-    solve_ivp sees an event rise between two solver steps, then calls
-    brentq on the dense output, which differs from the steps in the last
-    digits. settled_event jumps between -1 and +1, so that can flip its
-    sign at one end, and brentq raises "f(a) and f(b) must have different
-    signs" (#275). The wrapper then returns 0 at the step's end, which
-    brentq takes as the root: the run stops there.
-
-    Every other value is the event's own, so a run whose two ends differ
-    in sign is unchanged to the bit. The callers are told apart by t:
-    solve_ivp's own calls move forwards, and brentq begins with the
-    step's two ends, the earlier one first. Any event but settled_event
-    is returned as it is, so failing to locate a spike still raises.
-
-    Args:
-        event: A stop event of one segment.
-
-    Returns:
-        event, or for settled_event a wrapper for one solve_ivp call.
-    """
-    if getattr(event, "spec", ("",))[0] != "settled":
-        return event
-    t_old = t_new = -np.inf  # the last two accepted steps
-    g_old = 0.0  # the event at t_old on the dense output
-
-    def located(t: float, x: np.ndarray) -> float:
-        nonlocal t_old, t_new, g_old
-        g = event(t, x)
-        if t > t_new:  # solve_ivp, at a new step
-            t_old, t_new, g_old = t_new, t, 0.0
-        elif t == t_old:
-            g_old = g
-        elif t == t_new and g == g_old:
-            return 0.0
-        return g
-
-    located.terminal = event.terminal
-    located.direction = event.direction
-    return located
-
-
-def _quiet_prefix(
-    key: Hashable,
-    rhs: Rhs,
-    b: float,
-    y0: np.ndarray,
-    rtol: float,
-    atol: float,
-    max_step: float,
-    jac_sparsity: Any,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the solution on [0, b] with no stimulus.
-
-    Computed once per (model settings, y0, b) and cached; in native mode
-    (an rhs with a quiet_prefix method, _fast.Native) by Rust, in its own
-    cache, keyed the same way.
-    """
-    quiet_prefix = getattr(rhs, "quiet_prefix", None)
-    if quiet_prefix is not None:
-        return quiet_prefix(key, b, y0, rtol, atol, max_step)
-    full_key = (
-        key,
-        np.asarray(y0, dtype=float).tobytes(),
-        b,
-        rtol,
-        atol,
-        max_step,
-    )
-    hit = _QUIET_CACHE.get(full_key)
-    if hit is None:
-        hit = _segment(rhs, 0.0, b, y0, rtol, atol, max_step, jac_sparsity)[:2]
-        if len(_QUIET_CACHE) >= _QUIET_CACHE_SIZE:
-            _QUIET_CACHE.pop(next(iter(_QUIET_CACHE)))
-        _QUIET_CACHE[full_key] = hit
-    return hit
+    return SettledStop(t_off, axon_col, factor * SETTLED_FRACTION)
 
 
 def quiet_cache_len() -> int:
-    """Returns how many prefixes are cached: here, and in Rust (native)."""
-    return len(_QUIET_CACHE) + _native_quiet("quiet_cache_len", lambda: 0)()
+    """Returns how many stimulus-free prefixes msoaxon_core has cached."""
+    from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
+
+    return _fast._ext.quiet_cache_len()
 
 
 def clear_quiet_cache() -> None:
-    """Empties the quiet-prefix caches: here, and native mode's in Rust."""
-    _QUIET_CACHE.clear()
-    _native_quiet("quiet_cache_clear", lambda: None)()
-
-
-def _native_quiet(name: str, default: Callable[[], Any]) -> Callable[[], Any]:
-    """msoaxon_fast's `name` function, or `default` without the extension."""
+    """Empties msoaxon_core's cache of stimulus-free prefixes."""
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
-    return getattr(_fast._ext, name, default)
+    _fast._ext.quiet_cache_clear()
 
 
 def integrate(
-    rhs: Rhs,
+    rhs: "_fast.Native",
     y0: np.ndarray,
     t_end: float,
     cuts: list[float],
     rtol: float,
     atol: float,
     max_step: float,
-    jac_sparsity: Any = None,
-    quiet: tuple[Hashable, Rhs] | None = None,
+    quiet: tuple[Hashable, "_fast.Native"] | None = None,
     stop_event: Event | list[Event] | None = None,
     decide: bool | str = False,
-) -> tuple[np.ndarray, np.ndarray] | Decision | Search | None:
+) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
     Like ode15s without a tspan vector, the output is every accepted
     solver step.
 
     Args:
-        rhs: The right-hand side, f(t, y).
+        rhs: The run's right-hand side (_fast.Native).
         y0: The initial state.
         t_end: End of the run [ms].
         cuts: The breakpoints (see breakpoints()).
         rtol: Relative tolerance of the BDF solver.
         atol: Absolute tolerance of the BDF solver.
         max_step: Largest solver step [ms].
-        jac_sparsity: Optional sparsity pattern of the Jacobian.
         quiet: Optional (key, rhs_without_stimulus). When given, the
             first segment [0, cuts[0]] is taken from a cache shared by
             every run with the same key; in a threshold sweep that is
@@ -448,22 +283,20 @@ def integrate(
             fires, so the returned t ends before t_end. Not applied to
             the cached quiet prefix, where there is no input to drive it.
         decide: Return spike_decision()'s Decision for the spike
-            event in stop_event, not (t, y); native mode computes it in
-            Rust, and no trajectory crosses the binding. "search": in
-            native mode, return a Search whose every probe is this run
-            with its amplitude changed, all in Rust; else None (nothing
-            is solved but the cached prefix). The prefix is checked here,
-            once for all the probes: FiresWithoutInputError if the cell
-            spikes in it. "pairs": that Search without the check (for
-            trials, each a single run). "checked": the Decision, after
-            the same check of this run's own prefix (for probes whose
-            first onset may move). "trials": in native mode,
-            return Native.event_trials over this "Events" run (quiet
-            given), solving nothing here; else None.
+            event in stop_event, not (t, y); Rust computes it, and no
+            trajectory crosses the binding. "search": return a Search
+            whose every probe is this run with its amplitude changed, all
+            in Rust. The prefix is checked here, once for all the probes:
+            FiresWithoutInputError if the cell spikes in it. "pairs":
+            that Search without the check (for trials, each a single
+            run). "checked": the Decision, after the same check of this
+            run's own prefix (for probes whose first onset may move).
+            "trials": return Native.event_trials over this "Events" run
+            (quiet given), solving nothing here.
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
-        Decision; with decide="search" or "pairs", a Search or None.
+        Decision; with decide="search" or "pairs", a Search.
 
     Raises:
         _bisect.FiresWithoutInputError: With decide="search" or
@@ -472,100 +305,70 @@ def integrate(
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
-        trials = getattr(rhs, "event_trials", lambda *_: None)
-        return trials(y0, t_end, rtol, atol, max_step, stop_event, quiet)
+        return rhs.event_trials(
+            y0, t_end, rtol, atol, max_step, stop_event, quiet
+        )
     edges = [0.0, *cuts, t_end]
     y = np.asarray(y0, dtype=float)
-    ts, ys = [], []
-    first = 0
+    prefix = None
     if quiet is not None and cuts:
-        t, sol_y = _quiet_prefix(
-            quiet[0], quiet[1], cuts[0], y, rtol, atol, max_step, jac_sparsity
+        prefix = quiet[1].quiet_prefix(
+            quiet[0], cuts[0], y, rtol, atol, max_step
         )
-        ts.append(t)
-        ys.append(sol_y)
-        y = sol_y[:, -1]
-        first = 1
-    spike = _spike_spec(stop_event) if decide else None
-    early = _prefix_peak(ts, ys, *spike, t_end) if decide else -np.inf
+        y = prefix[1][:, -1]
+        edges = edges[1:]
+    spike = _spike_stop(stop_event) if decide else None
+    early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
     if decide in ("search", "checked"):
-        _bisect.check_quiet_prefix(early, spike[1], edges[1])
+        first = cuts[0] if cuts else t_end
+        _bisect.check_quiet_prefix(early, spike.factor, first)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
-        search = getattr(rhs, "search", None)
-        if search is None:
-            return None
-        return search(
-            edges[first:],
+        return rhs.search(
+            edges,
             y,
             rtol,
             atol,
             max_step,
             stop_event,
             early,
-            quiet=(quiet[1], np.asarray(y0, dtype=float)) if first else None,
+            quiet=None if prefix is None else (quiet[1], np.asarray(y0, float)),
         )
-    decide_segments = getattr(rhs, "decide_segments", None)
-    if decide and decide_segments is not None:  # native: no trajectory back
-        spiked, peak, t_last = decide_segments(
-            edges[first:], y, rtol, atol, max_step, stop_event
+    if decide:
+        spiked, peak, t_last = rhs.decide_segments(
+            edges, y, rtol, atol, max_step, stop_event
         )
         # the prefix's rows count towards the peak too
-        peak = float(np.max([early, peak]))
-        return Decision(spiked, peak, t_last)
-    run_segments = getattr(rhs, "run_segments", None)
-    if run_segments is not None:  # mode="native": the loop below, in Rust
-        t, sol_y, _ = run_segments(
-            edges[first:], y, rtol, atol, max_step, stop_event
-        )
-        if first:  # drop the duplicated segment start, as below
-            t = np.concatenate([ts[0], t[1:]])
-            sol_y = np.vstack([ys[0].T, sol_y[1:]])
-    else:
-        for i in range(first, len(edges) - 1):
-            t, sol_y, stopped = _segment(
-                rhs,
-                edges[i],
-                edges[i + 1],
-                y,
-                rtol,
-                atol,
-                max_step,
-                jac_sparsity,
-                stop_event,
-            )
-            skip = 0 if i == 0 else 1  # drop the duplicated segment start
-            ts.append(t[skip:])
-            ys.append(sol_y[:, skip:])
-            y = sol_y[:, -1]
-            if stopped:
-                break
-        t, sol_y = np.concatenate(ts), np.concatenate(ys, axis=1).T
-    return spike_decision(t, sol_y, *spike, t_end) if decide else (t, sol_y)
+        return Decision(spiked, float(np.max([early, peak])), t_last)
+    t, sol_y, _ = rhs.run_segments(edges, y, rtol, atol, max_step, stop_event)
+    if prefix is not None:  # drop the duplicated segment start
+        t = np.concatenate([prefix[0], t[1:]])
+        sol_y = np.vstack([prefix[1].T, sol_y[1:]])
+    return t, sol_y
 
 
 def _prefix_peak(
-    ts: list, ys: list, axon_col: int, factor: float, t_end: float
+    prefix: tuple[np.ndarray, np.ndarray] | None,
+    spike: SpikeStop,
+    t_end: float,
 ) -> float:
     """The largest axon - soma in integrate()'s quiet prefix, or -inf."""
-    if not ts:
+    if prefix is None:
         return -np.inf
-    return spike_decision(ts[0], ys[0].T, axon_col, factor, t_end).peak
+    t, y = prefix
+    return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
 
 
-def _spike_spec(stop_event: Event | list[Event] | None) -> tuple[int, float]:
-    """The spike event's (axon_col, factor), for integrate(decide=True).
+def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
+    """The spike event of stop_event, for integrate(decide=True).
 
     Raises:
         ValueError: If stop_event has no spike event.
     """
-    events = (
-        stop_event if isinstance(stop_event, list | tuple) else [stop_event]
-    )
+    events = stop_event if isinstance(stop_event, list) else [stop_event]
     for event in events:
-        spec = getattr(event, "spec", None)
-        if spec is not None and spec[0] == "spike":
-            return int(spec[1]), float(spec[2])
+        if isinstance(event, SpikeStop):
+            return event
     raise ValueError("decide=True needs a spike_event in stop_event")
 
 

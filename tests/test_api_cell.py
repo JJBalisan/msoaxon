@@ -1,7 +1,7 @@
 """The new API's run, somatic, measure and initiation names (plan row 15b).
 
 Each new entry point must return exactly what the old function it wraps
-returns, in native and exact mode, the mode coming from MSOAXON_MODE.
+returns.
 """
 
 import numpy as np
@@ -12,7 +12,6 @@ import msoaxon
 from msoaxon import Multi, Two, _dispatch, initiation, measure, multi, somatic
 
 CELLS, same = test_api.CELLS, test_api.same
-mode = test_api.mode  # the fixture: MSOAXON_MODE native, then exact
 
 
 def equal(new, old):
@@ -23,26 +22,23 @@ def equal(new, old):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_run(name, mode):
+def test_run(name):
     cell, model, v0, kw = CELLS[name]
     args = ("step", 5.0, 10.0, 3000.0)
-    old = _dispatch.run_model(
-        model, *args, 3, 15.0, v0, 1, mode=mode, max_step=0.05, **kw
-    )
+    old = _dispatch.run_model(model, *args, 3, 15.0, v0, 1, max_step=0.05, **kw)
     equal(msoaxon.run(cell, *args, 15.0, max_step=0.05), old)
     if name == "two":  # without a membrane, v0 is the rest
-        old = _dispatch.run_model(model, *args, 3, 15.0, -60.0, 1, mode=mode)
+        old = _dispatch.run_model(model, *args, 3, 15.0, -60.0, 1)
         equal(msoaxon.run(Two(v0=-60.0), *args, 15.0), old)
-        old = _dispatch.run_model("multi", *args, 3, 15.0, -60.0, 1, mode=mode)
+        old = _dispatch.run_model("multi", *args, 3, 15.0, -60.0, 1)
         equal(msoaxon.run(Multi(v0=-60.0), *args, 15.0), old)
-    with pytest.raises(TypeError, match="no mode"):
-        msoaxon.run(cell, *args, 15.0, mode="exact")
+    with pytest.raises(TypeError, match="native is the only mode"):
+        msoaxon.run(cell, *args, 15.0, mode="native")
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_somatic(name, mode):
+def test_somatic(name):
     cell, model, v0, kw = CELLS[name]
-    kw = {**kw, "mode": mode}
     for amp in (2000.0, 6000.0):
         old = somatic.response(model, amp, v0=v0, model_kw=kw)
         assert somatic.step_response(cell, amp) == old
@@ -58,15 +54,15 @@ def test_somatic(name, mode):
 
 
 @pytest.mark.parametrize("name", ["two", "multi-scott"])
-def test_train_resistance(name, mode):
+def test_train_resistance(name):
     cell, model, v0, kw = CELLS[name]
     args = {"rate": 400.0, "n": 6, "amp": 300.0}
-    old = measure.train_rin(model, v0=v0, mode=mode, **args, **kw)
+    old = measure.train_rin(model, v0=v0, **args, **kw)
     same(measure.train_resistance(cell, **args), old)
     if name == "two":
-        old = measure.train_rin(model, node=5, mode=mode, **args)
+        old = measure.train_rin(model, node=5, **args)
         same(measure.train_resistance(Two(node=5), **args), old)
-        assert old != measure.train_rin(model, mode=mode, **args)
+        assert old != measure.train_rin(model, **args)
 
 
 def test_pure_helpers():
@@ -82,19 +78,19 @@ def test_pure_helpers():
     equal(measure.soma_voltage(t, state, -1.0, 0.5, 1.5, 0.01), old)
 
 
-def test_initiation(mode):
+def test_initiation():
     morph = multi.with_axon(ais_start=4.0)  # a hillock: sites shift by one
     cell = Multi(-62.0, 4, morph=morph, membrane={"soma_na_vhalf": -70.0})
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     mem = multi.membrane(-62.0, morph=morph, soma_na_vhalf=-70.0)
     old = initiation.sustained_input(
-        **kw, morph=morph, v0=-62.0, node=4, mem=mem, mode=mode
+        **kw, morph=morph, v0=-62.0, node=4, mem=mem
     )
     assert initiation.initiation_fractions(cell, **kw) == old
-    assert old != initiation.sustained_input(**kw, morph=morph, mode=mode)
+    assert old != initiation.sustained_input(**kw, morph=morph)
     syn = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
     t, x = msoaxon.run(cell, "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=syn)
-    spikes = initiation.find_spikes(t, x, morph, mode=mode)
+    spikes = initiation.find_spikes(t, x, morph)
     new = initiation.spike_sites(t, x, morph)
     assert len(new) == len(spikes) > 0
     for a, b in zip(new, spikes, strict=True):
@@ -106,9 +102,6 @@ def test_initiation(mode):
         initiation.initiation_fractions(Two())
 
 
-# guards a bug fix (#272), so the exact half runs on a pull request too: these
-# modes replace the fixture's, whose "exact" is marked exact_equivalence
-@pytest.mark.parametrize("mode", ["native", "exact"], indirect=True)
 @pytest.mark.parametrize(
     ("morph", "knobs"),
     [
@@ -122,14 +115,12 @@ def test_initiation(mode):
         (multi.with_dendrites(), {"rebalance_rest": True}),
     ],
 )
-def test_a_morphology_goes_with_any_membrane(morph, knobs, mode):
+def test_a_morphology_goes_with_any_membrane(morph, knobs):
     """Such knobs put their densities in the membrane's own morphology."""
     cell = Multi(morph=morph, membrane=knobs)
     args = ("step", 1.0, 2.0, 5000.0)
     mem = multi.membrane(-68.0, morph=morph, **knobs)
-    old = _dispatch.run_model(
-        "multi", *args, 3, 3.0, -68.0, 1, mode=mode, mem=mem
-    )
+    old = _dispatch.run_model("multi", *args, 3, 3.0, -68.0, 1, mem=mem)
     equal(msoaxon.run(cell, *args, 3.0), old)
     plain = msoaxon.run(Multi(morph=morph), *args, 3.0)
     assert not np.array_equal(plain[1], old[1])  # the knob did something

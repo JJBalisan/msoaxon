@@ -5,21 +5,19 @@ need no Python experience; if you know MATLAB, most of it will look familiar.
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-[git](https://git-scm.com/downloads). Then, in a terminal:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+[git](https://git-scm.com/downloads) and [Rust](https://rustup.rs). Then, in a
+terminal:
 
 ```bash
 git clone https://github.com/JJBalisan/msoaxon
 cd msoaxon
-uv sync                        # fetches Python and all packages
+uv sync                        # fetches Python and all packages, compiles
 uv run docs/quickstart.py      # runs all the code on this page
 ```
 
-The last line takes about half a minute. If you have [Rust](https://rustup.rs),
-use `uv sync --extra fast` instead of `uv sync`. That compiles for a few minutes
-once, and the last line then takes a few seconds. Once per session msoaxon then
-says, as a `DriftWarning`, that it uses the Rust version. That is no error; the
-numbers below are the same.
+The third line compiles for a few minutes, once. The last line takes a few
+seconds.
 
 The sections below explain that code step by step. To try your own changes, copy
 `docs/quickstart.py`, edit the copy and start it with `uv run`.

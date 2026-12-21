@@ -1,6 +1,6 @@
 """P7 for the searches (#28, PR 8): Rust probes the x sequence Python does.
 
-msoaxon-core's `searches` module holds `smallest_firing`, `crossing`,
+msoaxon-engine's `searches` module holds `smallest_firing`, `crossing`,
 `_predict` and `smallest_crossing`, generic over the response; the binding
 runs them over a Python callable. Each test gives Python's search and
 Rust's the same response, records every x each probes, and asserts the
@@ -17,7 +17,7 @@ import pytest
 from msoaxon import _bisect, _dispatch, _fast, coincidence
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 
@@ -199,3 +199,114 @@ def test_a_search_that_reaches_the_ceiling_probes_as_python():
     # a ceiling below the guess: inf, with no probe
     got = both("smallest_crossing", power(48.0, 10.0), 500.0, 100.0, 1e-4, 10.0)
     assert got == [(np.inf, []), (np.inf, [])]
+
+
+def firing_ranges(*ranges, quiet=False):
+    """Spikes in each (a, b); the peak is high (or low) and uneven between."""
+
+    def respond(x):
+        if any(a <= x < b for a, b in ranges):
+            return True, 10.0
+        wave = 0.5 * np.sin(40 * x)
+        return False, float(10 * min(x / 83.4, 1) ** 17 + (not quiet) * wave)
+
+    return respond
+
+
+@pytest.mark.parametrize("rel_tol", [1e-2, 1e-3, 1e-5])
+@pytest.mark.parametrize("guess", [40.0, 83.0, 90.0])
+@pytest.mark.parametrize(
+    "respond",
+    [
+        *RESPONSES,
+        firing_ranges((82.3, 82.39), (82.9, 83.1), (83.4, 1e9)),
+        firing_ranges((82.3, 82.33), (82.95, 83.02), (83.4, 1e9)),  # narrow
+        firing_ranges((82.3, 82.33), (82.95, 83.02)),  # nothing wide
+        firing_ranges((81.0, 81.1), (78.0, 78.2), (83.4, 1e9)),
+        firing_ranges((83.4, 1e9), quiet=True),
+        firing_ranges((1e-3, 1e9)),
+    ],
+)
+def test_lowest_crossing_probes_as_python(respond, guess, rel_tol):
+    assert_same("lowest_crossing", respond, guess, 2e3, rel_tol, 10.0)
+
+
+INF, NAN = np.inf, np.nan
+
+
+@pytest.mark.parametrize(
+    "search", ["smallest_firing", "smallest_crossing", "lowest_crossing"]
+)
+@pytest.mark.parametrize(
+    "respond",
+    [
+        lambda x: (False, 5.0),
+        lambda x: (x > 0, 5.0),
+        lambda x: (True, 20.0),
+        lambda x: (x >= 48.0, 5.0),
+        lambda x: (x >= 1e-310, 5.0),
+        lambda x: (x >= 1.797e308, 5.0),
+        lambda x: (0 < x < 1e-300, 5.0),
+    ],
+)
+def test_absurd_inputs_end_as_in_python(search, respond):
+    """The same value or error, after the same probes, and none for ever."""
+
+    def bounded(x):
+        runs.append(x)
+        assert len(runs) < 5000  # each step at least 1%
+        return respond(x) if level else respond(x)[0]
+
+    level = () if search == "smallest_firing" else (10.0,)
+    small = [5e-324, 1.5e-323, 1e-310, 1e-300]
+    large = [1e300, 1e308, np.finfo(float).max, INF]
+    bad = [NAN, -INF, -1.0, 0.0]
+    cases = [(g, INF, 1e-20) for g in [*bad, *small, 50.0, *large]]
+    cases += [(g, c, 1e-3) for g in (50.0, 1e308) for c in bad + small + large]
+    cases += [(50.0, 2e3, t) for t in [*bad, *small, *large]]
+    cases += [(1e308, 1e305, 1e-3), (1e-300, 1e-300, 1e-3)]
+    cases += [(np.float64(-1.0), 2e3, 1e-3), (50.0, np.float32(NAN), 1e-3)]
+    for guess, ceiling, rel_tol in cases:
+        out = []
+        for impl in (getattr(_bisect, search), getattr(ext(), search)):
+            runs = []
+            try:
+                got = impl(bounded, guess, ceiling, rel_tol, *level)
+            except ValueError as e:
+                got = type(e), str(e)
+            out.append((got, runs))
+        assert out[0] == out[1], (guess, ceiling, rel_tol)
+        if guess == 1e308 and ceiling == 1e305 and search != "smallest_firing":
+            assert out[0] == (INF, [])  # above the ceiling: no run
+        scans = search == "lowest_crossing" and guess == ceiling == 1e-300
+        if scans and respond(0.99e-300)[0]:  # below the silent ceiling
+            assert out[0][0][0] is _bisect.FiresWithoutInputError
+        if any(np.isnan((guess, ceiling, rel_tol))) or INF in (guess, rel_tol):
+            assert out[0][0][0] is ValueError and not runs
+
+
+def test_smallest_crossing_takes_descent_as_a_float():
+    """float16's hi / descent rounded back to the guess, for ever."""
+    runs = []
+
+    def respond(x):
+        runs.append(x)
+        assert len(runs) < 300
+        return x >= 1e-9, 5.0
+
+    for guess, descent in ((2.0**-24, 1.25), (50.0, 2.0)):
+        assert_same(
+            *("smallest_crossing", respond, guess, 2e3, 1e-3, 10.0),
+            descent=np.float16(descent),
+        )
+        runs.clear()
+
+
+def test_lowest_crossings_errors_are_pythons():
+    fires = power(48.0, 10.0)
+    for args in [(0.0, 2e3, 1e-4), (40.0, 2e3, -1.0), (50.0, 10.0, 1e-3)]:
+        assert_same("lowest_crossing", fires, *args, 10.0)
+    (got, _), _ = both(
+        "lowest_crossing", lambda x: (True, 20.0), 4.0, 2e3, 1e-4, 10.0
+    )
+    assert got[0] is _bisect.FiresWithoutInputError

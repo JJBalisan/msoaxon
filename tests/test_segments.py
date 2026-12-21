@@ -1,6 +1,6 @@
 """P5 for the segment rules (#28, PR 4): Rust equals Python exactly.
 
-msoaxon-core's `segments` module holds `breakpoints`, `input_end` and
+msoaxon-engine's `segments` module holds `breakpoints`, `input_end` and
 `pre_stimulus_is_quiet`; the binding exposes them so these tests can run
 both on the same arguments: every case of tests/test_solve.py's tables, the
 edges, and a seeded random sweep. Equality is exact (P5: Python-only rules).
@@ -15,7 +15,7 @@ import pytest
 from msoaxon import _common, _fast, _solve
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 STIMS = (*_common.STIM_TYPES, "EPSGbilateral", "none")

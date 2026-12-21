@@ -20,9 +20,9 @@ import script_env
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 # The scripts don't depend on the Python version, so CI runs these on one
-# version only (deselect locally with -m "not slow"), in exact mode (no Rust
-# extension). na_availability's --quick (pooled; no searches where a rest is
-# unsteady, which cost minutes) took 47-56 s wall on 4 workers, 90 CPU-s, with
+# version only (deselect locally with -m "not slow"). na_availability's
+# --quick (pooled; no searches where a rest is unsteady, which cost minutes)
+# took 47-56 s wall on 4 workers, 90 CPU-s, with
 # this machine at a load average of ~215, while its 45-compartment -58 mV rest
 # fired; since #128 every rest is steady and it runs every search (94.5 s
 # wall, Rust extension built, load average ~150).
@@ -59,7 +59,7 @@ def assert_replots(script, json_path):
     assert json.loads(copy.read_text()) == json.loads(json_path.read_text())
     meta = json.loads(json_path.read_text())["meta"]
     assert meta["script"] == script
-    assert meta["version"] and meta["mode"] in ("exact", "fast", "native")
+    assert meta["version"]
     assert "out_dir" in meta["args"] or "out" in meta["args"]
 
 
@@ -287,10 +287,9 @@ def test_making_threshold_graphs_script(tmp_path):
 
 def test_phase0_harness_script(tmp_path):
     out_json = tmp_path / "phase0.json"
-    out = run_script("phase0_harness.py", "--mode", "exact", "--json", out_json)
-    assert "| exact |" in out
-    res = json.loads(out_json.read_text())["modes"]["exact"]
-    # the exact path produces the golden traces: well inside the tolerance
+    out = run_script("phase0_harness.py", "--json", out_json)
+    assert "| multi/EPSGpair |" in out
+    res = json.loads(out_json.read_text())["results"]
     assert res["max_margin"] < 1
     assert res["t_last_all_equal"]
     assert res["threshold_s"] > 0 < res["window_s"]
@@ -308,7 +307,6 @@ def test_event_protocols_script(tmp_path):
         "4. ITD",
     ):
         assert heading in out
-    assert res["mode"] in ("fast", "exact", "native")
 
     # Franken et al 2015: a preceding EPSG raises the pair threshold
     for model in ("multi", "two"):

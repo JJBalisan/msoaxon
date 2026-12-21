@@ -1,7 +1,8 @@
-"""The stimulus current of multi._rhs: which compartment it drives."""
+"""Which compartment the 45-compartment model's stimulus current drives."""
 
 import numpy as np
 import pytest
+from against_reference import multi_rates
 
 from msoaxon import _common, multi, synaptic
 
@@ -23,12 +24,12 @@ def test_synaptic_input_drives_its_own_compartment(stim):
     x = np.concatenate([np.full(n, -68.0), np.full(6 * n, 0.3)])
     x_soma = x.copy()
     x_soma[0] = -40.0
-    d = multi._rhs(t, x, stim, s, 3, active, mem)
-    d_soma = multi._rhs(t, x_soma, stim, s, 3, active, mem)
+    d = multi_rates(t, x, stim, s, 3, active, mem)
+    d_soma = multi_rates(t, x_soma, stim, s, 3, active, mem)
     assert d[2] == d_soma[2]
     assert d[1] != d_soma[1]
     # and the input does drive compartment 2: its own voltage matters
     x_node = x.copy()
     x_node[2] = -40.0
-    d_node = multi._rhs(t, x_node, stim, s, 3, active, mem)
+    d_node = multi_rates(t, x_node, stim, s, 3, active, mem)
     assert d_node[2] != d[2]

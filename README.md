@@ -18,6 +18,9 @@ uv sync                        # needs uv: https://docs.astral.sh/uv
 uv run docs/quickstart.py      # a first spike and some thresholds
 ```
 
+`uv sync` compiles the Rust part of msoaxon, which takes a few minutes the first
+time and needs [Rust](https://rustup.rs).
+
 ```python
 from msoaxon import Multi, coincidence, multi, somatic
 
@@ -45,31 +48,31 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 2956 pA
 ```
 
-The [quickstart](docs/quickstart.md) goes through a first spike, the thresholds
+The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.md) goes through a first spike, the thresholds
 and a changed cell step by step; you need no Python experience.
-[PYTHON.md](PYTHON.md) has the details: validation, the Rust modes, calibration
+[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust modes, calibration
 presets, the somatic spike, the coincidence window and benchmarks.
 
 ## Installing and testing
 
 ```bash
-uv sync                  # numpy/scipy only
-uv sync --extra fast     # also builds the Rust extension (needs cargo)
+uv sync                  # builds the Rust extension too (needs cargo)
 uv run pytest            # the tests, in parallel
 ```
 
 These steps are for a checkout of the repository. The source package has no
-`rust/`, so `uv sync` fails there; install it with `uv pip install .`, without
-the Rust extension.
+`rust/`, so `uv sync` fails there. Install it together with the `msoaxon_core`
+wheel or source package of the same release:
+`uv pip install --no-sources . path/to/msoaxon_core-...`.
 
-With the extension installed, runs use native mode by default: the whole
-integration is in Rust. The threshold searches of `scripts/benchmark_search.py`
-then take 1.5 s instead of 46 s (PYTHON.md has the table). Without it, the numpy
-reference (exact mode) runs. The two agree closely, but not digit for digit:
-PYTHON.md gives the limits, the measured differences and the exceptions under
-"Native mode". How to choose a mode is under "Fast mode" there, and so is how to
-get the fast mode without cargo: check out a release's tag and install the
-prebuilt wheel of the same release.
+msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
+`import msoaxon` fails and says how to repair that. The whole integration is in
+Rust ("native mode", the only one since 2.0.0). The threshold searches of
+`scripts/benchmark_search.py` take 1.5 s, against 46 s in the numpy and scipy
+code of 1.x (PYTHON.md has the table). The two agree closely, but not digit for
+digit: PYTHON.md gives the limits, the measured differences and the exceptions
+under "Native mode". Under "Fast mode" there is how to install without cargo: check out a
+release's tag and install the prebuilt wheel of the same release.
 
 | Script | Produces |
 |---|---|
@@ -106,8 +109,8 @@ named below links to it.
 ## Contributing
 
 Questions, error reports and small fixes are welcome:
-[CONTRIBUTING.md](CONTRIBUTING.md) says how.
+[CONTRIBUTING.md](https://github.com/JJBalisan/msoaxon/blob/main/CONTRIBUTING.md) says how.
 
 ## Licence
 
-GNU General Public License v3.0; see [LICENSE](LICENSE).
+GNU General Public License v3.0; see [LICENSE](https://github.com/JJBalisan/msoaxon/blob/main/LICENSE).

@@ -3,16 +3,13 @@
 import dataclasses
 import math
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import assert_same_run, two_rates
 
 import msoaxon
-from msoaxon import _common, _fast, coincidence, constants as C, synaptic, two
-
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-fast extension"
-)
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
+from msoaxon import Two, _common, coincidence, constants as C, synaptic, two
 
 FIXED = ("KHURANA_2012_H", "KO_2016_H")
 NONE = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
@@ -79,7 +76,7 @@ def test_the_documented_resting_conductances():
 @pytest.mark.parametrize("v0", [-75.0, -58.0])
 def test_rest_stays_at_v0(name, v0):
     P = _params(v0, **getattr(two, name))
-    d = two._rhs(0.0, two.initial_state(P), P, "none", NONE)
+    d = two_rates(0.0, two.initial_state(P), P, "none", NONE)
     assert np.abs(d).max() < 1e-9
     t, x = two.two_cpt(
         "step", 0, 1, 0.0, 3, "active-full", 50, v0, 1, **getattr(two, name)
@@ -135,20 +132,17 @@ def test_the_cell_object_and_the_caches_tell_gh_apart():
     # _warn_if_unstable's cache
     two._STABILITY.clear()
     for gh in (None, 70.0, 71.0):
-        two._warn_if_unstable(_params(gh=gh), NONE, 3, -68.0)
+        two._warn_if_unstable(_params(gh=gh), 3, -68.0)
     assert len(two._STABILITY) == 3
 
 
-@needs_ext
 @pytest.mark.parametrize("name", FIXED)
 @pytest.mark.parametrize("v0", [-68.0, -58.0])
-def test_fast_and_native_match_exact(name, v0):
-    args = ("EPSGpair", 5, 5.2, 120.0, 3, "active-full", 15, v0, 1)
+def test_a_run_matches_the_reference(name, v0):
+    cell = Two(v0, params=getattr(two, name))
+    pair = ("EPSGpair", 5, 5.2, 120.0)
+    want = against_reference.run(cell, *pair, 15)
     grid = np.linspace(0, 15, 301)
-    te, xe = two.two_cpt(*args, mode="exact", **getattr(two, name))
-    want = np.interp(grid, te, xe[:, 1])
-    assert want.max() > v0 + 20
-    for mode in ("fast", "native"):
-        t, x = two.two_cpt(*args, mode=mode, **getattr(two, name))
-        got = np.interp(grid, t, x[:, 1])
-        np.testing.assert_allclose(got, want, rtol=1e-4, atol=5e-3)
+    assert np.interp(grid, want[0], want[1][:, 1]).max() > v0 + 20
+    got = msoaxon.run(cell, *pair, 15)
+    assert_same_run(got, want, [1], grid)

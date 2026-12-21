@@ -137,7 +137,7 @@ def _point(
     model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw = task
     kw = {"model_type": MODEL_TYPE, **kw}
     stop, syn, I_override = sweep_setting(stim_type, i, epsg_pair_dt)
-    # native mode: every run in Rust (and none when the loop would run none)
+    # every run in Rust (and none when the loop would run none)
     if I_override is None and max_I > zoom > 0:
         search = _dispatch.search(
             model,
@@ -224,7 +224,7 @@ def binary_search(
         executor: An existing process pool to use instead (see
             _parallel.map_tasks).
         model_kw: Model keywords for every run, passed on to
-            _dispatch.spikes: mode, max_step, model_type (default
+            _dispatch.spikes: max_step, model_type (default
             "active-full"), ... The same dict reaches both models, so
             a keyword only one of them has (mem, morph for "multi";
             r1, tau_est for "two") fails in the other.

@@ -17,6 +17,7 @@ import warnings
 
 import numpy as np
 import pytest
+from against_reference import multi_rates
 
 import msoaxon
 from msoaxon import _dispatch, coincidence, constants as C, measure, multi
@@ -30,8 +31,7 @@ STEP = ("step", 5, 10, 8500, 3)
 
 
 def _rhs(mem, x, morph=None):
-    morph = morph or mem.morph
-    return multi._rhs(0.0, x, "none", None, 1, ALL, mem, morph)
+    return multi_rates(0.0, x, "none", None, 1, ALL, mem, morph)
 
 
 def _gate_state(n, v=-60.0):
@@ -81,7 +81,7 @@ def test_defaults_build_the_default_membrane():
 def test_default_run_is_bit_identical_to_explicit_defaults():
     # the knobs spelt out at their defaults, and 35 C at any Q10, change no bit
     args = (*STEP, "active-full", 8, -68.0, 3)
-    t0, y0 = multi.mso_axon(*args, mode="exact")
+    t0, y0 = multi.mso_axon(*args)
     spelt = multi.membrane(
         -68.0,
         ih_density_scale=1.0,
@@ -93,7 +93,7 @@ def test_default_run_is_bit_identical_to_explicit_defaults():
         temperature=35.0,
         q10=7.5,
     )
-    t1, y1 = multi.mso_axon(*args, mem=spelt, mode="exact")
+    t1, y1 = multi.mso_axon(*args, mem=spelt)
     np.testing.assert_array_equal(t0, t1)
     np.testing.assert_array_equal(y0, y1)
 
@@ -206,13 +206,9 @@ def test_temperature_and_ih_tau_compose():
 
 def test_temperature_changes_a_run_and_35_does_not():
     args = (*STEP, "active-full", 8, -68.0, 3)
-    _, y35 = multi.mso_axon(
-        *args, mem=multi.membrane(-68.0, temperature=35.0), mode="exact"
-    )
-    _, y25 = multi.mso_axon(
-        *args, mem=multi.membrane(-68.0, temperature=25.0), mode="exact"
-    )
-    _, y0 = multi.mso_axon(*args, mode="exact")
+    _, y35 = multi.mso_axon(*args, mem=multi.membrane(-68.0, temperature=35.0))
+    _, y25 = multi.mso_axon(*args, mem=multi.membrane(-68.0, temperature=25.0))
+    _, y0 = multi.mso_axon(*args)
     np.testing.assert_array_equal(y35, y0)
     assert y25.shape != y0.shape or not np.allclose(y25, y0, atol=1e-3)
 

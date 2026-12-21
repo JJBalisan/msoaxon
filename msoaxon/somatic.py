@@ -19,7 +19,6 @@ membrane).
 from typing import Any, NamedTuple
 
 import numpy as np
-from scipy import interpolate
 
 from msoaxon import (
     _bisect,
@@ -136,7 +135,7 @@ def fires(
         criterion: The spike criterion: axon - soma [mV], or a
             coincidence.Relative fraction of the spike height.
         model_kw: Further model keywords, as in coincidence.threshold():
-            mode, morph, model_type, max_step, or r1/tau_est for "two"
+            morph, model_type, max_step, or r1/tau_est for "two"
             (Goldwyn 2019: v0=-58, r1=8.5, tau_est=0.34, gKHT=0).
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
@@ -281,7 +280,7 @@ def rheobase(
     factor = _factor(criterion, model, node, v0, kw)
     ceiling = 1e6
     try:
-        # native mode: the step search whole in Rust, its runs set up once
+        # the step search whole in Rust, its runs set up once
         search = None
         if events is None and not guess > ceiling:
             (stim, start, stop), amp, _ = _run_args(guess, None)
@@ -335,22 +334,18 @@ def rheobase(
 
 
 def _spline(
-    t: np.ndarray, v: np.ndarray, grid: np.ndarray, mode: str | None
+    t: np.ndarray, v: np.ndarray, grid: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Evaluates the not-a-knot cubic spline through (t, v) on `grid`.
 
-    scipy's CubicSpline, or in native mode the crate's port
-    (msoaxon_fast.cubic_spline: equal to it to rel 1e-12 and, on linux
-    x86_64, to the bit on the solver's samples).
+    msoaxon_core.cubic_spline: equal to scipy's CubicSpline to rel 1e-12
+    and, on linux x86_64, to the bit on the solver's samples.
 
     Returns:
         (V, d2V/dt2) on the grid.
     """
-    if _fast.effective(mode) == "native":
-        V, d2 = _fast._ext.cubic_spline(t, v, grid, [0, 2])
-        return V, d2
-    spline = interpolate.CubicSpline(t, v)
-    return spline(grid), spline(grid, 2)
+    V, d2 = _fast._ext.cubic_spline(t, v, grid, [0, 2])
+    return V, d2
 
 
 def _sharpest(
@@ -499,7 +494,7 @@ def spike_amplitude(
     grid = np.arange(START + 0.001, ts + 2.0, 0.001)
     keep = (t > START) & np.r_[True, np.diff(t) > 0]
     tk, vk = t[keep], x[keep, 0]
-    V, d2 = _spline(tk, vk, np.r_[grid, tk], kw.get("mode"))
+    V, d2 = _spline(tk, vk, np.r_[grid, tk])
     V, d2, d2k = V[: len(grid)], d2[: len(grid)], d2[len(grid) :]
     i_pk = int(np.argmax(np.where(grid > ts - 0.3, V, -np.inf)))
     lo = max(START + CHARGING, ts - LOOKBACK)

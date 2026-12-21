@@ -252,6 +252,43 @@ def test_a_spike_that_shrinks_and_recovers_is_distal():
         assert _found(*_spike_run(ramp)) == [_compartment("cAIS")]
 
 
+def test_the_other_readings_of_the_detector():
+    """peak_sites' options, which PYTHON.md's table of choices compares."""
+
+    def found(peaks, *more, **kw):
+        t, x = _spike_run(peaks)
+        for other in more:
+            x = np.maximum(x, _spike_run(other)[1])
+        return [
+            s.compartment
+            for s in script.peak_sites(t, x, multi.LUMPED, STEP, **kw)
+        ]
+
+    peaks = _spreading("cAIS")
+    low = {**peaks, "R7": (R7_AT, -9.0)}  # 59 mV above rest
+    assert found(low, rise=40.0) == [3]
+    assert found(low) == []
+    gap = {**peaks, "R2": (peaks["R2"], -51.0)}
+    assert found(gap, stop=True) == [_compartment("R3")]
+    dip = {**peaks, "R1": (peaks["R1"], 0.0)}
+    assert found(dip) == [_compartment("R1")]
+    assert found(dip, regrowth=False) == [3]
+    t = np.arange(5) * 0.01
+    v = -49.95 - 4000 * (t - 0.015) ** 2  # the samples are 0.1 mV below it
+    assert len(script._peaks(t, v, sampled=True)[0]) == 0
+
+
+@pytest.mark.parametrize(
+    ("pick", "before"), [("first", 0.07), ("highest", 0.04), ("nearest", 0.01)]
+)
+def test_which_of_the_peaks_in_a_window_is_taken(pick, before):
+    heights = {0.07: 22.0, 0.04: 23.0, 0.01: 22.5}  # ms before R7's
+    spikes = [{"R6": (R7_AT - d, h)} for d, h in heights.items()]
+    t, x = _spike_run({"R7": R7_AT}, *spikes)
+    (spike,) = script.peak_sites(t, x, multi.LUMPED, STEP, pick=pick)
+    assert spike.time == pytest.approx(R7_AT - before, abs=1e-6)
+
+
 def test_node_step_is_the_mean_over_nodes_1_to_7(monkeypatch):
     runs = []
 
@@ -259,7 +296,7 @@ def test_node_step_is_the_mean_over_nodes_1_to_7(monkeypatch):
         runs.append(args)
         return _spike_run(_spreading("cAIS", step=0.03))
 
-    monkeypatch.setattr(script.msoaxon, "run", fake_run)
+    monkeypatch.setattr(script.checked, "run", fake_run)
     got = script.node_step_ms(script.make_cell({}), 1000.0)
     assert got == pytest.approx(0.03, abs=1e-6)
     ((kind, _, _, amp, _),) = runs
@@ -273,7 +310,7 @@ GAVE_UP = RuntimeError(
 
 
 def _failing_run(monkeypatch, *errors):
-    """Replaces msoaxon.run: raises each error in turn, then succeeds."""
+    """Replaces the checked run: raises each error in turn, then succeeds."""
     tols, left = [], list(errors)
 
     def fake_run(cell, *args, syn):
@@ -282,7 +319,7 @@ def _failing_run(monkeypatch, *errors):
             raise left.pop(0)
         return "t", "x"
 
-    monkeypatch.setattr(script.msoaxon, "run", fake_run)
+    monkeypatch.setattr(script.checked, "run", fake_run)
     return tols
 
 
@@ -324,7 +361,13 @@ def test_repeated_collects_every_note():
 
 
 @pytest.mark.parametrize(
-    "geometry", [{}, script.LD["L/d 60 by length"]], ids=["default", "L/d 60"]
+    "geometry",
+    [
+        {},
+        # 11 s in 1.x's exact mode on a fast machine, three times that on CI's
+        pytest.param(script.LD["L/d 60 by length"], marks=pytest.mark.slow),
+    ],
+    ids=["default", "L/d 60"],
 )
 def test_the_conducted_threshold_conducts(geometry):
     cell = script.make_cell(geometry)
@@ -421,6 +464,7 @@ def test_table_formats_keys_functions_and_missing_values():
     assert script.table(columns, rows) == want
 
 
+@pytest.mark.slow  # 14 s in 1.x's exact mode
 def test_a_voltage_threshold_point():
     p = script.voltage_threshold((20.0, 22.0, False, 1e-3))
     assert p["g_na_nS"] == pytest.approx(4 * multi.LUMPED.sa[1:3].sum())

@@ -15,7 +15,7 @@ import pytest
 from msoaxon import _common, _fast, _parallel, multi, synaptic, two
 
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 pytestmark = [needs_ext, pytest.mark.usefixtures("fresh_quiet_cache")]
 
@@ -85,7 +85,7 @@ def test_two_cpt_arrays(monkeypatch):
 
     monkeypatch.setattr(_fast._ext, "TwoCptRhs", keep)
     args = ("step", 1, 3, 100, 3, "active-full", 3, -68.0, 1)
-    _, x = two.two_cpt(*args, mode="native")
+    _, x = two.two_cpt(*args)
     _check(built[0](0.0, x[0]), x[0].shape)
 
 

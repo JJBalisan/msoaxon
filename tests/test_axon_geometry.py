@@ -2,6 +2,7 @@
 
 import warnings
 
+import against_reference
 import numpy as np
 import pytest
 
@@ -271,12 +272,11 @@ def test_a_rebalanced_hillock_chain_holds_rest():
     assert np.abs(y[:, 0] + 68.0).max() < 1e-3
 
 
-def test_fast_mode_matches_exact_on_a_hillock_chain():
-    pytest.importorskip("msoaxon_fast", reason="needs the fast extra")
-    mem = multi.membrane(-68.0, morph=multi.with_axon(ais_start=4.0))
-    args = ("EPSGpair", 2, 2.2, 100.0, 9, "active-full", 8, -68.0, 1)
-    t0, y0 = msoaxon.mso_axon(*args, mem=mem, mode="exact")
-    t1, y1 = msoaxon.mso_axon(*args, mem=mem, mode="fast")
+def test_a_hillock_chain_runs_as_the_references():
+    cell = msoaxon.Multi(node=9, morph=multi.with_axon(ais_start=4.0))
+    args = ("EPSGpair", 2, 2.2, 100.0, 8)
+    t0, y0 = against_reference.run(cell, *args)
+    t1, y1 = msoaxon.run(cell, *args, syn=msoaxon.SynParams(t_end=8))
     np.testing.assert_allclose(
         np.interp(t0, t1, y1[:, 10]), y0[:, 10], rtol=1e-2, atol=0.5
     )

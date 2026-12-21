@@ -76,6 +76,11 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 "msoaxon/coincidence.py" = ["N803", "E741"]
 "msoaxon/plotting.py" = ["N803", "N806"]
 "docs/quickstart.py" = ["T20"]  # an example for users: it prints
+# The Sphinx setup (#324): its functions are hooks Sphinx calls, untyped as in
+# its own documentation, and the extension imports Sphinx and docutils only
+# when Sphinx loads it, so that the tests can use it without them.
+"docs/conf.py" = ["ANN", "D103", "PLW2901"]
+"docs/_ext/**" = ["ANN", "D103", "PLC0415"]
 # Scripts: the same MATLAB names, plus dendrites.py's per-check results named
 # after the docstring's checks A-G. They import matplotlib inside run(): pool
 # workers re-import the script, and only the main process draws

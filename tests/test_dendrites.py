@@ -42,13 +42,6 @@ def test_dendritic_geometry_matches_lehnert():
     )  # length constant 74 um
 
 
-def test_axial_current_conserves_charge():
-    V = np.random.default_rng(0).normal(-60, 10, D.n)
-    assert abs(np.sum(multi.axial_current(V, D) * D.sa)) < 1e-9 * np.sum(
-        np.abs(multi.axial_current(V, D) * D.sa)
-    )
-
-
 def test_dendritic_rest_holds_when_rebalanced():
     mem = multi.membrane(-68.0, rebalance_rest=True, morph=D)
     _, y = msoaxon.mso_axon(

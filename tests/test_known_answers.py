@@ -24,7 +24,6 @@ from msoaxon import (
 )
 
 pytestmark = [
-    pytest.mark.usefixtures("native"),
     pytest.mark.filterwarnings("error::DeprecationWarning"),
 ]
 REST = {"rebalance_rest": True}

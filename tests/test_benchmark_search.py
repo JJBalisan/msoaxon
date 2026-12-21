@@ -15,7 +15,7 @@ import pathlib
 import numpy as np
 import pytest
 
-from msoaxon import _dispatch, _fast, coincidence, synaptic
+from msoaxon import _dispatch, coincidence, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FACTOR = coincidence.FACTOR
@@ -155,11 +155,11 @@ def test_check_compares_spike_flag_not_peak(instrumented):
     assert _dispatch.STOP_WHEN_SETTLED is True  # restored after the re-run
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast"])
-def test_a_search_from_python_is_counted_by_its_probes(mode, monkeypatch):
-    # its first call only checks the cell (#280): it returns None, no run
-    if mode == "fast" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+def _source(delay, amp):  # no PairSource: such a search stays in Python
+    return synaptic.PairSource()(delay, amp)
+
+
+def test_a_search_from_python_is_counted_by_its_probes(monkeypatch):
     run_model, calls = inspect.unwrap(_dispatch.run_model), []
 
     def seen(*args, **kw):
@@ -171,7 +171,7 @@ def test_a_search_from_python_is_counted_by_its_probes(mode, monkeypatch):
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     _load_benchmark().instrument(stats, False)
-    coincidence.threshold("two", 0.1, model_kw={"mode": mode})
-    assert calls.count("search") == 1
-    assert stats["runs"] == len(calls) - 1 > 1
+    coincidence.threshold("two", 0.1, events=_source)
+    assert "search" not in calls  # its first run checks the cell
+    assert stats["runs"] == len(calls) > 1
     assert stats["sim_ms"] > 0

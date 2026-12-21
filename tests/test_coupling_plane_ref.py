@@ -1,23 +1,19 @@
 """scripts/coupling_plane_ref.py: g_Na^ref and the window per point (#84).
 
 The statuses are checked with the searches replaced; one point and a tiny
-grid run for real, in mode="exact".
+grid run for real.
 """
 
 import importlib.util
 import json
 import math
-import os
 import pathlib
 import subprocess
 import sys
 
-import numpy as np
 import pytest
-from scipy.integrate import solve_ivp
-from scipy.optimize import brentq, minimize_scalar
 
-from msoaxon import _fast, coincidence, models, synaptic
+from msoaxon import coincidence, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "coupling_plane_ref.py"
@@ -32,7 +28,7 @@ def _script():
 
 script = _script()
 TARGET = script.GOLDWYN_EPSG_PEAK_NS
-TASK = (0.8, 0.2, "exact", TARGET, script.BRACKET, 1e-3, 1e-3)
+TASK = (0.8, 0.2, TARGET, script.BRACKET, 1e-3, 1e-3)
 
 
 def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
@@ -43,8 +39,8 @@ def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
 
 
 def _model_kw(cell):
-    """The cell's two_cpt keywords and the mode in force (MSOAXON_MODE)."""
-    return {**dict(cell.params), "mode": os.environ.get(_fast.MODE_ENV)}
+    """The cell's two_cpt keywords."""
+    return dict(cell.params)
 
 
 def _fake(monkeypatch, cal, height=90.0, window=0.2):
@@ -83,13 +79,12 @@ def test_a_point_that_fires_reports_gna_ref_and_the_window(monkeypatch):
     assert p["gna_ref"] == 596.0 and p["threshold"] == TARGET
     assert p["window_us"] == pytest.approx(195.7)
     (_, target, node, v0, ckw), (_, hkw, hth), (_, m, margin, wkw) = seen
-    # the cell is TwoCpt.m's node 3 at -68 mV, the coupling and the mode go
+    # the cell is TwoCpt.m's node 3 at -68 mV, the coupling goes
     # in through model_kw, and the height and window run at g_Na^ref
     assert (target, node, v0) == (TARGET, 3, -68.0)
     assert ckw["model_kw"] == {
         "couple12": 0.8,
         "couple21": 0.2,
-        "mode": "exact",
     }
     assert ckw["bracket"] == script.BRACKET and ckw["rel_tol"] == 1e-3
     assert hkw == wkw["model_kw"] == {**ckw["model_kw"], "gNa2": 596.0}
@@ -106,10 +101,10 @@ def test_no_crossing_in_the_bracket_is_unreferenced(monkeypatch):
     assert len(seen) == 1
 
 
-def test_a_run_that_raises_is_failed_not_unreferenced(monkeypatch):
-    _fake(monkeypatch, ValueError("f(a) and f(b) must have different signs"))
+def test_another_refusal_is_failed_not_unreferenced(monkeypatch):
+    _fake(monkeypatch, ValueError("some other refusal"))
     p = script.measure_point(TASK)
-    assert p["status"] == "failed" and "different signs" in p["note"]
+    assert p["status"] == "failed" and p["note"] == "some other refusal"
 
 
 # msoaxon._solve and _fast raise RuntimeError("integration failed on ...")
@@ -140,33 +135,11 @@ def test_an_integration_failure_anywhere_in_the_point_is_failed(
         assert p["spike_height"] == 90.0
 
 
-def _scipy_value_error():
-    # the ValueError scipy's root finding raises when solve_ivp locates an
-    # event (as mode="exact" did at 8 of 46 points before #275); from scipy
-    try:
-        brentq(lambda x: x, 1.0, 2.0)
-    except ValueError as e:
-        return e
-    raise AssertionError("brentq did not raise")
-
-
-@pytest.mark.parametrize("stage", ["spike height", "window"])
-def test_a_scipy_value_error_after_calibration_is_failed(monkeypatch, stage):
-    err = _scipy_value_error()
-    assert "different signs" in str(err)
-    kw = {"height": err} if stage == "spike height" else {"window": err}
-    _fake(monkeypatch, 596.0, **kw)
-    p = script.measure_point(TASK)
-    assert p["status"] == "failed", stage
-    assert p["note"] == str(err)
-    assert p["gna_ref"] == 596.0 and math.isnan(p["window_us"])
-
-
 @pytest.mark.parametrize("stage", ["spike height", "window"])
 @pytest.mark.parametrize(
     "err",
     [
-        ValueError("a bug of ours, not scipy's"),
+        ValueError("a bug of ours"),
         RecursionError("maximum recursion depth exceeded"),
         NotImplementedError("not written yet"),
     ],
@@ -176,58 +149,6 @@ def test_other_errors_after_calibration_propagate(monkeypatch, stage, err):
     kw = {"height": err} if stage == "spike height" else {"window": err}
     _fake(monkeypatch, 596.0, **kw)
     with pytest.raises(type(err)):
-        script.measure_point(TASK)
-
-
-def _raised(call):
-    try:
-        call()
-    except ValueError as e:
-        return e
-    raise AssertionError("scipy did not raise")
-
-
-# ValueErrors scipy raises while checking its inputs: our misuse of scipy,
-# so a bug to stop on, not a run of the point failing (JJ, 7 Dec 2026)
-SCIPY_INPUT_ERRORS = {
-    "rhs of the wrong shape": lambda: solve_ivp(
-        lambda t, y: np.zeros(3), (0, 1), [1.0, 2.0], method="BDF"
-    ),
-    "max_step=0": lambda: solve_ivp(
-        lambda t, y: -y, (0, 1), [1.0], method="BDF", max_step=0
-    ),
-    "2-D y0": lambda: solve_ivp(lambda t, y: -y, (0, 1), [[1.0]], method="BDF"),
-    "unknown method": lambda: solve_ivp(
-        lambda t, y: -y, (0, 1), [1.0], method="XYZ"
-    ),
-    "invalid bracket": lambda: minimize_scalar(
-        lambda x: x * x, bracket=(1, 0.5, 2)
-    ),
-}
-
-
-@pytest.mark.parametrize("stage", ["spike height", "window"])
-@pytest.mark.parametrize("case", list(SCIPY_INPUT_ERRORS))
-def test_scipy_input_validation_after_calibration_propagates(
-    monkeypatch, stage, case
-):
-    err = _raised(SCIPY_INPUT_ERRORS[case])
-    kw = {"height": err} if stage == "spike height" else {"window": err}
-    _fake(monkeypatch, 596.0, **kw)
-    with pytest.raises(ValueError) as caught:
-        script.measure_point(TASK)
-    assert caught.value is err
-
-
-@pytest.mark.parametrize("stage", ["spike height", "window"])
-def test_the_event_location_message_outside_scipy_propagates(
-    monkeypatch, stage
-):
-    # the message alone is not enough: it must be raised inside scipy
-    err = ValueError("f(a) and f(b) must have different signs")
-    kw = {"height": err} if stage == "spike height" else {"window": err}
-    _fake(monkeypatch, 596.0, **kw)
-    with pytest.raises(ValueError):
         script.measure_point(TASK)
 
 
@@ -294,10 +215,8 @@ def test_markdown_has_one_row_per_point():
 
 def test_one_point_for_real_reaches_the_reference():
     # Goldwyn's forward configuration needs less axonal Na than node 3's
-    # lookup point; native mode gives 596.06 nS and 195.9 us
-    p = script.measure_point(
-        (0.8, 0.2, "exact", TARGET, script.BRACKET, 1e-3, 1e-3)
-    )
+    # lookup point: 596.06 nS and 195.9 us
+    p = script.measure_point((0.8, 0.2, TARGET, script.BRACKET, 1e-3, 1e-3))
     assert p["status"] == "fires"
     assert p["gna_ref"] == pytest.approx(596.06, rel=2e-3)
     assert p["threshold"] == pytest.approx(TARGET, rel=1e-3)
@@ -308,7 +227,7 @@ def test_one_point_for_real_reaches_the_reference():
 def test_a_tiny_grid_runs_end_to_end(tmp_path):
     # a subprocess, as test_scripts.py runs scripts: the pool's workers
     # import measure_point from the script run as __main__
-    args = ["--step", "0.8", "--mode", "exact", "--quick", "--workers", "2"]
+    args = ["--step", "0.8", "--quick", "--workers", "2"]
     r = subprocess.run(  # noqa: S603  (this interpreter on the repo's script)
         [sys.executable, str(SCRIPT), *args, "--out-dir", str(tmp_path)],
         capture_output=True,

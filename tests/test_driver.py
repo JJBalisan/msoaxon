@@ -1,13 +1,13 @@
-"""PRs 5-9 of the #28 port: native mode's whole run is one Rust call (P1, P6).
+"""PRs 5-9 of the #28 port: a whole run is one Rust call (P1, P6).
 
 _solve.integrate hands every segment after the quiet prefix to
-_fast.Native.run_segments, the Rust loop (integrate.rs, run_segments);
-without that method it runs its Python loop over Native.segment. The two
-agree to the bit, for every golden case and every stop, so moving the loop
-changes no step, and the Rust loop is the one that runs.
+_fast.Native.run_segments, the Rust loop (integrate.rs, run_segments). It
+agrees to the bit, for every golden case and every stop, with a loop over
+Native.segment written here (python_loop).
 """
 
 import functools
+import itertools
 
 import numpy as np
 import pytest
@@ -29,10 +29,6 @@ from msoaxon import (
     two,
 )
 
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
-)
-
 SPIKE = {"stop_on_spike": 20.0}
 SETTLED = {"stop_on_spike": 20.0, "stop_when_settled": True}
 # (model, EPSG pair amplitude [nS], stop): a spike stop, and the settled
@@ -47,7 +43,6 @@ STOPS = [
 @pytest.fixture
 def calls(monkeypatch):
     """The edges of every run_segments call, made through a spy."""
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     seen = []
     real = _fast.Native.run_segments
 
@@ -60,9 +55,22 @@ def calls(monkeypatch):
 
 
 def python_loop(monkeypatch, run):
-    """run() with _solve.integrate's Python loop over Native.segment."""
+    """run() with this loop over Native.segment for Rust's over the segments."""
+
+    def loop(self, edges, y, rtol, atol, max_step, events=None):
+        ts, ys, stopped = [], [], False
+        for a, b in itertools.pairwise(edges):
+            t, x, stopped = self.segment(a, b, y, rtol, atol, max_step, events)
+            skip = 1 if ts else 0  # a later segment's start is there already
+            ts.append(t[skip:])
+            ys.append(x[:, skip:])
+            y = x[:, -1]
+            if stopped:
+                break
+        return np.concatenate(ts), np.concatenate(ys, axis=1).T, stopped
+
     with monkeypatch.context() as m:
-        m.delattr(_fast.Native, "run_segments")
+        m.setattr(_fast.Native, "run_segments", loop)
         return run()
 
 
@@ -78,7 +86,7 @@ def test_a_golden_run_is_one_rust_call_equal_to_the_python_loop(
     model, kw, _ = test_golden.CASES[name]
 
     def run():
-        return test_golden._run(model, **kw, mode="native")
+        return test_golden._run(model, **kw)
 
     got = run()
     assert len(calls) == 1
@@ -91,16 +99,16 @@ def test_a_stopped_run_equals_the_python_loop(
 ):
     def run():
         args = ("EPSGpair", 5, 5.1, amp, 3, "active-full", 20, -68.0, 1)
-        return model(*args, mode="native", **stop)
+        return model(*args, **stop)
 
     t, x = run()
     assert len(calls) == 1 and t[-1] < 20  # stopped, in one call
     assert_same((t, x), python_loop(monkeypatch, run))
 
 
-def test_the_quiet_prefix_stays_in_python(calls):
-    # the first segment is the cached stimulus-free solution; Rust runs from
-    # its end (PR 6 moves the cache)
+def test_the_quiet_prefix_is_not_solved_again(calls):
+    # the first segment is the cached stimulus-free solution; the run starts
+    # at its end
     multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     assert calls[0][0] > 0.0 and calls[0][-1] == 8
 
@@ -121,7 +129,7 @@ def test_an_event_on_a_column_that_is_no_voltage_is_an_error(col):
     s = _common.stimulus("EPSGpair", 5.0, 5.1, 30.0, 8.0, synaptic.SynParams())
     rhs = _fast._build("EPSGpair", s, 1, (True,) * 6, mem, multi.LUMPED)
     y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
-    settled = _solve.settled_event(None, 0.0, col, 1e9)
+    settled = _solve.settled_event(0.0, col, 1e9)
     for event in (settled, _solve.spike_event(col, 10.0)):
         with pytest.raises(
             ValueError, match=rf"axon_col={col} is not in 0..45"
@@ -132,21 +140,23 @@ def test_an_event_on_a_column_that_is_no_voltage_is_an_error(col):
 
 
 def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
-    # PR 6: native mode's prefix is cached in Rust, keyed as the dict is
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     args = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     _solve.clear_quiet_cache()
     first = multi.mso_axon(*args)
     again = multi.mso_axon(*args[:3], 40, *args[4:])  # same prefix: a hit
-    assert _fast._ext.quiet_cache_len() == 1 and not _solve._QUIET_CACHE
+    assert _fast._ext.quiet_cache_len() == 1
     multi.mso_axon(*args[:7], -60.0, *args[8:])  # another rest: a miss
     assert _fast._ext.quiet_cache_len() == 2
-    with monkeypatch.context() as m:  # the dict, as before PR 6
-        m.delattr(_fast.Native, "quiet_prefix")
+
+    def solved(self, key, b, y0, rtol, atol, max_step):  # noqa: ARG001
+        return self.segment(0.0, b, y0, rtol, atol, max_step)[:2]
+
+    with monkeypatch.context() as m:  # the prefix solved again every time
+        m.setattr(_fast.Native, "quiet_prefix", solved)
         _solve.clear_quiet_cache()
         assert_same(first, multi.mso_axon(*args))
         assert_same(again, multi.mso_axon(*args[:3], 40, *args[4:]))
-        assert len(_solve._QUIET_CACHE) == 1
+        assert _solve.quiet_cache_len() == 0
     _solve.clear_quiet_cache()
     assert _solve.quiet_cache_len() == 0
 
@@ -154,29 +164,24 @@ def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
 @pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
 @pytest.mark.parametrize("amp", [100, 30])
 @pytest.mark.parametrize("stop", [SPIKE, SETTLED])
-def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop, monkeypatch):
+def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop):
     # PR 7 (P5 for the stop test): Rust reads the run as spike_decision does
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     args = ("EPSGpair", 5, 5.1, amp, 3, "active-full", 20, -68.0, 1)
     col = 2 if model is multi.mso_axon else 1
 
     def run(**kw):
-        return model(*args, mode="native", **stop, **kw)
+        return model(*args, **stop, **kw)
 
     got = run(_decide=True)
     assert type(got) is _solve.Decision
-    with monkeypatch.context() as m:  # the Python reading of the same run
-        m.delattr(_fast.Native, "decide_segments")
-        assert run(_decide=True) == got
-    t, x = run()
+    t, x = run()  # the Python reading of the same run
     assert _solve.spike_decision(t, x, col, 20.0, 20) == got
     assert got.spiked == (amp == 100)
 
 
-def test_the_decision_counts_the_quiet_prefixs_peak(monkeypatch):
+def test_the_decision_counts_the_quiet_prefixs_peak():
     # near threshold at -58 mV the prefix's axon - soma (about 5 mV) is
     # above everything after it, so the peak is the prefix's
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     args = ("EPSGpair", 5, 5.1, 1.0, 3, "active-full", 20, -58.0, 1)
     got = multi.mso_axon(*args, **SETTLED, _decide=True)
     t, x = multi.mso_axon(*args, **SETTLED)
@@ -210,7 +215,6 @@ THRESHOLDS = [
 @pytest.mark.parametrize(("model", "delay", "kw"), THRESHOLDS)
 def test_the_rust_search_is_pythons_to_the_bit(model, delay, kw, monkeypatch):
     # PR 9 (P2, P3c): coincidence.threshold's runs, all in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     made = []
     real = _dispatch.search
 
@@ -249,7 +253,6 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
     model, margin, kw, monkeypatch
 ):
     # PR 10 (P3d): coincidence.window's delay runs, all in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     th0 = coincidence.threshold(
         model, 0.0, **{k: v for k, v in kw.items() if k != "max_delay"}
     )
@@ -304,7 +307,6 @@ def test_the_rust_pair_trials_are_pythons_to_the_bit(
     model, kw, cv, jitter, seed, monkeypatch
 ):
     # PR 14c: probability_trials' pair trials, a chunk per Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     th0 = coincidence.threshold(model, 0.0, rel_tol=1e-3, **kw)
     delays = [-0.1, 0.0, 0.05, 0.2]
     kw = {"seed": seed, "workers": 1, **kw}
@@ -352,7 +354,6 @@ def test_a_trial_chunk_is_each_trials_run(
     # (no quiet prefix), one after the window, a threshold to 1e-9 (a knife
     # edge), and, with tau (0.2, 0.76), runs that stop settled before T_END
     # though the chunk's first run (at START) has no settled stop
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
     th = functools.partial(
         coincidence.threshold, model, v0=v0, epsg_tau=tau, model_kw=kw
@@ -395,7 +396,6 @@ def test_a_trial_chunk_is_each_trials_run(
 @pytest.mark.parametrize("stim", ["step", "ramp", "sine", "EPSGpair"])
 def test_the_rust_halving_is_pythons_to_the_bit(stim, monkeypatch):
     # PR 14 (P4): BinarySearch.m's search, all in one Rust call per point
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     args = (stim, 2, 3, 10.0, 15000.0 if stim != "EPSGpair" else 150.0)
     kw = {"workers": 1, "rounded": False}
     halvings = []
@@ -448,7 +448,6 @@ RHEOBASES = [
 @pytest.mark.parametrize(("model", "kw"), RHEOBASES)
 def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     # PR 11 (P3a, P3b): somatic.rheobase's runs, all in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     if kw.get("mem") == "dtx":
         dtx = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
         kw = {"mem": multi.membrane(-68.0, **dtx)}
@@ -473,10 +472,11 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     assert 10.0 < got < 1e5
 
 
-def test_only_native_mode_searches_in_rust():
-    args = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
-    assert callable(_dispatch.search(*args, factor=20.0, mode="native"))
-    assert _dispatch.search(*args, factor=20.0, mode="exact") is None
+SEARCH = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
+
+
+def test_a_search_runs_in_rust():
+    assert callable(_dispatch.search(*SEARCH, factor=20.0))
 
 
 def test_a_search_needs_an_amplitude():
@@ -515,7 +515,6 @@ def test_the_rust_resonance_thresholds_are_pythons_to_the_bit(
     fn, model, f, kw, monkeypatch
 ):
     # PR 14b: a sine or EPSG train threshold's runs, in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     searches = []
     real = _fast.NativeSearch.__call__
 
@@ -569,7 +568,6 @@ def test_the_rust_prepulse_thresholds_are_pythons_to_the_bit(
     model, kw, monkeypatch
 ):
     # PR 14d: each PairSource threshold's runs, in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     kw = {"workers": 1, **kw}
     with monkeypatch.context() as m:
         searches = native_searches(m)
@@ -593,7 +591,6 @@ PAIR_SOURCES = [
 def test_a_pair_source_threshold_is_one_rust_search(
     model, delay, source, monkeypatch
 ):
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     with monkeypatch.context() as m:
         searches = native_searches(m)
         got = coincidence.threshold(model, delay, events=source)
@@ -605,7 +602,6 @@ def test_a_pair_source_threshold_is_one_rust_search(
 
 def test_another_event_source_is_probed_from_python(monkeypatch):
     # a general source is a Python callable: its runs leave Rust
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     pair = synaptic.PairSource()
     searches, runs = [], []
     monkeypatch.setattr(_fast.NativeSearch, "__call__", searches.append)
@@ -637,7 +633,6 @@ class PairFirst(synaptic.PairSource):
 
 def test_a_pair_source_subclass_is_probed_from_python(monkeypatch):
     # #220: Rust scales the last two events, a subclass may reorder them
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     source = PairFirst(pre=((-0.6, 30.0),))
     with monkeypatch.context() as m:  # every probe from Python
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
@@ -688,7 +683,6 @@ def test_the_rust_event_trials_are_pythons_to_the_bit(
     model, settled, monkeypatch
 ):
     # PR 14c: trial_spikes' runs, a chunk in one Rust call
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
     factor = coincidence.resolve_criterion(coincidence.FACTOR, model, 3, -68.0)
     t_end = coincidence.T_END
@@ -728,7 +722,6 @@ TRIALS = [
 def test_the_trial_protocols_run_in_rust_to_the_bit(
     model, fn, args, kw, monkeypatch
 ):
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     kw = {"n_trials": 6, "workers": 1, **kw}
     with monkeypatch.context() as m:
         m.setattr(_fast.Native, "decide_segments", no_decision)
@@ -743,7 +736,6 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
     # #219: one fast EPSG read at node 5. When its input ends every voltage
     # falls with axon - soma between 0.5 and 0.6 of the criterion, so the
     # trial must run on past t_off: a fraction of 0.6 stops it there
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
     tau, factor, t_end = (0.02, 0.05), 1.1, coincidence.T_END
     t_off = 5.0 + _solve.EPSG_TAIL * tau[1]
@@ -768,9 +760,8 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
     assert all(not s and t_off + 1.0 < t < t_end for s, t in got)
 
 
-def test_event_trials_check_every_list_and_run_only_in_native_mode():
+def test_event_trials_check_every_list():
     args = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
-    assert _dispatch.event_trials(*args, factor=20.0, mode="exact") is None
     run = _dispatch.event_trials(*args, factor=20.0)
     with pytest.raises(ValueError, match="at least one Event"):
         run([EVENT_LISTS[0], ()])

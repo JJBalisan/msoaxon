@@ -11,24 +11,25 @@ goes in.
 
 ## Reporting a problem
 
-Send the version (the "Version" lines of `uv pip show msoaxon msoaxon-fast`; its
-other lines show your folders), your system, the shortest code that shows the
-problem, its full output, and what you expected. If you can, say whether it also
-happens with `MSOAXON_MODE=exact`, which runs without Rust.
+Send the version (the "Version" lines of
+`uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
+to 1.14.0, and the other lines show your folders), your system, the shortest code
+that shows the problem, its full output, and what you expected.
 
 ## Setting up
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+[Rust](https://rustup.rs), then:
 
 ```bash
 git clone https://github.com/JJBalisan/msoaxon
 cd msoaxon
-uv sync                  # Python and all packages, in .venv
+uv sync                  # Python, all packages and the Rust part, in .venv
 uvx pre-commit install   # checks the files of each commit
 ```
 
-You don't need Rust for this: until version 2.0.0 everything also runs in
-Python alone, only slower.
+`uv sync` compiles the Rust part, a few minutes the first time. msoaxon cannot
+be imported without it.
 
 ## Running the tests
 
@@ -41,7 +42,7 @@ uv run pytest -n 2 tests/test_api.py
 Then the normal set, which is what a pull request runs too:
 
 ```bash
-uv run pytest -n 2 -m "not slow" --skip-exact-equivalence
+uv run pytest -n 2 -m "not slow"
 ```
 
 `-n 2` means two worker processes; without it pytest starts one per CPU. To save
@@ -98,20 +99,20 @@ have passed with it.
 
 ## Changing Rust
 
-Install [Rust](https://rustup.rs); it fetches the compiler version that
-`rust/rust-toolchain.toml` names. Build the extension with
-`uv sync --extra fast`, and again after every change in `rust/`. The normal
+[Rust](https://rustup.rs) fetches the compiler version that
+`rust/rust-toolchain.toml` names. `uv sync` builds the extension; run it again
+after every change in `rust/`. The normal
 tests then also compare Rust with Python. In the folder `rust/`, run:
 
 ```bash
 cargo fmt --check
 cargo clippy -- -D warnings
 cargo test
-cargo clippy -p msoaxon-core --all-targets -- -D warnings
-cargo test -p msoaxon-core
+cargo clippy -p msoaxon-engine --all-targets -- -D warnings
+cargo test -p msoaxon-engine
 ```
 
-The models are in `rust/msoaxon-core`, which must not depend on Python: code
+The models are in `rust/msoaxon-engine`, which must not depend on Python: code
 that talks to Python belongs in `rust/src`.
 
 ## Adding a setting of the model
@@ -121,7 +122,7 @@ These places need it:
 
 1. Python: `msoaxon/multi.py` and `msoaxon/two.py`, and `msoaxon/constants.py`
    if both models share it.
-2. Rust: `rust/msoaxon-core/src/core.rs` and `two.rs`, and `msoaxon/_fast.py`,
+2. Rust: `rust/msoaxon-engine/src/core.rs` and `two.rs`, and `msoaxon/_fast.py`,
    which hands the value over.
 3. The NeuroML exporter, `scripts/export_neuroml.py`: either write the setting
    or refuse it. `tests/test_export_neuroml.py` fails until you choose.
@@ -193,7 +194,7 @@ Any other value uses Ubuntu 24.04. Delete the variable to roll back.
 | `CI_RUNNER_CHANGES` | Main wheel change detection |
 | `CI_RUNNER_EXACT` | Nightly exact equivalence |
 | `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
-| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13 |
+| `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13, and random searches |
 
 These settings cannot select a self-hosted runner. Check the runner image
 in the job log and the results before keeping an override. The latest label

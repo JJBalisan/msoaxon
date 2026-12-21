@@ -1,7 +1,7 @@
 //! `initiation.find_spikes`: where each spike of a finished run starts
-//! (#28 port, PR 14a). The criterion is the Python module's docstring; this
-//! repeats its arithmetic operation for operation, so the times are
-//! Python's to the bit.
+//! (#28 port, PR 14a). The criterion is the Python module's docstring; the
+//! arithmetic is that of msoaxon 1.x's Python, operation for operation, as
+//! `tests/reference/sites.py` repeats it, so the times are the same bits.
 
 use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, SPACING, STAND_OUT};
 use crate::spline::Spline;
@@ -23,7 +23,7 @@ pub struct Sites<'a> {
     pub soma: Option<usize>,
 }
 
-/// `_spaced`: the samples for the splines, the first and each `SPACING`
+/// The samples for the splines, the first and each `SPACING`
 /// after the last one kept.
 fn spaced(t: &[f64]) -> Vec<usize> {
     let mut last = f64::NEG_INFINITY;
@@ -56,7 +56,7 @@ fn window(t: &[f64], lo: f64, hi: f64) -> std::ops::Range<usize> {
     a..b.max(a)
 }
 
-/// `_prominence`: how far the slope peak `top` between samples k and k + 1
+/// How far the slope peak `top` between samples k and k + 1
 /// stands out from the slopes around it.
 fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
     let top = top.max(slopes[k]).max(slopes[k + 1]);
@@ -69,7 +69,7 @@ fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
     (top - left).min(top - right)
 }
 
-/// `_steepest`: the time and slope of a steep rise of v(t) in [lo, hi], read
+/// The time and slope of a steep rise of v(t) in [lo, hi], read
 /// from the spline through the samples there and `PAD` on each side. `last`
 /// is None for the steepest anywhere, and for the last peak the least a peak
 /// must stand out. `v` gives the voltage of a sample of `t`.

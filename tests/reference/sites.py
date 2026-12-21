@@ -58,12 +58,24 @@ def steepest(t, v, lo, hi, least=None):
     return peaks[k], tops[k]
 
 
-def spike_sites(t, x, labels):
+def spike_sites(t, x, labels, **kw):
     """(compartment, time) of every spike, 1-indexed; by the last node's."""
+    return [spike[:2] for spike in spikes(t, x, labels, **kw)]
+
+
+def spikes(
+    t, x, labels, of=("AIS", "node"), rise=60.0, lead=0.6, reference=None
+):
+    """As spike_sites, with the time in every compartment (nan: none).
+
+    of: the labels that can be a site, never the soma; a spike is `reference`
+    (1-indexed; the last of these) `rise` mV above its first sample.
+    """
     new = np.r_[True, np.diff(t) > 0]
     t, v, labels = t[new], x[new, : len(labels)], np.array(labels)
-    can = np.flatnonzero(np.isin(labels, ["AIS", "node"]))
-    end, level = v[:, can[-1]], v[0, can[-1]] + 60.0
+    can = np.flatnonzero(np.isin(labels, [k for k in of if k != "soma"]))
+    last = can[-1] if reference is None else reference - 1
+    end, level = v[:, last], v[0, last] + rise
     i = np.flatnonzero((end[:-1] < level) & (end[1:] >= level))
     at = t[i] + (level - end[i]) / (end[i + 1] - end[i]) * (t[i + 1] - t[i])
     read = spaced(t)  # by the curves; a spike is found on all samples
@@ -75,17 +87,18 @@ def spike_sites(t, x, labels):
         a, b = max(left, s - 1.5), min(right, s + 1.5)
         if np.sum((t >= a) & (t <= b)) < 3:
             continue
-        ref, rise = steepest(ts, vs[:, can[-1]], a, b)
-        lo, hi = max(a, ref - 0.6), min(b, ref + 0.1)
+        ref, slope = steepest(ts, vs[:, last], a, b)
+        lo, hi = max(a, ref - lead), min(b, ref + 0.1)
         if np.sum((t >= lo) & (t <= hi)) < 3:
             continue
-        found = np.array(
-            [steepest(ts, vs[:, c], lo, hi, 1e-7 * rise) for c in can]
+        every = np.array(
+            [steepest(ts, one, lo, hi, 1e-7 * slope) for one in vs.T]
         )
+        found = every[can]
         # no faster than the soma is an EPSP going by
         fires = found[:, 1] > steepest(ts, vs[:, 0], a, b)[1]
         if not fires.any():
             continue
         first = np.argmin(np.where(fires, found[:, 0], np.inf))
-        out.append((int(can[first]) + 1, float(found[first, 0])))
+        out.append((int(can[first]) + 1, float(found[first, 0]), every[:, 0]))
     return out

@@ -1,8 +1,8 @@
 //! The right-hand side of msoaxon's two-compartment model, in plain Rust.
 //!
-//! A port of `msoaxon.two._rhs` (with `applied_current` and
-//! `event_currents`), in the Python's floating-point order, operation for
-//! operation, as [`crate::core`] is of `multi._rhs`: bit-identical where
+//! A port of the numpy equations of msoaxon 1.x (`tests/reference` repeats
+//! them; `two.applied_current` is their input), in their floating-point
+//! order, operation for operation, as [`crate::core`]: bit-identical where
 //! numpy and Rust call the same libm (darwin-arm64), close elsewhere. The
 //! gating kinetics are `core.rs`'s expressions on the same [`Gating`]
 //! constants; the parameters are `two.get_params`'s, resolved there, so the
@@ -64,7 +64,7 @@ const GATES: [(usize, usize); 9] = [
 /// `name = "TwoCptParams name"`.
 macro_rules! two_params {
     ($($(#[$doc:meta])* $field:ident = $name:literal),* $(,)?) => {
-        /// `two.get_params`'s parameters, as `_rhs` reads them.
+        /// `two.get_params`'s parameters.
         #[derive(Clone, Debug)]
         pub struct TwoParams {
             $($(#[$doc])* pub $field: f64,)*
@@ -405,11 +405,11 @@ fn np_sum(a: &[f64]) -> f64 {
     0.0 + pairwise(a)
 }
 
-/// `constants.ainf` / `taua` as `two._rhs` evaluates them: `(V + 61.5) ** 2`
+/// `constants.ainf` / `taua` as numpy evaluates them: `(V + 61.5) ** 2`
 /// on a numpy scalar is libm pow, not the s * s of numpy's arrays
 /// (`core::rate_a`); the two differ in the last bit now and then. LLVM folds
 /// powf(2.0) into s * s, so the exponent is hidden from it.
-fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
+pub(crate) fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
     let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
     let s = v + c.taua_v;
     let sq = s.powf(std::hint::black_box(2.0));
@@ -584,7 +584,7 @@ impl TwoCptRhs {
     }
 
     /// (Iapp1, Iapp2): the input currents into the soma and the axon [pA],
-    /// as `_rhs` routes them.
+    /// as `TwoCptODE.m` routes them.
     fn currents(&self, t: f64, v1: f64, v2: f64) -> (f64, f64) {
         if let Stim::Events(EventInputs {
             ref onset,
@@ -689,12 +689,12 @@ impl TwoCptRhs {
         let (iapp1, iapp2) = self.currents(t, v1, v2);
 
         if self.m_on {
-            // two._rhs: the M currents last, so 11 states keep every bit
+            // the M currents last, so 11 states keep every bit
             let im1 = p.g_m1 * x[11] * (v1 - p.e_k) - p.im0_1;
             let im2 = p.g_m2 * x[12] * (v2 - p.e_k) - p.im0_2;
             dv[0] = (-ilk1 - iklt1 - ic + iapp1 - ina1 - ih1 - ikht - im1) / p.cap1;
             dv[1] = if self.kht2_on {
-                // the axon's KHT after M, as two._rhs
+                // the axon's KHT after M, as in tests/reference
                 let ikht2 = p.g_kht2 * open_p(c, x[13]) * (v2 - p.v_k) - p.ikht0_2;
                 (-ilk2 - iklt2 + ic + iapp2 - ina2 - ih2 - im2 - ikht2) / p.cap2
             } else {

@@ -8,9 +8,10 @@ runs share the stimulus-free prefix.
 
 import numpy as np
 import pytest
+from reference import solve as reference_solve
 
 import msoaxon
-from msoaxon import _common, _fast, _solve, synaptic
+from msoaxon import _common, _solve, synaptic
 
 # --- breakpoints ----------------------------------------------------------
 
@@ -140,133 +141,7 @@ def test_pre_stimulus_is_quiet(cuts, start, stop, expected):
 # --- spike_event ------------------------------------------------------------
 
 
-def test_spike_event_is_the_axon_minus_soma_minus_factor():
-    event = _solve.spike_event(2, 10.0)
-    assert vars(event)["terminal"] is True
-    assert vars(event)["direction"] == 1
-    x = np.array([-60.0, 99.0, -45.0])
-    assert event(0.0, x) == pytest.approx(-45.0 - -60.0 - 10.0)
-    assert event(123.4, x) == event(0.0, x)  # time plays no part
-    x[2] = -50.0  # exactly factor above the soma: the crossing
-    assert event(0.0, x) == 0.0
-    x[2] = -40.0
-    assert event(0.0, x) == pytest.approx(10.0)
-
-
 # --- settled_event ------------------------------------------------------------
-
-
-def _dv_of(values):
-    return lambda t, x: np.array(values, dtype=float)
-
-
-def test_settled_event_is_terminal_and_rising():
-    event = _solve.settled_event(_dv_of([-1.0]), 5.0, 1, 10.0)
-    assert vars(event)["terminal"] is True
-    assert vars(event)["direction"] == 1
-
-
-def test_settled_event_waits_for_the_input_to_end():
-    event = _solve.settled_event(_dv_of([-1.0, -1.0]), 5.0, 1, 10.0)
-    x = np.array([-60.0, -60.0])  # quiet and falling
-    assert event(4.999, x) == -1.0
-    assert event(5.0, x) == 1.0  # t_off itself counts
-
-
-def test_settled_event_needs_the_axon_gap_below_half_the_factor():
-    event = _solve.settled_event(_dv_of([-1.0, -1.0]), 5.0, 1, 10.0)
-    assert event(6.0, np.array([-60.0, -50.0])) == -1.0  # gap 10
-    assert event(6.0, np.array([-60.0, -55.0])) == -1.0  # gap 5 = factor / 2
-    assert event(6.0, np.array([-60.0, -55.1])) == 1.0  # just under
-    assert event(6.0, np.array([-60.0, -70.0])) == 1.0  # axon below the soma
-
-
-@pytest.mark.parametrize(
-    "dv,expected",
-    [
-        ([-1.0, -2.0, -0.1], 1.0),
-        ([-1.0, 0.0, -1.0], -1.0),  # a flat compartment is not falling
-        ([-1.0, 1e-9, -1.0], -1.0),  # one rising compartment
-        ([1.0, 1.0, 1.0], -1.0),
-    ],
-)
-def test_settled_event_needs_every_voltage_falling(dv, expected):
-    event = _solve.settled_event(_dv_of(dv), 5.0, 1, 10.0)
-    assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
-
-
-@pytest.mark.parametrize(
-    "dv,expected",
-    [
-        ([-2.0, -1.0, -3.0], -1.0),  # the soma falls faster: the gap grows
-        ([-1.0, -2.0, -3.0], 1.0),
-        ([-1.0, -1.0, -3.0], 1.0),  # the gap is level
-        ([-2.0, -3.0, -1.0], 1.0),  # only the compared compartment counts
-    ],
-)
-def test_settled_event_waits_while_the_axon_gap_grows(dv, expected):
-    event = _solve.settled_event(_dv_of(dv), 5.0, 1, 10.0)
-    assert event(6.0, np.array([-60.0, -62.0, -61.0])) == expected
-
-
-@pytest.mark.parametrize("high", [0, 1, 2])
-def test_settled_event_needs_every_voltage_below_the_cutoff(high):
-    """Any compartment at -50 mV or above keeps the run going (#293)."""
-    event = _solve.settled_event(_dv_of([-1.0, -1.0, -1.0]), 5.0, 1, 40.0)
-    x = np.array([-60.0, -60.0, -60.0, 0.9])  # a gate is not a voltage
-    assert event(6.0, x) == 1.0
-    for v, expected in [(-50.1, 1.0), (-50.0, -1.0), (-41.0, -1.0)]:
-        x[high] = v
-        assert event(6.0, x) == expected
-
-
-def test_settled_event_does_not_call_dv_before_t_off_or_while_spiking():
-    calls = []
-
-    def dv(t, x):
-        calls.append(t)
-        return np.array([-1.0, -1.0])
-
-    event = _solve.settled_event(dv, 5.0, 1, 10.0)
-    event(1.0, np.array([-60.0, -60.0]))
-    event(6.0, np.array([-60.0, -40.0]))
-    assert calls == []
-    event(6.0, np.array([-60.0, -60.0]))
-    assert calls == [6.0]
-
-
-def _decay_to_minus_70(v0, t_off):
-    """Integrates x' = -(x + 70) from v0 over 10 ms with a settled event."""
-
-    def rhs(t, x):  # noqa: ARG001
-        return -(x + 70.0)
-
-    return _solve.integrate(
-        rhs,
-        np.array([v0, v0]),
-        10.0,
-        [],
-        rtol=1e-8,
-        atol=1e-8,
-        max_step=0.1,
-        stop_event=_solve.settled_event(rhs, t_off, 0, 10.0),
-    )
-
-
-def test_settled_event_stops_a_real_integration_once_it_has_settled():
-    # x' = -(x + 70) from -60: every voltage falls from the start and is below
-    # the cutoff, so t_off = 2 alone sets the stop, and the root is located
-    # where the event switches sign
-    t, y = _decay_to_minus_70(-60.0, 2.0)
-    assert t[-1] == pytest.approx(2.0, abs=1e-6)
-    assert y.shape == (len(t), 2)
-
-
-def test_the_cutoff_holds_back_the_stop_of_a_real_integration():
-    # from -40 the voltages pass -50 at log(30 / 20), long after t_off (#293)
-    t, y = _decay_to_minus_70(-40.0, 0.1)
-    assert t[-1] == pytest.approx(np.log(1.5), abs=1e-6)
-    np.testing.assert_allclose(y[-1], -50.0, atol=1e-5)
 
 
 # --- synaptic.interp_g --------------------------------------------------------
@@ -326,7 +201,7 @@ def test_two_cpt_does_not_share_the_quiet_prefix_for_step_and_synaptic(
 def test_mso_axon_shares_the_quiet_prefix_when_the_stimulus_starts_late(
     fresh_quiet_cache, stim_type
 ):
-    msoaxon.mso_axon(*QUIET_ARGS[stim_type], mode="exact")
+    msoaxon.mso_axon(*QUIET_ARGS[stim_type])
     assert _solve.quiet_cache_len() == 1
 
 
@@ -346,7 +221,7 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
     # no prefix to share in either model
     args = ("EPSG", 0, 8, 1.0, 3, "passive", 12, -68.0, 1)
     if model == "multi":
-        msoaxon.mso_axon(*args, mode="exact")
+        msoaxon.mso_axon(*args)
     else:
         msoaxon.two_cpt(*args)
     assert _solve.quiet_cache_len() == 0
@@ -355,15 +230,11 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
 # --- the numerical Jacobian's steps (#276) ------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast"])
 @pytest.mark.parametrize("model_type", ["passive", "active-KLT"])
 def test_a_long_run_with_gates_switched_off_finishes(
-    model_type, mode, monkeypatch
+    model_type,
 ):
-    # over 90 Jacobians in one segment: "Factor is exactly singular" before
-    if mode == "fast" and not _fast.available():
-        pytest.skip("needs the fast extra")
-    monkeypatch.setenv(_fast.MODE_ENV, mode)
+    # it once gave "Factor is exactly singular", in scipy's solver
     t, y = msoaxon.run(
         msoaxon.Multi(model_type=model_type),
         "Synaptic",
@@ -378,8 +249,9 @@ def test_a_long_run_with_gates_switched_off_finishes(
 
 
 def test_the_jacobian_factor_of_a_zero_column_is_capped():
-    # the second state never changes and drives nothing: a zero column
-    solver = _solve._bdf()(
+    # the second state never changes and drives nothing: a zero column. The
+    # crate takes no finite differences; tests/reference does, by scipy's BDF
+    solver = reference_solve._BDF(
         lambda t, y: np.stack([-y[0], 0 * y[1]]),  # noqa: ARG005
         0.0,
         np.array([1.0, 1.0]),
@@ -389,5 +261,5 @@ def test_the_jacobian_factor_of_a_zero_column_is_capped():
     for _ in range(100):
         solver.J = solver.jac(solver.t, solver.y)
     assert solver.jac_factor[0] < 1e-3
-    assert solver.jac_factor[1] == _solve.JAC_FACTOR_MAX
+    assert solver.jac_factor[1] == 1e30
     np.testing.assert_allclose(solver.J, [[-1.0, 0.0], [0.0, 0.0]], rtol=1e-6)

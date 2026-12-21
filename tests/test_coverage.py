@@ -751,7 +751,6 @@ def test_save_writes_the_replot_json(tmp_path):
     assert d["x"] == [1.0, 2.0] and math.isnan(d["nan"])
     assert d["meta"]["args"] == {"n": 1}
     assert d["meta"]["version"] == plotting.version() != ""
-    assert d["meta"]["mode"] in ("exact", "fast", "native")
     # a replot (no data) rewrites the figure, not the JSON; .json is dropped
     paths = plotting.save(plotting.figure(), tmp_path / "f.json")
     assert paths == [tmp_path / "f.png", tmp_path / "f.pdf"]

@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import _fast, _solve
+from msoaxon import _solve
 
 if sys.platform == "win32":
     import winreg
@@ -25,7 +25,6 @@ IN_SOURCE_PACKAGE = (pathlib.Path(__file__).parents[1] / "PKG-INFO").exists()
 # spawn path.
 NO_FORKSERVER_ON_WINDOWS = {
     "tests/test_analysis.py::test_pools_never_fork",
-    "tests/test_fast.py::test_pool_workers_inherit_the_mode_env",
 }
 
 
@@ -95,28 +94,12 @@ def pytest_sessionstart(session):
     )
 
 
-def pytest_addoption(parser):
-    """Adds --skip-exact-equivalence, which CI sets outside nightly runs.
-
-    An option and not `-m`: a second -m would replace the jobs' own.
-    """
-    parser.addoption(
-        "--skip-exact-equivalence",
-        action="store_true",
-        help="leave out the tests marked exact_equivalence (#228)",
-    )
-
-
-def pytest_collection_modifyitems(config, items):
-    """Drops what --skip-exact-equivalence leaves out, skips what cannot run.
+def pytest_collection_modifyitems(items):
+    """Skips what cannot run.
 
     That is, the tests marked `repository` in an unpacked source package, and
     those that need a forkserver context on Windows.
     """
-    if config.getoption("--skip-exact-equivalence"):
-        marked = [i for i in items if i.get_closest_marker("exact_equivalence")]
-        config.hook.pytest_deselected(items=marked)
-        items[:] = [i for i in items if i not in marked]
     if IN_SOURCE_PACKAGE:
         for item in items:
             if marker := item.get_closest_marker("repository"):
@@ -150,11 +133,3 @@ def load_script():
         return module
 
     return load
-
-
-@pytest.fixture
-def native(monkeypatch):
-    """Runs the test in native mode, which 2.0.0 keeps (exact mode goes)."""
-    if _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    monkeypatch.setenv("MSOAXON_MODE", "native")

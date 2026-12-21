@@ -39,7 +39,6 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 
 import dataclasses
 import math
-import warnings
 from collections.abc import Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
@@ -421,8 +420,8 @@ def threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
-    # a pair's (or a PairSource's) runs differ only in I: native mode runs
-    # the whole search in Rust, from one run's setup (_dispatch.search)
+    # a pair's (or a PairSource's) runs differ only in I: the whole search
+    # runs in Rust, from one run's setup (_dispatch.search)
     search = None
     try:
         if not guess > ceiling:  # a ceiling below: no run
@@ -638,8 +637,7 @@ def calibrate_gna2(
     log_lo, log_hi = math.log(lo), math.log(hi)
     step = (log_hi - log_lo) / (samples - 1)
     points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", _common.UnstableRestWarning)
+    with _common.rest_warnings(None):
         if residual(log_lo) <= 0:
             raise ValueError(
                 f"no gNa2 in {bracket!r} nS brings the threshold down to "
@@ -672,8 +670,11 @@ def calibrate_gna2(
             residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
         )
     g = math.exp(log_g)
+    # a registry of its own: the last run's warning shows on every call, also
+    # under the "default" filter, which shows one text once per line
     try:
-        th = run(g)
+        with _common.rest_warnings({}):
+            th = run(g)
     except _bisect.FiresWithoutInputError:
         th = 0.0
     # Brent's method converges onto a jump in the threshold as onto a
@@ -781,12 +782,11 @@ def threshold_curve(
 
 
 @_deprecate.renamed("coincidence.threshold_curve_width")
+@_checks.no_mode
 def half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
-    *,
-    mode: str | None = None,
 ) -> float:
     """Returns the full width at half maximum of the spike-probability curve.
 
@@ -802,10 +802,6 @@ def half_width(
         thresholds: The threshold at each delay.
         margin: How far above the coincident threshold the input is, as
             a fraction.
-        mode: As in mso_axon: native mode (the default with the fast
-            extension) computes it in Rust (msoaxon_fast.half_width, the
-            same arithmetic and errors, so the same width to the bit) for
-            a float margin and 1-D inputs; the other modes in numpy.
 
     Returns:
         The width [ms], or nan if the curve does not bracket the level
@@ -821,6 +817,7 @@ def half_width(
             not finite, delays is empty or falls anywhere, or thresholds
             is not one value per delay. Thresholds and margin may be inf.
     """
+    _fast.check_environment()
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -829,9 +826,10 @@ def half_width(
         np.asarray(delays, float),
         np.asarray(thresholds, float),
     )
-    # numpy rounds 1 + margin in a float32 margin's own type: those stay here
-    native = _fast.effective(mode) == "native" and isinstance(margin, float)
-    if native and delays.ndim == thresholds.ndim == 1:
+    # In Rust (the same arithmetic, so the same width to the bit), but for
+    # what it does not take: arrays of more dimensions, and a float32 margin,
+    # for which numpy rounds 1 + margin in its own type.
+    if isinstance(margin, float) and delays.ndim == thresholds.ndim == 1:
         return _fast._ext.half_width(delays, thresholds, margin)
     level = (1 + margin) * thresholds[0]
     above = np.nonzero(thresholds > level)[0]
@@ -1024,7 +1022,7 @@ def window(
             check_quiet=max_delay < 0,  # else the first onset stays at START
         )
 
-    # native mode: the whole delay search below in Rust, set up at delay 0
+    # the whole delay search below in Rust, set up at delay 0
     search = respond(0.0, search=True) if max_delay >= 0 else None
     if callable(search):
         found = search.delay(START, epsg_tau, max_delay, delay_tol)
@@ -1343,7 +1341,7 @@ def trial_spikes(
     Raises:
         ValueError: If an event list is empty or an event is out of
             range (see synaptic.check_events). Each list is checked just
-            before it runs (in native mode with its group of 16), after
+            before it runs (with its group of 16), after
             a Relative criterion's own runs, not all beforehand.
     """
     model_kw = model_kw or {}
@@ -1358,7 +1356,7 @@ def trial_spikes(
 
 
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """trial_spikes' trials of one task: in native mode one Rust call."""
+    """trial_spikes' trials of one task: one Rust call."""
     model, lists, node, v0, model_kw, factor = args
     run = _dispatch.event_trials(
         model, lists[0], node, T_END, v0, factor=factor, **model_kw
@@ -1404,7 +1402,7 @@ def _trial(args: tuple[Any, ...]) -> bool:
 
 
 def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
+    """_trial over (amp, t1, t2) trials, in one Rust call."""
     model, trials, *run = args
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
@@ -1544,7 +1542,7 @@ def probability_trials(
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
-    # 16 trials a task: in native mode one pair run's setup, all in Rust
+    # 16 trials a task: one pair run's setup, all in Rust
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
     done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
@@ -1651,12 +1649,9 @@ def _height_key(
     input_node2: int | None = None,
 ) -> tuple[Any, ...]:
     """Names everything that shapes spike_height()'s runs, hashably."""
-    # the mode the runs will use, not the one asked for
-    mode = _fast.effective(model_kw.get("mode"))
-    model_kw = {**model_kw, "mode": mode}
     # a copy, or a cell changed since, may have kept its key (#294)
     contents = [
-        (k, multi._contents(v, jac=mode != "native"))
+        (k, multi._contents(v, jac=False))
         for k, v in model_kw.items()
         if isinstance(v, multi.Morphology | multi.Membrane)
     ]
@@ -1670,6 +1665,7 @@ def _height_key(
         input_node2,
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
         tuple(sorted(contents)),
+        _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
     )
 
 
@@ -1729,9 +1725,10 @@ def spike_height(
         if name != "stim" and value is not None
     }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
-    if key in _HEIGHTS:
+    height = _HEIGHTS.get(key)
+    if height is not None:
         _dispatch.warn_again(model, node, v0, input_node, model_kw)
-        return _HEIGHTS[key]
+        return height
     try:
         th = threshold(
             model,
@@ -1779,10 +1776,9 @@ def spike_height(
         **kw,
     )
     axon = _dispatch.axon_column(model, node)
-    if len(_HEIGHTS) >= _HEIGHTS_SIZE:
-        _HEIGHTS.pop(next(iter(_HEIGHTS)))
-    _HEIGHTS[key] = float((x[:, axon] - x[:, 0]).max())
-    return _HEIGHTS[key]
+    height = float((x[:, axon] - x[:, 0]).max())
+    _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
+    return height
 
 
 @_deprecate.renamed("coincidence.spike_criterion")

@@ -33,7 +33,7 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
-from msoaxon import _common, _fast, _version, two
+from msoaxon import _common, _version, two
 
 STYLE = pathlib.Path(__file__).with_name("msoaxon.mplstyle")
 # figure widths for a two-column paper [in]
@@ -163,9 +163,8 @@ def meta(args: dict[str, Any] | None = None) -> dict[str, Any]:
         args: The script's parsed arguments (vars(namespace)).
 
     Returns:
-        dict(script, args, version, mode): the script's file name, its
-        arguments (paths as strings), version() and the model mode the
-        run used.
+        dict(script, args, version): the script's file name, its
+        arguments (paths as strings) and version().
     """
     args = {
         k: str(v) if isinstance(v, pathlib.PurePath) else v
@@ -175,7 +174,6 @@ def meta(args: dict[str, Any] | None = None) -> dict[str, Any]:
         "script": pathlib.Path(sys.argv[0]).name,
         "args": args,
         "version": version(),
-        "mode": _fast.effective(args.get("mode")),
     }
 
 

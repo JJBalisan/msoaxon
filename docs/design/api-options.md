@@ -289,8 +289,8 @@ msoaxon.rheobase(
 ```
 
 Trade-off: a script cannot mix modes inside one process without setting the
-variable; `publish_tables.py` already passes `--mode` per subprocess, so the
-scripts' `--mode` becomes "set the variable before the first call".
+variable. (When this was written the scripts had a `--mode`. They have none
+since #321: they run in native mode and clear the variable.)
 
 **(b) A `mode=` keyword on every new entry point** (or a `mode` field on
 `Multi`/`Two`). Explicit per call, but D3a removes it at 2.0, so every new
@@ -379,8 +379,8 @@ each of `window_edges`, `prepulse_thresholds`, `itd_sweep`,
 `find_spikes`, `curve_summary`. `multi.membrane` (13) and `two.get_params`
 (3) stay builders under every option; under API4 (a) their keywords move
 into `Multi.membrane` and `Two.params`. `publish_tables.py` calls no
-analysis function: it runs the scripts as subprocesses with `--mode`, which
-under API7 (a) the scripts turn into `MSOAXON_MODE`.
+analysis function: it runs the scripts as subprocesses, without
+`MSOAXON_MODE` and so in native mode (#321).
 
 ## 4. Left to 15b
 

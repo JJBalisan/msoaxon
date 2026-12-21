@@ -1,21 +1,27 @@
 [project]
 name = "msoaxon"
-version = "1.15.0.dev0"
+version = "2.0.0.dev0"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
+readme = "README.md"  # the PyPI page too: absolute links only
 requires-python = ">=3.11"
-dependencies = ["numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0"]
+dependencies = [
+  "numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0",
+  # the compiled part (rust/, built with maturin): exactly this version,
+  # as importing msoaxon with another one fails (tests/test_version.py)
+  "msoaxon-core==2.0.0.dev0",
+]
 license-files = ["LICENSE"]
 classifiers = [
   "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
 ]
 
 [project.optional-dependencies]
-# the Rust right-hand sides of both models (rust/, built with
-# maturin; needs cargo). Without it msoaxon runs the numpy reference.
-fast = ["msoaxon-fast"]
+# Empty since msoaxon requires msoaxon-core itself (#321): it is here so that
+# `msoaxon[fast]` and `uv sync --extra fast` still work.
+fast = []
 
 [tool.uv.sources]
-msoaxon-fast = { path = "rust" }
+msoaxon-core = { path = "rust" }
 
 [dependency-groups]
 dev = ["pytest", "h5py", "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0"]
@@ -27,6 +33,10 @@ neuroml = [
   "ziglang>=0.14 ; sys_platform == 'win32'",
 ]
 
+# the website (docs/, #324): `uv sync --group docs`, then
+# `uv run sphinx-build -W --keep-going -b html docs docs/_build/html`
+docs = ["sphinx", "myst-parser", "furo"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -34,7 +44,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["msoaxon"]
 
-# The source package: no MATLAB code, prototypes, crate or workflows (the
+# The source package: no 2019 MATLAB files, prototypes, crate or workflows (the
 # 2019 .mat files its tests compare with are in tests/data/matlab/). Hatchling
 # adds pyproject.toml, the licence and .gitignore itself. By kind of file, so
 # that a local one is not packed; the sdist job of wheels.yml compares the list
@@ -45,6 +55,9 @@ include = [
   "/msoaxon/data/*.json",
   "/msoaxon/msoaxon.mplstyle",
   "/scripts/*.py",
+  "/scripts/compare_matlab/*.py",
+  "/scripts/compare_matlab/*.m",
+  "/scripts/compare_matlab/cases.json",
   "/tests/**/*.py",
   "/tests/**/*.json",
   "/tests/data/matlab/*.mat",
@@ -61,29 +74,22 @@ addopts = "-n auto --dist worksteal --strict-markers"
 markers = [
   "slow: end-to-end script runs (CI runs them on one Python version only)",
   "repository(what): needs what the source package leaves out; skipped there",
-  # tests/test_forwarding.py stands in for them on a pull request (#228)
-  "exact_equivalence: new API names against the old ones on real exact-mode runs (CI runs them nightly; --skip-exact-equivalence leaves them out)",
 ]
 # forking a multi-threaded process can deadlock; _parallel.pool_context avoids it,
 # so a pool that still forks from a threaded process fails the test
-# the first fast and native runs' DriftWarnings are noise here, except in
-# tests/test_fast.py, whose pytest.warns still sees them. Matched by message:
-# naming the class would import msoaxon before coverage starts
 filterwarnings = [
   'error:This process .* is multi-threaded:DeprecationWarning',
-  'ignore:msoaxon is running its Rust right-hand side:UserWarning',
-  'ignore:msoaxon is running its Rust BDF integrator:UserWarning',
 ]
 
 [tool.coverage.run]
 source = ["msoaxon"]
 branch = true
-# CI combines the data of the pure-Python and the Rust-extension jobs
+# CI combines the data of several jobs
 relative_files = true
 
 [tool.coverage.report]
 precision = 1  # or the gate rounds 94.94 up to 95
 show_missing = true
 skip_covered = true
-# no fail_under: CI's coverage job applies the 95% gate to the combined data,
-# which a local run without the extension does not have
+# no fail_under: CI's coverage job applies the 95% gate to the combined data
+# of the suite and the slow scripts, which one local run may not have

@@ -20,7 +20,7 @@ EPSG_TAU = (
 )  # (rise, decay) [ms], the Franken et al 2015 waveform used by the MATLAB
 
 # The unitary EPSG's peak for EPSG_TAU, from the MATLAB code. Kept as the
-# literal (fast mode's _fast._epsg and rust/src/lib.rs hold their own copies).
+# literal (_fast._epsg and rust/src/lib.rs hold their own copies).
 EPSG_NORM = 0.21317
 # epsg_unitary clamps t to at least this [ms] inside its exponentials (see
 # there); below onset the waveform is masked to zero whatever they hold.

@@ -2,13 +2,18 @@
 
     uv run scripts/parity.py --out tests/parity_fixtures.json
 
-The reference is the Python package in mode="exact" (docs/design/rust-port.md,
-section 3), and the fixtures are generated only by the "parity fixtures"
+This makes P1 again, whose reference is the model in tests/reference with
+scipy's solver (#321), and keeps the rest of --out. P2 to P4 are searches of
+the package in msoaxon 1.x's exact mode (docs/design/rust-port.md, section 3),
+so nothing can make them again: they stay as committed. The P1 now committed
+came from exact mode as well; tests/test_golden.py holds the reference to it.
+The fixtures are generated only by the "parity fixtures"
 workflow_dispatch job (.github/workflows/parity-fixtures.yml) on ubuntu-24.04
 with Python 3.13 and the uv.lock set, then committed from its artifact (Q4).
 Never commit a file this wrote on a laptop: the provenance says where it ran.
 
-What it records, per check of the plan's section 3:
+What the file holds, per check of the plan's section 3; tests/test_parity.py
+runs the functions of P2 to P4 here for the port's side:
 
 - P1: every golden case (tests/test_golden.py's sample, both models,
   dendrite trees included);
@@ -25,9 +30,6 @@ commit, its tree and whether it was clean, the command, the runner image
 (GitHub's ImageOS and ImageVersion), the GitHub run, event, ref and sha
 (GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA; null off Actions), the
 platform, the Python, numpy and scipy versions and the check's wall time.
---only runs a subset: it replaces those checks and their provenance and
-keeps the other checks already in --out, each with the provenance of the
-run that made it.
 
 P2 here covers only the values of benchmark_search.py's 20 searches (rel
 2e-4). Its other half, "0 flipped spike decisions", stays with
@@ -57,7 +59,6 @@ from typing import Any
 import msoaxon
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-MODE = "exact"
 # the cells of the published tables
 CELLS = {
     "multi": msoaxon.Multi(),
@@ -70,11 +71,12 @@ MYOGA_TAU = (0.1, 0.3)  # [ms]; the model EPSG is synaptic.EPSG_TAU
 MARGIN = 0.03  # the 3% window
 MULTIPLES = (1.5, 2.0, 3.0)  # spike amplitude at these x rheobase
 # P3f's solver tolerance: at multi.RTOL's 1e-8, rin_peak's error is 2.6e-4
-# (exact) and 1.4e-3 (native); at 1e-11 both give 4.7633 MOhm (#181)
+# (exact mode) and 1.4e-3 (native); at 1e-11 both gave 4.7633 MOhm (#181)
 P3F_TOL = 1e-11
 # P2's two-compartment solver tolerance: at two.RTOL's 1e-8, native's steps
-# miss BinarySearch.m sine's grazing 30 mV crossing that exact's catch, one
-# halving step (11563.11 against 11559.45 pA); at 1e-11 both give 11559.45
+# miss BinarySearch.m sine's grazing 30 mV crossing that exact mode's
+# caught, one halving step (11563.11 against 11559.45 pA); at 1e-11 both gave
+# 11559.45
 P2_TWO_TOL = 1e-11
 
 
@@ -97,10 +99,11 @@ def _tests_module(name: str) -> dict[str, Any]:
 
 
 def p1() -> dict[str, Any]:
-    """P1: the golden cases."""
+    """P1: the golden cases, by the reference in tests/reference."""
     golden = _tests_module("test_golden")
-    # mode None: MSOAXON_MODE, which main sets (and the parity tests too)
-    return {n: golden["sample"](n, mode=None) for n in sorted(golden["CASES"])}
+    return {
+        n: golden["sample"](n, reference=True) for n in sorted(golden["CASES"])
+    }
 
 
 @contextlib.contextmanager
@@ -203,7 +206,6 @@ def provenance(argv: list[str]) -> dict[str, Any]:
         "tree": git("rev-parse", "HEAD^{tree}"),
         "tree_clean": git("status", "--porcelain") == "",
         "command": " ".join(["uv run scripts/parity.py", *argv]),
-        "mode": MODE,
         "runner_image": {
             k: os.environ.get(k)
             for k in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")
@@ -224,7 +226,7 @@ def provenance(argv: list[str]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Parses the command line, runs the checks and writes the fixtures.
+    """Parses the command line, makes P1 and writes it to the fixtures.
 
     Args:
         argv: The arguments, or None for sys.argv[1:].
@@ -235,30 +237,20 @@ def main(argv: list[str] | None = None) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out", default="tests/parity_fixtures.json")
-    ap.add_argument("--only", nargs="+", choices=tuple(CHECKS))
     a = ap.parse_args(argv)
-    # read on every run, and inherited by pool workers
-    os.environ["MSOAXON_MODE"] = MODE
     out = pathlib.Path(a.out).resolve()
     fixtures = json.loads(out.read_text()) if out.exists() else {}
-    # per check: --only replaces only the provenance of what it reruns
-    provs = fixtures.setdefault("provenance", {})
-    if "commit" in provs:  # one provenance for every check, as PR 2 began
-        walls = provs.get("wall_time_s") or {}
-        provs = fixtures["provenance"] = {
-            k: {**provs, "wall_time_s": walls.get(k)}
-            for k in fixtures
-            if k != "provenance"
-        }
     prov = provenance(argv)
-    for name in a.only or tuple(CHECKS):
-        t0 = time.perf_counter()
-        fixtures[name] = CHECKS[name]()
-        wall = round(time.perf_counter() - t0, 1)
-        provs[name] = {**prov, "wall_time_s": wall}
-        print(f"{name}: {wall} s", flush=True)
-        out.write_text(json.dumps(fixtures, indent=1) + "\n")
-    print(f"saved {out}")
+    t0 = time.perf_counter()
+    fixtures["P1"] = CHECKS["P1"]()
+    wall = round(time.perf_counter() - t0, 1)
+    fixtures.setdefault("provenance", {})["P1"] = {
+        **prov,
+        "mode": "reference",
+        "wall_time_s": wall,
+    }
+    out.write_text(json.dumps(fixtures, indent=1) + "\n")
+    print(f"P1: {wall} s; saved {out}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,8 @@
 # Design: port msoaxon to a Rust crate (#28)
 
+Names (21 Dec 2026, #321): the package `msoaxon-fast` below is now
+`msoaxon-core`, and the crate `msoaxon-core` below is now `msoaxon-engine`.
+
 Status: plan, for review. No code changes. Written against `main` at
 d856981 (v1.12.1). Updated 30 Nov 2026 with JJ's answers to D1-D9 and the
 kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6
@@ -209,7 +212,10 @@ written to fixture files with provenance (commit, command, runner image,
 versions), the way `scripts/publish_tables.py` records its runs. The
 fixtures are regenerated only by that CI job, never on a laptop. Because
 D3a deletes the Python paths at the exit rule, these committed fixtures
-(and `tests/golden_traces.json`) are the only reference after it. "Port"
+(and `tests/golden_traces.json`) are the only reference after it. (Since #321
+there is another: the model in `tests/reference`. The golden traces and P1 are
+generated from it; the P2 to P4 fixtures, from exact mode, stay as they are.)
+"Port"
 means the crate driving the whole run, called through the Python front end
 (the old names until they are removed, D2b).
 
@@ -294,7 +300,7 @@ of 15 sit inside it. If a PR would exceed 400 lines (likely candidates: 5,
 | Two references | `uv.lock` resolves two numpy/scipy sets by Python version, so "the reference" is two. | fixtures generated only by the ubuntu x86_64 CI job (Q4), one set, with provenance |
 | Work done twice | New features (#77-#88) land in Python during the port and each needs a Rust twin. | from PR 15b on, new model features land in the crate first; until then, a feature PR that touches the RHS must touch both (the self-check already fails otherwise); the twin ends at retirement (D3a) |
 | Scope creep | The port drifts into redesign (new API, new breakpoint policy, fixed-step). | D9: parity first, changes after, each as its own PR; the new API (D2b) is confined to 15a-15c and lands after P1-P9 pass on the old names |
-| No oracle after retirement | D3a deletes the Python paths, so a later bug in the crate has no executable reference to diff against. | the CI-generated fixtures and `tests/golden_traces.json` stay committed and gating; regenerating them after retirement is crate output, a CHANGELOG minor and JJ's approval |
+| No oracle after retirement | D3a deletes the Python paths, so a later bug in the crate has no executable reference to diff against. | the CI-generated fixtures and `tests/golden_traces.json` stay committed and gating; regenerating them after retirement is a CHANGELOG minor and needs JJ's approval. The golden traces and P1 then come from `tests/reference` (#321); P2 to P4 would be crate output |
 | API churn | D2b renames the public functions the scripts, tests and published tables call. | old names keep working, warning, for one minor (15c); scripts move first; tests move in a named step |
 
 ## 6. Exit rule

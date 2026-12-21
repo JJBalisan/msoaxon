@@ -36,6 +36,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import argparse
+import importlib.util
 import json
 import math
 import pathlib
@@ -44,7 +45,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import _fast, two
+from msoaxon import two
 
 NODE = 3
 START, WIDTH, TAIL = 10.0, 50.0, 10.0  # [ms]: the step and what follows it
@@ -75,6 +76,18 @@ CELL_NOTE = (
 )
 
 
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    path = pathlib.Path(__file__).resolve().parent / "checked_run.py"
+    spec = importlib.util.spec_from_file_location("checked_run", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+checked = _checked()
+
+
 def cells() -> dict[str, dict[str, Any]]:
     """Returns the cells' two_cpt keywords: the control, then each reading."""
     out = {"control": {**CELL, "gKHT2": GKHT2_CONTROL}}
@@ -90,54 +103,52 @@ def count_spikes(v2: np.ndarray, t: np.ndarray) -> int:
     return int(np.count_nonzero(above[1:] & ~above[:-1]) + above[0])
 
 
-def spikes(kw: dict[str, Any], amp: float, mode: str | None) -> int:
+def spikes(kw: dict[str, Any], amp: float) -> int:
     """Runs one 50 ms step of amp [pA] and counts its spikes.
 
     Args:
         kw: two_cpt's keywords for the cell.
         amp: The step [pA].
-        mode: The model mode, or None.
 
     Returns:
         The number of spikes (count_spikes).
     """
-    t, x = two.two_cpt(
+    t_end = START + WIDTH + TAIL
+    trace = two.two_cpt(
         "step",
         START,
         START + WIDTH,
         amp,
         NODE,
         "active-full",
-        START + WIDTH + TAIL,
+        t_end,
         V0,
         1,
-        mode=mode,
         **kw,
     )
+    cell = two.get_params(V0, NODE, 1, "active-full", **kw)
+    t, x = checked.whole(*trace, t_end, two.initial_state(cell).size)
     return count_spikes(x[:, 1], t)
 
 
-def smallest(
-    kw: dict[str, Any], at_least: int, mode: str | None, top: float = TOP_PA
-) -> float:
+def smallest(kw: dict[str, Any], at_least: int, top: float = TOP_PA) -> float:
     """Bisects for the smallest step with at least `at_least` spikes.
 
     Args:
         kw: two_cpt's keywords for the cell.
         at_least: The spike count to reach.
-        mode: The model mode, or None.
         top: The largest step tried [pA].
 
     Returns:
         The step [pA], to RESOLUTION_PA (the upper end of the last
         bracket), or nan if `top` does not reach the count.
     """
-    if spikes(kw, top, mode) < at_least:
+    if spikes(kw, top) < at_least:
         return math.nan
     lo, hi = 0.0, top
     while hi - lo > RESOLUTION_PA:
         mid = 0.5 * (lo + hi)
-        if spikes(kw, mid, mode) >= at_least:
+        if spikes(kw, mid) >= at_least:
             hi = mid
         else:
             lo = mid
@@ -151,21 +162,19 @@ def firing_type(counts: list[int]) -> str:
     return "phasic" if max(counts) == 1 else "tonic"
 
 
-def measure(task: tuple[str, dict[str, Any], str | None]) -> dict[str, Any]:
+def measure(task: tuple[str, dict[str, Any]]) -> dict[str, Any]:
     """Measures one cell: thresholds, ladder counts and firing type."""
-    name, kw, mode = task
-    counts = [spikes(kw, a, mode) for a in LADDER_PA]
-    single = smallest(kw, 1, mode)
+    name, kw = task
+    counts = [spikes(kw, a) for a in LADDER_PA]
+    single = smallest(kw, 1)
     above = (
-        [spikes(kw, f * single, mode) for f in ABOVE]
-        if math.isfinite(single)
-        else []
+        [spikes(kw, f * single) for f in ABOVE] if math.isfinite(single) else []
     )
     return {
         "cell": name,
         "gKHT2_nS": kw["gKHT2"],
         "single_pA": single,
-        "repetitive_pA": smallest(kw, 2, mode),
+        "repetitive_pA": smallest(kw, 2),
         "counts": counts,
         "counts_above": above,
         "type": firing_type(counts + above),
@@ -215,16 +224,11 @@ def main(argv: list[str] | None = None) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/jing_deprivation")
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        help="model mode (default: MSOAXON_MODE, else the library's)",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    tasks = [(name, kw, a.mode) for name, kw in cells().items()]
+    tasks = list(cells().items())
     with msoaxon.process_pool(a.workers) as pool:
         rows = msoaxon.map_tasks(measure, tasks, executor=pool)
     P = two.get_params(V0, NODE, 1, "active-full", **cells()["control"])
@@ -240,7 +244,6 @@ def main(argv: list[str] | None = None) -> None:
     print()
     print(markdown(rows))
     record = {
-        "mode_requested": _fast.requested(a.mode),
         "v0_mV": V0,
         "node": NODE,
         "step_ms": WIDTH,

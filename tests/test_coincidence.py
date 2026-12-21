@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _fast, _solve, coincidence, measure, synaptic, two
+from msoaxon import _solve, coincidence, measure, synaptic, two
 
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 
@@ -80,7 +80,7 @@ def test_half_width_on_a_known_curve():
 INF = math.inf
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
+@pytest.mark.parametrize("kind", [float, np.float32])
 @pytest.mark.parametrize(
     "thresholds, margin, width",
     [
@@ -107,13 +107,14 @@ INF = math.inf
     ],
 )
 def test_half_width_needs_finite_thresholds_around_the_crossing(
-    thresholds, margin, width, mode
+    thresholds, margin, width, kind
 ):
-    """Interpolating towards inf gave the last finite delay (#277)."""
-    if mode != "exact" and not _fast.available():
-        pytest.skip("the msoaxon_fast extension is not built")
+    """Interpolating towards inf gave the last finite delay (#277).
+
+    The crate computes it for a float margin, and numpy for a float32 one.
+    """
     delays = [0.0, 0.1, 0.2, 0.3]
-    got = coincidence.half_width(delays, thresholds, margin, mode=mode)
+    got = coincidence.half_width(delays, thresholds, kind(margin))
     np.testing.assert_allclose(got, width, rtol=1e-12)  # nan equals nan
 
 

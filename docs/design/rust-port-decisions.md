@@ -1,5 +1,8 @@
 # Rust port (#28): decisions, done checks, open questions
 
+Names (21 Dec 2026, #321): the package `msoaxon-fast` below is now
+`msoaxon-core`, and the crate `msoaxon-core` below is now `msoaxon-engine`.
+
 The review-loop decisions file for the port. The plan is
 `docs/design/rust-port.md` (PR #178); this file does not repeat its tables,
 it cites them by ID. Check IDs P1-P9 are the plan's parity checks; finding

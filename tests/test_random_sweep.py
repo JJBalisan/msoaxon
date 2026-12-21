@@ -1,20 +1,14 @@
-"""scripts/random_sweep.py: native against exact mode on random runs (#28)."""
+"""scripts/random_sweep.py: msoaxon against the reference (#28)."""
 
 import importlib.util
 import json
-import os
 import pathlib
 import sys
 
 import numpy as np
 import pytest
 
-from msoaxon import _fast
-
 REPO = pathlib.Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.skipif(
-    _fast.effective("native") != "native", reason="needs native mode"
-)
 
 
 @pytest.fixture
@@ -58,7 +52,7 @@ def test_the_seed_fixes_the_draws(rs):
 
 @pytest.mark.parametrize(
     ("at_fine", "expected"),
-    [(0.05, 0), (1.5, 1), (float("nan"), 1), ("native: too small", 1)],
+    [(0.05, 0), (1.5, 1), (float("nan"), 1), ("msoaxon: too small", 1)],
 )
 def test_an_outlier_that_stays_at_a_finer_tolerance_fails(
     rs, tmp_path, monkeypatch, at_fine, expected
@@ -78,32 +72,56 @@ def test_an_outlier_that_stays_at_a_finer_tolerance_fails(
     assert past["times_tolerance"] == 2.5
 
 
-def test_a_run_that_fails_is_reported_and_the_mode_put_back(rs, monkeypatch):
-    real = rs.msoaxon.run
-
+@pytest.mark.parametrize("which", ["msoaxon", "reference"])
+def test_a_run_that_fails_is_reported(rs, monkeypatch, which):
     def run(*args, **kw):
-        if os.environ[_fast.MODE_ENV] == "native":
-            raise RuntimeError("Step size is too small")
-        return real(*args, **kw)
+        raise RuntimeError("Step size is too small")
+
+    module = rs.msoaxon if which == "msoaxon" else rs.against_reference
+    monkeypatch.setattr(module, "run", run)
+    found = rs.sweep(2, workers=1)
+    assert [x["error"] for x in found["failed"]] == [
+        f"{which}: Step size is too small"
+    ] * 2
+
+
+def _nan_between(times, t, x):
+    """One soma sample that no comparison time is interpolated from."""
+    i = np.searchsorted(t, times)
+    free = set(range(1, len(t) - 1)) - set(i) - set(i - 1)
+    x[min(free, key=lambda k: abs(t[k] - 8)), 0] = np.nan
+    return t, x
+
+
+def _cut_off(times, t, x):
+    """np.interp holds the last voltage for the times after it."""
+    return t[t < 12], x[t < 12]
+
+
+@pytest.mark.parametrize(
+    ("damage", "error"),
+    [(_nan_between, "missing"), (_cut_off, "does not cover")],
+)
+def test_a_trace_with_a_gap_fails_the_sweep(
+    rs, tmp_path, monkeypatch, damage, error
+):
+    """Both passed: the check came after the interpolation."""
+    real = rs.msoaxon.run
+    times = rs.test_golden.TIMES
+
+    def run(cell, *args, **kw):
+        t, x = (np.array(a) for a in real(cell, *args, **kw))
+        # a run that is repeated at FINE is whole there
+        return damage(times, t, x) if cell.tol != rs.FINE else (t, x)
 
     monkeypatch.setattr(rs.msoaxon, "run", run)
-    for before in (None, "fast"):
-        if before is None:
-            monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-        else:
-            monkeypatch.setenv(_fast.MODE_ENV, before)
-        found = rs.sweep(2, workers=1)
-        assert os.environ.get(_fast.MODE_ENV) == before
+    status, found = _main(rs, tmp_path, "--runs", "2")
+    assert status == 1
+    assert found["stable"] == 0
     assert len(found["failed"]) == 2
-    assert found["failed"][0]["error"] == "native: Step size is too small"
-
-
-def test_a_fallback_to_exact_mode_is_an_error(rs, monkeypatch):
-    """It would compare exact mode with itself and find no difference."""
-    monkeypatch.setattr(_fast, "_ext", None)
-    drawn = rs.Run(rs.Two(), "EPSGpair", 20.0, 1, 0)
-    with pytest.raises(UserWarning, match="running mode"):
-        rs.compare(drawn, np.arange(1.0, 20.0), 1e-3, 1e-3)
+    for x in found["failed"]:
+        assert x["error"].startswith("msoaxon: the trace")
+        assert error in x["error"]
 
 
 def test_an_unstable_rest_counts_in_every_run_of_the_cell(rs):
@@ -114,13 +132,13 @@ def test_an_unstable_rest_counts_in_every_run_of_the_cell(rs):
     assert [rs.compare(run, *limits)[0] for _ in range(2)] == [True, True]
 
 
-def test_a_difference_between_the_modes_is_measured(rs, monkeypatch):
-    """A shift of 1 mV in native mode, against a tolerance of 0.5 mV."""
+def test_a_difference_from_the_reference_is_measured(rs, monkeypatch):
+    """A shift of 1 mV, against a tolerance of 0.5 mV."""
     real = rs.msoaxon.run
 
     def run(*args, **kw):
         t, x = real(*args, **kw)
-        return t, x + (os.environ[_fast.MODE_ENV] == "native")
+        return t, x + 1
 
     monkeypatch.setattr(rs.msoaxon, "run", run)
     drawn = rs.Run(rs.Two(), "EPSGpair", 20.0, 1, 0)

@@ -4,12 +4,14 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
 import dataclasses
 import math
 import sys
 import threading
 import types
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -222,6 +224,50 @@ def check_times(
 
 # set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
 _deferred = threading.local()
+
+
+# set in rest_warnings(): this thread's registry there, or None
+_rest = threading.local()
+
+
+@contextlib.contextmanager
+def rest_warnings(registry: dict[Any, Any] | None) -> Iterator[None]:
+    """Sets how this thread's two_cpt runs issue UnstableRestWarning.
+
+    warnings.catch_warnings() would change the filters of every thread.
+
+    Args:
+        registry: Not at all if None; else with this dict in place of the
+            module's record of the warnings already shown.
+    """
+    outer = getattr(_rest, "registry", False)
+    _rest.registry = registry
+    try:
+        yield
+    finally:
+        _rest.registry = outer
+
+
+def warn_rest(message: str, level: int) -> None:
+    """Issues UnstableRestWarning at a frame above its caller's.
+
+    Args:
+        message: The warning's text.
+        level: How many frames up from here: 1 is its caller.
+    """
+    registry = getattr(_rest, "registry", False)
+    if registry is False:  # not in rest_warnings()
+        warnings.warn(message, UnstableRestWarning, stacklevel=level + 1)
+    elif registry is not None:
+        frame = sys._getframe(level)
+        warnings.warn_explicit(
+            message,
+            UnstableRestWarning,
+            frame.f_code.co_filename,
+            frame.f_lineno,
+            frame.f_globals.get("__name__", "<string>"),
+            registry,
+        )
 
 
 def warn_short_input(
@@ -458,19 +504,13 @@ def stimulus(
 
 
 def _stops(
-    dv: _solve.Rhs,
     axon_col: int,
     stop_on_spike: float | None,
     stop_when_settled: bool,
     stim_type: str,
     s: Stimulus,
 ) -> list[_solve.Event] | None:
-    """Returns the terminal events for a run: none, the spike stop, or both.
-
-    dv: the model's voltage derivatives, f(t, x) -> dV/dt for every
-    compartment (the leading entries of its right-hand side); only the
-    settled stop uses it.
-    """
+    """Returns what stops a run: nothing, the spike stop, or both stops."""
     if stop_on_spike is None:
         if stop_when_settled:
             raise ValueError("stop_when_settled needs stop_on_spike")
@@ -486,7 +526,5 @@ def _stops(
             ev_decay=None if s.events is None else s.events["decay"],
         )
         if t_off < s.t_end:
-            events.append(
-                _solve.settled_event(dv, t_off, axon_col, stop_on_spike)
-            )
+            events.append(_solve.settled_event(t_off, axon_col, stop_on_spike))
     return events

@@ -4,6 +4,7 @@ import contextvars
 import dataclasses
 import multiprocessing
 import os
+import sys
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -16,7 +17,6 @@ from msoaxon import _common, _fast
 _OURS = (
     _common.UnstableRestWarning,
     _common.ShortInputWarning,
-    _fast.DriftWarning,
 )
 
 # every module whose functions run in pool workers
@@ -82,31 +82,29 @@ def warning_filters() -> list[tuple[Any, ...]]:
 
 
 def worker_init(
-    env_mode: str | None,
-    warned: tuple[bool, bool],
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
 ) -> None:
     """Gives a new pool worker this process's module state.
 
-    The MSOAXON_MODE and DriftWarning state (_fast.inherit),
-    _dispatch.STOP_WHEN_SETTLED, which scripts/benchmark_search.py
-    toggles, and the warning filters for msoaxon's warnings, so that
+    _dispatch.STOP_WHEN_SETTLED, which scripts/benchmark_search.py toggles,
+    and the warning filters for msoaxon's warnings, so that
     warnings.simplefilter("ignore", msoaxon.UnstableRestWarning) also
     silences runs in workers: a forkserver or spawned worker would
     otherwise keep the import defaults.
 
+    It drops MSOAXON_MODE, which process_pool() has checked: a forkserver
+    worker would otherwise see, and refuse, a value from the server's start
+    that the user has unset since.
+
     Args:
-        env_mode: The parent's MSOAXON_MODE (None if unset).
-        warned: Whether the parent issued the fast and the native
-            DriftWarning (_fast.parent_state()).
         stop_when_settled: The parent's _dispatch.STOP_WHEN_SETTLED.
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
-    _fast.inherit(env_mode, warned)
+    os.environ.pop(_fast.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
     for action, message, category, module, lineno in reversed(filters):
         warnings.filterwarnings(
@@ -118,31 +116,56 @@ def worker_init(
         )
 
 
+# concurrent.futures refuses more on Windows, which cannot wait for more
+# processes at once
+_MOST_ON_WINDOWS = 61
+
+
+def _cpus() -> int:
+    """How many CPUs this process may use.
+
+    A cluster's job or a container can have fewer than the computer. The
+    environment variable PYTHON_CPU_COUNT sets it on Python 3.13 or newer.
+    """
+    if sys.version_info >= (3, 13):
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):  # not on Windows or macOS
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
 def process_pool(
     max_workers: int | None = None,
 ) -> futures.ProcessPoolExecutor:
     """Returns a ProcessPoolExecutor using pool_context().
 
     Use this for every worker pool. Workers adopt this process's
-    MSOAXON_MODE and DriftWarning state, its STOP_WHEN_SETTLED and its
-    filters for msoaxon's warnings, as they are when the pool is made
-    (worker_init): a forkserver worker would otherwise see the state of
-    the server's start.
+    STOP_WHEN_SETTLED and its filters for msoaxon's warnings, as they are
+    when the pool is made (worker_init): a forkserver worker would otherwise
+    see the state of the server's start.
 
     Args:
-        max_workers: The number of processes (default: all CPUs).
+        max_workers: The number of processes (default: all CPUs that this
+            process may use). Windows allows at most 61; more become 61.
 
     Returns:
         A concurrent.futures.ProcessPoolExecutor.
+
+    Raises:
+        ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
+    _fast.check_environment()
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
+    if max_workers is None:
+        max_workers = _cpus()
+    if sys.platform == "win32":
+        max_workers = min(max_workers, _MOST_ON_WINDOWS)
     return futures.ProcessPoolExecutor(
         max_workers=max_workers,
         mp_context=pool_context(),
         initializer=worker_init,
         initargs=(
-            *_fast.parent_state(),
             _dispatch.STOP_WHEN_SETTLED,
             warning_filters(),
         ),
@@ -239,7 +262,7 @@ def map_tasks(
         # go on raising the missing-__main__-guard error
         nested = multiprocessing.parent_process() is not None
         one = nested or _one_worker.get()
-        workers = 1 if one else os.cpu_count() or 1
+        workers = 1 if one else _cpus()
     elif workers == 1:  # asked for, so the default of fn's own calls
         token = _one_worker.set(True)
         try:

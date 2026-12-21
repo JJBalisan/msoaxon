@@ -1,8 +1,8 @@
 """Model keywords through somatic.* and threshold.binary_search (issue #40).
 
 somatic and the MATLAB-port threshold search used to take only mem=, so
-mode=, r1=/tau_est= and the rest reached the models only through the
-environment or a direct _dispatch call. Most tests here stand a fake in for
+r1=/tau_est= and the rest reached the models only through a direct _dispatch
+call. Most tests here stand a fake in for
 _dispatch and check which keywords arrive.
 """
 
@@ -23,7 +23,7 @@ GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 GOLDWYN_V0 = two.GOLDWYN_2019["v0"]
 # the Goldwyn 2019 rheobase at the default 10 mV criterion (PYTHON.md, #29)
 GOLDWYN_RHEOBASE = 2069.0
-KW = {"mode": "exact", "max_step": 0.05, "model_type": "active-full"}
+KW = {"max_step": 0.05, "model_type": "active-full"}
 
 
 def test_goldwyn_rheobase_through_the_public_api():
@@ -134,15 +134,15 @@ def test_mem_is_a_shorthand_for_model_kw_mem(seen):
 
 def test_mem_and_other_keywords_combine(seen):
     mem = multi.membrane(-68.0)
-    somatic.fires("multi", 100.0, mem=mem, model_kw={"mode": "exact"})
-    assert seen[0]["mem"] is mem and seen[0]["mode"] == "exact"
+    somatic.fires("multi", 100.0, mem=mem, model_kw={"max_step": 0.05})
+    assert seen[0]["mem"] is mem and seen[0]["max_step"] == 0.05
 
 
 def test_model_kw_is_not_modified(seen):
     mem = multi.membrane(-68.0)
-    kw = {"mode": "exact"}
+    kw = {"max_step": 0.05}
     somatic.fires("multi", 100.0, mem=mem, model_kw=kw)
-    assert kw == {"mode": "exact"}
+    assert kw == {"max_step": 0.05}
 
 
 @pytest.mark.parametrize(
@@ -193,7 +193,7 @@ def test_model_kw_distinguishes_spike_height_cache_entries():
     assert len(set(keys)) == len(keys)
     multi_keys = {
         coincidence._height_key("multi", 3, -68.0, (0.1, 0.18), v)
-        for v in ({"mode": "exact"}, {"morph": multi.LUMPED})
+        for v in ({"max_step": 0.05}, {"morph": multi.LUMPED})
     }
     assert len(multi_keys) == 2
 

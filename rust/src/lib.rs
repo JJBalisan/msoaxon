@@ -2,14 +2,14 @@
 //! 45-compartment and two-compartment models.
 //!
 //! The models themselves are in [`core`] and [`two`], re-exported from the
-//! pyo3-free `msoaxon-core` crate (`rust/msoaxon-core`, #28 D4a). This file only converts the numpy
+//! pyo3-free `msoaxon-engine` crate (`rust/msoaxon-engine`, #28 D4a). This file only converts the numpy
 //! arguments, calls the constructors and wraps the results as the
-//! `MultiRhs` and `TwoCptRhs` classes that scipy's BDF solver calls as
+//! `MultiRhs` and `TwoCptRhs` classes, called as
 //! `f(t, x)`; msoaxon builds one per `mso_axon` or `two_cpt` call. Their
-//! `integrator()` wraps [`integrate`]'s BDF integrator for
-//! `mode="native"`, where Rust runs the whole integration.
+//! `integrator()` wraps [`integrate`]'s BDF integrator,
+//! which runs the whole integration.
 
-pub use msoaxon_core::{
+pub use msoaxon_engine::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
     two_gate_h,
 };
@@ -18,8 +18,13 @@ use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArra
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, TryReserveError};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::ffi::c_ulong;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
 /// types live in other crates).
@@ -46,6 +51,147 @@ fn no_memory(n: usize) -> PyErr {
     PyMemoryError::new_err(format!(
         "Unable to allocate {mib:.3} MiB for an array of {n} floats"
     ))
+}
+
+/// How often a run asks Python for signals such as Ctrl-C (#349): asking
+/// takes the GIL, which another thread may hold for 5 ms.
+const SIGNALS_EVERY: Duration = Duration::from_millis(100);
+/// The steps between two looks at the clock, well under 1 ms of them.
+const CLOCK_EVERY: u32 = 32;
+
+/// Python's id of its main thread, the only one that handles signals; set
+/// when the module is imported.
+static MAIN: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// This thread's steps since its last look at the clock.
+    static STEPS: Cell<u32> = const { Cell::new(0) };
+    /// When this thread last asked for signals.
+    static ASKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Whether this thread is asking now, so any call is a handler's.
+    static ASKING: Cell<bool> = const { Cell::new(false) };
+    /// What the signal's handler raised, from `interrupted` to `segment_err`.
+    static RAISED: RefCell<Option<PyErr>> = const { RefCell::new(None) };
+}
+
+extern "C" {
+    /// `threading.get_ident()`, from Python's stable ABI. Needs no GIL.
+    fn PyThread_get_thread_ident() -> c_ulong;
+}
+
+/// Whether a signal's handler has raised (Ctrl-C: KeyboardInterrupt): the
+/// stop that every integrator asks before each step
+/// (`integrate::Integrator::with_stop`).
+///
+/// The steps and the clock are the thread's, not the run's, so a search of
+/// many short runs asks as often as one long run. Python is asked while the
+/// run holds its integrators, so whoever waits for one must not hold the
+/// GIL, and the handler, which may call anything here, must not wait
+/// (`Shared::lock`).
+fn interrupted() -> bool {
+    STEPS.set(STEPS.get() + 1);
+    if STEPS.get() < CLOCK_EVERY {
+        return false;
+    }
+    STEPS.set(0);
+    // SAFETY: takes nothing and only reads the thread's id
+    #[allow(clippy::useless_conversion)] // c_ulong: 32 bits on Windows, 64 elsewhere
+    let me = u64::from(unsafe { PyThread_get_thread_ident() });
+    if me != MAIN.load(Relaxed) || ASKED.get().is_some_and(|t| t.elapsed() < SIGNALS_EVERY) {
+        return false;
+    }
+    let nested = ASKING.replace(true);
+    let raised = Python::with_gil(|py| py.check_signals().err());
+    ASKING.set(nested);
+    ASKED.set(Some(Instant::now()));
+    let stop = raised.is_some();
+    RAISED.set(raised);
+    stop
+}
+
+/// A lock that this thread holds already, or that a signal's handler would
+/// have to wait for: waiting would never end.
+struct Busy;
+
+const BUSY: &str = "busy: a run on this thread is using it (a signal handler was called \
+    during that run), or another thread is and a signal handler cannot wait";
+
+impl From<Busy> for PyErr {
+    fn from(_: Busy) -> PyErr {
+        PyRuntimeError::new_err(BUSY)
+    }
+}
+
+/// A mutex that refuses a second lock by the thread that holds it. A plain
+/// one locks up there: a signal's handler, or a finalizer, runs in the middle
+/// of a run and may call this module again (#349).
+#[derive(Default)]
+struct Shared<T> {
+    data: Mutex<T>,
+    /// `this_thread()` of the holder, 0 for none.
+    holder: AtomicUsize,
+}
+
+/// A number no other living thread has, and never 0.
+fn this_thread() -> usize {
+    STEPS.with(|steps| std::ptr::from_ref(steps) as usize)
+}
+
+impl<T> Shared<T> {
+    fn new(data: T) -> Self {
+        Shared {
+            data: Mutex::new(data),
+            holder: AtomicUsize::new(0),
+        }
+    }
+
+    /// The lock, once any other thread has let go of it; without `wait`,
+    /// `Busy` instead of waiting.
+    fn lock(&self, wait: bool) -> Result<Held<'_, T>, Busy> {
+        // only this thread stores its own number, so Relaxed is enough
+        if self.holder.load(Relaxed) == this_thread() {
+            return Err(Busy);
+        }
+        let data = if wait {
+            self.data.lock().unwrap_or_else(|e| e.into_inner())
+        } else {
+            match self.data.try_lock() {
+                Ok(data) => data,
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return Err(Busy),
+            }
+        };
+        self.holder.store(this_thread(), Relaxed);
+        Ok(Held {
+            data,
+            holder: &self.holder,
+        })
+    }
+}
+
+/// A held `Shared`.
+struct Held<'a, T> {
+    data: MutexGuard<'a, T>,
+    holder: &'a AtomicUsize,
+}
+
+impl<T> Drop for Held<'_, T> {
+    fn drop(&mut self) {
+        self.holder.store(0, Relaxed); // before the mutex is let go
+    }
+}
+
+impl<T> Deref for Held<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.data
+    }
+}
+
+impl<T> DerefMut for Held<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.data
+    }
 }
 
 /// `f(t, x)` of either right-hand side, as a new array.
@@ -114,7 +260,7 @@ fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::
 }
 
 /// The right-hand side of one `mso_axon` run: f(t, x) -> dx/dt.
-#[pyclass(frozen, module = "msoaxon_fast")]
+#[pyclass(frozen, module = "msoaxon_core")]
 struct MultiRhs {
     inner: core::MultiRhs,
 }
@@ -251,15 +397,17 @@ impl MultiRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
-            inner: Mutex::new(AnyIntegrator::Multi(
-                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+            inner: Shared::new(AnyIntegrator::Multi(
+                integrate::Integrator::new(self.inner.clone())
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
             )),
         })
     }
 }
 
 /// The right-hand side of one `two_cpt` run: f(t, x) -> dx/dt.
-#[pyclass(frozen, module = "msoaxon_fast")]
+#[pyclass(frozen, module = "msoaxon_core")]
 struct TwoCptRhs {
     inner: two::TwoCptRhs,
 }
@@ -351,8 +499,10 @@ impl TwoCptRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
-            inner: Mutex::new(AnyIntegrator::Two(
-                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+            inner: Shared::new(AnyIntegrator::Two(
+                integrate::Integrator::new(self.inner.clone())
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
             )),
         })
     }
@@ -386,6 +536,7 @@ impl AnyIntegrator {
     }
 
     /// `integrate::Integrator::smallest_crossing`.
+    #[allow(clippy::too_many_arguments)]
     fn smallest_crossing(
         &mut self,
         y0: &[f64],
@@ -394,13 +545,14 @@ impl AnyIntegrator {
         events: &integrate::Events,
         prefix_peak: f64,
         search: (f64, f64, f64, f64),
+        scan: bool,
     ) -> Result<f64, searches::SearchError<integrate::RunError>> {
         match self {
             AnyIntegrator::Multi(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
             }
             AnyIntegrator::Two(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
             }
         }
     }
@@ -464,19 +616,19 @@ impl AnyIntegrator {
         }
     }
 
-    /// `integrate::Integrator::event_trial`.
-    fn event_trial(
+    /// `integrate::Integrator::event_trials`.
+    fn event_trials(
         &mut self,
-        table: &core::EventTable,
+        tables: impl IntoIterator<Item = core::EventTable>,
         y0: &[f64],
         t_end: f64,
         tols: (f64, f64, f64),
         stops: (integrate::Spike, bool),
-        prefix: impl FnOnce(f64) -> Result<Vec<f64>, integrate::RunError>,
-    ) -> Result<(bool, f64), integrate::RunError> {
+        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
-            AnyIntegrator::Multi(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
-            AnyIntegrator::Two(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Multi(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Two(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
         }
     }
 
@@ -497,25 +649,36 @@ impl AnyIntegrator {
 }
 
 /// The process's quiet-prefix cache (`Integrator.quiet_prefix`), one for
-/// every model, as `_solve._QUIET_CACHE` is.
-static QUIET: LazyLock<Mutex<quiet::QuietCache>> = LazyLock::new(Default::default);
+/// every model. Never held during a run or
+/// while Python runs, so waiting for it is short, even in a handler.
+static QUIET: LazyLock<Shared<quiet::QuietCache>> = LazyLock::new(Default::default);
 
 /// The number of prefixes in the native quiet-prefix cache.
 #[pyfunction]
-fn quiet_cache_len() -> usize {
-    QUIET.lock().unwrap_or_else(|e| e.into_inner()).len()
+fn quiet_cache_len() -> PyResult<usize> {
+    Ok(QUIET.lock(true)?.len())
 }
 
 /// Empties the native quiet-prefix cache.
 #[pyfunction]
-fn quiet_cache_clear() {
-    QUIET.lock().unwrap_or_else(|e| e.into_inner()).clear();
+fn quiet_cache_clear() -> PyResult<()> {
+    QUIET.lock(true)?.clear();
+    Ok(())
 }
 
-/// A diffsol failure on [a, b] as `_solve._segment` raises scipy's:
+/// A diffsol failure on [a, b]:
 /// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
-/// Python's float repr; any other error stays ValueError.
+/// Python's float repr; any other error stays ValueError. A run that a
+/// signal stopped raises what the signal's handler raised.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
+    if e.0 == integrate::STOPPED {
+        if let Some(raised) = RAISED.take() {
+            return raised;
+        }
+    }
+    if e.0 == BUSY {
+        return Busy.into();
+    }
     if !e.0.starts_with("diffsol:") {
         return py_err(e);
     }
@@ -559,13 +722,13 @@ type Columns = (
     Vec<f64>,
 );
 
-/// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
+/// diffsol's BDF over one `MultiRhs` or `TwoCptRhs`.
 ///
 /// diffsol keeps scratch space in `RefCell`s, so the integrator is `Send`
-/// but not `Sync`; the `Mutex` makes the class shareable as pyo3 requires.
-#[pyclass(frozen, module = "msoaxon_fast")]
+/// but not `Sync`; the lock makes the class shareable as pyo3 requires.
+#[pyclass(frozen, module = "msoaxon_core")]
 struct Integrator {
-    inner: Mutex<AnyIntegrator>,
+    inner: Shared<AnyIntegrator>,
     /// The number of voltages, the first states: the events' columns are
     /// among them. Held here so that checking them waits for no run.
     nv: usize,
@@ -576,8 +739,8 @@ impl Integrator {
     /// `_solve.integrate`'s loop in one call: solves the segments between
     /// consecutive `edges` (two or more), the first from y0 and each later
     /// one from the last state of the one before, until edges[-1] or an
-    /// event; see `integrate::Integrator::run_segments`. One segment,
-    /// `[a, b]`, is `_solve._segment`'s.
+    /// event; see `integrate::Integrator::run_segments`. `[a, b]` is
+    /// one segment.
     ///
     /// `spike` is (axon_col, factor) of `_solve.spike_event`, `settled`
     /// (t_off, axon_col, factor * SETTLED_FRACTION) of
@@ -587,7 +750,7 @@ impl Integrator {
     /// dropped; y shaped (len(t), n_states); stopped whether an event fired.
     ///
     /// Raises RuntimeError("integration failed on [a, b]: diffsol: ...")
-    /// for diffsol's failures, as `_solve._segment` does for scipy's;
+    /// for diffsol's failures;
     /// ValueError for bad arguments.
     #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike=None, settled=None))]
     #[allow(clippy::too_many_arguments)]
@@ -636,9 +799,10 @@ impl Integrator {
     /// run in Rust (`integrate::Integrator::smallest_crossing`): each probe
     /// is decide_segments(y0, edges, ...) at its amplitude, its peak folded
     /// with `prefix_peak` (the quiet prefix's, or -inf), the spike factor
-    /// the level. Returns the smallest amplitude that spikes, or inf; raises
-    /// as `smallest_crossing` and run_segments do.
-    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=1.25))]
+    /// the level. With `scan`, `_bisect.lowest_crossing` instead, which
+    /// takes no `descent`. Returns the smallest amplitude that spikes, or
+    /// inf; raises as `smallest_crossing` and run_segments do.
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=searches::DESCENT, scan=false))]
     #[allow(clippy::too_many_arguments)]
     fn smallest_crossing<'py>(
         &self,
@@ -655,14 +819,15 @@ impl Integrator {
         ceiling: f64,
         rel_tol: f64,
         descent: f64,
+        scan: bool,
     ) -> PyResult<f64> {
         let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
-            it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search)
-        });
+            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -687,11 +852,11 @@ impl Integrator {
         zoom: f64,
     ) -> PyResult<f64> {
         let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
-            it.halving(&y0, &edges, tols, &events, (max_i, zoom))
-        });
+            Ok(it.halving(&y0, &edges, tols, &events, (max_i, zoom)))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -721,13 +886,13 @@ impl Integrator {
     ) -> PyResult<Option<(f64, f64)>> {
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], Some(spike), None)?;
         let spike = events.spike.expect("given");
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let tols = (rtol, atol, max_step);
             let search = (max_delay, delay_tol);
             let (stops, pair) = ((spike, settled), (start, epsg_tau));
-            it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search)
-        });
+            Ok(it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search))
+        })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
     }
 
@@ -760,24 +925,23 @@ impl Integrator {
         if std::ptr::eq(quiet, self) {
             return Err(PyValueError::new_err("quiet must be another integrator"));
         }
-        let found = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let mut q = quiet.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let found = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
+            let mut q = quiet.held()?;
             let none = integrate::Events::default();
             let prefix = |b: f64| {
                 let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
                 Ok(run.y[run.y.len() - y0.len()..].to_vec())
             };
-            it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix)
-        });
+            Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
+        })?;
         found.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
-    /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
+    /// The stimulus-free start of a run: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
-    /// else solved and cached. `key` encodes the model settings, as
-    /// `_quiet_prefix`'s `key` does; the floats are keyed by their bits.
+    /// else solved and cached. `key` encodes the model settings; the floats are keyed by their bits.
     #[allow(clippy::too_many_arguments)]
     fn quiet_prefix<'py>(
         &self,
@@ -807,7 +971,7 @@ impl Integrator {
     /// `coincidence.trial_spikes`' runs in one call: for each table (the
     /// columns of `synaptic.event_arrays`), this "Events" run with its
     /// events, read out as decide_segments' (spiked, t_last)
-    /// (`integrate::Integrator::event_trial`).
+    /// (`integrate::Integrator::event_trials`).
     /// A trial's quiet prefix is `quiet.quiet_prefix(key, y0, b, ...)`:
     /// `quiet` is the stimulus-free run's integrator (not this one), `key`
     /// its key. `settled` is whether the runs stop when settled. Raises as
@@ -831,48 +995,56 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
-        let hits = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if std::ptr::eq(quiet.get(), self) {
+            return Err(PyValueError::new_err("quiet must be another integrator"));
+        }
+        let hits = py.allow_threads(|| -> Result<_, Busy> {
+            let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
                 Ok(run.y[run.y.len() - n..].to_vec())
             };
-            tables
+            let tables = tables
                 .into_iter()
-                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| {
-                    let table = core::EventTable {
-                        t,
-                        k,
-                        g,
-                        rise,
-                        decay,
-                        inv_peak,
-                        e_rev,
-                    };
-                    it.event_trial(&table, &y0, t_end, tols, stops, prefix)
-                })
-                .collect::<Result<Vec<_>, _>>()
-        });
+                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| core::EventTable {
+                    t,
+                    k,
+                    g,
+                    rise,
+                    decay,
+                    inv_peak,
+                    e_rev,
+                });
+            Ok(it.event_trials(tables, &y0, t_end, tols, stops, prefix))
+        })?;
         hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
     /// The number of entries in the Jacobian pattern.
     #[getter]
-    fn nnz(&self) -> usize {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
+    fn nnz(&self, py: Python<'_>) -> PyResult<usize> {
+        // without the GIL: a run holding the lock may need it (`interrupted`)
+        Ok(py.allow_threads(|| self.held().map(|it| it.nnz()))?)
     }
 
     /// Holds the run's first `n` events ("Events" only) at their peaks
     /// while the searches set the amplitude: an event source run with
     /// I = 1 whose amplitude scales only the rest. ValueError for another
     /// stimulus or more events than the run has.
-    fn hold_events(&self, n: usize) -> PyResult<()> {
-        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        it.hold_events(n).map_err(py_err)
+    fn hold_events(&self, py: Python<'_>, n: usize) -> PyResult<()> {
+        // without the GIL, as nnz
+        py.allow_threads(|| self.held().map(|mut it| it.hold_events(n)))?
+            .map_err(py_err)
     }
 }
 
 impl Integrator {
+    /// The integrator, once no other thread is using it. A handler does not
+    /// wait: that thread may itself be waiting for the interrupted run's.
+    fn held(&self) -> Result<Held<'_, AnyIntegrator>, Busy> {
+        self.inner.lock(!ASKING.get())
+    }
+
     /// quiet_prefix's run, from `QUIET` or solved and cached.
     fn cached_prefix(
         &self,
@@ -886,19 +1058,17 @@ impl Integrator {
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
             full.extend_from_slice(&v.to_le_bytes());
         }
-        let held = QUIET.lock().unwrap_or_else(|e| e.into_inner()).get(&full);
+        let busy = |_| (0.0, b, core::CoreError(BUSY.into()));
+        let held = QUIET.lock(true).map_err(busy)?.get(&full);
         if let Some(run) = held {
             return Ok(run);
         }
         let events = integrate::Events::default();
         let run = {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut it = self.held().map_err(busy)?;
             it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
         };
-        Ok(QUIET
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(full, run))
+        Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
     /// run_segments' checks and solve: see [`checked`](Self::checked).
@@ -913,9 +1083,9 @@ impl Integrator {
     ) -> PyResult<(integrate::Run, integrate::Events)> {
         let (y0, events) = self.checked(y0, edges, spike, settled)?;
         let run = py.allow_threads(|| {
-            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            it.run_segments(&y0, edges, rtol, atol, max_step, &events)
-        });
+            self.held()
+                .map(|mut it| it.run_segments(&y0, edges, rtol, atol, max_step, &events))
+        })?;
         let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
         Ok((run, events))
     }
@@ -1080,7 +1250,7 @@ fn find_spikes<'py>(
     ))
 }
 
-/// The crate's shared constants (`msoaxon_core::consts`) by their Python
+/// The crate's shared constants (`msoaxon_engine::consts`) by their Python
 /// names, so tests/test_fast.py can hold them equal to Python's.
 #[pyfunction(name = "consts")]
 fn shared_consts() -> HashMap<&'static str, f64> {
@@ -1131,7 +1301,14 @@ fn search_err(py: Python<'_>, e: searches::SearchError<PyErr>) -> PyErr {
         Invalid("descent", v) => {
             PyValueError::new_err(format!("descent must be > 1, got {}", repr(v)))
         }
-        Invalid(name, v) => PyValueError::new_err(format!("{name} must be > 0, got {}", repr(v))),
+        Invalid(name, v) => {
+            let must = match name {
+                "ceiling" => "finite or inf",
+                _ if v == f64::INFINITY => "finite",
+                _ => "> 0",
+            };
+            PyValueError::new_err(format!("{name} must be {must}, got {}", repr(v)))
+        }
         FiresWithoutInput => py
             .import("msoaxon._bisect")
             .and_then(|m| m.getattr("_check_quiet")?.call1((true,)).map(|_| ()))
@@ -1204,9 +1381,25 @@ fn smallest_crossing(
         .map_err(|e| search_err(py, e))
 }
 
+/// `searches::lowest_crossing` over a Python respond(x), for P7.
+#[pyfunction]
+fn lowest_crossing(
+    py: Python<'_>,
+    respond: &Bound<'_, PyAny>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+) -> PyResult<f64> {
+    searches::lowest_crossing(py_respond(respond), guess, ceiling, rel_tol, level)
+        .map_err(|e| search_err(py, e))
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
-fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let main = m.py().import("threading")?.call_method0("main_thread")?;
+    MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
@@ -1220,6 +1413,7 @@ fn msoaxon_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(smallest_firing, m)?)?;
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(lowest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;

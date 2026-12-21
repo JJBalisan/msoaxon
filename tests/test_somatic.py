@@ -5,9 +5,10 @@ The measurement follows Scott et al 2005's protocol.
 
 import numpy as np
 import pytest
+from scipy import interpolate
 
 import msoaxon
-from msoaxon import _fast, _solve, multi, somatic
+from msoaxon import _solve, multi, somatic
 
 DTX = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
 ARGS = ("EPSGpair", 5, 5.2, 60, 3, "active-full", 12, -68.0, 1)
@@ -88,9 +89,8 @@ TABLE = {
 }
 # Per-point tolerance [mV], from rerunning each point with the fine rerun's
 # max_step at 0.003, 0.004, 0.006 and 0.007 instead of 0.005. The spread is at
-# most 0.0001 mV in exact mode and 0.0004 mV in native (multi: 7.423, 13.311
-# and 18.046; two: 6.348, 12.882 and 17.443); the tolerance is mostly the
-# table's rounding.
+# most 0.0004 mV (multi: 7.423, 13.311 and 18.046; two: 6.348, 12.882 and
+# 17.443); the tolerance is mostly the table's rounding.
 TOLERANCE = {
     "multi": {1.5: 0.06, 2.0: 0.06, 3.0: 0.06},
     "two": {1.5: 0.06, 2.0: 0.06, 3.0: 0.06},
@@ -195,37 +195,25 @@ def test_the_spikes_start_lies_between_the_samples(step, shift):
 
 
 @pytest.mark.parametrize(
-    "mode, tol",
-    [("native", t) for t in (1e-8, 1e-9, 1e-10)]
-    + [("exact", 1e-8), ("exact", 1e-9), ("fast", 1e-8)],
+    "tol",
+    [1e-8, 1e-9, 1e-10],
 )
-def test_a_spike_start_between_two_grid_points_has_one_amplitude(mode, tol):
+def test_a_spike_start_between_two_grid_points_has_one_amplitude(tol):
     """Dendrites at the soma's density, 2x rheobase: 26.1 or 25.8 mV before.
 
     d2V/dt2 peaks midway between two points of the 1 us grid, 0.31 mV apart.
     25.936 mV is the value at a tolerance of 1e-11 and steps of 0.5 us.
     """
-    if mode != "exact" and not _fast.available():
-        pytest.skip("needs the msoaxon-fast extension")
-    kw = {
-        "morph": multi.with_dendrites(conserve_totals=False),
-        "mode": mode,
-        "tol": tol,
-    }
+    kw = {"morph": multi.with_dendrites(conserve_totals=False), "tol": tol}
     r = somatic.spike_amplitude("multi", 2 * 2057.3684, model_kw=kw)
     assert r["amplitude"] == pytest.approx(25.936, abs=0.002)
 
 
-@pytest.mark.parametrize("mode", ["native", "exact"])
 @pytest.mark.parametrize(
     "model, tol, amp", [("multi", 1e-5, 18164.0), ("two", 1e-4, 18002.3965)]
 )
-def test_a_spike_starts_inside_the_search_window(
-    monkeypatch, model, tol, amp, mode
-):
+def test_a_spike_starts_inside_the_search_window(monkeypatch, model, tol, amp):
     """At these tolerances the polynomial peaks before it, by under 1 us."""
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the msoaxon-fast extension")
     placed = []
     real = somatic._sharpest
 
@@ -235,14 +223,13 @@ def test_a_spike_starts_inside_the_search_window(
         return real(*args)
 
     monkeypatch.setattr(somatic, "_sharpest", spy)
-    kw = {"tol": tol, "mode": mode}
-    r = somatic.spike_amplitude(model, amp, model_kw=kw)
+    r = somatic.spike_amplitude(model, amp, model_kw={"tol": tol})
     ((near, opens, at),) = placed
     assert at < opens == pytest.approx(5.15)  # else this tests nothing
     assert r["distinct"]
     assert r["t_inflection"] == near
     t, x = r["trace"]
-    v = somatic.interpolate.CubicSpline(*_after_onset(t, x[:, 0]))(near)
+    v = interpolate.CubicSpline(*_after_onset(t, x[:, 0]))(near)
     assert r["v_inflection"] == pytest.approx(v, abs=1e-9)
     peak = r["peak_above_rest"] - 68.0
     assert r["amplitude"] == pytest.approx(peak - v, abs=1e-9)

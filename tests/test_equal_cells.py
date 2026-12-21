@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from scipy import sparse
 
-from msoaxon import Multi, _fast, _solve, coincidence, models, multi
+from msoaxon import Multi, _solve, coincidence, models, multi
 
 # every builder argument, at a value that is not its default
 AXON = {
@@ -264,17 +264,6 @@ def test_the_leak_of_another_rest_is_not_served_from_the_cache(
     np.testing.assert_array_equal(run(balanced), want)
 
 
-MODES = ["exact"] + [
-    pytest.param(
-        mode,
-        marks=pytest.mark.skipif(
-            not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
-        ),
-    )
-    for mode in ("fast", "native")
-]
-
-
 def leakier_copy(kind):
     """(the mso_axon keyword, a cell, a copy of it that kept its key)."""
     if kind == "morph":
@@ -287,17 +276,15 @@ def leakier_copy(kind):
     return cell, copied
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("kind", ["morph", "mem"])
 def test_a_copy_that_kept_its_key_gets_its_own_pre_stimulus_run(
-    fresh_quiet_cache, kind, mode
+    fresh_quiet_cache, kind
 ):
     """It was given the original's, up to 0.24 mV off (#294)."""
 
     def run(x):
         return multi.mso_axon(
             *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
-            mode=mode,
             **{kind: x},
         )
 
@@ -338,17 +325,15 @@ H_SETTINGS = {
 }
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("setting", H_SETTINGS)
 def test_a_copy_with_other_h_settings_gets_its_own_pre_stimulus_run(
-    fresh_quiet_cache, setting, mode
+    fresh_quiet_cache, setting
 ):
     """All but the settings is equal: the key and the starting state too."""
 
     def run(x):
         return multi.mso_axon(
             *("step", 5, 15, 3000, 3, "active-full", 20, -68.0, 1),
-            mode=mode,
             mem=x,
         )
 
@@ -366,9 +351,8 @@ def test_a_copy_with_other_h_settings_gets_its_own_pre_stimulus_run(
     assert _solve.quiet_cache_len() == 2
 
 
-@pytest.mark.parametrize("mode", MODES)
 def test_equal_cells_built_separately_share_a_pre_stimulus_run(
-    fresh_quiet_cache, mode
+    fresh_quiet_cache,
 ):
     for _ in range(2):
         morph = multi.with_dendrites()
@@ -379,7 +363,6 @@ def test_equal_cells_built_separately_share_a_pre_stimulus_run(
         ):
             multi.mso_axon(
                 *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
-                mode=mode,
                 **kw,
             )
             assert _solve.quiet_cache_len() == 1
@@ -484,10 +467,9 @@ CHANGED = {
 }
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("build", CHANGED.values(), ids=CHANGED)
 def test_a_bundle_changed_after_a_run_gets_fresh_results(
-    fresh_quiet_cache, monkeypatch, build, mode
+    fresh_quiet_cache, monkeypatch, build
 ):
     """The caches go by the contents at the time of the run."""
     monkeypatch.setattr(coincidence, "_HEIGHTS", {})
@@ -497,14 +479,11 @@ def test_a_bundle_changed_after_a_run_gets_fresh_results(
     def run():
         return multi.mso_axon(
             *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
-            mode=mode,
             **kw,
         )
 
     def key():
-        return coincidence._height_key(
-            "multi", 3, -68.0, (0.1, 0.18), {**kw, "mode": mode}
-        )
+        return coincidence._height_key("multi", 3, -68.0, (0.1, 0.18), kw)
 
     before, old_key = run(), key()
     change()
@@ -632,14 +611,12 @@ class Label(str):
     __hash__ = None
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_subclass_still_runs(fresh_quiet_cache, mode):
+def test_a_subclass_still_runs(fresh_quiet_cache):
     """Its extra fields, its labels and its == are its own business."""
 
     def run(**kw):
         return multi.mso_axon(
             *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1),
-            mode=mode,
             **kw,
         )
 
@@ -656,16 +633,15 @@ def test_a_subclass_still_runs(fresh_quiet_cache, mode):
             np.testing.assert_array_equal(got, expected)
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("form", ["coo", "csr", "lil"])
-def test_a_jac_in_another_format_still_runs(fresh_quiet_cache, form, mode):
+def test_a_jac_in_another_format_still_runs(fresh_quiet_cache, form):
     cell = dataclasses.replace(
         multi.LUMPED, jac=multi.LUMPED.jac.asformat(form)
     )
     args = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
-    want = multi.mso_axon(*args, mode=mode)
+    want = multi.mso_axon(*args)
     for got, expected in zip(
-        multi.mso_axon(*args, mode=mode, morph=cell), want, strict=True
+        multi.mso_axon(*args, morph=cell), want, strict=True
     ):
         np.testing.assert_array_equal(got, expected)
     assert multi._contents(cell, jac=True) == multi._contents(
@@ -688,7 +664,6 @@ def test_a_pattern_and_its_transpose_differ():
 def test_the_stability_verdict_counts_the_jac(monkeypatch):
     """rest_jacobian reads it."""
     monkeypatch.setattr(multi, "_STABILITY", {})
-    monkeypatch.setattr(multi, "_STABILITY_OF", {})
     asked = []
     monkeypatch.setattr(
         multi, "_instability", lambda mem, *_: asked.append(mem)

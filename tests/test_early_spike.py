@@ -13,7 +13,6 @@ import pytest
 from msoaxon import (
     _bisect,
     _fast,
-    _solve,
     coincidence,
     models,
     multi,
@@ -23,24 +22,12 @@ from msoaxon import (
     threshold,
 )
 
-MODES = [
-    "exact",
-    *(
-        pytest.param(
-            mode,
-            marks=pytest.mark.skipif(
-                not _fast.available(), reason="needs the fast extra"
-            ),
-        )
-        for mode in ("fast", "native")
-    ),
-]
 # the case of #280: axon - soma reaches 108.7 mV at 1 ms, the input is at 5
 EARLY = models.Multi(v0=-63.0, node=10, model_type="active-sodium")
 # no KLT, rest not rebalanced: 34.7 mV at 1 ms (what the hint warns of)
 NO_KLT = {"soma_klt_scale": 0.0, "ais_klt_scale": 0.0}
 # a fixed pair, and a source that is no synaptic.PairSource: searched from
-# Python in every mode
+# Python
 EVENTS = (synaptic.Event(5.0, 1, 1.0), synaptic.Event(5.1, 1, 1.0))
 
 
@@ -83,12 +70,8 @@ SEARCHES = {
 }
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("name", SEARCHES)
-def test_a_search_raises_if_the_cell_fires_before_the_input(
-    name, mode, monkeypatch
-):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_a_search_raises_if_the_cell_fires_before_the_input(name):
     with pytest.raises(
         _bisect.FiresWithoutInputError,
         match=r"before the input starts, at t = 5 ms, axon - soma has already "
@@ -97,19 +80,15 @@ def test_a_search_raises_if_the_cell_fires_before_the_input(
         SEARCHES[name](EARLY)
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_the_halving_search_raises_too(mode, monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_the_halving_search_raises_too():
     kw = {"mem": multi.membrane(-68.0, **NO_KLT)}
     task = ("multi", "EPSGpair", 1, 3, 10.0, 150.0, 1.0, 0.04, kw)
     with pytest.raises(_bisect.FiresWithoutInputError, match="at t = 5 ms"):
         threshold._point(task)
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_single_runs_and_trials_do_not_raise(mode, monkeypatch):
+def test_single_runs_and_trials_do_not_raise():
     """They report the run: no spike after the onset, and the peak it had."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     cell = models.Multi(v0=-55.0)  # 6.5 mV before the input
     got = somatic.step_response(cell, 0.0, criterion=6.0)
     assert not got.spiked
@@ -124,10 +103,8 @@ def test_single_runs_and_trials_do_not_raise(mode, monkeypatch):
     assert not hits.any()
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_the_criterion_decides_what_counts_as_an_early_spike(mode, monkeypatch):
+def test_the_criterion_decides_what_counts_as_an_early_spike():
     """The default cell settles by a fraction of a mV, as any other may."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     cell = models.Multi(v0=-55.0)  # 6.5 mV before the input
     assert np.isfinite(coincidence.coincident_threshold(cell, rel_tol=0.01))
     with pytest.raises(_bisect.FiresWithoutInputError, match="reached 6.5"):
@@ -135,35 +112,28 @@ def test_the_criterion_decides_what_counts_as_an_early_spike(mode, monkeypatch):
 
 
 @pytest.mark.parametrize("events", [None, synaptic.PairSource()])
-@pytest.mark.parametrize("mode", MODES)
-def test_the_cell_is_checked_once_not_per_probe(mode, events, monkeypatch):
+def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     checks, prefixes = [], []
-    check, prefix = _bisect.check_quiet_prefix, _solve._quiet_prefix
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+    check, prefix = _bisect.check_quiet_prefix, _fast.Native.quiet_prefix
     monkeypatch.setattr(
         _bisect,
         "check_quiet_prefix",
         lambda *a: (checks.append(a), check(*a))[1],
     )
     monkeypatch.setattr(
-        _solve,
-        "_quiet_prefix",
+        _fast.Native,
+        "quiet_prefix",
         lambda *a: (prefixes.append(1), prefix(*a))[1],
     )
     coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
     assert checks[0][1:] == (10.0, 5.0)
-    if mode == "native":  # no probe comes back to Python
-        assert len(prefixes) == 1
+    assert len(prefixes) == 1  # no probe comes back to Python
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("search", ["threshold", "rheobase"])
-def test_a_source_is_asked_only_for_the_searchs_amplitudes(
-    search, mode, monkeypatch
-):
+def test_a_source_is_asked_only_for_the_searchs_amplitudes(search):
     """Not for an amplitude of 1, which this source refuses."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     asked = []
 
     def source(delay, amp):  # noqa: ARG001
@@ -190,11 +160,9 @@ def _late(delay, amp):  # noqa: ARG001
     return (synaptic.Event(0.0 if amp == 1 or amp > 100 else 5.0, 1, amp),)
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("guess", [50.0, 150.0])
-def test_every_onset_a_search_meets_is_checked(guess, mode, monkeypatch):
+def test_every_onset_a_search_meets_is_checked(guess):
     """The first probe at 150 nS has no stretch; a later one has."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     cell = models.Multi(membrane=NO_KLT)
     for search in (
         lambda: coincidence.coincident_threshold(
@@ -206,10 +174,8 @@ def test_every_onset_a_search_meets_is_checked(guess, mode, monkeypatch):
             search()
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_window_checks_each_delays_onset(mode, monkeypatch):
+def test_a_window_checks_each_delays_onset():
     """The edges were nan: the cell fires before delay 0, not before -0.5."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     with pytest.raises(_bisect.FiresWithoutInputError, match="at t = 1 ms"):
         coincidence.coincidence_window_edges(
             EARLY,
@@ -231,17 +197,15 @@ def test_the_error_survives_a_worker_process():
     _bisect.check_quiet_prefix(-np.inf, 10.0, 5.0)  # no stretch to look at
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_delay_only_the_grid_tries_is_checked(mode, monkeypatch):
+def test_a_delay_only_the_grid_tries_is_checked(monkeypatch):
     """lowest_threshold's extra probes skipped the check (#300)."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
 
     def events(delay, amp):
         if delay == 0.5:  # late and tiny: only the cell's own spike is left
             return (synaptic.Event(5.0, 1, amp * 1e-3),)
         return (synaptic.ipsg(0.0, 100.0, 3), synaptic.Event(5.0, 1, amp))
 
-    # a threshold for every delay: only the probes run (exact mode is slow)
+    # a threshold for every delay: only the probes run
     monkeypatch.setattr(coincidence, "threshold", lambda *a, **kw: 106.3)
     monkeypatch.setattr(coincidence, "GRID_DELAYS", 3)
     with pytest.raises(_bisect.FiresWithoutInputError):

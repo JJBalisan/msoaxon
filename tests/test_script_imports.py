@@ -37,7 +37,9 @@ PROBE = (
         "axon_geometry.py",
         "jing_deprivation.py",
         "kv7_deprivation.py",
+        "checked_run.py",
         "random_sweep.py",
+        "text_numbers.py",
     ],
 )
 def test_analysis_scripts_import_without_matplotlib(script):
@@ -61,7 +63,7 @@ def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
     for name in limits:
         monkeypatch.delenv(name, raising=False)
     # what a shell may hold that would change a script's results
-    monkeypatch.setenv("MSOAXON_MODE", "fast")
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
     bare = {"MPLBACKEND": "Agg", "PATH": ""}
     assert script_env.script_env() == bare  # as on CI, which sets no limit

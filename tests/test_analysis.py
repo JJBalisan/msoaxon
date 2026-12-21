@@ -12,7 +12,6 @@ import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
-    _fast,
     _parallel,
     _solve,
     coincidence,
@@ -121,11 +120,7 @@ def test_sine_sweep_point_regression():
         "sine", 1, 3, 30, 15000, workers=1, rounded=False
     )
     assert multi == pytest.approx([11054.0771484375], rel=2e-4)
-    # two steps of that search apart in native and exact, so one pin each
-    want = {"native": 11563.1103515625}.get(
-        _fast.effective(None), 11559.4482421875
-    )
-    assert two == pytest.approx([want], rel=2e-4)
+    assert two == pytest.approx([11563.1103515625], rel=2e-4)
 
 
 # --- coincidence trials (coincidence.py) --------------------------------------
@@ -200,26 +195,18 @@ def test_bilateral_at_one_site_is_an_epsg_pair():
     )
 
 
-def test_solver_failure_is_reported():
-    with pytest.raises(RuntimeError, match="integration failed"):
-        _solve.integrate(
-            lambda t, y: y**2, [1.0], 2.0, [], 1e-6, 1e-6, 0.1
-        )  # blows up at t = 1
+def test_the_quiet_cache_is_bounded(fresh_quiet_cache):
+    """Rust's, by rests that differ; the oldest goes first (quiet.rs too)."""
+    size = _solve._QUIET_CACHE_SIZE  # Rust's too (consts.rs)
 
+    def solved(i):
+        before = _solve.quiet_cache_len()
+        two.two_cpt("EPSG", 1, 2, 9.0, 3, "passive", 2, -68.0 - i / 100, 1)
+        return _solve.quiet_cache_len() - before
 
-def test_quiet_cache_is_bounded(fresh_quiet_cache):
-    rhs = lambda t, y: -y  # noqa: E731
-    n = _solve._QUIET_CACHE_SIZE + 5
-    for i in range(n):
-        _solve.integrate(
-            rhs, [1.0], 2.0, [1.0], 1e-6, 1e-6, 0.5, quiet=(("test", i), rhs)
-        )
-    assert _solve.quiet_cache_len() == _solve._QUIET_CACHE_SIZE
-    keys = [k[0] for k in _solve._QUIET_CACHE]
-    assert ("test", 0) not in keys and (
-        "test",
-        n - 1,
-    ) in keys  # oldest out first
+    assert [solved(i) for i in range(size)] == [1] * size
+    assert solved(size) == 0  # full
+    assert _solve.quiet_cache_len() == size
 
 
 def test_remaining_argument_errors():
@@ -255,26 +242,21 @@ def test_spike_amplitude_trace_is_the_measured_run():
 
 def test_passive_step_matches_the_dendrites_table():
     # PYTHON.md / figures/dendrites: lumped model, rest-rebalanced, 2.4 / 4.7
-    # MOhm. Pinned on the reference: the response is a microvolt difference
-    # of two runs, so another integrator's steps (mode="native") move
-    # rin_peak by ~1e-3, past these digits though not the table's
-
-    r = measure.passive_step(
-        "multi", mem=multi.membrane(-68.0, rebalance_rest=True), mode="exact"
-    )
-    assert np.isclose(r["rin_steady"], 2.4307, rtol=1e-4)
-    assert np.isclose(r["rin_peak"], 4.6815, rtol=1e-4)
+    # MOhm. passive_step reads a microvolt difference of two runs on straight
+    # lines between the solver's steps, which at the default tol cost 0.2% of
+    # rin_peak. tests/reference with scipy's own interpolation gives 2.43090,
+    # 4.68668 and 0.11910 at tol=1e-12
+    mem = multi.membrane(-68.0, rebalance_rest=True)
+    r = measure.passive_step("multi", mem=mem, tol=1e-12)
+    assert np.isclose(r["rin_steady"], 2.4309, rtol=1e-4)
+    assert np.isclose(r["rin_peak"], 4.6867, rtol=1e-4)
     assert np.isclose(r["tau"], 0.1191, atol=1e-4)
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
-)
-def test_passive_step_matches_the_dendrites_table_in_native_mode():
-    # the default mode's counterpart: the same values to 1e-2, and the
-    # table's one decimal exactly
+def test_passive_step_matches_the_dendrites_table_at_the_default_tol():
+    # the same values to 1e-2, and the table's one decimal exactly
     r = measure.passive_step(
-        "multi", mem=multi.membrane(-68.0, rebalance_rest=True), mode="native"
+        "multi", mem=multi.membrane(-68.0, rebalance_rest=True)
     )
     for key, want in (
         ("rin_steady", 2.4307),
@@ -509,7 +491,7 @@ def test_epsg_pair_with_the_second_onset_80_ms_later_runs(model):
     # waveform is evaluated 80 ms before its own onset until then
     args = ("EPSGpair", 5, 85, 1.0, 3, "passive", 90, -68.0, 1)
     if model == "multi":
-        t, y = msoaxon.mso_axon(*args, mode="exact")
+        t, y = msoaxon.mso_axon(*args)
     else:
         t, y = msoaxon.two_cpt(*args)
     assert t[-1] == 90

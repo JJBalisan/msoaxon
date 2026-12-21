@@ -10,7 +10,6 @@ import pytest
 from msoaxon import (
     _bisect,
     _dispatch,
-    _fast,
     coincidence,
     multi,
     somatic,
@@ -176,23 +175,6 @@ def test_height_key_follows_the_configuration_not_the_object():
     assert len({a, *others}) == len(others) + 1
 
 
-@pytest.mark.parametrize("model", ["two", "multi"])
-def test_height_key_follows_the_effective_mode(model, monkeypatch):
-    # only effective() reads _ext here, so this runs without the extension too
-    tau = (0.1, 0.18)
-    monkeypatch.setattr(_fast, "_ext", object())
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    exact = coincidence._height_key(model, 3, -68.0, tau, {})
-    assert exact == coincidence._height_key(
-        model, 3, -68.0, tau, {"mode": "exact"}
-    )
-    monkeypatch.setenv(_fast.MODE_ENV, "fast")
-    assert exact != coincidence._height_key(model, 3, -68.0, tau, {})
-    # asked for fast with no extension: the runs are exact, so the key is too
-    monkeypatch.setattr(_fast, "_ext", None)
-    assert exact == coincidence._height_key(model, 3, -68.0, tau, {})
-
-
 def test_height_key_rejects_settings_it_cannot_name():
     with pytest.raises(TypeError, match="weights"):
         coincidence._height_key("two", 3, -68.0, (0.1, 0.18), {"weights": []})
@@ -248,7 +230,7 @@ def test_relative_criterion_on_the_45_compartment_model():
 
 # PYTHON.md "Spike criterion": what the searches of the criterion table cost,
 # as simulations through _dispatch.run_model (the count
-# scripts/benchmark_search.py reports), in exact mode, at the 10 mV default
+# scripts/benchmark_search.py reports), at the 10 mV default
 # and at 50% of the spike height: (coincident threshold, 3% window, rheobase),
 # and the spike height's own runs. The 45-compartment counts (9; 10, 14, 10
 # and 12, 11, 12) are documented only: they take minutes here.
@@ -262,14 +244,19 @@ RUNS = {
 @pytest.mark.parametrize("config", sorted(RUNS))
 def test_search_run_counts_at_both_criteria(monkeypatch, config):
     v0 = -68.0 if config == "two" else two.GOLDWYN_2019["v0"]
-    kw = {"mode": "exact", **(GOLDWYN_KW if config == "goldwyn" else {})}
+    kw = GOLDWYN_KW if config == "goldwyn" else {}
     counts = []
     run_model = _dispatch.run_model
 
     def counted(*args, **kwargs):
-        # the cell's one check before a search (#280) is no run
-        counts[-1] += kwargs.get("_decide") != "search"
-        return run_model(*args, **kwargs)
+        out = run_model(*args, **kwargs)
+        if kwargs.get("_decide") == "search":
+            # The cell's one check before a search (#280) is no run. None:
+            # search from Python, where the runs can be counted (the crate
+            # makes the same probes, test_searches.py).
+            return None
+        counts[-1] += 1
+        return out
 
     monkeypatch.setattr(_dispatch, "run_model", counted)
 

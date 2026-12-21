@@ -3,8 +3,16 @@
 import dataclasses
 import math
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import (
+    assert_same_run,
+    multi_rates,
+    multi_reference,
+    two_rates,
+    two_reference,
+)
 
 import msoaxon
 from msoaxon import (
@@ -18,9 +26,8 @@ from msoaxon import (
 )
 
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-fast extension"
+    not _fast.available(), reason="needs the msoaxon-core extension"
 )
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
 H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
 PRESETS = (*H, "NABEL_2019_KHT")
@@ -74,11 +81,11 @@ def test_h_gate_follows_the_published_curve(name):
             (a_inf[name](v) - 0.25) / _tau_a(name, v)
             for a_inf in (A_INF, A_INF_AXON)
         )
-        d = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
+        d = multi_rates(0.0, _state(mem, v, 0.25), *_multi_args(mem))
         want = [soma] + [axon] * 44
         np.testing.assert_allclose(d[-multi.N :], want, rtol=1e-12)
         x = [v, v, *[0.25] * (two.initial_state(P).size - 2)]
-        got = two._rhs(0.0, np.array(x), P, "none", none)[-2:]
+        got = two_rates(0.0, np.array(x), P, "none", none)[-2:]
         np.testing.assert_allclose(got, [soma, axon], rtol=1e-12)
 
 
@@ -94,27 +101,20 @@ def test_kht_follows_nabel():
     for v in V:
         rate = (_x_inf(v) - 0.25) / 0.8
         x = _state(mem, v, 0.25)
-        d = multi._rhs(0.0, x, *_multi_args(mem))
+        d = multi_rates(0.0, x, *_multi_args(mem))
         np.testing.assert_allclose(d[3 * multi.N : 4 * multi.N], rate)
         # against the default's g p (V - E_K), with the same leak
         lk = dataclasses.replace(old, vlk=mem.vlk)
-        dv = d[0] - multi._rhs(0.0, x, *_multi_args(lk))[0]
+        dv = d[0] - multi_rates(0.0, x, *_multi_args(lk))[0]
         want = (0.1 * 0.25 - 0.005449 * 0.25**2) * (v + 90) / multi.CAP[0]
         assert dv == pytest.approx(want, rel=1e-6)
         x = np.array([v, v, *[0.25] * 12])
-        d = np.array(two._rhs(0.0, x, P, "none", none))
+        d = np.array(two_rates(0.0, x, P, "none", none))
         np.testing.assert_allclose(d[[8, 13]], rate)
         off = dataclasses.replace(P, gKHT=0.0, IKHT0=0.0)
-        soma = (d[0] - two._rhs(0.0, x, off, "none", none)[0]) * P.cap1
+        soma = (d[0] - two_rates(0.0, x, off, "none", none)[0]) * P.cap1
         want = P.IKHT0 - 20 * 0.0625 * (v + 90)
         assert soma == pytest.approx(want, rel=1e-6, abs=1e-6)
-        # the settled stop's copy of the voltage rows
-        assert two._dv(0.0, x, P, "none", none) == list(d[:2])
-        dv = multi._dv(
-            0.0, _state(mem, v, 0.25), "none", None, 1, mem, mem.morph
-        )
-        full = multi._rhs(0.0, _state(mem, v, 0.25), *_multi_args(mem))
-        np.testing.assert_array_equal(dv, full[: multi.N])
 
 
 def test_two_kht_default_is_still_its_share_of_the_resting_conductance():
@@ -175,7 +175,7 @@ def test_kht_tau_follows_the_temperature():
     mem = multi.membrane(
         REST, temperature=25.0, q10=3.0, **multi.NABEL_2019_KHT
     )
-    d = multi._rhs(0.0, _state(mem, -44.9, 0.1), *_multi_args(mem))
+    d = multi_rates(0.0, _state(mem, -44.9, 0.1), *_multi_args(mem))
     assert d[3 * multi.N] == pytest.approx(0.4 / (0.8 * 3), rel=1e-12)
 
 
@@ -229,7 +229,7 @@ def test_multi_preset_holds_the_rest_it_is_rebalanced_to(name, v0):
     mem = multi.membrane(v0, **getattr(multi, name))
     x = multi.initial_state(mem.morph, mem, v0)
     assert x[0] == v0
-    quiet = multi._rhs(0.0, x, *_multi_args(mem))
+    quiet = multi_rates(0.0, x, *_multi_args(mem))
     assert np.abs(quiet).max() < multi._REST_RESIDUAL
     if name in H:
         assert x[6 * multi.N] == pytest.approx(A_INF[name](v0), rel=1e-12)
@@ -315,13 +315,13 @@ def test_two_gating_alone_keeps_the_resting_h_conductance(name):
 def test_two_preset_holds_rest(name):
     P = two.get_params(REST, 3, 1, "active-full", **getattr(two, name))
     none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
-    d = two._rhs(0.0, two.initial_state(P), P, "none", none)
+    d = two_rates(0.0, two.initial_state(P), P, "none", none)
     assert np.abs(d).max() < 1e-9
 
 
 @needs_ext
 @pytest.mark.parametrize("name", PRESETS)
-def test_rust_right_hand_sides_match_numpy(name):
+def test_the_rates_are_the_references(name):
     rng = np.random.default_rng(246)
     mem = multi.membrane(REST, **getattr(multi, name))
     args = _multi_args(mem, "EPSGpair")
@@ -329,8 +329,9 @@ def test_rust_right_hand_sides_match_numpy(name):
     P = two.get_params(
         REST, 3, 1, "active-full", gKHT2=3.0, **getattr(two, name)
     )
-    s = args[1]
-    fast2 = _fast._build_two("EPSGpair", s, P)
+    fast2 = _fast._build_two("EPSGpair", args[1], P)
+    pair = ("EPSGpair", 5.0, 5.2, 60.0, 12.0, synaptic.SynParams())
+    want, want2 = multi_reference(pair, mem), two_reference(pair, P)
     for _ in range(5):
         x = np.concatenate(
             [
@@ -339,13 +340,13 @@ def test_rust_right_hand_sides_match_numpy(name):
             ]
         )
         np.testing.assert_allclose(
-            fast(5.1, x), multi._rhs(5.1, x, *args), rtol=1e-9, atol=1e-12
+            fast(5.1, x), want(5.1, x), rtol=1e-9, atol=1e-12
         )
         n = two.initial_state(P).size
         x = np.concatenate([rng.uniform(-100, 30, 2), rng.uniform(0, 1, n - 2)])
         np.testing.assert_allclose(
             fast2(5.1, x),
-            two._rhs(5.1, x, P, "EPSGpair", s),
+            want2(5.1, x),
             rtol=1e-9,
             atol=1e-12,
         )
@@ -354,22 +355,19 @@ def test_rust_right_hand_sides_match_numpy(name):
 @needs_ext
 @pytest.mark.parametrize("name", PRESETS)
 @pytest.mark.parametrize("model", [multi, two])
-def test_native_and_fast_runs_match_exact(model, name):
+def test_a_run_matches_the_reference(model, name):
     """Within the golden traces' tolerance, through a spike."""
     preset = getattr(model, name)
-    args = ("EPSGpair", 5, 5.2, 120.0, 3, "active-full", 15, REST, 1)
     if model is multi:
-        run, kw = multi.mso_axon, {"mem": multi.membrane(REST, **preset)}
+        cell = msoaxon.Multi(REST, membrane=preset)
     else:
-        run, kw = two.two_cpt, preset
+        cell = msoaxon.Two(REST, params=preset)
+    pair = ("EPSGpair", 5, 5.2, 120.0)
+    want = against_reference.run(cell, *pair, 15)
     grid = np.linspace(0, 15, 301)
-    te, xe = run(*args, mode="exact", **kw)
-    want = np.interp(grid, te, xe[:, 0])
-    assert want.max() > REST + 10
-    for mode in ("fast", "native"):
-        t, x = run(*args, mode=mode, **kw)
-        got = np.interp(grid, t, x[:, 0])
-        np.testing.assert_allclose(got, want, rtol=1e-4, atol=5e-3)
+    assert np.interp(grid, want[0], want[1][:, 0]).max() > REST + 10
+    got = msoaxon.run(cell, *pair, 15)
+    assert_same_run(got, want, [0], grid)
 
 
 KNOBS = {

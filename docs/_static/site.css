@@ -1,0 +1,36 @@
+/* Wide tables scroll inside their own box, so that the page itself does not
+   (PYTHON.md's tables have up to nine columns); the first column stays
+   readable on a phone. */
+.table-wrapper,
+article table.docutils,
+article table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+article table td,
+article table th {
+  min-width: 5em;
+}
+
+/* equations scroll as well, and code does not break the page */
+.math,
+div.math {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+article pre {
+  overflow-x: auto;
+}
+
+@media (max-width: 40em) {
+  article table td,
+  article table th {
+    min-width: 4em;
+    font-size: 0.9em;
+  }
+}

@@ -1,6 +1,6 @@
 name: wheels (main)
 
-# The five msoaxon-fast wheels on a push to main that changes what they are built
+# The five msoaxon-core wheels on a push to main that changes what they are built
 # from, kept as artifacts of the run. Nightly builds them whatever changed.
 # Apart from wheels.yml, the release's workflow, so that the rules for main
 # cannot touch a tag: a job that is skipped there would skip the release too.
