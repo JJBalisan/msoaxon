@@ -118,3 +118,16 @@ def test_a_setting_s_array_is_a_copy_of_its_own():
     mem = multi.membrane(-68.0, ih_axon_curve=curve)
     kept = dict(mem.settings)["ih_axon_curve"]
     assert kept.base is not raw and not kept.flags.writeable
+
+
+def test_an_array_of_objects_is_taken_as_a_tuple():
+    pair = C.IH_TWO_GATE_KHURANA_2011
+    given = np.array([pair[0], (x for x in pair[1]), pair[2]], dtype=object)
+    mem = multi.membrane(-68.0, ih_two_gate=given)
+    assert mem.fits == multi.membrane(-68.0, ih_two_gate=pair).fits
+    assert dict(mem.settings)["ih_two_gate"] == (
+        pair[0],
+        tuple(pair[1]),
+        tuple(pair[2]),
+    )
+    pickle.dumps(mem)
