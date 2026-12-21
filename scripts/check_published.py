@@ -129,6 +129,70 @@ Row = list[Value]
 Results = dict[str, Any]  # a run's name -> its JSON
 
 
+PROVENANCE = "provenance.json"  # beside each run's results
+
+
+def git(*args: str) -> str | None:
+    """What a git command in the repository prints, or None if it fails."""
+    try:
+        return subprocess.run(  # noqa: S603
+            ["git", *args],  # noqa: S607
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def run_provenance(mode: str) -> dict[str, Any]:
+    """Where a run is from; written beside the results of each run.
+
+    That is the mode asked for and the one it got, the commit (and the commit
+    of main that it contains), a dirty tree, the platform and the versions.
+    """
+    return {
+        "mode": mode,
+        "effective": _fast.effective(mode),
+        "commit": git("rev-parse", "HEAD"),
+        "main": git("merge-base", "HEAD", "origin/main"),
+        "dirty": bool(git("status", "--porcelain")),
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "versions": {
+            p: importlib.metadata.version(p)
+            for p in ("msoaxon", "numpy", "scipy")
+        },
+    }
+
+
+def read_provenance(out: pathlib.Path, name: str) -> dict[str, Any] | None:
+    """What run_scripts saved beside the results of a run; None if absent."""
+    try:
+        found = json.loads((out / name / PROVENANCE).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def wrong_modes(
+    out: pathlib.Path, names: Iterable[str], mode: str
+) -> list[str]:
+    """The runs whose own provenance does not say that they got this mode.
+
+    No provenance is wrong too: nothing is assumed.
+    """
+    bad = []
+    for name in names:
+        saved = read_provenance(out, name)
+        if saved is None:
+            bad.append(f"{name} (no {PROVENANCE})")
+        elif (saved.get("mode"), saved.get("effective")) != (mode, mode):
+            bad.append(f"{name} ({saved.get('effective')})")
+    return bad
+
+
 def run_scripts(
     out: pathlib.Path, names: Iterable[str], mode: str = "native"
 ) -> list[str]:
@@ -146,8 +210,9 @@ def run_scripts(
         script, *args = SCRIPTS[name]
         option = {"initiation_site": "--json", "benchmark_search": "--out"}
         target = out / name
+        target.mkdir(parents=True, exist_ok=True)
+        (target / PROVENANCE).unlink(missing_ok=True)  # none of an older run
         if name == "initiation_site":
-            target.mkdir(exist_ok=True)
             target /= "initiation_site.json"
         cmd = [sys.executable, str(REPO / "scripts" / script), *args]
         cmd += [option.get(name, "--out-dir"), str(target)]
@@ -161,6 +226,10 @@ def run_scripts(
         print(f"ran {name}: exit {status}, {wall:.0f} s", flush=True)
         if status != 0:
             failed.append(name)
+        else:
+            (out / name / PROVENANCE).write_text(
+                json.dumps(run_provenance(mode), indent=1), encoding="utf-8"
+            )
     return failed
 
 
@@ -221,10 +290,10 @@ def counts(r: Results) -> dict[str, Any]:
         out[f"coincidence_window, {key}"] = [
             whole(x["n_trials"] * p) for p in x["probability"]
         ]
-    # its counts are not saved; these follow from them
+    # the count at every delay, then the three numbers of the curve
     x = r["inhibition_window"]["noisy_check"]
     out["inhibition_window, noisy_check"] = [
-        whole(TRIALS * x["peak"]),
+        [whole(x["n_trials"] * p) for p in x["probability"]],
         *(round(x[k], 9) for k in ("width", "centre", "centroid")),
     ]
     for run in ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7"):
@@ -256,7 +325,8 @@ def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
 def other_mode(results: Results, mode: str) -> list[str]:
     """The runs whose file does not say that they ran in this mode.
 
-    initiation_site.py does not save its mode, so it is never among them.
+    initiation_site.py does not save its mode; wrong_modes() covers every run
+    by what run_scripts saved beside it.
     """
     said = {
         name: x.get(
@@ -281,23 +351,20 @@ def record_counts(out: pathlib.Path, reuse: bool = False) -> None:
     if not reuse and (failed := run_scripts(out, COUNTED, "exact")):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out, COUNTED)
-    if wrong := other_mode(results, "exact"):
+    wrong = [*other_mode(results, "exact"), *wrong_modes(out, COUNTED, "exact")]
+    if wrong:
         sys.exit(f"not from exact mode: {', '.join(wrong)}")
+    runs = {n: read_provenance(out, n) or {} for n in COUNTED}
+    if dirty := [n for n, p in runs.items() if p.get("dirty") is not False]:
+        sys.exit(f"not from a clean checkout: {', '.join(dirty)}")
     reference = {
         "provenance": {
             "mode": "exact",
-            "commit": subprocess.run(
-                ["git", "rev-parse", "HEAD"],  # noqa: S607
-                cwd=REPO,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip(),
-            "platform": platform.platform(),
-            "python": platform.python_version(),
-            "versions": {
-                p: importlib.metadata.version(p)
-                for p in ("msoaxon", "numpy", "scipy")
+            # each run's own: commit, the commit of main in it, platform,
+            # versions (and, for output adopted by hand, why it is exact)
+            "runs": {
+                n: {k: v for k, v in p.items() if k not in ("mode", "dirty")}
+                for n, p in runs.items()
             },
         },
         "counts": counts(results),
@@ -976,8 +1043,15 @@ def compare(
 
 
 def flipped(results: Results) -> int:
-    """The decisions that benchmark_search.py --check found changed."""
-    return int(results["benchmark_search"]["total"]["mismatches"])
+    """The decisions that benchmark_search.py --check found changed.
+
+    Raises:
+        SystemExit: If it compared none, which proves nothing.
+    """
+    total = results["benchmark_search"]["total"]
+    if int(total.get("decisions", 0)) <= 0:
+        sys.exit("benchmark_search.py --check compared no decisions")
+    return int(total["mismatches"])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1015,7 +1089,11 @@ def main(argv: list[str] | None = None) -> None:
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)
-    if wrong := other_mode(results, "native"):
+    wrong = [
+        *other_mode(results, "native"),
+        *wrong_modes(out, SCRIPTS, "native"),
+    ]
+    if wrong:
         sys.exit(f"not from native mode: {', '.join(wrong)}")
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     total = 0
