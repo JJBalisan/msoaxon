@@ -1602,7 +1602,7 @@ def main(argv: list[str] | None = None) -> None:
     asked = _fast.requested(a.mode)
     if asked in ("fast", "native") and mode != asked:
         ap.error(
-            f"mode={asked} was asked for, but msoaxon-fast is not installed"
+            f"mode={asked} was asked for, but msoaxon-core is not installed"
         )
     if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
         if a.only:

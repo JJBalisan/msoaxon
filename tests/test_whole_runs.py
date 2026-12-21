@@ -20,7 +20,7 @@ from msoaxon import Multi, Two, _dispatch, _fast, measure, resonance, synaptic
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.DriftWarning")
 
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 MODES = [
     "exact",
