@@ -25,6 +25,12 @@ COARSE = (20.0, 200.0, 350.0, 500.0)
 FAST = {"dur": 20.0, "rel_tol": 1e-2}  # short trains, coarse thresholds
 
 
+def fast(mode):
+    """FAST; in exact mode with trains of 5 ms, for nightly's limit of 30 s a
+    test: a train's search takes about 35 runs since #305."""
+    return {**FAST, "dur": 5.0} if mode == "exact" else FAST
+
+
 EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
 
 
@@ -55,10 +61,12 @@ def test_one_frequency(name, mode):
     assert R.soma_impedance(cell, 200.0, amp=40.0, settle=20.0, cycles=5) == z
     if mode == "exact" and model == "multi":
         return  # a minute per search; native covers the multi searches
-    old = R.sine_threshold(model, 350.0, node=node, v0=v0, model_kw=kw, **FAST)
-    assert R.sine_threshold_current(cell, 350.0, **FAST) == old
-    old = R.epsg_train_threshold(model, 400.0, 20.0, node, v0, kw, 1e-2, 30.0)
-    new = R.epsg_train_threshold_conductance(cell, 400.0, guess=30.0, **FAST)
+    short = fast(mode)
+    dur = short["dur"]
+    old = R.sine_threshold(model, 350.0, node=node, v0=v0, model_kw=kw, **short)
+    assert R.sine_threshold_current(cell, 350.0, **short) == old
+    old = R.epsg_train_threshold(model, 400.0, dur, node, v0, kw, 1e-2, 30.0)
+    new = R.epsg_train_threshold_conductance(cell, 400.0, guess=30.0, **short)
     assert new == old
 
 
@@ -114,6 +122,9 @@ def test_resonance_scans(name, kind, kw, mode):
         "epsg": (R.epsg_resonance, R.epsg_resonance_scan),
     }[kind]
     freqs = COARSE if kind == "subthreshold" else (100.0, 300.0, 500.0)
+    if mode == "exact" and kind != "subthreshold":
+        # two frequencies, so no second pass: test_best_frequency has one
+        kw, freqs = fast(mode), freqs[1:]
     model_kw = {**model_kw, "mode": mode}
     old = old_fn(model, freqs, model_kw, 1, None, 3, v0=v0, node=node, **kw)
     new = new_fn(cell, freqs=freqs, workers=1, n_fine=3, **kw)
