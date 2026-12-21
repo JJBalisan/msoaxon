@@ -222,10 +222,19 @@ def applies(leaf, how, path=()):
     return not (how == "text" and isinstance(leaf, str))
 
 
-def test_every_gap_is_an_incomplete_page(tmp_path):
+PARTS = 4  # the damaged files are shared out, so that each test stays short
+
+
+@pytest.mark.parametrize("part", range(PARTS))
+def test_every_gap_is_an_incomplete_page(tmp_path, part):
     base = files()
     write(tmp_path, base)  # one directory; one file is damaged at a time
-    tried = 0
+    seen = tried = 0
+
+    def mine() -> bool:
+        nonlocal seen
+        seen += 1
+        return seen % PARTS == part
 
     def damaged(name: str, text: str | None, what: object) -> None:
         nonlocal tried
@@ -246,15 +255,21 @@ def test_every_gap_is_an_incomplete_page(tmp_path):
         target.write_text(json.dumps(base[name]))  # put it back
 
     for name, content in base.items():
-        damaged(name, None, "missing")
-        damaged(name, "", "empty")
-        damaged(name, json.dumps(content)[:50], "truncated")
+        whole = (
+            (None, "missing"),
+            ("", "empty"),
+            (json.dumps(content)[:50], "truncated"),
+        )
+        for text, what in whole:
+            if mine():
+                damaged(name, text, what)
         for path in paths(content):
             for how in ("delete", "empty", "null", "text", "cut"):
-                if applies(at(content, path), how, path):
+                if applies(at(content, path), how, path) and mine():
                     bad = json.dumps(mutate(content, path, how))
                     damaged(name, bad, (path, how))
-    assert tried > 1000
+    assert seen > 1000
+    assert tried >= seen // PARTS
 
 
 def test_a_scalar_where_a_list_belongs_is_a_gap(tmp_path):
