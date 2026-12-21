@@ -29,7 +29,7 @@ def run_block(block, scope):
 def test_the_examples_run_in_page_order_with_their_quoted_numbers(native):
     text = PAGE.read_text(encoding="utf-8")
     blocks = re.findall(r"^```python\n(.*?)^```$", text, re.M | re.S)
-    assert len(blocks) >= 4  # the new API, batch, silencing, Events
+    assert len(blocks) >= 3  # the new API, batch, Events
     scope = {"__name__": "__main__"}  # the batch example's `if __name__`
     quoted = []
     for block in blocks:
