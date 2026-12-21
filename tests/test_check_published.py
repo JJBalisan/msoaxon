@@ -460,6 +460,9 @@ def test_the_counts_are_read_from_what_the_scripts_save(
         for name in check.COUNTED
     }
     monkeypatch.setattr(check, "SCRIPTS", runs)
+    # as check_published.py's __main__: what it records is this process's
+    # mode, and some CI jobs set MSOAXON_MODE=exact
+    monkeypatch.delenv("MSOAXON_MODE", raising=False)
     assert check.run_scripts(tmp_path, runs) == []
     assert check.wrong_modes(tmp_path, runs) == []
     now = check.counts(check.load(tmp_path, runs))
