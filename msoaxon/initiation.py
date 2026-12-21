@@ -121,7 +121,7 @@ class Fractions:
 
     @property
     def distal(self) -> float:
-        """The fraction starting at node 1 or 2: Lehnert 2014's 5-60%."""
+        """The fraction starting at node 1 or 2 (Lehnert 2014's 5-60%)."""
         return self.node1 + self.node2
 
 
