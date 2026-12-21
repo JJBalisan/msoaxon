@@ -4,10 +4,18 @@
 
 RESULTS_DIR holds matlab_<part>.json and python_<part>.json for the parts
 results and accuracy, and matlab_speed_r<k>.json / python_speed_r<k>.json for
-each round. A part that is missing (it failed, or was not run) is named in the
-page and the other sections are still written. Every difference in the results
-gets a cause: the solver, a bug fixed on purpose (PYTHON.md, "Deliberate
-differences"), or UNEXPLAINED, and the unexplained ones are listed first.
+each round. A part that is missing is named in the page and the other sections
+are still written.
+
+A difference is called "solver" only with evidence. msoaxon's results come
+twice, at the cells' own tolerances and at a much tighter one; the change of
+the same quantity between the two is msoaxon's solver error, and the solver may
+explain FACTOR times that, plus the step of a search where the two searches
+do not share a grid. A larger difference is UNEXPLAINED, except the 2-CPT's
+gKHT (PYTHON.md, "Deliberate differences"), whose cell with TwoCpt.m's own
+gKHT and tolerance must then be inside the allowance. Without the evidence
+the cause is "not shown". Both are listed first. MATLAB's own solver error is
+not in the allowance; the accuracy section shows it.
 """
 # ruff: noqa: E501 (long lines are the page's sentences)
 
@@ -21,18 +29,16 @@ import numpy as np
 
 from msoaxon import coincidence
 
-# What counts as solver-sized (ode15s against BDF, each within its tolerance)
-PEAK_MV, PEAK_MS, REST_MV = 0.5, 0.02, 0.1
-PAIR_NS, STEP_PA, WINDOW_MS = (
-    2.0,
-    20.0,
-    0.02,
-)  # BinarySearch.m stops at 1 nS (10 pA) and rounds
-MARGINS = (0.05, 0.2)
-GKHT = "bug fixed on purpose: `gKHT` of TwoCpt.m (PYTHON.md, 'Deliberate differences')"
-SOLVER = "solver (ode15s against BDF)"
-SEARCH = "search: BinarySearch.m stops at a step of 1 nS (10 pA for a step) and rounds"
+FACTOR = 3.0  # how many times msoaxon's own solver error the solver may explain
+STEP_PAIR = 1.5  # BinarySearch.m's zoom of 1 nS and its rounding to 0.5
+MARGIN = 0.1  # the coincidence window's margin
+SOLVER, GKHT, NOT_SHOWN = (
+    "solver",
+    "bug fixed on purpose: `gKHT` of TwoCpt.m",
+    "not shown",
+)
 LOCATION1 = "bug fixed on purpose: `location1` in BinarySearch.m's second loop"
+UNEXPLAINED = "UNEXPLAINED"
 
 
 def load(d: pathlib.Path, name: str) -> Any:
@@ -43,7 +49,7 @@ def load(d: pathlib.Path, name: str) -> Any:
 
 def arr(x: Any) -> np.ndarray:
     """Returns x as a float array (null, MATLAB's NaN, becomes nan)."""
-    return np.atleast_1d(np.array(x, dtype=float))  # null (NaN) becomes nan
+    return np.atleast_1d(np.array(x, dtype=float))
 
 
 def med_range(v: Any, scale: float = 1.0, unit: str = "") -> str:
@@ -55,90 +61,6 @@ def med_range(v: Any, scale: float = 1.0, unit: str = "") -> str:
     return f"{np.median(v):.4g} ({v.min():.3g}–{v.max():.3g}){unit}"
 
 
-def peak(tr: dict) -> tuple[float, float, float, float]:
-    """Returns a trace's soma peak, its time, the axon peak and its time."""
-    t, s, a = arr(tr["t"]), arr(tr["soma"]), arr(tr["axon"])
-    i, j = int(np.nanargmax(s)), int(np.nanargmax(a))
-    return s[i], t[i], a[j], t[j]
-
-
-def max_diff(a: dict, b: dict) -> float:
-    """Largest voltage difference, soma or axon, on both runs' own time points."""
-    worst = 0.0
-    for x, y in ((a, b), (b, a)):
-        for k in ("soma", "axon"):
-            ty, vy = arr(y["t"]), arr(y[k])
-            worst = max(
-                worst,
-                float(
-                    np.nanmax(
-                        np.abs(arr(x[k]) - np.interp(arr(x["t"]), ty, vy))
-                    )
-                ),
-            )
-    return worst
-
-
-def explain(ok_shipped: bool, ok_compat: bool | None) -> str:
-    """The cause of a 2-CPT difference, from the shipped and compat cells."""
-    if ok_shipped:
-        return (
-            SOLVER
-            + "; the gKHT and tolerance departures are inside the limits too"
-        )
-    return GKHT if ok_compat else "UNEXPLAINED"
-
-
-def trace_ok(m: dict, p: dict) -> bool:
-    """Returns whether two runs agree to solver size."""
-    pm, pp = peak(m), peak(p)
-    return (
-        abs(pm[0] - pp[0]) <= PEAK_MV
-        and abs(pm[2] - pp[2]) <= PEAK_MV
-        and abs(pm[1] - pp[1]) <= PEAK_MS
-        and abs(pm[3] - pp[3]) <= PEAK_MS
-    )
-
-
-def compare_traces(mt: dict, pt: dict, cases: list) -> tuple[list, list]:
-    """Rows of (case, model, matlab peaks, python peaks, largest diff, cause)."""
-    rows = []
-    for k, (m, p) in enumerate(zip(mt, pt, strict=False), 1):
-        c = cases[k - 1]
-        for model in ("multi", "two"):
-            variants = ("multi",) if model == "multi" else ("two", "two_compat")
-            oks = {v: trace_ok(m[model], p[v]) for v in variants}
-            cause = (
-                SOLVER
-                if model == "multi" and oks["multi"]
-                else (
-                    "UNEXPLAINED"
-                    if model == "multi"
-                    else explain(oks["two"], oks["two_compat"])
-                )
-            )
-            for v in variants:
-                pm, pp = peak(m[model]), peak(p[v])
-                rows.append(
-                    [
-                        f"{k}: {c['stim']} {c['amp']}, node {c['node']}",
-                        v,
-                        f"{pm[0]:.2f} / {pm[2]:.2f} @ {pm[1]:.3f}",
-                        f"{pp[0]:.2f} / {pp[2]:.2f} @ {pp[1]:.3f}",
-                        f"{max_diff(m[model], p[v]):.3g}",
-                        cause
-                        if v == variants[0]
-                        else "same, with TwoCpt.m's gKHT and 1e-6",
-                    ]
-                )
-    bad = [
-        ["voltage over time", f"{r[0]}, {r[1]}", f"{r[4]} mV", r[-1]]
-        for r in rows
-        if r[-1] == "UNEXPLAINED"
-    ]
-    return rows, bad
-
-
 def table(head: list[str], rows: list[list[Any]]) -> str:
     """Returns a Markdown table."""
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
@@ -146,123 +68,172 @@ def table(head: list[str], rows: list[list[Any]]) -> str:
     return "\n".join(out) + "\n"
 
 
-def thresholds(mres: dict, pres: dict, speed1: dict | None) -> tuple[str, list]:
-    """The threshold curve, rheobase and coincidence windows, with causes."""
-    bad, rows = [], []
-    s = speed1["sweep25"] if speed1 else None
-    if s is None:
-        return "MATLAB's 25-point sweep is missing.\n", bad
-    mm, mt = arr(s["multi"]), arr(s["two"])
-    delays = [(i) / 25 for i in range(len(mm))]
-    for name, mv, hv, sv, svc in (
-        (
-            "45 compartments",
-            mm,
-            arr(pres["halving"]["multi"]),
-            arr(pres["search"]["multi"]),
-            None,
-        ),
-        (
-            "2 compartments",
-            mt,
-            arr(pres["halving"]["two"]),
-            arr(pres["search"]["two"]),
-            arr(pres["search"]["two_compat"]),
-        ),
-    ):
-        d_h = np.abs(mv - hv)
-        d_s = np.abs(mv - sv)
-        d_c = np.abs(mv - svc) if svc is not None else None
-        ok = bool(d_h.max() <= PAIR_NS)
-        if ok:
-            cause = SOLVER + (
-                ", with the search's own resolution" if d_s.max() > 0.5 else ""
-            )
-        elif d_c is not None and d_c.max() <= PAIR_NS:
-            cause = GKHT
-        elif d_c is not None and (mv == 0).any():
-            cause = LOCATION1
-        else:
-            cause = "UNEXPLAINED"
-        if cause == "UNEXPLAINED":
-            bad.append(["threshold curve", name, f"{d_h.max():.3g} nS", cause])
-        rows.append(
-            [
-                name,
-                f"{mv.min():.0f}–{mv.max():.0f}",
-                f"{d_h.max():.3g}",
-                f"{d_s.max():.3g}",
-                "" if d_c is None else f"{d_c.max():.3g}",
-                cause,
-            ]
-        )
-    text = (
-        "Threshold of an EPSG pair against the delay between the two, 0 to "
-        f"{delays[-1]:.2f} ms in steps of 0.04 (BinarySearch.m's grid); "
-        "'same search' is `halving_threshold`, the port of BinarySearch.m's own "
-        "bisection, and 'own search' the package's, to a relative 1e-4.\n\n"
-    )
-    text += table(
-        [
-            "model",
-            "MATLAB range [nS]",
-            "largest difference, same search [nS]",
-            "…, package's own search [nS]",
-            "…, own search with TwoCpt.m's gKHT [nS]",
-            "cause",
-        ],
-        rows,
-    )
-    wrows = []
-    for margin in MARGINS:
-        wm = coincidence.threshold_curve_width(delays, mm, margin)
-        wt = coincidence.threshold_curve_width(delays, mt, margin)
-        for name, key, w in (("45", "multi", wm), ("2", "two", wt)):
-            wp = coincidence.threshold_curve_width(
-                delays, pres["search"][key], margin
-            )
-            ok = bool(np.isnan(w) and np.isnan(wp) or abs(w - wp) <= WINDOW_MS)
-            wrows.append(
-                [
-                    f"{margin:.0%}",
-                    name,
-                    f"{w:.3f}",
-                    f"{wp:.3f}",
-                    SOLVER if ok else (GKHT if key == "two" else "UNEXPLAINED"),
-                ]
-            )
-            if wrows[-1][-1] == "UNEXPLAINED":
-                bad.append(
-                    [
-                        "coincidence window",
-                        name,
-                        f"{w:.3f} vs {wp:.3f} ms",
-                        "UNEXPLAINED",
-                    ]
-                )
-    text += "\nCoincidence window (full width, ms) read off each curve the same way:\n\n"
-    text += table(
-        ["margin", "compartments", "MATLAB", "msoaxon", "cause"], wrows
-    )
-    rh = [
-        [k, f"{mres['rheobase'][v]:.0f}", f"{pres['rheobase'][v]:.0f}"]
-        for k, v in (("45", "multi"), ("2", "two"))
+# A check is (what, difference, allowance); allowance nan: no evidence.
+Check = tuple[str, float, float]
+
+
+def verdict(checks: list[Check]) -> str:
+    """Returns solver, UNEXPLAINED or not shown for a list of checks."""
+    if any(not (d <= a) and not np.isnan(a) for _, d, a in checks):
+        return UNEXPLAINED
+    if any(np.isnan(a) for _, _, a in checks):
+        return NOT_SHOWN
+    return SOLVER
+
+
+def worst(checks: list[Check]) -> Check:
+    """Returns the check with the largest difference compared with its allowance."""
+
+    def ratio(c: Check) -> float:
+        _, d, a = c
+        if np.isnan(a):
+            return np.inf
+        return np.inf if a == 0 and d > 0 else (d / a if a else 0.0)
+
+    return max(checks, key=ratio)
+
+
+def cause(ship: list[Check], compat: list[Check] | None = None) -> str:
+    """Returns the cause of a difference of a cell, and of its gKHT twin."""
+    v = verdict(ship)
+    if v == UNEXPLAINED and compat is not None and verdict(compat) == SOLVER:
+        return GKHT
+    return v
+
+
+def row(name: str, m: Any, p: Any, checks: list[Check], why: str) -> list[Any]:
+    """Returns a table row: the worst check's difference and allowance."""
+    what, d, a = worst(checks)
+    return [name, m, p, what, f"{d:.3g}", f"{a:.3g}", why]
+
+
+HEAD = [
+    "quantity",
+    "MATLAB",
+    "msoaxon",
+    "worst of",
+    "difference",
+    "allowance",
+    "cause",
+]
+
+
+def peak(tr: dict) -> list[tuple[str, float]]:
+    """Returns a trace's soma and axon peaks and their times."""
+    t, s, a = arr(tr["t"]), arr(tr["soma"]), arr(tr["axon"])
+    i, j = int(np.nanargmax(s)), int(np.nanargmax(a))
+    return [
+        ("soma peak [mV]", s[i]),
+        ("axon peak [mV]", a[j]),
+        ("soma peak time [ms]", t[i]),
+        ("axon peak time [ms]", t[j]),
     ]
-    text += "\nRheobase (BinarySearch.m's 10 ms step, pA):\n\n"
-    for r in rh:
-        c = (
-            SEARCH
-            if abs(float(r[1]) - float(r[2])) <= STEP_PA
-            else (GKHT if r[0] == "2" else "UNEXPLAINED")
+
+
+def max_diff(a: dict, b: dict) -> float:
+    """Returns the largest voltage difference, soma or axon, of two runs."""
+    worst_d = 0.0
+    for x, y in ((a, b), (b, a)):
+        for k in ("soma", "axon"):
+            ty, vy = arr(y["t"]), arr(y[k])
+            d = np.abs(arr(x[k]) - np.interp(arr(x["t"]), ty, vy))
+            worst_d = max(worst_d, float(np.nanmax(d)))
+    return worst_d
+
+
+def trace_checks(m: dict, own: dict, tight: dict | None) -> list[Check]:
+    """Returns the peaks' and the largest difference's checks of one trace."""
+    out = []
+    for (what, vm), (_, vo), (_, vt) in zip(
+        peak(m),
+        peak(own),
+        peak(tight) if tight else [("", np.nan)] * 4,
+        strict=True,
+    ):
+        out.append((what, abs(vm - vo), FACTOR * abs(vo - vt)))
+    out.append(
+        (
+            "largest difference [mV]",
+            max_diff(m, own),
+            FACTOR * max_diff(own, tight) if tight else np.nan,
         )
-        if c == "UNEXPLAINED":
-            bad.append(["rheobase", r[0], f"{r[1]} vs {r[2]}", c])
-        r.append(c)
-    return text + table(["compartments", "MATLAB", "msoaxon", "cause"], rh), bad
+    )
+    return out
+
+
+def trace_rows(label: str, m: dict, own: dict, tight: dict) -> list[list]:
+    """Returns the rows for one input: the model, and for 2-CPT its gKHT twin."""
+    rows = []
+    for model in ("multi", "two"):
+        mm = m[model]
+        ship = trace_checks(mm, own[model], tight[model])
+        if model == "multi":
+            rows.append(
+                row(
+                    f"{label}, multi",
+                    *summary(mm, own[model]),
+                    ship,
+                    cause(ship),
+                )
+            )
+            continue
+        twin = trace_checks(mm, own["two_compat"], tight["two_compat"])
+        rows.append(
+            row(
+                f"{label}, two",
+                *summary(mm, own["two"]),
+                ship,
+                cause(ship, twin),
+            )
+        )
+        rows.append(
+            row(
+                f"{label}, two with TwoCpt.m's gKHT",
+                *summary(mm, own["two_compat"]),
+                twin,
+                cause(twin),
+            )
+        )
+    return rows
+
+
+def summary(m: dict, p: dict) -> tuple[str, str]:
+    """Returns the soma / axon peaks of two traces as text."""
+    f = lambda tr: " / ".join(f"{v:.2f}" for _, v in peak(tr)[:2])  # noqa: E731
+    return f(m), f(p)
+
+
+def curve_checks(mv: Any, own: Any, tight: Any, step: float) -> list[Check]:
+    """Returns one check per delay of a threshold curve."""
+    mv, own, tight = arr(mv), arr(own), arr(tight)
+    return [
+        (f"delay {i / 25:.2f} ms [nS]", abs(a - b), FACTOR * abs(b - c) + step)
+        for i, (a, b, c) in enumerate(zip(mv, own, tight, strict=True))
+    ]
+
+
+def width(delays: Any, th: Any) -> float:
+    """Returns the coincidence window read off a threshold curve."""
+    return float(coincidence.threshold_curve_width(delays, arr(th), MARGIN))
+
+
+def window_check(mm: Any, own: Any, tight: Any) -> list[Check]:
+    """Returns the window's check: the grid of MATLAB's curve is its step."""
+    delays = [i / 25 for i in range(len(arr(mm)))]
+    wm = width(delays, mm)
+    # each point of MATLAB's curve may be a step off; the worst case moves the
+    # coincident threshold the other way from the rest of the curve
+    sign = np.where(np.arange(len(delays)) == 0, -1.0, 1.0)
+    shifts = [
+        abs(width(delays, arr(mm) + s * sign) - wm)
+        for s in (STEP_PAIR, -STEP_PAIR)
+    ]
+    wo, wt = width(delays, own), width(delays, tight)
+    return [("window [ms]", abs(wm - wo), FACTOR * abs(wo - wt) + max(shifts))]
 
 
 def results_section(d: pathlib.Path, cases: list) -> tuple[str, list]:
-    """Returns the results section and its unexplained rows."""
+    """Returns the results section and its rows that are not solver."""
     mres, pres = load(d, "matlab_results.json"), load(d, "python_results.json")
     if not (mres and pres):
         return "Missing: " + ", ".join(
@@ -273,102 +244,137 @@ def results_section(d: pathlib.Path, cases: list) -> tuple[str, list]:
             )
             if not v
         ) + ".\n", []
-    rows, bad = compare_traces(mres["traces"], pres["traces"], cases)
+    o, t = pres["own"], pres["tight"]
+    rows = []
+    for k, c in enumerate(cases):
+        label = f"{k + 1}: {c['stim']} {c['amp']}, node {c['node']}"
+        rows += trace_rows(
+            label, mres["traces"][k], o["traces"][k], t["traces"][k]
+        )
+    syn = {"multi": mres["synaptic"]["multi"], "two": mres["synaptic"]["two"]}
+    rows += trace_rows("Synaptic", syn, o["synaptic"], t["synaptic"])
+    # resting potential and drift, no input
+    for model in ("multi", "two"):
+        for v in ("multi",) if model == "multi" else ("two", "two_compat"):
+
+            def rest(tr: dict) -> list[tuple[str, float]]:
+                s, a = arr(tr["soma"]), arr(tr["axon"])
+                return [
+                    ("soma at the end [mV]", s[-1]),
+                    ("axon drift [mV]", a[-1] - a[0]),
+                ]
+
+            ch = [
+                (w, abs(x - y), FACTOR * abs(y - z))
+                for (w, x), (_, y), (_, z) in zip(
+                    rest(mres["rest"][model]),
+                    rest(o["rest"][v]),
+                    rest(t["rest"][v]),
+                    strict=True,
+                )
+            ]
+            twin = [
+                (w, abs(x - y), FACTOR * abs(y - z))
+                for (w, x), (_, y), (_, z) in zip(
+                    rest(mres["rest"]["two"]),
+                    rest(o["rest"]["two_compat"]),
+                    rest(t["rest"]["two_compat"]),
+                    strict=True,
+                )
+            ]
+            why = cause(ch, twin if v == "two" else None)
+            rows.append(
+                row(
+                    f"rest, {v}",
+                    f"{rest(mres['rest'][model])[0][1]:.3f}",
+                    f"{rest(o['rest'][v])[0][1]:.3f}",
+                    ch,
+                    why,
+                )
+            )
     text = (
-        "Voltage over time, soma / axon peak [mV] @ time of the soma peak [ms]; "
-        "the largest difference is over both runs' own time points, "
-        "interpolated linearly, so it includes that interpolation.\n\n"
-    )
-    text += table(
-        ["input", "model", "MATLAB", "msoaxon", "largest diff [mV]", "cause"],
-        rows,
-    )
-    rest, dv = [], {}
-    for v in ("multi", "two", "two_compat"):
-        m, p = mres["rest"]["multi" if v == "multi" else "two"], pres["rest"][v]
-        dv[v] = abs(arr(m["soma"])[-1] - arr(p["soma"])[-1]) <= REST_MV
-        row = [v]
-        for tr in (m, p):
-            s, a = arr(tr["soma"]), arr(tr["axon"])
-            row += [f"{s[0]:.3f} → {s[-1]:.3f}", f"{a[-1] - a[0]:+.4f}"]
-        rest.append(row)
-    rest[0].append(SOLVER if dv["multi"] else "UNEXPLAINED")
-    rest[1].append(explain(dv["two"], dv["two_compat"]))
-    rest[2].append("same, with TwoCpt.m's gKHT and 1e-6")
-    bad += [
-        ["resting potential", r[0], "", r[-1]]
-        for r in rest
-        if r[-1] == "UNEXPLAINED"
-    ]
-    text += "\nResting potential without input over 100 ms (soma start → end; axon drift, mV):\n\n"
-    text += table(
-        [
-            "model",
-            "MATLAB soma",
-            "MATLAB axon drift",
-            "msoaxon soma",
-            "msoaxon axon drift",
-            "cause",
-        ],
-        rest,
+        "One row per input and model; the quantity shown is the worst of the soma and axon peaks, their times and the largest difference over time "
+        "(on both runs' own time points, interpolated linearly), each against its own allowance. Peaks as soma / axon [mV]; rest as the soma's end value [mV].\n\n"
+        + table(HEAD, rows)
     )
     sp = load(d, "matlab_speed_r1.json")
-    t, b = thresholds(mres, pres, sp)
-    text += "\n" + t + "\n" + syn_section(mres, pres)
-    return text, bad + b
+    th, trows = thresholds(mres, pres, sp)
+    return text + "\n" + th, rows + trows
 
 
-def syn_section(mres: dict, pres: dict) -> str:
-    """Returns the Synaptic tables."""
-    g = arr(mres["synaptic"]["noise_g"])
-    own = pres["own_noise"]
-    text = (
-        "Synaptic: `Synaptic.m`'s noise comes from MATLAB's generator, which "
-        "numpy cannot repeat, so msoaxon was given the noise trace MATLAB "
-        + (
-            "saved"
-            if not pres["own_noise_used"]
-            else "would have saved (missing: numpy's own noise was used)"
-        )
-        + ".\n\n"
-    )
-    text += table(
-        ["noise [conductance]", "mean", "std", "max"],
-        [
-            [
-                "MATLAB (saved)",
-                f"{g.mean():.4g}",
-                f"{g.std():.4g}",
-                f"{g.max():.4g}",
-            ],
-            [
-                "numpy, same seed",
-                f"{own['mean']:.4g}",
-                f"{own['std']:.4g}",
-                f"{own['max']:.4g}",
-            ],
-        ],
-    )
+def thresholds(mres: dict, pres: dict, sp: dict | None) -> tuple[str, list]:
+    """Returns the threshold curve, window and rheobase rows."""
+    if not sp:
+        return "MATLAB's 25-point sweep is missing.\n", []
+    o, t = pres["own"], pres["tight"]
+    sweep = {
+        "multi": arr(sp["sweep25"]["multi"]),
+        "two": arr(sp["sweep25"]["two"]),
+    }
     rows = []
-    for v in ("multi", "two", "two_compat"):
-        m, p = (
-            mres["synaptic"]["multi" if v == "multi" else "two"],
-            pres["synaptic"][v],
+    for model in ("multi", "two"):
+        mv = sweep[model]
+        same = curve_checks(mv, o["halving"][model], t["halving"][model], 0.0)
+        own = curve_checks(
+            mv, o["search"][model], t["search"][model], STEP_PAIR
         )
-        pm, pp = peak(m), peak(p)
+        twin = curve_checks(
+            mv, o["search"]["two_compat"], t["search"]["two_compat"], STEP_PAIR
+        )
+        for name, ch, verdict_ in (
+            (
+                "same search",
+                same,
+                cause(same, twin if model == "two" else None),
+            ),
+            ("own search", own, cause(own, twin if model == "two" else None)),
+        ):
+            why = verdict_
+            if why == UNEXPLAINED and model == "two" and (mv == 0).any():
+                why = LOCATION1
+            rows.append(
+                row(
+                    f"threshold curve, {model}, {name}",
+                    f"{mv.min():.0f}–{mv.max():.0f}",
+                    "",
+                    ch,
+                    why,
+                )
+            )
+        wch = window_check(mv, o["search"][model], t["search"][model])
+        wtw = window_check(
+            mv, o["search"]["two_compat"], t["search"]["two_compat"]
+        )
         rows.append(
-            [
-                v,
-                f"{pm[0]:.2f} / {pm[2]:.2f}",
-                f"{pp[0]:.2f} / {pp[2]:.2f}",
-                f"{max_diff(m, p):.3g}",
-            ]
+            row(
+                f"coincidence window at {MARGIN:.0%}, {model}",
+                f"{width([i / 25 for i in range(len(mv))], mv):.3f}",
+                f"{width([i / 25 for i in range(len(mv))], o['search'][model]):.3f}",
+                wch,
+                cause(wch, wtw if model == "two" else None),
+            )
+        )
+        rh = [
+            (
+                "rheobase [pA]",
+                abs(mres["rheobase"][model] - o["rheobase"][model]),
+                FACTOR * abs(o["rheobase"][model] - t["rheobase"][model]),
+            )
+        ]
+        rows.append(
+            row(
+                f"rheobase, {model}",
+                f"{mres['rheobase'][model]:.0f}",
+                f"{o['rheobase'][model]:.0f}",
+                rh,
+                cause(rh),
+            )
         )
     return (
-        text
-        + "\nSoma / axon peak [mV] on that noise:\n\n"
-        + table(["model", "MATLAB", "msoaxon", "largest diff [mV]"], rows)
-    )
+        "Threshold of an EPSG pair against the delay between the two, 0 to 0.96 ms (BinarySearch.m's grid). 'Same search' is `halving_threshold`, the port of BinarySearch.m's bisection on the same grid (no step is added); 'own search' is the package's, to a relative 1e-4, so MATLAB's step "
+        f"({STEP_PAIR} nS) is added; the rheobase is the same search. The window is read off both curves the same way; MATLAB's grid moves it by the step.\n\n"
+        + table(HEAD, rows)
+    ), rows
 
 
 def err(run: dict) -> float:
@@ -559,7 +565,11 @@ def build(d: pathlib.Path, cases: list) -> str:
         out.append(f"## {title}\n\n{text}")
         return extra
 
-    bad = section("Results", lambda: results_section(d, cases))
+    bad = [
+        r
+        for r in section("Results", lambda: results_section(d, cases))
+        if r[-1] in (UNEXPLAINED, NOT_SHOWN)
+    ]
     better = section(
         "Accuracy for the time spent", lambda: accuracy_section(d, cases)
     )
@@ -576,15 +586,11 @@ def build(d: pathlib.Path, cases: list) -> str:
         f"{p1.get('cores', '?')} cores. Repeat it with the `compare-matlab` workflow "
         "(Actions, Run workflow), or `gh workflow run compare-matlab.yml`.\n\n"
     )
-    head += "## Unexplained differences\n\n"
+    head += "## Unexplained differences\n\nEvery result that is UNEXPLAINED, or whose cause is not shown (no evidence), with its difference and allowance; see the method under Results.\n\n"
     head += (
         "**None.**\n\n"
         if not bad and not errors
-        else (
-            table(["quantity", "what", "difference", "cause"], bad)
-            if bad
-            else ""
-        )
+        else (table(HEAD, bad) if bad else "")
         + (
             "\nSections that could not be built:\n\n"
             + "\n".join(f"- {e}" for e in errors)

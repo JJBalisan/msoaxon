@@ -9,24 +9,12 @@ name: compare matlab
 # is the job summary (scripts/compare_matlab/report.py).
 on:
   workflow_dispatch:
-    inputs:
-      original_ref:
-        description: Tag with the unchanged 2020 MATLAB files
-        default: v1.14.0
-      matlab_release:
-        description: MATLAB release (latest, or R2025b and so on)
-        default: latest
 
 permissions: {}
-
-concurrency:
-  group: compare-matlab
-  cancel-in-progress: false
 
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
     permissions:
       contents: read
     env:
@@ -38,10 +26,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: The unchanged 2020 files
+      # the 2020 files, unchanged, from the tag that keeps them
+      - name: The 2020 files
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.original_ref }}
+          ref: v1.14.0
           path: original
           persist-credentials: false
           sparse-checkout: |
@@ -55,20 +44,11 @@ jobs:
           python-version: "3.13"
       - name: Build msoaxon with its native extension
         run: |
+          mkdir -p "$OUT"
           rustup toolchain install stable --profile minimal
           uv sync --locked --extra fast
       # matlab-actions/setup-matlab v3.2.1, pinned by commit
       - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
-        with:
-          release: ${{ inputs.matlab_release }}
-      - name: Name the machine and the versions
-        run: |
-          mkdir -p "$OUT"
-          {
-            echo "ImageOS ${ImageOS:-?} ${ImageVersion:-?}"
-            lscpu | grep -E "Model name|^CPU\(s\)|L3"
-            echo "2020 files: $(git -C "$ORIG" describe --tags --always)"
-          } | tee "$OUT/machine.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: MATLAB, results
         id: m_results
         continue-on-error: true

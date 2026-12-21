@@ -44,14 +44,20 @@ DELAYS = [(i - 1) / 25 for i in range(1, CASES["sweep_big"] + 1)]
 GKHT_PYTHON_MD = 0.0114  # TwoCpt.m's KHT [nS] as PYTHON.md states it
 
 
-def cells(node: int, gkht: float) -> dict[str, Any]:
-    """The three cells; two_compat has TwoCpt.m's KHT and solver tolerance."""
-    return {
+def cells(node: int, gkht: float, tol: float | None = None) -> dict[str, Any]:
+    """The three cells; two_compat has TwoCpt.m's KHT and solver tolerance.
+
+    A `tol` replaces every cell's own solver tolerance.
+    """
+    cs = {
         "multi": msoaxon.Multi(v0=V0, node=node),
         "two": msoaxon.Two(v0=V0, node=node),
         "two_compat": msoaxon.Two(
             v0=V0, node=node, params={"gKHT": gkht}, tol=1e-6
         ),
+    }
+    return {
+        k: dataclasses.replace(v, tol=tol) if tol else v for k, v in cs.items()
     }
 
 
@@ -106,44 +112,51 @@ def synaptic_run(cell: Any) -> dict:
     return trace(cell, c, syn=syn)
 
 
-def part_results(matlab: dict | None) -> dict:
-    """Runs the results part: traces, rest, thresholds, Synaptic."""
-    out: dict[str, Any] = {"traces": [], "own_noise_used": True}
+def results_body(gk: float, tol: float | None) -> dict:
+    """Every result of the part, at the cells' own tolerances or at `tol`."""
+    kw = {"tol": tol} if tol else None
+    out: dict[str, Any] = {"traces": []}
     for c in CASES["runs"]:
-        cs = cells(c["node"], gkht(matlab))
-        out["traces"].append({k: trace(v, c) for k, v in cs.items()})
-    cs = cells(3, gkht(matlab))
+        out["traces"].append(
+            {k: trace(v, c) for k, v in cells(c["node"], gk, tol).items()}
+        )
+    cs = cells(3, gk, tol)
     rest = {"stim": "step", "start": 5, "stop": 15, "amp": 0}
     out["rest"] = {
         k: trace(v, rest, CASES["rest_t_end"]) for k, v in cs.items()
     }
-    # thresholds: BinarySearch.m's own search ported (halving_threshold, the
-    # same rounding), and the package's own search (to rel_tol 1e-4)
-    n = CASES["sweep_big"]
+    # BinarySearch.m's own search ported (halving_threshold), and the
+    # package's own search (to rel_tol 1e-4)
     m, t = threshold.halving_threshold(
-        "EPSGpair", n, 3, FACTOR, CASES["sweep_max"], workers=1
+        "EPSGpair",
+        CASES["sweep_big"],
+        3,
+        FACTOR,
+        CASES["sweep_max"],
+        workers=1,
+        model_kw=kw,
     )
     out["halving"] = {"multi": m, "two": t}
     out["search"] = {
         k: coincidence.coincident_threshold_curve(v, DELAYS, workers=1).tolist()
         for k, v in cs.items()
     }
-    m, t = threshold.halving_threshold("step", 1, 3, FACTOR, 15000, workers=1)
-    out["rheobase"] = {"multi": m[0], "two": t[0]}
-    # Synaptic: MATLAB's randn cannot be repeated by numpy, so the noise trace
-    # MATLAB saved is fed in; without it only the statistics can be compared
-    own_t, own_g = synaptic.synaptic(
-        msoaxon.SynParams(
-            t_end=T_END,
-            **{k: CASES["synaptic"][k] for k in ("freq", "gE", "VsynE")},
-            random_in=CASES["synaptic"]["randomIn"],
-        )
+    m, t = threshold.halving_threshold(
+        "step", 1, 3, FACTOR, 15000, workers=1, model_kw=kw
     )
-    out["own_noise"] = {
-        "mean": float(own_g.mean()),
-        "std": float(own_g.std()),
-        "max": float(own_g.max()),
-    }
+    out["rheobase"] = {"multi": m[0], "two": t[0]}
+    out["synaptic"] = {k: synaptic_run(v) for k, v in cs.items()}
+    return out
+
+
+def part_results(matlab: dict | None) -> dict:
+    """Runs the results part twice: at own tolerances, and at a tight one.
+
+    The change between the two is msoaxon's solver error, which is what
+    report.py lets the solver explain. MATLAB's randn cannot be repeated by
+    numpy, so the noise trace MATLAB saved is fed in.
+    """
+    out: dict[str, Any] = {"own_noise_used": True}
     if matlab and "synaptic" in matlab:
         saved = matlab["synaptic"]
         tt = np.asarray(saved["noise_t"], float)
@@ -151,7 +164,8 @@ def part_results(matlab: dict | None) -> dict:
         tt.flags.writeable = gg.flags.writeable = False
         synaptic._table = lambda *_: (tt, gg)  # the saved trace, read-only
         out["own_noise_used"] = False
-    out["synaptic"] = {k: synaptic_run(v) for k, v in cs.items()}
+    out["own"] = results_body(gkht(matlab), None)
+    out["tight"] = results_body(gkht(matlab), CASES["tight_tol"])
     return out
 
 
@@ -183,7 +197,6 @@ def part_speed(matlab: dict | None) -> dict:
         "print(t1-t0,t2-t1)"
     )
     env = {**os.environ, "MSOAXON_MODE": "native"}
-    wall = time.perf_counter()
     res = subprocess.run(  # noqa: S603
         [sys.executable, "-c", probe],
         capture_output=True,
@@ -192,7 +205,6 @@ def part_speed(matlab: dict | None) -> dict:
         check=True,
     )
     out["startup"] = {
-        "process_s": time.perf_counter() - wall,
         "import_s": float(res.stdout.split()[0]),
         "first_run_s": float(res.stdout.split()[1]),
     }
