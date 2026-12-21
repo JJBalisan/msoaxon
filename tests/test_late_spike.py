@@ -15,10 +15,13 @@ from msoaxon import (
     Multi,
     SynParams,
     Two,
+    _dispatch,
     _fast,
     coincidence,
     resonance,
     run,
+    somatic,
+    threshold,
 )
 
 OFF = 3e-4  # how far either side of a threshold, found to 1e-4
@@ -43,8 +46,8 @@ LOW_KLT = {
 F, DUR = 390.9620769881752, 21.480811890016696
 
 
-def pair(amp):
-    them = (Event(5.0, 1, amp),) * 2
+def pair(amp, delay=0.0):
+    them = Event(5.0, 1, amp), Event(5.0 + delay, 1, amp)
     return "Events", 0.0, 0.0, 1.0, 20.0, SynParams(t_end=20.0, events=them)
 
 
@@ -87,6 +90,42 @@ def test_a_threshold_counts_a_late_spike(name, mode, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", MODES)
+def test_a_window_counts_a_late_spike(mode, monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    found = coincidence.coincidence_window(WEAK, 0.03)
+    amp, edge = 1.03 * found.th0, found.width / 2
+    late = crosses(WEAK, pair(amp, edge - OFF))
+    assert late is not None
+    assert late > 12.0
+    assert crosses(WEAK, pair(amp, edge + OFF)) is None
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_halving_search_counts_a_late_spike(mode, monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    zoom = 0.01  # [nS]; the last amplitude it tries is this near the threshold
+    point = "two", "EPSGpair", 1, WEAK.node, 10.0, 20.0, zoom, 0.04
+    found = threshold._point((*point, dict(WEAK.params)))
+    late = crosses(WEAK, pair(found + 2 * zoom))
+    assert late is not None
+    assert late > 12.0
+    assert crosses(WEAK, pair(found - 2 * zoom)) is None
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_spike_height_is_kept_for_its_stop_only(mode, monkeypatch):
+    """The height is of a run at twice the threshold, which the stop moves."""
+    monkeypatch.setenv("MSOAXON_MODE", mode)
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    with monkeypatch.context() as patch:
+        patch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
+        stopped = coincidence.axon_spike_height(WEAK)
+    found = coincidence.axon_spike_height(WEAK)
+    coincidence._HEIGHTS.clear()
+    assert found == coincidence.axon_spike_height(WEAK) != stopped
+
+
+@pytest.mark.parametrize("mode", MODES)
 def test_a_trial_counts_a_late_spike(mode, monkeypatch):
     monkeypatch.setenv("MSOAXON_MODE", mode)
     amps = (9.0, 9.2, 9.4, 9.7)  # it fires from 9.155 nS
@@ -99,3 +138,5 @@ def test_a_trial_counts_a_late_spike(mode, monkeypatch):
             **{"n_trials": 1, "amp_cv": 0.0, "jitter": 0.0, "workers": 1},
         )
         assert pairs == [spiked]
+        both = (Event(5.0, 1, 1.0),) * 2
+        assert somatic.step_fires(WEAK, amp, events=both) == spiked

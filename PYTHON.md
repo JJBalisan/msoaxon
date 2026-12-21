@@ -1155,10 +1155,12 @@ reference these are history; they are not reverted.
   threshold came out 4% too high, another six times too high. Other rules on
   the voltages and the gates still failed in 675 or more; rules that wait
   longer failed in 22 to 643, the best of them at almost the cost of no stop.
-  Now every run that does not spike goes on to its end. For the default cells
+  Now every run that does not spike goes on to its end. For
+  `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
   that takes 0 to 2% more solver steps for a train or sine threshold, 3 to 4%
   (45 compartments) and 22 to 24% (two) for a pair threshold or a window, and
-  14% and 4% for a rheobase (25 ms at most for a pair, a window or a rheobase).
+  14% and 4% for a rheobase, without the 5 ms before the input (25 ms at most
+  for a pair, a window or a rheobase).
   The stop is still there (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`), for
   `scripts/benchmark_search.py` to compare.
 - **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
