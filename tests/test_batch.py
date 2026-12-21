@@ -37,6 +37,10 @@ BAD = Multi(node=99)  # passive_response raises ValueError for it
 
 
 EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
+ENVIRONMENTS = [
+    "native",
+    pytest.param("exact", marks=pytest.mark.old_modes),
+]
 
 
 @pytest.fixture(params=["native", EXACT])
@@ -79,7 +83,7 @@ def fields(row, cell):
     return {k: v for k, v in row.items() if k not in head}
 
 
-@pytest.mark.parametrize("environment", ["native", "exact"])
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
 @pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])
@@ -148,7 +152,7 @@ def test_a_row_is_one_call_of_the_quantity(
         assert list(row.items()) == list(want.items())
 
 
-@pytest.mark.parametrize("environment", ["native", "exact"])
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
 @pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 1}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])

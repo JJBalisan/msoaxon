@@ -73,6 +73,7 @@ markers = [
   "slow: end-to-end script runs (CI runs them on one Python version only)",
   "repository(what): needs what the source package leaves out; skipped there",
   # tests/test_forwarding.py stands in for them on a pull request (#228)
+  "old_modes: tests of exact and fast mode themselves, which go with them (#321); any other test that uses one of the two fails",
   "exact_equivalence: new API names against the old ones on real exact-mode runs (CI runs them nightly; --skip-exact-equivalence leaves them out)",
 ]
 # forking a multi-threaded process can deadlock; _parallel.pool_context avoids it,

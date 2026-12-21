@@ -36,7 +36,7 @@ def test_run(name, mode):
         old = _dispatch.run_model("multi", *args, 3, 15.0, -60.0, 1, mode=mode)
         equal(msoaxon.run(Multi(v0=-60.0), *args, 15.0), old)
     with pytest.raises(TypeError, match="no mode"):
-        msoaxon.run(cell, *args, 15.0, mode="exact")
+        msoaxon.run(cell, *args, 15.0, mode="native")
 
 
 @pytest.mark.parametrize("name", CELLS)
@@ -108,7 +108,11 @@ def test_initiation(mode):
 
 # guards a bug fix (#272), so the exact half runs on a pull request too: these
 # modes replace the fixture's, whose "exact" is marked exact_equivalence
-@pytest.mark.parametrize("mode", ["native", "exact"], indirect=True)
+@pytest.mark.parametrize(
+    "mode",
+    ["native", pytest.param("exact", marks=pytest.mark.old_modes)],
+    indirect=True,
+)
 @pytest.mark.parametrize(
     ("morph", "knobs"),
     [

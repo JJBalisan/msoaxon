@@ -6,6 +6,7 @@ then held a NaN in a window 8 mV wide, and a run that updated it there failed
 with "Step size is too small".
 """
 
+import against_reference
 import numpy as np
 import pytest
 
@@ -40,7 +41,7 @@ def step(cell, amp):
     ids=lambda c: f"{type(c).__name__}-{c.model_type}-{c.node}",
 )
 def test_a_cell_that_cannot_fire_has_no_rheobase(cell):
-    # as exact mode finds, in minutes
+    # as scipy's solver over numpy's equations found, in minutes
     assert somatic.rheobase_current(cell) == np.inf
 
 
@@ -53,9 +54,7 @@ def test_a_cell_that_cannot_fire_has_no_rheobase(cell):
     ],
     ids=["Two", "Multi"],
 )
-def test_a_voltage_held_where_a_time_constant_overflows(
-    cell, held, monkeypatch
-):
+def test_a_voltage_held_where_a_time_constant_overflows(cell, held):
     # nothing but leak and axial currents is left at these voltages, so the
     # soma's is linear in the current: hold it in the middle of the window
     amps = np.copysign([1e5, 2e5], held)
@@ -64,38 +63,35 @@ def test_a_voltage_held_where_a_time_constant_overflows(
     amp = amps[0] + (held - v[0]) * (amps[1] - amps[0]) / (v[1] - v[0])
     t, x = step(cell, amp)
     assert np.abs(x[:, 0]).max() == pytest.approx(abs(held), abs=1.0)
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
-    t_exact, x_exact = step(cell, amp)
+    with np.errstate(over="ignore"):
+        t_ref, x_ref = against_reference.run(cell, "step", 5.0, 55.0, amp, 60.0)
     # while it is held: a line between two steps misses the curves at the edges
     times = np.linspace(20, 54, 35)
     for col in (0, 1):
         np.testing.assert_allclose(
             np.interp(times, t, x[:, col]),
-            np.interp(times, t_exact, x_exact[:, col]),
+            np.interp(times, t_ref, x_ref[:, col]),
             rtol=1e-4,
             atol=0.05,
         )
 
 
 @native
-def test_a_two_gate_h_current_where_its_time_constant_overflows(monkeypatch):
+def test_a_two_gate_h_current_where_its_time_constant_overflows():
     # tau = 1e5 / exp(-V / 6.5) is infinite from 4630 mV on: the gate stands
     # still, and its derivative was NaN
     tau = constants.HTau(1e5, 0, 0, 10, 1, 0, 6.5)
     pair = constants.TwoGateH(0.5, tau, tau)
-    cell = msoaxon.Two(model_type="active-H")
-
-    def held():
-        return msoaxon.run(cell, "step", 1.0, 3.0, 5e5, 5.0, ih_two_gate=pair)
-
-    t, x = held()
+    cell = msoaxon.Two(model_type="active-H", params={"ih_two_gate": pair})
+    held = (cell, "step", 1.0, 3.0, 5e5, 5.0)
+    t, x = msoaxon.run(*held)
     assert np.abs(x[:, :2]).max() > 4631
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
-    t_exact, x_exact = held()
+    with np.errstate(over="ignore"):
+        t_ref, x_ref = against_reference.run(*held)
     times = np.linspace(1.5, 2.9, 15)
     for col in (0, 1):
         np.testing.assert_allclose(
             np.interp(times, t, x[:, col]),
-            np.interp(times, t_exact, x_exact[:, col]),
+            np.interp(times, t_ref, x_ref[:, col]),
             rtol=1e-3,
         )

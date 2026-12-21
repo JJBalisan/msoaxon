@@ -4,22 +4,23 @@ diffsol cannot step to a stop time within 100 eps (|t| + |h|) of the
 current one, 1e-13 ms at t = 5, and two onsets can be closer than that
 (coincidence.best_delay's minimiser tries such delays). Such a segment is
 one Euler step in Rust (integrate.rs, Eqn::short_step); these runs raised
-RuntimeError before. The breakpoints are Python's in either mode.
+RuntimeError before. The breakpoints are Python's.
 """
 
+import against_reference
 import numpy as np
 import pytest
 import test_golden
 
 import msoaxon
-from msoaxon import _fast, coincidence, multi, synaptic, two
+from msoaxon import _fast, coincidence, synaptic
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 T_END = 12.0
-AXON = {multi.mso_axon: 2, two.two_cpt: 1}  # node 3's column
+AXON = {msoaxon.Multi(): 2, msoaxon.Two(): 1}  # node 3's column
 PAIR = synaptic.PairSource()
 # one ulp at 5 ms, the gap the bug was found at, and either side of the limit
 GAPS = (1e-15, 1e-14, 9.3e-14, 1.2e-13, 3e-13)
@@ -30,40 +31,37 @@ def _no_drift_warning(monkeypatch):
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
 
-def run(model, stim, start, stop, mode, amp=100.0):
+def run(by, cell, stim, start, stop, amp=100.0):
     """(t, x) of a pair of EPSGs, as EPSGpair or as two Events."""
     syn = synaptic.SynParams(t_end=T_END)
     if stim == "Events":
         ev = (synaptic.Event(start, 1, amp), synaptic.Event(stop, 1, amp))
         syn, amp = synaptic.SynParams(t_end=T_END, events=ev), 1.0
-    return model(
-        stim, start, stop, amp, 3, "active-full", T_END, -68.0, 1, syn,
-        mode=mode,
-    )  # fmt: skip
+    return by.run(cell, stim, start, stop, amp, T_END, syn=syn)
 
 
-def assert_native_is_exact(model, stim, start, stop):
-    t, x = run(model, stim, start, stop, "native")
+def assert_as_the_reference(cell, stim, start, stop):
+    t, x = run(msoaxon, cell, stim, start, stop)
     assert np.all(np.diff(t) > 0) and t[-1] == T_END
     assert {s for s in (start, stop) if 0 < s < T_END} <= set(t)
-    t_exact, x_exact = run(model, stim, start, stop, "exact")
+    t_ref, x_ref = run(against_reference, cell, stim, start, stop)
     times = [s for s in test_golden.TIMES if s <= T_END]
-    for col in (0, AXON[model]):
+    for col in (0, AXON[cell]):
         np.testing.assert_allclose(
             np.interp(times, t, x[:, col]),
-            np.interp(times, t_exact, x_exact[:, col]),
+            np.interp(times, t_ref, x_ref[:, col]),
             **test_golden.TOLERANCE,
         )
 
 
-@pytest.mark.parametrize("model", AXON)
+@pytest.mark.parametrize("cell", AXON, ids=["multi", "two"])
 @pytest.mark.parametrize("stim", ["EPSGpair", "Events"])
 @pytest.mark.parametrize("gap", GAPS)
-def test_onsets_that_nearly_coincide(model, stim, gap):
-    assert_native_is_exact(model, stim, 5.0, 5.0 + gap)
+def test_onsets_that_nearly_coincide(cell, stim, gap):
+    assert_as_the_reference(cell, stim, 5.0, 5.0 + gap)
 
 
-@pytest.mark.parametrize("model", AXON)
+@pytest.mark.parametrize("cell", AXON, ids=["multi", "two"])
 @pytest.mark.parametrize(
     ("start", "stop"),
     [
@@ -71,8 +69,8 @@ def test_onsets_that_nearly_coincide(model, stim, gap):
         (5.0, np.nextafter(T_END, 0.0)),  # the last segment
     ],
 )
-def test_a_first_or_last_segment_too_short_to_step(model, start, stop):
-    assert_native_is_exact(model, "EPSGpair", start, stop)
+def test_a_first_or_last_segment_too_short_to_step(cell, start, stop):
+    assert_as_the_reference(cell, "EPSGpair", start, stop)
 
 
 @pytest.mark.parametrize("cell", [msoaxon.Multi(), msoaxon.Two()])

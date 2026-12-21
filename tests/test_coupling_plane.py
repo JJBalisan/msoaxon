@@ -248,7 +248,7 @@ def _fake(monkeypatch, threshold, window=None, height=38.0):
     return seen
 
 
-TASK = (0.8, 0.2, "exact", 500.0, 1e-3, 1e-3)
+TASK = (0.8, 0.2, "native", 500.0, 1e-3, 1e-3)
 
 
 def test_a_point_that_fires_has_a_threshold_and_a_window_in_us(monkeypatch):
@@ -261,7 +261,7 @@ def test_a_point_that_fires_has_a_threshold_and_a_window_in_us(monkeypatch):
     # the coupling goes in through model_kw, the ceiling and tolerances to
     # the searches, and the window reuses the threshold found
     assert kw == hkw == wkw
-    assert kw == {"couple12": 0.8, "couple21": 0.2, "mode": "exact"}
+    assert kw == {"couple12": 0.8, "couple21": 0.2, "mode": "native"}
     assert p["spike_height"] == 38.0 and hsearch == {"threshold": 80.0}
     assert (m, d, margin) == ("two", 0.0, script.MARGIN)
     assert search == {"rel_tol": 1e-3, "ceiling": 500.0}

@@ -471,10 +471,18 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     assert 10.0 < got < 1e5
 
 
-def test_only_native_mode_searches_in_rust():
-    args = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
-    assert callable(_dispatch.search(*args, factor=20.0, mode="native"))
-    assert _dispatch.search(*args, factor=20.0, mode="exact") is None
+SEARCH = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
+
+
+def test_native_mode_searches_in_rust():
+    assert callable(_dispatch.search(*SEARCH, factor=20.0, mode="native"))
+
+
+@pytest.mark.old_modes
+def test_exact_mode_does_not_search_or_run_trials_in_rust():
+    assert _dispatch.search(*SEARCH, factor=20.0, mode="exact") is None
+    trials = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
+    assert _dispatch.event_trials(*trials, factor=20.0, mode="exact") is None
 
 
 def test_a_search_needs_an_amplitude():
@@ -766,9 +774,8 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
     assert all(not s and t_off + 1.0 < t < t_end for s, t in got)
 
 
-def test_event_trials_check_every_list_and_run_only_in_native_mode():
+def test_event_trials_check_every_list():
     args = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
-    assert _dispatch.event_trials(*args, factor=20.0, mode="exact") is None
     run = _dispatch.event_trials(*args, factor=20.0)
     with pytest.raises(ValueError, match="at least one Event"):
         run([EVENT_LISTS[0], ()])

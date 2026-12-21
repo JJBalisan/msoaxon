@@ -29,10 +29,10 @@ caught here, by design.
 t_end (t_last) is compared exactly: every case runs to t_end (none stops on a
 spike), and the solver lands on it exactly on every platform.
 
-Every multi case runs in every mode: "exact" (multi._rhs, which the traces
-come from), "fast" (its Rust port) and "native" (the port under the Rust BDF
-integrator); the last two skip without the fast extra. All to the same
-tolerance.
+Every case runs in every mode, to the same tolerance: "exact" (the numpy
+equations, which the traces come from), "fast" (their Rust port) and "native"
+(the port under the Rust BDF integrator). The first two go with their modes
+(#321).
 
 Regenerate only when a change in results is intended (always from "exact"):
 
@@ -46,7 +46,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _fast, multi, two
+from msoaxon import multi, two
 
 HERE = pathlib.Path(__file__).resolve().parent
 GOLDEN = HERE / "golden_traces.json"
@@ -287,12 +287,9 @@ def test_golden_covers_every_case(golden):
     assert sorted(golden) == sorted(CASES)
 
 
-NEEDS_EXT = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-RUNS = [(name, "exact") for name in sorted(CASES)] + [
-    pytest.param(name, mode, marks=NEEDS_EXT)
-    for mode in ("fast", "native")
+RUNS = [(name, "native") for name in sorted(CASES)] + [
+    pytest.param(name, mode, marks=pytest.mark.old_modes)
+    for mode in ("exact", "fast")
     for name in sorted(CASES)
 ]
 

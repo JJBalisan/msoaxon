@@ -17,7 +17,6 @@ from msoaxon import (
     Two,
     _bisect,
     _dispatch,
-    _fast,
     coincidence,
     resonance,
     somatic,
@@ -634,30 +633,27 @@ def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
 ENDLESS = """
 import sys
 from msoaxon import coincidence, resonance, somatic
-call, kw = sys.argv[1], {"mode": sys.argv[2]}
+call = sys.argv[1]
 for tol in (1e-4, 1e-20):
     print(eval(call))
 """
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
 @pytest.mark.parametrize(
     "call",
     [  # smallest_crossing, twice; crossing; lowest_crossing
-        "coincidence.threshold('two', 0.1, rel_tol=tol, model_kw=kw)",
-        "somatic.rheobase('two', rel_tol=tol, model_kw=kw)",
-        "coincidence.window('two', 0.2, delay_tol=tol, model_kw=kw)[0]",
-        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol, model_kw=kw)",
+        "coincidence.threshold('two', 0.1, rel_tol=tol)",
+        "somatic.rheobase('two', rel_tol=tol)",
+        "coincidence.window('two', 0.2, delay_tol=tol)[0]",
+        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol)",
     ],
 )
-def test_public_searches_end_at_any_tolerance(call, mode):
+def test_public_searches_end_at_any_tolerance(call):
     """#337: they never returned; a process of its own can be stopped.
 
     No public function uses smallest_firing.
     """
-    if mode != "exact" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
-    cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, call, mode]
+    cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, call]
     r = subprocess.run(  # noqa: S603  (this interpreter on the code above)
         cmd, capture_output=True, text=True, timeout=120, check=True
     )
@@ -737,8 +733,7 @@ def test_searches_compute_in_floats(which, args, search, rust):
         assert {type(x) for x in (got[0], *got[1])} == {float}
 
 
-def test_a_public_train_search_takes_an_array(monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
+def test_a_public_train_search_takes_an_array():
     kw = {"dur": 1.0, "ceiling": 4000.0}
     got, want = (
         resonance.sine_threshold_current(Two(), 1e3, guess=g, **kw)

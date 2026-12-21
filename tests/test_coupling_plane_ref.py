@@ -1,7 +1,7 @@
 """scripts/coupling_plane_ref.py: g_Na^ref and the window per point (#84).
 
 The statuses are checked with the searches replaced; one point and a tiny
-grid run for real, in mode="exact".
+grid run for real.
 """
 
 import importlib.util
@@ -32,7 +32,7 @@ def _script():
 
 script = _script()
 TARGET = script.GOLDWYN_EPSG_PEAK_NS
-TASK = (0.8, 0.2, "exact", TARGET, script.BRACKET, 1e-3, 1e-3)
+TASK = (0.8, 0.2, "native", TARGET, script.BRACKET, 1e-3, 1e-3)
 
 
 def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
@@ -89,7 +89,7 @@ def test_a_point_that_fires_reports_gna_ref_and_the_window(monkeypatch):
     assert ckw["model_kw"] == {
         "couple12": 0.8,
         "couple21": 0.2,
-        "mode": "exact",
+        "mode": "native",
     }
     assert ckw["bracket"] == script.BRACKET and ckw["rel_tol"] == 1e-3
     assert hkw == wkw["model_kw"] == {**ckw["model_kw"], "gNa2": 596.0}
@@ -294,9 +294,9 @@ def test_markdown_has_one_row_per_point():
 
 def test_one_point_for_real_reaches_the_reference():
     # Goldwyn's forward configuration needs less axonal Na than node 3's
-    # lookup point; native mode gives 596.06 nS and 195.9 us
+    # lookup point: 596.06 nS and 195.9 us
     p = script.measure_point(
-        (0.8, 0.2, "exact", TARGET, script.BRACKET, 1e-3, 1e-3)
+        (0.8, 0.2, "native", TARGET, script.BRACKET, 1e-3, 1e-3)
     )
     assert p["status"] == "fires"
     assert p["gna_ref"] == pytest.approx(596.06, rel=2e-3)
@@ -308,7 +308,7 @@ def test_one_point_for_real_reaches_the_reference():
 def test_a_tiny_grid_runs_end_to_end(tmp_path):
     # a subprocess, as test_scripts.py runs scripts: the pool's workers
     # import measure_point from the script run as __main__
-    args = ["--step", "0.8", "--mode", "exact", "--quick", "--workers", "2"]
+    args = ["--step", "0.8", "--quick", "--workers", "2"]
     r = subprocess.run(  # noqa: S603  (this interpreter on the repo's script)
         [sys.executable, str(SCRIPT), *args, "--out-dir", str(tmp_path)],
         capture_output=True,

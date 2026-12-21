@@ -2,7 +2,7 @@
 
 A reader of the written files against the models' own right-hand sides needs
 nothing beyond the repo. The schema check, and the voltage traces of EDEN (a
-simulator that shares no code with msoaxon) against mode="exact", need the
+simulator that shares no code with msoaxon) against msoaxon's runs, need the
 `neuroml` dependency group:
 uv run --group neuroml pytest tests/test_export_neuroml.py
 """
@@ -23,6 +23,7 @@ from typing import NamedTuple
 
 import numpy as np
 import pytest
+from against_reference import multi_rates, two_rates
 from scipy import sparse
 
 from msoaxon import constants as C, multi, synaptic, two
@@ -357,7 +358,7 @@ def rhs_of(model):
             where["u"] = (11, 12)
 
         def rhs(x):
-            d = two._rhs(0.0, x, P, "none", None)
+            d = two_rates(0.0, x, P, "none", None)
             held = {g: x[list(i)] for g, i in where.items()}
             rates = {g: np.take(d, i) for g, i in where.items()}
             p = [8, 13 if P.has_kht2 else 8]  # else the axon has no KHT
@@ -368,7 +369,7 @@ def rhs_of(model):
     n, names = model.morph.n, "mhpwzau"[: model.blocks - 1]
 
     def rhs(x):
-        d = multi._rhs(0.0, x, "none", None, 1, (True,) * 6, model, model.morph)
+        d = multi_rates(0.0, x, "none", None, 1, (True,) * 6, model)
         v, *held = x.reshape(-1, n)
         dv, *rates = d.reshape(-1, n)
         held = dict(zip(names, held, strict=True))
@@ -1029,7 +1030,7 @@ def eden(folder, name):
     return np.loadtxt(folder / f"{name}.dat", unpack=True) * 1e3  # [s], [V]
 
 
-def exact(name, p):
+def own_run(name, p):
     """The model's own run of a protocol: t and V of every compartment."""
     model = MODELS[name]()
     drive = (p.stim, p.start, p.stop, p.amp)
@@ -1037,7 +1038,6 @@ def exact(name, p):
         node, v0 = model.pop("node"), model.pop("v0")
         t, x = two.two_cpt(
             *(*drive, node, "active-full", p.t_end, v0, 1),
-            mode="exact",
             **model,
         )
         return t, x[:, :2]
@@ -1053,7 +1053,6 @@ def exact(name, p):
         *(*drive, 3, "active-full", p.t_end, -68.0, first),
         mem=model,
         input_node2=second if p.stim == "EPSGbilateral" else None,
-        mode="exact",
     )
     return t, x[:, :n]
 
@@ -1082,9 +1081,9 @@ RUNS = [
 
 
 @pytest.mark.parametrize(("name", "protocol"), RUNS)
-def test_eden_agrees_with_exact_mode(ex, tmp_path, name, protocol):
+def test_eden_agrees_with_msoaxon(ex, tmp_path, name, protocol):
     variant = ex.VARIANTS[name]
-    t, x = exact(name, variant.protocols()[protocol])
+    t, x = own_run(name, variant.protocols()[protocol])
     axon = np.arange(1, 2 if name.startswith("two") else 45)
     kept = np.array(ex.recorded(variant)) - 1
     x, on_axon = x[:, kept], np.isin(kept, axon)
@@ -1092,7 +1091,7 @@ def test_eden_agrees_with_exact_mode(ex, tmp_path, name, protocol):
     for dt in (0.001, 0.0005):
         ex.export(tmp_path, variant, dt)
         te, *v = eden(tmp_path, protocol)
-        # at the exact run's own times: its few points are not interpolated
+        # at the run's own times: its few points are not interpolated
         runs.append(np.transpose([np.interp(t, te, y) for y in v]))
     coarse, fine = runs
 

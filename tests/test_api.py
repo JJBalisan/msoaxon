@@ -95,6 +95,7 @@ def test_tol_replaces_the_module_global(load_script):
     assert measure.passive_response(Multi(), n_grid=2001) != tuple(old.values())
 
 
+@pytest.mark.old_modes
 def test_exact_env_routes_to_the_reference(monkeypatch):
     if _fast.effective("native") != "native":
         pytest.skip("no native extension")
