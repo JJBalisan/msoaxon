@@ -8,14 +8,13 @@ fails and says how to repair that (_import_ext).
 
 Up to 1.x this was one of three modes, "native"; "fast" ran the Rust equations
 and "exact" numpy's under scipy's BDF. 2.0.0 removed those two (#321), and with
-them the mode argument (_checks.no_mode) and the variable MSOAXON_MODE.
+them the mode argument (_checks.refuse_mode) and the variable MSOAXON_MODE.
 """
 
 import dataclasses
 import functools
 import importlib
 import importlib.metadata
-import os
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, _solve, _version, constants, synaptic
+from msoaxon import _checks, _common, _solve, _version, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -116,25 +115,7 @@ def _import_error(problem: str) -> ImportError:
 
 _ext = _import_ext()
 
-MODE_ENV = "MSOAXON_MODE"
 Rhs = Callable[[float, np.ndarray], np.ndarray]
-
-
-def check_environment() -> None:
-    """Refuses an MSOAXON_MODE that asks for a mode 2.0.0 removed (#321).
-
-    1.x's scripts and shells may still set it, and ignoring it would give
-    another result than they ask for. "native" is what every run is.
-
-    Raises:
-        ValueError: For any value but "native" and an empty one.
-    """
-    mode = os.environ.get(MODE_ENV)
-    if mode and mode != "native":
-        raise ValueError(
-            f"{MODE_ENV}={mode}: native is the only mode since msoaxon 2.0.0. "
-            f"Unset {MODE_ENV} (msoaxon 1.x has the other modes)"
-        )
 
 
 def available() -> bool:
@@ -294,6 +275,23 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     return gating
 
 
+def _two_gating(params: 'two.TwoCptParams') -> dict[str, float]:
+    """As _gating(), with the h and KHT fits of a two_cpt run."""
+    gating = _gating()
+    _set_fits(gating, params)
+    return gating
+
+
+def _prefix_key(key: Hashable, gating: dict[str, float]) -> bytes:
+    """A quiet prefix's key for msoaxon_core's cache.
+
+    Pickled: equal bytes for the same settings, and never for different
+    ones. `key` names the cell. `gating` is what _gating() gave the prefix's
+    own equations, not read again: a constant may have changed since (#321).
+    """
+    return pickle.dumps((key, tuple(gating.items())), protocol=5)
+
+
 def _set_fits(
     gating: dict[str, float], cell: 'multi.Membrane | two.TwoCptParams'
 ) -> None:
@@ -396,9 +394,11 @@ def build_native(
     Returns:
         A Native: callable as f(t, x), and solving whole segments in Rust.
     """
-    return Native(
-        _build(stim_type, s, input_node, active, mem, morph, input_node2)
+    gating = _gating(mem)
+    rhs = _build(
+        stim_type, s, input_node, active, mem, morph, input_node2, gating
     )
+    return Native(rhs, gating)
 
 
 class Native:
@@ -411,9 +411,18 @@ class Native:
     built on the first segment and reused for every later one.
     """
 
-    def __init__(self, rhs: Rhs) -> None:
-        """Wraps `rhs`, an msoaxon_core.MultiRhs or TwoCptRhs."""
+    def __init__(
+        self, rhs: Rhs, gating: dict[str, float] | None = None
+    ) -> None:
+        """Wraps `rhs`, an msoaxon_core.MultiRhs or TwoCptRhs.
+
+        Args:
+            rhs: The right-hand side.
+            gating: The constants it was built with, for _prefix_key();
+                None: those of now.
+        """
         self._rhs = rhs
+        self._gating = _gating() if gating is None else gating
         self._integrator = None
 
     def __call__(self, t: float, x: np.ndarray) -> np.ndarray:
@@ -541,7 +550,7 @@ class Native:
         return functools.partial(
             self._integrator_for([0.0, t_end]).event_trials,
             quiet[1]._integrator_for([0.0, t_end]),
-            pickle.dumps(quiet[0], protocol=5),
+            _prefix_key(quiet[0], quiet[1]._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             *(float(x) for x in (t_end, rtol, atol, max_step)),
             _specs(events)[0],
@@ -560,8 +569,7 @@ class Native:
 
         Computed once per (key, y0, b, tolerances) and process, in
         msoaxon_core's own cache (Integrator.quiet_prefix). `key` goes
-        there pickled: equal bytes for the same settings, and never for
-        different ones.
+        there by way of _prefix_key().
 
         Returns:
             (t, y), y shaped (n_states, len(t)) like solve_ivp's.
@@ -570,7 +578,7 @@ class Native:
             RuntimeError: If diffsol fails, as segment() does.
         """
         t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
-            pickle.dumps(key, protocol=5),
+            _prefix_key(key, self._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             float(b),
             float(rtol),
@@ -858,13 +866,14 @@ def _build(
     mem: 'multi.Membrane',
     morph: 'multi.Morphology',
     input_node2: int | None = None,
+    gating: dict[str, float] | None = None,
 ) -> Rhs:
     """The right-hand side alone: f(t, x) -> dx/dt, for one run.
 
     The arguments are build_native()'s; every per-run constant is copied into
-    the Rust object once, here.
+    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
     """
-    check_environment()
+    _checks.check_environment()
     stim = {
         "stim_type": stim_type,
         "start": float(s.start),
@@ -907,7 +916,7 @@ def _build(
         parent=np.asarray(morph.parent, dtype=np.int64),
         child=np.asarray(morph.child, dtype=np.int64),
         active=tuple(bool(a) for a in active),
-        gating=_gating(mem),
+        gating=_gating(mem) if gating is None else gating,
         g_m=None if mem.g_m is None else _f64(mem.g_m),
         **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
         **_axon_h(mem.fits.ih_axon),
@@ -925,11 +934,15 @@ def build_two_native(
         s: The stimulus settings (_common.stimulus).
         params: The parameters (two.get_params).
     """
-    return Native(_build_two(stim_type, s, params))
+    gating = _two_gating(params)
+    return Native(_build_two(stim_type, s, params, gating), gating)
 
 
 def _build_two(
-    stim_type: str, s: _common.Stimulus, params: 'two.TwoCptParams'
+    stim_type: str,
+    s: _common.Stimulus,
+    params: 'two.TwoCptParams',
+    gating: dict[str, float] | None = None,
 ) -> Rhs:
     """As _build(), for one two_cpt run.
 
@@ -937,7 +950,7 @@ def _build_two(
     'Active-sodium' spelling and the frozen KLT inactivation arrive as
     values), with the stimulus fields two.applied_current reads.
     """
-    check_environment()
+    _checks.check_environment()
     rise, decay = s.epsg_tau
     stim = {
         "stim_type": stim_type,
@@ -968,8 +981,8 @@ def _build_two(
                 for name, a in s.events.items()
             }
         )
-    gating = _gating()
-    _set_fits(gating, params)
+    if gating is None:
+        gating = _two_gating(params)
     numbers = dataclasses.asdict(params)
     numbers.pop("ih_two_gate", None)  # two.TwoGateParams: a keyword instead
     return _ext.TwoCptRhs(

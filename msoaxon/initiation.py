@@ -138,7 +138,6 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
 
 
 @_deprecate.renamed("initiation.spike_sites")
-@_checks.no_mode
 def find_spikes(
     t: np.ndarray,
     x: np.ndarray,
@@ -177,7 +176,6 @@ def find_spikes(
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
     """
-    _fast.check_environment()
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)

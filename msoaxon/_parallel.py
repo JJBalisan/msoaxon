@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any
 
-from msoaxon import _common, _fast
+from msoaxon import _checks, _common
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -104,7 +104,7 @@ def worker_init(
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
-    os.environ.pop(_fast.MODE_ENV, None)
+    os.environ.pop(_checks.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
     for action, message, category, module, lineno in reversed(filters):
         warnings.filterwarnings(
@@ -154,7 +154,7 @@ def process_pool(
     Raises:
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
-    _fast.check_environment()
+    _checks.check_environment()
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
     if max_workers is None:
@@ -253,7 +253,12 @@ def map_tasks(
 
     Returns:
         The results, in the order of `tasks`.
+
+    Raises:
+        ValueError: If MSOAXON_MODE asks for a mode that is gone: here, once,
+            and not in each task or in a worker of the caller's own pool.
     """
+    _checks.check_environment()
     if executor is not None:
         return _map(executor, fn, tasks, chunksize)
     if not workers:

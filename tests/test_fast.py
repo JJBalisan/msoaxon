@@ -9,11 +9,14 @@ written and where numpy and Rust call the same libm.
 """
 
 import dataclasses
+import importlib
+import inspect
 import multiprocessing
 import pathlib
 import platform
 import re
 import sys
+from concurrent import futures
 
 import against_reference
 import numpy as np
@@ -26,7 +29,9 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _checks,
     _common,
+    _deprecate,
     _dispatch,
     _fast,
     _parallel,
@@ -327,6 +332,73 @@ def test_rust_rhs_follows_a_changed_python_constant(
     assert_same(_fast._build(*args)(5.1, x), before, n)
 
 
+@pytest.mark.parametrize("model", ["multi", "two"])
+@pytest.mark.parametrize(
+    ("module", "name", "value"),
+    [case[:3] for case in PASSED_CONSTANTS],
+    ids=[f"{m.__name__}.{n}" for m, n, *_ in PASSED_CONSTANTS],
+)
+def test_a_changed_constant_does_not_reuse_the_old_quiet_prefix(
+    monkeypatch, fresh_quiet_cache, module, name, value, model
+):
+    # the constants are read at each run, but the stored start of a run was
+    # keyed by the cell alone
+    def run():
+        if model == "two":
+            return two.two_cpt(*args)
+        return multi.mso_axon(*args, mem=mem)
+
+    args = ("EPSGpair", 5.0, 5.0, 60.0, 3, "active-full", 7.0, -66.0, 1)
+    mem = multi.membrane(-68.0)
+    before = run()
+    monkeypatch.setattr(module, name, value)
+    got = run()
+    _solve.clear_quiet_cache()
+    want = run()
+    np.testing.assert_array_equal(got[0], want[0])
+    np.testing.assert_array_equal(got[1], want[1])
+    if model == "multi":  # Two has its reversal potentials in its parameters
+        assert not np.array_equal(want[1], before[1])
+
+
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_a_quiet_prefix_is_kept_under_the_constants_it_was_built_with(
+    monkeypatch, fresh_quiet_cache, model
+):
+    # as a change by another thread, between the build and the first segment
+    build = f"build_{'native' if model == 'multi' else 'two_native'}"
+    real = getattr(_fast, build)
+
+    def run():
+        args = ("EPSGpair", 5.0, 5.0, 60.0, 3, "active-full", 7.0, -66.0, 1)
+        if model == "two":
+            return two.two_cpt(*args)
+        return multi.mso_axon(*args, mem=mem)
+
+    def then_change(*args):
+        built = real(*args)
+        if args[0] == "none":  # the prefix's own equations
+            monkeypatch.setattr(constants, "_P_TEMP", 0.5)
+        return built
+
+    def spy(key, gating):
+        keyed.append(gating["taup_temp"])
+        return real_key(key, gating)
+
+    mem = multi.membrane(-68.0)
+    keyed, real_key, built_with = [], _fast._prefix_key, constants._P_TEMP
+    with monkeypatch.context() as m:
+        m.setattr(_fast, build, then_change)
+        m.setattr(_fast, "_prefix_key", spy)
+        run()
+    # the key itself: two_cpt's start is at rest, the same for any _P_TEMP
+    assert set(keyed) == {built_with} != {constants._P_TEMP}
+    got = run()
+    _solve.clear_quiet_cache()
+    want = run()
+    np.testing.assert_array_equal(got[1], want[1])
+
+
 @pytest.mark.parametrize("change", ["unknown", "missing"])
 def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
     args, _ = setup("EPSGpair")
@@ -617,7 +689,25 @@ TAKES_MODE = {
     "binary_search": lambda **kw: threshold.binary_search(
         "EPSGpair", 1, 3, 10.0, 10.0, workers=1, model_kw=kw
     ),
+    # these answer without a run
+    "a low ceiling": lambda **kw: coincidence.threshold(
+        "two", 0.0, ceiling=1.0, model_kw=kw
+    ),
+    "a criterion in mV": lambda **kw: coincidence.resolve_criterion(
+        10.0, "two", model_kw=kw
+    ),
+    "by position": lambda **kw: coincidence.resolve_criterion(
+        10.0, "two", 3, -68.0, synaptic.EPSG_TAU, kw
+    ),
+    "batch": lambda **kw: msoaxon.batch(
+        coincidence.axon_spike_height, [Two()], workers=1, **kw
+    ),
 }
+
+
+def old_name(name):
+    module, _, fn = name.partition(".")
+    return getattr(importlib.import_module(f"msoaxon.{module}"), fn)
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -632,6 +722,30 @@ def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
         TAKES_MODE[name](mode=mode)
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("name", _deprecate.RENAMED)
+def test_every_old_name_refuses_the_old_modes(name, monkeypatch):
+    # before it looks at its other arguments: here they are missing
+    fn = old_name(name)
+    with pytest.raises(TypeError, match="^mode='exact': native is the only"):
+        fn(mode="exact")
+    if "model_kw" in inspect.signature(fn).parameters:
+        with pytest.raises(TypeError, match="^mode='fast': native is the only"):
+            fn(model_kw={"mode": "fast"})
+    monkeypatch.setenv(_checks.MODE_ENV, "exact")
+    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact: native is"):
+        fn()
+
+
+def own_quantity(cell, mode):
+    return mode
+
+
+def test_a_quantity_of_ones_own_may_have_a_mode():
+    (row,) = msoaxon.batch(own_quantity, [Two()], workers=1, mode="mine")
+    assert (row["value"], row["error"]) == ("mine", None)
+
+
 # what reaches the crate by itself: a model's run, its rest, and the readouts
 READS_MODE = {
     "run multi": lambda: msoaxon.run(Multi(), *STEP[:4], 6.0),
@@ -643,13 +757,34 @@ READS_MODE = {
     ),
     "a readout": lambda: initiation.spike_sites(*ONE_SPIKE),
     "a pool": lambda: _parallel.process_pool(1),
+    # these answer without a run
+    "a low ceiling": lambda: coincidence.coincident_threshold(
+        Two(), 0.0, ceiling=1.0
+    ),
+    "a stored height": lambda: coincidence.axon_spike_height(Two()),
+    # one error for the call, not one in each row
+    "batch": lambda: msoaxon.batch(
+        coincidence.axon_spike_height, [Two()], workers=1
+    ),
+    "batch on a pool of one's own": lambda: msoaxon.batch(
+        coincidence.axon_spike_height, [Two()], executor=NoWork()
+    ),
 }
+
+
+class NoWork(futures.Executor):
+    """A pool that must not get any work."""
+
+    def map(self, *args, **kw):
+        raise AssertionError("work was sent")
 
 
 @pytest.mark.parametrize("value", ["exact", "fast", "turbo"])
 @pytest.mark.parametrize("name", READS_MODE)
 def test_an_old_mode_in_the_environment_is_an_error(name, value, monkeypatch):
-    monkeypatch.setenv(_fast.MODE_ENV, value)
+    if name == "a stored height":
+        coincidence.axon_spike_height(Two())  # it is in the cache from here
+    monkeypatch.setenv(_checks.MODE_ENV, value)
     message = (
         f"MSOAXON_MODE={value}: native is the only mode since msoaxon 2.0.0. "
         "Unset MSOAXON_MODE"
@@ -661,7 +796,7 @@ def test_an_old_mode_in_the_environment_is_an_error(name, value, monkeypatch):
 @pytest.mark.parametrize("value", ["", "native"])
 def test_the_environment_may_still_ask_for_native(value, monkeypatch):
     want = READS_MODE["run two"]()
-    monkeypatch.setenv(_fast.MODE_ENV, value)
+    monkeypatch.setenv(_checks.MODE_ENV, value)
     np.testing.assert_array_equal(READS_MODE["run two"]()[1], want[1])
 
 
