@@ -84,12 +84,22 @@ autodoc_typehints_format = "short"
 # a dataclass or a NamedTuple lists its fields from its "Attributes:" section
 autodoc_default_options = {"show-inheritance": False}
 
+# Each site's live list, then the copy in docs/_inventories/: when a site is
+# down the build uses the copy, so an unrelated pull request does not fail for
+# it. The cross references are checked either way. To renew the copies (a
+# missing reference, or once a year): uv run --group docs python
+# docs/renew_inventories.py
 intersphinx_mapping = {
-    "python": ("https://docs.python.org/3", None),
-    "numpy": ("https://numpy.org/doc/stable/", None),
-    "scipy": ("https://docs.scipy.org/doc/scipy/", None),
+    "python": ("https://docs.python.org/3", (None, "_inventories/python.inv")),
+    "numpy": (
+        "https://numpy.org/doc/stable/",
+        (None, "_inventories/numpy.inv"),
+    ),
+    "scipy": (
+        "https://docs.scipy.org/doc/scipy/",
+        (None, "_inventories/scipy.inv"),
+    ),
 }
-# offline builds (and the tests of this setup) work from the cache or nothing
 intersphinx_timeout = 10
 
 html_theme = "furo"
@@ -157,6 +167,8 @@ def rewrite_links(text, base):
 def _source_read(app, docname, source):
     if docname in MIRRORED:
         file = ROOT / MIRRORED[docname]
+        # a change of the file rebuilds the page (incremental builds)
+        app.env.note_dependency(file)
         source[0] = rewrite_links(file.read_text(encoding="utf-8"), file.parent)
     else:
         file = pathlib.Path(app.env.doc2path(docname))
