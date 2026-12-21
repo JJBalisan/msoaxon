@@ -18,8 +18,10 @@ use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArra
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, TryReserveError};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// A model error as Python's `ValueError` (a function, not `From`: both
 /// types live in other crates).
@@ -46,6 +48,60 @@ fn no_memory(n: usize) -> PyErr {
     PyMemoryError::new_err(format!(
         "Unable to allocate {mib:.3} MiB for an array of {n} floats"
     ))
+}
+
+/// How often a run asks Python for signals such as Ctrl-C (#349): asking
+/// takes the GIL, which another thread may hold for 5 ms.
+const SIGNALS_EVERY: Duration = Duration::from_millis(100);
+/// The steps between two looks at the clock, well under 1 ms of them.
+const CLOCK_EVERY: u32 = 32;
+
+thread_local! {
+    /// This thread's steps since its last look at the clock.
+    static STEPS: Cell<u32> = const { Cell::new(0) };
+    /// When this thread last asked for signals.
+    static ASKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Whether this is Python's main thread, the only one that handles
+    /// signals; None until it is known.
+    static MAIN: Cell<Option<bool>> = const { Cell::new(None) };
+    /// What the signal's handler raised, from `interrupted` to `segment_err`.
+    static RAISED: RefCell<Option<PyErr>> = const { RefCell::new(None) };
+}
+
+/// Whether a signal's handler has raised (Ctrl-C: KeyboardInterrupt): the
+/// stop that every integrator asks before each step
+/// (`integrate::Integrator::with_stop`).
+///
+/// The steps and the clock are the thread's, not the run's, so a search of
+/// many short runs asks as often as one long run. Python is asked with no
+/// lock of ours but the integrator's held, so whoever waits for an
+/// integrator must not hold the GIL.
+fn interrupted() -> bool {
+    STEPS.set(STEPS.get() + 1);
+    if STEPS.get() < CLOCK_EVERY {
+        return false;
+    }
+    STEPS.set(0);
+    if MAIN.get() == Some(false) || ASKED.get().is_some_and(|t| t.elapsed() < SIGNALS_EVERY) {
+        return false;
+    }
+    let raised = Python::with_gil(|py| {
+        if MAIN.get().is_none() {
+            // in doubt, ask: any other thread gets no signal
+            MAIN.set(Some(is_main_thread(py).unwrap_or(true)));
+        }
+        py.check_signals().err()
+    });
+    ASKED.set(Some(Instant::now()));
+    let stop = raised.is_some();
+    RAISED.set(raised);
+    stop
+}
+
+fn is_main_thread(py: Python<'_>) -> PyResult<bool> {
+    let threading = py.import("threading")?;
+    let main = threading.call_method0("main_thread")?.getattr("ident")?;
+    threading.call_method0("get_ident")?.eq(main)
 }
 
 /// `f(t, x)` of either right-hand side, as a new array.
@@ -252,7 +308,9 @@ impl MultiRhs {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
             inner: Mutex::new(AnyIntegrator::Multi(
-                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+                integrate::Integrator::new(self.inner.clone())
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
             )),
         })
     }
@@ -352,7 +410,9 @@ impl TwoCptRhs {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
             inner: Mutex::new(AnyIntegrator::Two(
-                integrate::Integrator::new(self.inner.clone()).map_err(py_err)?,
+                integrate::Integrator::new(self.inner.clone())
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
             )),
         })
     }
@@ -514,8 +574,14 @@ fn quiet_cache_clear() {
 
 /// A diffsol failure on [a, b] as `_solve._segment` raises scipy's:
 /// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
-/// Python's float repr; any other error stays ValueError.
+/// Python's float repr; any other error stays ValueError. A run that a
+/// signal stopped raises what the signal's handler raised.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
+    if e.0 == integrate::STOPPED {
+        if let Some(raised) = RAISED.take() {
+            return raised;
+        }
+    }
     if !e.0.starts_with("diffsol:") {
         return py_err(e);
     }
@@ -858,17 +924,22 @@ impl Integrator {
 
     /// The number of entries in the Jacobian pattern.
     #[getter]
-    fn nnz(&self) -> usize {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz()
+    fn nnz(&self, py: Python<'_>) -> usize {
+        // without the GIL: a run holding the lock may need it (`interrupted`)
+        py.allow_threads(|| self.inner.lock().unwrap_or_else(|e| e.into_inner()).nnz())
     }
 
     /// Holds the run's first `n` events ("Events" only) at their peaks
     /// while the searches set the amplitude: an event source run with
     /// I = 1 whose amplitude scales only the rest. ValueError for another
     /// stimulus or more events than the run has.
-    fn hold_events(&self, n: usize) -> PyResult<()> {
-        let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        it.hold_events(n).map_err(py_err)
+    fn hold_events(&self, py: Python<'_>, n: usize) -> PyResult<()> {
+        // without the GIL, as nnz
+        py.allow_threads(|| {
+            let mut it = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            it.hold_events(n)
+        })
+        .map_err(py_err)
     }
 }
 

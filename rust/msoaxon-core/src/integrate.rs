@@ -261,6 +261,9 @@ pub fn nan_max(a: f64, b: f64) -> f64 {
 /// A failed run: the failing segment's bounds and the error.
 pub type RunError = (f64, f64, CoreError);
 
+/// The error of a run that its caller stopped ([`Integrator::with_stop`]).
+pub const STOPPED: &str = "stopped by the caller";
+
 fn err(e: impl Into<DiffsolError>) -> CoreError {
     CoreError(format!("diffsol: {}", e.into()))
 }
@@ -836,6 +839,8 @@ impl TreeLu {
 /// segment of every run that uses it.
 pub struct Integrator<R: Model = MultiRhs> {
     problem: OdeSolverProblem<Eqn<R>>,
+    /// Asked before every step: "should this run stop?"
+    stop: fn() -> bool,
 }
 
 impl<R: Model> Integrator<R> {
@@ -880,7 +885,19 @@ impl<R: Model> Integrator<R> {
             .h0(H0)
             .build_from_eqn(eqn)
             .map_err(err)?;
-        Ok(Self { problem })
+        Ok(Self {
+            problem,
+            stop: || false,
+        })
+    }
+
+    /// The same integrator with `stop` asked before every step of every run:
+    /// once it says yes, the run fails with [`STOPPED`], and so does the
+    /// search or the trials it is part of. The next run starts afresh. It
+    /// has to be cheap: a step takes microseconds.
+    pub fn with_stop(mut self, stop: fn() -> bool) -> Self {
+        self.stop = stop;
+        self
     }
 
     /// Holds the run's first `n` events at their peaks for the searches'
@@ -1006,6 +1023,9 @@ impl<R: Model> Integrator<R> {
         // whether the last step had a root that did not end the run
         let mut skipped = false;
         loop {
+            if (self.stop)() {
+                return Err(CoreError(STOPPED.into()));
+            }
             if let Some(c) = cap {
                 // the next step is h * factor with factor <= the growth
                 // bound; lowering the dead zone's floor with it lets the
@@ -1616,6 +1636,28 @@ mod tests {
             .unwrap_err();
         assert_eq!((a, b), (1.0, 1.0));
         assert!(e.0.starts_with("need t0 < t1"), "{}", e.0);
+    }
+
+    #[test]
+    fn a_stopped_run_fails_and_the_next_one_is_whole() {
+        use std::cell::Cell;
+        thread_local!(static LEFT: Cell<u32> = const { Cell::new(0) });
+        fn stop() -> bool {
+            LEFT.set(LEFT.get().saturating_sub(1));
+            LEFT.get() == 0
+        }
+        let mut it = Integrator::new(model()).unwrap().with_stop(stop);
+        let y0 = state();
+        let (edges, ev) = ([0.0, 5.0, 10.0], Events::default());
+        let mut run = |left| {
+            LEFT.set(left);
+            it.run_segments(&y0, &edges, 1e-6, 1e-8, 0.5, H0, &ev)
+        };
+        let whole = run(u32::MAX).unwrap();
+        assert_eq!(run(3), Err((0.0, 5.0, CoreError(STOPPED.into()))));
+        let last = whole.t.len() as u32 - 1; // one step per row but the first
+        assert_eq!(run(last), Err((5.0, 10.0, CoreError(STOPPED.into()))));
+        assert_eq!(run(last + 1).unwrap(), whole);
     }
 
     #[test]
