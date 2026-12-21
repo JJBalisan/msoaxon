@@ -253,6 +253,7 @@ def test_spike_amplitude_trace_is_the_measured_run():
     )
 
 
+@pytest.mark.old_modes
 def test_passive_step_matches_the_dendrites_table():
     # PYTHON.md / figures/dendrites: lumped model, rest-rebalanced, 2.4 / 4.7
     # MOhm. Pinned on the reference: the response is a microvolt difference
@@ -509,7 +510,7 @@ def test_epsg_pair_with_the_second_onset_80_ms_later_runs(model):
     # waveform is evaluated 80 ms before its own onset until then
     args = ("EPSGpair", 5, 85, 1.0, 3, "passive", 90, -68.0, 1)
     if model == "multi":
-        t, y = msoaxon.mso_axon(*args, mode="exact")
+        t, y = msoaxon.mso_axon(*args)
     else:
         t, y = msoaxon.two_cpt(*args)
     assert t[-1] == 90

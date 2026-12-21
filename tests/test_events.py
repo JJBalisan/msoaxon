@@ -11,9 +11,12 @@ import platform
 import sys
 import warnings
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import multi_rates, two_rates
 
+import msoaxon
 from msoaxon import (
     Event,
     SynParams,
@@ -123,8 +126,8 @@ def test_two_soma_event_is_the_epsg_bit_for_bit():
     for t in (4.9, 5.0, 5.05, 5.3, 7.0, 15.0):
         for _ in range(4):
             x = np.concatenate([rng.uniform(-90, 40, 2), rng.random(9)])
-            a = np.asarray(two._rhs(t, x, P, "Events", s_ev))
-            b = np.asarray(two._rhs(t, x, P, "EPSG", s_ep))
+            a = two_rates(t, x, P, "Events", s_ev)
+            b = two_rates(t, x, P, "EPSG", s_ep)
             assert a.tobytes() == b.tobytes()
 
 
@@ -134,16 +137,17 @@ def test_two_soma_pair_matches_epsgpair_closely():
     rng = np.random.default_rng(8)
     for t in (5.1, 5.3, 5.35, 6.0, 12.0):
         x = np.concatenate([rng.uniform(-90, 40, 2), rng.random(9)])
-        a = np.asarray(two._rhs(t, x, P, "Events", s_ev))
-        b = np.asarray(two._rhs(t, x, P, "EPSGpair", s_pr))
+        a = two_rates(t, x, P, "Events", s_ev)
+        b = two_rates(t, x, P, "EPSGpair", s_pr)
         np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-12)
 
 
 def test_two_axon_event_drives_the_axon_at_its_own_voltage():
     s = events(Event(5.0, 3, 60.0))
     x = np.array([-60.0, -40.0, 0.3, 0.4, 0.2, 0.1, 0.1, 0.5, 0.2, 0.3, 0.3])
-    i1, i2 = two.event_currents(5.1, x[0], x[1], s)
-    assert i1 == 0.0
+    on, off = (two_rates(t, x, P, "Events", s) for t in (5.1, 4.9))
+    assert np.flatnonzero(on != off).tolist() == [1]
+    i2 = (on[1] - off[1]) * P.cap2
     te = 5.1 - 5.0
     wave = (1 / 0.21317) * (np.exp(-te / 0.18) - np.exp(-te / 0.1))
     assert i2 == pytest.approx(60.0 * (0.0 - x[1]) * wave)
@@ -157,8 +161,8 @@ def test_multi_single_event_is_the_epsgpair_half_bit_for_bit():
     rng = np.random.default_rng(9)
     for t in (4.9, 5.0, 5.05, 5.3, 7.0, 15.0):
         for x in _states(rng):
-            a = multi._rhs(t, x, "Events", s_ev, 3, ACTIVE, MEM)
-            b = multi._rhs(t, x, "EPSGpair", s_pr, 3, ACTIVE, MEM)
+            a = multi_rates(t, x, "Events", s_ev, 3, ACTIVE, MEM)
+            b = multi_rates(t, x, "EPSGpair", s_pr, 3, ACTIVE, MEM)
             assert a.tobytes() == b.tobytes()
 
 
@@ -168,8 +172,8 @@ def test_multi_pair_matches_epsgpair_closely():
     rng = np.random.default_rng(10)
     for t in (5.1, 5.2, 5.25, 6.0, 12.0):
         for x in _states(rng):
-            a = multi._rhs(t, x, "Events", s_ev, 1, ACTIVE, MEM)
-            b = multi._rhs(t, x, "EPSGpair", s_pr, 1, ACTIVE, MEM)
+            a = multi_rates(t, x, "Events", s_ev, 1, ACTIVE, MEM)
+            b = multi_rates(t, x, "EPSGpair", s_pr, 1, ACTIVE, MEM)
             np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-12)
 
 
@@ -182,8 +186,8 @@ def test_multi_two_sites_match_epsgbilateral_closely():
     rng = np.random.default_rng(11)
     for t in (5.05, 5.1, 5.2, 7.0):
         for x in _states(rng, n=D.n):
-            a = multi._rhs(t, x, "Events", s_ev, 1, ACTIVE, mem, D)
-            b = multi._rhs(
+            a = multi_rates(t, x, "Events", s_ev, 1, ACTIVE, mem, D)
+            b = multi_rates(
                 t, x, "EPSGbilateral", s_bi, lat, ACTIVE, mem, D, med
             )
             np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-12)
@@ -198,13 +202,17 @@ def test_amplitude_scales_every_peak():
         2.0,
         events=(Event(5.0, 1, 30.0), Event(5.2, 3, 40.0)),
     )
+    double = events(Event(5.0, 1, 60.0), Event(5.2, 3, 80.0))
     x = np.concatenate([np.full(45, -60.0), np.full(270, 0.3)])
-    a = multi.events_current(5.3, x[:45], one, multi.LUMPED.sa)
-    b = multi.events_current(5.3, x[:45], two_x, multi.LUMPED.sa)
-    assert np.count_nonzero(a) == 2
-    np.testing.assert_allclose(b, 2 * a, rtol=1e-15)
+    a, b, c = (
+        multi_rates(5.3, x, "Events", s, 1, ACTIVE, MEM)
+        for s in (one, two_x, double)
+    )
+    assert np.flatnonzero(a != b).tolist() == [0, 2]
+    np.testing.assert_allclose(b, c, rtol=1e-15)
 
 
+@pytest.mark.old_modes
 def test_dv_is_the_voltage_block_of_rhs_bit_for_bit():
     s = events(
         Event(5.0, 1, 60.0),
@@ -248,20 +256,19 @@ def test_runs_share_the_quiet_prefix_and_the_settled_stop_works(
     fresh_quiet_cache, model
 ):
     run = multi.mso_axon if model == "multi" else two.two_cpt
-    kw = {"mode": "exact"} if model == "multi" else {}
     # a subthreshold pair: the settled stop ends the run well before t_end
     syn = SynParams(
         t_end=T_END, events=(Event(6.0, 1, 10.0), Event(6.2, 1, 10.0))
     )
     args = ("Events", 0.0, 0.0, 1.0, 3, "active-full", T_END, -68.0, 1, syn)
-    t, x = run(*args, stop_on_spike=10.0, stop_when_settled=True, **kw)
+    t, x = run(*args, stop_on_spike=10.0, stop_when_settled=True)
     assert 6.2 < t[-1] < T_END
     col = 2 if model == "multi" else 1
     assert x[-1, col] - x[-1, 0] < 10.0 * _solve.SETTLED_FRACTION
     # the stimulus-free prefix up to the first onset is cached once and
     # shared by the next run with the same settings
     assert _solve.quiet_cache_len() == 1
-    run(*args, **kw)
+    run(*args)
     assert _solve.quiet_cache_len() == 1
 
 
@@ -272,9 +279,9 @@ needs_ext = pytest.mark.skipif(
 # the golden traces' tolerance (tests/test_golden.py), rtol and atol [mV]
 TOLERANCE = {"rtol": 1e-4, "atol": 5e-3}
 SAMPLE_TIMES = (1.0, 5.1, 5.3, 5.6, 6.0, 7.0, 9.0, 12.0)
-# no Events golden trace exists, so the modes are compared with each other
-# as test_golden compares them with the traces: soma and axon sampled by
-# linear interpolation. A pair at the EPSGpair golden's 100 nS, a stronger one
+# no Events golden trace exists, so a run is compared with the reference's as
+# test_golden compares it with the traces: soma and axon sampled by linear
+# interpolation. A pair at the EPSGpair golden's 100 nS, a stronger one
 # that drives the axon to a partial spike, and a mixed list: a leading IPSG, a
 # pair and an axonal event
 MODE_CASES = {
@@ -308,6 +315,7 @@ def _mode_run(events, mode):
         )
 
 
+@pytest.mark.old_modes
 @needs_ext
 def test_fast_mode_runs_events_in_rust():
     events = MODE_CASES["pair"]
@@ -325,13 +333,12 @@ def test_fast_mode_runs_events_in_rust():
         np.testing.assert_allclose(x_f[-1], x_e[-1], **TOLERANCE)
 
 
-@needs_ext
-@pytest.mark.parametrize("mode", ["fast", "native"])
 @pytest.mark.parametrize("case", sorted(MODE_CASES))
-def test_events_in_every_mode_agree_at_the_golden_tolerance(case, mode):
-    events = MODE_CASES[case]
-    t_e, x_e = _mode_run(events, "exact")
-    t_m, x_m = _mode_run(events, mode)
+def test_events_run_as_the_references_at_the_golden_tolerance(case):
+    syn = SynParams(t_end=T_END, events=MODE_CASES[case])
+    args = (msoaxon.Multi(), "Events", 0.0, 0.0, 1.0, T_END)
+    t_e, x_e = against_reference.run(*args, syn=syn)
+    t_m, x_m = msoaxon.run(*args, syn=syn)
     assert t_m[-1] == t_e[-1] == T_END
     for col in (0, 2):  # the soma and the third compartment
         want = np.interp(SAMPLE_TIMES, t_e, x_e[:, col])

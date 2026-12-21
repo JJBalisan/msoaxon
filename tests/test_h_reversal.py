@@ -3,24 +3,21 @@
 import dataclasses
 import math
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import multi_rates, two_rates
 
+import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
-    _fast,
     constants as C,
     multi,
     synaptic,
     two,
 )
 from msoaxon.models import Multi, Two
-
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-core extension"
-)
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
 E = -41.5
 FAST = C.HTau(5e3, 3.0, -60.0, 1.5, 40.0, -50.0, 20.0)
@@ -57,17 +54,10 @@ def test_it_moves_multis_h_current_everywhere(morph, gates):
     a = x[6 * n : 7 * n]
     if gates:
         a = 0.7 * a + 0.3 * x[-n:]
-    args = ("EPSGpair", STIM, 1)
-    new = multi._dv(5.1, x, *args, mem, morph)
-    want = multi._dv(5.1, x, *args, old, morph) + (
-        morph.g_h * a * (E + 35.0) / morph.cap
-    )
+    args = ("EPSGpair", STIM, 1, ALL)
+    new, want = (multi_rates(5.1, x, *args, m, morph) for m in (mem, old))
+    want[:n] += morph.g_h * a * (E + 35.0) / morph.cap
     np.testing.assert_allclose(new, want, rtol=1e-11, atol=1e-11)
-    full = multi._rhs(5.1, x, *args, ALL, mem, morph)
-    np.testing.assert_array_equal(full[:n], new)
-    if _fast.available():
-        rust = _fast._build(*args, ALL, mem, morph)(5.1, x)
-        np.testing.assert_allclose(rust, full, rtol=1e-11, atol=1e-12)
 
 
 @pytest.mark.parametrize("kind", [None, "chord", "slope"])
@@ -76,7 +66,7 @@ def test_multis_rebalanced_leak_balances_it(v0, kind):
     kw = {"rebalance_rest": True, "klt_to_leak": kind}
     mem, old = (multi.membrane(v0, ih_reversal=e, **kw) for e in (E, -35.0))
     x = multi.initial_state(mem.morph, mem, v0)
-    quiet = multi._rhs(0.0, x, "none", None, 1, ALL, mem, mem.morph)
+    quiet = multi_rates(0.0, x, "none", None, 1, ALL, mem)
     assert x[0] == v0 and np.abs(quiet).max() < multi._REST_RESIDUAL
     assert mem.morph_key != old.morph_key or kind is None
     if v0 == multi.AXON_REST:  # in closed form, compartment by compartment
@@ -109,17 +99,11 @@ def test_two_takes_it_and_keeps_every_conductance(extra):
         want = getattr(P, "gh" + k) * C.ainf(-68.0) * (-68.0 - E)
         assert getattr(P, "Ih0_" + k) == pytest.approx(want, rel=1e-12)
     x = two.initial_state(P)
-    assert np.abs(two._rhs(0.0, x, P, "none", None)).max() < 1e-12
+    assert np.abs(two_rates(0.0, x, P, "none", None)).max() < 1e-12
     # 0 mV is a value, not "unset"
     assert params(ih_reversal=0.0).Vh == 0.0
-    if _fast.available():
-        x = np.r_[-90.0, -20.0, np.random.default_rng(2).random(x.size - 2)]
-        rust = _fast._build_two("EPSGpair", STIM, P)(5.1, x)
-        want = two._rhs(5.1, x, P, "EPSGpair", STIM)
-        np.testing.assert_allclose(rust, want, rtol=1e-11, atol=1e-12)
 
 
-@needs_ext
 @pytest.mark.parametrize(
     "cell",
     [
@@ -128,28 +112,19 @@ def test_two_takes_it_and_keeps_every_conductance(extra):
     ],
     ids=["multi", "two"],
 )
-def test_the_three_modes_agree_and_differ_from_the_default(
-    cell, fresh_quiet_cache
-):
+def test_a_run_is_the_references_and_not_the_defaults(cell, fresh_quiet_cache):
     """A step that opens h, where 6.5 mV of driving force shows."""
 
-    def soma(knobs, mode):
-        args = ("step", 2.0, 60.0, -3000.0, 3, "active-full", 60.0, -68.0, 1)
-        if isinstance(cell, Two):
-            t, y = two.two_cpt(*args, mode=mode, **knobs)
-        else:
-            mem = multi.membrane(-68.0, **knobs)
-            t, y = multi.mso_axon(*args, mem=mem, mode=mode)
+    def soma(by, cell):
+        t, y = by.run(cell, "step", 2.0, 60.0, -3000.0, 60.0)
         return np.interp(np.linspace(0, 60, 400), t, y[:, 0])
 
-    knobs = dict(cell.params if isinstance(cell, Two) else cell.membrane)
-    exact = soma(knobs, "exact")
-    for mode in ("fast", "native"):
-        np.testing.assert_allclose(
-            soma(knobs, mode), exact, rtol=1e-4, atol=5e-3
-        )
-    default = soma({**knobs, "ih_reversal": -35.0}, "exact")
-    assert (default - exact)[-1] > 0.5
+    got, want = soma(msoaxon, cell), soma(against_reference, cell)
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=5e-3)
+    name = "params" if isinstance(cell, Two) else "membrane"
+    knobs = {**dict(getattr(cell, name)), "ih_reversal": -35.0}
+    default = soma(msoaxon, dataclasses.replace(cell, **{name: knobs}))
+    assert (default - got)[-1] > 0.5
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -90.0, 69.0, 10**400])

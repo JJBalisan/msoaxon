@@ -2,24 +2,21 @@
 
 import dataclasses
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import multi_rates, two_rates
 
+import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
-    _fast,
     constants as C,
     multi,
     synaptic,
     two,
 )
 from msoaxon.models import Multi, Two
-
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-core extension"
-)
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
 
 SOMA = {"ih_vhalf": -65.7, "ih_slope": 8.7}
 AXON = (-64.4, 10.0)
@@ -79,16 +76,13 @@ def test_multis_axon_has_its_curve_and_the_rest_the_somas(morph, more):
     x = np.r_[rng.uniform(-90, 0, n), rng.random((mem.blocks - 1) * n)]
     args = ("EPSGpair", STIM, 1, ALL)
     got, s, a = (
-        multi._rhs(5.1, x, *args, m, morph).reshape(-1, n)
+        multi_rates(5.1, x, *args, m, morph).reshape(-1, n)
         for m in (mem, soma, axon)
     )
     want = s.copy()
     want[6:, in_axon(morph)] = a[6:, in_axon(morph)]
     np.testing.assert_allclose(got, want, rtol=1e-13)
     assert (got[6:, in_axon(morph)] != s[6:, in_axon(morph)]).all()
-    if _fast.available():
-        rust = _fast._build(*args, mem, morph)(5.1, x).reshape(-1, n)
-        np.testing.assert_allclose(rust, got, rtol=1e-11, atol=1e-12)
 
 
 @gates
@@ -100,15 +94,12 @@ def test_twos_axon_has_its_curve_and_the_soma_its_own(more):
     n = two.initial_state(P).size
     x = np.r_[-90.0, -20.0, np.random.default_rng(2).random(n - 2)]
     got, s, a = (
-        np.array(two._rhs(5.1, x, p, "EPSGpair", STIM)) for p in (P, soma, axon)
+        two_rates(5.1, x, p, "EPSGpair", STIM) for p in (P, soma, axon)
     )
     gates2 = [10, n - 1] if more else [10]
     np.testing.assert_array_equal(got[gates2], a[gates2])
     rest = np.setdiff1d(np.arange(2, n), gates2)
     np.testing.assert_array_equal(got[rest], s[rest])
-    if _fast.available():
-        rust = _fast._build_two("EPSGpair", STIM, P)(5.1, x)
-        np.testing.assert_allclose(rust, got, rtol=1e-11, atol=1e-12)
 
 
 AXON_FIELDS = ("gh2", "Ih0_2", "ih_vhalf2", "ih_k2")
@@ -131,7 +122,7 @@ def test_multis_rebalanced_rest_holds(v0, morph, more, kind):
     kw = {"morph": morph, "rebalance_rest": True, "klt_to_leak": kind, **more}
     mem, soma = (multi.membrane(v0, **kw, **k) for k in (BOTH, SOMA))
     x = multi.initial_state(mem.morph, mem, v0)
-    quiet = multi._rhs(0.0, x, "none", None, 1, ALL, mem, mem.morph)
+    quiet = multi_rates(0.0, x, "none", None, 1, ALL, mem)
     assert x[0] == v0 and np.abs(quiet).max() < multi._REST_RESIDUAL
     ais = [1, 2]
     if v0 == multi.AXON_REST:  # in closed form: the AIS's leak alone moves
@@ -149,7 +140,7 @@ def test_twos_rest_holds(node, more):
     for v0 in (-68.0, -58.0):
         for gh in ({}, {"gh": 70.0}):
             P = params(v0, node, **BOTH, **gh, **more)
-            d = two._rhs(0.0, two.initial_state(P), P, "none", None)
+            d = two_rates(0.0, two.initial_state(P), P, "none", None)
             assert np.abs(d).max() < 1e-9
 
 
@@ -216,7 +207,6 @@ def test_two_names_an_axon_curve_shut_at_rest():
     assert P.gh2 > 0 and abs(P.Ih0_2) < 1e-9
 
 
-@needs_ext
 @pytest.mark.parametrize(
     "cell",
     [
@@ -227,22 +217,16 @@ def test_two_names_an_axon_curve_shut_at_rest():
     ],
     ids=["multi", "multi, two gates", "two", "two, two gates"],
 )
-def test_the_three_modes_agree(cell, fresh_quiet_cache):
+def test_the_axons_gate_moves_as_the_references(cell, fresh_quiet_cache):
     """A hyperpolarising step, then h gates far from rest in the axon."""
-    args = ("step", 2.0, 60.0, -3000.0, 3, "active-full", 70.0, -68.0, 1)
+    args = (cell, "step", 2.0, 60.0, -3000.0, 70.0)
     grid = np.linspace(0, 70, 400)
 
-    def gates_in_axon(mode):
-        if isinstance(cell, Two):
-            t, y = two.two_cpt(*args, mode=mode, **dict(cell.params))
-            a = y[:, 10]
-        else:
-            mem = multi.membrane(-68.0, **dict(cell.membrane))
-            t, y = multi.mso_axon(*args, mem=mem, mode=mode)
-            a = y[:, 6 * 45 + 1]
+    def gate_in_axon(t, y):
+        a = y[:, 10 if isinstance(cell, Two) else 6 * 45 + 1]
         return np.interp(grid, t, a)
 
-    exact = gates_in_axon("exact")
-    assert np.ptp(exact) > 0.02
-    for mode in ("fast", "native"):
-        np.testing.assert_allclose(gates_in_axon(mode), exact, atol=1e-4)
+    want = gate_in_axon(*against_reference.run(*args))
+    assert np.ptp(want) > 0.02
+    got = gate_in_axon(*msoaxon.run(*args))
+    np.testing.assert_allclose(got, want, atol=1e-4)

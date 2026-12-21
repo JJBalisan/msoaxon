@@ -176,6 +176,7 @@ def test_height_key_follows_the_configuration_not_the_object():
     assert len({a, *others}) == len(others) + 1
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("model", ["two", "multi"])
 def test_height_key_follows_the_effective_mode(model, monkeypatch):
     # only effective() reads _ext here, so this runs without the extension too
@@ -248,7 +249,7 @@ def test_relative_criterion_on_the_45_compartment_model():
 
 # PYTHON.md "Spike criterion": what the searches of the criterion table cost,
 # as simulations through _dispatch.run_model (the count
-# scripts/benchmark_search.py reports), in exact mode, at the 10 mV default
+# scripts/benchmark_search.py reports), at the 10 mV default
 # and at 50% of the spike height: (coincident threshold, 3% window, rheobase),
 # and the spike height's own runs. The 45-compartment counts (9; 10, 14, 10
 # and 12, 11, 12) are documented only: they take minutes here.
@@ -262,7 +263,10 @@ RUNS = {
 @pytest.mark.parametrize("config", sorted(RUNS))
 def test_search_run_counts_at_both_criteria(monkeypatch, config):
     v0 = -68.0 if config == "two" else two.GOLDWYN_2019["v0"]
-    kw = {"mode": "exact", **(GOLDWYN_KW if config == "goldwyn" else {})}
+    kw = GOLDWYN_KW if config == "goldwyn" else {}
+    # the same search from Python, where its runs can be counted: the crate
+    # makes the same probes (test_searches.py)
+    monkeypatch.delattr(_fast.Native, "search")
     counts = []
     run_model = _dispatch.run_model
 

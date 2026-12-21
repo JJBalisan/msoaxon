@@ -577,7 +577,13 @@ def optional(name):
     ]
 
 
-@pytest.fixture(params=[None, "native", "exact"])
+@pytest.fixture(
+    params=[
+        None,
+        "native",
+        pytest.param("exact", marks=pytest.mark.old_modes),
+    ]
+)
 def environment(request, monkeypatch):
     """MSOAXON_MODE unset and set: the new names must not look at it."""
     if request.param is None:
@@ -690,7 +696,7 @@ def test_a_step_that_does_not_fire_has_no_amplitude(spied):
 
 def test_refusals():
     with pytest.raises(TypeError, match="no mode"):
-        msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="exact")
+        msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="native")
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
     with pytest.raises(TypeError, match="needs a Two"):
@@ -764,6 +770,7 @@ CHEAP = {
 TWO, PAIR = Two(), synaptic.PairSource()
 
 
+@pytest.mark.old_modes
 @pytest.mark.skipif(not _fast.available(), reason="no native extension")
 @pytest.mark.parametrize("name", CHEAP)
 def test_the_exact_environment_runs_no_rust(
