@@ -131,3 +131,11 @@ def test_an_array_of_objects_is_taken_as_a_tuple():
         tuple(pair[2]),
     )
     pickle.dumps(mem)
+
+
+@pytest.mark.parametrize("dtype", [object, float])
+def test_a_0d_array_is_one_value(dtype):
+    mem = multi.membrane(-68.0, soma_klt_scale=np.array(0.8, dtype=dtype))
+    want = multi.membrane(-68.0, soma_klt_scale=0.8)
+    assert multi._contents(mem) == multi._contents(want)
+    assert dict(mem.settings)["soma_klt_scale"] == 0.8
