@@ -293,6 +293,7 @@ def smallest_crossing(
             `guess` spikes.
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
+    descent = float(descent)
     if not descent > 1:
         raise ValueError(f"descent must be > 1, got {descent!r}")
     pts, x = [], guess
@@ -370,11 +371,14 @@ def _limits(
         ValueError: If guess or rel_tol is not > 0 and finite, or ceiling is
             nan or -inf.
     """
+    _checks.check_number(guess=guess, ceiling=ceiling, rel_tol=rel_tol)
+    guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
     check_positive("guess", guess)
     check_positive("rel_tol", rel_tol)
     _checks.check_finite_or_inf(ceiling=ceiling)
-    guess = min(max(float(guess), LEAST), MOST)
-    return guess, min(float(ceiling), MOST), float(rel_tol)
+    # a guess above the ceiling stays above it, also where both are cut
+    most = MOST / 2 if guess > ceiling else MOST
+    return min(max(guess, LEAST), MOST), min(ceiling, most), rel_tol
 
 
 # --- a cell that fires with no input ------------------------------------------
@@ -560,9 +564,10 @@ def _scan(
 
     def at(k: int) -> tuple[bool, float]:
         nonlocal lowest
-        x = _exp(k * SCAN_STEP)
-        spiked, peak = probe(min(x, top))
+        x = min(_exp(k * SCAN_STEP), top)
+        spiked, peak = probe(x)
         if spiked:
+            _check_quiet(x < LEAST)
             lowest = min(lowest, k)
         return spiked, peak
 
@@ -580,7 +585,8 @@ def _scan(
             halve(k, above, n // 2, middle)
             halve(k - n // 2, middle, n // 2, below)
 
-    above = probe(top)  # known; exp(k * SCAN_STEP) can round to just below it
+    # known; a peak that is on a limit to the last bit can tip either way
+    above = probe(top)
     while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
         below = at(k - SCAN_COARSE)
         halve(k, above, SCAN_COARSE, below)

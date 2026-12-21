@@ -79,7 +79,9 @@ fn limits<E>(guess: f64, ceiling: f64, rel_tol: f64) -> Result<(f64, f64), Searc
     if ceiling.is_nan() || ceiling == f64::NEG_INFINITY {
         return Err(SearchError::Invalid("ceiling", ceiling));
     }
-    Ok((guess.clamp(LEAST, MOST), ceiling.min(MOST)))
+    // a guess above the ceiling stays above it, also where both are cut
+    let most = if guess > ceiling { MOST / 2.0 } else { MOST };
+    Ok((guess.clamp(LEAST, MOST), ceiling.min(most)))
 }
 
 fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
@@ -354,9 +356,11 @@ struct Scan<'a, F> {
 }
 
 impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
-    fn at(&mut self, k: i64) -> Result<(bool, f64), E> {
-        let got = self.probes.at(py_min(grid(k), self.top))?;
+    fn at(&mut self, k: i64) -> Result<(bool, f64), SearchError<E>> {
+        let x = py_min(grid(k), self.top);
+        let got = self.probes.at(x)?;
         if got.0 {
+            check_quiet(x < LEAST)?;
             self.lowest = self.lowest.min(k);
         }
         Ok(got)
@@ -369,7 +373,13 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
     }
 
     /// Probes between points k and k - n, whose responses are known.
-    fn halve(&mut self, k: i64, above: (bool, f64), n: i64, below: (bool, f64)) -> Result<(), E> {
+    fn halve(
+        &mut self,
+        k: i64,
+        above: (bool, f64),
+        n: i64,
+        below: (bool, f64),
+    ) -> Result<(), SearchError<E>> {
         if n > 1 && !self.passes(below, above) {
             let middle = self.at(k - n / 2)?;
             self.halve(k, above, n / 2, middle)?;
@@ -380,7 +390,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
 
     /// Scans from point k until `SCAN_STEPS` points below `lowest`, to
     /// `floor`, or to a passed step with a peak below `SCAN_END`.
-    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), E> {
+    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), SearchError<E>> {
         // known; grid(k) can round to just below it
         let mut above = self.probes.at(self.top)?;
         while k > self.lowest - SCAN_STEPS && grid(k) > floor {

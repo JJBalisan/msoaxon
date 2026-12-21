@@ -246,6 +246,7 @@ INF, NAN = np.inf, np.nan
         lambda x: (x >= 48.0, 5.0),
         lambda x: (x >= 1e-310, 5.0),
         lambda x: (x >= 1.797e308, 5.0),
+        lambda x: (0 < x < 1e-300, 5.0),
     ],
 )
 def test_absurd_inputs_end_as_in_python(search, respond):
@@ -263,6 +264,8 @@ def test_absurd_inputs_end_as_in_python(search, respond):
     cases = [(g, INF, 1e-20) for g in [*bad, *small, 50.0, *large]]
     cases += [(g, c, 1e-3) for g in (50.0, 1e308) for c in bad + small + large]
     cases += [(50.0, 2e3, t) for t in [*bad, *small, *large]]
+    cases += [(1e308, 1e305, 1e-3), (1e-300, 1e-300, 1e-3)]
+    cases += [(np.float64(-1.0), 2e3, 1e-3), (50.0, np.float32(NAN), 1e-3)]
     for guess, ceiling, rel_tol in cases:
         out = []
         for impl in (getattr(_bisect, search), getattr(ext(), search)):
@@ -273,8 +276,30 @@ def test_absurd_inputs_end_as_in_python(search, respond):
                 got = type(e), str(e)
             out.append((got, runs))
         assert out[0] == out[1], (guess, ceiling, rel_tol)
-        if NAN in (guess, ceiling, rel_tol) or INF in (guess, rel_tol):
+        if guess == 1e308 and ceiling == 1e305 and search != "smallest_firing":
+            assert out[0] == (INF, [])  # above the ceiling: no run
+        scans = search == "lowest_crossing" and guess == ceiling == 1e-300
+        if scans and respond(0.99e-300)[0]:  # below the silent ceiling
+            assert out[0][0][0] is _bisect.FiresWithoutInputError
+        if any(np.isnan((guess, ceiling, rel_tol))) or INF in (guess, rel_tol):
             assert out[0][0][0] is ValueError and not runs
+
+
+def test_smallest_crossing_takes_descent_as_a_float():
+    """float16's hi / descent rounded back to the guess, for ever."""
+    runs = []
+
+    def respond(x):
+        runs.append(x)
+        assert len(runs) < 300
+        return x >= 1e-9, 5.0
+
+    for guess, descent in ((2.0**-24, 1.25), (50.0, 2.0)):
+        assert_same(
+            *("smallest_crossing", respond, guess, 2e3, 1e-3, 10.0),
+            descent=np.float16(descent),
+        )
+        runs.clear()
 
 
 def test_lowest_crossings_errors_are_pythons():
