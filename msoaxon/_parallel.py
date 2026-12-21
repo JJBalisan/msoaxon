@@ -4,6 +4,7 @@ import contextvars
 import dataclasses
 import multiprocessing
 import os
+import sys
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -118,6 +119,24 @@ def worker_init(
         )
 
 
+# concurrent.futures refuses more on Windows, which cannot wait for more
+# processes at once
+_MOST_ON_WINDOWS = 61
+
+
+def _cpus() -> int:
+    """How many CPUs this process may use.
+
+    A cluster's job or a container can have fewer than the computer. The
+    environment variable PYTHON_CPU_COUNT sets it on Python 3.13 or newer.
+    """
+    if sys.version_info >= (3, 13):
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):  # not on Windows or macOS
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
 def process_pool(
     max_workers: int | None = None,
 ) -> futures.ProcessPoolExecutor:
@@ -130,13 +149,18 @@ def process_pool(
     the server's start.
 
     Args:
-        max_workers: The number of processes (default: all CPUs).
+        max_workers: The number of processes (default: all CPUs that this
+            process may use). Windows allows at most 61; more become 61.
 
     Returns:
         A concurrent.futures.ProcessPoolExecutor.
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
+    if max_workers is None:
+        max_workers = _cpus()
+    if sys.platform == "win32":
+        max_workers = min(max_workers, _MOST_ON_WINDOWS)
     return futures.ProcessPoolExecutor(
         max_workers=max_workers,
         mp_context=pool_context(),
@@ -239,7 +263,7 @@ def map_tasks(
         # go on raising the missing-__main__-guard error
         nested = multiprocessing.parent_process() is not None
         one = nested or _one_worker.get()
-        workers = 1 if one else os.cpu_count() or 1
+        workers = 1 if one else _cpus()
     elif workers == 1:  # asked for, so the default of fn's own calls
         token = _one_worker.set(True)
         try:

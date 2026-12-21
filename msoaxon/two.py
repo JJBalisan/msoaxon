@@ -14,7 +14,6 @@ import dataclasses
 import functools
 import inspect
 import math
-import warnings
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -1478,7 +1477,7 @@ def _warn_if_unstable(
 
     The verdict is cached by the parameters' values and by whose right-hand
     side gave it, so a search's runs skip the eigenvalue problem; an
-    unstable rest still warns every time.
+    unstable rest still warns every time, but see _common.rest_warnings().
 
     Args:
         P: The parameters.
@@ -1488,20 +1487,17 @@ def _warn_if_unstable(
         mode: The run's mode, or None (_leading_eigenvalue).
     """
     key = (_fast.backend(mode), *vars(P).values())
-    if key not in _STABILITY:
-        if len(_STABILITY) >= _STABILITY_SIZE:
-            _STABILITY.pop(next(iter(_STABILITY)))
-        _STABILITY[key] = _leading_eigenvalue(P, s, mode)
-    lead = _STABILITY[key]
+    lead = _STABILITY.get(key)
+    if lead is None:
+        lead = _leading_eigenvalue(P, s, mode)
+        _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
     if lead > _UNSTABLE_ABOVE:
-        warnings.warn(
+        _common.warn_rest(
             f"two_cpt's rest at {v0} mV, node {node}, is unstable: the "
             f"leading eigenvalue is {lead:+.3f} /ms. A run leaves it by "
             f"rounding error alone or stays on it, so exact and native "
             f"results can differ by tens of mV, and neither is a resting "
-            f"cell's response.",
-            _common.UnstableRestWarning,
-            stacklevel=3,
+            f"cell's response."
         )
 
 

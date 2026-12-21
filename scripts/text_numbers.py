@@ -118,21 +118,8 @@ DIFFERENCES = {
     "resonance_text": (3, 4, 12),  # percent(steady, low), percent(largest, ...)
     "impedance_settings": (1, 2, 3),  # abs(percent(z, base))
     "hillock": (4, 5, 6, 7),  # abs(percent(fn(third), fn(fourth)))
-    "train_length": (1, 2, 3),  # -percent(after, x), by falls()
+    "train_length": (1, 2, 3, 4, 5, 6),  # -percent(after, x), by falls()
 }
-
-# The place of a flat optimum is not well determined by a scan: resonance_text
-# 11, where |Z| of GOLDWYN_2019 falls only 1.7% within 50 Hz of its peak at
-# about 530 Hz. The scan takes the 5 points around the best of 11 on a 10 Hz
-# grid, and |Z| has a jag of 0.06% from point to point (a sine of 10 cycles,
-# not the solver: it stays at rtol 1e-10), so the vertex lands anywhere from
-# 528 to 531 Hz: 530.68 (Windows), 528.75 (rtol 1e-10), 528.12 (Linux), and
-# 529.1 with 40 cycles, which is the better value. The stored value is still
-# compared with the page strictly; a run now may differ from it by this much
-# [Hz] (tests/test_text_numbers.py), and is then judged by the stored value.
-# 250 and 260 Hz (resonance_text 9, 10) are determined to 0.3 Hz.
-OPTIMA = {"resonance_text": (11,)}
-OPTIMUM_ALLOWANCE = 3.0
 
 
 class Known(NamedTuple):
@@ -145,45 +132,7 @@ class Known(NamedTuple):
 
 
 # (section, number from 1), and the point where one number stands for several
-# the 45-compartment trains that fall by more or less than the page says [%]
-_FALLS = {
-    "sine": {100: 11.85, 150: 8.5, 200: 7.6, 650: 0, 700: 0, 750: 0, 800: 0},
-    "EPSG": {
-        100: 0.65,
-        125: 0.74,
-        150: 0.93,
-        175: 1.16,
-        200: 1.35,
-        225: 1.4,
-        250: 0.08,
-        275: 0.23,
-        600: 0,
-        625: 0,
-        650: 0,
-        675: 0,
-        700: 0,
-        725: 0,
-        750: 0.01,
-        775: 0,
-        800: 0,
-    },
-}
-KNOWN: dict[tuple[str | int, ...], Known] = {
-    ("train_length", 1, "multi sine 650 Hz"): Known(
-        "2", 0.0, 0.02, "does not move"
-    ),
-    ("train_length", 2, "multi sine 100 Hz"): Known(
-        "6", 11.85, 0.05, "falls by more"
-    ),
-    ("train_length", 8, "two sine 150 Hz"): Known("0", 3.2, 0.05, "falls too"),
-    **{
-        ("train_length", 9, f"multi {name} {f} Hz"): Known(
-            "2\N{EN DASH}6", x, 0.05, "outside the page's range (#305)"
-        )
-        for name, at in _FALLS.items()
-        for f, x in at.items()
-    },
-}
+KNOWN: dict[tuple[str | int, ...], Known] = {}
 
 REB = {"rebalance_rest": True}
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
@@ -879,8 +828,8 @@ def doubled_tauw(factor: float = 2.0) -> Iterator[None]:
     "about {=} nS of KLT slope conductance at −68 mV on {=} pF, with τ_w {=} "
     "ms, and KLT is {=}% of its resting conductance",
     "brings the resonance to {Hz}–{Hz} Hz",
-    "resonates at {Hz} Hz, so the KLT fractions",
-    "within {<=}% of its minimum over 420–450 Hz (sine) and 430–450 Hz (EPSG)",
+    "resonates at about {Hz} Hz, so the KLT fractions",
+    "within {<=}% of its minimum over 415–450 Hz (sine) and 420–450 Hz (EPSG)",
     count=12,
 )
 def resonance_text() -> Numbers:
@@ -899,8 +848,8 @@ def resonance_text() -> Numbers:
     heavy[0] *= 2
     heavy = dataclasses.replace(soma, cap=heavy, key=("soma capacitance x2",))
 
-    def peak(cell: Any) -> float:
-        found = resonance.subthreshold_resonance_scan(cell, workers=1)
+    def peak(cell: Any, **kw: Any) -> float:
+        found = resonance.subthreshold_resonance_scan(cell, workers=1, **kw)
         finite(np.abs(found.z))  # the scan passes over a missing one
         return found.f_res
 
@@ -910,10 +859,10 @@ def resonance_text() -> Numbers:
 
     flat = []
     for fn, freqs in (
-        (resonance.sine_threshold_current, (420.0, 430.0, 440.0, 450.0)),
+        (resonance.sine_threshold_current, (415.0, 420.0, 430.0, 440.0, 450.0)),
         (
             resonance.epsg_train_threshold_conductance,
-            (430.0, 440.0, 450.0),
+            (420.0, 430.0, 440.0, 450.0),
         ),
     ):
         at = [fn(CELLS[0], f) for f in freqs]
@@ -924,7 +873,10 @@ def resonance_text() -> Numbers:
         *((leak - soma.g_lk[0]) * soma.sa[0], soma.cap[0] * soma.sa[0]),
         *(constants.tauw(-68.0), 100 * constants.KLT_FRAC[0]),
         peak(Multi(morph=heavy)),
-        *(slow_klt_peak(), peak(CELLS[2]), largest(flat)),
+        # |Z| of the third cell falls only 1.7% within 50 Hz of its peak, and
+        # with the usual 10 cycles its jag of 0.06% puts the peak anywhere
+        # from 528 to 532 Hz; with 40 it is 529.3 +- 0.4 Hz
+        *(slow_klt_peak(), peak(CELLS[2], cycles=40), largest(flat)),
     ]
 
 
@@ -1271,11 +1223,12 @@ def falls(short: Any, long: Any, coarse: Sequence[float]) -> dict[float, float]:
 
 
 @quotes(
-    "the 45-compartment thresholds fall {=}–{=}% (the 2-compartment ones do "
-    "not move, except the 100 Hz sine, down {=}%) and its minima move from "
-    "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
+    "the 45-compartment thresholds fall {=}–{=}% (sine, most at 100 Hz) and "
+    "{=}–{=}% (EPSG); the 2-compartment ones do not move, except the sines at "
+    "100 Hz (down {=}%) and 150 Hz (down {=}%). The 45-compartment minima "
+    "move from {Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
     "measured in native mode",
-    count=126,
+    count=129,
 )
 def train_length() -> Numbers:
     """Trains of 50 and of 500 ms. Minutes: only with --only."""
@@ -1294,14 +1247,27 @@ def train_length() -> Numbers:
                 best += [short.f_best, long.f_best]
     first, second = by_model.values()
     finite(first.values())
-    # the first of those that do not move, whatever the solver's last digits
-    least = min(first, key=lambda point: round(first[point], 1))
-    most = max(first, key=first.__getitem__)
+    ends: list[dict[str, float]] = []
+    ranges = []
+    for name in scans:
+        moved = {
+            p: x for p, x in first.items() if p.startswith(f"multi {name}")
+        }
+        # the first of those that do not move, whatever the last digits
+        least = min(moved, key=lambda p: round(moved[p], 1))
+        most = max(moved, key=moved.__getitem__)
+        ends += [{least: moved[least]}, {most: moved[most]}]
+        # the ends alone would hide a third one
+        ranges.append(Between(len(ends) - 1, moved))
     return [
-        {least: first[least]},
-        {most: first[most]},
-        second.pop("two sine 100 Hz"),
+        *ends,
+        *(second.pop(f"two sine {f} Hz") for f in (100, 150)),
         *best,
+        Implied(
+            "most at 100 Hz",
+            "0",
+            {"other sines above it": "multi sine 100 Hz" not in ends[1]},
+        ),
         # where the page gives whole percents
         Implied(
             "the other 2-compartment trains do not move",
@@ -1309,7 +1275,7 @@ def train_length() -> Numbers:
             second,
             difference=True,
         ),
-        Between(1, first),  # the ends alone would hide a third one
+        *ranges,
     ]
 
 
