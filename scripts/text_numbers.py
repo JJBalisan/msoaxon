@@ -153,8 +153,8 @@ _FALLS = {
         100: 0.65,
         125: 0.74,
         150: 0.93,
-        175: 1.1,
-        200: 1.3,
+        175: 1.16,
+        200: 1.35,
         225: 1.4,
         250: 0.08,
         275: 0.23,
@@ -1285,7 +1285,7 @@ def falls(short: Any, long: Any, coarse: Sequence[float]) -> dict[float, float]:
     "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
     "measured in native mode",
     native=True,
-    count=118,
+    count=126,
 )
 def train_length() -> Numbers:
     """Trains of 50 and of 500 ms. Minutes: only with --only."""
