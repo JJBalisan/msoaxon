@@ -22,13 +22,12 @@ jobs:
       ORIG: ${{ github.workspace }}/original
       TOOL: ${{ github.workspace }}/scripts/compare_matlab
     steps:
-      # actions/checkout v7.0.1, pinned by commit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # the 2020 files, unchanged, from the tag that keeps them
       - name: The 2020 files
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: v1.14.0
           path: original
@@ -47,13 +46,11 @@ jobs:
           rustup toolchain install stable --profile minimal
           # all extras: today `fast`, the native extension; 2.0.0 builds it by default
           uv sync --locked --all-extras
-      # matlab-actions/setup-matlab v3.2.1, pinned by commit
-      - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
+      - uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c # v3.2.1
       - name: MATLAB, results
         id: m_results
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('results', '${{ env.OUT }}/matlab_results.json', '${{ env.ORIG }}')
       - name: msoaxon, results
@@ -69,8 +66,7 @@ jobs:
       - name: MATLAB, accuracy
         id: m_accuracy
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('accuracy', '${{ env.OUT }}/matlab_accuracy.json', '${{ env.ORIG }}')
       - name: msoaxon, accuracy
@@ -86,8 +82,7 @@ jobs:
       - name: MATLAB, speed round 1
         id: m_speed_round_1
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r1.json', '${{ env.ORIG }}', 1)
       - name: msoaxon, speed round 1
@@ -113,15 +108,13 @@ jobs:
       - name: MATLAB, speed round 2
         id: m_speed_round_2
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r2.json', '${{ env.ORIG }}', 2)
       - name: MATLAB, speed round 3
         id: m_speed_round_3
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r3.json', '${{ env.ORIG }}', 3)
       - name: msoaxon, speed round 3
@@ -147,15 +140,13 @@ jobs:
       - name: MATLAB, speed round 4
         id: m_speed_round_4
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r4.json', '${{ env.ORIG }}', 4)
       - name: MATLAB, speed round 5
         id: m_speed_round_5
         continue-on-error: true
-        # matlab-actions/run-command v3.4.1, pinned by commit
-        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: addpath('${{ env.TOOL }}'); compare_msoaxon('speed', '${{ env.OUT }}/matlab_speed_r5.json', '${{ env.ORIG }}', 5)
       - name: msoaxon, speed round 5
@@ -176,8 +167,7 @@ jobs:
           uv run --no-sync python "$TOOL/report.py" "$OUT" "$OUT/report.md" || status=$?
           cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
-      # actions/upload-artifact v7.0.2, pinned by commit
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: compare-matlab
