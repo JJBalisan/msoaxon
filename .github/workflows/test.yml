@@ -303,20 +303,20 @@ jobs:
       # Cargo.toml, so the test binary links; maturin turns it on for wheels)
       - run: cargo test
         working-directory: rust
-      # msoaxon-core, the models without pyo3 (#28 D4a), is a workspace
+      # msoaxon-engine, the models without pyo3 (#28 D4a), is a workspace
       # member: cargo fmt above covers it, clippy and test above do not
       - if: matrix.lint
-        run: cargo clippy -p msoaxon-core --all-targets -- -D warnings
+        run: cargo clippy -p msoaxon-engine --all-targets -- -D warnings
         working-directory: rust
-      - run: cargo test -p msoaxon-core
+      - run: cargo test -p msoaxon-engine
         working-directory: rust
-      - name: msoaxon-core has no pyo3
+      - name: msoaxon-engine has no pyo3
         shell: bash
         working-directory: rust
         run: |
-          tree=$(cargo tree -p msoaxon-core -e normal,build)
+          tree=$(cargo tree -p msoaxon-engine -e normal,build)
           if grep -q pyo3 <<<"$tree"; then
-            echo "pyo3 in msoaxon-core's dependencies" >&2
+            echo "pyo3 in msoaxon-engine's dependencies" >&2
             exit 1
           fi
       # builds the extension, in rust/target too

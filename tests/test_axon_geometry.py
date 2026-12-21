@@ -272,7 +272,7 @@ def test_a_rebalanced_hillock_chain_holds_rest():
 
 
 def test_fast_mode_matches_exact_on_a_hillock_chain():
-    pytest.importorskip("msoaxon_fast", reason="needs the fast extra")
+    pytest.importorskip("msoaxon_core", reason="needs the fast extra")
     mem = multi.membrane(-68.0, morph=multi.with_axon(ais_start=4.0))
     args = ("EPSGpair", 2, 2.2, 100.0, 9, "active-full", 8, -68.0, 1)
     t0, y0 = msoaxon.mso_axon(*args, mem=mem, mode="exact")

@@ -13,4 +13,4 @@ title: ""
 ```
 
 **Version and system** (the "Version" lines of `uv pip show msoaxon
-msoaxon-fast`, not the ones with your folders; Python; Windows, macOS or Linux)
+msoaxon-core`, not the ones with your folders; Python; Windows, macOS or Linux)

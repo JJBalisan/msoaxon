@@ -267,7 +267,7 @@ def test_runs_share_the_quiet_prefix_and_the_settled_stop_works(
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 # the golden traces' tolerance (tests/test_golden.py), rtol and atol [mV]
 TOLERANCE = {"rtol": 1e-4, "atol": 5e-3}

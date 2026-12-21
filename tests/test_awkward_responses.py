@@ -34,7 +34,7 @@ from msoaxon import (
     threshold,
 )
 
-ext = pytest.importorskip("msoaxon_fast")
+ext = pytest.importorskip("msoaxon_core")
 LEVEL = 10.0  # mV, the default criterion
 CELL = Two()
 TINY = 1e-300  # a tolerance far below the spacing of floats (#337)

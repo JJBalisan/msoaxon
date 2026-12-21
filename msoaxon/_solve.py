@@ -401,7 +401,7 @@ def clear_quiet_cache() -> None:
 
 
 def _native_quiet(name: str, default: Callable[[], Any]) -> Callable[[], Any]:
-    """msoaxon_fast's `name` function, or `default` without the extension."""
+    """msoaxon_core's `name` function, or `default` without the extension."""
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
     return getattr(_fast._ext, name, default)

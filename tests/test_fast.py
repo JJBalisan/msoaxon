@@ -41,7 +41,7 @@ from msoaxon import (
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 D = multi.with_dendrites()
@@ -953,7 +953,7 @@ def test_a_missing_extension_imports_silently():
 @pytest.mark.parametrize(
     "error",
     [
-        ImportError("dlopen(msoaxon_fast.abi3.so): symbol not found"),
+        ImportError("dlopen(msoaxon_core.abi3.so): symbol not found"),
         ModuleNotFoundError("No module named 'numpy.core'", name="numpy.core"),
     ],
 )
@@ -1384,7 +1384,7 @@ def test_native_drift_warning_fires_once_and_says_tolerance(monkeypatch):
     text = str(drift[0].message)
     assert 'mode="native"' in text and "within the solver" in text
     assert "not bit for bit" in text and "filterwarnings" in text
-    assert "the default when the msoaxon-fast extension is installed" in text
+    assert "the default when the msoaxon-core extension is installed" in text
     assert 'Pass mode="fast" (the same right-hand side) or' in text
     assert 'mode="exact" (the numpy reference)' in text
     assert drift[0].filename == __file__
@@ -1616,7 +1616,7 @@ def test_two_sine_without_a_frequency_raises_in_every_mode():
 
 
 class FakeTwoExt:
-    """Stands in for msoaxon_fast, keeping what _build_two hands it."""
+    """Stands in for msoaxon_core, keeping what _build_two hands it."""
 
     def TwoCptRhs(self, **kw):  # noqa: N802
         self.kw = kw

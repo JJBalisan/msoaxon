@@ -14,10 +14,10 @@ SHA256SUMS file, which are what both uploads use. `prune` runs before an
 upload and removes the files that PyPI has already, if (and only if) their
 hash is the same: a retry after a partial upload. A different hash fails.
 
-The crate's name is CRATE_PACKAGE in the environment, so that the rename to
-msoaxon-core (2.0.0) changes one line of wheels.yml. Until then `core` fails:
-nothing goes to PyPI under the old name. `msoaxon` fails if it requires a
-package of the family other than msoaxon-core, which PyPI will not have.
+The crate's name is CRATE_PACKAGE in the environment. `check` fails for any but
+msoaxon-core: nothing goes to PyPI under its old name, msoaxon-fast (up to
+1.14.0). It also fails if msoaxon requires another package of the family, which
+PyPI will not have.
 """
 
 import email
@@ -46,7 +46,7 @@ PLATFORMS = {
 
 
 def dashed(name: str) -> str:
-    """Returns the name as PEP 503 normalizes it: msoaxon_fast, msoaxon-fast."""
+    """Returns the name as PEP 503 normalizes it: msoaxon_core, msoaxon-core."""
     return re.sub(r"[-_.]+", "-", name).lower()
 
 

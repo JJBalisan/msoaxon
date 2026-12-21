@@ -1,6 +1,6 @@
 name: wheel build
 
-# The build and smoke test of the msoaxon-fast wheels, one job per platform.
+# The build and smoke test of the msoaxon-core wheels, one job per platform.
 # Only called: wheels.yml and wheels-main.yml (Linux and Windows) and
 # wheels-macos.yml (macOS) pass their own platforms, so the steps exist once. Each wheel is left as an
 # artifact `wheel-<name>` of the calling run.
@@ -94,12 +94,12 @@ jobs:
             uv venv --python "$py" "$venv"
             if [ -d "$venv/Scripts" ]; then python="$venv/Scripts/python.exe"; else python="$venv/bin/python"; fi
             uv pip install --python "$python" . "$wheel"
-            "$python" -c "import msoaxon_fast"
+            "$python" -c "import msoaxon_core"
             (cd "$RUNNER_TEMP" && "$python" -W ignore smoke.py) | tee line.txt
             echo "- ${{ matrix.name }}, Python $py: $(cat line.txt)" >> summary.txt
           done
           {
-            echo "## msoaxon-fast wheel on ${{ matrix.name }}"
+            echo "## msoaxon-core wheel on ${{ matrix.name }}"
             basename "$wheel"
             echo
             cat summary.txt
@@ -113,7 +113,7 @@ jobs:
 
 
             def main():
-                assert _fast.available(), "msoaxon_fast did not import"
+                assert _fast.available(), "msoaxon_core did not import"
                 # one threshold search per mode, as test.yml's pytest-fast
                 th = {
                     m: coincidence.threshold(

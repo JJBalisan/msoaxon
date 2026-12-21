@@ -47,7 +47,7 @@ def test_changelog_has_an_entry_for_this_version():
 
 @pytest.mark.repository("rust/")
 def test_crate_version_matches_the_package():
-    # msoaxon-fast carries msoaxon's version, bumped in the same release PR
+    # msoaxon-core carries msoaxon's version, bumped in the same release PR
     # (#57); the crate's pyproject.toml, Cargo.toml and Cargo.lock all say so.
     with (ROOT / "rust" / "pyproject.toml").open("rb") as f:
         assert tomllib.load(f)["project"]["version"] == msoaxon.__version__
@@ -56,7 +56,7 @@ def test_crate_version_matches_the_package():
         assert tomllib.load(f)["package"]["version"] == cargos
     with (ROOT / "rust" / "Cargo.lock").open("rb") as f:
         crate = [
-            p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-fast"
+            p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-core"
         ]
     assert [p["version"] for p in crate] == [cargos]
 

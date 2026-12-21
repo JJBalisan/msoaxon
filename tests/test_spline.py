@@ -13,7 +13,7 @@ from scipy import interpolate
 from msoaxon import _dispatch, _fast, somatic
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 

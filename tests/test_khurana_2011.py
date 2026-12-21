@@ -22,7 +22,7 @@ MODES = [
         mode,
         marks=pytest.mark.skipif(
             mode != "exact" and not _fast.available(),
-            reason="needs the msoaxon-fast extension",
+            reason="needs the msoaxon-core extension",
         ),
     )
     for mode in ("exact", "fast", "native")

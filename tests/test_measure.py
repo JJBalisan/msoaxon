@@ -7,7 +7,7 @@ from msoaxon import _fast, measure, multi
 
 N_GRID = 20001  # coarser than the default; plenty for these tolerances
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 NATIVE_RTOL = 1e-2  # native's steps move rin_peak by ~1e-3 (test_analysis)
 

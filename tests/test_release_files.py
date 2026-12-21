@@ -49,7 +49,7 @@ def sdist(folder, name, version, requires=(), says=None):
         t.addfile(info, io.BytesIO(data))
 
 
-def release(tmp_path, crate="msoaxon_fast", version="2.0.0", **msoaxon):
+def release(tmp_path, crate="msoaxon_core", version="2.0.0", **msoaxon):
     folder = tmp_path / "all"
     folder.mkdir()
     for platform in PLATFORMS:
@@ -60,7 +60,7 @@ def release(tmp_path, crate="msoaxon_fast", version="2.0.0", **msoaxon):
     return folder
 
 
-def run(what, folder, tag, crate="msoaxon_fast", to=None):
+def run(what, folder, tag, crate="msoaxon_core", to=None):
     env = {**os.environ, "CRATE_PACKAGE": crate}
     args = [sys.executable, "-I", str(SCRIPT), what, str(folder), tag]
     args += [str(to)] if to else []
@@ -75,17 +75,18 @@ def test_a_whole_release_passes(tmp_path):
 
 
 def good(tmp_path, version="2.0.0"):
-    """A release as it is after the rename: what `check` accepts."""
+    """A release whose msoaxon has the pin: what `check` accepts."""
     req = [f"msoaxon-core=={version}; extra == 'fast'", "numpy>=2"]
-    return release(tmp_path, crate="msoaxon_core", requires=req)
+    return release(tmp_path, requires=req)
 
 
 def check(folder, out, tag="v2.0.0", crate="msoaxon_core"):
     return run("check", folder, tag, crate, out)
 
 
-def test_before_the_rename_nothing_is_uploaded(tmp_path):
-    old = check(release(tmp_path), tmp_path / "up", crate="msoaxon_fast")
+def test_nothing_is_uploaded_under_the_old_name(tmp_path):
+    folder = release(tmp_path, crate="msoaxon_fast")
+    old = check(folder, tmp_path / "up", crate="msoaxon_fast")
     assert old.returncode != 0
     assert "not uploaded under that name" in old.stderr
     assert not (tmp_path / "up").exists()
@@ -120,7 +121,7 @@ def test_check_sorts_both_projects_and_hashes_the_files(tmp_path):
 def test_msoaxon_must_require_the_crate_at_exactly_this_version(
     tmp_path, requires
 ):
-    folder = release(tmp_path, crate="msoaxon_core", requires=requires)
+    folder = release(tmp_path, requires=requires)
     bad = check(folder, tmp_path / "up")
     assert bad.returncode != 0
     assert "msoaxon-core==2.0.0" in bad.stderr
@@ -129,24 +130,24 @@ def test_msoaxon_must_require_the_crate_at_exactly_this_version(
 
 def test_five_wheels_of_one_platform_are_not_a_release(tmp_path):
     folder = release(tmp_path)
-    for path in folder.glob("msoaxon_fast-*.whl"):
+    for path in folder.glob("msoaxon_core-*.whl"):
         path.unlink()
     for _ in range(5):
-        wheel(folder, "msoaxon_fast", "2.0.0", f"cp311-abi3-win_amd64{_}")
+        wheel(folder, "msoaxon_core", "2.0.0", f"cp311-abi3-win_amd64{_}")
     assert run("release", folder, "v2.0.0").returncode != 0
 
 
 def test_a_platform_twice_and_one_missing_is_not_a_release(tmp_path):
     folder = release(tmp_path)
     next(folder.glob("*macosx_11_0_arm64.whl")).unlink()
-    wheel(folder, "msoaxon_fast", "2.0.0", "cp311-abi3-win_amd64.win32")
+    wheel(folder, "msoaxon_core", "2.0.0", "cp311-abi3-win_amd64.win32")
     assert run("release", folder, "v2.0.0").returncode != 0
 
 
 def test_a_wheel_must_be_abi3_for_python_3_11(tmp_path):
     folder = release(tmp_path)
     next(folder.glob("*win_amd64.whl")).unlink()
-    wheel(folder, "msoaxon_fast", "2.0.0", "cp312-cp312-win_amd64")
+    wheel(folder, "msoaxon_core", "2.0.0", "cp312-cp312-win_amd64")
     assert run("release", folder, "v2.0.0").returncode != 0
 
 
@@ -155,8 +156,8 @@ def test_the_version_inside_a_file_is_the_tags(tmp_path):
     old = next(folder.glob("*win_amd64.whl"))
     with zipfile.ZipFile(old, "w") as z:
         z.writestr(
-            "msoaxon_fast-2.0.0.dist-info/METADATA",
-            metadata("msoaxon-fast", "1.9.0"),
+            "msoaxon_core-2.0.0.dist-info/METADATA",
+            metadata("msoaxon-core", "1.9.0"),
         )
     done = run("release", folder, "v2.0.0")
     assert done.returncode != 0

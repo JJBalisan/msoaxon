@@ -15,7 +15,7 @@ import pytest
 from msoaxon import _common, _fast, _parallel, multi, synaptic, two
 
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 pytestmark = [needs_ext, pytest.mark.usefixtures("fresh_quiet_cache")]
 

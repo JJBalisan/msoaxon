@@ -268,7 +268,7 @@ MODES = ["exact"] + [
     pytest.param(
         mode,
         marks=pytest.mark.skipif(
-            not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+            not _fast.available(), reason="needs the fast extra (msoaxon_core)"
         ),
     )
     for mode in ("fast", "native")

@@ -12,10 +12,10 @@ classifiers = [
 [project.optional-dependencies]
 # the Rust right-hand sides of both models (rust/, built with
 # maturin; needs cargo). Without it msoaxon runs the numpy reference.
-fast = ["msoaxon-fast"]
+fast = ["msoaxon-core"]
 
 [tool.uv.sources]
-msoaxon-fast = { path = "rust" }
+msoaxon-core = { path = "rust" }
 
 [dependency-groups]
 dev = ["pytest", "h5py", "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0"]

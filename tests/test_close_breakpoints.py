@@ -15,7 +15,7 @@ import msoaxon
 from msoaxon import _fast, coincidence, multi, synaptic, two
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 T_END = 12.0

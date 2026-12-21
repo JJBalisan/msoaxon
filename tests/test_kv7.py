@@ -29,7 +29,7 @@ from msoaxon import (
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 # Goldwyn et al 2019's passive calibration, the starting point of Jing et al
 # 2025's model, and their deprivation scenario on it
