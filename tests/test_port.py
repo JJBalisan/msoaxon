@@ -1,8 +1,9 @@
 """Checks that need no MATLAB.
 
 Constants vs the stored .mat files, the rest state, and helpers. The .mat
-files are the 2019 MATLAB code's output; they sit in tests/data/matlab/,
-unchanged. The code that wrote them is at the tag v1.14.0.
+files are the 2019 MATLAB code's data; they sit in tests/data/matlab/,
+unchanged. That code is at the tag v1.14.0: Constants.m writes Area.mat and
+Fractions.mat, and TwoCpt.m loads all three.
 """
 
 import pathlib

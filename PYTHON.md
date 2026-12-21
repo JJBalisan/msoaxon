@@ -3,8 +3,8 @@
 A numpy/scipy port of the MATLAB model comparison. The Python package is the
 reference: its results, pinned by `tests/test_golden.py` to the tolerance in
 "Agreement contract" below, are the ones the analyses below use. The `.m` files
-are the historical original it was ported from. They stay in the repo,
-untouched, but the Python no longer has to match them: where this page says
+are the historical original it was ported from. They stay at the tag
+`v1.14.0`, untouched, but the Python no longer has to match them: where this page says
 the port reproduces the MATLAB, that describes how it was built, not a promise
 for future changes.
 
@@ -664,8 +664,8 @@ Installing both compiles the crate, for a platform without a wheel; it needs
 cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 `sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
 and runs msoaxon's tests from its unpacked package on 3.14.
-msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
-prototypes or the workflows. Tests marked `repository` need such files, or the
+msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
+read) and `scripts/`, not the prototypes or the workflows. Tests marked `repository` need such files, or the
 git history, and skip there. Neither package is on a release or on PyPI.
 
 **On PyPI (prepared, not yet enabled).** The `publish` job in
