@@ -1,11 +1,13 @@
 """Stimulus and argument handling shared by both models (from TwoCpt.m)."""
 
+import contextlib
 import dataclasses
 import math
 import sys
 import threading
 import types
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -218,6 +220,48 @@ def check_times(
 
 # set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
 _deferred = threading.local()
+
+
+# set in rest_warnings(): this thread's registry there, or None
+_rest = threading.local()
+
+
+@contextlib.contextmanager
+def rest_warnings(registry: dict[Any, Any] | None) -> Iterator[None]:
+    """Sets how this thread's two_cpt runs issue UnstableRestWarning.
+
+    warnings.catch_warnings() would change the filters of every thread.
+
+    Args:
+        registry: Not at all if None; else with this dict in place of the
+            module's record of the warnings already shown.
+    """
+    outer = getattr(_rest, "registry", False)
+    _rest.registry = registry
+    try:
+        yield
+    finally:
+        _rest.registry = outer
+
+
+def warn_rest(message: str) -> None:
+    """Issues UnstableRestWarning at the caller of its caller's caller.
+
+    That is what calls two_cpt, for its _warn_if_unstable.
+    """
+    registry = getattr(_rest, "registry", False)
+    if registry is False:  # not in rest_warnings()
+        warnings.warn(message, UnstableRestWarning, stacklevel=4)
+    elif registry is not None:
+        frame = sys._getframe(3)
+        warnings.warn_explicit(
+            message,
+            UnstableRestWarning,
+            frame.f_code.co_filename,
+            frame.f_lineno,
+            frame.f_globals.get("__name__", "<string>"),
+            registry,
+        )
 
 
 def warn_short_input(
