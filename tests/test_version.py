@@ -40,6 +40,38 @@ def test_version_is_the_source_s_not_the_metadata_s():
     assert r.stdout.strip() == msoaxon.__version__
 
 
+def cargos(version):
+    """Returns Python's version as Cargo spells it, for all that we use."""
+    m = re.fullmatch(
+        r"(\d+\.\d+\.\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?", version
+    )
+    assert m, f"{version} is not written as Python's tools write it"
+    base, kind, n, dev = m.groups()
+    kind = {"a": "alpha", "b": "beta"}.get(kind, kind)
+    tail = ([kind, n] if kind else []) + (["dev", dev] if dev else [])
+    return base + ("-" + ".".join(tail) if tail else "")
+
+
+@pytest.mark.parametrize(
+    ("version", "cargo"),
+    [
+        ("2.0.0", "2.0.0"),
+        ("2.0.0.dev0", "2.0.0-dev.0"),
+        ("2.0.0rc1", "2.0.0-rc.1"),
+        ("2.0.0rc2.dev0", "2.0.0-rc.2.dev.0"),  # main, after 2.0.0rc1
+    ],
+)
+def test_cargos_spelling(version, cargo):
+    assert cargos(version) == cargo
+
+
+@pytest.mark.parametrize("version", ["2.0.0-rc.1", "2.0.0-rc1", "2.0.0.rc1"])
+def test_a_version_has_one_spelling(version):
+    """The metadata would hold 2.0.0rc1, and the import compares the text."""
+    with pytest.raises(AssertionError):
+        cargos(version)
+
+
 def test_changelog_has_an_entry_for_this_version():
     # between releases main's version is the next one's, with .dev0 (#325)
     release, dev, _ = msoaxon.__version__.partition(".dev")
@@ -54,14 +86,14 @@ def test_crate_version_matches_the_package():
     # (#57); the crate's pyproject.toml, Cargo.toml and Cargo.lock all say so.
     with (ROOT / "rust" / "pyproject.toml").open("rb") as f:
         assert tomllib.load(f)["project"]["version"] == msoaxon.__version__
-    cargos = msoaxon.__version__.replace(".dev", "-dev.")  # its spelling
+    cargo = cargos(msoaxon.__version__)
     with (ROOT / "rust" / "Cargo.toml").open("rb") as f:
-        assert tomllib.load(f)["package"]["version"] == cargos
+        assert tomllib.load(f)["package"]["version"] == cargo
     with (ROOT / "rust" / "Cargo.lock").open("rb") as f:
         crate = [
             p for p in tomllib.load(f)["package"] if p["name"] == "msoaxon-core"
         ]
-    assert [p["version"] for p in crate] == [cargos]
+    assert [p["version"] for p in crate] == [cargo]
 
 
 def test_msoaxon_requires_the_crate_of_its_own_version():

@@ -43,6 +43,9 @@ if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
 
 
+RELEASES = "https://github.com/JJBalisan/msoaxon/releases"
+
+
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
     version: Callable[[str], str] = importlib.metadata.version,
@@ -116,7 +119,12 @@ def _import_error(problem: str) -> ImportError:
             "(it compiles, which needs Rust: https://rustup.rs)."
         )
     else:
-        repair = f"Run `pip install --force-reinstall msoaxon-core=={ours}`."
+        repair = (
+            f"Run `uv pip install --reinstall msoaxon-core=={ours}` (without "
+            "uv: `pip install --force-reinstall ...`). If it is not found, run "
+            "`uv pip install --reinstall <wheel>` with the msoaxon_core wheel "
+            f"of release {ours} for your computer, from {RELEASES}"
+        )
     return ImportError(f"msoaxon {ours} {problem}. {repair}")
 
 

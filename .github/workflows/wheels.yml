@@ -182,7 +182,9 @@ jobs:
           python3 -I .github/release_files.py release dist "$TAG"
           view=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 || true)
           if [[ "$view" == *"release not found"* ]]; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            # a release candidate must not become GitHub's "latest" release
+            pre=false; [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]] && pre=true
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease="$pre" \
               --verify-tag --title "$TAG" \
               --notes "The wheels and source packages only; write the notes, then publish."
           fi

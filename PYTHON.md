@@ -643,24 +643,24 @@ empty: `uv sync --extra fast` and `msoaxon[fast]` still work and add nothing.
 **Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux
 x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64; one wheel per
 platform covers Python 3.11 and later). A wheel works only with the msoaxon of
-the same version, so check out the release's tag too. Up to 1.14.0 the package
-was called `msoaxon-fast` and its files `msoaxon_fast-*`; later releases need
-`msoaxon-core` and `msoaxon_core-*` here. In an empty folder:
+the same version, so check out the release's tag too. For a release after
+1.14.0, with its tag and the wheel for your computer (1.14.0 itself works
+otherwise: see its own PYTHON.md):
 
 ```bash
-git clone --branch v1.14.0 https://github.com/JJBalisan/msoaxon
+git clone --branch vX.Y.Z https://github.com/JJBalisan/msoaxon
 cd msoaxon
-gh release download v1.14.0 -p 'msoaxon_fast-*' -D wheels   # or save them from the release page
-uv sync
-uv pip install --no-index --find-links wheels msoaxon-fast
+gh release download vX.Y.Z -p 'msoaxon_core-*.whl' -D wheels   # or save it from the release page
+uv venv
+uv pip install --no-sources . wheels/msoaxon_core-X.Y.Z-cp311-abi3-win_amd64.whl
+uv run --no-sync scripts/combine_all.py
 ```
 
-`uv run` leaves the wheel in place; a later plain `uv sync` removes it again
-(use `uv sync --inexact`). `main` is ahead of the last release and its version
-ends in `.dev0`: no wheel fits it, so it needs cargo. With a wheel of another
-version, or only the old `msoaxon-fast`, importing it fails (#325, #321). The
-path source stays for development: it is what `uv sync` builds when you change
-`rust/`.
+`--no-sources` takes the wheel in place of `rust/`. Don't run `uv sync` here,
+nor `uv run` without `--no-sync`: both compile `rust/`. `main` is ahead of the
+last release and its version ends in `.dev0`: no wheel fits it, so it needs
+cargo. With a wheel of another version, or only the old `msoaxon-fast`,
+importing it fails (#325, #321).
 
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
 --sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
