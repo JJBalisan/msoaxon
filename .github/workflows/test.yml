@@ -170,8 +170,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mac == 'true'
     runs-on: macos-26
-    # 25 as for pytest (3.x)
-    timeout-minutes: 25
+    # the crate's build without a cache (none on main yet) takes more than
+    # 15 minutes here: 25 ran out at about 24
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
