@@ -2,15 +2,19 @@
 
 A cache of membranes or of stability verdicts is keyed by key(): a digest
 of every constant of the modules in WATCHED, so that a result is never
-reused under other constants, and no name can be left out of the key. A
-constant is a module attribute named in capitals (with or without a
-leading underscore) whose value is a number, string, array, tuple, a
-dict with string keys (not empty: a cache is not a constant) or a frozen
-dataclass of those.
+reused under other constants. A constant is a module attribute named in
+capitals, with or without a leading underscore. Every one is digested,
+whatever it holds, except the caches named in CACHES; a value of a kind
+_plain() does not know makes key() raise, so that none is left out
+without notice.
 
-Module constants may be changed between runs, not while a run is going on
-in another thread: a cache does not keep a result if they changed during
-its build, but a change undone before the build ends goes unseen.
+The rule, which the modules' docstrings repeat: a constant may be
+rebound (`multi.V_NA = 74.0`) between runs, not while a run is going on
+in another thread. A container in one must not be changed in place
+(`_fast._GATING["na_open_h"] = 0`), and importlib.reload of an msoaxon
+module is unsupported: neither is seen. A cache does not keep a result
+if the constants changed during its build, but a change undone before
+the build ends goes unseen.
 """
 
 import dataclasses
@@ -25,9 +29,16 @@ import numpy as np
 from scipy import sparse
 
 WATCHED = ("msoaxon.constants", "msoaxon.multi", "msoaxon.two", "msoaxon._fast")
+# the caches among them, which hold results and so are not constants
+CACHES = frozenset(
+    {
+        "msoaxon.multi._STABILITY",
+        "msoaxon.multi._M_JAC",
+        "msoaxon.two._STABILITY",
+    }
+)
 
 _CONSTANT = re.compile(r"_?[A-Z][A-Z0-9_]*")
-_SKIP = object()  # what is not a constant: a function, class, cache, ...
 _changes = 0  # attributes set on a watched module so far
 _last: tuple[int, bytes] | None = None  # (_changes, key()) at the last key()
 
@@ -65,6 +76,10 @@ def key() -> bytes:
 
     Worked out again only after an attribute was set on one of them, so a
     call costs a comparison otherwise.
+
+    Raises:
+        TypeError: If a constant holds a value of a kind _plain() does not
+            know, with its name.
     """
     global _last  # noqa: PLW0603
     count = _changes
@@ -72,12 +87,7 @@ def key() -> bytes:
     if last is not None and last[0] == count:
         return last[1]
     snapshot = [
-        (name, attr, value)
-        for name in WATCHED
-        if (module := sys.modules.get(name)) is not None
-        # copies in one step: another thread may set or store meanwhile
-        for attr, raw in sorted(dict.copy(vars(module)).items())
-        if _CONSTANT.fullmatch(attr) and (value := _plain(raw)) is not _SKIP
+        (name, attr, _named(name, attr, raw)) for name, attr, raw in constants()
     ]
     digest = hashlib.blake2b(
         pickle.dumps(snapshot, protocol=5), digest_size=16
@@ -86,8 +96,32 @@ def key() -> bytes:
     return digest
 
 
-def _plain(value: Any) -> Any:  # noqa: PLR0911  (one return per kind)
-    """Returns a constant as numbers, strings, bytes and tuples, or _SKIP."""
+def constants() -> list[tuple[str, str, Any]]:
+    """Returns (module, name, value) of every constant, the caches left out."""
+    return [
+        (name, attr, raw)
+        for name in WATCHED
+        if (module := sys.modules.get(name)) is not None
+        # copies in one step: another thread may set or store meanwhile
+        for attr, raw in sorted(dict.copy(vars(module)).items())
+        if _CONSTANT.fullmatch(attr) and f"{name}.{attr}" not in CACHES
+    ]
+
+
+def _named(module: str, name: str, value: Any) -> Any:
+    """Returns _plain(value), or raises with the constant's name."""
+    try:
+        return _plain(value)
+    except TypeError as e:
+        raise TypeError(f"{module}.{name}: {e}") from None
+
+
+def _plain(value: Any) -> Any:  # noqa: C901, PLR0911  (one return per kind)
+    """Returns a constant as numbers, strings, bytes and tuples.
+
+    Raises:
+        TypeError: For a value of a kind it does not know.
+    """
     if value is None or isinstance(value, bool | int | float | complex | str):
         return value
     if isinstance(value, bytes):
@@ -96,32 +130,26 @@ def _plain(value: Any) -> Any:  # noqa: PLR0911  (one return per kind)
         return value.item()
     if isinstance(value, np.ndarray):
         if value.dtype.hasobject:
-            return _SKIP
+            return ("objects", value.shape, _plain(value.tolist()))
         return ("array", value.dtype.str, value.shape, value.tobytes())
     if sparse.issparse(value):
         value = sparse.csc_matrix(value)
-        return _plain(
-            ("sparse", value.shape, value.indptr, value.indices, value.data)
-        )
-    if isinstance(value, tuple | frozenset):
-        items = (
-            sorted(value, key=repr) if isinstance(value, frozenset) else value
-        )
-        return _all((type(value).__name__, *items))
+        parts = (value.indptr, value.indices, value.data)
+        return ("sparse", value.shape, *map(_plain, parts))
+    if isinstance(value, tuple | list):
+        return (type(value).__name__, *map(_plain, value))
+    if isinstance(value, set | frozenset):
+        return (type(value).__name__, *sorted(map(_plain, value), key=repr))
     if isinstance(value, dict):
-        value = dict.copy(value)  # in one step, as a cache may grow
-        if not value or not all(isinstance(k, str) for k in value):
-            return _SKIP  # a cache, keyed by cells, empty or not
-        return _all(("dict", *sorted(value.items())))
+        value = dict.copy(value)  # in one step
+        items = ((_plain(k), _plain(v)) for k, v in value.items())
+        return (type(value).__name__, *sorted(items, key=repr))
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        if not type(value).__dataclass_params__.frozen:
-            return _SKIP
         fields = [getattr(value, f.name) for f in dataclasses.fields(value)]
-        return _all((type(value).__name__, *fields))
-    return _SKIP
-
-
-def _all(items: tuple[Any, ...]) -> Any:
-    """Returns the items _plain, or _SKIP if any of them is not a constant."""
-    out = tuple(map(_plain, items))
-    return _SKIP if any(x is _SKIP for x in out) else out
+        return (type(value).__name__, *map(_plain, fields))
+    if isinstance(value, types.ModuleType):
+        return ("module", value.__name__)
+    raise TypeError(
+        f"_watch cannot digest a {type(value).__name__}: name it in "
+        "_plain(), or in CACHES if it is a cache"
+    )

@@ -8,6 +8,11 @@ follow: 14 (the M gates are then there whatever gM1 and gM2 are).
 With the two-gate h current (ih_two_gate, #248) a1 and a2 are the fast gates,
 and the slow ones, b1 and b2, come last: 2 more.
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
+
+Its constants (the names in capitals) may be rebound between runs, as in
+`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
+on in another thread. A container in one must not be changed in place, and
+importlib.reload of an msoaxon module is unsupported.
 """
 
 import dataclasses

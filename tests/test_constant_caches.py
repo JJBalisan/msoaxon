@@ -10,7 +10,17 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import Multi, _common, _fast, _watch, constants, models, multi, two
+from msoaxon import (
+    Multi,
+    _common,
+    _fast,
+    _solve,
+    _watch,
+    constants,
+    models,
+    multi,
+    two,
+)
 
 REBALANCED = {"soma_klt_scale": 0.8, "rebalance_rest": True}
 CHANGES = [
@@ -185,11 +195,58 @@ def test_a_verdict_reached_during_a_change_is_not_kept(
     assert not (multi if model == "multi" else two)._STABILITY
 
 
-def test_the_default_cells_are_unchanged():
-    assert isinstance(_watch.key(), bytes)
-    a = multi.mso_axon("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
+def test_the_default_cells_are_unchanged(fresh):
+    """A cached membrane runs as a fresh one, to the bit."""
+    args = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
     kw = models._args(Multi(membrane=REBALANCED))[3]
-    b = multi.mso_axon(
-        "EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1, mem=kw["mem"]
+    assert models._args(Multi(membrane=REBALANCED))[3]["mem"] is kw["mem"]
+    got = multi.mso_axon(*args, mem=kw["mem"])
+    _solve.clear_quiet_cache()
+    want = multi.mso_axon(
+        *args, mem=multi._silent_membrane(-68.0, **REBALANCED)
     )
-    assert np.isfinite(a[1]).all() and np.isfinite(b[1]).all()
+    for a, b in zip(got, want, strict=True):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_every_constant_is_digested():
+    """Each name in capitals of the watched modules, or it is a cache."""
+    listed = {f"{m}.{a}" for m, a, _ in _watch.constants()}
+    for name in _watch.WATCHED:
+        for attr, value in vars(sys.modules[name]).items():
+            if not _watch._CONSTANT.fullmatch(attr):
+                continue
+            full = f"{name}.{attr}"
+            assert (full in listed) != (full in _watch.CACHES), full
+            if full in listed:
+                _watch._named(name, attr, value)  # raises if it is not
+
+
+def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch):
+    monkeypatch.setattr(multi, "_NEW_THING", object(), raising=False)
+    with pytest.raises(TypeError, match="msoaxon.multi._NEW_THING"):
+        _watch.key()
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        (["internode", "node"], ["node"]),
+        ({"internode", "node"}, {"node"}),
+        ((["internode"], {"node": [1]}), (["internode"], {"node": [2]})),
+        (np.array(["internode", "node"]), np.array(["node"])),
+    ],
+    ids=["list", "set", "nested", "array of str"],
+)
+def test_containers_count_in_the_key(fresh, monkeypatch, first, then):
+    monkeypatch.setattr(multi, "_AXON_LABELS", first)
+    before = _watch.key()
+    cell = Multi(membrane={"rebalance_rest": True})
+    if isinstance(then, list):  # the review's case: the axon's rest moves
+        cached = membrane_of(cell)
+    monkeypatch.setattr(multi, "_AXON_LABELS", then)
+    assert _watch.key() != before
+    if isinstance(then, list):
+        now = membrane_of(cell)
+        assert now is not cached
+        assert same(now, multi._silent_membrane(-68.0, rebalance_rest=True))

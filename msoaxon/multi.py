@@ -16,6 +16,11 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 
 With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
 gate, and the slow gate b is one more block, the last.
+
+Its constants (the names in capitals) may be rebound between runs, as in
+`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
+on in another thread. A container in one must not be changed in place, and
+importlib.reload of an msoaxon module is unsupported.
 """
 
 import dataclasses
