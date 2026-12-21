@@ -22,6 +22,64 @@ from msoaxon import (
 )
 
 
+class _Unset:
+    """A keyword the call left out: the cell's keywords may give it (_bind)."""
+
+    def __repr__(self) -> str:
+        return "<left out>"
+
+
+_UNSET: Any = _Unset()
+
+
+def _bind(
+    cell: models.AnyCell, fn: str, **named: Any
+) -> tuple[models._Resolved, dict[str, Any]]:
+    """Binds the cell's keywords to fn's named ones as `fn(..., **kw)` did.
+
+    msoaxon's functions used to pass their model keywords on with
+    `fn(..., **model_kw)`, so such a keyword (syn, decide, ...) set fn's
+    own argument of that name if the call left it out, and was a
+    TypeError if the call gave it too. The cell's keywords keep that
+    rule: a name in both is taken out of them (#323).
+
+    Args:
+        cell: A models.Multi, models.Two or models._Resolved.
+        fn: The function's name, for the error.
+        **named: fn's arguments, _UNSET where the call left one out.
+
+    Returns:
+        (cell, named): the cell without the keywords taken, and the
+        arguments with them, _UNSET still where neither gave one.
+
+    Raises:
+        TypeError: If the call and the cell's keywords both give one.
+    """
+    cell = models._resolve(cell)
+    common = cell.kw.keys() & named.keys()
+    if not common:
+        return cell, named
+    kw, named = dict(cell.kw), dict(named)
+    for name in named:  # in fn's order, as Python's own error
+        if name in common:
+            if named[name] is not _UNSET:
+                raise TypeError(
+                    f"{fn}() got multiple values for argument {name!r}"
+                )
+            named[name] = kw.pop(name)
+    return cell._replace(kw=kw), named
+
+
+def _or(value: Any, default: Any) -> Any:
+    return default if value is _UNSET else value
+
+
+def _required(value: Any, fn: str) -> Any:
+    if value is _UNSET:
+        raise TypeError(f"{fn}() missing 1 required keyword argument: 'factor'")
+    return value
+
+
 def _warn_if_proximal_ais(
     model: str,
     node: int,
@@ -163,14 +221,16 @@ def _run(
     amp: float,
     t_end: float,
     *,
-    input_node: int = 1,
-    syn: synaptic.SynParams | None = None,
+    input_node: Any = _UNSET,
+    syn: Any = _UNSET,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """One run of cell, the one every function here makes.
 
-    It refuses a mode 2.0.0 removed (MSOAXON_MODE or mode=, #321), then
-    runs _simulate with the cell's model, v0, node and keywords.
+    It takes input_node and syn from the cell's keywords where the call
+    leaves them out (_bind), refuses a mode 2.0.0 removed (MSOAXON_MODE
+    or mode=, #321), then runs _simulate with the cell's model, v0, node
+    and keywords.
 
     Args:
         cell: A models.Multi, models.Two or models._Resolved.
@@ -179,8 +239,9 @@ def _run(
         stop: Stimulus stop [ms].
         amp: Stimulus amplitude.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
-        syn: Synaptic waveform settings (SynParams), or None.
+        input_node: Where the stimulus enters, 1-indexed; 1 if neither
+            the call nor the cell gives it.
+        syn: Synaptic waveform settings (SynParams), or None, the same.
         **kw: Further model keywords (max_step, stop_on_spike,
             input_node2, the private _decide, ...); one also in the
             cell's is a TypeError.
@@ -189,10 +250,12 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
+    cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)
-    model, v0, node, model_kw = models._resolve(cell)
+    model, v0, node, model_kw = cell
     _checks.refuse_mode(model_kw)
+    input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     return _simulate(
         model,
         stim,
@@ -348,10 +411,10 @@ def response(
     I: float,
     t_end: float,
     *,
-    input_node: int = 1,
-    syn: synaptic.SynParams | None = None,
-    factor: float,
-    check_quiet: bool = False,
+    input_node: Any = _UNSET,
+    syn: Any = _UNSET,
+    factor: Any = _UNSET,
+    check_quiet: Any = _UNSET,
     **kw: Any,
 ) -> tuple[bool, float]:
     """Runs one stimulus and reports whether it spiked and how close it came.
@@ -375,7 +438,8 @@ def response(
         check_quiet: For a search's probe: raise if the cell fires before
             this run's first onset (#280). The run has the peak of that
             stretch at hand, so the check costs nothing.
-        **kw: Further _run keywords.
+        **kw: Further _run keywords. Those of the arguments above that
+            the call leaves out, the cell's keywords may give (_bind).
 
     Returns:
         (spiked, peak): whether compartment `node` rose `factor` mV
@@ -386,6 +450,14 @@ def response(
         _bisect.FiresWithoutInputError: With check_quiet, if axon - soma
             reaches `factor` before the first onset.
     """
+    cell, a = _bind(
+        cell,
+        "response",
+        input_node=input_node,
+        syn=syn,
+        factor=factor,
+        check_quiet=check_quiet,
+    )
     return _margin_run(
         cell,
         stim,
@@ -393,11 +465,11 @@ def response(
         stop,
         I,
         t_end,
-        input_node,
-        syn,
-        factor,
+        _or(a["input_node"], 1),
+        _or(a["syn"], None),
+        _required(a["factor"], "response"),
         kw,
-        "checked" if check_quiet else True,
+        "checked" if _or(a["check_quiet"], False) else True,
     )
 
 
@@ -409,10 +481,10 @@ def search(
     I: float,
     t_end: float,
     *,
-    input_node: int = 1,
-    syn: synaptic.SynParams | None = None,
-    factor: float,
-    decide: str = "search",
+    input_node: Any = _UNSET,
+    syn: Any = _UNSET,
+    factor: Any = _UNSET,
+    decide: Any = _UNSET,
     **kw: Any,
 ) -> _solve.Search | None:
     """response()'s runs as one search over the amplitude, all in Rust.
@@ -435,6 +507,14 @@ def search(
         _bisect.FiresWithoutInputError: If the cell fires before the
             input starts.
     """
+    cell, a = _bind(
+        cell,
+        "search",
+        input_node=input_node,
+        syn=syn,
+        factor=factor,
+        decide=decide,
+    )
     out = _run(
         cell,
         stim,
@@ -442,11 +522,11 @@ def search(
         stop,
         I,
         t_end,
-        input_node=input_node,
-        syn=syn,
-        stop_on_spike=factor,
+        input_node=_or(a["input_node"], 1),
+        syn=_or(a["syn"], None),
+        stop_on_spike=_required(a["factor"], "search"),
         stop_when_settled=STOP_WHEN_SETTLED,
-        _decide=decide,
+        _decide=_or(a["decide"], "search"),
         **kw,
     )
     return out if callable(out) else None
@@ -460,9 +540,9 @@ def spikes(
     I: float,
     t_end: float,
     *,
-    input_node: int = 1,
-    syn: synaptic.SynParams | None = None,
-    factor: float,
+    input_node: Any = _UNSET,
+    syn: Any = _UNSET,
+    factor: Any = _UNSET,
     **kw: Any,
 ) -> bool:
     """Returns whether the cell's node rises `factor` mV above the soma.
@@ -488,11 +568,15 @@ def spikes(
         input_node: Where the stimulus enters, 1-indexed.
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
-        **kw: Further _run keywords.
+        **kw: Further _run keywords. Those of the arguments above that
+            the call leaves out, the cell's keywords may give (_bind).
 
     Returns:
         True if the run spiked before t_end.
     """
+    cell, a = _bind(
+        cell, "spikes", input_node=input_node, syn=syn, factor=factor
+    )
     return _margin_run(
         cell,
         stim,
@@ -500,9 +584,9 @@ def spikes(
         stop,
         I,
         t_end,
-        input_node,
-        syn,
-        factor,
+        _or(a["input_node"], 1),
+        _or(a["syn"], None),
+        _required(a["factor"], "spikes"),
         kw,
     )[0]
 
@@ -521,7 +605,9 @@ def event_trials(
     (_fast.Native.event_trials), every list checked first. Under a
     _run stand-in, None.
     """
-    cell = models._resolve(cell)
+    cell, _ = _bind(
+        cell, "event_trials", first=first, t_end=t_end, factor=factor
+    )
     syn = synaptic.SynParams(t_end=t_end, events=tuple(first))
     run = _run(
         *(cell, "Events", 0.0, 0.0, 1.0, t_end),
