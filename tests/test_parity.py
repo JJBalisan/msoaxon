@@ -1,10 +1,9 @@
 """Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
 
 Compares the port with a golden trace at that trace's tolerance (decision A4).
-The port is the
-crate driving a whole run, reached through the PyO3 binding (msoaxon_core,
-Q6): since PR 5, native mode's _solve.integrate makes one call to the
-crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
+The port is the crate driving a whole run, reached through the PyO3 binding
+(msoaxon_core, Q6): since PR 5, native mode's _solve.integrate makes one call
+to the crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
 
 PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
 scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
@@ -129,7 +128,7 @@ def port_trace(case, monkeypatch):
 
     monkeypatch.setattr(_fast.Native, "run_segments", spy)
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
-    trace = test_golden.sample(case, mode=None)
+    trace = test_golden.sample(case, mode="native")
     assert len(calls) == 1, "the run did not go through run_segments once"
     return trace
 
