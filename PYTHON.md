@@ -2047,7 +2047,7 @@ What it shows:
   1.51 ms at −58 mV. Doubling the soma capacitance or τ_w in this model each
   brings the resonance to 250–260 Hz, and the 2-compartment model with Goldwyn
   et al. 2019's passive targets (8.5 MΩ, 0.34 ms, −58 mV, the same as
-  Mikiel-Hunter's) resonates at 531 Hz, so the KLT fractions, not the passive
+  Mikiel-Hunter's) resonates at about 529 Hz, so the KLT fractions, not the passive
   properties, set it. The paper's own regression across its recorded cells
   (sine frequency = 390 − 9.3 × R_in, its Fig. 2B) gives about 368 Hz at this
   model's 2.4 MΩ, well outside their 14 MΩ cells but in the same direction.

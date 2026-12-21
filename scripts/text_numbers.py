@@ -122,19 +122,6 @@ DIFFERENCES = {
     "train_length": (1, 2, 3, 4, 5, 6),  # -percent(after, x), by falls()
 }
 
-# The place of a flat optimum is not well determined by a scan: resonance_text
-# 11, where |Z| of GOLDWYN_2019 falls only 1.7% within 50 Hz of its peak at
-# about 530 Hz. The scan takes the 5 points around the best of 11 on a 10 Hz
-# grid, and |Z| has a jag of 0.06% from point to point (a sine of 10 cycles,
-# not the solver: it stays at rtol 1e-10), so the vertex lands anywhere from
-# 528 to 531 Hz: 530.68 (Windows), 528.75 (rtol 1e-10), 528.12 (Linux), and
-# 529.1 with 40 cycles, which is the better value. The stored value is still
-# compared with the page strictly; a run now may differ from it by this much
-# [Hz] (tests/test_text_numbers.py), and is then judged by the stored value.
-# 250 and 260 Hz (resonance_text 9, 10) are determined to 0.3 Hz.
-OPTIMA = {"resonance_text": (11,)}
-OPTIMUM_ALLOWANCE = 3.0
-
 
 class Known(NamedTuple):
     """A number outside its tolerance: what it must print and compute."""
@@ -848,7 +835,7 @@ def doubled_tauw(factor: float = 2.0) -> Iterator[None]:
     "about {=} nS of KLT slope conductance at −68 mV on {=} pF, with τ_w {=} "
     "ms, and KLT is {=}% of its resting conductance",
     "brings the resonance to {Hz}–{Hz} Hz",
-    "resonates at {Hz} Hz, so the KLT fractions",
+    "resonates at about {Hz} Hz, so the KLT fractions",
     "within {<=}% of its minimum over 415–450 Hz (sine) and 420–450 Hz (EPSG)",
     count=12,
 )
@@ -868,8 +855,8 @@ def resonance_text() -> Numbers:
     heavy[0] *= 2
     heavy = dataclasses.replace(soma, cap=heavy, key=("soma capacitance x2",))
 
-    def peak(cell: Any) -> float:
-        found = resonance.subthreshold_resonance_scan(cell, workers=1)
+    def peak(cell: Any, **kw: Any) -> float:
+        found = resonance.subthreshold_resonance_scan(cell, workers=1, **kw)
         finite(np.abs(found.z))  # the scan passes over a missing one
         return found.f_res
 
@@ -893,7 +880,10 @@ def resonance_text() -> Numbers:
         *((leak - soma.g_lk[0]) * soma.sa[0], soma.cap[0] * soma.sa[0]),
         *(constants.tauw(-68.0), 100 * constants.KLT_FRAC[0]),
         peak(Multi(morph=heavy)),
-        *(slow_klt_peak(), peak(CELLS[2]), largest(flat)),
+        # |Z| of the third cell falls only 1.7% within 50 Hz of its peak, and
+        # with the usual 10 cycles its jag of 0.06% puts the peak anywhere
+        # from 528 to 532 Hz; with 40 it is 529.3 +- 0.4 Hz
+        *(slow_klt_peak(), peak(CELLS[2], cycles=40), largest(flat)),
     ]
 
 
