@@ -583,6 +583,7 @@ def test_run_scripts_saves_the_digest_of_the_result(
     )
     monkeypatch.setattr(check, "REPO", tmp_path)
     monkeypatch.setattr(check, "SCRIPTS", {"good": ["good.py"]})
+    monkeypatch.setattr(check._fast, "effective", lambda mode: mode)
     assert check.run_scripts(tmp_path, ["good"]) == []
     assert check.wrong_modes(tmp_path, ["good"], "native") == []
     (tmp_path / "good" / "good.json").write_text('{"again": 1}')
