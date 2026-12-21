@@ -268,7 +268,7 @@ def test_passive_step_matches_the_dendrites_table():
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_passive_step_matches_the_dendrites_table_in_native_mode():
     # the default mode's counterpart: the same values to 1e-2, and the

@@ -390,7 +390,7 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
         return True, LEVEL
 
     def search(*args, **kw):
-        _bisect._check_quiet(True)  # what msoaxon_fast raises from Rust
+        _bisect._check_quiet(True)  # what msoaxon_core raises from Rust
 
     monkeypatch.setattr(somatic, "response", response)
     # native mode's whole-search path raises the same error from Rust
@@ -565,7 +565,7 @@ def rust_or_skip(python):
     """The extension's search of that name, for python=False."""
     if python:
         return _bisect.lowest_crossing
-    return pytest.importorskip("msoaxon_fast").lowest_crossing
+    return pytest.importorskip("msoaxon_core").lowest_crossing
 
 
 class Flat(Ranges):
@@ -611,7 +611,7 @@ def test_a_wide_range_just_below_a_silent_ceiling_is_found():
 @pytest.mark.parametrize("rust", [False, True])
 def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
     """The middle of the bracket was one of its ends, for ever."""
-    search = pytest.importorskip("msoaxon_fast") if rust else _bisect
+    search = pytest.importorskip("msoaxon_core") if rust else _bisect
     runs = []
 
     def respond(x):
@@ -656,7 +656,7 @@ def test_public_searches_end_at_any_tolerance(call, mode):
     No public function uses smallest_firing.
     """
     if mode != "exact" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     cmd = [sys.executable, "-W", "ignore", "-c", ENDLESS, call, mode]
     r = subprocess.run(  # noqa: S603  (this interpreter on the code above)
         cmd, capture_output=True, text=True, timeout=120, check=True
@@ -673,7 +673,7 @@ def test_public_searches_end_at_any_tolerance(call, mode):
 )
 def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     """What the scan below a silent ceiling adds where nothing spikes."""
-    search = pytest.importorskip("msoaxon_fast") if rust else _bisect
+    search = pytest.importorskip("msoaxon_core") if rust else _bisect
     runs = []
 
     def respond(x):
@@ -692,7 +692,7 @@ SEARCHES = ["smallest_crossing", "lowest_crossing"]
 
 
 def module(rust):
-    return pytest.importorskip("msoaxon_fast") if rust else _bisect
+    return pytest.importorskip("msoaxon_core") if rust else _bisect
 
 
 @pytest.mark.parametrize("rust", [False, True])

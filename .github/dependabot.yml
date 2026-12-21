@@ -19,7 +19,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # the crate (rust/, with msoaxon-core, one Cargo.lock)
+  # the crate (rust/, with msoaxon-engine, one Cargo.lock)
   - package-ecosystem: cargo
     directory: /rust
     schedule:

@@ -41,7 +41,7 @@ from msoaxon import (
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 D = multi.with_dendrites()
@@ -953,7 +953,7 @@ def test_a_missing_extension_imports_silently():
 @pytest.mark.parametrize(
     "error",
     [
-        ImportError("dlopen(msoaxon_fast.abi3.so): symbol not found"),
+        ImportError("dlopen(msoaxon_core.abi3.so): symbol not found"),
         ModuleNotFoundError("No module named 'numpy.core'", name="numpy.core"),
     ],
 )
@@ -985,6 +985,27 @@ def test_an_extension_of_another_version_warns_and_is_not_used(
     # only a release has a tag to check out
     assert ("git checkout v1.13.0" in message) == (theirs == "1.13.0")
     assert "git checkout v1.14" not in message
+
+
+def test_the_package_under_its_old_name_warns_and_is_not_used(monkeypatch):
+    """Without msoaxon-core, an old msoaxon-fast is not passed over (#321)."""
+    monkeypatch.setattr(_fast._version, "__version__", "1.15.0")
+    tried = []
+
+    def missing(name):
+        tried.append(name)
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    with pytest.warns(UserWarning) as record:
+        ext = _fast._import_ext(missing, {"msoaxon-fast": "1.14.0"}.__getitem__)
+    assert ext is None and tried == ["msoaxon_core"]
+    (message,) = [str(w.message) for w in record]
+    assert message.startswith(
+        "msoaxon 1.15.0 cannot use the installed msoaxon-fast 1.14.0: "
+        "it is now called msoaxon-core."
+    )
+    assert "uv sync --extra fast" in message
+    assert "git checkout v1.14.0" in message
 
 
 def test_workers_do_not_repeat_the_version_warning(monkeypatch):
@@ -1384,7 +1405,7 @@ def test_native_drift_warning_fires_once_and_says_tolerance(monkeypatch):
     text = str(drift[0].message)
     assert 'mode="native"' in text and "within the solver" in text
     assert "not bit for bit" in text and "filterwarnings" in text
-    assert "the default when the msoaxon-fast extension is installed" in text
+    assert "the default when the msoaxon-core extension is installed" in text
     assert 'Pass mode="fast" (the same right-hand side) or' in text
     assert 'mode="exact" (the numpy reference)' in text
     assert drift[0].filename == __file__
@@ -1616,7 +1637,7 @@ def test_two_sine_without_a_frequency_raises_in_every_mode():
 
 
 class FakeTwoExt:
-    """Stands in for msoaxon_fast, keeping what _build_two hands it."""
+    """Stands in for msoaxon_core, keeping what _build_two hands it."""
 
     def TwoCptRhs(self, **kw):  # noqa: N802
         self.kw = kw

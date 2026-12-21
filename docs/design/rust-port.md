@@ -1,5 +1,8 @@
 # Design: port msoaxon to a Rust crate (#28)
 
+Names (21 Dec 2026, #321): the package `msoaxon-fast` below is now
+`msoaxon-core`, and the crate `msoaxon-core` below is now `msoaxon-engine`.
+
 Status: plan, for review. No code changes. Written against `main` at
 d856981 (v1.12.1). Updated 30 Nov 2026 with JJ's answers to D1-D9 and the
 kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6

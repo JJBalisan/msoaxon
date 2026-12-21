@@ -1,6 +1,6 @@
 name: wheels (macOS)
 
-# The macOS msoaxon-fast wheels. On a pull request and nightly they are a run of
+# The macOS msoaxon-core wheels. On a pull request and nightly they are a run of
 # their own, so that a lost runner, a DNS failure or a long queue on a macOS
 # wheel job does not turn the other wheels red or block a merge (#222). Do not
 # make it a required check.

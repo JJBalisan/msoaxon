@@ -1,6 +1,6 @@
 """P7 for the searches (#28, PR 8): Rust probes the x sequence Python does.
 
-msoaxon-core's `searches` module holds `smallest_firing`, `crossing`,
+msoaxon-engine's `searches` module holds `smallest_firing`, `crossing`,
 `_predict` and `smallest_crossing`, generic over the response; the binding
 runs them over a Python callable. Each test gives Python's search and
 Rust's the same response, records every x each probes, and asserts the
@@ -17,7 +17,7 @@ import pytest
 from msoaxon import _bisect, _dispatch, _fast, coincidence
 
 pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 

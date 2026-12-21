@@ -257,7 +257,7 @@ def test_the_site_holds_with_samples_further_apart_or_shifted(
             "native",
             marks=pytest.mark.skipif(
                 not _fast.available(),
-                reason="needs the fast extra (msoaxon_fast)",
+                reason="needs the fast extra (msoaxon_core)",
             ),
         ),
     ],
@@ -291,7 +291,7 @@ def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
 @pytest.mark.parametrize("mode", ["exact", "native"])
 def test_only_voltages_a_slope_is_read_from_must_be_finite(mode):
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     t = np.arange(18) / 32
     x = np.full((18, multi.LUMPED.n), -68.0)
     assert initiation.find_spikes(t, x * math.nan, mode=mode) == []
@@ -306,7 +306,7 @@ def test_close_samples_give_a_straight_rise_no_peak(mode):
     # #314: rounding, over a step this short, is a slope of its own; at either
     # end of the run the spline carries it over the long step there
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     grid = np.arange(18) / 32
     for gap in (1e-15, 1e-12, 1e-9, 1e-7, 1e-6, 9e-6, 2e-5):
         for close in (gap * np.arange(1, 2), gap * np.arange(1, 6)):
@@ -329,7 +329,7 @@ def test_a_spike_found_by_a_close_last_sample_counts(mode):
     # #314: the last sample, 5e-6 ms after the one before, is the first above
     # the level; a spline leaves it out, the search for spikes may not
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     t, x = synthetic([chain(AIS[1], 5.0)], t=np.arange(0.0, 6.0, 0.002))
     level = x[0, -1] + initiation.RISE
     i = np.flatnonzero(x[:, -1] >= level)[0]
@@ -343,7 +343,7 @@ def test_a_spike_found_by_a_close_last_sample_counts(mode):
 def test_a_close_sample_counts_towards_the_three_in_a_window(mode):
     # #314: without the one 5e-6 ms after another, the window has only two
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
@@ -355,7 +355,7 @@ def test_a_close_sample_counts_towards_the_three_in_a_window(mode):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize("detector", ["exact", "native"])
 @pytest.mark.parametrize("solver", ["exact", "native"])
@@ -388,7 +388,7 @@ def test_the_soma_is_never_the_site(mode):
     # its slope in the two windows is one slope, read from two splines: their
     # last digits made it faster than itself
     if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     labels = (*initiation.SITE_LABELS, "soma")
     for onset in np.arange(2.0, 2.6, 0.05):
         t = np.arange(0.0, 5.0, 0.03)
@@ -414,7 +414,7 @@ def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_the_modes_agree_on_a_rise_at_the_windows_edge():
     # #314: the AIS rises just after the window opens. The slope between
@@ -461,7 +461,7 @@ def same_spikes(t, x, **kw):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize(
     "freq, g_e, seed",
@@ -482,7 +482,7 @@ def test_the_rust_readout_is_numpys_to_the_bit(freq, g_e, seed):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_the_rust_readout_is_numpys_on_noisy_uneven_traces():
     # ~200 spikes on uneven, noisy steps: windows and slope peaks the

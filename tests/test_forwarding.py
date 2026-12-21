@@ -771,7 +771,7 @@ def test_the_exact_environment_runs_no_rust(
 ):
     class Rust:
         def __getattr__(self, attr):
-            raise AssertionError(f"reached msoaxon_fast.{attr}")
+            raise AssertionError(f"reached msoaxon_core.{attr}")
 
     with monkeypatch.context() as m:
         m.setattr(_fast, "_ext", Rust())
@@ -779,5 +779,5 @@ def test_the_exact_environment_runs_no_rust(
         m.setenv("MSOAXON_MODE", "exact")
         CHEAP[name]()
         m.setenv("MSOAXON_MODE", "native")  # the stand-in is in the way
-        with pytest.raises(AssertionError, match="reached msoaxon_fast"):
+        with pytest.raises(AssertionError, match="reached msoaxon_core"):
             CHEAP[name]()

@@ -159,7 +159,7 @@ def test_check_compares_spike_flag_not_peak(instrumented):
 def test_a_search_from_python_is_counted_by_its_probes(mode, monkeypatch):
     # its first call only checks the cell (#280): it returns None, no run
     if mode == "fast" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_fast)")
+        pytest.skip("needs the fast extra (msoaxon_core)")
     run_model, calls = inspect.unwrap(_dispatch.run_model), []
 
     def seen(*args, **kw):

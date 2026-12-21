@@ -1493,7 +1493,7 @@ dependencies = [
 
 [package.optional-dependencies]
 fast = [
-    { name = "msoaxon-fast" },
+    { name = "msoaxon-core" },
 ]
 
 [package.dev-dependencies]
@@ -1519,7 +1519,7 @@ neuroml = [
 [package.metadata]
 requires-dist = [
     { name = "matplotlib", specifier = ">=3.9.0" },
-    { name = "msoaxon-fast", marker = "extra == 'fast'", directory = "rust" },
+    { name = "msoaxon-core", marker = "extra == 'fast'", directory = "rust" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "scipy", specifier = ">=1.13.0" },
     { name = "threadpoolctl", specifier = ">=3.1.0" },
@@ -1545,7 +1545,7 @@ neuroml = [
 ]
 
 [[package]]
-name = "msoaxon-fast"
+name = "msoaxon-core"
 version = "1.15.0.dev0"
 source = { directory = "rust" }
 

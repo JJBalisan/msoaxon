@@ -18,7 +18,7 @@ from msoaxon import _fast
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FALLBACK = (
-    'mode="native" asked for, but the msoaxon-fast extension is not '
+    'mode="native" asked for, but the msoaxon-core extension is not '
     'installed (uv sync --extra fast); running mode="exact"'
 )
 

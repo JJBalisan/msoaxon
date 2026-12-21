@@ -6,9 +6,10 @@ requires = ["maturin>=1.5,<2"]
 build-backend = "maturin"
 
 [project]
-name = "msoaxon-fast"
+name = "msoaxon-core"
 version = "1.15.0.dev0"
 description = "Rust right-hand sides for msoaxon's two models"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 # the repository's own licence; LICENSE is a copy of ../LICENSE, which a package
@@ -19,7 +20,7 @@ classifiers = [
 ]
 
 [tool.maturin]
-module-name = "msoaxon_fast"
+module-name = "msoaxon_core"
 features = ["pyo3/extension-module"]
 
 # rebuild the extension whenever its sources change (`uv sync --extra fast`)
@@ -30,6 +31,6 @@ cache-keys = [
   { file = "Cargo.lock" },
   { file = "rust-toolchain.toml" },
   { file = "src/**/*.rs" },
-  { file = "msoaxon-core/Cargo.toml" },
-  { file = "msoaxon-core/src/**/*.rs" },
+  { file = "msoaxon-engine/Cargo.toml" },
+  { file = "msoaxon-engine/src/**/*.rs" },
 ]

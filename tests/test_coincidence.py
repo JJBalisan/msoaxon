@@ -111,7 +111,7 @@ def test_half_width_needs_finite_thresholds_around_the_crossing(
 ):
     """Interpolating towards inf gave the last finite delay (#277)."""
     if mode != "exact" and not _fast.available():
-        pytest.skip("the msoaxon_fast extension is not built")
+        pytest.skip("the msoaxon_core extension is not built")
     delays = [0.0, 0.1, 0.2, 0.3]
     got = coincidence.half_width(delays, thresholds, margin, mode=mode)
     np.testing.assert_allclose(got, width, rtol=1e-12)  # nan equals nan

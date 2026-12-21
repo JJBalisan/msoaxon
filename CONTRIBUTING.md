@@ -11,10 +11,11 @@ goes in.
 
 ## Reporting a problem
 
-Send the version (the "Version" lines of `uv pip show msoaxon msoaxon-fast`; its
-other lines show your folders), your system, the shortest code that shows the
-problem, its full output, and what you expected. If you can, say whether it also
-happens with `MSOAXON_MODE=exact`, which runs without Rust.
+Send the version (the "Version" lines of
+`uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
+to 1.14.0, and the other lines show your folders), your system, the shortest code
+that shows the problem, its full output, and what you expected. If you can, say
+whether it also happens with `MSOAXON_MODE=exact`, which runs without Rust.
 
 ## Setting up
 
@@ -107,11 +108,11 @@ tests then also compare Rust with Python. In the folder `rust/`, run:
 cargo fmt --check
 cargo clippy -- -D warnings
 cargo test
-cargo clippy -p msoaxon-core --all-targets -- -D warnings
-cargo test -p msoaxon-core
+cargo clippy -p msoaxon-engine --all-targets -- -D warnings
+cargo test -p msoaxon-engine
 ```
 
-The models are in `rust/msoaxon-core`, which must not depend on Python: code
+The models are in `rust/msoaxon-engine`, which must not depend on Python: code
 that talks to Python belongs in `rust/src`.
 
 ## Adding a setting of the model
@@ -121,7 +122,7 @@ These places need it:
 
 1. Python: `msoaxon/multi.py` and `msoaxon/two.py`, and `msoaxon/constants.py`
    if both models share it.
-2. Rust: `rust/msoaxon-core/src/core.rs` and `two.rs`, and `msoaxon/_fast.py`,
+2. Rust: `rust/msoaxon-engine/src/core.rs` and `two.rs`, and `msoaxon/_fast.py`,
    which hands the value over.
 3. The NeuroML exporter, `scripts/export_neuroml.py`: either write the setting
    or refuse it. `tests/test_export_neuroml.py` fails until you choose.

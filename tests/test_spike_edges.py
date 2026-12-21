@@ -19,7 +19,7 @@ MODES = [
     pytest.param(
         "native",
         marks=pytest.mark.skipif(
-            not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+            not _fast.available(), reason="needs the fast extra (msoaxon_core)"
         ),
     ),
 ]
@@ -79,7 +79,7 @@ NEAR_ZERO = {
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize("case", NEAR_ZERO)
 def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
@@ -116,7 +116,7 @@ def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
     """diffsol 0.18 searches on from before the skipped root's step.
@@ -144,7 +144,7 @@ def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
 
 
 @pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
+    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize("model", AXON)
 def test_native_times_increase_whatever_the_criterion(model, monkeypatch):
