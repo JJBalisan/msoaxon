@@ -230,8 +230,13 @@ def test_native_only_sections_are_skipped_by_name_in_exact_mode(
 
 
 @pytest.mark.parametrize("mode", ["exact", "fast"])
-def test_a_section_the_mode_cannot_run_is_refused_by_name(tn, mode, capsys):
+def test_a_section_the_mode_cannot_run_is_refused_by_name(
+    tn, mode, capsys, monkeypatch
+):
     """It was skipped, and the run ended with 0 numbers and exit 0."""
+    # main() sets the mode in the environment; leave none of it behind
+    monkeypatch.setenv(tn._fast.MODE_ENV, "")
+    monkeypatch.delenv(tn._fast.MODE_ENV)
     if mode == "fast" and not tn._fast.available():
         pytest.skip("no native extension")  # it is refused for that instead
     for names in (["native_digits"], ["cell_values", "unstable_rests"]):
