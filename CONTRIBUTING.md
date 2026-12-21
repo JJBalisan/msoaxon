@@ -11,10 +11,11 @@ goes in.
 
 ## Reporting a problem
 
-Send the version (the "Version" lines of `uv pip show msoaxon msoaxon-core`; its
-other lines show your folders), your system, the shortest code that shows the
-problem, its full output, and what you expected. If you can, say whether it also
-happens with `MSOAXON_MODE=exact`, which runs without Rust.
+Send the version (the "Version" lines of
+`uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
+to 1.14.0, and the other lines show your folders), your system, the shortest code
+that shows the problem, its full output, and what you expected. If you can, say
+whether it also happens with `MSOAXON_MODE=exact`, which runs without Rust.
 
 ## Setting up
 

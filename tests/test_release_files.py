@@ -115,6 +115,8 @@ def test_check_sorts_both_projects_and_hashes_the_files(tmp_path):
         ["msoaxon-core; extra == 'fast'"],  # any version
         ["msoaxon-core>=2.0.0; extra == 'fast'"],
         ["msoaxon-core==1.9.0; extra == 'fast'"],  # another version
+        ["msoaxon-core==2.0.0; extra == 'other'"],  # not what [fast] installs
+        ["msoaxon-core==2.0.0; extra == 'fast' and os_name == 'nt'"],
         ["numpy>=2"],  # none
     ],
 )

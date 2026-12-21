@@ -110,8 +110,13 @@ def release(
 
 
 def check_requirements(paths: list[pathlib.Path], version: str) -> None:
-    """Raises unless msoaxon requires msoaxon-core at exactly this version."""
-    pin = rf"msoaxon[-_.]core\s*==\s*{re.escape(version)}\s*(;.*)?"
+    """Raises unless msoaxon requires msoaxon-core at exactly this version.
+
+    Always, or for the extra `fast`: under any other marker,
+    `pip install msoaxon[fast]` would leave the extension out.
+    """
+    marker = r"""\s*;\s*extra\s*==\s*('fast'|"fast")\s*"""
+    pin = rf"msoaxon[-_.]core\s*==\s*{re.escape(version)}({marker})?"
     for path in paths:
         reqs = metadata(path).get_all("Requires-Dist") or []
         ours = [r for r in reqs if re.match(r"msoaxon", r, re.I)]
