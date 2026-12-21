@@ -395,6 +395,8 @@ def test_a_curve_over_the_frequency(scan, replace):
 
     replace(by_delay(lambda period: limit(1e3 / period)))
     got = scan(CELL, freqs=(100.0, 200.0, 300.0), workers=1)
+    # the scan adds its own points round the lowest, and drops none
+    assert {100.0, 200.0, 300.0} <= set(got.freqs)
     wanted = [limit(f) for f in got.freqs]
     assert got.thresholds == pytest.approx(wanted, rel=1e-4)
     # flat there: the tolerance of a threshold is 2 Hz
