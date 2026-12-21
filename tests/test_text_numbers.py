@@ -349,27 +349,39 @@ def _trains(tn, monkeypatch, falls):
 
 def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
     """Another point's fall must not stand for it, nor go unnoticed."""
-    falls = {(1, "sine", 100.0): 0.1, (1, "EPSG", 200.0): 5.4}
+    falls = {(1, "sine", 100.0): 0.1, (1, "sine", 150.0): 0.2}
+    falls |= {(1, "EPSG", 200.0): 5.4, (0, "EPSG", 200.0): 3.0}
     _trains(tn, monkeypatch, {**falls, (0, "sine", 100.0): 6.0})
-    least, most, at_100, *_, others, _ = tn.train_length()
-    assert least == {"multi sine 150 Hz": 0.0}
-    assert most == {"multi sine 100 Hz": pytest.approx(6.0)}
-    assert at_100 == pytest.approx(0.1)
+    found = tn.train_length()
+    assert found[:4] == [
+        {"multi sine 150 Hz": 0.0},
+        {"multi sine 100 Hz": pytest.approx(6.0)},
+        {"multi EPSG 100 Hz": 0.0},
+        {"multi EPSG 200 Hz": pytest.approx(3.0)},
+    ]
+    assert found[4:6] == [pytest.approx(0.1), pytest.approx(0.2)]
+    most, others, sines, epsgs = found[10:]
+    assert most.values == {"other sines above it": False}
     assert others.values["two EPSG 200 Hz"] == pytest.approx(5.4)
-    assert "two sine 100 Hz" not in others.values
+    assert not {"two sine 100 Hz", "two sine 150 Hz"} & set(others.values)
+    assert (sines.first, len(sines.values)) == (1, 4)
+    assert (epsgs.first, len(epsgs.values)) == (3, 4)
 
 
 @pytest.mark.parametrize(
     ("moved", "expected"),
     [
         ({}, 0),
-        ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the known 150 Hz sine
-        ({(0, "EPSG", 200.0): 11.86}, 1),  # the largest is another's
-        ({(0, "EPSG", 200.0): 11.85}, 1),  # beside the known 100 Hz sine
-        ({(0, "EPSG", 200.0): 11.84}, 1),
-        ({(0, "EPSG", 200.0): 6.6}, 1),
-        ({(0, "EPSG", 200.0): 0.0}, 1),  # beside the known 650 Hz sine
-        ({(0, "EPSG", 200.0): 1.3}, 0),  # its own exception
+        ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the 150 Hz sine's 3%
+        ({(1, "sine", 150.0): 0.0}, 1),
+        ({(0, "EPSG", 200.0): 11.85}, 1),  # within the sines' range only
+        ({(0, "EPSG", 200.0): 4.6}, 1),
+        ({(0, "EPSG", 200.0): 1.3}, 0),
+        ({(0, "EPSG", 650.0): 1.3}, 1),  # none is at 0 any more
+        ({(0, "sine", 200.0): 12.6}, 1),
+        ({(0, "sine", 200.0): 11.9}, 1),  # 12%, but not at 100 Hz
+        ({(0, "sine", 200.0): 11.8}, 0),
+        ({(0, "sine", 650.0): 1.3}, 1),
     ],
 )
 def test_a_second_train_that_falls_fails_the_run(
@@ -378,20 +390,20 @@ def test_a_second_train_that_falls_fails_the_run(
     falls = dict.fromkeys(
         [(0, n, f) for n in ("sine", "EPSG") for f in (150.0, 200.0)], 4.0
     )
-    falls |= {(0, "EPSG", f): 4.0 for f in (100.0, 650.0)}
+    falls |= {(0, "EPSG", 100.0): 4.0}
     falls |= {(0, "sine", 100.0): 11.85, (1, "sine", 100.0): 5.4}
     falls |= {(1, "sine", 150.0): 3.2, **moved}
     _trains(tn, monkeypatch, falls)
-    # the minima are the 4th to 7th numbers; only the falls are faked here
+    # the minima are the 7th to 10th numbers; only the falls are faked here
     real = tn.train_length
 
     def section():
         found = list(real())
-        return [*found[:3], 428.0, 424.0, 430.0, 424.0, *found[7:]]
+        return [*found[:6], 428.0, 424.0, 427.0, 424.0, *found[10:]]
 
     quotes = tn.SECTIONS["train_length"][1]
     monkeypatch.setitem(tn.SECTIONS, "train_length", (section, quotes))
-    monkeypatch.setitem(tn.COUNTS, "train_length", 22)
+    monkeypatch.setitem(tn.COUNTS, "train_length", 25)
     monkeypatch.setattr(tn, "NATIVE_ONLY", set())
     args = ["--only", "train_length", "--workers", "1"]
     if expected:
@@ -645,8 +657,8 @@ P3 = {
     "train Hz": "P9: the EPSG-train minimum, absolute 6 Hz (JJ, 9 Dec)",
 }
 EXCEPTIONS: dict[tuple[str, int], str] = {
-    ("train_length", 6): P3["train Hz"] + " (minimum of the EPSG train, 50 ms)",
-    ("train_length", 7): P3["train Hz"]
+    ("train_length", 9): P3["train Hz"] + " (minimum of the EPSG train, 50 ms)",
+    ("train_length", 10): P3["train Hz"]
     + " (minimum of the EPSG train, 500 ms)",
     ("cell_values", 2): P3["MOhm"] + " (passive_step at rtol 1e-11)",
     **{
@@ -798,7 +810,7 @@ NOT_IN_EXACT_MODE: dict[str, str] = {
     "mode, 0.101 points apart (the allowance is 0.1)",
     "relative_criteria": "numbers 8 and 23 print native mode's 0.8 and 16.9; "
     "exact mode gives 0.732 and 16.81 (and takes 150 s)",
-    "resonance_text": "seven train searches of over 4 minutes each in exact "
+    "resonance_text": "nine train searches of over 4 minutes each in exact "
     "mode, since the search checks every step (#305)",
 }
 
