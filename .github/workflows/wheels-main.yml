@@ -24,7 +24,9 @@ jobs:
   # that run built the wheels, or found them the same as an earlier green run's.
   # So a change in rust/ counts in every push until its wheels have been built.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.CI_RUNNER_CHANGES == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       actions: read  # this workflow's runs
@@ -32,7 +34,7 @@ jobs:
     outputs:
       build: ${{ steps.build.outputs.build }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - id: build
         # false only when git says that nothing changed; any doubt (no green
         # run, no answer from GitHub, a commit that is gone) is true
@@ -41,7 +43,7 @@ jobs:
           green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/wheels-main.yml/runs?branch=main&event=push&status=success&per_page=1" \
             --jq '.workflow_runs[0].head_sha // empty') || green=
           if [ -n "$green" ] && git fetch --quiet --depth=1 origin "$green" \
-            && git diff --quiet "$green" HEAD -- rust '.github/workflows/wheel*.yml'; then
+            && git diff --quiet "$green" HEAD -- rust '.github/workflows/wheel*.yml' .github/wheel_runners.py; then
             build=false
           fi
           echo "New wheels: $build (compared with ${green:-nothing})" | tee -a "$GITHUB_STEP_SUMMARY"

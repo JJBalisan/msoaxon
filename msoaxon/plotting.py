@@ -12,7 +12,6 @@ main process needs matplotlib.
 """
 
 import functools
-import importlib.metadata
 import json
 import pathlib
 import re
@@ -31,7 +30,7 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
-from msoaxon import _common, _fast, two
+from msoaxon import _common, _fast, _version, two
 
 STYLE = pathlib.Path(__file__).with_name("msoaxon.mplstyle")
 # figure widths for a two-column paper [in]
@@ -98,7 +97,7 @@ def version() -> str:
 
     The scripts run from a checkout; an installed package, a missing git
     (the tests run scripts with PATH="") or a failing git falls back to
-    the version msoaxon was installed as.
+    this source's version.
     """
     git = shutil.which("git")
     if git is not None:
@@ -115,7 +114,7 @@ def version() -> str:
                 return r.stdout.strip()
         except (OSError, subprocess.SubprocessError):
             pass
-    return f"msoaxon {importlib.metadata.version('msoaxon')}"
+    return f"msoaxon {_version.__version__}"
 
 
 def compact(values: Any, digits: int = 6) -> Any:
