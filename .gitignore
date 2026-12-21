@@ -5,3 +5,4 @@ figures/
 .coverage
 rust/target/
 *~
+first_spike.png

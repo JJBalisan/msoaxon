@@ -118,6 +118,8 @@ IRRELEVANT = {
         # compartment numbers for callers; membrane() asks only whether there
         # are any, and protocols() takes its sites from DENDRITES
         *("lateral", "medial"),
+        # which settings the arrays were built with, for membrane()
+        "applied",
     },
 }
 # #246's and #248's gates are refused, and so are the presets that set them:

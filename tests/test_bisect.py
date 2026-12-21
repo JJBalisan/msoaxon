@@ -106,6 +106,21 @@ def test_smallest_crossing_gives_up_past_the_ceiling():
     assert max(fake.calls) <= 2000.0
 
 
+@pytest.mark.parametrize("threshold", [1001.0, 1500.0, 1999.0, 2000.0])
+def test_smallest_crossing_tries_the_ceiling_before_giving_up(threshold):
+    # #299: the step up from 1000 is past the ceiling, or ends at it
+    fake = Fake(threshold, peak=lambda x: 1.0 + 1e-6 * x)
+    hi = _bisect.smallest_crossing(fake.respond, 1000.0, 2000.0, 1e-4, LEVEL)
+    assert threshold <= hi <= min(threshold * (1 + 1e-4), 2000.0)
+    assert max(fake.calls) <= 2000.0
+
+
+def test_smallest_crossing_tries_a_silent_ceiling_once():
+    fake = Fake(np.inf, peak=lambda x: 1.0)
+    got = _bisect.smallest_crossing(fake.respond, 1500.0, 2000.0, 1e-4, LEVEL)
+    assert got == np.inf and fake.calls == [1500.0, 2000.0]
+
+
 def test_smallest_crossing_does_not_test_zero_when_the_guess_is_quiet():
     fake = Fake(400.0)
     _bisect.smallest_crossing(fake.respond, 50.0, 2000.0, 1e-4, LEVEL)

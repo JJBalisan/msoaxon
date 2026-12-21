@@ -7,10 +7,16 @@ build-backend = "maturin"
 
 [project]
 name = "msoaxon-fast"
-version = "1.13.0"
+version = "1.15.0.dev0"
 description = "Rust right-hand sides for msoaxon's two models"
 requires-python = ">=3.11"
 dependencies = []
+# the repository's own licence; LICENSE is a copy of ../LICENSE, which a package
+# built in this folder cannot reach (tests/test_version.py compares the two)
+license-files = ["LICENSE"]
+classifiers = [
+  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+]
 
 [tool.maturin]
 module-name = "msoaxon_fast"

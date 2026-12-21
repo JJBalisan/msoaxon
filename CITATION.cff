@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: If you use msoaxon in your work, please cite it as below.
+type: software
+title: msoaxon
+abstract: >-
+  Two models of the axon of a medial superior olive (MSO) neuron, one with 45
+  compartments (after Lehnert et al. 2014) and one with two (after Goldwyn et
+  al. 2019), and the tools to compare their spiking thresholds.
+authors:
+  - given-names: JJ
+    family-names: Balisanyuka-Smith
+repository-code: https://github.com/JJBalisan/msoaxon
+license: GPL-3.0
+version: 1.14.0
+date-released: 2026-12-21

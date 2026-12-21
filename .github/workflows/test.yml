@@ -18,24 +18,28 @@ env:
 permissions:
   contents: read
 
-# A push to a pull request cancels the run of the commit it replaces (#230).
-# Every other run has a group of its own, so it is never cancelled, nor
-# dropped while it waits: GitHub keeps one waiting run per group, so a shared
-# key (a branch, a commit) would lose runs. A pull request's key is its ref
-# (refs/pull/N/merge), not github.event.pull_request.number: GitHub documents
-# that payload as empty for a pull request from a fork. The name is spelled
-# out because github.workflow is the caller's name in a called workflow. Keep
-# the four workflows with such a block in step.
+# A push to a pull request, and one to main, cancels the run of the commit it
+# replaces (#230). Every other run (nightly, or by hand, both through
+# nightly.yml) has a group of its own, so it is never cancelled, nor dropped
+# while it waits: GitHub keeps one waiting run per group, so a shared key would
+# lose runs. A pull request's key is its ref (refs/pull/N/merge), not
+# github.event.pull_request.number: GitHub documents that payload as empty for
+# a pull request from a fork. The name is spelled out because github.workflow,
+# like every github.* value, is the caller's in a called workflow.
+# parity-fixtures.yml, wheels.yml and wheels-macos.yml have the same block
+# without main, where they do not run on a push.
+# Don't rerun an older commit of main by hand: that cancels the newest one's
+# run.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -54,7 +58,7 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -94,7 +98,7 @@ jobs:
       matrix:
         half: [1, 2]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -113,14 +117,17 @@ jobs:
           if-no-files-found: error
 
   # the goldens hold on any hardware: prove it on arm64 too. One job only:
-  # macOS minutes bill at 10x on private repos
+  # macOS minutes bill at 10x on private repos. On a pull request only if
+  # `changes` asks for it
   pytest-macos:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-26
     # 20 as for pytest (3.x): the exact-mode tests of the new API names
     # (15b) took the Windows run past 10 minutes
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -141,7 +148,7 @@ jobs:
     # (15b) took the Windows run past 10 minutes
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -153,21 +160,23 @@ jobs:
         env:
           MPLBACKEND: Agg
 
-  # pytest-fast's platforms for this run. A matrix cannot leave out an entry
-  # by itself, so the list is here. macos-15-intel, the slowest runner, runs on
-  # main, nightly and by hand, and on a pull request only if it touches rust/
-  # or this file (#230, D-1): other pull requests have the same architecture on
-  # ubuntu-24.04 and the same system on macos-26. `prototype` says whether the
-  # prototype/diffsol-real steps run, by the same rule. If this job fails,
-  # pytest-fast is skipped and `coverage` fails.
+  # Do the Macs run? On main, nightly and by hand always: pytest-macos and both
+  # Macs of pytest-fast. On a pull request only if it changes what can act
+  # differently there (#230; JJ's list of 17 Dec 2026): rust/, the locked
+  # dependencies, the worker processes, the loading of the extension, or this
+  # file. GitHub has few Macs, so a pull request can wait long for one. Every
+  # other pull request has Linux and Windows, and main's runs have the Macs.
+  # pytest-fast's platforms are here too: a matrix cannot leave out an entry by
+  # itself. If this job fails, pytest-macos and pytest-fast are skipped and
+  # `coverage` fails.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      mac: ${{ steps.fast.outputs.mac }}
       fast: ${{ steps.fast.outputs.matrix }}
-      prototype: ${{ steps.fast.outputs.prototype }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2  # a pull request's merge commit and its two parents
       - id: fast
@@ -182,15 +191,10 @@ jobs:
               echo true
             fi
           }
-          intel=$(changed rust .github/workflows/test.yml)
-          # the crate, and core.rs and consts.rs, which its lib.rs includes by
-          # #[path] (the whole folder, in case it includes more). Not the rest
-          # of rust/: the crate has its own Cargo.lock, and rust-toolchain.toml
-          # does not apply outside rust/; its compiler is the one in this file
-          prototype=$(changed prototype/diffsol-real rust/msoaxon-core/src .github/workflows/test.yml)
-          printf '%s\n' "macos-15-intel: $intel" "" "prototype/diffsol-real: $prototype" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "prototype=$prototype" >> "$GITHUB_OUTPUT"
-          matrix=$(jq -c --argjson intel "$intel" 'map(select($intel or .os != "macos-15-intel"))' <<< "$FAST")
+          mac=$(changed rust uv.lock msoaxon/_parallel.py msoaxon/_fast.py .github/workflows/test.yml)
+          echo "Macs: $mac" | tee -a "$GITHUB_STEP_SUMMARY"
+          matrix=$(jq -c --argjson mac "$mac" 'map(select($mac or (.os | startswith("macos") | not)))' <<< "$FAST")
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
@@ -210,9 +214,9 @@ jobs:
   # it, and run the suite with mode="fast" as the default. The jobs above
   # never install it, so they keep testing the pure-Python fallback.
   # Windows and linux-aarch64 are here so native mode has run on every wheel
-  # target (#106); macOS x86_64 is here too, where `changes` asks for it. fmt
+  # target (#106); so are the two Macs, where `changes` asks for them. fmt
   # and clippy do not depend on the platform, so only the first two entries run
-  # them; the diffsol-real prototype crate is built once, on ubuntu-24.04.
+  # them.
   pytest-fast:
     needs: changes
     runs-on: ${{ matrix.os }}
@@ -227,7 +231,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.fast) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # the toolchain is pinned (rust/rust-toolchain.toml says why); the
       # action stays on its major tag, the compiler version is its input
       - uses: dtolnay/rust-toolchain@stable
@@ -245,9 +249,7 @@ jobs:
       # restored as complete and never replaced. See "The Rust builds are done".
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          workspaces: |
-            rust
-            prototype/diffsol-real
+          workspaces: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
@@ -283,22 +285,6 @@ jobs:
             echo "pyo3 in msoaxon-core's dependencies" >&2
             exit 1
           fi
-      # prototype/diffsol-real includes msoaxon-core's core.rs by #[path]: build it
-      # here so a change to core.rs cannot silently break it (#113). Its
-      # dump_cases.py and compare.py stay run by hand (its README). Left out of
-      # a pull request only when `changes` says `false`: a missing answer runs it
-      - name: prototype/diffsol-real fmt
-        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
-        run: cargo fmt --check
-        working-directory: prototype/diffsol-real
-      - name: prototype/diffsol-real clippy
-        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
-        run: cargo clippy --all-targets -- -D warnings
-        working-directory: prototype/diffsol-real
-      - name: prototype/diffsol-real test
-        if: matrix.os == 'ubuntu-24.04' && needs.changes.outputs.prototype != 'false'
-        run: cargo test --release
-        working-directory: prototype/diffsol-real
       # builds the extension, in rust/target too
       - run: uv sync --locked --extra fast
       # rust-cache saves after a red job only if this is set: from here on its
@@ -333,6 +319,20 @@ jobs:
           path: .coverage
           include-hidden-files: true
           if-no-files-found: error
+      # #28: the crate and the numpy reference in tests/reference have to give
+      # the same bits. numpy's AVX-512 functions round differently from the C
+      # library, so they are off here; where they are on, the suite above
+      # skips these tests. A SKIP fails this step.
+      - name: Identical to the reference
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          uv run pytest tests/test_reference.py -n 0 -rA -k identical \
+            -m "not exact_equivalence" | tee identical.txt
+          grep -q "^PASSED .*test_rates_are_identical.native" identical.txt
+          ! grep "^SKIPPED" identical.txt
+        env:
+          NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
       # #28 parity harness: the Python reference against the port through
       # the binding (PR 5's whole-run driver). Must report the port test
       # PASSED: a SKIP fails this step.
@@ -350,14 +350,15 @@ jobs:
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
-  # missing data file. Every test job is in `needs`; lint is not.
+  # missing data file. One skip is right: pytest-macos, when `changes` says that
+  # this pull request needs no Mac. Every other job of this file is in `needs`.
   coverage:
-    needs: [pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
+    needs: [lint, changes, pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -370,12 +371,22 @@ jobs:
           pattern: coverage-*
           path: coverage-data
       # combine only warns about a file it can't read and skips an empty one, and
-      # a few files alone can pass the gate: so each must hold data by itself
+      # a few files alone can pass the gate: so each must hold data by itself.
+      # A file that is missing has its own step, the second: rerun-dropped.yml
+      # knows that one and the last one by their names
       - name: Each data file can be read
         run: |
           for d in pure slow-1 slow-2 fast; do
+            f=coverage-data/coverage-$d/.coverage
+            [ -e "$f" ] || continue
             echo "$d"
-            uv run coverage report --data-file="coverage-data/coverage-$d/.coverage" > /dev/null
+            uv run coverage report --data-file="$f" > /dev/null
+          done
+      - name: No data file is missing
+        run: |
+          for d in pure slow-1 slow-2 fast; do
+            echo "$d"
+            [ -e "coverage-data/coverage-$d/.coverage" ]
           done
       - run: uv run coverage combine coverage-data/coverage-{pure,slow-1,slow-2,fast}/.coverage
       - name: Coverage summary
@@ -384,8 +395,18 @@ jobs:
           uv run coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
       - run: uv run coverage report --fail-under=95
       - name: Every needed job succeeded
+        # and is there: a job left out of `needs`, or a platform out of the
+        # list in `changes`, would go unseen. pytest-macos may be skipped, as
+        # said above
         run: |
-          echo "pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ]; done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -r '.changes.outputs' <<< "$NEEDS"
+          jq -e '.changes.outputs as {$mac, $fast}
+            | keys == ["changes", "lint", "pytest", "pytest-fast", "pytest-macos", "pytest-slow", "pytest-windows"]
+            and ($fast | fromjson | map(.os) | sort) == ({
+              "true": ["macos-15-intel", "macos-26", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"],
+              "false": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"]}[$mac] // error("mac: \($mac)"))
+            and all(to_entries[]; .value.result == "success"
+              or (.key == "pytest-macos" and .value.result == "skipped" and $mac == "false"))' <<< "$NEEDS"
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}

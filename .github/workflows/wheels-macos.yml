@@ -1,17 +1,16 @@
 name: wheels (macOS)
 
-# The macOS msoaxon-fast wheels, apart from wheels.yml so that a lost runner,
-# a DNS failure or a long queue on a macOS wheel job does not turn the other
-# wheels red or block a merge (#222). Do not make it a required check.
+# The macOS msoaxon-fast wheels. On a pull request and nightly they are a run of
+# their own, so that a lost runner, a DNS failure or a long queue on a macOS
+# wheel job does not turn the other wheels red or block a merge (#222). Do not
+# make it a required check.
 #
 # It never runs on a tag by itself and never writes to a release: on a v* tag
 # wheels.yml calls it, so all five wheels are built in the one run that
-# attaches them.
+# attaches them. On a push to main wheels-main.yml calls it.
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
   schedule:
     - cron: "47 3 * * *"  # nightly, UTC; off the hour, when the queue is long
   pull_request:
@@ -19,13 +18,14 @@ on:
       - "rust/**"
       - ".github/workflows/wheels-macos.yml"
       - ".github/workflows/wheel-build.yml"
+      - ".github/wheel_runners.py"
 
 permissions:
   contents: read
 
 # See test.yml: only a pull request's replaced runs are cancelled.
-# wheels.yml calls this one, so the group must not be that workflow's: GitHub
-# fails a run whose called workflow waits for the group its caller holds.
+# wheels.yml and wheels-main.yml call this one, so the group must not be theirs:
+# GitHub fails a run whose called workflow waits for the group its caller holds.
 concurrency:
   group: wheels-macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
