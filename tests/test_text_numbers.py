@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.repository("PYTHON.md")
 
 
 @pytest.fixture(scope="module")
