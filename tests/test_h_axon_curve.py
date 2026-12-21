@@ -5,7 +5,12 @@ import dataclasses
 import against_reference
 import numpy as np
 import pytest
-from against_reference import multi_rates, two_rates
+from against_reference import (
+    multi_rates,
+    multi_reference,
+    two_rates,
+    two_reference,
+)
 
 import msoaxon
 from msoaxon import (
@@ -25,9 +30,8 @@ BOTH = {**SOMA, "ih_axon_curve": AXON}
 TWO_GATES = {"ih_two_gate": C.IH_TWO_GATE_KHURANA_2011}
 MORPHS = [multi.LUMPED, multi.with_dendrites()]
 ALL = (True,) * 6
-STIM = _common.stimulus(
-    "EPSGpair", 5.0, 5.2, 60.0, 20.0, synaptic.SynParams(t_end=20.0)
-)
+GIVEN = ("EPSGpair", 5.0, 5.2, 60.0, 20.0, synaptic.SynParams(t_end=20.0))
+STIM = _common.stimulus(*GIVEN)
 gates = pytest.mark.parametrize(
     "more", [{}, TWO_GATES], ids=["one gate", "two gates"]
 )
@@ -83,6 +87,8 @@ def test_multis_axon_has_its_curve_and_the_rest_the_somas(morph, more):
     want[6:, in_axon(morph)] = a[6:, in_axon(morph)]
     np.testing.assert_allclose(got, want, rtol=1e-13)
     assert (got[6:, in_axon(morph)] != s[6:, in_axon(morph)]).all()
+    reference = multi_reference(GIVEN, mem)(5.1, x)
+    np.testing.assert_allclose(got.ravel(), reference, rtol=1e-11, atol=1e-12)
 
 
 @gates
@@ -100,6 +106,8 @@ def test_twos_axon_has_its_curve_and_the_soma_its_own(more):
     np.testing.assert_array_equal(got[gates2], a[gates2])
     rest = np.setdiff1d(np.arange(2, n), gates2)
     np.testing.assert_array_equal(got[rest], s[rest])
+    reference = two_reference(GIVEN, P)(5.1, x)
+    np.testing.assert_allclose(got, reference, rtol=1e-11, atol=1e-12)
 
 
 AXON_FIELDS = ("gh2", "Ih0_2", "ih_vhalf2", "ih_k2")

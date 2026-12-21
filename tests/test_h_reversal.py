@@ -6,7 +6,12 @@ import math
 import against_reference
 import numpy as np
 import pytest
-from against_reference import multi_rates, two_rates
+from against_reference import (
+    multi_rates,
+    multi_reference,
+    two_rates,
+    two_reference,
+)
 
 import msoaxon
 from msoaxon import (
@@ -23,9 +28,8 @@ E = -41.5
 FAST = C.HTau(5e3, 3.0, -60.0, 1.5, 40.0, -50.0, 20.0)
 PAIR = {"ih_two_gate": C.TwoGateH(0.7, FAST, FAST._replace(num=4e4))}
 ALL = (True,) * 6
-STIM = _common.stimulus(
-    "EPSGpair", 5.0, 5.2, 60.0, 20.0, synaptic.SynParams(t_end=20.0)
-)
+GIVEN = ("EPSGpair", 5.0, 5.2, 60.0, 20.0, synaptic.SynParams(t_end=20.0))
+STIM = _common.stimulus(*GIVEN)
 
 
 def params(v0=-68.0, **kw):
@@ -58,6 +62,8 @@ def test_it_moves_multis_h_current_everywhere(morph, gates):
     new, want = (multi_rates(5.1, x, *args, m, morph) for m in (mem, old))
     want[:n] += morph.g_h * a * (E + 35.0) / morph.cap
     np.testing.assert_allclose(new, want, rtol=1e-11, atol=1e-11)
+    reference = multi_reference(GIVEN, mem)(5.1, x)
+    np.testing.assert_allclose(new, reference, rtol=1e-11, atol=1e-12)
 
 
 @pytest.mark.parametrize("kind", [None, "chord", "slope"])
@@ -100,6 +106,10 @@ def test_two_takes_it_and_keeps_every_conductance(extra):
         assert getattr(P, "Ih0_" + k) == pytest.approx(want, rel=1e-12)
     x = two.initial_state(P)
     assert np.abs(two_rates(0.0, x, P, "none", None)).max() < 1e-12
+    x = np.r_[-90.0, -20.0, np.random.default_rng(2).random(x.size - 2)]
+    got = two_rates(5.1, x, P, "EPSGpair", STIM)
+    reference = two_reference(GIVEN, P)(5.1, x)
+    np.testing.assert_allclose(got, reference, rtol=1e-11, atol=1e-12)
     # 0 mV is a value, not "unset"
     assert params(ih_reversal=0.0).Vh == 0.0
 

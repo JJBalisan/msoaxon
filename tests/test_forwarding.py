@@ -729,8 +729,8 @@ def test_no_name_takes_a_seed_its_signature_hides(name):
             resolve(name)(Two(), *args, seed=1, **kw)
 
 
-# without a mode, the old functions take MSOAXON_MODE's: exact runs must not
-# reach the Rust extension, which the spies above cannot show
+# each reaches the Rust extension, and an exact run does not, which the spies
+# above cannot show: without a mode, the old functions take MSOAXON_MODE's
 CHEAP = {
     "run": lambda: msoaxon.run(TWO, "step", 5.0, 6.0, 1.0, 7.0),
     "step_fires": lambda: somatic.step_fires(TWO, 6000.0),
@@ -770,12 +770,10 @@ CHEAP = {
 TWO, PAIR = Two(), synaptic.PairSource()
 
 
-@pytest.mark.old_modes
-@pytest.mark.skipif(not _fast.available(), reason="no native extension")
-@pytest.mark.parametrize("name", CHEAP)
-def test_the_exact_environment_runs_no_rust(
-    name, monkeypatch, fresh_quiet_cache
-):
+@pytest.fixture
+def no_rust(monkeypatch, fresh_quiet_cache):  # noqa: ARG001
+    """A stand-in for the extension that fails whatever is asked of it."""
+
     class Rust:
         def __getattr__(self, attr):
             raise AssertionError(f"reached msoaxon_core.{attr}")
@@ -783,8 +781,22 @@ def test_the_exact_environment_runs_no_rust(
     with monkeypatch.context() as m:
         m.setattr(_fast, "_ext", Rust())
         m.setattr(co, "_HEIGHTS", type(co._HEIGHTS)())  # none cached
-        m.setenv("MSOAXON_MODE", "exact")
+        yield m
+
+
+@pytest.mark.parametrize("name", CHEAP)
+@pytest.mark.parametrize("environment", [None, "native"])
+def test_every_call_reaches_rust(name, environment, no_rust):
+    if environment is None:
+        no_rust.delenv("MSOAXON_MODE", raising=False)
+    else:
+        no_rust.setenv("MSOAXON_MODE", environment)
+    with pytest.raises(AssertionError, match="reached msoaxon_core"):
         CHEAP[name]()
-        m.setenv("MSOAXON_MODE", "native")  # the stand-in is in the way
-        with pytest.raises(AssertionError, match="reached msoaxon_core"):
-            CHEAP[name]()
+
+
+@pytest.mark.old_modes
+@pytest.mark.parametrize("name", CHEAP)
+def test_the_exact_environment_runs_no_rust(name, no_rust):
+    no_rust.setenv("MSOAXON_MODE", "exact")
+    CHEAP[name]()
