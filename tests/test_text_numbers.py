@@ -349,27 +349,39 @@ def _trains(tn, monkeypatch, falls):
 
 def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
     """Another point's fall must not stand for it, nor go unnoticed."""
-    falls = {(1, "sine", 100.0): 0.1, (1, "EPSG", 200.0): 5.4}
+    falls = {(1, "sine", 100.0): 0.1, (1, "sine", 150.0): 0.2}
+    falls |= {(1, "EPSG", 200.0): 5.4, (0, "EPSG", 200.0): 3.0}
     _trains(tn, monkeypatch, {**falls, (0, "sine", 100.0): 6.0})
-    least, most, at_100, *_, others, _ = tn.train_length()
-    assert least == {"multi sine 150 Hz": 0.0}
-    assert most == {"multi sine 100 Hz": pytest.approx(6.0)}
-    assert at_100 == pytest.approx(0.1)
+    found = tn.train_length()
+    assert found[:4] == [
+        {"multi sine 150 Hz": 0.0},
+        {"multi sine 100 Hz": pytest.approx(6.0)},
+        {"multi EPSG 100 Hz": 0.0},
+        {"multi EPSG 200 Hz": pytest.approx(3.0)},
+    ]
+    assert found[4:6] == [pytest.approx(0.1), pytest.approx(0.2)]
+    most, others, sines, epsgs = found[10:]
+    assert most.values == {"other sines above it": False}
     assert others.values["two EPSG 200 Hz"] == pytest.approx(5.4)
-    assert "two sine 100 Hz" not in others.values
+    assert not {"two sine 100 Hz", "two sine 150 Hz"} & set(others.values)
+    assert (sines.first, len(sines.values)) == (1, 4)
+    assert (epsgs.first, len(epsgs.values)) == (3, 4)
 
 
 @pytest.mark.parametrize(
     ("moved", "expected"),
     [
         ({}, 0),
-        ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the known 150 Hz sine
-        ({(0, "EPSG", 200.0): 11.86}, 1),  # the largest is another's
-        ({(0, "EPSG", 200.0): 11.85}, 1),  # beside the known 100 Hz sine
-        ({(0, "EPSG", 200.0): 11.84}, 1),
-        ({(0, "EPSG", 200.0): 6.6}, 1),
-        ({(0, "EPSG", 200.0): 0.0}, 1),  # beside the known 650 Hz sine
-        ({(0, "EPSG", 200.0): 1.3}, 0),  # its own exception
+        ({(1, "EPSG", 200.0): 3.2}, 1),  # beside the 150 Hz sine's 3%
+        ({(1, "sine", 150.0): 0.0}, 1),
+        ({(0, "EPSG", 200.0): 11.85}, 1),  # within the sines' range only
+        ({(0, "EPSG", 200.0): 4.6}, 1),
+        ({(0, "EPSG", 200.0): 1.3}, 0),
+        ({(0, "EPSG", 650.0): 1.3}, 1),  # none is at 0 any more
+        ({(0, "sine", 200.0): 12.6}, 1),
+        ({(0, "sine", 200.0): 11.9}, 1),  # 12%, but not at 100 Hz
+        ({(0, "sine", 200.0): 11.8}, 0),
+        ({(0, "sine", 650.0): 1.3}, 1),
     ],
 )
 def test_a_second_train_that_falls_fails_the_run(
@@ -378,20 +390,20 @@ def test_a_second_train_that_falls_fails_the_run(
     falls = dict.fromkeys(
         [(0, n, f) for n in ("sine", "EPSG") for f in (150.0, 200.0)], 4.0
     )
-    falls |= {(0, "EPSG", f): 4.0 for f in (100.0, 650.0)}
+    falls |= {(0, "EPSG", 100.0): 4.0}
     falls |= {(0, "sine", 100.0): 11.85, (1, "sine", 100.0): 5.4}
     falls |= {(1, "sine", 150.0): 3.2, **moved}
     _trains(tn, monkeypatch, falls)
-    # the minima are the 4th to 7th numbers; only the falls are faked here
+    # the minima are the 7th to 10th numbers; only the falls are faked here
     real = tn.train_length
 
     def section():
         found = list(real())
-        return [*found[:3], 428.0, 424.0, 430.0, 424.0, *found[7:]]
+        return [*found[:6], 428.0, 424.0, 427.0, 424.0, *found[10:]]
 
     quotes = tn.SECTIONS["train_length"][1]
     monkeypatch.setitem(tn.SECTIONS, "train_length", (section, quotes))
-    monkeypatch.setitem(tn.COUNTS, "train_length", 22)
+    monkeypatch.setitem(tn.COUNTS, "train_length", 25)
     monkeypatch.setattr(tn, "NATIVE_ONLY", set())
     args = ["--only", "train_length", "--workers", "1"]
     if expected:
@@ -645,8 +657,8 @@ P3 = {
     "train Hz": "P9: the EPSG-train minimum, absolute 6 Hz (JJ, 9 Dec)",
 }
 EXCEPTIONS: dict[tuple[str, int], str] = {
-    ("train_length", 6): P3["train Hz"] + " (minimum of the EPSG train, 50 ms)",
-    ("train_length", 7): P3["train Hz"]
+    ("train_length", 9): P3["train Hz"] + " (minimum of the EPSG train, 50 ms)",
+    ("train_length", 10): P3["train Hz"]
     + " (minimum of the EPSG train, 500 ms)",
     ("cell_values", 2): P3["MOhm"] + " (passive_step at rtol 1e-11)",
     **{
@@ -757,7 +769,7 @@ def _with(page, slot, text):
 PLATFORM = {"% us": 0.3}
 
 
-def _close(tn, row, new, optimum=False):
+def _close(tn, row, new):
     """Whether a value computed again is the stored one, as far as a platform
     and a solver can move it: the kind's tolerance, or half a percent; for a
     number in % or points (a difference of two computed quantities), also
@@ -769,8 +781,6 @@ def _close(tn, row, new, optimum=False):
     absolute = max(absolute, PLATFORM.get(kind, 0.0))
     if row.get("difference"):
         absolute = max(absolute, tn.DIFFERENCE_ALLOWANCE)
-    if optimum:  # the place of a flat optimum: see OPTIMUM_ALLOWANCE
-        absolute = max(absolute, tn.OPTIMUM_ALLOWANCE)
     limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
@@ -798,7 +808,7 @@ NOT_IN_EXACT_MODE: dict[str, str] = {
     "mode, 0.101 points apart (the allowance is 0.1)",
     "relative_criteria": "numbers 8 and 23 print native mode's 0.8 and 16.9; "
     "exact mode gives 0.732 and 16.81 (and takes 150 s)",
-    "resonance_text": "seven train searches of over 4 minutes each in exact "
+    "resonance_text": "nine train searches of over 4 minutes each in exact "
     "mode, since the search checks every step (#305)",
 }
 
@@ -826,11 +836,8 @@ def _recompute(tn, name):
             wrong.append((name, i, "points", sorted(now), sorted(rows)))
             continue
         for point, row in rows.items():
-            optimum = i in tn.OPTIMA.get(name, ())
-            if not _close(tn, row, now[point], optimum):
+            if not _close(tn, row, now[point]):
                 wrong.append((name, i, point, row["computed"], now[point]))
-            elif optimum:  # judged by the stored value, strictly, below
-                now[point] = row["computed"]
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
     # and what was computed now must be what the page prints: a stored value
     # that moves with the code is not a pass
@@ -1095,26 +1102,9 @@ def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
         _recompute(tn, "relative_criteria")
 
 
-def test_the_place_of_a_flat_optimum_has_its_own_allowance(tn):
-    """resonance_text 11: 528.12 Hz (Linux) against 530.68 stored passes the
-    stored-against-live check; the page (531, 2 Hz and a half digit) still
-    judges the live value strictly, and the stored one passes it."""
-    assert tn.OPTIMA == {"resonance_text": (11,)}  # 250 and 260 Hz are not
-    row = _row("Hz", 530.6774782107016)
-    for new in (528.12, 527.9, 528.75, 529.1, 532.9):
-        assert _close(tn, row, new, optimum=True), new
-    for new in (526.0, 534.0, 545.0):
-        assert not _close(tn, row, new, optimum=True), new
-    assert not _close(tn, row, 527.5)  # another Hz number's own rule
-    assert not tn.compare("Hz", "531", 528.12)[1]  # the page stays strict
-    assert tn.compare("Hz", "531", 530.6774782107016)[1]
-    assert not tn.compare("Hz", "531", 528.0)[1]
-
-
 @pytest.mark.slow
 def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, monkeypatch):
-    """The allowance on resonance_text 11 does not hide a real error: with
-    tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
+    """With tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
     if not tn._fast.available():
         pytest.skip("no native extension: a section twice takes minutes")
     monkeypatch.setenv("MSOAXON_MODE", "native")
