@@ -42,6 +42,9 @@ no point fails. mode="exact" failed at 8 of the 46 points with that end
 inside scipy's event location ("f(a) and f(b) must have different signs";
 scipy 1.18.1, Linux, 7 Dec 2026), until #275: no point fails in exact mode
 with 1e4 nS since then. Node 3's point itself calibrates with 2e4 nS.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

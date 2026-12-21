@@ -9,6 +9,9 @@ with `data=` a JSON beside them that the script's --replot redraws from).
 Scripts that open worker pools import this module, and call `agg()`, only
 where they draw: pool workers re-import the running script, and only the
 main process needs matplotlib.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m
+(the other MATLAB files: the same address with their name)
 """
 
 import functools

@@ -23,6 +23,9 @@ different exp/pow.
 The first native run issues its own DriftWarning: its steps are diffsol's,
 not scipy's, so it agrees with the reference within the solver tolerance,
 not bit for bit.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """
 
 import contextvars

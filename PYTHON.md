@@ -37,15 +37,15 @@ new public function in those modules needs a row in its table.
 
 | MATLAB | Python |
 |---|---|
-| `Constants.m` → `Area.mat`, `Fractions.mat` | `msoaxon/constants.py` (computed on import) |
-| `Coupling.mat` | `msoaxon/data/coupling.json` |
-| `TwoCpt.m`, `TwoCptODE.m` | `msoaxon/two.py` → `two_cpt(...)` |
-| `msoAxon.m` | `msoaxon/multi.py` → `mso_axon(...)` |
-| `Synaptic.m` | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
-| `Spiking.m` | `msoaxon/spiking.py` |
-| `BinarySearch.m` | `msoaxon/threshold.py` → `halving_threshold(...)` |
-| `Graphing.m` | `msoaxon/plotting.py` → `graphing(graph, ...)` |
-| `Combine_all.m`, `Making_Threshold_graphs.m` | `scripts/` |
+| [`Constants.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m) → [`Area.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Area.mat), [`Fractions.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Fractions.mat) | `msoaxon/constants.py` (computed on import) |
+| [`Coupling.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Coupling.mat) | `msoaxon/data/coupling.json` |
+| [`TwoCpt.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m), [`TwoCptODE.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCptODE.m) | `msoaxon/two.py` → `two_cpt(...)` |
+| [`msoAxon.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m) | `msoaxon/multi.py` → `mso_axon(...)` |
+| [`Synaptic.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m) | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
+| [`Spiking.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m) | `msoaxon/spiking.py` |
+| [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `msoaxon/threshold.py` → `halving_threshold(...)` |
+| [`Graphing.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m) | `msoaxon/plotting.py` → `graphing(graph, ...)` |
+| [`Combine_all.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m), [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | `scripts/` |
 
 `two_cpt` and `mso_axon` take the MATLAB argument order
 `(stimType, start, stop, I, node, type, tEnd, v0, inputNode, syn)`. `node` and
@@ -1039,7 +1039,7 @@ There is no MATLAB here, so nothing was compared run-for-run. What was checked:
   model's far axon (compartment 45) settles about 0.9 mV away from it, the soma under 0.3 mV. The same happens in MATLAB, since
   `msoAxon.m` starts from rounded gating values and doesn't subtract resting
   currents.
-- **EPSGpair thresholds vs `EPSGpair_Thresholds*.jpg`:** every plotted value is
+- **EPSGpair thresholds vs [`EPSGpair_Thresholds*.jpg`](https://github.com/JJBalisan/msoaxon/tree/v1.14.0):** every plotted value is
   a multiple of q = 150/128, i.e. raw output of the halving search. Re-running
   that grid (`--jpg-grid`, delays 0–0.6 ms, nodes 3 and 5, both models) matches
   20 of 28 values exactly. The other 8 are one possible output away (2q ≈ 2.3
@@ -1123,7 +1123,7 @@ reference these are history; they are not reverted.
   benchmark 1% more. While any voltage is at −50 mV or above, a run does not
   stop as settled. The stop stays: in the search benchmark it changed 0 of 365
   spike decisions, for about 6% less solver time.
-- **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
+- **[`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m)** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays
   as part of the historical record.

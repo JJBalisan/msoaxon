@@ -33,6 +33,9 @@ P2 here covers only the values of benchmark_search.py's 20 searches (rel
 2e-4). Its other half, "0 flipped spike decisions", stays with
 `uv run python scripts/benchmark_search.py --check`, which this harness
 does not run.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

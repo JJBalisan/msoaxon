@@ -20,6 +20,9 @@ Rust BDF integrator for both models, within solver tolerance of the
 reference). --mode fast keeps scipy's BDF over the Rust right-hand side
 (bit-identical to the reference here, about 8x slower), --mode exact the
 numpy reference, and the tables say which ran.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse

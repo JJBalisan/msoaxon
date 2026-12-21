@@ -3,10 +3,10 @@
 # this file stands alone, so CI needs nothing outside the repo.
 # https://google.github.io/styleguide/pyguide.html
 #
-# The Python package is the reference (the .m files are the historical
-# original). tests/test_golden.py pins its traces, so a lint fix must not change
-# results: review every --unsafe-fixes change by hand, and never reorder
-# floating-point arithmetic for style.
+# The Python package is the reference (the MATLAB files are the historical
+# original, at the tag v1.14.0). tests/test_golden.py pins its traces, so a
+# lint fix must not change results: review every --unsafe-fixes change by
+# hand, and never reorder floating-point arithmetic for style.
 line-length = 80          # pyguide 3.2
 indent-width = 4          # pyguide 3.4
 target-version = "py311"  # matches requires-python in pyproject.toml
@@ -62,7 +62,7 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 
 [lint.per-file-ignores]
 # Modules that mirror the MATLAB code keep its names (I, V, C, P.gTot1, gE,
-# VsynE, ...) so each line can be checked against the .m file it ports:
+# VsynE, ...) so each line can be checked against the .m file it ports (tag v1.14.0):
 # N803/N806/N815 (mixed-case names), E741 (I), N812 (constants imported as C).
 "msoaxon/multi.py" = ["N803", "N806", "N812", "E741"]
 "msoaxon/two.py" = ["N803", "N806", "N812", "N815", "E741"]
