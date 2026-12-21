@@ -11,8 +11,8 @@ the night's number of them from seed n, which nightly.yml sets to its run's
 number; a failure prints the seed, so the same variable repeats it.
 
 Cells with an unstable rest are skipped and counted: they can leave it at any
-time, so whether they fire is up to the solver's rounding. Two known faults
-(in fault) are counted too, so that the night fails on new ones only.
+time, so whether they fire is up to the solver's rounding. One known fault
+(in fault) is counted too, so that the night fails on new ones only.
 """
 
 import collections
@@ -83,7 +83,6 @@ def sine(f, dur, amp):
 
 
 LATE = Two(v0=-63.0, node=6)  # the cell of #363
-SILENT = np.geomspace(1e3, 1e5, 9)  # see fault()
 
 
 def fires(cell, stimulus, criterion):
@@ -363,22 +362,10 @@ def fault(monkeypatch, ask, cell, criterion, question, on_reference):
 
     #363, the search ends a run before a late spike: only the threshold of a
     sine in the one cell where it was found, and only if the search is right
-    without its early stop. #339, the solver gives up at currents no cell
-    sees: only the rheobase of a Two with h alone, and only if complete runs
-    find it silent from 1e3 to 1e5 pA.
+    without its early stop.
     """
     case = cell, criterion, question, on_reference
-    two = isinstance(cell, Two)
-    try:
-        wrong = wrong_claims(*case)
-    except RuntimeError as error:
-        if (
-            not (two and ask is ask_rheobase and cell.model_type == "active-H")
-            or "Step size is too small" not in str(error)
-            or any(fires(cell, step(a), criterion) for a in SILENT)
-        ):
-            raise
-        return [str(error)], "#339"
+    wrong = wrong_claims(*case)
     if wrong and question.nothing[0] == "sine" and cell == LATE:
         with monkeypatch.context() as patch:
             patch.setattr(_dispatch, "STOP_WHEN_SETTLED", False)
@@ -425,7 +412,7 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
     print(f"MSOAXON_RANDOM_SEED={SEED}, part {part}:", dict(counts))
     assert not bad, f"seed {SEED}, draws {bad}"
     assert counts["skipped"] <= MOST_SKIPPED * len(draws)
-    assert counts["#363"] + counts["#339"] <= MOST_FAULTS * len(draws)
+    assert counts["#363"] <= MOST_FAULTS * len(draws)
 
 
 # --- cells and inputs that a search once got wrong ---------------------------
@@ -471,16 +458,16 @@ FIXED = {
     "#337": asked(Multi(membrane=REST), THRESHOLD, together, rel_tol=1e-300),
     # fires at 1 ms, before the input
     "#280": asked(Multi(-63.0, 10, "active-sodium"), THRESHOLD, together),
+    # inf: the solver used to give up at currents that no cell sees
+    "#339": asked(
+        Two(node=9, model_type="active-H"), somatic.rheobase_current, step
+    ),
 }
 # Wrong today. A run is stopped once all voltages fall after the input's end,
 # but this cell fires 4 ms later: the threshold comes out 0.03% too high.
 SETTLED = late_spike()
-SOLVER = asked(
-    Two(node=9, model_type="active-H"), somatic.rheobase_current, step
-)
 OPEN = {
     "#363": (SETTLED, AssertionError),
-    "#339": (SOLVER, RuntimeError),
 }
 
 
