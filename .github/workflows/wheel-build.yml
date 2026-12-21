@@ -69,7 +69,7 @@ jobs:
       - name: The Rust build is done
         shell: bash
         run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
-      # setup-uv v10.3.0, pinned by commit: setup-uv publishes no moving
+      # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
