@@ -95,6 +95,7 @@ fn interrupted() -> bool {
     }
     STEPS.set(0);
     // SAFETY: takes nothing and only reads the thread's id
+    #[allow(clippy::useless_conversion)] // c_ulong: 32 bits on Windows, 64 elsewhere
     let me = u64::from(unsafe { PyThread_get_thread_ident() });
     if me != MAIN.load(Relaxed) || ASKED.get().is_some_and(|t| t.elapsed() < SIGNALS_EVERY) {
         return false;
