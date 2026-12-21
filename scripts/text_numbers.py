@@ -26,6 +26,7 @@ the history of earlier versions.
 """
 
 import argparse
+import contextlib
 import dataclasses
 import importlib.util
 import json
@@ -35,7 +36,7 @@ import pathlib
 import re
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -64,13 +65,12 @@ KINDS = {
     "nS": (2e-4, 0.0),  # P3c
     "pA": (2e-4, 0.0),  # P3a
     "us": (0.0, 0.5),  # P3d
-    "mV": (0.0, 0.06),  # P3e
+    "mV": (0.0, 0.06),  # P3e: a spike amplitude only; a rest is "="
     "MOhm": (1e-3, 0.0),  # P3f
     "Hz": (0.0, 2.0),  # P9, as the next
     "train Hz": (0.0, 6.0),
-    # the change of one window against another: 0.5 us on each is up to 0.6
-    # points for windows of 167 us and more, so this is the stricter
-    "% us": (0.0, 0.5),
+    # the change of one window against another: no P3 row, so as printed
+    "% us": (0.0, 0.0),
     "=": (0.0, 0.0),
     "<": (0.0, 0.0),  # "under": the value is below the number
     "<=": (0.0, 0.0),  # "at most", "within"
@@ -130,7 +130,11 @@ KNOWN: dict[tuple[str | int, ...], Known] = {
 REB = {"rebalance_rest": True}
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
+SETTLE_MS = 10000.0  # the default Multi() is settled to 1e-9 mV by then
 HALF = co.Relative(0.5)
+# the searches of the windows that the page gives at several rtol: the
+# default 1e-4 moves a window by up to 0.2 us ("Native mode", solver jitter)
+FINE_SEARCH = {"rel_tol": 1e-6, "delay_tol": 1e-6}
 MYOGA = (0.1, 0.3)  # ms
 # run only if --only names them
 SLOW = ("train_length", "random_sweep")
@@ -263,7 +267,7 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
     "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
     "rebalanced at −68 mV",
     "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
-    "which settles at {mV} mV",
+    "which settles at {=} mV",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
     count=9,
 )
@@ -273,20 +277,22 @@ def cell_values() -> Numbers:
     tight = measure.passive_response(Multi(tol=1e-11))
     balanced = measure.passive_response(Multi(membrane=REB))
     default = measure.passive_response(cell)
-    t, x = checked.run(cell, "step", 5.0, 199.0, 0.0, 200.0)
+    # the default membrane drifts for seconds (-68.13 mV at 5 ms, -68.08 at
+    # 200 ms), so "settles" is read after SETTLE_MS
+    _, x = checked.run(cell, "step", 5.0, 199.0, 0.0, SETTLE_MS)
     soma = x[:, 0]
     return [
         somatic.rheobase_current(CELLS[1]),
         *(tight.rin_peak, balanced.rin_steady, balanced.rin_peak),
-        *(default.rin_steady, default.rin_peak, np.interp(5.0, t, soma)),
+        *(default.rin_steady, default.rin_peak, soma[-1]),
         *(abs(x[-1, 44] + 68), np.abs(soma + 68).max()),
     ]
 
 
 @quotes(
-    "as in `scripts/kv7_deprivation.py` | +{mV} mV | {pA} pA |",
-    "Jing et al. 2025, Table 1 | {mV} mV | {pA} pA |",
-    "The rebalanced control has {mV} mV and {pA} pA (native mode",
+    "as in `scripts/kv7_deprivation.py` | +{=} mV | {pA} pA |",
+    "Jing et al. 2025, Table 1 | {=} mV | {pA} pA |",
+    "The rebalanced control has {=} mV and {pA} pA (native mode",
     count=6,
 )
 def deprived_ais() -> Numbers:
@@ -328,7 +334,7 @@ def native_digits() -> Numbers:
     return [
         window(cell),
         window(goldwyn),
-        window(dataclasses.replace(goldwyn, tol=1e-10)),
+        window(dataclasses.replace(goldwyn, tol=1e-10), **FINE_SEARCH),
         window(cell, epsg_tau=MYOGA, criterion=HALF),
         somatic.rheobase_current(goldwyn),
         *(x.rin_peak for x in fine[1:]),
@@ -346,7 +352,7 @@ def native_digits() -> Numbers:
     "node 4 does not, at −55 mV ({=} /ms) and −50 mV ({=} /ms)",
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
-    "native is at {mV} mV by 15 ms",
+    "native is at {=} mV by 15 ms",
     native=True,
     count=15,
 )
@@ -544,10 +550,10 @@ def spike_criterion() -> Numbers:
     "0.0114 nS or 0 gives {us} µs either way at rtol 1e-9",
     "raises their coincident thresholds {=}–{=}% and rheobases {=}–{=}%, and "
     "narrows their 3% windows by at most {<=}%: about",
-    "narrows the window by 16–17% (−{% us}% at 10 mV, −{% us}% at 50%)",
+    "narrows the window by {=}–{=}% (−{% us}% at 10 mV, −{% us}% at 50%)",
     "the 3% windows change by at most {<=}% ({<=}% for `GOLDWYN_2019`)",
     "up to {<=}%, and `GOLDWYN_2019`'s by −{=}% at 25%",
-    count=30,
+    count=34,
 )
 def relative_criteria() -> Numbers:
     """The criteria relative to the spike's height, and the solver's jitter."""
@@ -570,6 +576,7 @@ def relative_criteria() -> Numbers:
         return percent(at[i, k][which], at[i, co.FACTOR][which])
 
     sides = (co.Relative(0.25), co.Relative(0.75))
+    vs = [-percent(at[2, k][1], at[0, k][1]) for k in criteria]
     half = [moves(i, HALF, 0) for i in (0, 1)]
     narrowing = {
         model: -moves(i, HALF, 1) for i, model in enumerate(("multi", "two"))
@@ -600,11 +607,13 @@ def relative_criteria() -> Numbers:
         *(smallest(half), largest(half)),
         *(smallest(rheobase), largest(rheobase)),
         narrowing,
-        *(-percent(at[2, k][1], at[0, k][1]) for k in criteria),
+        *(smallest(vs), largest(vs)),
+        *vs,
         largest(abs(moves(i, k, 1)) for i in (0, 1) for k in sides),
         largest(abs(moves(2, k, 1)) for k in sides),
         largest(abs(moves(i, k, 0)) for i in (0, 1) for k in sides),
         -moves(2, sides[0], 0),
+        Between(21, {"10 mV": vs[0], "50%": vs[1]}),
         Implied(
             "each 3% window narrows, and none widens",
             "0",
@@ -618,10 +627,10 @@ def relative_criteria() -> Numbers:
     "{=} mV below it",
     "by about {=}% ({pA} → {pA} pA at V½ −62.5) and {=}% ({pA} → {pA} pA at "
     "−77)",
-    "(node 5 rests at {mV} mV, node 45 at {mV} mV)",
-    "fire at {Hz} Hz with no input (node 45 swings from {mV} to +{mV} mV), "
-    "which the soma sees as a {mV} mV ripple",
-    "once the cable rests above {mV} mV",
+    "(node 5 rests at {=} mV, node 45 at {=} mV)",
+    "fire at {Hz} Hz with no input (node 45 swings from {=} to +{=} mV), "
+    "which the soma sees as a {=} mV ripple",
+    "once the cable rests above {=} mV",
     count=16,
 )
 def rest_at_58() -> Numbers:
@@ -780,16 +789,42 @@ def somatic_range() -> Numbers:
     ]
 
 
+@contextlib.contextmanager
+def doubled_tauw(factor: float = 2.0) -> Iterator[None]:
+    """KLT's activation time constant times `factor` in every mode.
+
+    No knob of the models does this alone (`rate` scales every gate), so
+    the time constant's own function and the constants that the extension
+    takes are scaled for the duration; both are put back on leaving.
+    """
+    real_tauw, real_gating = constants.tauw, _fast._gating
+
+    def tauw(V: Any, q: float = 1.0) -> Any:
+        return factor * real_tauw(V, q)
+
+    def gating(mem: Any = None) -> dict[str, float]:
+        found = real_gating(mem)
+        for name in ("tauw_num", "tauw_c"):
+            found[name] *= factor
+        return found
+
+    constants.tauw, _fast._gating = tauw, gating
+    try:
+        yield
+    finally:
+        constants.tauw, _fast._gating = real_tauw, real_gating
+
+
 @quotes(
     "for the 45-compartment model ({MOhm} against {MOhm} MΩ, which raises Q by "
     "{=}%) and {=}% above it for "
     "the 2-compartment one",
     "about {=} nS of KLT slope conductance at −68 mV on {=} pF, with τ_w {=} "
     "ms, and KLT is {=}% of its resting conductance",
-    "brings the resonance to {Hz}–260 Hz",
+    "brings the resonance to {Hz}–{Hz} Hz",
     "resonates at {Hz} Hz, so the KLT fractions",
     "within {<=}% of its minimum over 420–450 Hz (sine) and 430–450 Hz (EPSG)",
-    count=11,
+    count=12,
 )
 def resonance_text() -> Numbers:
     """The impedance at 20 Hz, why the model resonates so high, the minima."""
@@ -812,6 +847,10 @@ def resonance_text() -> Numbers:
         finite(np.abs(found.z))  # the scan passes over a missing one
         return found.f_res
 
+    def slow_klt_peak() -> float:
+        with doubled_tauw():
+            return peak(CELLS[0])
+
     flat = []
     for fn, freqs in (
         (resonance.sine_threshold_current, (420.0, 430.0, 440.0, 450.0)),
@@ -827,7 +866,8 @@ def resonance_text() -> Numbers:
         percent(low[1], steady[1]),
         *((leak - soma.g_lk[0]) * soma.sa[0], soma.cap[0] * soma.sa[0]),
         *(constants.tauw(-68.0), 100 * constants.KLT_FRAC[0]),
-        *(peak(Multi(morph=heavy)), peak(CELLS[2]), largest(flat)),
+        peak(Multi(morph=heavy)),
+        *(slow_klt_peak(), peak(CELLS[2]), largest(flat)),
     ]
 
 
@@ -1045,16 +1085,19 @@ def moved(old: tuple[int, int, int], new: tuple[int, int, int]) -> bool:
     "| Time of a peak between solver steps | vertex of a parabola through "
     "three samples; the −50 mV floor applies to that vertex | none with the "
     "floor on the sampled height |",
+    "| Ties | the earliest peak in a window; the compartment nearest the "
+    "soma | no tie in time occurred |",
     "at the default one. The rise from 150 to 50 µm is there in every noise "
     "seed",
     native=True,
-    count=262,
+    count=302,
 )
 def detector_choices() -> Numbers:
     """peak_sites on every geometry: other readings, diameters, seeds (#81)."""
     geometry = script("axon_geometry")
     # (geometry, drive, reading) -> per seed (spikes, at node 1 or 2, beyond)
     counts: dict[tuple[str, float, str], list[tuple[int, int, int]]] = {}
+    tied: dict[str, int] = {}  # spikes of the taken reading with a tie in time
     points = {**geometry.LEHNERT, **geometry.LD}
     # what the table says changes nothing
     nothing: dict[str, dict[str, Any]] = {
@@ -1088,6 +1131,14 @@ def detector_choices() -> Numbers:
                     found = geometry.peak_sites(
                         t, x, morph, **{"step_ms": step, **kw}
                     )
+                    if name == "taken":
+                        key = f"{label}, gE {g_e:g}"
+                        tied[key] = tied.get(key, 0) + sum(
+                            len(set(times)) < len(times)
+                            for times in (
+                                x.times[np.isfinite(x.times)] for x in found
+                            )
+                        )
                     at = initiation.site_fractions(found, morph)
                     n = at.n_spikes
                     counts.setdefault((label, g_e, name), []).append(
@@ -1138,7 +1189,11 @@ def detector_choices() -> Numbers:
             if not (n and m):
                 raise ValueError(f"no spikes: gE {g_e:g}, seed {seed}")
             flat[f"gE {g_e:g}, seed {seed}"] = (a + b) * m <= (c + d) * n
-    return [*out, Implied("no rise from 150 to 50 um", "0", flat)]
+    return [
+        *out,
+        Implied("no tie in time of the followed peaks", "0", tied),
+        Implied("no rise from 150 to 50 um", "0", flat),
+    ]
 
 
 def falls(short: Any, long: Any, coarse: Sequence[float]) -> dict[float, float]:
@@ -1340,6 +1395,75 @@ def incomplete(
     return len(gaps) + 1
 
 
+def shown_numbers(page: str, name: str) -> list[tuple[str, str]]:
+    """The (kind, number) pairs a section's quotes have on the page."""
+    return [x for q in SECTIONS[name][1] for x in printed(page, q)]
+
+
+def record_total(record: dict[str, list[dict[str, Any]]]) -> int:
+    """How many values were compared."""
+    return sum(len(x) for x in record.values())
+
+
+def judge(
+    shown: dict[str, list[tuple[str, str]]],
+    results: dict[str, tuple[list[dict[str, float]], list[Extra]]],
+) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """Compares the computed values with the printed ones, and prints.
+
+    This is main() without the model runs, so that a test can change the
+    page and keep the values.
+
+    Args:
+        shown: Each section's (kind, number) pairs from shown_numbers().
+        results: Each section's computed values and extras, as compute()
+            returns them.
+
+    Returns:
+        The record of every value compared, and how many are outside.
+    """
+    record: dict[str, list[dict[str, Any]]] = {}
+    bad = 0
+    for name, (new, extra) in results.items():
+        record[name] = [
+            {"note": x.text} for x in extra if isinstance(x, Implied)
+        ]
+        old_new = [*zip(shown[name], new, strict=True)]
+        first: dict[int, int] = {}  # of a range, by its number
+        for x in extra:
+            if isinstance(x, Between):
+                ends = [old for _, old in shown[name][x.first - 1 :][:2]]
+                old = "range", "\N{EN DASH}".join(ends)
+                first[1 + len(old_new)] = x.first
+            else:
+                old = "=", x.printed
+            old_new.append((old, by_point(x.values or {})))
+        for i, ((kind, old), values) in enumerate(old_new, 1):
+            for point, value in values.items():
+                where = (name, i, point) if point else (name, i)
+                same, passes, note = verdict(where, kind, old, value)
+                bad += not passes
+                record[name].append(
+                    {
+                        "number": i,
+                        "point": point,
+                        "kind": kind,
+                        "printed": old,
+                        "computed": value,
+                        "same": same,
+                        **({"first": first[i]} if i in first else {}),
+                    }
+                )
+                if not same:
+                    at = " ".join(map(str, where))
+                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
+        bad += incomplete(name, extra, record[name])
+    if not record_total(record):
+        print("nothing was compared")
+        bad += 1
+    return record, bad
+
+
 def main(argv: list[str] | None = None) -> None:
     """Computes the sections, compares them with the page and saves both.
 
@@ -1365,54 +1489,21 @@ def main(argv: list[str] | None = None) -> None:
     default = [name for name in SECTIONS if name not in SLOW]
     names = a.only or (["two_parameters"] if a.quick else default)
     mode = _fast.effective(a.mode)
+    asked = _fast.requested(a.mode)
+    if asked in ("fast", "native") and mode != asked:
+        ap.error(
+            f"mode={asked} was asked for, but msoaxon-fast is not installed"
+        )
     if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
         if a.only:
             ap.error(f"mode={mode} cannot run {left}: native mode only")
         print(f"skipped, about native mode only: {', '.join(left)}")
         names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    shown = {
-        n: [x for q in SECTIONS[n][1] for x in printed(page, q)] for n in names
-    }
+    shown = {n: shown_numbers(page, n) for n in names}
     results = msoaxon.map_tasks(compute, names, a.workers)
-    record: dict[str, Any] = {}
-    bad = total = 0
-    for name, (new, extra) in zip(names, results, strict=True):
-        record[name] = [
-            {"note": x.text} for x in extra if isinstance(x, Implied)
-        ]
-        old_new = [*zip(shown[name], new, strict=True)]
-        for x in extra:
-            if isinstance(x, Between):
-                ends = [old for _, old in shown[name][x.first - 1 :][:2]]
-                old = "range", "\N{EN DASH}".join(ends)
-            else:
-                old = "=", x.printed
-            old_new.append((old, by_point(x.values or {})))
-        for i, ((kind, old), values) in enumerate(old_new, 1):
-            for point, value in values.items():
-                where = (name, i, point) if point else (name, i)
-                same, passes, note = verdict(where, kind, old, value)
-                total += 1
-                bad += not passes
-                record[name].append(
-                    {
-                        "number": i,
-                        "point": point,
-                        "kind": kind,
-                        "printed": old,
-                        "computed": value,
-                        "same": same,
-                    }
-                )
-                if not same:
-                    at = " ".join(map(str, where))
-                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
-        bad += incomplete(name, extra, record[name])
-    if not total:
-        print("nothing was compared")
-        bad += 1
-    print(f"{total} numbers, {bad} outside (mode={mode})")
+    record, bad = judge(shown, dict(zip(names, results, strict=True)))
+    print(f"{record_total(record)} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "text_numbers.json").write_text(json.dumps(record, indent=1))
