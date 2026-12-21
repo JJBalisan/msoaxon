@@ -61,7 +61,7 @@ KINDS = {
     "nS": (2e-4, 0.0),  # P3c
     "pA": (2e-4, 0.0),  # P3a
     "us": (0.0, 0.5),  # P3d
-    "mV": (0.0, 0.06),  # P3e
+    "mV": (0.0, 0.06),  # P3e: a spike amplitude only; a rest is "="
     "MOhm": (1e-3, 0.0),  # P3f
     "=": (0.0, 0.0),
     "<": (0.0, 0.0),  # "under": the value is below the number
@@ -84,7 +84,11 @@ KNOWN: dict[tuple[str | int, ...], Known] = {}
 REB = {"rebalance_rest": True}
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
+SETTLE_MS = 10000.0  # the default Multi() is settled to 1e-9 mV by then
 HALF = co.Relative(0.5)
+# the searches of the windows that the page gives at several rtol: the
+# default 1e-4 moves a window by up to 0.2 us ("Native mode", solver jitter)
+FINE_SEARCH = {"rel_tol": 1e-6, "delay_tol": 1e-6}
 MYOGA = (0.1, 0.3)  # ms
 # a tuple, or a dict by point, where one printed number stands for several
 Numbers = Sequence[float | tuple[float, ...] | dict[str, float]]
@@ -193,7 +197,7 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
     "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
     "rebalanced at −68 mV",
     "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
-    "which settles at {mV} mV",
+    "which settles at {=} mV",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
     count=9,
 )
@@ -203,20 +207,22 @@ def cell_values() -> Numbers:
     tight = measure.passive_response(Multi(tol=1e-11))
     balanced = measure.passive_response(Multi(membrane=REB))
     default = measure.passive_response(cell)
-    t, x = msoaxon.run(cell, "step", 5.0, 199.0, 0.0, 200.0)
+    # the default membrane drifts for seconds (-68.13 mV at 5 ms, -68.08 at
+    # 200 ms), so "settles" is read after SETTLE_MS
+    _, x = msoaxon.run(cell, "step", 5.0, 199.0, 0.0, SETTLE_MS)
     soma = x[:, 0]
     return [
         somatic.rheobase_current(CELLS[1]),
         *(tight.rin_peak, balanced.rin_steady, balanced.rin_peak),
-        *(default.rin_steady, default.rin_peak, np.interp(5.0, t, soma)),
+        *(default.rin_steady, default.rin_peak, soma[-1]),
         *(abs(x[-1, 44] + 68), np.abs(soma + 68).max()),
     ]
 
 
 @quotes(
-    "as in `scripts/kv7_deprivation.py` | +{mV} mV | {pA} pA |",
-    "Jing et al. 2025, Table 1 | {mV} mV | {pA} pA |",
-    "The rebalanced control has {mV} mV and {pA} pA (native mode",
+    "as in `scripts/kv7_deprivation.py` | +{=} mV | {pA} pA |",
+    "Jing et al. 2025, Table 1 | {=} mV | {pA} pA |",
+    "The rebalanced control has {=} mV and {pA} pA (native mode",
     count=6,
 )
 def deprived_ais() -> Numbers:
@@ -258,7 +264,7 @@ def native_digits() -> Numbers:
     return [
         window(cell),
         window(goldwyn),
-        window(dataclasses.replace(goldwyn, tol=1e-10)),
+        window(dataclasses.replace(goldwyn, tol=1e-10), **FINE_SEARCH),
         window(cell, epsg_tau=MYOGA, criterion=HALF),
         somatic.rheobase_current(goldwyn),
         *(x.rin_peak for x in fine[1:]),
@@ -276,7 +282,7 @@ def native_digits() -> Numbers:
     "node 4 does not, at −55 mV ({=} /ms) and −50 mV ({=} /ms)",
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
-    "native is at {mV} mV by 15 ms",
+    "native is at {=} mV by 15 ms",
     native=True,
     count=15,
 )
@@ -525,6 +531,63 @@ def incomplete(name: str, compared: list[dict[str, Any]]) -> int:
     return len(gaps) + 1
 
 
+def shown_numbers(page: str, name: str) -> list[tuple[str, str]]:
+    """The (kind, number) pairs a section's quotes have on the page."""
+    return [x for q in SECTIONS[name][1] for x in printed(page, q)]
+
+
+def record_total(record: dict[str, list[dict[str, Any]]]) -> int:
+    """How many values were compared."""
+    return sum(len(x) for x in record.values())
+
+
+def judge(
+    shown: dict[str, list[tuple[str, str]]],
+    results: dict[str, list[dict[str, float]]],
+) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """Compares the computed values with the printed ones, and prints.
+
+    This is main() without the model runs, so that a test can change the
+    page and keep the values.
+
+    Args:
+        shown: Each section's (kind, number) pairs from shown_numbers().
+        results: Each section's computed values, as compute() returns them.
+
+    Returns:
+        The record of every value compared, and how many are outside.
+    """
+    record: dict[str, list[dict[str, Any]]] = {}
+    bad = 0
+    for name, new in results.items():
+        record[name] = []
+        for i, ((kind, old), values) in enumerate(
+            zip(shown[name], new, strict=True), 1
+        ):
+            for point, value in values.items():
+                where = (name, i, point) if point else (name, i)
+                same, passes, note = verdict(where, kind, old, value)
+                bad += not passes
+                record[name].append(
+                    {
+                        "number": i,
+                        "point": point,
+                        "kind": kind,
+                        "printed": old,
+                        "computed": value,
+                        "same": same,
+                    }
+                )
+                if not same:
+                    at = " ".join(map(str, where))
+                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
+        bad += incomplete(name, record[name])
+    if not record_total(record):
+        print("nothing was compared")
+        bad += 1
+    return record, bad
+
+
 def main(argv: list[str] | None = None) -> None:
     """Computes the sections, compares them with the page and saves both.
 
@@ -549,46 +612,21 @@ def main(argv: list[str] | None = None) -> None:
         os.environ[_fast.MODE_ENV] = a.mode
     names = a.only or (["two_parameters"] if a.quick else list(SECTIONS))
     mode = _fast.effective(a.mode)
+    asked = _fast.requested(a.mode)
+    if asked in ("fast", "native") and mode != asked:
+        ap.error(
+            f"mode={asked} was asked for, but msoaxon-fast is not installed"
+        )
     if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
         if a.only:
             ap.error(f"mode={mode} cannot run {left}: native mode only")
         print(f"skipped, about native mode only: {', '.join(left)}")
         names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    shown = {
-        n: [x for q in SECTIONS[n][1] for x in printed(page, q)] for n in names
-    }
+    shown = {n: shown_numbers(page, n) for n in names}
     results = msoaxon.map_tasks(compute, names, a.workers)
-    record: dict[str, Any] = {}
-    bad = total = 0
-    for name, new in zip(names, results, strict=True):
-        record[name] = []
-        for i, ((kind, old), values) in enumerate(
-            zip(shown[name], new, strict=True), 1
-        ):
-            for point, value in values.items():
-                where = (name, i, point) if point else (name, i)
-                same, passes, note = verdict(where, kind, old, value)
-                total += 1
-                bad += not passes
-                record[name].append(
-                    {
-                        "number": i,
-                        "point": point,
-                        "kind": kind,
-                        "printed": old,
-                        "computed": value,
-                        "same": same,
-                    }
-                )
-                if not same:
-                    at = " ".join(map(str, where))
-                    print(f"{at} [{kind}]: {old} -> {value:.6g}: {note}")
-        bad += incomplete(name, record[name])
-    if not total:
-        print("nothing was compared")
-        bad += 1
-    print(f"{total} numbers, {bad} outside (mode={mode})")
+    record, bad = judge(shown, dict(zip(names, results, strict=True)))
+    print(f"{record_total(record)} numbers, {bad} outside (mode={mode})")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "text_numbers.json").write_text(json.dumps(record, indent=1))

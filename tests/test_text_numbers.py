@@ -8,7 +8,9 @@ import importlib.util
 import json
 import pathlib
 import re
+import types
 
+import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -273,3 +275,158 @@ def test_the_quick_run_agrees_with_the_page(tn, tmp_path):
     tn.main(["--quick", "--workers", "1", "--out-dir", str(tmp_path)])
     record = json.loads((tmp_path / "text_numbers.json").read_text())
     assert all(x["same"] for x in record["two_parameters"])
+
+
+def test_an_asked_for_mode_that_cannot_run_fails_the_run(tn, run, monkeypatch):
+    """--mode native without the extension used to run exact mode, exit 0."""
+    monkeypatch.setenv(tn._fast.MODE_ENV, "")
+    monkeypatch.setattr(tn._fast, "_ext", None)
+    for mode in ("native", "fast"):
+        status, out = run("48.01", 48.01, args=("--mode", mode))
+        assert status == 2
+        assert "numbers," not in out
+    # no mode asked for: the native-only sections are skipped, as before
+    monkeypatch.setenv(tn._fast.MODE_ENV, "")
+    assert run("48.01", 48.01, native=("one",))[0] == 1  # nothing compared
+    assert run("48.01", 48.01, args=("--mode", "exact"))[0] == 0
+
+
+def test_the_settled_voltage_is_read_after_it_has_settled(tn, monkeypatch):
+    """The default membrane is at -68.13 mV at 5 ms, -68.08 at 200, -68.04."""
+    asked = []
+
+    def run(cell, kind, start, length, amp, end):
+        asked.append(end)
+        t = np.linspace(0, end, 5)
+        x = np.zeros((5, 45))
+        x[:, 0] = [-68.13, -68.1, -68.08, -68.05, -68.04]
+        return t, x
+
+    fake = types.SimpleNamespace(rin_steady=1.0, rin_peak=2.0)
+    monkeypatch.setattr(tn.msoaxon, "run", run)
+    monkeypatch.setattr(tn.measure, "passive_response", lambda *a, **k: fake)
+    monkeypatch.setattr(tn.somatic, "rheobase_current", lambda cell: 0.0)
+    values = tn.cell_values()
+    assert asked == [tn.SETTLE_MS] and tn.SETTLE_MS >= 10000
+    assert values[6] == -68.04
+    assert tn.compare("=", "-68.04", values[6])[1]
+    assert not tn.compare("=", "-68.13", values[6])[1]
+
+
+def test_the_goldwyn_window_at_rtol_1e_10_is_searched_finely(tn, monkeypatch):
+    """167.42 µs at the default search tolerance, 167.22 at 1e-6 (#28)."""
+    calls = []
+
+    def window(cell, *_, **kw):
+        calls.append((cell.tol, kw))
+        return 1.0
+
+    fake = types.SimpleNamespace(rin_peak=1.0, tau=1.0)
+    monkeypatch.setattr(tn, "window", window)
+    monkeypatch.setattr(tn.measure, "passive_response", lambda *a, **k: fake)
+    monkeypatch.setattr(tn.somatic, "rheobase_current", lambda cell: 0.0)
+    tn.native_digits()
+    assert tn.FINE_SEARCH == {"rel_tol": 1e-6, "delay_tol": 1e-6}
+    assert [kw for tol, kw in calls if tol == 1e-10] == [tn.FINE_SEARCH]
+    assert all("rel_tol" not in kw for tol, kw in calls if tol != 1e-10)
+
+
+# A printed number changed by 3 units of its last digit must fail, unless a
+# tolerance that P3 of docs/design/rust-port.md documents is wider. Then it
+# must fail beyond that tolerance, and the number is named here with its row.
+P3 = {
+    "nS": "P3c: coincident thresholds, relative 2e-4",
+    "pA": "P3a, P3b: rheobases, relative 2e-4",
+    "us": "P3d: 3% windows, absolute 0.5 us",
+    "MOhm": "P3f: passive_step, relative 1e-3",
+    "mV": "P3e: somatic spike amplitudes, absolute 0.06 mV",
+}
+EXCEPTIONS: dict[tuple[str, int], str] = {
+    **{
+        ("native_digits", i): P3["us"] + " (window, printed to 0.01-0.1)"
+        for i in (1, 2, 3, 4)
+    },
+    ("native_digits", 5): P3["pA"] + " (GOLDWYN_2019's rheobase)",
+    ("native_digits", 6): P3["MOhm"] + " (passive_step's peak, 1e-8)",
+    ("native_digits", 7): P3["MOhm"] + " (passive_step's peak, 1e-10)",
+    **{
+        ("axonal_na", i): P3["nS"]
+        + " (a threshold, or the gNa2 calibrated to one)"
+        for i in (1, 3, 5, 7, 21, 23)
+    },
+    ("axonal_na", 22): P3["pA"] + " (GOLDWYN_2019's rheobase)",
+    ("axonal_na", 24): P3["pA"] + " (the rheobase with gKHT)",
+}
+FIXTURE = REPO / "tests" / "text_numbers_computed.json"
+
+
+def _results(tn):
+    """The values the sections computed, stored by a run of the script."""
+    stored = json.loads(FIXTURE.read_text())
+    out = {}
+    for name, rows in stored.items():
+        values = {}
+        for row in rows:
+            values.setdefault(row["number"], {})[row["point"]] = row["computed"]
+        out[name] = [values[k] for k in sorted(values)]
+    return out
+
+
+def _slots(tn, page, name):
+    """(number from 1, kind, printed, start, end) of a section's numbers."""
+    i, found = 0, []
+    for quote in tn.SECTIONS[name][1]:
+        match = re.search(tn.pattern(quote), page)
+        for slot, kind in enumerate(tn.SLOT.findall(quote), 1):
+            i += 1
+            old = match.group(slot).replace("\N{MINUS SIGN}", "-")
+            found.append((i, kind, old, *match.span(slot)))
+    return found
+
+
+def _fails(tn, page, name, results, slot, text):
+    """Whether the run fails with `text` in place of the slot's number."""
+    start, end = slot[3:]
+    shown = {name: tn.shown_numbers(page[:start] + text + page[end:], name)}
+    assert shown[name][slot[0] - 1][1] == text
+    return bool(tn.judge(shown, {name: results[name]})[1])
+
+
+def test_the_stored_values_are_those_of_the_sections(tn):
+    results = _results(tn)
+    assert set(results) == set(tn.SECTIONS) - set(getattr(tn, "SLOW", ()))
+    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    for name, values in results.items():
+        assert len(values) == len(tn.shown_numbers(page, name)), name
+        assert sum(map(len, values)) == tn.COUNTS[name], name
+
+
+def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
+    """Each checked number is changed alone; the stored values are kept.
+
+    So this shows that the script notices a wrong number, for every one of
+    them, and not only that its quotes are on the page.
+    """
+    results = _results(tn)
+    page = " ".join((REPO / "PYTHON.md").read_text("utf-8").split())
+    survived, excused = [], {}
+    for name in results:
+        for slot in _slots(tn, page, name):
+            i, kind, old, *_ = slot
+            digits = len(old.partition(".")[2])
+            unit = 10.0**-digits
+            if kind in ("<", "<="):  # tighter: a looser one is not noticed
+                value = min(results[name][i - 1].values()) - 3 * unit
+            else:
+                value = float(old) + 3 * unit
+            if _fails(tn, page, name, results, slot, f"{value:.{digits}f}"):
+                continue
+            limit = max(tn.KINDS[kind][0] * abs(float(old)), tn.KINDS[kind][1])
+            beyond = f"{float(old) + limit + 3 * unit:.{digits}f}"
+            excused[name, i] = P3.get(kind)
+            if not _fails(tn, page, name, results, slot, beyond):
+                survived.append((name, i, kind, old, beyond))
+    capsys.readouterr()
+    assert not survived, survived
+    assert set(excused) == set(EXCEPTIONS)
+    assert all(EXCEPTIONS[k].startswith(v) for k, v in excused.items())
