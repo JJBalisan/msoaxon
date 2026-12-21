@@ -873,6 +873,30 @@ def test_asking_for_fast_without_the_extension_warns(monkeypatch, no_env):
         assert _fast.resolve(None) == "exact"
 
 
+@pytest.mark.parametrize("env", [None, ""])
+@pytest.mark.parametrize("stim", ["EPSGpair", "Events"])
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_a_default_run_and_its_quiet_prefix_are_native(
+    model, stim, env, monkeypatch, no_env, fresh_quiet_cache
+):
+    # the prefix is a run without the input, shared by the runs that follow
+    name = "build_native" if model == "multi" else "build_two_native"
+    built, build = [], getattr(_fast, name)
+
+    def spy(stim_type, *args, **kw):
+        built.append(stim_type)
+        return build(stim_type, *args, **kw)
+
+    monkeypatch.setattr(_fast, name, spy)
+    if env is not None:
+        monkeypatch.setenv(_fast.MODE_ENV, env)
+    events = (synaptic.Event(5.0, 1, 30.0),)
+    syn = synaptic.SynParams(t_end=8, events=events)
+    run = multi.mso_axon if model == "multi" else two.two_cpt
+    run(stim, 5, 5.1, 1.0, 3, "active-full", 8, -68.0, 1, syn)
+    assert built == [stim, "none"]
+
+
 @pytest.mark.old_modes
 def test_default_is_native_when_installed(fake_ext):
     assert _fast.effective(None) == _fast.resolve(None) == "native"

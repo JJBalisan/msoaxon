@@ -1,5 +1,6 @@
 """Resonance protocol (#83) and the KLT-to-leak substitution of membrane()."""
 
+import against_reference
 import numpy as np
 import pytest
 
@@ -478,6 +479,26 @@ def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
     assert th == pytest.approx(TRAINS[425.0][0], rel=2e-4)
     width = th * _bisect.MIN_WIDTH
     assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(6))
+
+
+@pytest.mark.slow
+def test_the_reference_has_the_same_ranges_of_a_train():
+    """Scipy's solver over numpy's equations, around the edges at 425 Hz."""
+    mem = _rebalanced()["mem"]
+    ev = R.epsg_train(425.0)
+    t_end = ev[-1].t + R.TAIL
+    syn = synaptic.SynParams(t_end=t_end, events=ev)
+
+    def fires(g):
+        run = (models.Multi(), "Events", R.START, t_end, g, t_end)
+        kw = {"syn": syn, "mem": mem, "above": R.FACTOR}
+        return bool(against_reference.run(*run, **kw)[0][-1] < t_end)
+
+    th, narrow, silent = TRAINS[425.0]
+    assert not fires(th * (1 - 2e-4))
+    width = th * _bisect.MIN_WIDTH
+    assert all(fires(th + j / 5 * width) for j in range(1, 6))
+    assert fires(narrow) and not fires(silent)
 
 
 @pytest.mark.old_modes
