@@ -505,21 +505,6 @@ def test_the_reference_has_the_same_ranges_of_a_train():
     assert fires(narrow) and not fires(silent)
 
 
-@pytest.mark.old_modes
-@pytest.mark.slow
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
-def test_fast_has_the_same_range_of_a_train(monkeypatch):
-    """Around native's edge, not a whole search, which takes 5 minutes.
-
-    The search gave 82.10 nS here in fast mode and 82.32 in native.
-    """
-    monkeypatch.setenv("MSOAXON_MODE", "fast")
-    th, kw = TRAINS[425.0][0], _rebalanced()
-    assert not _fires(th * (1 - 2e-4), 425.0, kw)
-    width = th * _bisect.MIN_WIDTH
-    assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(1, 6))
-
-
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 @pytest.mark.parametrize(
     ("model", "threshold", "f"),

@@ -226,7 +226,7 @@ def _segment(
     segment = getattr(rhs, "segment", None)
     if segment is not None:
         return segment(a, b, y, rtol, atol, max_step, events)
-    # only "exact" and "fast" need scipy's solver, so no default path loads it
+    # only "exact" needs scipy's solver, so no default path loads it
     # (tests/test_no_scipy_integrate.py; #28's exit condition 4)
     from scipy import integrate as scipy_integrate  # noqa: PLC0415
 

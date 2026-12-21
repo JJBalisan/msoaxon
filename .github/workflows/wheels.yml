@@ -135,7 +135,7 @@ jobs:
             assert _fast.available(), "msoaxon_core did not import"
             g = coincidence.threshold("multi", 0.1, model_kw={"mode": "native"})
             assert abs(g - 49.43) < 0.01, g
-            print(f"self_check {_fast.self_check(64)}; threshold(delay 0.1) {g}")
+            print(f"threshold(delay 0.1) {g}")
       - name: msoaxon's wheel, from its source package
         run: uv build --wheel --out-dir dist dist/msoaxon-*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

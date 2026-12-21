@@ -32,7 +32,7 @@ updates:
       cargo:
         patterns: ["*"]
     ignore:
-      # Both stay at the exact version of Cargo.toml (#110): the fast mode is
+      # Both stay at the exact version of Cargo.toml (#110): the crate is
       # tested bit for bit against the numpy reference, and the two crates
       # have to match each other. Bump them by hand, with the reference tests.
       - dependency-name: diffsol

@@ -1,7 +1,7 @@
 """No default code path imports scipy.integrate (#28, exit condition 4).
 
-docs/design/rust-port.md, section 6. Only mode="exact" and "fast" need
-scipy's solver, and _solve._segment imports it when one of them first runs.
+docs/design/rust-port.md, section 6. Only mode="exact" needs
+scipy's solver, and _solve._segment imports it when it first runs.
 
 Each check is a process of its own in which importing scipy.integrate fails,
 so an import that comes back is named in the traceback.

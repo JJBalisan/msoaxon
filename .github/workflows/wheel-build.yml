@@ -76,7 +76,7 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       # A fresh venv per Python: msoaxon from this checkout plus the wheel
       # that was just built (not the path source, which would rebuild it),
-      # then import, the self-check and a fast run. The script lives outside
+      # then import and a few runs. The script lives outside
       # the checkout so `import msoaxon` can only find the installed copy,
       # and has a __main__ guard because Windows spawns the pool workers.
       - name: Smoke test
@@ -125,13 +125,10 @@ jobs:
                 # the pool: process_pool() spawns workers on Windows and
                 # macOS, so this also proves the extension loads in a worker
                 curve = coincidence.threshold_curve(
-                    "multi", [0.1, 0.2], workers=2, model_kw={"mode": "fast"}
+                    "multi", [0.1, 0.2], workers=2, model_kw={"mode": "native"}
                 )
-                assert curve[0] == th["fast"], (curve, th)
-                print(
-                    f"self_check {_fast.self_check(64)}; "
-                    f"threshold(delay 0.1) {th}; pool ok"
-                )
+                assert curve[0] == th["native"], (curve, th)
+                print(f"threshold(delay 0.1) {th}; pool ok")
                 print(msoaxon.__file__, file=sys.stderr)
 
 

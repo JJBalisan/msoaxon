@@ -7,10 +7,6 @@ compare right-hand sides rather than traces: a last-bit difference moves
 the solver's steps.
 """
 
-import platform
-import sys
-import warnings
-
 import against_reference
 import numpy as np
 import pytest
@@ -277,7 +273,6 @@ def test_runs_share_the_quiet_prefix_and_the_settled_stop_works(
     assert _solve.quiet_cache_len() == 1
 
 
-BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
 needs_ext = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
@@ -301,43 +296,6 @@ MODE_CASES = {
         Event(5.1, 3, 20.0, MYOGA),
     ),
 }
-
-
-def _mode_run(events, mode):
-    syn = SynParams(t_end=T_END, events=events)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", _fast.DriftWarning)
-        return multi.mso_axon(
-            "Events",
-            0.0,
-            0.0,
-            1.0,
-            3,
-            "active-full",
-            T_END,
-            -68.0,
-            1,
-            syn,
-            mode=mode,
-        )
-
-
-@pytest.mark.old_modes
-@needs_ext
-def test_fast_mode_runs_events_in_rust():
-    events = MODE_CASES["pair"]
-    # nothing but the DriftWarning is raised: no fallback to "exact"
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        warnings.simplefilter("ignore", _fast.DriftWarning)
-        t_f, x_f = _mode_run(events, "fast")
-    t_e, x_e = _mode_run(events, "exact")
-    if BITWISE:  # numpy and Rust share a libm here (tests/test_fast.py)
-        assert t_f.tobytes() == t_e.tobytes()
-        assert x_f.tobytes() == x_e.tobytes()
-    else:
-        assert t_f[-1] == t_e[-1] == T_END
-        np.testing.assert_allclose(x_f[-1], x_e[-1], **TOLERANCE)
 
 
 @pytest.mark.parametrize("case", sorted(MODE_CASES))

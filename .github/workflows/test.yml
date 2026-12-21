@@ -365,21 +365,18 @@ jobs:
       - name: The Rust builds are done
         shell: bash
         run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
-      # bit-identical to the numpy reference on this runner? The self-check
-      # per port (differing states, states compared, largest relative
-      # difference), then one threshold search in both modes
-      - name: Self-check
+      # one threshold search in both modes, for the summary
+      - name: Smoke test
         shell: bash  # Windows defaults to pwsh
         run: |
-          uv run python -W ignore -c "$SCRIPT" | tee self_check.txt
-          echo "Rust RHS on ${{ matrix.os }}: $(cat self_check.txt)" >> "$GITHUB_STEP_SUMMARY"
+          uv run python -W ignore -c "$SCRIPT" | tee smoke.txt
+          echo "${{ matrix.os }}: $(cat smoke.txt)" >> "$GITHUB_STEP_SUMMARY"
         env:
           SCRIPT: |
             from msoaxon import _fast, coincidence
             assert _fast.available()
             th = {m: coincidence.threshold("multi", 0.1, model_kw={"mode": m}) for m in _fast.MODES}
-            sc = {p: _fast.self_check(64, p) for p in _fast.PORTS}
-            print(f"self_check {sc}; threshold(delay 0.1) {th}")
+            print(f"threshold(delay 0.1) {th}")
       # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
       # would rename this job's check)
       - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report=' || '' }}

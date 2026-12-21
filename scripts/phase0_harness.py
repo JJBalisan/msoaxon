@@ -28,7 +28,6 @@ import platform
 import sys
 import time
 import types
-import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -219,7 +218,6 @@ def main() -> None:
     )
     ap.add_argument("--json", metavar="PATH", help="also write the numbers")
     a = ap.parse_args()
-    warnings.filterwarnings("ignore", category=msoaxon.DriftWarning)
     results = measure(*golden_cases())
     print(table(results))
     if a.json:

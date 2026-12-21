@@ -21,7 +21,6 @@ native = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 def _native(monkeypatch):
     monkeypatch.setenv("MSOAXON_MODE", "native")
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
 
 def step(cell, amp):

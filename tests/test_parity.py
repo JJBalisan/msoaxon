@@ -128,7 +128,6 @@ def port_trace(case, monkeypatch):
         return real(self, *args)
 
     monkeypatch.setattr(_fast.Native, "run_segments", spy)
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     trace = test_golden.sample(case, mode="native")
     assert len(calls) == 1, "the run did not go through run_segments once"
     return trace
@@ -318,7 +317,7 @@ def test_fixtures_without_the_github_fields_are_refused():
         check_provenance(prov)
 
 
-def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
+def test_p3f_runs_at_the_tighter_solver_tolerance():
     # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
     # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
     got = runpy.run_path(str(PARITY))["p3f"]()

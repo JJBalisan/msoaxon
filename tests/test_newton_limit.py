@@ -21,7 +21,6 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 def _native(monkeypatch):
     monkeypatch.setenv("MSOAXON_MODE", "native")
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
 
 def run(cell, g_e, t_end):
@@ -33,7 +32,7 @@ def test_the_run_of_issue_245_finishes():
     morph = multi.with_axon(myelin_cap=0.02)
     t, x = run(msoaxon.Multi(morph=morph), 4e7, 200.0)
     assert t[-1] == 200.0
-    # a tighter run takes other steps (fast mode agrees too, but takes 15 s)
+    # a tighter run takes other steps
     t_ref, x_ref = run(msoaxon.Multi(morph=morph, tol=1e-9), 4e7, 200.0)
     # it failed at 181.8 ms
     times = np.linspace(180.0, 200.0, 201)

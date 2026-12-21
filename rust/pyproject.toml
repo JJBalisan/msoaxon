@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "msoaxon-core"
-version = "1.15.0.dev0"
+version = "2.0.0.dev0"
 description = "Rust right-hand sides for msoaxon's two models"
 readme = "README.md"
 requires-python = ">=3.11"

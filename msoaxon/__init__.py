@@ -2,8 +2,7 @@
 
 The models live in msoaxon.multi and msoaxon.two (named after the
 model="multi" / "two" switch the analysis functions use); the package
-re-exports their entry points, mso_axon and two_cpt, and DriftWarning, the
-warning the models' Rust right-hand sides (mode="fast") issue on first use,
+re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end (silence any with
@@ -20,7 +19,6 @@ batch, which computes one quantity over many cells.
 from msoaxon._batch import batch
 from msoaxon._common import ShortInputWarning
 from msoaxon._dispatch import run
-from msoaxon._fast import DriftWarning
 from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._version import __version__
 from msoaxon.initiation import (
@@ -36,7 +34,6 @@ from msoaxon.synaptic import Event, SynParams
 from msoaxon.two import two_cpt
 
 __all__ = [
-    "DriftWarning",
     "Event",
     "Fractions",
     "Multi",
@@ -56,3 +53,13 @@ __all__ = [
     "sustained_input",
     "two_cpt",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """Says what became of DriftWarning, whose filter 1.x told users to add."""
+    if name == "DriftWarning":
+        raise AttributeError(
+            "msoaxon.DriftWarning is gone: msoaxon 2.0.0 never issues it. "
+            "Remove the warnings filter that names it"
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
