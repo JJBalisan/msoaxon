@@ -13,6 +13,22 @@ from reference.models import Multi, Two
 from msoaxon import SynParams, _common, _fast, models, multi, two
 
 
+def multi_reference(
+    given, mem, model_type="active-full", input_node=1, input_node2=None
+):
+    """The reference's dx/dt(t, x) of the multi-compartment model.
+
+    given: (stimulus, start, stop, amplitude, t_end, SynParams).
+    """
+    sites = input_node - 1, (input_node2 or 1) - 1
+    return Multi(mem, Input(*given, *sites), model_type)
+
+
+def two_reference(given, params):
+    """The reference's dx/dt(t, x) of the two-compartment model."""
+    return Two(params, Input(*given))
+
+
 def run(
     cell,
     stim,

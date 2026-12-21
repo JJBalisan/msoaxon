@@ -204,12 +204,17 @@ def test_amplitude_scales_every_peak():
     )
     double = events(Event(5.0, 1, 60.0), Event(5.2, 3, 80.0))
     x = np.concatenate([np.full(45, -60.0), np.full(270, 0.3)])
-    a, b, c = (
+    none = events(Event(5.0, 1, 0.0), Event(5.2, 3, 0.0))
+    a, b, c, z = (
         multi_rates(5.3, x, "Events", s, 1, ACTIVE, MEM)
-        for s in (one, two_x, double)
+        for s in (one, two_x, double, none)
     )
     assert np.flatnonzero(a != b).tolist() == [0, 2]
     np.testing.assert_allclose(b, c, rtol=1e-15)
+    # b and c see one product of amplitude and peak, so they agree whatever is
+    # done with it. Twice the product is twice the current; atol is the
+    # rounding of a total of 100 mV/ms
+    np.testing.assert_allclose(b - z, 2 * (a - z), rtol=1e-15, atol=1e-13)
 
 
 @pytest.mark.old_modes
@@ -278,6 +283,8 @@ needs_ext = pytest.mark.skipif(
 )
 # the golden traces' tolerance (tests/test_golden.py), rtol and atol [mV]
 TOLERANCE = {"rtol": 1e-4, "atol": 5e-3}
+# every state at the end: 1.6e-6 mV and 2e-8 of a gate apart at most
+FINAL = {"rtol": 0, "atol": 1e-5}
 SAMPLE_TIMES = (1.0, 5.1, 5.3, 5.6, 6.0, 7.0, 9.0, 12.0)
 # no Events golden trace exists, so a run is compared with the reference's as
 # test_golden compares it with the traces: soma and axon sampled by linear
@@ -344,6 +351,8 @@ def test_events_run_as_the_references_at_the_golden_tolerance(case):
         want = np.interp(SAMPLE_TIMES, t_e, x_e[:, col])
         got = np.interp(SAMPLE_TIMES, t_m, x_m[:, col])
         np.testing.assert_allclose(got, want, **TOLERANCE)
+    # every compartment and gate at the end
+    np.testing.assert_allclose(x_m[-1], x_e[-1], **FINAL)
 
 
 # --- a demonstration ----------------------------------------------------------
