@@ -188,11 +188,11 @@ can move between Ubuntu releases.
 
 Keep `CI_RUNNER_PARITY` unset for the Ubuntu 24.04 reference. Pull requests
 touching parity generation also run the other hosted label and compare all
-four exact result groups with the committed fixtures. The separate
+four result groups exactly on the same commit and run. The separate
 `parity-review-only` artifact retains the candidate and its provenance,
 including on comparison failure. Never promote that artifact.
 
 Before selecting `ubuntu-latest`, verify P1 through P4 and compare ImageOS
 and ImageVersion in both job summaries. Matching images do not demonstrate
-cross-image parity. An alternate reference must match the committed results
-before upload. Clear the variable to restore the original reference job.
+cross-image parity. An alternate reference must match fresh Ubuntu 24.04
+results before upload. Clear the variable to restore the original reference job.
