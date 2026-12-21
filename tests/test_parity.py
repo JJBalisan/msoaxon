@@ -2,13 +2,14 @@
 
 Compares the port with a golden trace at that trace's tolerance (decision A4).
 The port is the crate driving a whole run, reached through the PyO3 binding
-(msoaxon_core, Q6): since PR 5, native mode's _solve.integrate makes one call
+(msoaxon_core, Q6): since PR 5, _solve.integrate makes one call
 to the crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
 
 PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
-scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
-"parity fixtures" workflow on ubuntu-24.04, Q4). The run checked against
-them is native mode, the port; TOLERANCES is D8's table. They are
+scripts/parity.py wrote (tests/parity_fixtures.json, generated only by the
+"parity fixtures" workflow on ubuntu-24.04, Q4; P2 to P4 came from msoaxon
+1.x's exact mode and stay as they are, #321). The run checked against
+them is the port; TOLERANCES is D8's table. They are
 slow, need the fast extra, and skip while no fixtures are committed.
 
 The port test needs the fast extra:
@@ -19,7 +20,6 @@ The port test needs the fast extra:
 
 import json
 import math
-import os
 import pathlib
 import runpy
 import types
@@ -119,7 +119,7 @@ def compare(got, want, tol=None):
 
 
 def port_trace(case, monkeypatch):
-    """The port's trace for case: native mode, through the whole-run driver."""
+    """The port's trace for case, through the whole-run driver."""
     calls = []
     real = _fast.Native.run_segments
 
@@ -128,7 +128,7 @@ def port_trace(case, monkeypatch):
         return real(self, *args)
 
     monkeypatch.setattr(_fast.Native, "run_segments", spy)
-    trace = test_golden.sample(case, mode="native")
+    trace = test_golden.sample(case)
     assert len(calls) == 1, "the run did not go through run_segments once"
     return trace
 
@@ -156,7 +156,7 @@ def test_compare_rejects_a_perturbed_trace(golden):
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 def test_port_matches_the_reference(golden, monkeypatch):
-    want = test_golden.sample(CASE, mode="reference")
+    want = test_golden.sample(CASE, reference=True)
     try:
         compare(want, golden[CASE])
     except PortMismatchError as e:
@@ -204,54 +204,30 @@ def test_compare_check_rejects_missing_keys_and_none():
 
 
 def _parity_main(monkeypatch, run_id):
-    """scripts/parity.py's main with each check stubbed to {name: run_id}."""
+    """scripts/parity.py's main with P1 stubbed to {"P1": run_id}."""
     script = runpy.run_path(str(PARITY))
-    for name in script["CHECKS"]:
-        monkeypatch.setitem(
-            script["CHECKS"], name, lambda name=name: {name: run_id}
-        )
+    monkeypatch.setitem(script["CHECKS"], "P1", lambda: {"P1": run_id})
     monkeypatch.setenv("GITHUB_RUN_ID", run_id)
-    # main() sets MSOAXON_MODE itself; setting it here first makes
-    # monkeypatch put back what was there when the test ends
-    monkeypatch.setenv(_fast.MODE_ENV, script["MODE"])
     return script["main"]
 
 
 @pytest.mark.repository("its git history")
-def test_only_keeps_the_provenance_of_the_checks_it_keeps(
-    tmp_path, monkeypatch
-):
+def test_a_new_p1_leaves_the_other_checks_as_they_are(tmp_path, monkeypatch):
+    # nothing can make P2 to P4 again: they came from exact mode
     out = tmp_path / "fixtures.json"
-    _parity_main(monkeypatch, "first")(["--out", str(out)])
-    _parity_main(monkeypatch, "second")(["--out", str(out), "--only", "P2"])
+    out.write_bytes(FIXTURES.read_bytes())
+    before = json.loads(out.read_text())
+    _parity_main(monkeypatch, "second")(["--out", str(out)])
     data = json.loads(out.read_text())
-    prov = data["provenance"]
-    assert sorted(prov) == ["P1", "P2", "P3", "P4"]
-    for name in ("P1", "P3", "P4"):
-        assert data[name] == {name: "first"}
-        assert prov[name]["github_run"] == "first"
-        mode = "reference" if name == "P1" else "exact"
-        assert prov[name]["mode"] == mode
-        assert "--only" not in prov[name]["command"]
-    assert data["P2"] == {"P2": "second"}
-    assert prov["P2"]["github_run"] == "second"
-    assert prov["P2"]["command"].endswith("--only P2")
-    assert all(isinstance(p["wall_time_s"], float) for p in prov.values())
-
-
-@pytest.mark.repository("its git history")
-@pytest.mark.parametrize("before", [None, "native"])
-def test_main_leaves_the_mode_env_as_it_found_it(tmp_path, monkeypatch, before):
-    # main() sets MSOAXON_MODE for its pool workers; through _parity_main
-    # that must not outlive the test, or the rest of the worker runs exact
-    if before is None:
-        monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-    else:
-        monkeypatch.setenv(_fast.MODE_ENV, before)
-    out = tmp_path / "fixtures.json"
-    with pytest.MonkeyPatch.context() as mp:
-        _parity_main(mp, "run")(["--out", str(out), "--only", "P4"])
-    assert os.environ.get(_fast.MODE_ENV) == before
+    assert data["P1"] == {"P1": "second"}
+    prov = data["provenance"]["P1"]
+    assert prov["github_run"] == "second" and prov["mode"] == "reference"
+    assert prov["command"].endswith(f"--out {out}")
+    assert isinstance(prov["wall_time_s"], float)
+    for d in (before, data):
+        del d["P1"], d["provenance"]["P1"]
+    assert sorted(data) == ["P2", "P3", "P4", "provenance"]
+    assert data == before
 
 
 @pytest.mark.repository("its git history")
@@ -264,8 +240,8 @@ def test_provenance_records_the_github_event(tmp_path, monkeypatch):
     }
     for k, v in env.items():
         monkeypatch.setenv(k, v)
-    _parity_main(monkeypatch, "run")(["--out", str(out), "--only", "P4"])
-    prov = json.loads(out.read_text())["provenance"]["P4"]
+    _parity_main(monkeypatch, "run")(["--out", str(out)])
+    prov = json.loads(out.read_text())["provenance"]["P1"]
     assert prov["github"] == env
 
 
@@ -319,7 +295,7 @@ def test_fixtures_without_the_github_fields_are_refused():
 
 def test_p3f_runs_at_the_tighter_solver_tolerance():
     # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
-    # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
+    # and native mode both gave 4.7633 MOhm (4.7621 and 4.7567 at 1e-8)
     got = runpy.run_path(str(PARITY))["p3f"]()
     assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
@@ -334,8 +310,7 @@ def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(
 ):
     # JJ, 7 Dec (#181): at two.RTOL's 1e-8, native's steps miss the grazing
     # 30 mV crossing at 11561.28 pA that exact's catch, one halving step up
-    # (11563.11 pA); at 1e-11 both modes give exact's 11559.45 pA
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
+    # (11563.11 pA); at 1e-11 both modes gave exact's 11559.45 pA
     parity = runpy.run_path(str(PARITY))
     bench = runpy.run_path(str(PARITY.parent / "benchmark_search.py"))
     sine = [c for c in bench["cases"]() if c[0] == "BinarySearch.m sine"]
@@ -380,11 +355,10 @@ def test_fixtures_name_their_runner(fixtures):
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
-def test_native_matches_fixtures(fixtures, check, monkeypatch):
-    # the port: native mode, each run one call to the Rust driver (PR 5)
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
+def test_native_matches_fixtures(fixtures, check):
+    # the port, each run one call to the Rust driver (PR 5)
     if check == "P1":  # parity.py takes these from the reference
-        got = {n: test_golden.sample(n, "native") for n in test_golden.CASES}
+        got = {n: test_golden.sample(n) for n in test_golden.CASES}
     else:
         got = runpy.run_path(str(PARITY))["CHECKS"][check]()
     compare_check(check, got, fixtures[check])

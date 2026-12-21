@@ -77,7 +77,7 @@ pub const REACH: f64 = 1.5;
 /// `initiation.LAG`: the compartments' steepest rises are sought up to this
 /// long after the reference's [ms].
 pub const LAG: f64 = 0.1;
-/// `initiation.PEAK_FRAC`: `_steepest(last=True)` takes the last slope
+/// `initiation.PEAK_FRAC`: the last rise is the last slope
 /// peak at least this fraction of the highest.
 pub const PEAK_FRAC: f64 = 0.5;
 /// `initiation.PAD`: the samples on each side of a window that its spline

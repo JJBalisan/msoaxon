@@ -11,7 +11,7 @@ for future changes.
 ```bash
 uv sync                                                    # builds rust/ too; needs cargo (rustup.rs)
 uv run pytest                                              # the tests, in parallel (-n 0: serially)
-uv run pytest --cov                                        # plus line + branch coverage (CI gates 95% on exact + native mode)
+uv run pytest --cov                                        # plus line + branch coverage (CI gates 95%, slow scripts included)
 uv run scripts/combine_all.py --stim EPSGpair --node 3     # Combine_all.m
 uv run scripts/making_threshold_graphs.py --node 3         # Making_Threshold_graphs.m
 uv run scripts/making_threshold_graphs.py --only EPSGpair --jpg-grid   # the repo's jpgs
@@ -27,10 +27,6 @@ Python version only. Most scripts start one worker per CPU. To keep memory
 down, set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` and, on Python 3.13 or
 later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
 
-The tests that compare the new API's names with the old ones run every model
-twice. Their exact-mode half, marked `exact_equivalence`, takes minutes, so on
-a pull request or a push CI leaves it out (`--skip-exact-equivalence`) and
-`nightly.yml` runs it (#228). `uv run pytest` still runs it. On a pull request
 `tests/test_forwarding.py` checks, without running a model, that each new name
 hands every argument and default on to its old function and the result back; a
 new public function in those modules needs a row in its table.
@@ -67,8 +63,8 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
-| `msoaxon/_fast.py` | the Rust extension: its import, mode selection |
-| `rust/` | the `msoaxon-core` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
+| `msoaxon/_fast.py` | the Rust extension: its import, and what the models hand it |
+| `rust/` | the `msoaxon-core` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator and the searches in Rust |
 
 ## The new API
 
@@ -120,8 +116,7 @@ In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 `spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
 `epsg_resonance_scan` (both `ThresholdResonance`),
 `sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
-They take no `mode`: the default applies, and `MSOAXON_MODE=exact` selects
-the reference. `threshold.binary_search` (`BinarySearch.m`) →
+They take no `mode`: native is the only one since 2.0.0. `threshold.binary_search` (`BinarySearch.m`) →
 `halving_threshold` keeps its old arguments, `model_kw` included: it runs
 both models, so it takes no cell.
 Each returns exactly what its old function returns. The old
@@ -155,7 +150,7 @@ In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
 
 **Invalid input** raises a `ValueError` that names the argument, before that run
-starts and in the same way in every mode. Times, amplitudes, potentials and time
+starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
 type: `3.0` and `np.int64(3)` are `3`. `inf` (not `-inf`) stays allowed where it
 has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
@@ -215,7 +210,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
 | M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
 
-Currents, as `multi._rhs` writes them (`two._rhs` is the same with the Na,
+Currents, as the 45-compartment model writes them (the other is the same with the Na,
 KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
 
 | Current | Expression | Reversal |
@@ -246,7 +241,7 @@ channel has conductance 0 (`two.get_params`).
 | Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV) | `msoAxon.m` (`_GATE0`) |
 | Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
 | Default analysis v0 | -68 mV | code |
-| Integration | scipy BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
+| Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
 | Input | Current density [pA/µm²] into `input_node`; see "Stimuli" below | `msoAxon.m` |
 
 Per-compartment geometry and densities (`constants.py`, `multi.py`). Channel
@@ -298,7 +293,7 @@ Soma (1) coupled to one axon compartment (`node`, 2 to 45), after Goldwyn,
 Remme & Rinzel 2019. State: 11 = [V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2].
 Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
 subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
-unused; every gate starts at its exact steady state at v0. Integration: scipy
+unused; every gate starts at its exact steady state at v0. Integration:
 BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
 else the axon compartment.
 
@@ -552,13 +547,13 @@ ComponentTypes:
   NEURON's own rounding of the geometry adds about 1e-6.
 
 `tests/test_export_neuroml.py` reads the files back and finds each model's
-`_rhs` at random states (dV/dt to a relative 1e-10 plus 1e-6 mV/ms, the gates'
+equations at random states (dV/dt to a relative 1e-10 plus 1e-6 mV/ms, the gates'
 rates to 1e-9 plus 1e-9 /ms), and the axial conductances under both simulators'
 rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
 checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
-difference from `mode="exact"` over all variants and recorded compartments
+difference from 1.x's `mode="exact"` over all variants and recorded compartments
 [mV]:
 
 | Protocol | 1 µs | 0.5 µs |
@@ -584,7 +579,7 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of `mode="exact"`, except for the
+by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for the
 45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
 of 1e-10 they are 0.011 and 0.009 mV.
@@ -605,7 +600,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `EPSG`, `EPSGpair`, `EPSGbilateral`, `Events` | Unitary conductance g (e^(-t/τdecay) - e^(-t/τrise)) / peak, peak normalised to 1; `epsg_tau` = (0.1, 0.18) ms; reversal 0 mV; amplitude `I` in nS | Franken et al. 2015 waveform, as used in the MATLAB; Myoga et al. 2014 used a decay of 0.3 ms |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
-| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `multi.external_current`) |
+| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
 `SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
@@ -626,11 +621,11 @@ raises with them.
 
 ## Fast mode: the 45-compartment right-hand side in Rust
 
-`multi._rhs` spends nearly all of its time in numpy's per-call overhead on
-45-element arrays, and the 45-compartment runs are where the scripts spend
-their time. `rust/` ports that one function to Rust. scipy's BDF solver, the
-breakpoints, the events and the pre-stimulus cache are unchanged; the solver
-just calls a compiled right-hand side.
+In msoaxon 1.x the 45-compartment model's equations were also a numpy
+function, `multi._rhs`, which spent nearly all of its time in numpy's per-call
+overhead on 45-element arrays. `rust/` began as a port of that one function,
+under scipy's BDF solver ("fast mode"). Since 2.0.0 the Rust code is the only
+one ("Native mode" below), and this section says how the port was made.
 
 msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
@@ -728,40 +723,29 @@ lag behind an upload for some minutes. A retry in that time may offer a file
 that is there already; PyPI refuses it, the job fails and nothing is harmed:
 wait 15 minutes and re-run the failed jobs again.
 
-`MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
-(API7 (a)): `MSOAXON_MODE=exact` runs
-`coincidence.coincident_threshold(msoaxon.Multi(), 0.1)` on the reference.
-`mso_axon(..., mode=...)` and `two_cpt(..., mode=...)` keep the argument, and
-so do the deprecated old names until 2.0.0 (`coincidence.threshold("multi",
-0.1, model_kw={"mode": "exact"})`). Both models take the same modes
-(#108): `two._rhs` is ported too (`rust/msoaxon-engine/src/two.rs`), and
-the table below holds for it with `two._rhs` in place of `multi._rhs`.
-
-| `mode` | Right-hand side |
-|---|---|
-| `"exact"` | `multi._rhs`, the numpy reference |
-| `"native"` | the Rust port under a Rust BDF integrator (see below) |
-| `None` (default) | `MSOAXON_MODE` if set (`exact` or `native`), else `"native"` |
-
-The scripts in `scripts/` run in native mode, worker processes included: each
-clears `MSOAXON_MODE` when it starts (only `parity.py` sets it, to `exact`).
+Native is the only mode since 2.0.0 (#321). 1.x had two more: `"exact"`, the
+numpy equations under scipy's BDF, and `"fast"`, the Rust port under scipy's BDF.
+Passing `mode=` to `mso_axon`, `two_cpt` or an old name (also in `model_kw`)
+raises a `TypeError`, and a run with `MSOAXON_MODE` set to anything but
+`native` raises a `ValueError`; both say to leave it out. For results of the
+other modes use msoaxon 1.x. The model with numpy's equations and scipy's
+solver that the tests compare with is in `tests/reference/` ("Port contract").
 
 **Drift.** The port keeps numpy's floating-point evaluation order expression for
 expression (`m**4` is `powf(4.0)`, not `powi`; `np.interp`'s fused multiply-add
 on arm64 is reproduced). On darwin-arm64, where numpy and Rust call the same
-libm, it is bit-identical to `multi._rhs`.
+libm, it is bit-identical to 1.x's `multi._rhs`.
 Elsewhere it agrees to the golden tolerance ("Agreement contract").
-Everything `multi._rhs` handles is
+Everything `multi._rhs` handled is
 ported: every stimulus (Synaptic, SynapticPair and Events included), the
 lumped chain and `with_dendrites()` trees, `membrane()` overrides and every model type.
-Up to 1.x a third mode, `"fast"`, ran the port under scipy's BDF; 2.0.0 removed
-it, and `msoaxon.DriftWarning` with it.
+2.0.0 removed `msoaxon.DriftWarning` with the other modes.
 
-`two._rhs` is ported the same way, every stimulus and every `get_params` knob.
+1.x's `two._rhs` is ported the same way, every stimulus and every `get_params` knob.
 The quirks `TwoCpt.m` settles in its parameters (`'Active-sodium'`, the frozen
 KLT inactivation `z`) reach Rust as the resolved values, and `TwoCptODE.m`'s
 soma driving force for input into the axon is kept in the equations. Since
-`two._rhs` runs on numpy scalars, two of numpy's scalar paths are reproduced:
+`two._rhs` ran on numpy scalars, two of numpy's scalar paths are reproduced:
 `x ** 2` is libm `pow` (numpy's arrays use `x * x`; they differ in the last bit
 now and then), and `i[soma].sum()` is numpy's pairwise sum.
 
@@ -782,29 +766,27 @@ of a run is scipy's own Python (step control, the sparse finite-difference
 Jacobian, LU), which caps the gain near 3×; these numbers predate the
 two-compartment port (#108, timings under "Native mode").
 
-`tests/test_fast.py` compares the two right-hand sides on sampled states across
-every covered configuration (to 1e-12 relative, and bit for bit on
-darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
-every mode. CI runs the suite with `MSOAXON_MODE=exact` on Linux, Windows and
-macOS, and in the default mode, `"native"`, on the same three and linux-aarch64 (`pytest-fast`). A
+`tests/test_fast.py` compares the right-hand sides with the reference's on
+sampled states across every covered configuration (to 1e-12 relative, and bit
+for bit on darwin-arm64), and `tests/test_golden.py` runs every golden trace.
+CI runs the suite on Linux (x86_64 and aarch64), Windows and macOS. A
 pull request runs on the Macs only if it changes the crate, the locked
 dependencies or one of the few other files that `changes` in
 `.github/workflows/test.yml` lists; main's own runs always include them.
 
 ### Native mode: the BDF integrator in Rust
 
-`mode="native"` (or `MSOAXON_MODE=native`) takes the rest of the time loop out
+It takes the rest of the time loop out
 of Python: the same Rust right-hand side, integrated by a Rust BDF solver
 ([diffsol](https://github.com/martinjrobins/diffsol) 0.18.0, pure Rust, no
-SUNDIALS or SuiteSparse) instead of scipy's. It is the default
-(#106); `mode="exact"` runs the numpy reference under scipy's BDF, by argument
-or `MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
+SUNDIALS or SuiteSparse) instead of scipy's. It has been the default since
+#106 and the only mode since 2.0.0. A diffsol failure raises `RuntimeError("integration failed on
 [a, b]: diffsol: ...")`, as scipy's does. diffsol gives up on the 51st Newton
 failure of a whole solve, which a long run can reach although every step
 recovers (#245), so native applies that limit to each step instead.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
-and builds the two event closures; `_solve.integrate` hands every segment after
+and describes the two stops; `_solve.integrate` hands every segment after
 the cached prefix to `_fast.Native.run_segments`, one call to
 `msoaxon_core.Integrator.run_segments` (`rust/msoaxon-engine/src/integrate.rs`).
 Rust then runs the segment loop: each segment from the last state of the one
@@ -812,11 +794,10 @@ before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
 start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_core.Integrator.quiet_prefix`,
-`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
-`_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
-compared by their bits. The dict keeps its own 64 for exact mode, so a
-process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
-`_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
+`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, by
+the model's settings, with the key pickled and the floats
+compared by their bits (`_solve.quiet_cache_len()` and
+`_solve.clear_quiet_cache()` read and empty it). The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
 (spiked, peak, t_last), so no trajectory crosses the binding. The EPSG-pair
@@ -851,8 +832,8 @@ numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
 
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
-bit any other mode. It is judged as the contract says: `tests/test_golden.py`
-runs every multi case in native too, dendrite trees included, and
+bit the reference. It is judged as the contract says: `tests/test_golden.py`
+runs every case, dendrite trees included, and
 `uv run scripts/benchmark_search.py --check` flips 0 spike decisions.
 
 **Jacobian.** diffsol is given the pattern explicitly, not left to detect it:
@@ -909,7 +890,7 @@ every run in `tests/test_fast.py` is at 0.59 of it or under on darwin-arm64, and
 native is the default, also as for that model.
 
 The numbers published here are native mode's. Native is held to the golden
-traces, and at the printed precision exact mode can differ from these numbers
+traces, and at the printed precision 1.x's exact mode can differ from these numbers
 in the last digit. Windows move by up to 0.3 µs, which is enough to change how
 they round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.38 and
 167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10 with both searches at 1e-6) and 215.26 and 215.53 for the
@@ -941,7 +922,7 @@ arrives: with no input at node 13 at −58 mV, exact stays at −58 mV, while
 native can fall off it: on Windows it is at −71.7 mV by 15 ms, on Linux it
 stays, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in exact mode
 and never rises in native. Neither is a resting cell's response, so
-`two_cpt` issues `UnstableRestWarning` in every mode, as `multi.membrane` does
+`two_cpt` issues `UnstableRestWarning`, as `multi.membrane` does
 for a rest it rebalances. A function that takes a `Two` warns for each of its
 runs, and one that takes a `Multi` once a call, at the line that calls it. The
 check is a Jacobian by central differences, cached by the parameters' values.
@@ -956,9 +937,9 @@ running at a load average of 20 to 46, so compare within the table):
 
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
 |---|---|---|---|
-| default, or `MSOAXON_MODE=native` | 0.09 s | 1.38 s | 1.47 s |
+| native, the only mode since 2.0.0 | 0.09 s | 1.38 s | 1.47 s |
 | fast mode of 1.x | 3.57 s | 15.67 s | 19.24 s |
-| `MSOAXON_MODE=exact` | 5.80 s | 40.29 s | 46.09 s |
+| exact mode of 1.x | 5.80 s | 40.29 s | 46.09 s |
 
 Native takes the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
 search decision that the settled stop changes.
@@ -968,9 +949,8 @@ search decision that the settled stop changes.
 [Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
 a Rust crate (plan: `docs/design/rust-port.md`; decisions:
 `docs/design/rust-port-decisions.md`). The crate is the primary interface
-and Python is a front end over it (A2); `mode="exact"`, the numpy and scipy
-code, stays the reference until 2.0.0 removes it with the old API names
-(A3, D3a, N1a).
+and Python is a front end over it (A2); the numpy and scipy code of 1.x, `mode="exact"`, was
+the reference until 2.0.0 removed it (A3, D3a, N1a, #321).
 
 **Layout.** `rust/msoaxon-engine` holds the models and everything that runs
 them, with no pyo3 (`cargo tree -p msoaxon-engine` shows none): both
@@ -1005,8 +985,7 @@ for the two-compartment model only (the 45-compartment one stays at 1e-8),
 and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
 reference is `scripts/publish_tables.py`'s native run.
 
-**Survive any integrator** (Python against Python): `tests/test_settled.py`
-(`_dv` against `_rhs`, bit for bit), the step-time prefix checks in
+**Survive any integrator**: the step-time prefix checks in
 `tests/test_analysis.py` and `tests/test_coverage.py` (events must never
 alter the steps), the default-membrane check in `tests/test_somatic.py`,
 and `tests/test_solve.py`.
@@ -1015,20 +994,18 @@ and `tests/test_solve.py`.
 the 28 jpg-grid halvings in `tests/test_coverage.py`, the sine search's
 one-flip budget in `tests/test_analysis.py` (rel 2e-4) and
 `tests/test_scripts.py` (rel 1e-3, one step of its rounding to 10), and
-the somatic table in `tests/test_somatic.py`. The four-digit
+the somatic table in `tests/test_somatic.py`. The
 `passive_step` pins in `tests/test_measure.py` and `tests/test_analysis.py`
-run `mode="exact"`: their response is a microvolt difference of two runs,
-and native's steps move `rin_peak` by about 1e-3, past those digits but not
-the published ones.
+run at `tol=1e-12`, with looser ones at the default: the response is a microvolt
+difference of two runs, and at 1e-8 the solver's steps move `rin_peak` by 1e-3.
 
-**Retire or move** with the exact paths (D3a): the bitwise tests in
-`tests/test_fast.py` compare the Rust right-hand sides with the numpy ones
-through scipy, so they become a right-hand-side-only comparison;
+**Moved** with the exact paths (D3a): the bitwise tests in
+`tests/test_fast.py` compare the Rust right-hand sides with the reference's;
 `tests/test_golden.py`'s exact `t_last ==` holds because native lands on
 `t_end`.
 
-**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays when the
-exact paths go: both models' equations in numpy and a short scipy loop, for the
+**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays now that the
+exact paths are gone: both models' equations in numpy and a short scipy loop, for the
 tests alone. `tests/test_reference.py` compares native mode with it: rates,
 rests, leaks and eigenvalues to the last bit, runs and thresholds within the
 tolerances above. A new model setting is written in both; a test names any
@@ -1087,8 +1064,8 @@ There is no MATLAB here, so nothing was compared run-for-run. What was checked:
 Where the port departs from the MATLAB, and why. Now that the Python is the
 reference these are history; they are not reverted.
 
-- **Solver:** `ode15s` → scipy `solve_ivp(method="BDF")` with the same
-  tolerances, except that the 2-CPT model's 1e-6 became 1e-8 in #108 (2-CPT
+- **Solver:** `ode15s` → diffsol's BDF (scipy's `solve_ivp(method="BDF")` in
+  1.x's exact mode) with the same tolerances, except that the 2-CPT model's 1e-6 became 1e-8 in #108 (2-CPT
   1e-8, `max_step` 0.1; 45-CPT 1e-8, `max_step` 0.1·tEnd,
   ode15s's default). Integration restarts at stimulus on/off times so the solver
   can't step over a narrow EPSG. The 45-CPT model gets a sparse Jacobian
@@ -1245,7 +1222,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   ```
 
   The table is native mode, the default (targets and
-  calibration both). `mode="exact"` gives the same values to the digits shown
+  calibration both). 1.x's `mode="exact"` gave the same values to the digits shown
   except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the
   search within one mode, not the agreement between modes.
@@ -1930,7 +1907,7 @@ than the spike.
   `dataclasses.replace`, `copy` or `pickle` under a key of its own. All three
   modes honour every knob: the numbers the Rust right-hand side already takes from
   Python (`_fast._gating(mem)`) carry them, so `rust/` is unchanged, and
-  `tests/test_fast.py` checks the Rust right-hand side against `_rhs` with
+  `tests/test_fast.py` checks the Rust right-hand side against the reference with
   every knob off its default, each config using its own `mem.morph`.
   `describe()` names them.
 
@@ -2101,7 +2078,7 @@ and any other node to the axon. Two things it does differently, on purpose:
 - **Each event drives its own compartment**, in `two_cpt` too, where `EPSG`
   keeps `TwoCptODE.m`'s soma driving force even for axonal input.
 
-**Rust.** `mode="native"` runs it in the Rust right-hand side
+**Rust.** It runs in the Rust right-hand side
 (`Stim::Events`, #107): the event arrays of `synaptic.event_arrays` are handed
 over once, and each call adds the events' currents per compartment in list
 order, as `np.bincount` does, so the rates are bit-identical to numpy's on
@@ -2392,7 +2369,7 @@ Native mode, 0.9 s wall on 4 vCPUs (provenance below):
 ### Provenance of the #77, #78 and #79 tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
-in native mode, whatever `MSOAXON_MODE` says, and writes
+and writes
 `figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
 record is copied here). It exits with 1 if a script fails. All three ran on 30
 Nov 2026, from a clean tree, on 4 vCPUs, in native mode (the version of that

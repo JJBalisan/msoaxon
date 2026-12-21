@@ -4,10 +4,10 @@
 //! The models themselves are in [`core`] and [`two`], re-exported from the
 //! pyo3-free `msoaxon-engine` crate (`rust/msoaxon-engine`, #28 D4a). This file only converts the numpy
 //! arguments, calls the constructors and wraps the results as the
-//! `MultiRhs` and `TwoCptRhs` classes that scipy's BDF solver calls as
+//! `MultiRhs` and `TwoCptRhs` classes, called as
 //! `f(t, x)`; msoaxon builds one per `mso_axon` or `two_cpt` call. Their
-//! `integrator()` wraps [`integrate`]'s BDF integrator for
-//! `mode="native"`, where Rust runs the whole integration.
+//! `integrator()` wraps [`integrate`]'s BDF integrator,
+//! which runs the whole integration.
 
 pub use msoaxon_engine::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
@@ -649,7 +649,7 @@ impl AnyIntegrator {
 }
 
 /// The process's quiet-prefix cache (`Integrator.quiet_prefix`), one for
-/// every model, as `_solve._QUIET_CACHE` is. Never held during a run or
+/// every model. Never held during a run or
 /// while Python runs, so waiting for it is short, even in a handler.
 static QUIET: LazyLock<Shared<quiet::QuietCache>> = LazyLock::new(Default::default);
 
@@ -666,7 +666,7 @@ fn quiet_cache_clear() -> PyResult<()> {
     Ok(())
 }
 
-/// A diffsol failure on [a, b] as `_solve._segment` raises scipy's:
+/// A diffsol failure on [a, b]:
 /// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
 /// Python's float repr; any other error stays ValueError. A run that a
 /// signal stopped raises what the signal's handler raised.
@@ -722,7 +722,7 @@ type Columns = (
     Vec<f64>,
 );
 
-/// diffsol's BDF over one `MultiRhs` or `TwoCptRhs` (`mode="native"`).
+/// diffsol's BDF over one `MultiRhs` or `TwoCptRhs`.
 ///
 /// diffsol keeps scratch space in `RefCell`s, so the integrator is `Send`
 /// but not `Sync`; the lock makes the class shareable as pyo3 requires.
@@ -739,8 +739,8 @@ impl Integrator {
     /// `_solve.integrate`'s loop in one call: solves the segments between
     /// consecutive `edges` (two or more), the first from y0 and each later
     /// one from the last state of the one before, until edges[-1] or an
-    /// event; see `integrate::Integrator::run_segments`. One segment,
-    /// `[a, b]`, is `_solve._segment`'s.
+    /// event; see `integrate::Integrator::run_segments`. `[a, b]` is
+    /// one segment.
     ///
     /// `spike` is (axon_col, factor) of `_solve.spike_event`, `settled`
     /// (t_off, axon_col, factor * SETTLED_FRACTION) of
@@ -750,7 +750,7 @@ impl Integrator {
     /// dropped; y shaped (len(t), n_states); stopped whether an event fired.
     ///
     /// Raises RuntimeError("integration failed on [a, b]: diffsol: ...")
-    /// for diffsol's failures, as `_solve._segment` does for scipy's;
+    /// for diffsol's failures;
     /// ValueError for bad arguments.
     #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike=None, settled=None))]
     #[allow(clippy::too_many_arguments)]
@@ -938,11 +938,10 @@ impl Integrator {
         found.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }
 
-    /// `_solve._quiet_prefix` in native mode: run_segments(y0, [0, b],
+    /// The stimulus-free start of a run: run_segments(y0, [0, b],
     /// ...) with no events, from the process's quiet-prefix cache
     /// (`QUIET`) when `key` with y0, b and the tolerances is held there,
-    /// else solved and cached. `key` encodes the model settings, as
-    /// `_quiet_prefix`'s `key` does; the floats are keyed by their bits.
+    /// else solved and cached. `key` encodes the model settings; the floats are keyed by their bits.
     #[allow(clippy::too_many_arguments)]
     fn quiet_prefix<'py>(
         &self,

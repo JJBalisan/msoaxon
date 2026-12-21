@@ -392,7 +392,7 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
         _bisect._check_quiet(True)  # what msoaxon_core raises from Rust
 
     monkeypatch.setattr(somatic, "response", response)
-    # native mode's whole-search path raises the same error from Rust
+    # the crate's whole search raises the same error from Rust
     monkeypatch.setattr(
         _dispatch, "search", lambda *a, **k: search if native else None
     )

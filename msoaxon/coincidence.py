@@ -779,12 +779,11 @@ def threshold_curve(
 
 
 @_deprecate.renamed("coincidence.threshold_curve_width")
+@_checks.no_mode
 def half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
-    *,
-    mode: str | None = None,
 ) -> float:
     """Returns the full width at half maximum of the spike-probability curve.
 
@@ -800,10 +799,6 @@ def half_width(
         thresholds: The threshold at each delay.
         margin: How far above the coincident threshold the input is, as
             a fraction.
-        mode: As in mso_axon: native mode (the default) computes it
-            in Rust (msoaxon_core.half_width, the
-            same arithmetic and errors, so the same width to the bit) for
-            a float margin and 1-D inputs; the other modes in numpy.
 
     Returns:
         The width [ms], or nan if the curve does not bracket the level
@@ -819,6 +814,7 @@ def half_width(
             not finite, delays is empty or falls anywhere, or thresholds
             is not one value per delay. Thresholds and margin may be inf.
     """
+    _fast.check_environment()
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -827,9 +823,10 @@ def half_width(
         np.asarray(delays, float),
         np.asarray(thresholds, float),
     )
-    # numpy rounds 1 + margin in a float32 margin's own type: those stay here
-    native = _fast.effective(mode) == "native" and isinstance(margin, float)
-    if native and delays.ndim == thresholds.ndim == 1:
+    # In Rust (the same arithmetic, so the same width to the bit), but for
+    # what it does not take: arrays of more dimensions, and a float32 margin,
+    # for which numpy rounds 1 + margin in its own type.
+    if isinstance(margin, float) and delays.ndim == thresholds.ndim == 1:
         return _fast._ext.half_width(delays, thresholds, margin)
     level = (1 + margin) * thresholds[0]
     above = np.nonzero(thresholds > level)[0]
@@ -1649,12 +1646,9 @@ def _height_key(
     input_node2: int | None = None,
 ) -> tuple[Any, ...]:
     """Names everything that shapes spike_height()'s runs, hashably."""
-    # the mode the runs will use, not the one asked for
-    mode = _fast.effective(model_kw.get("mode"))
-    model_kw = {**model_kw, "mode": mode}
     # a copy, or a cell changed since, may have kept its key (#294)
     contents = [
-        (k, multi._contents(v, jac=mode != "native"))
+        (k, multi._contents(v, jac=False))
         for k, v in model_kw.items()
         if isinstance(v, multi.Morphology | multi.Membrane)
     ]

@@ -1,7 +1,9 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
+import functools
 import math
 import numbers
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -12,6 +14,24 @@ def scalar(value: Any) -> Any:
     if isinstance(value, np.ndarray) and value.ndim == 0:
         return value.item()
     return value
+
+
+def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Refuses 1.x's mode= in fn's keywords, saying what became of it (#321).
+
+    fn's own signature has no mode, so it is one of its keywords only here.
+    """
+
+    @functools.wraps(fn)
+    def checked(*args: Any, **kw: Any) -> Any:
+        if "mode" in kw:
+            raise TypeError(
+                f"mode={kw['mode']!r}: native is the only mode since msoaxon "
+                "2.0.0. Leave mode out (msoaxon 1.x has the other modes)"
+            )
+        return fn(*args, **kw)
+
+    return checked
 
 
 def check_number(**values: Any) -> None:

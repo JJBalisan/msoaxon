@@ -13,7 +13,6 @@ import pytest
 from msoaxon import (
     _bisect,
     _fast,
-    _solve,
     coincidence,
     models,
     multi,
@@ -115,22 +114,21 @@ def test_the_criterion_decides_what_counts_as_an_early_spike():
 @pytest.mark.parametrize("events", [None, synaptic.PairSource()])
 def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     checks, prefixes = [], []
-    check, prefix = _bisect.check_quiet_prefix, _solve._quiet_prefix
+    check, prefix = _bisect.check_quiet_prefix, _fast.Native.quiet_prefix
     monkeypatch.setattr(
         _bisect,
         "check_quiet_prefix",
         lambda *a: (checks.append(a), check(*a))[1],
     )
     monkeypatch.setattr(
-        _solve,
-        "_quiet_prefix",
+        _fast.Native,
+        "quiet_prefix",
         lambda *a: (prefixes.append(1), prefix(*a))[1],
     )
     coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
     assert checks[0][1:] == (10.0, 5.0)
-    if _fast.effective(None) == "native":  # no probe comes back to Python
-        assert len(prefixes) == 1
+    assert len(prefixes) == 1  # no probe comes back to Python
 
 
 @pytest.mark.parametrize("search", ["threshold", "rheobase"])

@@ -37,11 +37,6 @@ pytestmark = pytest.mark.skipif(
 TINY = {"max_step": 0.0005}
 
 
-@pytest.fixture(autouse=True)
-def _native(monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", "native")
-
-
 @contextlib.contextmanager
 def ctrl_c(error=KeyboardInterrupt):
     """Sends SIGINT again and again; its handler raises at the third call."""

@@ -160,22 +160,6 @@ def test_not_rebalanced_both_gates_start_at_msoaxon_ms_literal():
     assert set(x[-45:]) == set(x[6 * 45 : 7 * 45]) == {0.22}
 
 
-@pytest.mark.old_modes
-def test_dv_is_rhs_voltage_block_with_the_slow_gate():
-    rng, s = np.random.default_rng(1), stimulus("EPSGpair")
-    for mem in (membrane(), membrane(**M)):
-        n = mem.morph.n
-        x = np.r_[rng.uniform(-90, 0, n), rng.random((mem.blocks - 1) * n)]
-        d = multi._rhs(0.0, x, "none", None, 1, ALL, mem, mem.morph)
-        dv = multi._dv(0.0, x, "none", None, 1, mem, mem.morph)
-        np.testing.assert_array_equal(dv, d[:n])
-    for extra in TWO.values():
-        P = two.get_params(-68.0, 3, 1, "active-full", **H, **extra)
-        x = np.r_[-60.0, -59.0, rng.random(two.initial_state(P).size - 2)]
-        d = two._rhs(5.1, x, P, "EPSGpair", s)
-        assert two._dv(5.1, x, P, "EPSGpair", s) == list(d[:2])
-
-
 TWO = {"": {}, "M": {"gM1": 20.0}, "KHT2": {"gKHT2": 50.0}}
 
 

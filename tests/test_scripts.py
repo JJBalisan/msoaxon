@@ -17,14 +17,12 @@ import matplotlib.image
 import pytest
 import script_env
 
-from msoaxon import _fast
-
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 # The scripts don't depend on the Python version, so CI runs these on one
-# version only (deselect locally with -m "not slow"), in exact mode (no Rust
-# extension). na_availability's --quick (pooled; no searches where a rest is
-# unsteady, which cost minutes) took 47-56 s wall on 4 workers, 90 CPU-s, with
+# version only (deselect locally with -m "not slow"). na_availability's
+# --quick (pooled; no searches where a rest is unsteady, which cost minutes)
+# took 47-56 s wall on 4 workers, 90 CPU-s, with
 # this machine at a load average of ~215, while its 45-compartment -58 mV rest
 # fired; since #128 every rest is steady and it runs every search (94.5 s
 # wall, Rust extension built, load average ~150).
@@ -172,10 +170,6 @@ def test_somatic_spike_script(tmp_path):
     assert dtx["spikes"][0]["amplitude"] > control["spikes"][0]["amplitude"]
 
 
-@pytest.mark.skipif(
-    not _fast.available(),
-    reason="the train searches (#305) take about 15 minutes in exact mode",
-)
 def test_resonance_script(tmp_path):
     run_script("resonance.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "resonance.json").read_text())

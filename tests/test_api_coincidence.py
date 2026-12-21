@@ -1,14 +1,14 @@
 """The new API's coincidence names (plan row 15b): thresholds and windows.
 
 Each new entry point must return exactly what the old function it wraps
-returns, in native and exact mode, the mode coming from MSOAXON_MODE.
+returns.
 """
 
 import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, _fast, coincidence as co, multi, synaptic
+from msoaxon import Multi, Two, coincidence as co, multi, synaptic
 
 # (cell, model, v0, the old functions' model_kw for it)
 CELLS = {
@@ -19,26 +19,14 @@ CELLS = {
 FAST = {"rel_tol": 1e-2}
 
 
-EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
-
-
-@pytest.fixture(params=["native", EXACT])
-def mode(request, monkeypatch):
-    """As test_api.py's: CI runs the exact half nightly (#228)."""
-    if request.param == "native" and _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    monkeypatch.setenv("MSOAXON_MODE", request.param)
-    return request.param
-
-
-def old_args(name, mode):
+def old_args(name):
     cell, model, v0, kw = CELLS[name]
-    return cell, model, {"v0": v0, "model_kw": {**kw, "mode": mode}}
+    return cell, model, {"v0": v0, "model_kw": kw}
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_thresholds(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_thresholds(name):
+    cell, model, old = old_args(name)
     th = co.threshold(model, 0.1, **old, **FAST)
     assert co.coincident_threshold(cell, 0.1, **FAST) == th
     delays = [0.0, 0.4]
@@ -50,8 +38,8 @@ def test_thresholds(name, mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_window(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_window(name):
+    cell, model, old = old_args(name)
     w = co.window(model, 0.1, **old, delay_tol=1e-2, **FAST)
     new = co.coincidence_window(cell, 0.1, delay_tol=1e-2, **FAST)
     assert isinstance(new, co.Window) and new == w
@@ -62,8 +50,8 @@ def test_window(name, mode):
 
 
 @pytest.mark.parametrize("name", ["two-gC"])
-def test_event_source_windows(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_event_source_windows(name):
+    cell, model, old = old_args(name)
     src = synaptic.PairSource()
     kw = {"events": src, "delay_tol": 0.05, **FAST}
     best = co.best_delay(model, **old, **kw)
@@ -75,8 +63,8 @@ def test_event_source_windows(name, mode):
 
 
 @pytest.mark.parametrize("name", ["two-gC"])
-def test_window_with_inhibition(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_window_with_inhibition(name):
+    cell, model, old = old_args(name)
     kw = {"dt_inh": -0.2, "max_delay": 0.5, "delay_tol": 1e-2, **FAST}
     w = co.window(model, 0.1, **old, **kw)
     new = co.coincidence_window(cell, 0.1, **kw)
@@ -84,10 +72,8 @@ def test_window_with_inhibition(name, mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_spike_height_and_criterion(name, mode, fresh_quiet_cache):
-    cell, model, old = old_args(name, mode)
-    if model == "multi" and mode == "exact":
-        pytest.skip("one exact multi threshold at 1e-3 is slow")
+def test_spike_height_and_criterion(name, fresh_quiet_cache):
+    cell, model, old = old_args(name)
     co._HEIGHTS.clear()
     height = co.spike_height(model, **old)
     assert co.axon_spike_height(cell) == height
@@ -99,12 +85,8 @@ def test_spike_height_and_criterion(name, mode, fresh_quiet_cache):
     assert new == th
 
 
-@pytest.mark.skipif(
-    _fast.effective("native") != "native", reason="exact multi is slow"
-)
 def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     # #219: the second EPSG's site, which only "EPSGbilateral" reads
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     morph = multi.with_dendrites()
     k, k2 = int(morph.lateral[2]), int(morph.medial[2])
     sites = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
@@ -118,12 +100,8 @@ def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     assert co.axon_spike_height(cell, **{**sites, "input_node2": k}) != old
 
 
-@pytest.mark.skipif(
-    _fast.effective("native") != "native", reason="exact multi is slow"
-)
 def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
     # #240: as above for the other names that forward input_node2
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     morph = multi.with_dendrites()
     k, k2 = int(morph.lateral[2]), int(morph.medial[2])
     site = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
@@ -161,9 +139,9 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
     assert p.tolist() == [1.0, 0.0]
 
 
-def test_calibrated_gna2(mode):
+def test_calibrated_gna2():
     kw = {"rel_tol": 1e-2, "samples": 3, "bracket": (20.0, 400.0)}
-    old = co.calibrate_gna2(45.0, 5, model_kw={"mode": mode}, **kw)
+    old = co.calibrate_gna2(45.0, 5, **kw)
     new = co.calibrated_gna2(45.0, Two(node=5), **kw)
     assert isinstance(new, co.GNa2Calibration) and new == old
     with pytest.raises(TypeError, match="needs a Two"):
@@ -176,8 +154,8 @@ def test_calibrated_gna2(mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_spike_probability(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_spike_probability(name):
+    cell, model, old = old_args(name)
     delays = [0.0, 0.2, 0.3, 0.4]
     kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
     p = co.probability_trials(model, delays, 75.0, **old, **kw)
@@ -190,8 +168,8 @@ def test_spike_probability(name, mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_prepulse_thresholds(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_prepulse_thresholds(name):
+    cell, model, old = old_args(name)
     kw = {"pre_dts": (-0.75,), "rel_tol": 1e-2, "workers": 1}
     th0, ths = co.prepulse_thresholds(model, **old, **kw)
     new = co.prepulse_coincident_thresholds(cell, **kw)
@@ -200,8 +178,8 @@ def test_prepulse_thresholds(name, mode):
 
 
 @pytest.mark.parametrize("name", ["two-gC"])
-def test_event_trials(name, mode):
-    cell, model, old = old_args(name, mode)
+def test_event_trials(name):
+    cell, model, old = old_args(name)
     trials = [synaptic.PairSource()(0.0, g) for g in (60.0, 66.0, 70.0, 74.0)]
     hits = co.trial_spikes(model, trials, **old, workers=1)
     assert np.array_equal(co.spiking_trials(cell, trials, workers=1), hits)

@@ -5,7 +5,6 @@
 # (the docstring is argparse's --help text, so the formatter leaves it as is)
 
 import argparse
-import os
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -191,6 +190,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

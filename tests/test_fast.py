@@ -34,8 +34,12 @@ from msoaxon import (
     coincidence,
     constants,
     initiation,
+    measure,
     multi,
+    resonance,
+    somatic,
     synaptic,
+    threshold,
     two,
 )
 
@@ -578,48 +582,95 @@ def test_no_shared_constant_literal_outside_consts():
     assert not found, "\n".join(found)
 
 
-# --- mode resolution ---------------------------------------------------------
+# --- the mode= argument and MSOAXON_MODE of msoaxon 1.x ----------------------
+
+STEP = ("step", 5.0, 5.5, 100.0, 3, "active-full", 6.0, -68.0, 1)
+CELL_KW = {"rel_tol": 1e-2}
+ONE_SPIKE = (np.array([0.0, 1.0]), np.zeros((2, 315)))
+# every function of 1.x that took mode=, itself or through its model keywords
+TAKES_MODE = {
+    "mso_axon": lambda **kw: multi.mso_axon(*STEP, **kw),
+    "two_cpt": lambda **kw: two.two_cpt(*STEP, **kw),
+    "run_model": lambda **kw: _dispatch.run_model(
+        "two", *STEP[:4], 3, 6.0, -68.0, 1, **kw
+    ),
+    "half_width": lambda **kw: coincidence.half_width(
+        [0.0, 0.4], [50.0, 60.0], 0.1, **kw
+    ),
+    "find_spikes": lambda **kw: initiation.find_spikes(*ONE_SPIKE, **kw),
+    "sustained_input": lambda **kw: initiation.sustained_input(t_end=1.0, **kw),
+    "passive_step": lambda **kw: measure.passive_step("two", n_grid=2001, **kw),
+    "train_rin": lambda **kw: measure.train_rin("two", n=1, **kw),
+    "response": lambda **kw: somatic.response("two", 100.0, model_kw=kw),
+    "rheobase": lambda **kw: somatic.rheobase("two", model_kw=kw),
+    "spike_amplitude": lambda **kw: somatic.spike_amplitude(
+        "two", 6000.0, model_kw=kw
+    ),
+    "threshold": lambda **kw: coincidence.threshold("two", 0.0, model_kw=kw),
+    "window": lambda **kw: coincidence.window("two", 0.1, model_kw=kw),
+    "spike_height": lambda **kw: coincidence.spike_height("two", model_kw=kw),
+    "probability_trials": lambda **kw: coincidence.probability_trials(
+        "two", [0.0], 60.0, n_trials=2, workers=1, model_kw=kw
+    ),
+    "calibrate_gna2": lambda **kw: coincidence.calibrate_gna2(
+        45.0, 5, model_kw=kw
+    ),
+    "impedance": lambda **kw: resonance.impedance("two", 500.0, model_kw=kw),
+    "binary_search": lambda **kw: threshold.binary_search(
+        "EPSGpair", 1, 3, 10.0, 10.0, workers=1, model_kw=kw
+    ),
+}
 
 
-@pytest.fixture
-def no_env(monkeypatch):
-    monkeypatch.delenv(_fast.MODE_ENV, raising=False)
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.parametrize("mode", ["exact", "fast", "native", None])
+@pytest.mark.parametrize("name", TAKES_MODE)
+def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
+    message = (
+        f"mode={mode!r}: native is the only mode since msoaxon 2.0.0. Leave "
+        "mode out (msoaxon 1.x has the other modes)"
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+        TAKES_MODE[name](mode=mode)
 
 
-@pytest.fixture
-def fake_ext(monkeypatch, no_env):
-    """Pretends the extension is installed; its RHS is multi._rhs.
-
-    Records ("native", stim_type) per build, ("two native", stim_type) for
-    two_cpt's (whose RHS is two._rhs); a fake native RHS has no
-    `segment`, so scipy integrates it.
-    """
-    built = []
-
-    def build(stim_type, s, input_node, active, mem, morph, input_node2=None):
-        built.append(("native", stim_type))
-        return lambda t, x: multi._rhs(
-            t, x, stim_type, s, input_node, active, mem, morph, input_node2
-        )
-
-    def build_two(stim_type, s, params):
-        built.append(("two native", stim_type))
-        return lambda t, x: np.array(two._rhs(t, x, params, stim_type, s))
-
-    monkeypatch.setattr(_fast, "_ext", object())
-    monkeypatch.setattr(_fast, "build_native", build)
-    monkeypatch.setattr(_fast, "build_two_native", build_two)
-    # two_cpt's check of its rest builds no port of the fake extension
-    monkeypatch.setattr(_fast, "quiet_two", lambda params, mode=None: None)
-    monkeypatch.setattr(two, "_STABILITY", {})
-    return built
+# what reaches the crate by itself: a model's run, its rest, and the readouts
+READS_MODE = {
+    "run multi": lambda: msoaxon.run(Multi(), *STEP[:4], 6.0),
+    "run two": lambda: msoaxon.run(Two(), *STEP[:4], 6.0),
+    "a rebalanced rest": lambda: multi.membrane(-57.5, rebalance_rest=True),
+    "a search": lambda: coincidence.coincident_threshold(Two(), **CELL_KW),
+    "a half-width": lambda: coincidence.threshold_curve_width(
+        [0.0, 0.4], [50.0, 60.0], 0.1
+    ),
+    "a readout": lambda: initiation.spike_sites(*ONE_SPIKE),
+    "a pool": lambda: _parallel.process_pool(1),
+}
 
 
-@pytest.mark.parametrize("env", [None, ""])
+@pytest.mark.parametrize("value", ["exact", "fast", "turbo"])
+@pytest.mark.parametrize("name", READS_MODE)
+def test_an_old_mode_in_the_environment_is_an_error(name, value, monkeypatch):
+    monkeypatch.setenv(_fast.MODE_ENV, value)
+    message = (
+        f"MSOAXON_MODE={value}: native is the only mode since msoaxon 2.0.0. "
+        "Unset MSOAXON_MODE"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}"):
+        READS_MODE[name]()
+
+
+@pytest.mark.parametrize("value", ["", "native"])
+def test_the_environment_may_still_ask_for_native(value, monkeypatch):
+    want = READS_MODE["run two"]()
+    monkeypatch.setenv(_fast.MODE_ENV, value)
+    np.testing.assert_array_equal(READS_MODE["run two"]()[1], want[1])
+
+
 @pytest.mark.parametrize("stim", ["EPSGpair", "Events"])
 @pytest.mark.parametrize("model", ["multi", "two"])
 def test_a_default_run_and_its_quiet_prefix_are_native(
-    model, stim, env, monkeypatch, no_env, fresh_quiet_cache
+    model, stim, monkeypatch, fresh_quiet_cache
 ):
     # the prefix is a run without the input, shared by the runs that follow
     name = "build_native" if model == "multi" else "build_two_native"
@@ -630,50 +681,11 @@ def test_a_default_run_and_its_quiet_prefix_are_native(
         return build(stim_type, *args, **kw)
 
     monkeypatch.setattr(_fast, name, spy)
-    if env is not None:
-        monkeypatch.setenv(_fast.MODE_ENV, env)
     events = (synaptic.Event(5.0, 1, 30.0),)
     syn = synaptic.SynParams(t_end=8, events=events)
     run = multi.mso_axon if model == "multi" else two.two_cpt
     run(stim, 5, 5.1, 1.0, 3, "active-full", 8, -68.0, 1, syn)
     assert built == [stim, "none"]
-
-
-@pytest.mark.old_modes
-def test_default_is_native_when_installed(fake_ext):
-    assert _fast.effective(None) == "native"
-    multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
-    # run and quiet prefix
-    assert fake_ext == [("native", "EPSGpair"), ("native", "none")]
-
-
-@pytest.mark.old_modes
-def test_env_overrides_the_default_not_the_argument(fake_ext, monkeypatch):
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    assert _fast.effective(None) == "exact"
-    assert _fast.effective("native") == "native"  # explicit wins
-    multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
-    assert fake_ext == []
-    monkeypatch.setenv(_fast.MODE_ENV, "")  # empty means unset
-    assert _fast.effective(None) == "native"
-
-
-def test_unknown_modes_are_rejected(monkeypatch, no_env):
-    with pytest.raises(ValueError, match="mode must be"):
-        multi.mso_axon(
-            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, mode="rust"
-        )
-    monkeypatch.setenv(_fast.MODE_ENV, "turbo")
-    with pytest.raises(ValueError, match="turbo"):
-        _fast.effective(None)
-
-
-def test_fast_mode_says_that_it_is_gone(monkeypatch, no_env):
-    with pytest.raises(ValueError, match='^mode="fast": msoaxon 2.0.0 removed'):
-        multi.mso_axon(*EPSG8, mode="fast")
-    monkeypatch.setenv(_fast.MODE_ENV, "fast")
-    with pytest.raises(ValueError, match='^MSOAXON_MODE="fast": .* unset MSO'):
-        two.two_cpt(*EPSG8)
 
 
 def test_the_drift_warning_says_that_it_is_gone():
@@ -691,57 +703,6 @@ def test_ramp_needs_stop_after_start_before_any_dispatch(stim, stop):
         multi.mso_axon(stim, 5.0, stop, 30, 3, "active-full", 8, -68.0, 1)
     with pytest.raises(ValueError, match="ramp needs stop > start"):
         two.two_cpt(stim, 5.0, stop, 30, 3, "active-full", 8, -68.0, 1)
-
-
-@pytest.mark.old_modes
-def test_mode_is_part_of_the_quiet_cache_key(fake_ext, fresh_quiet_cache):
-    for mode in ("exact", "native"):
-        multi.mso_axon(
-            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, mode=mode
-        )
-    modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
-    assert modes == ["exact", "native"]
-
-
-@pytest.mark.old_modes
-def test_run_model_passes_mode_to_both_models(fake_ext):
-    args = ("EPSGpair", 5, 5.1, 30, 3, 8, -68.0, 1)
-    _dispatch.run_model("multi", *args, mode="native")
-    assert fake_ext == [("native", "EPSGpair"), ("native", "none")]
-    _dispatch.run_model("multi", *args, mode="exact")
-    _dispatch.run_model("two", *args, mode="exact")
-    assert len(fake_ext) == 2
-    _dispatch.run_model("two", *args, mode="native")
-    assert fake_ext[2:] == [
-        ("two native", "EPSGpair"),
-        ("two native", "none"),
-    ]
-
-
-@pytest.mark.old_modes
-def test_two_cpt_default_is_native_unless_the_env_asks(fake_ext, monkeypatch):
-    args = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
-    monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-    two.two_cpt(*args)
-    assert fake_ext == [("two native", "EPSGpair"), ("two native", "none")]
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    two.two_cpt(*args)
-    assert len(fake_ext) == 2
-
-
-@pytest.mark.old_modes
-def test_pool_workers_inherit_the_mode_env(monkeypatch, no_env):
-    # a forkserver worker forks from a server that keeps the environment it
-    # started with; the pool initializer hands it the parent's
-    ctx = multiprocessing.get_context("forkserver")
-    monkeypatch.setattr(_parallel, "pool_context", lambda: ctx)
-    for mode in (None, "exact", None):
-        if mode is None:
-            monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-        else:
-            monkeypatch.setenv(_fast.MODE_ENV, mode)
-        with _parallel.process_pool(1) as pool:
-            assert pool.submit(_fast.requested).result() == mode
 
 
 @pytest.mark.skipif(
@@ -768,88 +729,16 @@ def test_epsg_constants_follow_synaptic():
     )
 
 
-# --- coincidence.spike_height's cache ----------------------------------------
-
-
-@pytest.fixture
-def fake_runs(monkeypatch):
-    """Fakes _dispatch: threshold 40, height 30; counts the height runs."""
-    runs = []
-
-    def response(model, stim, start, stop, amp, *args, factor, **kw):
-        if amp >= 40.0:
-            return True, factor
-        return False, factor * min(amp / 40.0, 0.999) ** 6
-
-    def run_model(*args, **kw):
-        if kw.get("_decide") == "search":  # no Rust search: probe response
-            return None
-        runs.append(kw.get("mode"))
-        return np.array([0.0, 20.0]), np.array([[0.0, 0.0], [0.0, 30.0]])
-
-    monkeypatch.setattr(_dispatch, "response", response)
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
-    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
-    return runs
-
-
-@pytest.mark.old_modes
-def test_spike_height_cache_keys_the_resolved_mode(
-    fake_ext, fake_runs, monkeypatch
-):
-    # unset, the mode resolves to "native" here (fake extension); once
-    # MSOAXON_MODE=exact it resolves to "exact", so the cached native
-    # height must not serve it
-    assert coincidence.spike_height("multi", node=2) == 30.0
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    assert coincidence.spike_height("multi", node=2) == 30.0
-    assert len(fake_runs) == 2
-    # an explicit mode="exact" is the same configuration: a hit
-    coincidence.spike_height("multi", node=2, model_kw={"mode": "exact"})
-    assert len(fake_runs) == 2
-    monkeypatch.delenv(_fast.MODE_ENV)
-    coincidence.spike_height("multi", node=2, model_kw={"mode": "native"})
-    assert len(fake_runs) == 2  # the first, unset-mode entry
-
-
-# --- the native mode ----------------------------------------------------------
+# --- a run on the crate ------------------------------------------------------
 
 EPSG8 = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
 SPIKING = ("EPSGpair", 5, 5.1, 100, 3, "active-full", 20, -68.0, 1)
 
 
-@pytest.mark.old_modes
-def test_segment_without_a_segment_method_is_scipy():
-    calls = []
-
-    def rhs(t, x):
-        calls.append(t)
-        return -x
-
-    t, y, stopped = _solve._segment(
-        rhs, 0.0, 1.0, np.ones(2), 1e-8, 1e-8, 0.1, None
-    )
-    assert calls and not stopped and t[-1] == 1.0
-    assert y.shape == (2, len(t))
-
-
-def test_segment_hands_off_to_a_segment_method():
-    class Fake:
-        def segment(self, *args):
-            self.args = args
-            return "t", "y", True
-
-    fake = Fake()
-    out = _solve._segment(fake, 0.0, 1.0, "y0", 1e-8, 1e-9, 0.1, "jac", "ev")
-    assert out == ("t", "y", True)
-    assert fake.args == (0.0, 1.0, "y0", 1e-8, 1e-9, 0.1, "ev")
-
-
 def test_events_carry_their_spec():
-    assert _solve.spike_event(2, 20.0).spec == ("spike", 2, 20.0)
-    dv = lambda t, x: x  # noqa: E731
-    spec = _solve.settled_event(dv, 7.5, 2, 20.0).spec
-    assert spec == ("settled", 7.5, 2, 20.0 * _solve.SETTLED_FRACTION)
+    assert _solve.spike_event(2, 20.0) == (2, 20.0)
+    half = 20.0 * _solve.SETTLED_FRACTION
+    assert _solve.settled_event(7.5, 2, 20.0) == (7.5, 2, half)
 
 
 def _native_rhs(stim="EPSGpair", amp=30.0, t_end=8.0):
@@ -889,21 +778,13 @@ def test_native_rejects_an_event_it_cannot_run():
         native.segment(0.0, 1.0, y0, 1e-8, 1e-8, 0.8, [lambda t, x: 1.0])
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        pytest.param("exact", marks=pytest.mark.old_modes),
-        "native",
-    ],
-)
-def test_a_solver_failure_is_a_runtime_error(mode):
-    # an EPSG pair of 1e30 nS: scipy's step size underflows, diffsol's too
+def test_a_solver_failure_is_a_runtime_error():
+    # an EPSG pair of 1e30 nS: diffsol's step size underflows
     with pytest.raises(RuntimeError, match=r"integration failed on \[5") as e:
-        multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:], mode=mode)
-    if mode == "native":
-        # diffsol's own message, kept; Rust's run_segments raises it, with
-        # the segment's ends as floats
-        assert "diffsol: " in str(e.value) and "[5.0, 5.1]" in str(e.value)
+        multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:])
+    # diffsol's own message, kept; Rust's run_segments raises it, with the
+    # segment's ends as floats
+    assert "diffsol: " in str(e.value) and "[5.0, 5.1]" in str(e.value)
 
 
 def test_native_argument_errors_stay_value_errors():
@@ -1093,21 +974,6 @@ def test_twos_voltage_derivatives_are_the_references():
                 np.testing.assert_allclose(got, want, rtol=1e-12)
 
 
-@pytest.mark.old_modes
-def test_rust_two_rhs_matches_numpy_dv():
-    # the settled stop slices the Rust RHS where exact mode calls two._dv
-    (P, stim, s), times = two_setup("EPSGpair", "default", 3)
-    fast = _fast._build_two(stim, s, P)
-    for t in times:
-        for x in two_states(np.random.default_rng(5), 3):
-            want = np.array(two._dv(float(t), x, P, stim, s))
-            got = fast(float(t), x)[:2]
-            if BITWISE:
-                np.testing.assert_array_equal(got, want)
-            else:
-                np.testing.assert_allclose(got, want, rtol=1e-12)
-
-
 def test_rust_two_rhs_rejects_a_wrong_state_or_parameter():
     (P, stim, s), _ = two_setup("EPSG", "default", 1)
     fast = _fast._build_two(stim, s, P)
@@ -1239,15 +1105,6 @@ def test_two_build_refuses_a_sine_without_a_frequency(monkeypatch):
     monkeypatch.setattr(_fast, "_ext", FakeTwoExt())
     with pytest.raises(TypeError, match="SynParams.f"):
         _fast._build_two("sine", s, two.get_params(-68.0, 3, 1, "active-full"))
-
-
-@pytest.mark.old_modes
-def test_two_quiet_cache_key_has_the_mode(fresh_quiet_cache):
-    for mode in ("exact", "native"):
-        two.two_cpt(*EPSG8, mode=mode)
-    modes = [k[0][-1] for k in _solve._QUIET_CACHE]
-    assert modes == ["exact"]  # native's is cached in Rust
-    assert _fast._ext.quiet_cache_len() == 1
 
 
 class _OldIntegrator:

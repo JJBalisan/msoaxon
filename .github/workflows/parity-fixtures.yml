@@ -1,8 +1,10 @@
 name: parity fixtures
 
 # The #28 port's reference fixtures (docs/design/rust-port.md, section 3;
-# Q4): scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set: P1 from
-# the model in tests/reference, P2 to P4 in mode="exact". This job is the only place they are generated. Its artifact,
+# Q4): scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set. It makes
+# P1 again, from the model in tests/reference, and leaves P2 to P4 as they are
+# committed: they came from the exact mode of msoaxon 1.x (#321). This job is
+# the only place where P1 is generated. Its artifact,
 # parity_fixtures.json, is committed as tests/parity_fixtures.json by hand;
 # the job itself never pushes.
 #
@@ -49,11 +51,10 @@ jobs:
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
-      # scripts/parity.py sets exact mode itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
-      - run: uv run scripts/parity.py --out parity_fixtures.json
+      - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -67,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parity-fixtures
-          path: parity_fixtures.json
+          path: tests/parity_fixtures.json
           if-no-files-found: error
 
   compare:
@@ -92,16 +93,15 @@ jobs:
         with:
           save-cache: false
           python-version: "3.13"
-      # scripts/parity.py sets exact mode itself
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
-      - run: uv run scripts/parity.py --out parity_fixtures.json
+      - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: parity-review-only
-          path: parity_fixtures.json
+          path: tests/parity_fixtures.json
           if-no-files-found: error

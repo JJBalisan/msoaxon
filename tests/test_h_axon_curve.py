@@ -171,7 +171,7 @@ def test_the_stability_check_sees_it(monkeypatch):
     """The same axon curve as the soma's is the same rest; another is not."""
 
     def worst(**kw):
-        return two._leading_eigenvalue(params(**kw), STIM)
+        return two._leading_eigenvalue(params(**kw))
 
     assert worst(**SOMA, ih_axon_curve=(-65.7, 8.7)) == worst(**SOMA)
     assert worst(**SOMA, ih_axon_curve=(-90.0, 2.0), gh=70.0) != worst(

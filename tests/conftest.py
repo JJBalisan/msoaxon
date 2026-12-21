@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import _fast, _solve, multi, two
+from msoaxon import _solve
 
 if sys.platform == "win32":
     import winreg
@@ -25,7 +25,6 @@ IN_SOURCE_PACKAGE = (pathlib.Path(__file__).parents[1] / "PKG-INFO").exists()
 # spawn path.
 NO_FORKSERVER_ON_WINDOWS = {
     "tests/test_analysis.py::test_pools_never_fork",
-    "tests/test_fast.py::test_pool_workers_inherit_the_mode_env",
 }
 
 
@@ -95,28 +94,12 @@ def pytest_sessionstart(session):
     )
 
 
-def pytest_addoption(parser):
-    """Adds --skip-exact-equivalence, which CI sets outside nightly runs.
-
-    An option and not `-m`: a second -m would replace the jobs' own.
-    """
-    parser.addoption(
-        "--skip-exact-equivalence",
-        action="store_true",
-        help="leave out the tests marked exact_equivalence (#228)",
-    )
-
-
-def pytest_collection_modifyitems(config, items):
-    """Drops what --skip-exact-equivalence leaves out, skips what cannot run.
+def pytest_collection_modifyitems(items):
+    """Skips what cannot run.
 
     That is, the tests marked `repository` in an unpacked source package, and
     those that need a forkserver context on Windows.
     """
-    if config.getoption("--skip-exact-equivalence"):
-        marked = [i for i in items if i.get_closest_marker("exact_equivalence")]
-        config.hook.pytest_deselected(items=marked)
-        items[:] = [i for i in items if i not in marked]
     if IN_SOURCE_PACKAGE:
         for item in items:
             if marker := item.get_closest_marker("repository"):
@@ -128,44 +111,6 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.nodeid in NO_FORKSERVER_ON_WINDOWS:
             item.add_marker(skip)
-
-
-@pytest.fixture(autouse=True)
-def _only_native_mode(request, monkeypatch):
-    """Fails a test that uses exact mode without saying so (#321).
-
-    The marker old_modes, or exact_equivalence, says so. Such tests are
-    deleted with the mode; every other test has to work without it. It sees a
-    run asked for in the mode, its equations, and scipy's
-    solver in _solve, which integrates any right-hand side but the crate's.
-    Not seen: what a module does when it is imported, and other processes.
-    Off where the environment sets the mode, as some CI jobs do.
-    """
-    if (
-        os.environ.get(_fast.MODE_ENV) == "exact"  # some CI jobs
-        or request.node.get_closest_marker("old_modes")
-        or request.node.get_closest_marker("exact_equivalence")
-    ):
-        return
-    real = _fast.requested
-
-    def requested(mode=None):
-        got = real(mode)
-        if got == "exact":
-            pytest.fail("uses exact mode without the marker old_modes (#321)")
-        return got
-
-    def equations(*args, **kw):
-        pytest.fail("uses exact mode's equations without old_modes (#321)")
-
-    def scipys():
-        pytest.fail("uses _solve's scipy solver without old_modes (#321)")
-
-    monkeypatch.setattr(_fast, "requested", requested)
-    monkeypatch.setattr(_solve, "_bdf", scipys)
-    for model in (multi, two):
-        monkeypatch.setattr(model, "_rhs", equations)
-        monkeypatch.setattr(model, "_dv", equations)
 
 
 @pytest.fixture
@@ -188,12 +133,3 @@ def load_script():
         return module
 
     return load
-
-
-@pytest.fixture
-def native(monkeypatch):
-    """Runs the test in native mode, which 2.0.0 keeps (exact mode goes).
-
-    The default, but some CI jobs set MSOAXON_MODE=exact.
-    """
-    monkeypatch.setenv("MSOAXON_MODE", "native")

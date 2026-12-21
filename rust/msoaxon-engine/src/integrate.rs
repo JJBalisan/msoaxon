@@ -1,11 +1,10 @@
-//! The BDF integrator of `mode="native"`: diffsol 0.18 over [`MultiRhs`]
+//! The BDF integrator: diffsol 0.18 over [`MultiRhs`]
 //! or [`TwoCptRhs`] (any [`Model`]).
 //!
 //! Plain Rust, no pyo3. [`Integrator`] is built once per right-hand side
 //! (the Jacobian pattern, where its analytic values go, and the diffsol
 //! problem) and [`Integrator::run`] then solves one segment of
-//! `_solve.integrate`, the
-//! job `_solve._segment` gives scipy's BDF in the other modes: from a fresh
+//! `_solve.integrate`: from a fresh
 //! state at the segment start, every accepted step recorded, stopped by the
 //! two terminal events of `_solve` (`spike_event`, `settled_event`).
 //!
@@ -1004,7 +1003,7 @@ impl<R: Model> Integrator<R> {
             y: y0.to_vec(),
             stopped: false,
         };
-        // a fresh state at (t0, y0): `_segment`'s re-initialisation
+        // a fresh state at (t0, y0): every segment starts anew
         let mut state = BdfState::new_without_initialise(problem).map_err(err)?;
         {
             let mut s = state.as_mut();

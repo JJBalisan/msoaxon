@@ -1,7 +1,7 @@
 """The new API's first part (plan row 15b): model objects and new names.
 
 Each new entry point must return exactly what the old function it wraps
-returns, in native and exact mode, the mode coming from MSOAXON_MODE.
+returns.
 """
 
 import dataclasses
@@ -11,7 +11,7 @@ import pickle
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _fast, measure, multi, run, somatic, two
+from msoaxon import Multi, Two, measure, multi, run, somatic, two
 
 SCOTT = {"soma_na_vhalf": -77.0, "rebalance_rest": True}
 # (cell, model, v0, the old functions' model_kw for it)
@@ -33,22 +33,6 @@ CELLS = {
 }
 
 
-EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
-
-
-@pytest.fixture(params=["native", EXACT])
-def mode(request, monkeypatch):
-    """Sets MSOAXON_MODE; the old functions get the same mode= explicitly.
-
-    CI runs the exact half nightly: both names then run the pure-Python
-    model. test_forwarding.py checks the names without a run (#228).
-    """
-    if request.param == "native" and _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    monkeypatch.setenv("MSOAXON_MODE", request.param)
-    return request.param
-
-
 def same(new, old):
     """new == old field by field, arrays by np.array_equal."""
     assert new._fields == tuple(old)
@@ -61,9 +45,8 @@ def same(new, old):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_somatic(name, mode):
+def test_somatic(name):
     cell, model, v0, kw = CELLS[name]
-    kw = {**kw, "mode": mode}
     rb = somatic.rheobase(model, v0=v0, model_kw=kw)
     assert somatic.rheobase_current(cell) == rb
     if name == "two":
@@ -77,12 +60,12 @@ def test_somatic(name, mode):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_measure(name, mode):
+def test_measure(name):
     cell, model, v0, kw = CELLS[name]
-    old = measure.passive_step(model, v0, n_grid=2001, mode=mode, **kw)
+    old = measure.passive_step(model, v0, n_grid=2001, **kw)
     same(measure.passive_response(cell, n_grid=2001), old)
     if name == "two":  # node is the compartment two stands for
-        old = measure.passive_step(model, n_grid=2001, node=5, mode=mode)
+        old = measure.passive_step(model, n_grid=2001, node=5)
         same(measure.passive_response(Two(node=5), n_grid=2001), old)
 
 
@@ -93,17 +76,6 @@ def test_tol_replaces_the_module_global(load_script):
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)
     same(measure.passive_response(Multi(tol=1e-11), n_grid=2001), old)
     assert measure.passive_response(Multi(), n_grid=2001) != tuple(old.values())
-
-
-@pytest.mark.old_modes
-def test_exact_env_routes_to_the_reference(monkeypatch):
-    if _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    exact = measure.passive_step("multi", n_grid=2001, mode="exact")
-    native = measure.passive_step("multi", n_grid=2001, mode="native")
-    assert exact != native  # rin_peak 4.7621 against 4.7567 at 1e-8
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
-    same(measure.passive_response(Multi(), n_grid=2001), exact)
 
 
 def test_defaults_are_todays():

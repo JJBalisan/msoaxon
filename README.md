@@ -66,13 +66,12 @@ wheel or source package of the same release:
 `uv pip install --no-sources . path/to/msoaxon_core-...`.
 
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
-`import msoaxon` fails and says how to repair that. Runs use native mode by
-default: the whole integration is in Rust. The threshold searches of
-`scripts/benchmark_search.py` then take 1.5 s instead of 46 s (PYTHON.md has the
-table). `MSOAXON_MODE=exact` runs the numpy reference instead. The two agree
-closely, but not digit for digit: PYTHON.md gives the limits, the measured
-differences and the exceptions under "Native mode". How to choose a mode is
-under "Fast mode" there, and so is how to install without cargo: check out a
+`import msoaxon` fails and says how to repair that. The whole integration is in
+Rust ("native mode", the only one since 2.0.0). The threshold searches of
+`scripts/benchmark_search.py` take 1.5 s, against 46 s in the numpy and scipy
+code of 1.x (PYTHON.md has the table). The two agree closely, but not digit for
+digit: PYTHON.md gives the limits, the measured differences and the exceptions
+under "Native mode". Under "Fast mode" there is how to install without cargo: check out a
 release's tag and install the prebuilt wheel of the same release.
 
 | Script | Produces |

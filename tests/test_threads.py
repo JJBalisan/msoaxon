@@ -57,7 +57,7 @@ def _height(i):
 
 def _two_rest(i):
     P = two.get_params(-68.0 + i, 3, 1, "active-full")
-    return two._warn_if_unstable(P, None, 3, -68.0 + i)
+    return two._warn_if_unstable(P, 3, -68.0 + i)
 
 
 def _mem(i, tag="same"):
@@ -74,18 +74,12 @@ def _jac(i):
     return multi.jac_sparsity(multi.LUMPED, mem).shape
 
 
-def _quiet(i):
-    y0 = np.array([float(i)])
-    return _solve._quiet_prefix(None, "key", 1.0, y0, 1e-3, 1e-3, 1.0, None)
-
-
 # the cache, how many entries it takes, and a use of it that stores one
 CACHES = {
     "heights": (coincidence, "_HEIGHTS", 256, _height),
     "two": (two, "_STABILITY", 64, _two_rest),
     "multi": (multi, "_STABILITY", 64, _multi_rest),
     "jac": (multi, "_M_JAC", 64, _jac),
-    "quiet": (_solve, "_QUIET_CACHE", 64, _quiet),
 }
 
 
@@ -99,7 +93,6 @@ def cheap(monkeypatch):
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
     monkeypatch.setattr(multi, "_contents", lambda mem, jac: (mem.tag,))
-    monkeypatch.setattr(_solve, "_segment", lambda *a: (t, x, None))
 
 
 @pytest.mark.parametrize("name", CACHES)
@@ -250,7 +243,7 @@ def test_a_calibration_leaves_other_threads_their_warnings(unstable):
     def other():
         P = two.get_params(-68.0, 3, 1, "active-full")
         with pytest.raises(_common.UnstableRestWarning):
-            two._warn_if_unstable(P, None, 3, -68.0)
+            two._warn_if_unstable(P, 3, -68.0)
         seen.append(True)
 
     def once():

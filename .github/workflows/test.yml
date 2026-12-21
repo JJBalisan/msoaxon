@@ -7,14 +7,12 @@ on:
   # nightly.yml runs all of it
   workflow_call:
 
-# the new API's exact-mode equivalence tests run every pure-Python model
-# twice: only nightly.yml runs them (#228; tests/test_forwarding.py stands in).
-# Every job also lists its longest tests
 env:
   # a part of rust-cache's key, so the same in every job that shares the cache:
   # smaller debug builds in it; backtraces keep their line numbers
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  PYTEST_ADDOPTS: --durations=25 ${{ contains(fromJSON('["pull_request", "push"]'), github.event_name) && '--skip-exact-equivalence' || '' }}
+  # every job lists its longest tests
+  PYTEST_ADDOPTS: --durations=25
 
 # CI only reads the code; keep the token read-only even though the repo
 # default is write and the actions are pinned to moving tags.
@@ -38,8 +36,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 # msoaxon needs its Rust extension since #321, so every job that runs it builds
-# it. The jobs pytest, pytest-slow, pytest-macos and pytest-windows had none
-# before; they run the suite in exact mode (MSOAXON_MODE) until that mode goes.
+# it. The jobs pytest, pytest-macos and pytest-windows had none before; they ran
+# the suite in exact mode, and repeat pytest-fast now that it is gone.
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -112,7 +110,6 @@ jobs:
       - run: uv run pytest -q -m "not slow" --junitxml=junit.xml ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact
       # no test of this job may take over 30 s (#230). One version is enough
       - if: matrix.python-version == '3.13'
         run: uv run python tests/check_durations.py junit.xml
@@ -159,7 +156,6 @@ jobs:
       - run: uv run pytest -q --cov --cov-report=term -m slow -k "${{ matrix.half == 2 && 'not ' || '' }}(test_scripts and not (kv7 or phase0))"
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-slow-${{ matrix.half }}
@@ -174,8 +170,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mac == 'true'
     runs-on: macos-26
-    # 25 as for pytest (3.x): the exact-mode tests of the new API names
-    # (15b) took the Windows run past 10 minutes
+    # 25 as for pytest (3.x)
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,14 +194,12 @@ jobs:
       - run: uv run pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact
 
   # the Windows wheel ships, so run the suite where the pool workers spawn.
   # The slow script tests are Python-version- and OS-independent, so skip them
   pytest-windows:
     runs-on: windows-2025-vs2026
-    # 25 as for pytest (3.x): the exact-mode tests of the new API names
-    # (15b) took the Windows run past 10 minutes
+    # 25 as for pytest (3.x)
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,7 +223,6 @@ jobs:
       - run: uv run pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact
 
   # Do the Macs run? On main, nightly and by hand always: pytest-macos and both
   # Macs of pytest-fast. On a pull request only if it changes what can act
@@ -283,9 +275,8 @@ jobs:
               {"os": "macos-15-intel", "timeout": 35, "lint": false, "pytest-args": "-m \"not slow\""}
             ]
 
-  # the Rust extension (rust/): lint the crate, build it, and run the suite in
-  # the default mode, native.
-  # Windows and linux-aarch64 are here so native mode has run on every wheel
+  # the Rust extension (rust/): lint the crate, build it, and run the suite.
+  # Windows and linux-aarch64 are here so the suite has run on every wheel
   # target (#106); so are the two Macs, where `changes` asks for them. fmt
   # and clippy do not depend on the platform, so only the first two entries run
   # them.
@@ -365,7 +356,7 @@ jobs:
       - name: The Rust builds are done
         shell: bash
         run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
-      # one threshold search in both modes, for the summary
+      # one threshold search, for the summary
       - name: Smoke test
         shell: bash  # Windows defaults to pwsh
         run: |
@@ -375,7 +366,7 @@ jobs:
           SCRIPT: |
             from msoaxon import _fast, coincidence
             assert _fast.available()
-            th = {m: coincidence.threshold("multi", 0.1, model_kw={"mode": m}) for m in _fast.MODES}
+            th = coincidence.threshold("multi", 0.1)
             print(f"threshold(delay 0.1) {th}")
       # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
       # would rename this job's check)
@@ -397,9 +388,8 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
-          uv run pytest tests/test_reference.py -n 0 -rA -k identical \
-            -m "not exact_equivalence" | tee identical.txt
-          grep -q "^PASSED .*test_rates_are_identical.native" identical.txt
+          uv run pytest tests/test_reference.py -n 0 -rA -k identical | tee identical.txt
+          grep -q "^PASSED .*test_rates_are_identical" identical.txt
           ! grep "^SKIPPED" identical.txt
         env:
           NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
@@ -412,9 +402,8 @@ jobs:
           uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
           grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
 
-  # the coverage gate: the exact-mode runs (pytest, 3.14, and pytest-slow) and
-  # the native run (pytest-fast, ubuntu-24.04) cover different lines, so
-  # the 95% gate applies to their combined data. All four and this job are on
+  # the coverage gate: the suite (pytest, 3.14, and pytest-fast, ubuntu-24.04)
+  # and the scripts (pytest-slow) cover different lines, so the 95% gate applies to their combined data. All four and this job are on
   # 3.14, which doesn't count bare annotations (dataclass fields) as statements:
   # 3.12 would report them as missed, 95.6% for 98.8%. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not hide the
@@ -464,7 +453,7 @@ jobs:
       - run: uv run --no-sync coverage combine coverage-data/coverage-{pure,slow-1,slow-2,fast}/.coverage
       - name: Coverage summary
         run: |
-          echo "## Coverage (exact + native mode, Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Coverage (Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
           uv run --no-sync coverage report --format=markdown --no-skip-covered >> "$GITHUB_STEP_SUMMARY"
       - run: uv run --no-sync coverage report --fail-under=95
       - name: Every needed job succeeded

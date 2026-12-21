@@ -342,15 +342,9 @@ def test_the_script_has_both_substitutions_for_both_models_not_in_quick(
     }
 
 
-@pytest.mark.parametrize(
-    "mode", ["native", pytest.param("exact", marks=pytest.mark.old_modes)]
-)
-def test_the_scripts_searches_find_finite_thresholds(
-    mode, monkeypatch, load_script
-):
+def test_the_scripts_searches_find_finite_thresholds(monkeypatch, load_script):
     """One arm with trains of 1 ms: both of its train searches."""
     script = load_script("resonance")
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     short = {"freqs": (300.0, 500.0), "n_fine": 1}
     monkeypatch.setattr(
         script,
@@ -431,7 +425,7 @@ def _fires(g, f, kw):
 
 
 # the rebalanced cell's threshold [nS], an amplitude in a narrower range
-# below it and one between the two (0: none), native mode, mapped at steps of
+# below it and one between the two (0: none), mapped at steps of
 # 0.01% (#305)
 TRAINS = {
     420.0: (83.4246, 82.320, 82.40),
@@ -446,7 +440,6 @@ TRAINS = {
 )
 def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
     """420, 425: narrow ranges are left out. 430: a wide one is kept."""
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     kw = _rebalanced()
     want, narrow, silent = TRAINS[f]
     th = R.epsg_train_threshold("multi", f, model_kw=kw)
@@ -463,7 +456,6 @@ def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
     """rel_tol=1e-4 gave 82.99 nS, the default 82.53, guess=82.33 that."""
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     for kw in ({"rel_tol": 1e-4}, {"guess": 82.33}, {"rel_tol": 1e-2}):
         th = R.epsg_train_threshold(
             "multi", 420.0, model_kw=_rebalanced(), **kw
@@ -475,7 +467,6 @@ def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
     """It gave 83.284 nS, which fires, but 0.04% above it the cell is silent."""
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     kw = _rebalanced()
     th = R.epsg_train_threshold(
         "multi", 425.0, model_kw=kw, guess=83.32861797371534, rel_tol=1e-6
@@ -524,7 +515,6 @@ def test_the_rust_scan_gives_the_python_one_to_the_bit(
     model, threshold, f, monkeypatch
 ):
     """On "multi" the plain smallest_crossing gives another value."""
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     kw = _rebalanced() if model == "multi" else {}
     whole = threshold(model, f, model_kw=kw)
     monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)

@@ -344,7 +344,7 @@ def test_halving_threshold_keeps_binary_searchs_signature():
 
 def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
     # msoaxon calls the stand-in, which calls the body, as
-    # scripts/benchmark_search.py's counter does; native mode's whole
+    # scripts/benchmark_search.py's counter does; a whole
     # searches see it has no search to give and run from Python
     body, runs = inspect.unwrap(_dispatch.run_model), []
 

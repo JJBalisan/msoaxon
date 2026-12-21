@@ -72,9 +72,6 @@ addopts = "-n auto --dist worksteal --strict-markers"
 markers = [
   "slow: end-to-end script runs (CI runs them on one Python version only)",
   "repository(what): needs what the source package leaves out; skipped there",
-  # tests/test_forwarding.py stands in for them on a pull request (#228)
-  "old_modes: tests of exact mode itself, which go with it (#321); any other test that uses it fails",
-  "exact_equivalence: new API names against the old ones on real exact-mode runs (CI runs them nightly; --skip-exact-equivalence leaves them out)",
 ]
 # forking a multi-threaded process can deadlock; _parallel.pool_context avoids it,
 # so a pool that still forks from a threaded process fails the test
@@ -85,7 +82,7 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["msoaxon"]
 branch = true
-# CI combines the data of the exact-mode and the native-mode jobs
+# CI combines the data of several jobs
 relative_files = true
 
 [tool.coverage.report]
@@ -93,4 +90,4 @@ precision = 1  # or the gate rounds 94.94 up to 95
 show_missing = true
 skip_covered = true
 # no fail_under: CI's coverage job applies the 95% gate to the combined data
-# of exact and native mode, which one local run does not have
+# of the suite and the slow scripts, which one local run may not have

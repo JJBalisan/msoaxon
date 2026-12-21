@@ -1,9 +1,8 @@
-//! `_solve._quiet_prefix`'s cache: the stimulus-free solution on [0, b],
+//! The quiet-prefix cache: the stimulus-free solution on [0, b],
 //! shared by every run with the same key (in a threshold sweep, every run).
 //!
 //! The key is opaque bytes: the binding encodes the model settings, y0, b
-//! and the tolerances in it, as `_solve._quiet_prefix` keys its dict. Like
-//! that dict (insertion order), the cache drops its oldest entry first once
+//! and the tolerances in it. The cache drops its oldest entry first once
 //! it holds `QUIET_CACHE_SIZE`.
 
 use std::collections::{HashMap, VecDeque};

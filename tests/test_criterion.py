@@ -176,19 +176,6 @@ def test_height_key_follows_the_configuration_not_the_object():
     assert len({a, *others}) == len(others) + 1
 
 
-@pytest.mark.old_modes
-@pytest.mark.parametrize("model", ["two", "multi"])
-def test_height_key_follows_the_effective_mode(model, monkeypatch):
-    tau = (0.1, 0.18)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    exact = coincidence._height_key(model, 3, -68.0, tau, {})
-    assert exact == coincidence._height_key(
-        model, 3, -68.0, tau, {"mode": "exact"}
-    )
-    monkeypatch.delenv(_fast.MODE_ENV)
-    assert exact != coincidence._height_key(model, 3, -68.0, tau, {})
-
-
 def test_height_key_rejects_settings_it_cannot_name():
     with pytest.raises(TypeError, match="weights"):
         coincidence._height_key("two", 3, -68.0, (0.1, 0.18), {"weights": []})

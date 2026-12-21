@@ -6,9 +6,7 @@ is a spy, so no model runs: TABLE has one row per new name, and each row
 fails if an argument is dropped, renamed, reordered, given another default
 or sent to another function, or if the result is wrapped differently.
 
-That the results are equal on real runs is checked by test_api*.py: in
-native mode on every pull request, in exact mode (the marker
-exact_equivalence) by nightly.yml.
+That the results are equal on real runs is checked by test_api*.py.
 """
 
 import dataclasses
@@ -577,22 +575,6 @@ def optional(name):
     ]
 
 
-@pytest.fixture(
-    params=[
-        None,
-        "native",
-        pytest.param("exact", marks=pytest.mark.old_modes),
-    ]
-)
-def environment(request, monkeypatch):
-    """MSOAXON_MODE unset and set: the new names must not look at it."""
-    if request.param is None:
-        monkeypatch.delenv("MSOAXON_MODE", raising=False)
-    else:
-        monkeypatch.setenv("MSOAXON_MODE", request.param)
-
-
-@pytest.mark.usefixtures("environment")
 @pytest.mark.parametrize(("name", "cell"), CASES)
 def test_every_argument_reaches_the_old_function(name, cell, spied):
     for options in choices(optional(name)):
@@ -600,7 +582,6 @@ def test_every_argument_reaches_the_old_function(name, cell, spied):
         check(name, cell, spied, options, truth=False)
 
 
-@pytest.mark.usefixtures("environment")
 @pytest.mark.parametrize(("name", "cell"), CASES)
 def test_left_out_arguments_get_the_old_defaults(name, cell, spied):
     check(name, cell, spied)
@@ -695,7 +676,7 @@ def test_a_step_that_does_not_fire_has_no_amplitude(spied):
 
 
 def test_refusals():
-    with pytest.raises(TypeError, match="no mode"):
+    with pytest.raises(TypeError, match="native is the only mode"):
         msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="native")
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
@@ -729,8 +710,7 @@ def test_no_name_takes_a_seed_its_signature_hides(name):
             resolve(name)(Two(), *args, seed=1, **kw)
 
 
-# each reaches the Rust extension, and an exact run does not, which the spies
-# above cannot show: without a mode, the old functions take MSOAXON_MODE's
+# each reaches the Rust extension, which the spies above cannot show
 CHEAP = {
     "run": lambda: msoaxon.run(TWO, "step", 5.0, 6.0, 1.0, 7.0),
     "step_fires": lambda: somatic.step_fires(TWO, 6000.0),
@@ -781,22 +761,11 @@ def no_rust(monkeypatch, fresh_quiet_cache):  # noqa: ARG001
     with monkeypatch.context() as m:
         m.setattr(_fast, "_ext", Rust())
         m.setattr(co, "_HEIGHTS", type(co._HEIGHTS)())  # none cached
-        yield m
+        yield
 
 
 @pytest.mark.parametrize("name", CHEAP)
-@pytest.mark.parametrize("environment", [None, "native"])
-def test_every_call_reaches_rust(name, environment, no_rust):
-    if environment is None:
-        no_rust.delenv("MSOAXON_MODE", raising=False)
-    else:
-        no_rust.setenv("MSOAXON_MODE", environment)
+@pytest.mark.usefixtures("no_rust")
+def test_every_call_reaches_rust(name):
     with pytest.raises(AssertionError, match="reached msoaxon_core"):
         CHEAP[name]()
-
-
-@pytest.mark.old_modes
-@pytest.mark.parametrize("name", CHEAP)
-def test_the_exact_environment_runs_no_rust(name, no_rust):
-    no_rust.setenv("MSOAXON_MODE", "exact")
-    CHEAP[name]()

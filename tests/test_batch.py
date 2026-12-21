@@ -19,7 +19,6 @@ import msoaxon
 from msoaxon import (
     Multi,
     Two,
-    _fast,
     _parallel,
     coincidence,
     measure,
@@ -34,22 +33,6 @@ CELLS = [
     Two(node=5),
 ]
 BAD = Multi(node=99)  # passive_response raises ValueError for it
-
-
-EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
-ENVIRONMENTS = [
-    "native",
-    pytest.param("exact", marks=pytest.mark.old_modes),
-]
-
-
-@pytest.fixture(params=["native", EXACT])
-def mode(request, monkeypatch):
-    """Sets MSOAXON_MODE; CI runs the exact half nightly (#228)."""
-    if request.param == "native" and _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    monkeypatch.setenv("MSOAXON_MODE", request.param)
-    return request.param
 
 
 class Draws(NamedTuple):
@@ -83,15 +66,11 @@ def fields(row, cell):
     return {k: v for k, v in row.items() if k not in head}
 
 
-@pytest.mark.parametrize("environment", ENVIRONMENTS)
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
 @pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])
-def test_a_row_is_one_call_of_the_quantity(
-    seeded, base, given, environment, monkeypatch
-):
+def test_a_row_is_one_call_of_the_quantity(seeded, base, given, monkeypatch):
     # no model runs: what each call gets, and the whole row made of it
-    monkeypatch.setenv("MSOAXON_MODE", environment)
     cells = [
         Multi(-60.0, 5, "passive", None, {"soma_na_vhalf": -70.0}, 1e-6),
         Two(-61.0, 7, "passive", {"gC": 56.4}, 1e-5),
@@ -152,14 +131,10 @@ def test_a_row_is_one_call_of_the_quantity(
         assert list(row.items()) == list(want.items())
 
 
-@pytest.mark.parametrize("environment", ENVIRONMENTS)
 @pytest.mark.parametrize("given", [(), ("amp",), ("guess",), ("amp", "guess")])
 @pytest.mark.parametrize("base", [{}, {"seed": 0}, {"seed": 1}, {"seed": 7}])
 @pytest.mark.parametrize("seeded", [True, False])
-def test_the_pool_arguments_reach_map_tasks(
-    seeded, base, given, environment, monkeypatch
-):
-    monkeypatch.setenv("MSOAXON_MODE", environment)
+def test_the_pool_arguments_reach_map_tasks(seeded, base, given, monkeypatch):
     calls = []
 
     def map_tasks(fn, tasks, workers=None, executor=None, chunksize=1):
@@ -205,7 +180,7 @@ def test_workers_and_pools_do_not_change_stand_in_rows():
         assert msoaxon.batch(noisy, cells, seed=3, executor=pool) == seeded
 
 
-def test_rows_equal_direct_calls(mode):
+def test_rows_equal_direct_calls():
     rows = msoaxon.batch(
         measure.passive_response, CELLS, workers=1, n_grid=2001
     )
@@ -413,7 +388,7 @@ def test_a_computer_with_many_cpus(monkeypatch):
         assert pool._max_workers == most
 
 
-def test_workers_and_pools_do_not_change_rows(mode):
+def test_workers_and_pools_do_not_change_rows():
     cells = [*CELLS, BAD]
     serial = msoaxon.batch(
         measure.passive_response, cells, workers=1, n_grid=2001

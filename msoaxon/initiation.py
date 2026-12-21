@@ -45,12 +45,10 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 """
 
 import dataclasses
-import math
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
-from scipy import interpolate
 
 from msoaxon import _checks, _common, _deprecate, _fast, models, multi, synaptic
 
@@ -66,7 +64,7 @@ RISE = 60.0  # a reference spike: this far [mV] above its resting level
 REACH = 1.5
 LEAD = 0.6
 LAG = 0.1
-PEAK_FRAC = 0.5  # see _steepest
+PEAK_FRAC = 0.5  # the last slope peak this high, of the highest, is the rise
 PAD = 8  # samples on each side of a window that its spline goes through
 # A slope peak must stand out by this share of the reference's steepest rise
 # (2000-2900 mV/ms in the published runs). Rounding in the spline gives even a
@@ -132,20 +130,6 @@ def _sites(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
     )
 
 
-def _spaced(t: np.ndarray) -> list[int]:
-    """Returns the samples for the splines: the first, and each SPACING later.
-
-    Chosen on the whole run, before any window, so that a window's edge does
-    not decide which of several close samples is read.
-    """
-    keep, last = [], -math.inf
-    for i, s in enumerate(np.asarray(t, float).tolist()):
-        if s - last >= SPACING:
-            keep.append(i)
-            last = s
-    return keep
-
-
 def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     """Returns the times v rises through `level`, interpolated linearly."""
     i = np.flatnonzero((v[:-1] < level) & (v[1:] >= level))
@@ -153,80 +137,8 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
-def _prominence(slopes: np.ndarray, k: int, top: float) -> float:
-    """Returns how far a slope peak stands out from the slopes around it.
-
-    On each side, the fall from the peak to the lowest slope before one that
-    is higher than the peak, or before the end; the smaller of the two falls.
-
-    Args:
-        slopes: The slope at the samples.
-        k: The peak lies between samples k and k + 1.
-        top: Its slope.
-    """
-    top = max(top, slopes[k], slopes[k + 1])  # rounding may put it below
-    falls = []
-    for side in (slopes[k::-1], slopes[k + 1 :]):
-        higher = np.flatnonzero(side > top)
-        falls.append(top - (side[: higher[0]] if len(higher) else side).min())
-    return min(falls)
-
-
-def _steepest(
-    t: np.ndarray,
-    v: np.ndarray,
-    lo: float = -math.inf,
-    hi: float = math.inf,
-    last: bool = False,
-    least: float = 0.0,
-) -> tuple[float, float]:
-    """Returns the time [ms] and slope [mV/ms] of a steep rise of v(t).
-
-    The slope is that of a cubic spline through the samples, PAD of them
-    beyond each end of the window. So a peak near an end is found or not by
-    its own time, as the spline has it (issue #314).
-
-    Args:
-        t: Strictly increasing times.
-        v: The voltage at t.
-        lo: The window's start [ms].
-        hi: Its end [ms].
-        last: False takes the steepest rise anywhere, the window's ends
-            included. True takes the last peak of the slope that reaches
-            PEAK_FRAC of the highest: the upstroke after an EPSP's own, and
-            never the rise that is still climbing at the window's edge.
-            (nan, -inf) if there is no peak.
-        least: With last=True, only peaks that stand out by more than this
-            [mV/ms] count (_prominence).
-    """
-    a = max(int(np.searchsorted(t, lo)) - PAD, 0)
-    b = int(np.searchsorted(t, hi, "right")) + PAD
-    t, v = t[a:b], v[a:b]
-    spline = interpolate.CubicSpline(t, v)
-    bend = spline(t, 2)  # linear between samples
-    k = np.flatnonzero((bend[:-1] > 0) & (bend[1:] <= 0))
-    at = t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k])
-    inside = (at >= lo) & (at <= hi)
-    k, at = k[inside], at[inside]
-    if not last:
-        at = np.array([max(lo, t[0]), *at, min(hi, t[-1])])
-    slope = spline(at, 1)
-    if last:
-        every = spline(t, 1)
-        real = [
-            s > 0 and _prominence(every, i, s) > least
-            for i, s in zip(k, slope, strict=True)
-        ]
-        at, slope = at[real], slope[real]
-        if len(at) == 0:
-            return math.nan, -math.inf
-        j = np.flatnonzero(slope >= PEAK_FRAC * slope.max())[-1]
-    else:
-        j = np.argmax(slope)
-    return float(at[j]), float(slope[j])
-
-
 @_deprecate.renamed("initiation.spike_sites")
+@_checks.no_mode
 def find_spikes(
     t: np.ndarray,
     x: np.ndarray,
@@ -235,8 +147,6 @@ def find_spikes(
     rise: float = RISE,
     labels: Sequence[str] = SITE_LABELS,
     lead: float = LEAD,
-    *,
-    mode: str | None = None,
 ) -> list[Spike]:
     """Finds the spikes of a run and the compartment each starts in.
 
@@ -254,10 +164,6 @@ def find_spikes(
             soma never is: a site must rise faster than it.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought.
-        mode: As in mso_axon: native mode (the default) reads the run
-            in Rust (msoaxon_core.find_spikes,
-            the same arithmetic with the crate's spline, which is
-            scipy's to the bit on x86_64); the other modes in Python.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
@@ -271,6 +177,7 @@ def find_spikes(
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
     """
+    _fast.check_environment()
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
@@ -283,58 +190,20 @@ def find_spikes(
     if not 0 <= ref < n:
         raise ValueError(f"reference must be 1..{n}, got {reference}")
     soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
-    if _fast.effective(mode) == "native":
-        sites, times, every = _fast._ext.find_spikes(
-            np.asarray(t, float),
-            np.asarray(x, float),
-            n,
-            [int(c) for c in eligible],
-            ref,
-            soma[0] if soma else None,
-            float(rise),
-            float(lead),
-        )
-        return [
-            Spike(c + 1, time, row)
-            for c, time, row in zip(sites, times, every, strict=True)
-        ]
-    # the solver repeats a time at a restart
-    new = np.concatenate([[True], np.diff(t) > 0])
-    t, v = np.asarray(t)[new], np.asarray(x)[new, :n]
-    onsets = _crossings(t, v[:, ref], v[0, ref] + rise)
-    keep = _spaced(t)
-    if len(onsets) == 0 or len(keep) < 2:
-        return []
-    ts, vs = t[keep], v[keep]
-    edges = np.concatenate([[t[0]], (onsets[:-1] + onsets[1:]) / 2, [t[-1]]])
-    spikes = []
-    for onset, left, right in zip(onsets, edges[:-1], edges[1:], strict=True):
-        lo, hi = max(left, onset - REACH), min(right, onset + REACH)
-        if ((t >= lo) & (t <= hi)).sum() < 3:
-            continue
-        # the reference sits far from the input, so its steepest rise is the
-        # spike's; the others' are sought just before it
-        t_ref, steepest = _steepest(ts, vs[:, ref], lo, hi)
-        start, end = max(lo, t_ref - lead), min(hi, t_ref + LAG)
-        if ((t >= start) & (t <= end)).sum() < 3:
-            continue
-        least = STAND_OUT * steepest
-        found = [
-            _steepest(ts, vs[:, c], start, end, last=True, least=least)
-            for c in range(n)
-        ]
-        times, slopes = (np.array(a) for a in zip(*found, strict=True))
-        # a compartment that rises no faster than the soma did, anywhere in
-        # the wide window, is following the EPSP and not firing; the soma is
-        # never faster than itself, whatever rounding says
-        floor = _steepest(ts, vs[:, soma[0]], lo, hi)[1] if soma else -np.inf
-        faster = (slopes > floor) & ~np.isin(np.arange(n), soma[:1])
-        firing = eligible[faster[eligible]]
-        if len(firing) == 0:  # only if `reference` is not itself eligible
-            continue
-        first = firing[np.argmin(times[firing])]
-        spikes.append(Spike(int(first) + 1, float(times[first]), times))
-    return spikes
+    sites, times, every = _fast._ext.find_spikes(
+        np.asarray(t, float),
+        np.asarray(x, float),
+        n,
+        [int(c) for c in eligible],
+        ref,
+        soma[0] if soma else None,
+        float(rise),
+        float(lead),
+    )
+    return [
+        Spike(c + 1, time, row)
+        for c, time, row in zip(sites, times, every, strict=True)
+    ]
 
 
 @_deprecate.renamed("initiation.site_fractions")
@@ -401,7 +270,7 @@ def sustained_input(
         v0: Initial potential [mV].
         node: mso_axon's node.
         model_type: Which channels are active.
-        **model_kw: Further mso_axon keywords (mem, mode, ...).
+        **model_kw: Further mso_axon keywords (mem, max_step, ...).
 
     Returns:
         The fractions of spikes by site.
@@ -425,7 +294,7 @@ def sustained_input(
         morph=morph,
         **model_kw,
     )
-    spikes = find_spikes(t, x, morph, mode=model_kw.get("mode"))
+    spikes = find_spikes(t, x, morph)
     return group_fractions(spikes, morph)
 
 

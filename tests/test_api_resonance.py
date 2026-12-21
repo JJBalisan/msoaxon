@@ -1,5 +1,5 @@
 """The new API's resonance names (plan row 15b): each returns exactly what
-the old function it wraps returns, in native and exact mode."""
+the old function it wraps returns."""
 
 import numpy as np
 import pytest
@@ -25,24 +25,10 @@ COARSE = (20.0, 200.0, 350.0, 500.0)
 FAST = {"dur": 20.0, "rel_tol": 1e-2}  # short trains, coarse thresholds
 
 
-def fast(model, mode):
-    """FAST; for 45 compartments and in exact mode with trains of 5 ms, for
-    CI's limit of 30 s a test: a train's search takes about 35 runs since
-    #305."""
-    long = model == "two" and mode == "native"
-    return FAST if long else {**FAST, "dur": 5.0}
-
-
-EXACT = pytest.param("exact", marks=pytest.mark.exact_equivalence)
-
-
-@pytest.fixture(params=["native", EXACT])
-def mode(request, monkeypatch):
-    """As test_api.py's: CI runs the exact half nightly (#228)."""
-    if request.param == "native" and _fast.effective("native") != "native":
-        pytest.skip("no native extension")
-    monkeypatch.setenv("MSOAXON_MODE", request.param)
-    return request.param
+def fast(model):
+    """FAST; for 45 compartments with trains of 5 ms, for CI's limit of 30 s a
+    test: a train's search takes about 35 runs since #305."""
+    return FAST if model == "two" else {**FAST, "dur": 5.0}
 
 
 def same(new, old):
@@ -54,16 +40,13 @@ def same(new, old):
 
 
 @pytest.mark.parametrize("name", CELLS)
-def test_one_frequency(name, mode):
+def test_one_frequency(name):
     cell, model, v0, node, kw = CELLS[name]
-    kw = {**kw, "mode": mode}
     z = R.impedance(model, 350.0, v0=v0, model_kw=kw, node=node)
     assert R.soma_impedance(cell, 350.0) == z
     z = R.impedance(model, 200.0, 40.0, 20.0, 5, v0, kw, node=node)
     assert R.soma_impedance(cell, 200.0, amp=40.0, settle=20.0, cycles=5) == z
-    if mode == "exact" and model == "multi":
-        return  # a minute per search; native covers the multi searches
-    short = fast(model, mode)
+    short = fast(model)
     dur = short["dur"]
     old = R.sine_threshold(model, 350.0, node=node, v0=v0, model_kw=kw, **short)
     assert R.sine_threshold_current(cell, 350.0, **short) == old
@@ -87,9 +70,8 @@ def test_helpers():
     assert new == R.epsg_train(300.0, 10.0, 4)
 
 
-def test_best_frequency(mode):
-    kw = {"model_kw": {"mode": mode}}
-    old = R.scan(R.impedance, "two", COARSE, True, kw, 1, key=abs, n_fine=3)
+def test_best_frequency():
+    old = R.scan(R.impedance, "two", COARSE, True, {}, 1, key=abs, n_fine=3)
     new = R.best_frequency(
         R.soma_impedance,
         Two(),
@@ -114,10 +96,8 @@ def test_best_frequency(mode):
         ("multi-scott", "epsg", {}),
     ],
 )
-def test_resonance_scans(name, kind, kw, mode):
+def test_resonance_scans(name, kind, kw):
     cell, model, v0, node, model_kw = CELLS[name]
-    if mode == "exact" and model == "multi" and kind != "subthreshold":
-        pytest.skip("a minute in exact mode; native covers it")
     old_fn, new_fn = {
         "subthreshold": (R.subthreshold, R.subthreshold_resonance_scan),
         "spike": (R.spike_resonance, R.spike_resonance_scan),
@@ -125,11 +105,7 @@ def test_resonance_scans(name, kind, kw, mode):
     }[kind]
     freqs = COARSE if kind == "subthreshold" else (100.0, 300.0, 500.0)
     if kind != "subthreshold":
-        kw = fast(model, mode)
-        if mode == "exact":
-            # so no second pass: test_best_frequency has one
-            freqs = freqs[1:]
-    model_kw = {**model_kw, "mode": mode}
+        kw = fast(model)
     old = old_fn(model, freqs, model_kw, 1, None, 3, v0=v0, node=node, **kw)
     new = new_fn(cell, freqs=freqs, workers=1, n_fine=3, **kw)
     assert type(new) is (
@@ -144,7 +120,6 @@ def test_resonance_scans(name, kind, kw, mode):
 def test_a_threshold_scan_with_a_second_pass(monkeypatch):
     """The short trains above have their minimum at an end of the scan."""
     freqs, kw = (300.0, 420.0, 600.0), {"dur": 50.0, "n_fine": 3}
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     old = R.epsg_resonance("two", freqs, None, 1, None, **kw)
     new = R.epsg_resonance_scan(Two(), freqs=freqs, workers=1, **kw)
     same(new, old)
