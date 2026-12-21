@@ -1111,11 +1111,11 @@ neuroml = [
 
 [package.metadata]
 requires-dist = [
-    { name = "matplotlib" },
+    { name = "matplotlib", specifier = ">=3.9.0" },
     { name = "msoaxon-fast", marker = "extra == 'fast'", directory = "rust" },
-    { name = "numpy" },
-    { name = "scipy" },
-    { name = "threadpoolctl" },
+    { name = "numpy", specifier = ">=2.0.0" },
+    { name = "scipy", specifier = ">=1.13.0" },
+    { name = "threadpoolctl", specifier = ">=3.1.0" },
 ]
 provides-extras = ["fast"]
 

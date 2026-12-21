@@ -1,12 +1,20 @@
 """Fixtures shared by the test modules."""
 
 import importlib.util
+import os
 import pathlib
+import platform
+import shutil
+import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from msoaxon import _fast, _solve
+
+if sys.platform == "win32":
+    import winreg
 
 # Only an unpacked source package has this file. Not a check for the files
 # themselves: one missing from the repository must still fail its test.
@@ -19,6 +27,72 @@ NO_FORKSERVER_ON_WINDOWS = {
     "tests/test_analysis.py::test_pools_never_fork",
     "tests/test_fast.py::test_pool_workers_inherit_the_mode_env",
 }
+
+
+def processor_name():
+    """The processor's name as the system gives it, or what is left of it.
+
+    Some numpy results depend on the processor (its SIMD code rounds
+    differently: #28, tests/test_reference.py), so a log has to say which one
+    ran them (#341). Never raises: a log line is no reason to fail a run.
+    """
+    try:
+        if sys.platform == "win32":
+            key = winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            )
+            return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+        if sys.platform == "darwin":
+            out = subprocess.run(
+                [shutil.which("sysctl"), "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+            return out.stdout.strip()
+        # Linux: the first of these lines. A model name is missing on arm,
+        # where the implementer and the part identify the core.
+        info = {}
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
+            for line in f:
+                key, _, value = line.partition(":")
+                info.setdefault(key.strip().lower(), value.strip())
+        for key in ("model name", "hardware", "cpu model"):
+            if info.get(key):
+                return info[key]
+        implementer, part = info.get("cpu implementer"), info.get("cpu part")
+        return f"CPU implementer {implementer} part {part}"
+    except Exception as err:  # noqa: BLE001
+        return f"unknown ({type(err).__name__})"
+
+
+def numpy_simd():
+    """The SIMD features that numpy uses on this processor, as one line."""
+    try:
+        cpu = np._core._multiarray_umath.__cpu_features__
+        used = " ".join(sorted(name for name, on in cpu.items() if on))
+    except Exception as err:  # noqa: BLE001
+        used = f"unknown ({type(err).__name__})"
+    off = os.environ.get("NPY_DISABLE_CPU_FEATURES")
+    return f"numpy {np.__version__} SIMD: {used or 'none'}" + (
+        f" (NPY_DISABLE_CPU_FEATURES={off})" if off else ""
+    )
+
+
+def pytest_sessionstart(session):
+    """Names the processor in the log (#341), even with -q, which has no header.
+
+    Only the process that prints the log: an xdist worker has no terminal.
+    """
+    terminal = session.config.pluginmanager.get_plugin("terminalreporter")
+    if terminal is None:
+        return
+    terminal.write_line(
+        f"processor: {processor_name()} ({platform.machine()}, "
+        f"{os.cpu_count()} logical CPUs); {numpy_simd()}"
+    )
 
 
 def pytest_addoption(parser):
