@@ -117,6 +117,17 @@ def draw(rng: np.random.Generator) -> Run:
     )
 
 
+def reference_run(cell: Multi | Two, *args: Any, **kw: Any) -> Any:
+    """Runs the reference, whose trace is checked as msoaxon's own is."""
+    t, x = against_reference.run(cell, *args, **kw)
+    return checked.whole(t, x, END, checked.states(cell))
+
+
+def msoaxon_run(cell: Multi | Two, *args: Any, **kw: Any) -> Any:
+    """Runs msoaxon, with its trace checked."""
+    return checked.run(cell, *args, **kw)
+
+
 def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
     """Runs the reference and msoaxon.
 
@@ -132,14 +143,14 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
     amp = 0.0 if noisy else run.size
     readout = run.cell.node - 1 if isinstance(run.cell, Multi) else 1
     traces, unstable = [], False
-    of = {"reference": against_reference, "msoaxon": msoaxon}
-    for name, module in of.items():
+    of = {"reference": reference_run, "msoaxon": msoaxon_run}
+    for name, one in of.items():
         # a cached membrane does not warn of its unstable rest again
         models._membrane.cache_clear()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", _common.UnstableRestWarning)
             try:
-                t, x = module.run(
+                t, x = one(
                     run.cell,
                     run.stimulus,
                     _common.START,
@@ -149,7 +160,6 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
                     syn=syn,
                     input_node=run.input_node,
                 )
-                checked.whole(t, x, END, checked.states(run.cell))
             except RuntimeError as e:
                 return unstable, f"{name}: {e}"
         unstable |= any(
