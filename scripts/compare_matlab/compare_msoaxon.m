@@ -17,14 +17,24 @@ C = jsondecode(fileread(fullfile(here, 'cases.json')));
 x = dir(fullfile(codedir, 'msoAxon.m'));
 if isempty(x), error('no msoAxon.m in %s', codedir); end
 codedir = x(1).folder;  % absolute, as the checks of which file ran need
-addpath(codedir);
+[od, on, oe] = fileparts(outfile);
+if isempty(od), od = '.'; end
+w = dir(od); outfile = fullfile(w(1).folder, [on oe]);
+% Work in an empty folder, so that no model file in the current folder (the
+% checkout's root holds them until 2.0.0) is preferred; the code folder goes
+% first on the path, and every model file must resolve to it, as it will be
+% called from here, before anything runs.
+start = pwd; work = tempname; mkdir(work); cd(work);
+back = onCleanup(@() cd(start));
+addpath(codedir, '-begin');
+verify_files(codedir);
 tstart = tic;
 S = struct('part', part, 'round', round, 'matlab', version('-release'), ...
     'computer', computer(), 'cpu', shell('grep -m1 "model name" /proc/cpuinfo | cut -d: -f2'), ...
     'cores', maxNumCompThreads, 'date', datestr(now, 'yyyy-mm-dd'));
 switch part
     case 'results', S = part_results(S, C);
-    case 'accuracy', S = part_accuracy(S, C, codedir);
+    case 'accuracy', S = part_accuracy(S, C, codedir, work);
     case 'speed', S = part_speed(S, C);
     otherwise, error('unknown part %s', part);
 end
@@ -54,11 +64,29 @@ S.rest = struct('multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, 3)), ...
 % rheobase: BinarySearch's step search, one point (a 10 ms step, rounded to 10 pA)
 [S.rheobase.multi, S.rheobase.two] = BinarySearch('step', 1, 3, C.factor, 15000);
 % model runs per threshold, from the profiler (the files cannot be edited to count)
-profile('on'); BinarySearch('EPSGpair', C.sweep_small, 3, C.factor, C.sweep_max); profile('off');
+profile('on'); [T1, T2] = BinarySearch('EPSGpair', C.sweep_small, 3, C.factor, C.sweep_max); profile('off');
 ft = profile('info').FunctionTable;
 S.runs.points = C.sweep_small;
 S.runs.multi = sum([ft(strcmp({ft.FunctionName}, 'msoAxon')).NumCalls]);
 S.runs.two = sum([ft(strcmp({ft.FunctionName}, 'TwoCpt')).NumCalls]);
+% BinarySearch's own inner runs cannot be checked for reaching their end time
+% without changing the file. So the same inputs are run directly at each
+% threshold found and just beside it (1 nS; 10 pA for the rheobase).
+S.checked_runs = 0;
+for i = 1:C.sweep_small
+    for T = [T1(i) T2(i)]
+        for amp = max(T + [-1 0 1], 0)
+            a = {'EPSGpair', 5, 5 + (i - 1) / 25, amp, 3, 'active-full', C.t_end, C.v0, 1, Syn};
+            go(@msoAxon, a); go(@TwoCpt, a); S.checked_runs = S.checked_runs + 2;
+        end
+    end
+end
+for T = [S.rheobase.multi S.rheobase.two]
+    for amp = max(T + [-10 0 10], 0)
+        a = {'step', 5, 15, amp, 3, 'active-full', C.t_end, C.v0, 1, Syn};
+        go(@msoAxon, a); go(@TwoCpt, a); S.checked_runs = S.checked_runs + 2;
+    end
+end
 % Synaptic.m: its noise is MATLAB's own generator, so save it for the Python side
 Sy = struct('Exists', true, 'Diff', 1, 'tEnd', C.t_end, 'freq', C.synaptic.freq, ...
     'gE', C.synaptic.gE, 'VsynE', C.synaptic.VsynE, 'randomIn', C.synaptic.randomIn);
@@ -70,11 +98,11 @@ S.synaptic = struct('noise_t', tS, 'noise_g', gS, ...
     'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
 end
 
-function S = part_accuracy(S, C, codedir)
+function S = part_accuracy(S, C, codedir, work)
 % The reference is a scratch copy of the files with ode15s's tolerance edited.
 tmp = tempname; mkdir(tmp); [~, tmpleaf] = fileparts(tmp);
-for f = {'msoAxon.m', 'TwoCpt.m', 'TwoCptODE.m', 'Synaptic.m', 'Area.mat', 'Coupling.mat', 'Fractions.mat', 'Constants.m'}
-    copyfile(fullfile(codedir, f{1}), tmp);
+for f = [dir(fullfile(codedir, '*.m')); dir(fullfile(codedir, '*.mat'))]'
+    copyfile(fullfile(codedir, f.name), tmp);  % all of them: nothing is called from elsewhere
 end
 tol = sprintf('''abstol'',%g,''reltol'',%g', C.tight_tol, C.tight_tol);
 for f = {'msoAxon.m', 'TwoCpt.m'}
@@ -95,7 +123,7 @@ for k = 1:numel(C.runs)
         for kind = {'default', 'tight'}
             % the handle is made after the folder is chosen, and checked: the
             % tight run must call the scratch copy, the default the original
-            if strcmp(kind{1}, 'tight'), here = cd(tmp); else, here = cd(); end
+            if strcmp(kind{1}, 'tight'), here = cd(tmp); verify_files(tmp); else, here = cd(work); end
             fn = str2func(name);
             try, f = functions(fn).file; catch, f = which(name); end  % Octave has no .file
             if strcmp(kind{1}, 'tight') ~= ~isempty(strfind(f, tmpleaf)) || ...
@@ -113,7 +141,7 @@ for k = 1:numel(C.runs)
     end
     fprintf('accuracy case %d\n', k);
 end
-rmdir(tmp, 's');
+cd(work); rmdir(tmp, 's');
 end
 
 function S = part_speed(S, C)
@@ -145,6 +173,18 @@ function [t, y] = go(fn, a)
 [t, y] = fn(a{:});
 if t(end) < a{7} - 1e-9
     error('%s stopped at t = %g of %g ms', func2str(fn), t(end), a{7});
+end
+end
+
+function verify_files(folder)
+% Every model file, called by its name from the current folder, must be the
+% file in `folder`: an error otherwise.
+for f = [dir(fullfile(folder, '*.m')); dir(fullfile(folder, '*.mat'))]'
+    [~, name, ext] = fileparts(f.name);
+    if strcmp(ext, '.m'), w = which(name); else, w = which(f.name); end
+    if ~strcmp(fileparts(w), folder)
+        error('%s would be called from %s, not from %s', f.name, w, folder);
+    end
 end
 end
 

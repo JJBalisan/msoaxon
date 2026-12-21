@@ -1,16 +1,20 @@
 """compare_matlab/report.py on small made-up files, without MATLAB (#329).
 
-A difference may be called "solver" only when msoaxon's own change between its
-tolerance and a tight one (times a stated factor) covers it. The page must list
-what is not covered first, say "not shown" without the evidence, and still be
-written when a part is missing.
+One complete fixture is written. The page for it is complete. Then every file,
+field and round of it is deleted, emptied, truncated and given a null, one at a
+time: each time the page must open with INCOMPLETE, the script must exit with 1
+and the page must not say "None", "never" or "no unexplained". A difference is
+called "solver" only where msoaxon's own change between its tolerance and a
+tight one covers it, at that input and delay.
 """
 
+import copy
 import importlib.util
 import json
 import pathlib
 
 import numpy as np
+import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DIR = REPO / "scripts" / "compare_matlab"
@@ -19,55 +23,57 @@ spec = importlib.util.spec_from_file_location(
 )
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
-CASES = json.loads((DIR / "cases.json").read_text())["runs"]
-N = len(CASES)
+CJ = json.loads((DIR / "cases.json").read_text())
+N, ROUNDS, REPS = len(CJ["runs"]), CJ["rounds"], CJ["reps"]
+ACC = [k for k, c in enumerate(CJ["runs"], 1) if c["accuracy"]]
+FORBIDDEN = ("None", "never", "no unexplained")
 
 
 def tr(peak: float = 20.0, at: float = 5.5) -> dict:
-    t = np.linspace(0, 20, 401)
+    t = np.linspace(0, 20, 41)
     v = -68 + (peak + 68) * np.exp(-(((t - at) / 0.4) ** 2))
     return {"t": t.tolist(), "soma": v.tolist(), "axon": (v + 1).tolist()}
 
 
 def curve(shift: float = 0.0) -> list[float]:
     """A threshold curve rising with the delay, so it has a window."""
-    return [20 + 100 * i / 25 + shift for i in range(25)]
+    return [20 + 4 * i + shift for i in range(25)]
 
 
-def body(two: float = 20.0, halving: float = 0.0) -> dict:
-    """msoaxon's results; `two` is the shipped 2-CPT's peak."""
-    cells = {"multi": tr(), "two": tr(two), "two_compat": tr()}
+def body() -> dict:
+    cells = {"multi": tr(), "two": tr(), "two_compat": tr()}
     return {
         "traces": [cells] * N,
         "rest": cells,
-        "halving": {"multi": curve(halving), "two": curve(halving)},
+        "halving": {"multi": curve(), "two": curve()},
         "search": {k: curve(0.2) for k in cells},
         "rheobase": {"multi": 1000, "two": 800},
         "synaptic": cells,
     }
 
 
-def speed(side, r, th=0.0, th_two=0.0, quick_input=None):
+def speed(side: str, quick: int | None = None) -> dict:
     sec = [0.1, 0.12, 0.11] if side == "m" else [0.005, 0.006, 0.0055]
-    base = {"round": r, "cpu": "Test CPU", "cores": 4, "peak_rss_mb": 500.0}
     runs = [{"multi": sec, "two": sec}] * N
+    base = {"cpu": "Test CPU", "date": "2026-12-21", "peak_rss_mb": 500.0}
     if side == "m":
-        if quick_input is not None:  # MATLAB as fast as msoaxon on one input
-            runs[quick_input] = {"multi": [0.0055] * 3, "two": [0.0055] * 3}
-        sweep = {"seconds": 60.0, "multi": curve(th), "two": curve(th_two)}
+        if quick is not None:  # MATLAB as fast as msoaxon on one input
+            runs = [dict(r) for r in runs]
+            runs[quick] = {"multi": [0.0055] * 3, "two": [0.0055] * 3}
         return {
             **base,
             "matlab": "R2026b",
             "first_call_s": 1.5,
             "runs": runs,
             "sweep5": {"seconds": 12.0},
-            "sweep25": sweep,
+            "sweep25": {"seconds": 60.0, "multi": curve(), "two": curve()},
         }
     return {
         **base,
         "msoaxon": "2.0.0",
         "python": "3.13",
         "numpy": "2",
+        "cores": 4,
         "startup": {"import_s": 0.5, "first_run_s": 0.03},
         "runs": runs,
         "halving5_1": 0.2,
@@ -78,167 +84,308 @@ def speed(side, r, th=0.0, th_two=0.0, quick_input=None):
     }
 
 
-def write(d, own=None, tight=None, skip=(), noise=True, **kw):
-    own, tight = own or body(), tight or body()
-    mres = {
-        "traces": [{"multi": tr(), "two": tr()}] * N,
-        "rest": {"multi": tr(), "two": tr()},
-        "rheobase": {"multi": 1000, "two": 800},
-        "runs": {"points": 5, "multi": 40, "two": 41},
-        "synaptic": {"multi": tr(), "two": tr()},
+def files(quick: int | None = None) -> dict:
+    """A complete run: file name -> content."""
+    acc_run = {**tr(), "seconds": [0.1] * REPS}
+    mrun = {
+        "default": {**acc_run, "file": "o/f.m"},
+        "tight": {**acc_run, "file": "t/f.m"},
     }
-    acc_run = {
-        "default": {**tr(), "seconds": [0.1], "file": "o/f.m"},
-        "tight": {**tr(), "seconds": [1.0], "file": "t/f.m"},
-    }
-    acc = {
-        "tight_tol": 1e-11,
-        "tight_copy": "scratch copy",
-        "cases": [{"case": 1, "multi": acc_run, "two": acc_run}],
-    }
-    files = {
-        "matlab_results": mres,
-        "matlab_accuracy": acc,
-        "python_results": {
-            "own": own,
-            "tight": tight,
+    case = lambda run, k: {"case": k, "multi": run, "two": run}  # noqa: E731
+    out = {
+        "matlab_results.json": {
+            "traces": [{"multi": tr(), "two": tr()}] * N,
+            "rest": {"multi": tr(), "two": tr()},
+            "rheobase": {"multi": 1000, "two": 800},
+            "runs": {"points": 5, "multi": 40, "two": 41},
+            "checked_runs": 72,
+            "gkht_two": 0.0114,
+            "synaptic": {"multi": tr(), "two": tr()},
+        },
+        "python_results.json": {
+            "own": body(),
+            "tight": body(),
             "gkht": 0.0114,
             "gkht_from_matlab": True,
-            "own_noise_used": not noise,
+            "own_noise_used": False,
         },
-        "python_accuracy": acc,
+        "matlab_accuracy.json": {
+            "tight_tol": 1e-11,
+            "tight_copy": "scratch copy",
+            "cases": [case(mrun, k) for k in ACC],
+        },
+        "python_accuracy.json": {
+            "tight_tol": 1e-11,
+            "cases": [
+                case(
+                    {"default": acc_run, "tight": acc_run},
+                    k,
+                )
+                for k in ACC
+            ],
+        },
     }
-    for r in (1, 2):
-        files[f"matlab_speed_r{r}"] = speed("m", r, **kw)
-        files[f"python_speed_r{r}"] = speed("p", r)
-    for name, content in files.items():
-        if name not in skip:
-            (d / f"{name}.json").write_text(json.dumps(content))
+    for r in range(1, ROUNDS + 1):
+        out[f"matlab_speed_r{r}.json"] = speed("m", quick)
+        out[f"python_speed_r{r}.json"] = speed("p")
+    return copy.deepcopy(out)
 
 
-def head(page: str) -> str:
-    return page.split("## Results", maxsplit=1)[0]
+def write(d: pathlib.Path, content: dict, raw: dict | None = None) -> None:
+    for name, x in content.items():
+        (d / name).write_text(json.dumps(x))
+    for name, text in (raw or {}).items():
+        (d / name).write_text(text)
 
 
-def test_page_with_nothing_unexplained(tmp_path):
-    write(tmp_path)
-    page = report.build(tmp_path, CASES)
-    assert "**None** of the results" in head(page)
-    assert page.index("Unexplained") < page.index("## Results")
-    for part in (
-        "Accuracy for the time spent",
-        "Speed and cost",
-        "Where MATLAB does as well or better",
-    ):
-        assert part in page
-    assert "R2026b" in page and "msoaxon 2.0.0," in page
-    assert "8.0 (45 compartments) and 8.2" in page  # 40/5 and 41/5 runs
+def page(d: pathlib.Path, content: dict) -> tuple[str, bool]:
+    write(d, content)
+    return report.build_page(d, CJ)
 
 
-def test_one_ns_shift_with_a_small_solver_error_is_unexplained(tmp_path):
-    write(tmp_path, th=1.0)  # msoaxon's own and tight searches agree
-    top = head(report.build(tmp_path, CASES))
-    assert "UNEXPLAINED" in top and "threshold curve, multi, same search" in top
+def head(text: str) -> str:
+    return text.split("## Results", maxsplit=1)[0]
 
 
-def test_the_same_shift_is_solver_when_the_solver_moves_it(tmp_path):
-    write(
-        tmp_path,
-        own=body(halving=0.0),
-        tight=body(halving=1.0),
-        th=1.0,
-    )  # tight differs by 1 nS: allowance 3 nS
-    page = report.build(tmp_path, CASES)
-    assert "threshold curve, multi, same search" not in head(page)
+def check_incomplete(text: str, complete: bool, what: str) -> None:
+    assert not complete, what
+    assert text.split("\n\n")[2].startswith("**INCOMPLETE.**"), what
+    for word in FORBIDDEN:
+        assert word not in text, f"{what}: '{word}' printed"
+
+
+def test_complete_run(tmp_path):
+    text, complete = page(tmp_path, files())
+    assert complete
+    assert "INCOMPLETE" not in text
+    assert "**None** of the results" in head(text)
+    assert "Not assessed" not in text
+
+
+def paths(x, prefix=()):
+    """Every place in a JSON value where something can be removed."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            yield (*prefix, k)
+            yield from paths(v, (*prefix, k))
+    elif isinstance(x, list) and x:
+        yield (*prefix, 0)  # the first item; the list's length is its schema
+        yield from paths(x[0], (*prefix, 0))
+
+
+def mutate(x, path, how):
+    """Returns x with the item at path deleted, emptied or nulled."""
+    x = copy.deepcopy(x)
+    node = x
+    for k in path[:-1]:
+        node = node[k]
+    last = path[-1]
+    if how == "delete":
+        if isinstance(node, dict):
+            del node[last]
+        else:
+            node.pop(last)
+    elif how == "null":
+        node[last] = None
+    else:  # empty
+        node[last] = type(node[last])() if how == "empty" else "x"
+    return x
+
+
+def test_every_gap_is_an_incomplete_page(tmp_path):
+    base = files()
+    tried = 0
+    for name, content in base.items():
+        # the file itself: missing, empty, truncated
+        for what in ("missing", "empty", "truncated"):
+            d = tmp_path / f"{name}-{what}"
+            d.mkdir()
+            rest = {k: v for k, v in base.items() if k != name}
+            raw = (
+                {}
+                if what == "missing"
+                else {name: "" if what == "empty" else json.dumps(content)[:50]}
+            )
+            write(d, rest, raw)
+            text, complete = report.build_page(d, CJ)
+            check_incomplete(text, complete, f"{name} {what}")
+            tried += 1
+        for path in paths(content):
+            for how in ("delete", "empty", "null", "text"):
+                leaf = _at(content, path)
+                if (how == "text" and isinstance(leaf, (str, bool))) or (
+                    how == "empty" and isinstance(leaf, (int, float, bool))
+                ):
+                    continue  # no change, or the number 0 and "false" are valid
+                d = tmp_path / f"{name}-{tried}"
+                d.mkdir()
+                bad = {**base, name: mutate(content, path, how)}
+                text, complete = page(d, bad)
+                check_incomplete(text, complete, f"{name} {path} {how}")
+                tried += 1
+    assert tried > 500
+
+
+def _at(x, path):
+    for k in path:
+        x = x[k]
+    return x
+
+
+def test_exit_code_and_page_with_gaps(tmp_path, monkeypatch):
+    content = files()
+    del content["python_speed_r3.json"]
+    write(tmp_path, content)
+    out = tmp_path / "page.md"
+    monkeypatch.setattr("sys.argv", ["report.py", str(tmp_path), str(out)])
+    with pytest.raises(SystemExit) as e:
+        report.main()
+    assert e.value.code
+    assert out.read_text().startswith("# ")
+    assert "python_speed_r3.json: missing" in out.read_text()
+
+
+def test_one_struct_is_a_one_item_list(tmp_path):
+    content = files()
+    for name in ("matlab_accuracy.json", "python_accuracy.json"):
+        content[name]["cases"] = content[name]["cases"][:1]
+    cj = {
+        **CJ,
+        "runs": [{**c, "accuracy": k == 0} for k, c in enumerate(CJ["runs"])],
+    }
+    write(tmp_path, content)
+    for name in ("matlab_accuracy.json", "python_accuracy.json"):
+        x = json.loads((tmp_path / name).read_text())
+        x["cases"] = x["cases"][0]  # MATLAB encodes one struct as an object
+        (tmp_path / name).write_text(json.dumps(x))
+    text, complete = report.build_page(tmp_path, cj)
+    assert complete, text[:600]
+
+
+def test_noise_not_used_is_a_gap(tmp_path):
+    content = files()
+    content["python_results.json"]["own_noise_used"] = True
+    text, complete = page(tmp_path, content)
+    check_incomplete(text, complete, "noise")
+    assert "noise trace was not used" in text
+
+
+def shifted(extra_tight: float = 0.0, **kw) -> dict:
+    """Files where msoaxon's halving curve is 1 nS off MATLAB's at delay 7."""
+    content = files()
+    for key in ("own", "tight"):
+        content["python_results.json"][key]["halving"]["multi"][7] += 1.0
+    content["python_results.json"]["tight"]["halving"]["multi"][7] += (
+        extra_tight
+    )
+    return content
+
+
+def test_one_nanosiemens_without_evidence_is_unexplained_and_first(tmp_path):
+    text, complete = page(tmp_path, shifted())
+    assert complete  # the run is whole; its result is not
+    top = head(text)
+    assert "UNEXPLAINED" in top
+    assert "**None**" not in text
+    assert "threshold curve, multi, same search" in top
+
+
+def test_one_nanosiemens_with_a_tight_run_that_moves_is_solver(tmp_path):
+    # the tight run moves by 0.5 nS: allowance 3 * 0.5 covers a 1 nS difference
+    content = shifted()
+    content["python_results.json"]["tight"]["halving"]["multi"][7] += 0.5
+    text, _ = page(tmp_path, content)
+    assert "UNEXPLAINED" not in text
+    assert "**None**" in head(text)
+
+
+def test_gkht_only_where_the_twin_is_inside(tmp_path):
+    content = files()
+    for key in ("own", "tight"):
+        # shipped 2-CPT search is 40 nS off MATLAB's at delay 2 only
+        content["python_results.json"][key]["search"]["two"][2] += 40.0
+    text, _ = page(tmp_path, content)
+    assert "gKHT" in text
+    assert "UNEXPLAINED" not in text
+    # an independent 1 nS-sized miss at another delay is not rescued
+    content["python_results.json"]["own"]["search"]["two"][9] += 20.0
+    content["python_results.json"]["tight"]["search"]["two"][9] += 20.0
+    for key in ("own", "tight"):
+        content["python_results.json"][key]["search"]["two_compat"][9] += 20.0
+    text2, _ = page(tmp_path, content)
+    assert "UNEXPLAINED" in head(text2)
+
+
+def test_same_search_is_not_rescued_by_the_twin(tmp_path):
+    content = files()
+    for key in ("own", "tight"):
+        content["python_results.json"][key]["halving"]["two"][4] += 40.0
+    text, _ = page(tmp_path, content)
+    assert "UNEXPLAINED" in head(text)
+    assert "threshold curve, two, same search" in head(text)
+
+
+def location1(other: float = 0.0) -> dict:
+    content = files()
+    m = content["matlab_results.json"]  # not used for thresholds; the sweep is
+    del m
+    for r in range(1, ROUNDS + 1):
+        sw = content[f"matlab_speed_r{r}.json"]["sweep25"]
+        sw["two"][3] = 0.0
+        sw["multi"][3] = float(CJ["sweep_max"])
+        sw["two"][10] += other
+    py = content["python_results.json"]
+    for key in ("own", "tight"):
+        for tag in ("halving", "search"):
+            py[key][tag]["multi"][3] = float(CJ["sweep_max"])
+    return content
+
+
+def test_location1_only_at_its_own_delay(tmp_path):
+    text, complete = page(tmp_path, location1())
+    assert complete
+    assert "location1" in text
+    assert "UNEXPLAINED" not in text
+    other, _ = page(tmp_path, location1(other=30.0))
+    assert "UNEXPLAINED" in head(other)
+    assert "delay 0.40 ms" in head(other)
 
 
 def test_unexplained_peak_is_listed_first(tmp_path):
-    write(tmp_path, own=body(), tight=body())
-    d = json.loads((tmp_path / "python_results.json").read_text())
-    for k in ("own", "tight"):  # 15 mV higher, and no solver change
-        d[k]["traces"][0]["multi"] = tr(35.0)
-    (tmp_path / "python_results.json").write_text(json.dumps(d))
-    assert "1: EPSGpair 60, node 3, multi" in head(
-        report.build(tmp_path, CASES)
-    )
+    content = files()
+    for key in ("own", "tight"):
+        cells = copy.deepcopy(content["python_results.json"][key]["traces"][0])
+        cells["multi"] = tr(35.0)
+        content["python_results.json"][key]["traces"][0] = cells
+    text, _ = page(tmp_path, content)
+    top = head(text)
+    assert "UNEXPLAINED" in top
+    assert "1: EPSGpair 60, node 3, multi" in top
 
 
-def test_the_gkht_cause_needs_the_twin_inside_its_allowance(tmp_path):
-    write(tmp_path, own=body(two=35.0), tight=body(two=35.0))
-    page = report.build(tmp_path, CASES)
-    assert "bug fixed on purpose: `gKHT` of TwoCpt.m" in page
-    assert "two with TwoCpt.m's gKHT" not in head(page)
-
-
-def test_no_evidence_is_not_shown_not_solver():
-    m = tr()
-    checks = report.trace_checks(m, m, None)
-    assert report.verdict(checks) == report.NOT_SHOWN
-
-
-def test_a_missing_part_leaves_the_rest(tmp_path):
-    write(tmp_path, skip=("python_accuracy",))
-    page = report.build(tmp_path, CASES)
-    assert "Not measured: the accuracy part of one side is missing." in page
-    assert "one run, 45 compartments" in page
-
-
-def test_the_gkht_twin_of_the_other_search_does_not_rescue_the_same_search(
-    tmp_path,
-):
-    write(tmp_path, th_two=1.0)  # MATLAB's 2-CPT curve 1 nS off the same search
-    line = next(
-        x
-        for x in report.build(tmp_path, CASES).splitlines()
-        if x.startswith("| threshold curve, two, same search")
-    )
-    assert line.endswith("UNEXPLAINED |")
-
-
-def test_a_bad_section_is_printed_and_the_run_is_red(tmp_path):
-    write(tmp_path)
-    d = json.loads((tmp_path / "python_results.json").read_text())
-    d["own"]["search"]["multi"] = d["own"]["search"]["multi"][:10]
-    (tmp_path / "python_results.json").write_text(json.dumps(d))
-    page, complete = report.build_page(tmp_path, CASES)
-    assert not complete and "Failed to build" in head(page)
-    assert "1: EPSGpair 60, node 3, multi" in page  # the other section stays
-    assert "**None**" not in page
-
-
-def test_losing_matlabs_first_round_loses_neither_rheobase_nor_curve(tmp_path):
-    write(tmp_path, skip=("matlab_speed_r1",))
-    page = report.build(tmp_path, CASES)
-    assert "| rheobase, multi" in page and "threshold curve, multi" in page
-    assert "Rounds used, with both sides: 2." in page
-    assert "one side only, not used: 1" in page  # rounds go by number
-
-
-def test_matlab_winning_one_input_in_every_round_is_listed(tmp_path):
-    write(tmp_path, quick_input=2)
-    tail = report.build(tmp_path, CASES).split("does as well or better")[1]
+def test_matlab_as_fast_on_one_input_is_listed_every_round(tmp_path):
+    text, _ = page(tmp_path, files(quick=2))
+    tail = text.split("## Where MATLAB does as well or better")[1]
     assert "one run, 45 compartments, input 3" in tail
+    assert "one run, 45 compartments, input 1" not in tail
 
 
-def test_missing_files_are_not_measured_never_none_or_never(tmp_path):
-    write(
-        tmp_path, skip=("python_results", "python_speed_r1", "python_speed_r2")
-    )
-    page, complete = report.build_page(tmp_path, CASES)
-    assert not complete
-    assert "**None**" not in page and "never" not in page
-    assert "Not assessed" in head(page) and "Not measured" in page
+def test_driver_checks_what_it_calls():
+    m = (DIR / "compare_msoaxon.m").read_text()
+    assert "warning('off'" not in m
+    for needed in (
+        "verify_files",
+        "functions(",
+        "str2func(name)",
+        "S.cases(n).case",
+        "checked_runs",
+        "addpath(codedir, '-begin')",
+    ):
+        assert needed in m, needed
 
 
-def test_synaptic_without_matlabs_noise_is_not_compared(tmp_path):
-    write(tmp_path, noise=False)
-    page = report.build(tmp_path, CASES)
-    assert "Synaptic (MATLAB's noise trace was not given" in head(page)
-    assert "Synaptic, saved noise" not in page
-
-
-def test_the_matlab_driver_keeps_warnings_and_checks_the_files_it_runs():
-    text = (DIR / "compare_msoaxon.m").read_text()
-    assert "warning('off'" not in text
-    assert "S.cases(n).case" in text  # where the report reads the case number
-    assert "functions(fn).file" in text and "str2func(name)" in text
+def test_workflow_alternates_rounds_and_pins_uv():
+    w = (REPO / ".github" / "workflows" / "compare-matlab.yml").read_text()
+    assert w.count('compare_python.py" speed') == ROUNDS
+    assert "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951" in w
+    assert "persist-credentials: false" in w

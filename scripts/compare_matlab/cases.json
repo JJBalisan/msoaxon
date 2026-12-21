@@ -6,6 +6,7 @@
   "sweep_big": 25,
   "sweep_max": 150,
   "reps": 3,
+  "rounds": 5,
   "rest_t_end": 100,
   "tight_tol": 1e-11,
   "runs": [

@@ -31,6 +31,7 @@ import numpy as np
 import msoaxon
 from msoaxon import coincidence, synaptic, threshold
 
+warnings.filterwarnings("ignore", message=".*Rust.*")  # the drift note
 # Only public names are used. The workflow sets MSOAXON_MODE=native (a version
 # without modes ignores it); check_run_clean stops if that run warns of
 # anything but the drift note of native mode.
@@ -91,18 +92,24 @@ def trace(
 
 
 def check_run_clean() -> None:
-    """Stops if a run warns of anything but native mode's drift note."""
-    with warnings.catch_warnings(record=True) as seen:
-        warnings.simplefilter("always")
-        simulate(msoaxon.Multi(), CASES["runs"][0])
-    other = [
-        str(w.message) for w in seen if w.category.__name__ != "DriftWarning"
-    ]
-    if other:
-        sys.exit(
-            "the check run warned (is native mode available?): " + other[0]
-        )
-    warnings.filterwarnings("ignore", message=".*Rust.*")  # the drift note
+    """Stops if a run warns of anything but native mode's drift note.
+
+    In a process of its own, so that this process is not warmed up before the
+    speed part, which warms both models alike.
+    """
+    code = (
+        "import warnings, msoaxon\n"
+        "with warnings.catch_warnings(record=True) as w:\n"
+        "    warnings.simplefilter('always')\n"
+        "    msoaxon.run(msoaxon.Multi(), 'EPSGpair', 5, 5.1, 60, 20)\n"
+        "print('; '.join(str(x.message) for x in w"
+        " if x.category.__name__ != 'DriftWarning'))"
+    )
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if out:
+        sys.exit(f"the check run warned (is native mode available?): {out}")
 
 
 def timed(fn: Any, reps: int) -> tuple[list[float], Any]:
