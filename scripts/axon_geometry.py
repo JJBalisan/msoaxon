@@ -94,7 +94,18 @@ def _plane() -> Any:
     return module
 
 
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    spec = importlib.util.spec_from_file_location(
+        "checked_run", _HERE / "checked_run.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 plane = _plane()
+checked = _checked()
 
 V0 = -68.0
 MARGIN = 0.03  # the window's, as in the published tables
@@ -186,7 +197,7 @@ def make_cell(
 def pair_run(cell: msoaxon.Multi, amp: float) -> tuple[Any, Any]:
     """One coincident EPSG pair of `amp` nS at the soma."""
     start = coincidence.START
-    return msoaxon.run(cell, "EPSGpair", start, start, amp, PAIR_END)
+    return checked.run(cell, "EPSGpair", start, start, amp, PAIR_END)
 
 
 def conduction_ms(t: Any, x: Any, morph: multi.Morphology) -> float:
@@ -207,12 +218,13 @@ def reaches_end(x: Any, morph: multi.Morphology) -> bool:
     return bool(v.max() >= v[0] + initiation.RISE)
 
 
-def _peaks(t: Any, v: Any) -> tuple[Any, Any]:
+def _peaks(t: Any, v: Any, sampled: bool = False) -> tuple[Any, Any]:
     """Times [ms] and heights [mV] of v's peaks above PEAK_FLOOR.
 
     Both are the vertex's of the parabola through the three samples around
     the highest: neighbouring nodes can peak closer together than the
-    solver's steps. t must increase strictly.
+    solver's steps. t must increase strictly. With `sampled`, PEAK_FLOOR
+    applies to the highest sample instead of the vertex.
     """
     k = np.flatnonzero((v[1:-1] > v[:-2]) & (v[1:-1] >= v[2:])) + 1
     before, after = t[k] - t[k - 1], t[k + 1] - t[k]
@@ -221,7 +233,7 @@ def _peaks(t: Any, v: Any) -> tuple[Any, Any]:
     shift = (up * after**2 - down * before**2) / bend / 2
     rise = bend / (before * after * (before + after)) * shift**2
     times, heights = t[k] + shift, v[k] + rise
-    keep = heights > PEAK_FLOOR
+    keep = (v[k] if sampled else heights) > PEAK_FLOOR
     return times[keep], heights[keep]
 
 
@@ -233,7 +245,7 @@ def node_step_ms(cell: msoaxon.Multi, rheobase: float) -> float:
     """
     amp = STEPS[-1] * rheobase
     step = ("step", somatic.START, somatic.STOP, amp, somatic.T_END)
-    t, x = msoaxon.run(cell, *step)
+    t, x = checked.run(cell, *step)
     keep = np.concatenate([[True], np.diff(t) > 0])
     peak = []
     for which in (0, DETECT_AT - 1):
@@ -244,7 +256,16 @@ def node_step_ms(cell: msoaxon.Multi, rheobase: float) -> float:
 
 
 def peak_sites(
-    t: Any, x: Any, morph: multi.Morphology, step_ms: float
+    t: Any,
+    x: Any,
+    morph: multi.Morphology,
+    step_ms: float,
+    *,
+    rise: float = initiation.RISE,
+    pick: str = "highest",
+    stop: bool = False,
+    regrowth: bool = True,
+    sampled: bool = False,
 ) -> list[initiation.Spike]:
     """Lehnert et al 2014's initiation detector.
 
@@ -272,6 +293,15 @@ def peak_sites(
         x: Its state, the compartment voltages first.
         morph: The morphology.
         step_ms: The conduction time from node to node, node_step_ms().
+        rise: The level at R7 above its first sample [mV].
+        pick: The peak taken in a window: "highest", "first" or "nearest"
+            to the last peak found.
+        stop: Whether the search ends at a compartment without a peak.
+        regrowth: Whether the last rule applies.
+        sampled: Whether PEAK_FLOOR applies to the sampled height.
+
+    The options are the other readings that PYTHON.md's table of the choices
+    compares; the defaults are the ones taken.
 
     Returns:
         One Spike per spike; `times` holds the peaks followed, nan elsewhere.
@@ -280,22 +310,27 @@ def peak_sites(
     t, v = t[keep], x[keep, : morph.n]
     nodes = initiation._sites(morph, ("node",))[:DETECT_AT]
     back = [*nodes[::-1], *initiation._sites(morph, ("AIS",))[::-1]]
-    peaks = {c: _peaks(t, v[:, c]) for c in back}
+    peaks = {c: _peaks(t, v[:, c], sampled) for c in back}
     r7 = back[0]
-    onsets = initiation._crossings(t, v[:, r7], v[0, r7] + initiation.RISE)
+    onsets = initiation._crossings(t, v[:, r7], v[0, r7] + rise)
     spikes = []
     untils = np.append(onsets, math.inf)[1:]
     for onset, until in zip(onsets, untils, strict=True):
         times, heights = np.full(morph.n, math.nan), np.full(morph.n, math.nan)
-        lo, hi = onset, until
+        lo, hi, last = onset, until, onset
         for c in back:
             at, height = peaks[c]
             near = np.flatnonzero((at >= lo) & (at <= hi))
             if len(near) == 0:
-                if c == r7:  # the run ends on the upstroke
+                if c == r7 or stop:  # at r7 the run ends on the upstroke
                     break
                 continue
             k = near[np.argmax(height[near])]
+            if c != r7 and pick == "first":
+                k = near[0]
+            elif c != r7 and pick == "nearest":
+                k = near[np.argmin(abs(at[near] - last))]
+            last = at[k]
             times[c], heights[c] = at[k], height[k]
             lo = at[k] - BEFORE * WINDOW * step_ms
             hi = at[k] + (1 - BEFORE) * WINDOW * step_ms
@@ -303,8 +338,10 @@ def peak_sites(
             continue
         first = int(np.nanargmin(times))
         low = int(nodes[np.nanargmin(heights[nodes])])
-        if first not in nodes and heights[low] < min(
-            heights[first], heights[r7]
+        if (
+            regrowth
+            and first not in nodes
+            and heights[low] < min(heights[first], heights[r7])
         ):
             first = low
         spikes.append(initiation.Spike(first + 1, float(times[first]), times))
@@ -375,13 +412,13 @@ def sustained_run(
     args = ("Synaptic", coincidence.START, t_end, 0.0, t_end)
     syn = synaptic.SynParams(t_end=t_end, freq=FREQ, gE=g_e, random_in=seed)
     try:
-        return (*msoaxon.run(cell, *args, syn=syn), [])
+        return (*checked.run(cell, *args, syn=syn), [])
     except RuntimeError as e:
         if SOLVER_GAVE_UP not in str(e):
             raise
         note = f"{geometry or DEFAULT}, gE {g_e:.3g}, seed {seed}: {e}"
     finer = dataclasses.replace(cell, tol=cell.tol / 10)
-    return (*msoaxon.run(finer, *args, syn=syn), [note])
+    return (*checked.run(finer, *args, syn=syn), [note])
 
 
 def measure(task: tuple[Any, ...]) -> dict[str, Any]:
@@ -556,7 +593,7 @@ def voltage_threshold(task: tuple[Any, ...]) -> dict[str, Any]:
     for name, read in (("AIS", cell), ("conducted", far)):
         rheobase = somatic.rheobase_current(read, rel_tol=tol)
         below, at = (
-            msoaxon.run(
+            checked.run(
                 read, "step", somatic.START, somatic.STOP, amp, somatic.T_END
             )[1]
             for amp in (rheobase * (1 - 2 * tol), rheobase)

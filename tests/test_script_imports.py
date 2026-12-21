@@ -37,7 +37,9 @@ PROBE = (
         "axon_geometry.py",
         "jing_deprivation.py",
         "kv7_deprivation.py",
+        "checked_run.py",
         "random_sweep.py",
+        "text_numbers.py",
     ],
 )
 def test_analysis_scripts_import_without_matplotlib(script):

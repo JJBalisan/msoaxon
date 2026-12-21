@@ -33,6 +33,7 @@ Reported:
 """
 
 import argparse
+import importlib.util
 import json
 import math
 import pathlib
@@ -72,6 +73,18 @@ CELL_NOTE = (
 )
 
 
+def _checked() -> Any:
+    """Loads scripts/checked_run.py."""
+    path = pathlib.Path(__file__).resolve().parent / "checked_run.py"
+    spec = importlib.util.spec_from_file_location("checked_run", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+checked = _checked()
+
+
 def cells() -> dict[str, dict[str, Any]]:
     """Returns the cells' two_cpt keywords: the control, then each reading."""
     out = {"control": {**CELL, "gKHT2": GKHT2_CONTROL}}
@@ -98,19 +111,22 @@ def spikes(kw: dict[str, Any], amp: float, mode: str | None) -> int:
     Returns:
         The number of spikes (count_spikes).
     """
-    t, x = two.two_cpt(
+    t_end = START + WIDTH + TAIL
+    trace = two.two_cpt(
         "step",
         START,
         START + WIDTH,
         amp,
         NODE,
         "active-full",
-        START + WIDTH + TAIL,
+        t_end,
         V0,
         1,
         mode=mode,
         **kw,
     )
+    cell = two.get_params(V0, NODE, 1, "active-full", **kw)
+    t, x = checked.whole(*trace, t_end, two.initial_state(cell).size)
     return count_spikes(x[:, 1], t)
 
 
