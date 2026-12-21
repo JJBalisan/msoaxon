@@ -78,9 +78,32 @@ KINDS = {
     # the change of one window against another: no P3 row, so as printed
     "% us": (0.0, 0.0),
     "=": (0.0, 0.0),
+    "unstable": (0.0, 0.0),  # as "=", or still on the rest: see UNSTABLE_REST
     "<": (0.0, 0.0),  # "under": the value is below the number
     "<=": (0.0, 0.0),  # "at most", "within"
 }
+
+
+# A run that starts exactly on an unstable rest without input (the
+# 2-compartment cell at -58 mV, node 13) stays on it or falls off it by what
+# the platform's rounding does: Windows falls to -71.7 mV by 15 ms, x86 and
+# ARM Linux stay at -58. Both are true of the model; no tolerance fits, so a
+# number of kind "unstable" passes if the run is still on the rest (and the
+# page prints what it prints, UNSTABLE_PRINTED: a changed page value fails
+# whatever the run does), or if it prints as the page does.
+UNSTABLE_REST = -58.0
+UNSTABLE_PRINTED = "-71.7"
+ON_THE_REST = 0.01  # mV
+
+# The stored value of a number given in % or points may differ from the one
+# computed now by this much [points] (tests/test_text_numbers.py): such a
+# number is a difference of two computed quantities, each of which carries the
+# noise of its searches (rel_tol 1e-4) and of the solver (rtol 1e-8) and
+# differs between platforms in its fourth digit (4e-4 of the quantity on ARM
+# Linux), so the difference moves by 100 * 2 * 5e-4. A 1% error in one of the
+# quantities moves it by about 1 point and is caught. The comparison with the
+# page does not use this.
+DIFFERENCE_ALLOWANCE = 0.1
 
 
 class Known(NamedTuple):
@@ -158,6 +181,7 @@ class Implied(NamedTuple):
     text: str  # for the record
     printed: str = ""  # the number the words stand for; must print the same
     values: dict[str, float] | None = None  # by point
+    difference: bool = False  # a percent change of two computed quantities
 
 
 # a tuple, or a dict by point, where one printed number stands for several;
@@ -358,7 +382,7 @@ def native_digits() -> Numbers:
     "node 4 does not, at −55 mV ({=} /ms) and −50 mV ({=} /ms)",
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
-    "native is at {=} mV by 15 ms",
+    "native is at {unstable} mV by 15 ms",
     native=True,
     count=15,
 )
@@ -1259,7 +1283,12 @@ def train_length() -> Numbers:
         second.pop("two sine 100 Hz"),
         *best,
         # where the page gives whole percents
-        Implied("the other 2-compartment trains do not move", "0", second),
+        Implied(
+            "the other 2-compartment trains do not move",
+            "0",
+            second,
+            difference=True,
+        ),
         Between(1, first),  # the ends alone would hide a third one
     ]
 
@@ -1345,6 +1374,12 @@ def compare(kind: str, old: str, new: float) -> tuple[bool, bool]:
         digits = max(len(x.partition(".")[2]) for x in ends)
         low, high = map(float, ends)
         return (low <= round(new, digits) <= high,) * 2
+    if (
+        kind == "unstable"
+        and old == UNSTABLE_PRINTED
+        and abs(new - UNSTABLE_REST) <= ON_THE_REST
+    ):
+        return False, True
     value = float(old)
     if kind in ("<", "<="):
         return (new < value if kind == "<" else new <= value,) * 2
@@ -1410,6 +1445,18 @@ def shown_numbers(page: str, name: str) -> list[tuple[str, str]]:
     return [x for q in SECTIONS[name][1] for x in printed(page, q)]
 
 
+def percentages(name: str) -> set[int]:
+    """The numbers of a section that its quotes give in % or in points."""
+    found, i = set(), 0
+    for quote in SECTIONS[name][1]:
+        texts = SLOT.split(quote)
+        for after in texts[2::2]:
+            i += 1
+            if after.startswith(("%", " points")):
+                found.add(i)
+    return found
+
+
 def record_total(record: dict[str, list[dict[str, Any]]]) -> int:
     """How many values were compared."""
     return sum(len(x) for x in record.values())
@@ -1440,7 +1487,10 @@ def judge(
         ]
         old_new = [*zip(shown[name], new, strict=True)]
         first: dict[int, int] = {}  # of a range, by its number
+        differences = percentages(name)
         for x in extra:
+            if isinstance(x, Between) or x.difference:
+                differences.add(1 + len(old_new))
             if isinstance(x, Between):
                 ends = [old for _, old in shown[name][x.first - 1 :][:2]]
                 old = "range", "\N{EN DASH}".join(ends)
@@ -1463,6 +1513,7 @@ def judge(
                         "same": same,
                         "outside": not passes,
                         **({"first": first[i]} if i in first else {}),
+                        **({"difference": True} if i in differences else {}),
                     }
                 )
                 if not same:
@@ -1475,7 +1526,7 @@ def judge(
     return record, bad
 
 
-STORED = ("number", "point", "computed", "kind", "printed")
+STORED = ("number", "point", "computed", "kind", "printed", "difference")
 
 
 def store(record: dict[str, list[dict[str, Any]]], path: pathlib.Path) -> None:
