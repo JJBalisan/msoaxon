@@ -79,9 +79,19 @@ fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
     }
 }
 
+/// `_bisect._middle`: `(a + b) / 2`, also where the sum overflows.
+fn middle(a: f64, b: f64) -> f64 {
+    let middle = (a + b) / 2.0;
+    if middle.is_finite() {
+        middle
+    } else {
+        a / 2.0 + b / 2.0
+    }
+}
+
 /// `_bisect._divisible`: whether a value lies between a and b.
 fn divisible(a: f64, b: f64) -> bool {
-    let middle = (a + b) / 2.0;
+    let middle = middle(a, b);
     a.min(b) < middle && middle < a.max(b)
 }
 
@@ -96,6 +106,7 @@ pub fn smallest_firing<E>(
 ) -> Result<f64, SearchError<E>> {
     check_positive("guess", guess)?;
     check_positive("rel_tol", rel_tol)?;
+    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
     let (mut lo, mut hi) = (0.0, guess);
     while !fires(hi)? {
         (lo, hi) = (hi, hi * 2.0);
@@ -107,7 +118,7 @@ pub fn smallest_firing<E>(
         check_quiet(fires(0.0)?)?;
     }
     while hi - lo > rel_tol * hi && divisible(lo, hi) {
-        let mid = (lo + hi) / 2.0;
+        let mid = middle(lo, hi);
         if fires(mid)? {
             hi = mid;
         } else {
@@ -189,7 +200,7 @@ pub fn crossing<E>(
                     split = Some(hi - lo);
                     x_yes - HEDGE * (x_yes - x_no)
                 } else {
-                    (lo + hi) / 2.0
+                    middle(lo, hi)
                 }
             }
         };
@@ -231,6 +242,7 @@ pub fn smallest_crossing<E>(
     if descent.partial_cmp(&1.0) != Some(std::cmp::Ordering::Greater) {
         return Err(SearchError::Invalid("descent", descent));
     }
+    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
     let (mut pts, mut x) = (Vec::new(), guess);
     let (mut lo, mut hi): (Option<f64>, Option<f64>) = (None, None);
     let (lo, hi) = loop {
@@ -307,7 +319,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
     fn edge(&mut self, mut yes: f64, tol: f64) -> Result<f64, E> {
         let mut no = self.silent(yes);
         while yes - no > tol * yes && divisible(no, yes) {
-            let middle = (no + yes) / 2.0;
+            let middle = middle(no, yes);
             if self.at(middle)?.0 {
                 yes = middle;
             } else {
@@ -331,7 +343,8 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
 }
 
 /// `_bisect._scan`: a scan down from `top`, which is silent, over the points
-/// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked.
+/// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
+/// last coarse one that can lie below `top`.
 struct Scan<'a, F> {
     probes: &'a mut Probes<F>,
     top: f64,
@@ -364,10 +377,9 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         Ok(())
     }
 
-    /// Scans until `SCAN_STEPS` points below the lowest that spiked, to
+    /// Scans from point k until `SCAN_STEPS` points below `lowest`, to
     /// `floor`, or to a passed step with a peak below `SCAN_END`.
-    fn run(&mut self, floor: f64) -> Result<(), E> {
-        let mut k = self.lowest;
+    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), E> {
         let mut above = self.at(k)?;
         while k > self.lowest - SCAN_STEPS && grid(k) > floor {
             let below = self.at(k - SCAN_COARSE)?;
@@ -405,6 +417,7 @@ pub fn lowest_crossing<E>(
         respond,
         seen: Vec::new(),
     };
+    let ceiling = py_min(ceiling, f64::MAX); // infinity is never tried
     let tol = rel_tol.min(EDGE_TOL);
     let mut floor = 0.0; // silent, and no range below it is wide
     while guess <= ceiling {
@@ -423,9 +436,9 @@ pub fn lowest_crossing<E>(
             probes: &mut probes,
             top,
             level,
-            lowest: start,
+            lowest: start - SCAN_COARSE, // start can lie a step above top
         };
-        scan.run(floor)?;
+        scan.run(start, floor)?;
         if probes.lowest(floor, found).is_none() {
             break;
         }
@@ -550,6 +563,31 @@ mod tests {
                 assert!(got >= want && (got <= want * (1.0 + EDGE_TOL)), "{got}");
             }
         }
+    }
+
+    #[test]
+    fn lowest_crossing_scans_all_its_steps_below_the_edge() {
+        let fires = |x: f64| x >= 1.001 || (0.948..0.9495).contains(&x);
+        let respond = |x: f64| -> R { Ok((fires(x), 9.0)) };
+        let got = lowest_crossing(respond, 1.001, 2.0, 1e-3, 10.0).unwrap();
+        assert!((0.948..0.948 * (1.0 + EDGE_TOL)).contains(&got), "{got}");
+    }
+
+    #[test]
+    fn searches_end_near_the_largest_float() {
+        let silent = |x: f64| -> R {
+            assert!(x.is_finite());
+            Ok((false, 5.0))
+        };
+        let (guess, inf) = (1e308, f64::INFINITY);
+        let fires = |x: f64| silent(x).map(|r| r.0);
+        assert_eq!(smallest_firing(fires, guess, inf, 1e-20), Ok(inf));
+        let got = smallest_crossing(silent, guess, inf, 1e-20, 10.0, DESCENT);
+        assert_eq!(got, Ok(inf));
+        assert_eq!(lowest_crossing(silent, guess, inf, 1e-20, 10.0), Ok(inf));
+        // the sum of this bracket's ends overflows
+        assert_eq!(middle(1e308, 1.5e308), 1.25e308);
+        assert!(divisible(1e308, 1.5e308));
     }
 
     #[test]

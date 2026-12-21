@@ -14,6 +14,7 @@ for ~1000 runs, smallest_crossing for ever).
 """
 
 import math
+import sys
 from collections.abc import Callable, Iterable
 
 from msoaxon import _checks
@@ -47,7 +48,7 @@ EDGE_TOL = 1e-4
 # 0.08%, so a range MIN_WIDTH wide cannot lie between two of them
 SCAN_STEP = 8e-4
 SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
-SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.3%
+SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
 # the peak, over the level, below which a rise towards the threshold is taken
 # to hide no firing range, and below which the scan ends
 SCAN_QUIET = 0.8
@@ -62,13 +63,19 @@ def _exp(x: float) -> float:
         return math.inf
 
 
+def _middle(a: float, b: float) -> float:
+    """(a + b) / 2, also where the sum of two finite values overflows."""
+    middle = (a + b) / 2
+    return middle if math.isfinite(middle) else a / 2 + b / 2
+
+
 def _divisible(a: float, b: float) -> bool:
     """Whether a value lies between a and b: a bracket can still narrow.
 
     Every bisection here stops where none does, so that a tolerance below
     the spacing of floats ends too (#337).
     """
-    return min(a, b) < (a + b) / 2 < max(a, b)
+    return min(a, b) < _middle(a, b) < max(a, b)
 
 
 def smallest_firing(
@@ -102,6 +109,10 @@ def smallest_firing(
     """
     check_positive("guess", guess)
     check_positive("rel_tol", rel_tol)
+    # in floats: an array or a narrow NumPy scalar computes otherwise. No
+    # ceiling is above the largest float, so infinity is never tried
+    guess, rel_tol = float(guess), float(rel_tol)
+    ceiling = min(float(ceiling), sys.float_info.max)
     lo, hi = 0.0, guess
     while not fires(hi):
         lo, hi = hi, hi * 2
@@ -110,7 +121,7 @@ def smallest_firing(
     if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
         _check_quiet(fires(0.0))
     while hi - lo > rel_tol * hi and _divisible(lo, hi):
-        mid = (lo + hi) / 2
+        mid = _middle(lo, hi)
         lo, hi = (lo, mid) if fires(mid) else (mid, hi)
     return hi
 
@@ -184,7 +195,7 @@ def crossing(
             if overshot:  # just short of the overshoot, not the midpoint
                 x, split = x_yes - HEDGE * (x_yes - x_no), hi - lo
             else:
-                x = (lo + hi) / 2
+                x = _middle(lo, hi)
         else:
             # hi - lo > tol = t / PREDICT_MARGIN > 2 * t, so lo + t < hi - t
             x, predicted = min(max(x, lo + t), hi - t), True
@@ -293,6 +304,8 @@ def smallest_crossing(
     check_positive("rel_tol", rel_tol)
     if not descent > 1:
         raise ValueError(f"descent must be > 1, got {descent!r}")
+    guess, rel_tol = float(guess), float(rel_tol)  # as in smallest_firing
+    ceiling = min(float(ceiling), sys.float_info.max)
     pts, x = [], guess
     lo = hi = None
     while lo is None or hi is None:
@@ -430,20 +443,23 @@ def lowest_crossing(
     included, it goes on upwards from the gap that ruled out the last one,
     to the next value known to spike, else to the ceiling. If nothing is
     found up to the ceiling, it scans down from there once. The scan's
-    points depend on neither guess nor rel_tol; a smaller rel_tol only
-    narrows the edge further, which can show a gap just above it.
+    points depend on neither guess nor rel_tol. A rel_tol below EDGE_TOL
+    narrows the edge further and so moves the points that test the width:
+    a range 0.10% to 0.11% wide can then count, or a gap just above the edge
+    show.
 
     Where nothing spikes at all, that last scan is the extra cost: one run
     if the peak at the ceiling is low (under SCAN_END of `level`) and
-    rising, and up to SCAN_STEPS runs (68) if it is higher or does not
-    rise, as in a passive cell: 73 runs there from a train's default guess
+    rising, and up to SCAN_STEPS + SCAN_COARSE runs (72) if it is higher or
+    does not rise, as in a passive cell: 77 runs there from a train's default guess
     and ceiling, instead of 5 to 7 (5 s for 45 compartments in native mode).
     No amplitude is run twice.
 
     It can still miss a wide range inside a step the scan passed over, or
-    one below where the scan ended (5.3% below the lowest value it saw
-    spike): also one that smallest_crossing stepped over on the way up,
-    where that is further below what it found, or below the ceiling.
+    one below where the scan ended (SCAN_STEPS * SCAN_STEP in log x, 5.29%,
+    below the lowest value that had spiked by then): also one that
+    smallest_crossing stepped over on the way up, where that is further
+    below what it found, or below the ceiling.
 
     Args:
         respond: As for smallest_crossing.
@@ -464,6 +480,8 @@ def lowest_crossing(
     """
     check_positive("guess", guess)
     check_positive("rel_tol", rel_tol)
+    guess, rel_tol = float(guess), float(rel_tol)  # as in smallest_firing
+    ceiling = min(float(ceiling), sys.float_info.max)
     seen: dict[float, tuple[bool, float]] = {}
 
     def probe(x: float) -> tuple[bool, float]:
@@ -491,7 +509,7 @@ def lowest_crossing(
             no = max(_silent(seen, yes))
             # the edge first, so that the value tested is the one returned
             while yes - no > tol * yes and _divisible(no, yes):
-                middle = (no + yes) / 2
+                middle = _middle(no, yes)
                 no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
             for j in range(1, WIDTH_PROBES + 1):
                 x = yes * (1 + j / WIDTH_PROBES * MIN_WIDTH)
@@ -520,13 +538,13 @@ def _scan(
     In steps of SCAN_COARSE points of its grid. Where the two ends of a
     step are silent and the peak rises from the lower to the upper, to less
     than SCAN_QUIET of `level`, the step is passed over; otherwise it is
-    halved, down to neighbouring points. The scan ends SCAN_STEPS points
-    below the lowest that spiked, at `floor`, or where a passed step ends
-    with a peak below SCAN_END of `level`.
+    halved, down to neighbouring points. The scan ends at least SCAN_STEPS
+    points below the lowest that spiked, or below `top` if none did, at
+    `floor`, or where a passed step ends with a peak below SCAN_END of
+    `level`.
     """
-    lowest = k = SCAN_COARSE * math.ceil(
-        math.log(top) / SCAN_STEP / SCAN_COARSE
-    )
+    k = SCAN_COARSE * math.ceil(math.log(top) / SCAN_STEP / SCAN_COARSE)
+    lowest = k - SCAN_COARSE  # k itself can lie a step above top
 
     def at(k: int) -> tuple[bool, float]:
         nonlocal lowest
