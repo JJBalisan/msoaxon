@@ -47,7 +47,7 @@ def batch(
     executor: futures.Executor | None = None,
     **kw: Any,
 ) -> list[dict[str, Any]]:
-    """Computes quantity(cell, **kw) for each cell: one row per cell.
+    """Computes `quantity(cell, **kw)` for each cell: one row per cell.
 
     Row i holds "model" ("multi" or "two"), the cell's fields (v0, node,
     model_type, ..., tol), "seed", the result's fields (a NamedTuple's
@@ -58,7 +58,7 @@ def batch(
     Seeds (API9 (a)): row i's seed is the integer
     SeedSequence(seed).spawn(len(cells))[i].generate_state(1)[0], drawn in
     this process, so rows do not depend on workers or on chunking, and
-    quantity(cells[i], seed=rows[i]["seed"], **kw) reruns row i alone. It
+    `quantity(cells[i], seed=rows[i]["seed"], **kw)` reruns row i alone. It
     is passed as seed= when quantity takes one; otherwise "seed" is None.
 
     Args:

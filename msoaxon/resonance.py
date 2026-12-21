@@ -803,7 +803,7 @@ def best_frequency(
     key: Callable[[Any], float] = float,
     n_fine: int = N_FINE,
 ) -> Scan:
-    """The frequency that extremises fn(cell, f, **kw): scan() on cell.
+    """The frequency that extremises `fn(cell, f, **kw)`: scan() on cell.
 
     fn is soma_impedance, sine_threshold_current or
     epsg_train_threshold_conductance (key=abs for the impedance); see
@@ -858,7 +858,7 @@ def subthreshold_resonance_scan(
     n_fine: int = N_FINE,
     **kw: Any,
 ) -> SubthresholdResonance:
-    """Where the soma's |Z| peaks, and how sharply: subthreshold() on cell.
+    """Where the soma's `|Z|` peaks, and how sharply: subthreshold() on cell.
 
     Scans (many runs, in parallel). freqs None is IMPEDANCE_FREQS; kw:
     amp, settle, cycles. See subthreshold() for the rest.
