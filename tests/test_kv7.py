@@ -204,9 +204,9 @@ def test_multi_u_moves_with_w_only():
     )
     assert np.all(frozen[7 * n :] == 0.0)
     moving = multi_rates(1.0, x, "none", None, 1, (True,) * 6, mem, mem.morph)
-    np.testing.assert_array_equal(
-        moving[7 * n :], (C.uinf(x[:n]) - x[7 * n :]) / C.tauu(x[:n])
-    )
+    # the crate's exp against numpy's: a last bit apart off darwin-arm64
+    want = (C.uinf(x[:n]) - x[7 * n :]) / C.tauu(x[:n])
+    assert_same(moving[7 * n :], want, [slice(None)])
 
 
 def test_multi_jacobian_pattern_holds_every_m_entry():
