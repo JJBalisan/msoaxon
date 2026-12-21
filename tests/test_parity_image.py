@@ -23,14 +23,30 @@ def test_hosted_parity_only():
     guard = "python3 -I .github/check_parity_image.py"
     assert text.index("scripts/parity.py --out") < text.index(guard)
     assert text.index(guard) < text.index("uses: actions/upload-artifact")
-    assert "if: vars.CI_RUNNER_PARITY == 'ubuntu-latest'" in text
+    assert "needs: compare" in text
+    assert "actions/download-artifact@v8" in text
+    assert "if: needs.compare.result == 'success'" in text
 
 
-@pytest.mark.parametrize("edit", ["metadata", "missing", "different"])
+@pytest.mark.parametrize(
+    "edit", ["metadata", "missing", "different", "old", "alias"]
+)
 def test_reference_values(tmp_path, edit):
     reference = ROOT / "tests/parity_fixtures.json"
     fixtures = json.loads(reference.read_text())
-    fixtures["provenance"] = {"source": "different host"}
+    other = tmp_path / "review"
+    other.mkdir()
+    for data in fixtures["provenance"].values():
+        data["commit"] = "a" * 40
+        data["github_run"] = "123"
+        data["runner_image"]["ImageOS"] = "ubuntu24"
+    (other / reference.name).write_text(json.dumps(fixtures))
+    for data in fixtures["provenance"].values():
+        data["runner_image"]["ImageOS"] = "ubuntu26"
+        if edit == "old":
+            data["commit"] = "b" * 40
+        if edit == "alias":
+            data["runner_image"]["ImageOS"] = "ubuntu24"
     if edit == "missing":
         del fixtures["P3"]
     if edit == "different":
