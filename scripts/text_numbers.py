@@ -201,7 +201,7 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
     "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
     "rebalanced at −68 mV",
     "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
-    "which settles at {=} mV",
+    "whose soma is at {=} mV when the step starts, where the",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",
     count=9,
 )
@@ -246,8 +246,9 @@ def deprived_ais() -> Numbers:
 
 @quotes(
     "exact and native give 199.05 and {us} µs for the 3% window, 167.38 and "
-    "{us} for `GOLDWYN_2019`'s ({us} at rtol 1e-10) and 215.26 and {us} for "
-    "the Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 "
+    "{us} for `GOLDWYN_2019`'s ({us} at rtol 1e-10 with both searches at "
+    "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
+    "`GOLDWYN_2019`'s rheobase is 2069.6 "
     "and {pA} pA",
     "(`passive_step`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both give "
     "{MOhm} at rtol 1e-10",
