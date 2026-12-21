@@ -5,7 +5,9 @@ whatever the workers, with seeds spawned from one base seed.
 """
 
 import itertools
+import os
 import pickle
+import sys
 from concurrent import futures
 from typing import NamedTuple
 from unittest.mock import sentinel
@@ -364,7 +366,7 @@ def test_only_a_default_call_inside_a_worker_runs_in_process(monkeypatch):
         return futures.ThreadPoolExecutor(workers)
 
     monkeypatch.setattr(_parallel, "process_pool", pool)
-    monkeypatch.setattr(_parallel.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(_parallel, "_cpus", lambda: 2)
     tasks = [-1, -2, -3]
     assert _parallel.map_tasks(abs, tasks) == [1, 2, 3]
     assert made == [2]  # a top-level call keeps its pool
@@ -373,6 +375,38 @@ def test_only_a_default_call_inside_a_worker_runs_in_process(monkeypatch):
     assert made == [2]
     assert _parallel.map_tasks(abs, tasks, workers=3) == [1, 2, 3]
     assert made == [2, 3]  # asked for
+
+
+def test_a_pool_has_the_cpus_this_process_may_use(monkeypatch):
+    """A cluster's job got one process for each CPU of the computer."""
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _: {4, 7, 9})
+    if hasattr(os, "process_cpu_count"):
+        monkeypatch.setattr(os, "process_cpu_count", lambda: 3)
+    elif not hasattr(os, "sched_getaffinity"):
+        pytest.skip("Python 3.11 and 3.12 cannot tell here")
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)  # the computer's
+    with _parallel.process_pool() as pool:
+        assert pool._max_workers == 3
+    made = []
+
+    def threads(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", threads)
+    assert _parallel.map_tasks(abs, [-1] * 9) == [1] * 9
+    assert made == [3]
+
+
+def test_a_computer_with_many_cpus(monkeypatch):
+    """Windows allows 61 processes: 62 tasks on 64 CPUs raised ValueError."""
+    monkeypatch.setattr(_parallel, "_cpus", lambda: 64)
+    most = 61 if sys.platform == "win32" else 64
+    with _parallel.process_pool() as pool:  # starts none before its first task
+        assert pool._max_workers == most
+    with _parallel.process_pool(64) as pool:
+        assert pool._max_workers == most
 
 
 def test_workers_and_pools_do_not_change_rows(mode):
@@ -413,7 +447,7 @@ def test_one_worker_means_no_pool_by_default(monkeypatch):
         return futures.ThreadPoolExecutor(workers)
 
     monkeypatch.setattr(_parallel, "process_pool", pool)
-    monkeypatch.setattr(_parallel.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(_parallel, "_cpus", lambda: 2)
     rows = msoaxon.batch(nested, [Two(), Two(node=9)], workers=1)
     assert rows[0]["value"] == 3 and "node 9" in rows[1]["error"]
     assert made == []
