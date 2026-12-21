@@ -54,15 +54,25 @@ jobs:
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
+      # P1's bits must not depend on the runner's CPU: numpy's AVX-512
+      # functions round differently from its AVX2 and baseline ones, and
+      # not every runner of an image has AVX-512, so they are off here,
+      # as in test.yml's "Identical to the reference"
+      # OpenBLAS picks its kernels by the CPU too (SkylakeX or Haswell and
+      # Zen give other bits in scipy's solver), so it is pinned to the
+      # Haswell kernels, which every x86-64 hosted runner can run
       - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
+          NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
+          OPENBLAS_CORETYPE: Haswell
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.compare.result == 'success'
         with:
           name: parity-review-only
           path: review
       - name: Require exact parity between images
+        id: parity
         if: needs.compare.result == 'success'
         run: python3 -I .github/check_parity_image.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,6 +80,16 @@ jobs:
           name: parity-fixtures
           path: tests/parity_fixtures.json
           if-no-files-found: error
+      # the candidate of a failed comparison, for review only: never
+      # promote it (CONTRIBUTING.md, "Parity fixtures"). Only when the
+      # comparison failed: after a failed setup or generation the file
+      # would not be a candidate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.parity.outcome == 'failure'
+        with:
+          name: parity-review-only-rejected
+          path: tests/parity_fixtures.json
+          if-no-files-found: ignore
 
   compare:
     if: >-
@@ -96,9 +116,18 @@ jobs:
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
+      # P1's bits must not depend on the runner's CPU: numpy's AVX-512
+      # functions round differently from its AVX2 and baseline ones, and
+      # not every runner of an image has AVX-512, so they are off here,
+      # as in test.yml's "Identical to the reference"
+      # OpenBLAS picks its kernels by the CPU too (SkylakeX or Haswell and
+      # Zen give other bits in scipy's solver), so it is pinned to the
+      # Haswell kernels, which every x86-64 hosted runner can run
       - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
+          NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
+          OPENBLAS_CORETYPE: Haswell
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
