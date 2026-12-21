@@ -36,7 +36,6 @@ IPSG) while it scales the rest. Calls without `events` are untouched.
 
 import dataclasses
 import math
-import warnings
 from collections.abc import Sequence
 from concurrent import futures
 from typing import Any, NamedTuple
@@ -635,8 +634,7 @@ def calibrate_gna2(
     log_lo, log_hi = math.log(lo), math.log(hi)
     step = (log_hi - log_lo) / (samples - 1)
     points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", _common.UnstableRestWarning)
+    with _common.quiet_rest():
         if residual(log_lo) <= 0:
             raise ValueError(
                 f"no gNa2 in {bracket!r} nS brings the threshold down to "
@@ -669,6 +667,9 @@ def calibrate_gna2(
             residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
         )
     g = math.exp(log_g)
+    # the last run's warning shows on every call, also under the "default"
+    # filter, which shows one text once per line (of _dispatch, for a run)
+    vars(_dispatch).get("__warningregistry__", {}).clear()
     try:
         th = run(g)
     except _bisect.FiresWithoutInputError:
@@ -1726,9 +1727,10 @@ def spike_height(
         if name != "stim" and value is not None
     }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
-    if key in _HEIGHTS:
+    height = _HEIGHTS.get(key)
+    if height is not None:
         _dispatch.warn_again(model, node, v0, input_node, model_kw)
-        return _HEIGHTS[key]
+        return height
     try:
         th = threshold(
             model,
@@ -1776,10 +1778,9 @@ def spike_height(
         **kw,
     )
     axon = _dispatch.axon_column(model, node)
-    if len(_HEIGHTS) >= _HEIGHTS_SIZE:
-        _HEIGHTS.pop(next(iter(_HEIGHTS)))
-    _HEIGHTS[key] = float((x[:, axon] - x[:, 0]).max())
-    return _HEIGHTS[key]
+    height = float((x[:, axon] - x[:, 0]).max())
+    _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
+    return height
 
 
 @_deprecate.renamed("coincidence.spike_criterion")

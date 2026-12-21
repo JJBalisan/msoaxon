@@ -218,13 +218,11 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
         return morph.jac
     hit = _M_JAC.get((id(morph), gates))
     if hit is None or hit[0] is not morph:
-        if len(_M_JAC) >= 64:
-            _M_JAC.pop(next(iter(_M_JAC)))
         hit = (
             morph,
             _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates),
         )
-        _M_JAC[id(morph), gates] = hit
+        _solve.store(_M_JAC, 64, (id(morph), gates), hit)
     return hit[1]
 
 
@@ -2218,14 +2216,18 @@ def _unstable_rest(mem: Membrane) -> str | None:
         return None
     key = mem.key, mem.morph_key
     contents = (_fast.backend(), *_contents(mem, jac=True))
-    if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
+    with _solve.CACHE_LOCK:  # the two dicts change together
+        if key in _STABILITY and _STABILITY_OF.get(key) == contents:
+            return _STABILITY[key]
+    verdict = _instability(mem, v0, axon_rest)
+    with _solve.CACHE_LOCK:
         if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
             oldest = next(iter(_STABILITY))
             del _STABILITY[oldest]
             _STABILITY_OF.pop(oldest, None)
-        _STABILITY[key] = _instability(mem, v0, axon_rest)
+        _STABILITY[key] = verdict
         _STABILITY_OF[key] = contents
-    return _STABILITY[key]
+    return verdict
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:

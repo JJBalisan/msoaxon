@@ -1,11 +1,13 @@
 """Stimulus and argument handling shared by both models (from TwoCpt.m)."""
 
+import contextlib
 import dataclasses
 import math
 import sys
 import threading
 import types
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -218,6 +220,29 @@ def check_times(
 
 # set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
 _deferred = threading.local()
+
+
+# set while this thread is in quiet_rest()
+_quiet = threading.local()
+
+
+@contextlib.contextmanager
+def quiet_rest() -> Iterator[None]:
+    """Keeps this thread's two_cpt runs from issuing UnstableRestWarning.
+
+    warnings.catch_warnings() would change the filters of every thread.
+    """
+    outer = rest_is_quiet()
+    _quiet.rest = True
+    try:
+        yield
+    finally:
+        _quiet.rest = outer
+
+
+def rest_is_quiet() -> bool:
+    """Returns whether this thread is in quiet_rest()."""
+    return getattr(_quiet, "rest", False)
 
 
 def warn_short_input(

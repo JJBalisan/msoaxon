@@ -1,6 +1,7 @@
 """ode15s stand-in: scipy's or Rust's BDF, split at stimulus breakpoints."""
 
 import functools
+import threading
 from collections.abc import Callable, Hashable
 from typing import Any, NamedTuple
 
@@ -14,6 +15,25 @@ Event = Callable[[float, np.ndarray], float]
 
 _QUIET_CACHE = {}
 _QUIET_CACHE_SIZE = 64
+
+# held while one of the package's caches changes, never while a value is
+# computed
+CACHE_LOCK = threading.Lock()
+
+
+def store(
+    cache: dict[Any, Any], size: int, key: Hashable, value: object
+) -> None:
+    """Stores value in cache, dropping the oldest entry if size are there.
+
+    Other threads may store too, so a caller goes on with its own value:
+    the entry can be gone again at once.
+    """
+    with CACHE_LOCK:
+        if key not in cache and len(cache) >= size:
+            del cache[next(iter(cache))]
+        cache[key] = value
+
 
 # msoAxon.m and TwoCptODE.m hardcode 5 ms in the ramp stimuli: "ramp" is gated
 # on 5 < t <= stop + 5, and "ramp2" in two_cpt rises from t = 5 whatever
@@ -383,9 +403,7 @@ def _quiet_prefix(
     hit = _QUIET_CACHE.get(full_key)
     if hit is None:
         hit = _segment(rhs, 0.0, b, y0, rtol, atol, max_step, jac_sparsity)[:2]
-        if len(_QUIET_CACHE) >= _QUIET_CACHE_SIZE:
-            _QUIET_CACHE.pop(next(iter(_QUIET_CACHE)))
-        _QUIET_CACHE[full_key] = hit
+        store(_QUIET_CACHE, _QUIET_CACHE_SIZE, full_key, hit)
     return hit
 
 
@@ -396,7 +414,8 @@ def quiet_cache_len() -> int:
 
 def clear_quiet_cache() -> None:
     """Empties the quiet-prefix caches: here, and native mode's in Rust."""
-    _QUIET_CACHE.clear()
+    with CACHE_LOCK:
+        _QUIET_CACHE.clear()
     _native_quiet("quiet_cache_clear", lambda: None)()
 
 
