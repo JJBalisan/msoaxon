@@ -571,6 +571,8 @@ def test_every_field_counts_in_the_contents():
             if field.name in ("key", "settings"):
                 continue  # no run reads them
             new = changed(getattr(cell, field.name))
+            if field.name in multi._INDICES:  # compartment numbers
+                new = new.astype(int)
             copied = dataclasses.replace(cell, **{field.name: new})
             assert contents(copied) != contents(cell), field.name
             hash(contents(copied))
@@ -674,3 +676,27 @@ def test_the_stability_verdict_counts_the_jac(monkeypatch):
     ):
         multi.membrane(-68.0, morph=cell, rebalance_rest=True, axon_rest=-64.0)
     assert len(asked) == 2
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class ByKey(multi.Morphology):
+    """A subclass whose == and hash go by the key alone."""
+
+    def __eq__(self, other):
+        return isinstance(other, multi.Morphology) and self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+
+def test_a_cell_keeps_its_membrane_whatever_its_morphology_s_eq():
+    models._membrane.cache_clear()
+    a = ByKey(**fields_of(multi.LUMPED))
+    b = dataclasses.replace(a, g_lk=a.g_lk * 2)
+    knobs = {"soma_klt_scale": 0.5}
+    for morph in (a, b):
+        mem = models._args(Multi(morph=morph, membrane=knobs))[3]["mem"]
+        assert mem.morph is morph
+        assert multi._contents(mem) == multi._contents(
+            multi.membrane(-68.0, morph=morph, **knobs)
+        )

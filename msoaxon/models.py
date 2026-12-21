@@ -108,15 +108,17 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
+    _contents: tuple[Any, ...],
     constants: tuple[Any, ...],
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
     The build itself is silent: _args warns on every use of the cell, also
-    when the membrane comes from the cache (#317). `constants` is
-    multi._constants(), read once by the caller, so that a membrane is
-    never reused under other constants (#321): an entry under constants
-    since changed is right should they come back.
+    when the membrane comes from the cache (#317). `_contents` is morph's
+    (multi._contents): a subclass's own == may go by less (#322).
+    `constants` is multi._constants(), read once by the caller, so that a
+    membrane is never reused under other constants (#321): an entry under
+    constants since changed is right should they come back.
 
     Raises:
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
@@ -150,8 +152,11 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             given = cell.v0, cell.morph, cell.membrane
+            contents = multi._contents(cell.morph or multi.LUMPED)
             try:
-                kw["mem"], unstable = _membrane(*given, multi._constants())
+                kw["mem"], unstable = _membrane(
+                    *given, contents, multi._constants()
+                )
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
