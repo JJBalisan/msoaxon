@@ -75,7 +75,8 @@ def key() -> bytes:
         (name, attr, value)
         for name in WATCHED
         if (module := sys.modules.get(name)) is not None
-        for attr, raw in sorted(vars(module).items())
+        # copies in one step: another thread may set or store meanwhile
+        for attr, raw in sorted(dict.copy(vars(module)).items())
         if _CONSTANT.fullmatch(attr) and (value := _plain(raw)) is not _SKIP
     ]
     digest = hashlib.blake2b(
@@ -108,6 +109,7 @@ def _plain(value: Any) -> Any:  # noqa: PLR0911  (one return per kind)
         )
         return _all((type(value).__name__, *items))
     if isinstance(value, dict):
+        value = dict.copy(value)  # in one step, as a cache may grow
         if not value or not all(isinstance(k, str) for k in value):
             return _SKIP  # a cache, keyed by cells, empty or not
         return _all(("dict", *sorted(value.items())))
