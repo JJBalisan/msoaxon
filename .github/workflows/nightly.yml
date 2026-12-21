@@ -64,9 +64,9 @@ jobs:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
 
-  # The suite on the Python versions that test.yml's pytest-fast leaves out on
-  # Linux: those have 3.14, and 3.12 on the other systems (#28). One job, since
-  # the crate is built once for all versions (abi3).
+  # The suite on 3.11 to 3.13 once more in one job, with one build of the crate
+  # for all of them (abi3), as a user has it (#28); test.yml's pytest builds it
+  # for each version.
   native-pythons:
     if: github.ref_type != 'tag'
     runs-on: >-
