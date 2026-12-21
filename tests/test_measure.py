@@ -16,6 +16,7 @@ def _step(model="multi", **kw):
     return measure.passive_step(model, n_grid=N_GRID, **kw)
 
 
+@pytest.mark.old_modes
 def test_default_membrane_matches_the_rebalanced_values():
     # Before the fix: 61.4 / 68.7 MOhm and tau 0.0, because the baseline was
     # v0 and the membrane drifts by more than the step's response (microvolts).
@@ -46,6 +47,7 @@ def test_default_membrane_in_native_mode():
     assert abs(r["tau"] - 0.1217) <= 1e-3 + step
 
 
+@pytest.mark.old_modes
 def test_rebalanced_membrane_is_unchanged():
     # The dendrites table values (see test_analysis) on the coarse grid.
     r = _step(mem=multi.membrane(-68.0, rebalance_rest=True), mode="exact")

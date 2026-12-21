@@ -326,7 +326,7 @@ def test_two_cpt_does_not_share_the_quiet_prefix_for_step_and_synaptic(
 def test_mso_axon_shares_the_quiet_prefix_when_the_stimulus_starts_late(
     fresh_quiet_cache, stim_type
 ):
-    msoaxon.mso_axon(*QUIET_ARGS[stim_type], mode="exact")
+    msoaxon.mso_axon(*QUIET_ARGS[stim_type])
     assert _solve.quiet_cache_len() == 1
 
 
@@ -346,7 +346,7 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
     # no prefix to share in either model
     args = ("EPSG", 0, 8, 1.0, 3, "passive", 12, -68.0, 1)
     if model == "multi":
-        msoaxon.mso_axon(*args, mode="exact")
+        msoaxon.mso_axon(*args)
     else:
         msoaxon.two_cpt(*args)
     assert _solve.quiet_cache_len() == 0
@@ -355,14 +355,20 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
 # --- the numerical Jacobian's steps (#276) ------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param("exact", marks=pytest.mark.old_modes),
+        pytest.param("fast", marks=pytest.mark.old_modes),
+        "native",
+    ],
+)
 @pytest.mark.parametrize("model_type", ["passive", "active-KLT"])
 def test_a_long_run_with_gates_switched_off_finishes(
     model_type, mode, monkeypatch
 ):
-    # over 90 Jacobians in one segment: "Factor is exactly singular" before
-    if mode == "fast" and not _fast.available():
-        pytest.skip("needs the fast extra")
+    # over 90 Jacobians in one segment of scipy's solver, which gave "Factor
+    # is exactly singular"
     monkeypatch.setenv(_fast.MODE_ENV, mode)
     t, y = msoaxon.run(
         msoaxon.Multi(model_type=model_type),
@@ -377,6 +383,7 @@ def test_a_long_run_with_gates_switched_off_finishes(
     assert np.isfinite(y).all()
 
 
+@pytest.mark.old_modes
 def test_the_jacobian_factor_of_a_zero_column_is_capped():
     # the second state never changes and drives nothing: a zero column
     solver = _solve._bdf()(

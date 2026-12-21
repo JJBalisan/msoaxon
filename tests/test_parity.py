@@ -1,7 +1,7 @@
 """Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
 
-Runs the Python reference (mode="exact") on a golden case and compares it
-with the port at the golden-trace tolerance (decision A4). The port is the
+Compares the port with a golden trace at that trace's tolerance (decision A4).
+The port is the
 crate driving a whole run, reached through the PyO3 binding (msoaxon_core,
 Q6): since PR 5, native mode's _solve.integrate makes one call to the
 crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
@@ -129,7 +129,7 @@ def port_trace(case, monkeypatch):
 
     monkeypatch.setattr(_fast.Native, "run_segments", spy)
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
-    trace = test_golden.sample(case, mode="native")
+    trace = test_golden.sample(case, mode=None)
     assert len(calls) == 1, "the run did not go through run_segments once"
     return trace
 
@@ -156,15 +156,8 @@ def test_compare_rejects_a_perturbed_trace(golden):
 @pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
-def test_port_matches_python_reference(golden, monkeypatch):
-    want = test_golden.sample(CASE, mode="exact")
-    # the reference still matches the committed golden trace; a failure
-    # here is a real one, not the expected PortMismatch
-    try:
-        compare(want, golden[CASE])
-    except PortMismatchError as e:
-        pytest.fail(f"reference drifted from the golden trace: {e}")
-    compare(port_trace(CASE, monkeypatch), want)
+def test_port_matches_the_golden_trace(golden, monkeypatch):
+    compare(port_trace(CASE, monkeypatch), golden[CASE])
 
 
 def test_tolerance_table_covers_p1_to_p4():
@@ -319,7 +312,6 @@ def test_fixtures_without_the_github_fields_are_refused():
 def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
     # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
     # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
     got = runpy.run_path(str(PARITY))["p3f"]()
     assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)

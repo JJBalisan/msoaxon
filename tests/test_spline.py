@@ -98,10 +98,12 @@ def test_native_spike_amplitude_is_scipys_to_the_bit(monkeypatch, model):
     # the CHANGELOG's claim: every amplitude unchanged by the port
     I = 2 * {"multi": 3784.1, "two": 3850.9}[model]
     got = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
-    spline = somatic._spline
-    monkeypatch.setattr(
-        somatic, "_spline", lambda t, v, grid, mode: spline(t, v, grid, "exact")
-    )
+
+    def scipys(t, v, grid, mode):  # noqa: ARG001
+        spline = interpolate.CubicSpline(t, v)
+        return spline(grid), spline(grid, 2)
+
+    monkeypatch.setattr(somatic, "_spline", scipys)
     want = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
     assert got.keys() == want.keys()
     for key in got.keys() - {"trace"}:

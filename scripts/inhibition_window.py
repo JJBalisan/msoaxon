@@ -36,7 +36,6 @@ kinetics here are slice values.
 
 import argparse
 import json
-import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -44,7 +43,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import _fast, coincidence, measure, multi, synaptic
+from msoaxon import coincidence, measure, multi, synaptic
 
 EPSG = (0.1, 0.3)  # Myoga et al 2014
 MARGIN = 0.03
@@ -213,11 +212,6 @@ def main() -> None:
     )
     ap.add_argument("--out-dir", default="figures/inhibition")
     ap.add_argument("--g-inh", type=float, default=synaptic.IPSG_G)
-    ap.add_argument(
-        "--mode",
-        choices=("fast", "native", "exact"),
-        help="the models' mode",
-    )
     ap.add_argument("--trials", type=int, default=30)
     ap.add_argument(
         "--quick",
@@ -226,8 +220,6 @@ def main() -> None:
         "excitation block: a smoke test, not results",
     )
     a = ap.parse_args()
-    if a.mode:  # the new names read it; the pool's workers inherit it
-        os.environ[_fast.MODE_ENV] = a.mode
     with msoaxon.process_pool() as pool:
         run(a, pool)
 
@@ -244,21 +236,20 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
     tol = 1e-2 if a.quick else 1e-4
     delay_tol = 2e-3 if a.quick else 1e-3  # [ms]
     dts = (0.2,) if a.quick else DT_INH
-    mode = _fast.effective(a.mode)
     cfgs = cells(-68.0)
-    if a.quick:  # the 45-compartment windows cost minutes without the extension
+    if a.quick:  # the 45-compartment windows take longest
         cfgs = {k: v for k, v in cfgs.items() if k in QUICK_CONFIGS}
     print(
         f"IPSG {a.g_inh:g} nS, rise/decay {synaptic.IPSG_TAU}, reversal "
         f"{synaptic.IPSG_E_REV:g} mV; EPSG {EPSG}, margin {MARGIN:.0%}; "
-        f"mode {mode!r}; delay = {SIGNED}"
+        f"delay = {SIGNED}"
     )
     jobs = {
         (name, dt): pool.submit(edges, cell, dt, a.g_inh, tol, delay_tol)
         for name, cell in cfgs.items()
         for dt in (None, *dts)
     }
-    res: dict[str, Any] = {"mode": mode, "g_inh": a.g_inh, "margin": MARGIN}
+    res: dict[str, Any] = {"g_inh": a.g_inh, "margin": MARGIN}
     first = {name: jobs[name, None].result() for name in cfgs}
     # the same input held at 3% above the no-inhibition threshold
     fixed = (

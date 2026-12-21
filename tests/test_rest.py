@@ -15,7 +15,9 @@ import warnings
 
 import numpy as np
 import pytest
+from against_reference import multi_rates, multi_reference, two_reference
 from numpy._core._multiarray_umath import __cpu_features__ as cpu
+from reference import solve
 
 import msoaxon
 from msoaxon import (
@@ -68,9 +70,7 @@ def _quiet(mem):
 
 def _residual(mem):
     x = multi.initial_state(mem.morph, mem, mem.key[0])
-    return np.abs(
-        multi._rhs(0.0, x, "none", None, 1, (True,) * 6, mem, mem.morph)
-    ).max()
+    return np.abs(multi_rates(0.0, x, "none", None, 1, (True,) * 6, mem)).max()
 
 
 @pytest.mark.parametrize(
@@ -119,7 +119,7 @@ TWO_UNSTABLE = ("EPSG", 5, 10, 100, 9, "active-full", 6, -50.0, 1)
 
 def test_two_cpt_warns_at_an_unstable_rest():
     with pytest.warns(multi.UnstableRestWarning, match="node 9"):
-        two.two_cpt(*TWO_UNSTABLE, mode="exact")
+        two.two_cpt(*TWO_UNSTABLE)
 
 
 @pytest.mark.parametrize("v0", [-68.0, -58.0])
@@ -127,27 +127,25 @@ def test_two_cpt_warns_at_an_unstable_rest():
 def test_two_cpt_is_quiet_at_the_published_rests(node, v0):
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
-        two.two_cpt(
-            "EPSG", 5, 10, 0.0, node, "active-full", 6, v0, 1, mode="exact"
-        )
+        two.two_cpt("EPSG", 5, 10, 0.0, node, "active-full", 6, v0, 1)
 
 
 def test_two_cpt_is_quiet_with_frozen_gates():
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
-        two.two_cpt("step", 5, 10, 2.0, 3, "passive", 6, -68.0, 1, mode="exact")
+        two.two_cpt("step", 5, 10, 2.0, 3, "passive", 6, -68.0, 1)
 
 
 def test_two_cpt_warns_at_the_caller():
     with pytest.warns(multi.UnstableRestWarning) as record:
-        two.two_cpt(*TWO_UNSTABLE, mode="exact")
+        two.two_cpt(*TWO_UNSTABLE)
     assert record[0].filename == __file__
 
 
 def test_two_cpt_reports_the_leading_eigenvalue():
     # pinned values, so a Jacobian off by a factor fails
     with pytest.warns(multi.UnstableRestWarning, match=r"is \+73\.711 /ms"):
-        two.two_cpt(*TWO_UNSTABLE, mode="exact")
+        two.two_cpt(*TWO_UNSTABLE)
     s = _common.stimulus("EPSG", 5, 10, 0.0, 6, synaptic.SynParams(t_end=6))
     P = two.get_params(-68.0, 3, 1, "active-full")
     assert two._leading_eigenvalue(P, s) == pytest.approx(-0.00299, rel=1e-3)
@@ -157,9 +155,7 @@ def test_two_cpt_threshold_sits_between_the_closest_rests():
     # the least unstable rest measured, +0.0088 /ms; the published rests lead
     # at -0.0028 /ms or below (test_two_cpt_is_quiet_at_the_published_rests)
     with pytest.warns(multi.UnstableRestWarning, match=r"is \+0\.009 /ms"):
-        two.two_cpt(
-            "EPSG", 5, 10, 0.0, 32, "active-full", 6, -65.0, 1, mode="exact"
-        )
+        two.two_cpt("EPSG", 5, 10, 0.0, 32, "active-full", 6, -65.0, 1)
 
 
 # explicit values for every per-node lookup, so nodes 9 and 20 share P
@@ -183,7 +179,7 @@ def test_two_cpt_names_each_runs_own_node(monkeypatch):
         with pytest.warns(multi.UnstableRestWarning, match=f"node {node},"):
             two.two_cpt(
                 "EPSG", 5, 10, 0.0, node, "active-full", 6, -58.0, 1,
-                mode="exact", **SAME_P,
+                **SAME_P,
             )  # fmt: skip
     assert len(two._STABILITY) == 1
 
@@ -193,13 +189,13 @@ def test_two_cpt_verdicts_follow_every_parameter(monkeypatch):
     monkeypatch.setattr(two, "_STABILITY", {})
     with pytest.warns(multi.UnstableRestWarning):
         two.two_cpt(
-            "EPSG", 5, 10, 0.0, 9, "active-full", 6, -50.0, 1, mode="exact",
+            "EPSG", 5, 10, 0.0, 9, "active-full", 6, -50.0, 1,
             gNa2=140.0,
         )  # fmt: skip
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
         two.two_cpt(
-            "EPSG", 5, 10, 0.0, 9, "active-full", 6, -68.0, 1, mode="exact",
+            "EPSG", 5, 10, 0.0, 9, "active-full", 6, -68.0, 1,
             gNa2=140.0,
         )  # fmt: skip
 
@@ -210,7 +206,7 @@ def test_pool_workers_follow_the_parents_warning_filters():
     with warnings.catch_warnings():
         warnings.simplefilter("error", multi.UnstableRestWarning)
         with _parallel.process_pool(1) as pool:
-            run = pool.submit(two.two_cpt, *TWO_UNSTABLE, mode="exact")
+            run = pool.submit(two.two_cpt, *TWO_UNSTABLE)
             with pytest.raises(multi.UnstableRestWarning, match="node 9"):
                 run.result()
 
@@ -247,7 +243,7 @@ def test_two_cpt_checks_a_rest_once_and_still_warns_each_run(monkeypatch):
     monkeypatch.setattr(two, "_leading_eigenvalue", counted)
     for _ in range(2):
         with pytest.warns(multi.UnstableRestWarning):
-            two.two_cpt(*TWO_UNSTABLE, mode="exact")
+            two.two_cpt(*TWO_UNSTABLE)
     assert len(calls) == 1
 
 
@@ -318,19 +314,16 @@ def test_rebalanced_rest_is_a_steady_state(build):
 
 
 @pytest.mark.parametrize(
-    "mode", ["exact", pytest.param("native", marks=needs_ext)]
-)
-@pytest.mark.parametrize(
     "morph", [multi.LUMPED, D], ids=["lumped", "dendrites"]
 )
-def test_rebalanced_cell_stays_at_rest(mode, morph):
+def test_rebalanced_cell_stays_at_rest(morph):
     mem = _quiet(
         lambda: multi.membrane(-58.0, rebalance_rest=True, morph=morph)
     )
     n = morph.n
     x0 = multi.initial_state(morph, mem, -58.0)
     t, y = multi.mso_axon(
-        "step", 5, 10, 0.0, 3, "active-full", 20, -58.0, 1, mem=mem, mode=mode
+        "step", 5, 10, 0.0, 3, "active-full", 20, -58.0, 1, mem=mem
     )
     assert t[-1] == 20
     assert np.abs(y[:, :n] - x0[:n]).max() < 1e-6
@@ -414,12 +407,12 @@ def test_ripple_watches_every_compartment():
         warnings.simplefilter("ignore", multi.UnstableRestWarning)
         firing = multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
     # the nodes fire 110 mV spikes; the soma sees 0.18 mV of them
-    rip = script.ripple("multi", -58.0, {"mem": firing, "mode": "native"})
+    rip = script.ripple("multi", -58.0, {"mem": firing})
     assert rip > 50
     # each compartment is compared with its own rest: the soma-only cell's
     # axon rests 10 mV below the soma and is steady
     steady = multi.membrane(-58.0, rebalance_rest=True)
-    rip = script.ripple("multi", -58.0, {"mem": steady, "mode": "native"})
+    rip = script.ripple("multi", -58.0, {"mem": steady})
     assert rip < script.RIPPLE_MAX
 
 
@@ -457,6 +450,27 @@ def _same(got, want, limit):
     np.testing.assert_allclose(got, want, rtol=0, atol=limit if AVX512 else 0)
 
 
+def _rest_by_the_reference(kw):
+    """_rest(kw) by tests/reference: its own balance, root and eigenvalue."""
+    kw = {"rebalance_rest": True, **kw}
+    kind = kw.pop("klt_to_leak", None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", multi.UnstableRestWarning)
+        mem = multi.membrane(**kw)
+    g_klt = mem.g_klt
+    V, vlk = solve.rest(mem, kw["v0"], kw.get("axon_rest", multi.AXON_REST))
+    g_lk = mem.morph.g_lk
+    if kind:
+        more, e = solve.klt_as_leak(kind, g_klt, V)
+        vlk = (g_lk * vlk + more * e) / (g_lk + more)
+        g_lk, g_klt = g_lk + more, 0 * g_klt
+    morph = dataclasses.replace(mem.morph, g_lk=g_lk)
+    mem = dataclasses.replace(mem, morph=morph, g_klt=g_klt, vlk=vlk)
+    rhs = multi_reference(("none", 0, 0, 0, 1, None), mem)
+    x = np.concatenate([V, *rhs.steady(V)])
+    return x, vlk, solve.leading_eigenvalue(rhs, x)
+
+
 def _rest(kw):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", multi.UnstableRestWarning)
@@ -467,10 +481,8 @@ def _rest(kw):
 
 @needs_ext
 @pytest.mark.parametrize("kw", RESTS, ids=str)
-def test_the_crates_rest_is_numpys(kw, monkeypatch):
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    x, vlk, lead = _rest(kw)
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
+def test_the_crates_rest_is_the_references(kw):
+    x, vlk, lead = _rest_by_the_reference(kw)
     got_x, got_vlk, got_lead = _rest(kw)
     # largest differences measured with AVX-512 on, over these cells, 20 more
     # and those of PYTHON.md's tables: 1.4e-14 mV, 4.4e-16 for the gates,
@@ -486,17 +498,14 @@ def test_the_crates_rest_is_numpys(kw, monkeypatch):
 @pytest.mark.parametrize(
     "morph", [multi.LUMPED, D], ids=["lumped", "dendrites"]
 )
-def test_the_crates_rest_jacobian_is_numpys(morph, monkeypatch):
-    # every entry, against numpy's right-hand side one column at a time; the
+def test_the_crates_rest_jacobian_is_the_references(morph):
+    # every entry, against the reference's rates one column at a time; the
     # eigenvalue alone, or J against the crate itself, misses a wrong rate.
     # With AVX-512 on, entries of up to 2200 /ms differ by 2.8e-8 at most
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
     mem = multi.membrane(-58.0, rebalance_rest=True, morph=morph)
     J, x = multi.rest_jacobian(mem)
-    active = (True,) * 6
-    want = _columnwise(
-        lambda x: multi._rhs(0.0, x, "none", None, 1, active, mem, morph), x
-    )
+    rhs = multi_reference(("none", 0, 0, 0, 1, None), mem)
+    want = _columnwise(lambda x: rhs(0.0, x), x)
     _same(J, want, 1e-7)
 
 
@@ -507,17 +516,16 @@ def test_the_crates_rest_jacobian_is_numpys(morph, monkeypatch):
     [{}, {"gh": 70.0}, two.NABEL_2019_KHT, {"klt_to_m": True}],
     ids=["default", "gh", "kht", "m"],
 )
-def test_the_crates_two_cpt_eigenvalue_is_numpys(v0, kw, monkeypatch):
+def test_the_crates_two_cpt_eigenvalue_is_the_references(v0, kw):
     P = two.get_params(v0, 3, 1, "active-full", **kw)
-    lead = []
-    for mode in ("exact", "native"):
-        monkeypatch.setenv(_fast.MODE_ENV, mode)
-        # no stimulus: a quiet right-hand side ignores it
-        lead.append(two._leading_eigenvalue(P, None))
+    rhs = two_reference(("none", 0, 0, 0, 1, None), P)
+    # no stimulus: a quiet right-hand side ignores it
+    got = two._leading_eigenvalue(P, None)
     # 3.2e-15 /ms at most with AVX-512 on, over the cells of PYTHON.md's tables
-    _same(*lead, 1e-14)
+    _same(got, solve.leading_eigenvalue(rhs, rhs.start()), 1e-14)
 
 
+@pytest.mark.old_modes
 @needs_ext
 def test_rests_and_their_stability_run_without_numpys_right_hand_side(
     monkeypatch,
@@ -550,6 +558,7 @@ def _gone(*args, **kw):
     raise AssertionError("the other right-hand side was used")
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("env", ["native", "fast", "no such mode"])
 def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
     # the mode given wins over MSOAXON_MODE from the stability check on
@@ -563,6 +572,7 @@ def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
     multi.mso_axon(*EPSG_RUN, mem=mem, mode="exact")
 
 
+@pytest.mark.old_modes
 @needs_ext
 @pytest.mark.parametrize("env", ["exact", "no such mode"])
 @pytest.mark.parametrize("mode", ["native", "fast"])
@@ -580,6 +590,7 @@ def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
     multi.mso_axon(*EPSG_RUN, mem=mem, mode=mode)
 
 
+@pytest.mark.old_modes
 @needs_ext
 @pytest.mark.parametrize("run", [multi.mso_axon, two.two_cpt])
 def test_a_first_fast_runs_self_check_ignores_the_environment(run, monkeypatch):
@@ -598,6 +609,7 @@ BOTH_WAYS = pytest.mark.parametrize(
 )
 
 
+@pytest.mark.old_modes
 @needs_ext
 @BOTH_WAYS
 def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
@@ -617,6 +629,7 @@ def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
     assert sorted(calls) == ["numpy", "rust"]  # fast and native share one
 
 
+@pytest.mark.old_modes
 @needs_ext
 @BOTH_WAYS
 def test_membranes_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
@@ -629,6 +642,7 @@ def test_membranes_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
             multi.membrane(-60.0, rebalance_rest=True)
 
 
+@pytest.mark.old_modes
 @needs_ext
 @BOTH_WAYS
 def test_a_cells_membrane_is_kept_by_right_hand_side(modes, monkeypatch):
@@ -711,7 +725,7 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
     ("fn", "kw"),
     [
         (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
-        # six searches with a scan each: a minute in exact mode
+        # six searches with a scan each
         pytest.param(
             resonance.sine_threshold_current,
             {"dur": 5.0, "rel_tol": 0.1},
@@ -812,6 +826,7 @@ def test_a_cached_spike_height_still_warns(monkeypatch):
     assert len(two._STABILITY) == 1  # a run's own parameters
 
 
+@pytest.mark.old_modes
 @needs_ext
 @pytest.mark.parametrize(
     "env, mode",

@@ -74,7 +74,7 @@ def test_multi_scott_run_holds_rest():
     mem = multi.membrane(SCOTT_REST, **multi.SCOTT_2010_NA)
     t, y = multi.mso_axon(
         "step", 0.0, 1.0, 0.0, 3, "active-full", 20.0, SCOTT_REST, 1,
-        mem=mem, mode="exact",
+        mem=mem,
     )  # fmt: skip
     n = multi.N
     assert abs(y[-1, 0] - SCOTT_REST) < 1e-3
@@ -95,8 +95,8 @@ def test_two_default_run_unchanged():
     """two_cpt's default trace is bit-identical to the explicit -62.5."""
     syn = synaptic.SynParams()
     args = ("EPSG", 1.0, 2.0, 30.0, 3, "active-full", 5.0, -68.0, 1, syn)
-    t0, x0 = two.two_cpt(*args, mode="exact")
-    t1, x1 = two.two_cpt(*args, mode="exact", soma_na_vhalf=C.NA_VHALF_DEFAULT)
+    t0, x0 = two.two_cpt(*args)
+    t1, x1 = two.two_cpt(*args, soma_na_vhalf=C.NA_VHALF_DEFAULT)
     np.testing.assert_array_equal(t0, t1)
     np.testing.assert_array_equal(x0, x1)
 
@@ -107,7 +107,7 @@ def test_two_scott_rests_92_percent_inactivated():
     assert p.na_vhalf2 == 62.5
     t, x = two.two_cpt(
         "step", 0.0, 1.0, 0.0, 3, "active-full", 20.0, SCOTT_REST, 1,
-        mode="exact", **two.SCOTT_2010_NA,
+        **two.SCOTT_2010_NA,
     )  # fmt: skip
     assert abs(x[-1, 0] - SCOTT_REST) < 1e-6
     # state order V1, V2, w1, h1, ...: h1 is the soma's inactivation gate

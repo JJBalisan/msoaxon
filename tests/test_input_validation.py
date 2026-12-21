@@ -144,27 +144,22 @@ def test_models_reject_a_max_step_that_is_not_positive(
         model(*EPSG, 20.0, -68.0, 1, max_step=bad)
 
 
-MODES = ["exact", "fast", "native"]
-
-
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
-def test_models_reject_an_infinite_t_end(no_simulation, model, mode):
-    """Native allocated until memory ran out, exact never returned (#278)."""
+def test_models_reject_an_infinite_t_end(no_simulation, model):
+    """It allocated until memory ran out (#278)."""
     with pytest.raises(ValueError, match=r"^t_end must be finite, got inf$"):
-        model(*EPSG, math.inf, -68.0, 1, mode=mode)
+        model(*EPSG, math.inf, -68.0, 1)
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("bad", [*BAD, math.inf])
 @pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
 def test_models_reject_a_tol_that_is_not_positive_and_finite(
-    no_simulation, model, bad, mode
+    no_simulation, model, bad
 ):
-    """A negative tol gave wrong numbers in native mode (#278)."""
+    """A negative tol gave wrong numbers (#278)."""
     want = r"^tol must be (> 0|finite), got "
     with pytest.raises(ValueError, match=want):
-        model(*EPSG, 20.0, -68.0, 1, tol=bad, mode=mode)
+        model(*EPSG, 20.0, -68.0, 1, tol=bad)
 
 
 @pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
@@ -218,7 +213,7 @@ def test_get_params_rejects_an_r1_that_is_not_positive(bad):
 #
 # Each used to run on past get_params and fail in the 1.12.0 rest check with
 # numpy's LinAlgError ("Array must not contain infs or NaNs"), after
-# RuntimeWarnings from two._rhs; none names the argument.
+# RuntimeWarnings from the equations; none names the argument.
 
 INF = [float("inf"), float("-inf")]
 
@@ -226,7 +221,7 @@ INF = [float("inf"), float("-inf")]
 @pytest.mark.parametrize("bad", BAD)
 def test_two_cpt_rejects_a_tau_est_that_is_not_positive(no_simulation, bad):
     with pytest.raises(ValueError, match=r"tau_est must be > 0"):
-        two.two_cpt(*EPSG, 6.0, -68.0, 1, mode="exact", tau_est=bad)
+        two.two_cpt(*EPSG, 6.0, -68.0, 1, tau_est=bad)
 
 
 @pytest.mark.parametrize("bad", BAD)
@@ -273,7 +268,7 @@ def test_two_cpt_rejects_a_value_that_is_not_finite(
 ):
     kw = {"v0": -68.0, name: bad}
     with pytest.raises(ValueError, match=rf"{name} must be {bound}"):
-        two.two_cpt(*EPSG, 6.0, kw.pop("v0"), 1, mode="exact", **kw)
+        two.two_cpt(*EPSG, 6.0, kw.pop("v0"), 1, **kw)
 
 
 @pytest.mark.parametrize(
@@ -283,7 +278,7 @@ def test_two_cpt_rejects_a_value_that_is_not_finite(
 )
 def test_two_cpt_names_the_argument_before_any_arithmetic(no_simulation, kw):
     # issue #170's three cases: the ValueError, and no RuntimeWarning (a
-    # divide by zero or an invalid value in two._rhs) ahead of it
+    # divide by zero or an invalid value) ahead of it
     name = next(iter(kw))
     with (
         warnings.catch_warnings(),
@@ -291,7 +286,7 @@ def test_two_cpt_names_the_argument_before_any_arithmetic(no_simulation, kw):
     ):
         warnings.simplefilter("error")
         args = ("EPSG", 5, 10, 1.0, 3, "active-full", 6, -68.0, 1)
-        two.two_cpt(*args, mode="exact", **kw)
+        two.two_cpt(*args, **kw)
 
 
 def test_two_cpt_still_takes_goldwyns_calibration(no_simulation):
@@ -299,7 +294,7 @@ def test_two_cpt_still_takes_goldwyns_calibration(no_simulation):
     # test at the solver, so this gets exactly that far
     kw = dict(two.GOLDWYN_2019)
     with pytest.raises(AssertionError, match="a model run happened"):
-        two.two_cpt(*EPSG, 6.0, kw.pop("v0"), 1, mode="exact", **kw)
+        two.two_cpt(*EPSG, 6.0, kw.pop("v0"), 1, **kw)
 
 
 # --- SynParams: EPSG kinetics ---
@@ -354,14 +349,13 @@ NAN = math.nan
 MODELS = pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
 
 
-def _run(model, stim="step", mode=None, **change):
+def _run(model, stim="step", **change):
     """One 10 ms run of a model with some arguments changed."""
     args = {"start": 2.0, "stop": 8.0, "I": 50.0, "node": 3, "t_end": 10.0}
     args |= {"v0": -68.0, "input_node": 1, "model_type": "active-full"}
-    return model(stim, **(args | change), mode=mode)
+    return model(stim, **(args | change))
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -382,10 +376,10 @@ def _run(model, stim="step", mode=None, **change):
     ],
 )
 @MODELS
-def test_models_name_a_bad_argument(no_solver, model, change, message, mode):
+def test_models_name_a_bad_argument(no_solver, model, change, message):
     for stim in ("step", "EPSGpair"):
         with pytest.raises(ValueError, match=f"^{message}"):
-            _run(model, stim, mode, **change)
+            _run(model, stim, **change)
 
 
 @MODELS
@@ -447,26 +441,24 @@ def test_a_node_is_one_whole_number(build, bad):
 WHOLE = [3.0, np.int64(3), np.float32(3), np.array(3), np.array(3.0)]
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("three", WHOLE, ids=[repr(w) for w in WHOLE])
 @MODELS
-def test_any_whole_number_names_a_compartment(model, three, mode):
-    """They passed the range check, then failed, or not, by mode."""
+def test_any_whole_number_names_a_compartment(model, three):
+    """They passed the range check, and could fail after it."""
     one = three - 2
     spike = {"I": 60.0, "stop": 2.0, "stop_on_spike": 10.0, "t_end": 6.0}
-    want = _run(model, "EPSGpair", mode, **spike)[1]
-    got = _run(model, "EPSGpair", mode, **spike, node=three, input_node=one)[1]
+    want = _run(model, "EPSGpair", **spike)[1]
+    got = _run(model, "EPSGpair", **spike, node=three, input_node=one)[1]
     np.testing.assert_array_equal(got, want)
     events = [(synaptic.Event(2.0, node=k),) for k in (1, one)]
     want, got = (
-        _run(model, "Events", mode, syn=synaptic.SynParams(events=e))[1]
+        _run(model, "Events", syn=synaptic.SynParams(events=e))[1]
         for e in events
     )
     np.testing.assert_array_equal(got, want)
     if model is multi.mso_axon:
         want, got = (
-            _run(model, "EPSGbilateral", mode, input_node2=k)[1]
-            for k in (3, three)
+            _run(model, "EPSGbilateral", input_node2=k)[1] for k in (3, three)
         )
         np.testing.assert_array_equal(got, want)
 
@@ -619,12 +611,11 @@ def test_an_epsc_train_needs_pulses_and_a_rate(n, rate, message):
     assert len(synaptic.epsc_train(np.int64(2), 200.0, 1.0)) == 2
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(
     "tau", [(0.1, math.inf), (NAN, 0.18), (0.1, 0.1), (-0.1, 0.18)]
 )
 @MODELS
-def test_epsg_kinetics_set_later_are_checked(no_solver, model, tau, mode):
+def test_epsg_kinetics_set_later_are_checked(no_solver, model, tau):
     """SynParams checks them when it is built, but it can be changed."""
     syn = synaptic.SynParams()
     syn.epsg_tau = tau
@@ -634,16 +625,15 @@ def test_epsg_kinetics_set_later_are_checked(no_solver, model, tau, mode):
     for stim in stims:
         site = {"input_node2": 1} if stim == "EPSGbilateral" else {}
         with pytest.raises(ValueError, match="^epsg_tau "):
-            _run(model, stim, mode, syn=syn, **site)
+            _run(model, stim, syn=syn, **site)
 
 
-@pytest.mark.parametrize("mode", MODES)
 @MODELS
-def test_a_step_does_not_use_the_epsg_kinetics(model, mode):
+def test_a_step_does_not_use_the_epsg_kinetics(model):
     syn = synaptic.SynParams()
-    want = _run(model, "step", mode, syn=syn)[1]
+    want = _run(model, "step", syn=syn)[1]
     syn.epsg_tau = (0.1, math.inf)
-    got = _run(model, "step", mode, syn=syn)[1]
+    got = _run(model, "step", syn=syn)[1]
     np.testing.assert_array_equal(got, want)
 
 
@@ -677,12 +667,11 @@ SPANS = [
 ]
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(("model", "stim"), SPANS)
-def test_models_refuse_a_stop_before_the_start(no_solver, model, stim, mode):
+def test_models_refuse_a_stop_before_the_start(no_solver, model, stim):
     """It was a resting run."""
     with pytest.raises(ValueError, match="^stop must be >= start, got start=8"):
-        _run(model, stim, mode, start=8.0, stop=2.0)
+        _run(model, stim, start=8.0, stop=2.0)
 
 
 @MODELS

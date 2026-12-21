@@ -8,11 +8,14 @@ import math
 import platform
 import sys
 
+import against_reference
 import numpy as np
 import pytest
+from reference.sites import spike_sites, spikes
 from scipy import special
 
-from msoaxon import Multi, _fast, initiation, multi, synaptic
+import msoaxon
+from msoaxon import Multi, initiation, multi, synaptic
 
 LABELS = multi.LUMPED.labels
 NODES = [i + 1 for i, name in enumerate(LABELS) if name == "node"]
@@ -200,11 +203,11 @@ def test_unknown_reference_or_labels_are_rejected():
 
 
 def test_fractions_are_by_label():
-    spikes = [
+    found = [
         initiation.Spike(c, 0.0, np.zeros(multi.LUMPED.n))
         for c in (2, 3, 3, 5, 7, 9, 4, 5)
     ]
-    f = initiation.group_fractions(spikes)
+    f = initiation.group_fractions(found)
     assert f.n_spikes == 8
     assert (f.ais, f.node1, f.node2, f.other) == (3 / 8, 2 / 8, 1 / 8, 2 / 8)
     assert f.ais + f.node1 + f.node2 + f.other == pytest.approx(1.0)
@@ -250,19 +253,6 @@ def test_the_site_holds_with_samples_further_apart_or_shifted(
 
 
 @pytest.mark.parametrize(
-    "mode",
-    [
-        "exact",
-        pytest.param(
-            "native",
-            marks=pytest.mark.skipif(
-                not _fast.available(),
-                reason="needs the fast extra (msoaxon_core)",
-            ),
-        ),
-    ],
-)
-@pytest.mark.parametrize(
     "shape",
     [
         lambda s: 16 * s,
@@ -274,7 +264,7 @@ def test_the_site_holds_with_samples_further_apart_or_shifted(
     ],
     ids=["straight", "steepening", "easing", "wavy", "flat", "flat, rounded"],
 )
-def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
+def test_a_rise_without_a_real_peak_is_not_the_site(shape):
     # #314: rounding in the spline gave the AIS's straight rise a slope peak,
     # and it won the spike from the upstroke of node 1
     t = np.arange(18) / 32
@@ -282,31 +272,25 @@ def test_a_rise_without_a_real_peak_is_not_the_site(shape, mode):
     x[:, AIS[1] - 1] += shape(t)
     for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
         x[:, c - 1] += 100 * special.expit(100 * (t - t0))
-    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == NODES[0]
     assert spike.time == pytest.approx(0.4375, abs=1e-3)
     assert math.isnan(spike.times[AIS[1] - 1])
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_only_voltages_a_slope_is_read_from_must_be_finite(mode):
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
+def test_only_voltages_a_slope_is_read_from_must_be_finite():
     t = np.arange(18) / 32
     x = np.full((18, multi.LUMPED.n), -68.0)
-    assert initiation.find_spikes(t, x * math.nan, mode=mode) == []
+    assert initiation.find_spikes(t, x * math.nan) == []
     x[:, -1] += 100 * special.expit(100 * (t - 0.5))
     x[9, AIS[1] - 1] = math.nan
     with pytest.raises(ValueError, match="finite"):
-        initiation.find_spikes(t, x, mode=mode)
+        initiation.find_spikes(t, x)
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_close_samples_give_a_straight_rise_no_peak(mode):
+def test_close_samples_give_a_straight_rise_no_peak():
     # #314: rounding, over a step this short, is a slope of its own; at either
     # end of the run the spline carries it over the long step there
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
     grid = np.arange(18) / 32
     for gap in (1e-15, 1e-12, 1e-9, 1e-7, 1e-6, 9e-6, 2e-5):
         for close in (gap * np.arange(1, 2), gap * np.arange(1, 6)):
@@ -317,52 +301,39 @@ def test_close_samples_give_a_straight_rise_no_peak(mode):
                 x[:, AIS[1] - 1] += 16 * t
                 for c, t0 in ((NODES[0], 0.4375), (NODES[-1], 0.5)):
                     x[:, c - 1] += 100 * special.expit(100 * (t - t0))
-                (spike,) = initiation.find_spikes(t, x, mode=mode)
+                (spike,) = initiation.find_spikes(t, x)
                 where = (gap, len(close), k)
                 assert spike.compartment == NODES[0], where
                 assert spike.time == pytest.approx(0.4375, abs=2e-3), where
                 assert math.isnan(spike.times[AIS[1] - 1]), where
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_a_spike_found_by_a_close_last_sample_counts(mode):
+def test_a_spike_found_by_a_close_last_sample_counts():
     # #314: the last sample, 5e-6 ms after the one before, is the first above
     # the level; a spline leaves it out, the search for spikes may not
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
     t, x = synthetic([chain(AIS[1], 5.0)], t=np.arange(0.0, 6.0, 0.002))
     level = x[0, -1] + initiation.RISE
     i = np.flatnonzero(x[:, -1] >= level)[0]
     t, x = np.r_[t[:i], t[i - 1] + 5e-6], x[: i + 1]
-    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == AIS[1]
     assert spike.time == pytest.approx(5.0, abs=1e-4)
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_a_close_sample_counts_towards_the_three_in_a_window(mode):
+def test_a_close_sample_counts_towards_the_three_in_a_window():
     # #314: without the one 5e-6 ms after another, the window has only two
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
     t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
-    (spike,) = initiation.find_spikes(t, x, mode=mode)
+    (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == NODES[-1]
     assert spike.time == pytest.approx(0.929146, abs=1e-6)
     few = np.delete(np.arange(len(t)), 3)
-    assert initiation.find_spikes(t[few], x[few], mode=mode) == []
+    assert initiation.find_spikes(t[few], x[few]) == []
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-@pytest.mark.parametrize("detector", ["exact", "native"])
-@pytest.mark.parametrize("solver", ["exact", "native"])
-def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike(
-    solver, detector
-):
-    # #314: native mode's last two samples are 6e-6 ms apart, one on each side
+def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike():
+    # #314: the last two samples are 6e-6 ms apart, one on each side
     # of -8 mV
     t, x = multi.mso_axon(
         "Synaptic",
@@ -376,26 +347,22 @@ def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike(
         1,
         syn=synaptic.SynParams(t_end=18, freq=350, gE=2.6e7),
         tol=3.944206059437648e-10,
-        mode=solver,
     )
-    (spike,) = initiation.find_spikes(t, x, mode=detector)
+    (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == NODES[0]
     assert spike.time == pytest.approx(16.504237, abs=1e-5)
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_the_soma_is_never_the_site(mode):
+def test_the_soma_is_never_the_site():
     # its slope in the two windows is one slope, read from two splines: their
     # last digits made it faster than itself
-    if mode == "native" and not _fast.available():
-        pytest.skip("needs the fast extra (msoaxon_core)")
     labels = (*initiation.SITE_LABELS, "soma")
     for onset in np.arange(2.0, 2.6, 0.05):
         t = np.arange(0.0, 5.0, 0.03)
         x = np.full((len(t), multi.LUMPED.n), -68.0)
         x[:, 0] += 50 * special.expit(20 * (t - onset))
         x[:, -1] += 100 * special.expit(20 * (t - 2.6))
-        (spike,) = initiation.find_spikes(t, x, labels=labels, mode=mode)
+        (spike,) = initiation.find_spikes(t, x, labels=labels)
         assert spike.compartment == NODES[-1], onset
 
 
@@ -413,30 +380,22 @@ def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
     assert initiation._prominence(slope, 4, 9.9995) == pytest.approx(5e-4)
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-def test_the_modes_agree_on_a_rise_at_the_windows_edge():
+def test_the_solvers_agree_on_a_rise_at_the_windows_edge():
     # #314: the AIS rises just after the window opens. The slope between
     # samples put this spike at node 1 (5) in native mode and in the AIS (3)
-    # in the others, and at a finer tolerance.
+    # with scipy's solver, and at a finer tolerance.
     syn = synaptic.SynParams(t_end=18.0, freq=350.0, gE=2.6e7)
-    runs = [
-        ("native", 1e-8),
-        ("fast", 1e-8),
-        ("exact", 1e-8),
-        ("native", 1e-10),
-    ]
-    for mode, tol in runs:
-        t, x = multi.mso_axon(
-            *("Synaptic", 5.0, 18.0, 0.0, 3, "active-full", 18.0, -68.0, 1),
-            syn=syn,
-            tol=tol,
-            mode=mode,
-        )
-        for detector in ("native", "exact"):
-            (spike,) = initiation.find_spikes(t, x, lead=0.7, mode=detector)
-            assert spike.compartment == AIS[1], (mode, tol, detector)
+    noise = ("Synaptic", 5.0, 18.0, 0.0, 18.0)
+    runs = {
+        "native": msoaxon.run(Multi(), *noise, syn=syn),
+        "native, 1e-10": msoaxon.run(Multi(tol=1e-10), *noise, syn=syn),
+        "the reference": against_reference.run(Multi(), *noise, syn=syn),
+    }
+    for name, (t, x) in runs.items():
+        (spike,) = initiation.find_spikes(t, x, lead=0.7)
+        assert spike.compartment == AIS[1], name
+        ((site, _),) = spike_sites(t, x, LABELS, lead=0.7)
+        assert site == AIS[1], name
 
 
 # where the crate's spline is scipy's to the bit; elsewhere scipy's LAPACK
@@ -447,44 +406,45 @@ SAME_BITS = sys.platform != "darwin" and platform.machine() in (
 )
 
 
-def same_spikes(t, x, **kw):
-    """Holds the Rust readout to numpy's and returns it: the same sites, and
-    times equal to the bit, or to 1e-9 ms where SAME_BITS is False."""
-    got = initiation.find_spikes(t, x, mode="native", **kw)
-    want = initiation.find_spikes(t, x, mode="exact", **kw)
-    assert [s.compartment for s in got] == [s.compartment for s in want]
+def same_spikes(t, x, labels=("AIS", "node"), mode=None, **kw):
+    """Holds the readout to the reference's and returns it: the same sites,
+    and times equal to the bit, or to 1e-9 ms where SAME_BITS is False."""
+    got = initiation.find_spikes(t, x, labels=labels, mode=mode, **kw)
+    want = spikes(t, x, LABELS, labels, **kw)
+    assert [s.compartment for s in got] == [site for site, _, _ in want]
     atol = 0.0 if SAME_BITS else 1e-9
-    for g, w in zip(got, want, strict=True):
-        np.testing.assert_allclose(g.time, w.time, rtol=0.0, atol=atol)
-        np.testing.assert_allclose(g.times, w.times, rtol=0.0, atol=atol)
+    for g, (_, time, times) in zip(got, want, strict=True):
+        np.testing.assert_allclose(g.time, time, rtol=0.0, atol=atol)
+        np.testing.assert_allclose(g.times, times, rtol=0.0, atol=atol)
     return got
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
+BOTH = pytest.mark.parametrize(
+    "mode", [pytest.param("exact", marks=pytest.mark.old_modes), "native"]
 )
+
+
 @pytest.mark.parametrize(
     "freq, g_e, seed",
     [(350.0, 1.3e7, 1396), (600.0, 1.04e8, 7), (200.0, 1.04e8, 42)],
 )
-def test_the_rust_readout_is_numpys_to_the_bit(freq, g_e, seed):
+@BOTH
+def test_the_readout_is_the_references_to_the_bit(freq, g_e, seed, mode):
     # PR 14a: sustained input, at the defaults and with every argument moved
     syn = synaptic.SynParams(t_end=60.0, freq=freq, gE=g_e, random_in=seed)
     t, x = multi.mso_axon(
         "Synaptic", 5.0, 60.0, 0.0, 3, "active-full", 60.0, -68.0, 1, syn=syn
     )
-    assert len(same_spikes(t, x)) >= 5
-    same_spikes(t, x, lead=0.3, rise=40.0)
-    same_spikes(t, x, reference=NODES[0], labels=("AIS", "node", "soma"))
-    for spikes in ([], [(1.0, 1.0)]):  # synthetic edge cases too
-        t, x = synthetic([chain(NODES[0], 5.0)]) if spikes else synthetic([])
-        same_spikes(t, x)
+    assert len(same_spikes(t, x, mode=mode)) >= 5
+    same_spikes(t, x, lead=0.3, rise=40.0, mode=mode)
+    labels = ("AIS", "node", "soma")
+    same_spikes(t, x, labels, mode, reference=NODES[0])
+    for onsets in ([], [chain(NODES[0], 5.0)]):  # synthetic edge cases too
+        same_spikes(*synthetic(onsets), mode=mode)
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-def test_the_rust_readout_is_numpys_on_noisy_uneven_traces():
+@BOTH
+def test_the_readout_is_the_references_on_noisy_uneven_traces(mode):
     # ~200 spikes on uneven, noisy steps: windows and slope peaks the
     # smooth runs above do not reach
     rng = np.random.default_rng(80)
@@ -496,4 +456,4 @@ def test_the_rust_readout_is_numpys_on_noisy_uneven_traces():
         t, x = synthetic(onsets, width=0.03)
         keep = np.sort(rng.choice(len(t), len(t) // 2, replace=False))
         x = x[keep] + rng.normal(0.0, 0.05, (len(keep), x.shape[1]))
-        assert len(same_spikes(t[keep], x)) > 15
+        assert len(same_spikes(t[keep], x, mode=mode)) > 15

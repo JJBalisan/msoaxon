@@ -35,13 +35,8 @@ location failing, the ValueError "f(a) and f(b) must have different signs"
 raised inside scipy, while any other ValueError propagates, including one
 scipy raises while checking its inputs (decision, JJ, 7 Dec 2026)).
 
-The bracket's upper end is 1e4 nS. The published row is native mode, where
-no point fails. mode="exact" failed at 8 of the 46 points with that end
-((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4), (0.5, 0.5), (0.6, 0.1),
-(0.6, 0.3) and (0.6, 0.6)) and at 12 with 2e4 nS, each time a run raising
-inside scipy's event location ("f(a) and f(b) must have different signs";
-scipy 1.18.1, Linux, 7 Dec 2026), until #275: no point fails in exact mode
-with 1e4 nS since then. Node 3's point itself calibrates with 2e4 nS.
+The bracket's upper end is 1e4 nS, with which no point fails. Node 3's point
+itself calibrates with 2e4 nS.
 """
 
 import argparse
@@ -52,7 +47,7 @@ import pathlib
 from typing import Any
 
 import msoaxon
-from msoaxon import _fast, coincidence, synaptic
+from msoaxon import coincidence, synaptic
 
 _HERE = pathlib.Path(__file__).resolve().parent
 
@@ -108,9 +103,9 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
     """Finds g_Na^ref and the window at one coupling configuration.
 
     Args:
-        task: (couple12, couple21, mode, target, bracket, rel_tol,
-            delay_tol): the coupling, the model mode, the reference input
-            [nS], the gNa2 bracket [nS] and the tolerances (rel_tol for
+        task: (couple12, couple21, target, bracket, rel_tol,
+            delay_tol): the coupling, the reference input [nS],
+            the gNa2 bracket [nS] and the tolerances (rel_tol for
             g_Na^ref and the thresholds, delay_tol [ms] for the window's
             edge).
 
@@ -120,20 +115,7 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         failing run are kept), and note is the error message of an
         "unreferenced" or "failed" point ("" otherwise).
     """
-    c12, c21, mode, target, bracket, rel_tol, delay_tol = task
-    with plane.solver_mode(mode):
-        return _measure(c12, c21, target, bracket, rel_tol, delay_tol)
-
-
-def _measure(
-    c12: float,
-    c21: float,
-    target: float,
-    bracket: tuple[float, float],
-    rel_tol: float,
-    delay_tol: float,
-) -> dict[str, Any]:
-    """measure_point's searches, in the mode already set."""
+    c12, c21, target, bracket, rel_tol, delay_tol = task
     out = {
         "couple12": c12,
         "couple21": c21,
@@ -254,11 +236,6 @@ def main(argv: list[str] | None = None) -> None:
         help=f"grid spacing of both axes (default {plane.DEFAULT_STEP}; "
         f"--quick {plane.QUICK_STEP})",
     )
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        help="model mode (default: MSOAXON_MODE, else the library's)",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
         "--quick",
@@ -276,7 +253,7 @@ def main(argv: list[str] | None = None) -> None:
     points = plane.grid(step)
     points += [c for c in names.values() if c not in points]
     tasks = [
-        (c12, c21, a.mode, GOLDWYN_EPSG_PEAK_NS, BRACKET, rel_tol, delay_tol)
+        (c12, c21, GOLDWYN_EPSG_PEAK_NS, BRACKET, rel_tol, delay_tol)
         for c12, c21 in points
     ]
     with msoaxon.process_pool(a.workers) as pool:
@@ -314,7 +291,6 @@ def main(argv: list[str] | None = None) -> None:
             f", window {best_d:+.3f} off"
         )
     record = {
-        "mode_requested": _fast.requested(a.mode),
         "quick": a.quick,
         "step": step,
         "reference_input_peak_nS": GOLDWYN_EPSG_PEAK_NS,

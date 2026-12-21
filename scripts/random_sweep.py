@@ -1,32 +1,32 @@
-"""Native mode against exact mode on random runs (#28).
+"""msoaxon against the reference in tests/ on random runs (#28).
 
     uv run scripts/random_sweep.py --out-dir figures/random_sweep
 
-The golden traces (tests/test_golden.py) hold both modes to one tolerance on
+The golden traces (tests/test_golden.py) hold msoaxon to one tolerance on
 chosen runs. This draws runs at random from a fixed seed and holds them to the
-same tolerance at the same eight times, for the sentence in PYTHON.md on how
-far that tolerance carries. Each run draws a model, stimulus, size (1/4 to 4
-times a usual one), input node, readout node, v0 and membrane or parameter
-setting, and is compared at the soma and the readout. Runs that start from an
-unstable rest (UnstableRestWarning) are counted apart: exact mode can stay on
-it and native leaves it, so they may differ by any amount.
+same tolerance at the same eight times, against tests/reference and scipy's
+solver, for the sentence in PYTHON.md on how far that tolerance carries. Each
+run draws a model, stimulus, size (1/4 to 4 times a usual one), input node,
+readout node, v0 and membrane or parameter setting, and is compared at the soma
+and the readout. Runs that start from an unstable rest (UnstableRestWarning)
+are counted apart: scipy's solver can stay on it and msoaxon's leaves it, so
+they may differ by any amount.
 
 A run from a stable rest that is past the tolerance is repeated at a solver
-tolerance of FINE, where both modes must agree: the difference is then the
+tolerance of FINE, where the two must agree: the difference is then the
 solvers' steps and the interpolation between them, not the equations. The exit
 status is 1 if one does not, or if a run failed.
 
 The draws replace an earlier sweep (12 of 392 runs, at most 2.25 times the
 tolerance) whose script was not kept: they are other runs, so the counts do
-not compare. This needs exact mode, so in 2.0.0 it moves to the test reference
-with it.
+not compare. The numbers were first measured against exact mode, to which the
+reference is identical.
 """
 
 import argparse
 import dataclasses
 import importlib.util
 import json
-import os
 import pathlib
 import sys
 import warnings
@@ -35,9 +35,13 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import Multi, Two, _common, _fast, models, synaptic
+from msoaxon import Multi, Two, _common, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tests"))  # for the pool's workers too
+import against_reference  # noqa: E402
+import test_golden  # noqa: E402
+
 RUNS, SEED = 400, 11
 FINE = 1e-12
 END = 20.0  # ms
@@ -92,15 +96,6 @@ class Run:
         )
 
 
-def golden() -> Any:
-    """tests/test_golden.py, for its times and its tolerance."""
-    path = REPO / "tests" / "test_golden.py"
-    spec = importlib.util.spec_from_file_location("test_golden", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def draw(rng: np.random.Generator) -> Run:
     """Draws one run."""
     multi = bool(rng.integers(2))
@@ -123,11 +118,11 @@ def draw(rng: np.random.Generator) -> Run:
 
 
 def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
-    """Runs both modes.
+    """Runs the reference and msoaxon.
 
     Returns:
         (whether the rest is unstable, the largest difference as a multiple
-        of the tolerance, or the error's text if a mode raised one).
+        of the tolerance, or the error's text if either raised one).
     """
     noisy = run.stimulus.startswith("Synaptic")
     usual = synaptic.SynParams().gE
@@ -137,41 +132,32 @@ def compare(run: Run, times: Any, rtol: float, atol: float) -> tuple[bool, Any]:
     amp = 0.0 if noisy else run.size
     readout = run.cell.node - 1 if isinstance(run.cell, Multi) else 1
     traces, unstable = [], False
-    before = os.environ.get(_fast.MODE_ENV)
-    try:
-        for mode in ("exact", "native"):
-            os.environ[_fast.MODE_ENV] = mode
-            # a cached membrane does not warn of its unstable rest again
-            models._membrane.cache_clear()
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always", _common.UnstableRestWarning)
-                # a fallback would compare exact mode with itself
-                warnings.filterwarnings("error", 'mode="native" asked for')
-                try:
-                    t, x = checked.run(
-                        run.cell,
-                        run.stimulus,
-                        _common.START,
-                        STIMULI[run.stimulus][0],
-                        amp,
-                        END,
-                        syn=syn,
-                        input_node=run.input_node,
-                    )
-                except RuntimeError as e:
-                    return unstable, f"{mode}: {e}"
-            unstable |= any(
-                issubclass(w.category, _common.UnstableRestWarning)
-                for w in caught
-            )
-            traces.append(
-                np.array([np.interp(times, t, x[:, c]) for c in (0, readout)])
-            )
-    finally:
-        if before is None:
-            del os.environ[_fast.MODE_ENV]
-        else:
-            os.environ[_fast.MODE_ENV] = before
+    of = {"reference": against_reference, "msoaxon": msoaxon}
+    for name, module in of.items():
+        # a cached membrane does not warn of its unstable rest again
+        models._membrane.cache_clear()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", _common.UnstableRestWarning)
+            try:
+                t, x = module.run(
+                    run.cell,
+                    run.stimulus,
+                    _common.START,
+                    STIMULI[run.stimulus][0],
+                    amp,
+                    END,
+                    syn=syn,
+                    input_node=run.input_node,
+                )
+                checked.whole(t, x, END, checked.states(run.cell))
+            except RuntimeError as e:
+                return unstable, f"{name}: {e}"
+        unstable |= any(
+            issubclass(w.category, _common.UnstableRestWarning) for w in caught
+        )
+        traces.append(
+            np.array([np.interp(times, t, x[:, c]) for c in (0, readout)])
+        )
     want, got = traces
     return unstable, float((abs(got - want) / (atol + rtol * abs(want))).max())
 
@@ -190,8 +176,7 @@ def sweep(
         The counts, the largest difference from a stable rest (a multiple of
         the tolerance), and every run past it with its difference at FINE.
     """
-    reference = golden()
-    limits = reference.TIMES, *reference.TOLERANCE.values()
+    limits = test_golden.TIMES, *test_golden.TOLERANCE.values()
     rng = np.random.default_rng(seed)
     drawn = [draw(rng) for _ in range(runs)]
     results = msoaxon.map_tasks(
@@ -231,8 +216,8 @@ def main(argv: list[str] | None = None) -> None:
     """Runs the sweep, prints it and saves random_sweep.json.
 
     Raises:
-        SystemExit: 2 if native mode cannot run here; 1 if a run failed, or
-            one past the tolerance still is at FINE.
+        SystemExit: 1 if a run failed, or one past the tolerance still
+            is at FINE.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -241,18 +226,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out-dir", default="figures/random_sweep")
     ap.add_argument("--runs", type=int, default=RUNS)
     ap.add_argument("--seed", type=int, default=SEED)
-    ap.add_argument(
-        "--mode",
-        choices=("native",),
-        default="native",
-        help="for publish_tables.py: the mode held against exact",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument("--quick", action="store_true", help="10 runs")
     a = ap.parse_args(argv)
-    if _fast.effective("native") != "native":
-        print("native mode cannot run here: uv sync --extra fast")
-        sys.exit(2)
     found = sweep(10 if a.quick else a.runs, a.seed, a.workers)
     print(
         f"{found['runs']} runs, seed {found['seed']}: {found['stable']} from a "

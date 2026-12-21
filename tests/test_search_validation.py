@@ -197,7 +197,6 @@ SEARCHES = [
 ]
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
 @pytest.mark.parametrize(
     ("fn", "args", "kw", "named"),
     SEARCHES,
@@ -205,9 +204,8 @@ SEARCHES = [
 )
 @CELLS
 def test_searches_and_measures_name_a_bad_argument(
-    no_solver, monkeypatch, cell, fn, args, kw, named, mode
+    no_solver, cell, fn, args, kw, named
 ):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     want = rf"^{named} must be "
     with pytest.raises(ValueError, match=want):
         fn(cell, *args, **kw)
@@ -341,11 +339,9 @@ def test_a_search_still_takes_an_infinite_ceiling():
     assert free == coincidence.coincident_threshold(Two())
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
 @pytest.mark.parametrize("three", [3.0, np.int64(3), np.array(3)], ids=repr)
-def test_searches_take_any_whole_number(three, mode, monkeypatch):
+def test_searches_take_any_whole_number(three):
     """The old names take the node itself, and a site that enters a key."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     sites = {"stim": "EPSGbilateral", "input_node": 1, "input_node2": 3}
     for kw in ({}, {"criterion": HALF, **sites}):
         want, got = (
@@ -448,12 +444,8 @@ BAD_CURVES = [
 ]
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
 @pytest.mark.parametrize(("x", "y", "message"), BAD_CURVES)
-def test_a_curve_rises_in_x_with_one_value_each(
-    monkeypatch, x, y, message, mode
-):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_a_curve_rises_in_x_with_one_value_each(x, y, message):
     want = "^" + message.format(x="delays", y="thresholds")
     with pytest.raises(ValueError, match=want):
         coincidence.threshold_curve_width(x, y, 0.1)
@@ -461,9 +453,7 @@ def test_a_curve_rises_in_x_with_one_value_each(
         measure.tuning_summary(x, y)
 
 
-@pytest.mark.parametrize("mode", ["exact", "native"])
-def test_reading_a_run_needs_a_run(monkeypatch, mode):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_reading_a_run_needs_a_run():
     t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
     for times, state, message in (
         (t[::-1], x, "t must be in increasing order"),

@@ -1821,7 +1821,7 @@ than the spike.
 
   **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
   both models, V½ at the soma only, native mode: `uv run
-  scripts/na_availability.py --mode native`, 3.5 s wall on 4 vCPUs (commit,
+  scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
   tree and every run's command under "Provenance of the #77, #78 and #79
   tables" below). It matches the earlier exact-mode run on 1.12.1 to the
   printed digit in every cell except the 2-compartment −58 mV, −77 mV
@@ -1964,8 +1964,7 @@ The defaults are `msoAxon.m`'s membrane, unchanged.
 ### Resonance
 
 `uv run scripts/resonance.py` reproduces this; `figures/resonance/` gets the
-curves and a JSON. `--quick` is a smoke test, `--mode native` is about 8× faster
-and agrees to the cross-platform contract (`rtol=1e-4`, `atol=5e-3` mV).
+curves and a JSON. `--quick` is a smoke test.
 
 Mikiel-Hunter, Kotak & Rinzel 2016
 ([doi](https://doi.org/10.1371/journal.pcbi.1005166)) give three frequencies for
@@ -2186,8 +2185,8 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 `scripts/event_protocols.py` runs all four and prints the tables.
 
 **Published tables (#78, decided 30 Nov 2026).** Both models, one solver
-restart per onset, native mode: `uv run scripts/event_protocols.py --mode
-native` at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
+restart per onset, native mode: `uv run scripts/event_protocols.py`
+at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
 below, after #77's table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
@@ -2305,7 +2304,7 @@ excitation 3% above the lowest threshold over delay with the IPSG present,
 search tolerances 1e-4. Width and centre of the window on the signed delay
 (the second EPSG's onset after the first) in µs; the centre is given as its
 shift from the same configuration without inhibition (`none`, whose centre is
-0). Native mode: `uv run scripts/inhibition_window.py --mode native`, 18.8 s
+0). Native mode: `uv run scripts/inhibition_window.py`, 18.8 s
 wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
 below (provenance after this section).
 
@@ -2415,9 +2414,9 @@ vCPUs, with mode asked and mode ran both `native`:
 
 | Table | Script | Wall time |
 |---|---|---|
-| #79 2 × 2 | `scripts/na_availability.py --mode native` | 3.5 s |
-| #77 `dt_inh` | `scripts/inhibition_window.py --mode native` | 18.8 s |
-| #78 four protocols | `scripts/event_protocols.py --mode native` | 37.9 s |
+| #79 2 × 2 | `scripts/na_availability.py` | 3.5 s |
+| #77 `dt_inh` | `scripts/inhibition_window.py` | 18.8 s |
+| #78 four protocols | `scripts/event_protocols.py` | 37.9 s |
 
 Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
 `758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus the

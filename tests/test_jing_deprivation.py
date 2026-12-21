@@ -75,15 +75,15 @@ def test_spikes_are_upward_crossings_of_minus_20_from_the_onset():
 
 def test_smallest_bisects_to_the_resolution(monkeypatch):
     # a fake cell that spikes once from 1234.5 pA and twice from 3000
-    def fake(kw, amp, mode):
+    def fake(kw, amp):
         return (amp >= 1234.5) + (amp >= 3000.0)
 
     monkeypatch.setattr(script, "spikes", fake)
-    one = script.smallest({}, 1, None)
+    one = script.smallest({}, 1)
     assert 1234.5 <= one < 1234.5 + script.RESOLUTION_PA
-    two_ = script.smallest({}, 2, None)
+    two_ = script.smallest({}, 2)
     assert 3000.0 <= two_ < 3000.0 + script.RESOLUTION_PA
-    assert math.isnan(script.smallest({}, 3, None))
+    assert math.isnan(script.smallest({}, 3))
 
 
 @pytest.mark.parametrize(
@@ -116,8 +116,8 @@ def test_one_step_for_real():
     # the control cell does not spike at Jing's 2200 pA top step, and does
     # once at twice that
     kw = script.cells()["control"]
-    assert script.spikes(kw, 2200.0, "exact") == 0
-    assert script.spikes(kw, 8000.0, "exact") == 1
+    assert script.spikes(kw, 2200.0) == 0
+    assert script.spikes(kw, 8000.0) == 1
 
 
 @pytest.mark.slow
@@ -126,8 +126,6 @@ def test_the_script_runs_end_to_end(tmp_path):
         [
             sys.executable,
             str(SCRIPT),
-            "--mode",
-            "exact",
             "--out-dir",
             str(tmp_path),
         ],

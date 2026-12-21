@@ -14,17 +14,10 @@ the two-compartment model of TwoCpt.m, printed as tables and saved as JSON:
    target is a rise of up to 60%.
 4. A Casarez-style trial-based ITD sweep (125 synapses per side, release
    probability 0.45), with a small default number of trials.
-
-Runs in the default mode (native when the Rust extension is installed: the
-Rust BDF integrator for both models, within solver tolerance of the
-reference). --mode fast keeps scipy's BDF over the Rust right-hand side
-(bit-identical to the reference here, about 8x slower), --mode exact the
-numpy reference, and the tables say which ran.
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
 import json
-import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -32,7 +25,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import _fast, coincidence, measure
+from msoaxon import coincidence, measure
 
 MODELS = {"45-compartment": "multi", "2-cpt, TwoCpt.m": "two"}
 CELLS = {"multi": msoaxon.Multi(), "two": msoaxon.Two()}
@@ -47,12 +40,6 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/event_protocols")
-    ap.add_argument(
-        "--mode",
-        choices=("fast", "native", "exact"),
-        help="the models' mode (default: native when the extension is "
-        "installed)",
-    )
     ap.add_argument("--repeats", type=int, default=8)
     ap.add_argument("--trials", type=int, default=30)
     ap.add_argument(
@@ -62,8 +49,6 @@ def main() -> None:
         "test, not results",
     )
     a = ap.parse_args()
-    if a.mode:  # the new names read it; the pool's workers inherit it
-        os.environ[_fast.MODE_ENV] = a.mode
     with msoaxon.process_pool() as pool:
         run(a, pool)
 
@@ -211,17 +196,7 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
     """
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    mode = _fast.effective(a.mode)
-    print(
-        f"both models run in mode {mode!r}"
-        + (
-            " (within solver tolerance of the reference)"
-            if mode == "native"
-            else ""
-        )
-    )
     res = {
-        "mode": mode,
         "fibres": fibre_window(a, pool),
         "prepulse": prepulse(a, pool),
         "trains": trains(a, pool),

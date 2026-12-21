@@ -60,10 +60,7 @@ initiated" spikes of their Fig. 5 start in any node, so compare the sum.
 The chain always has 21 internode/node pairs, so a shorter internode is a
 shorter axon: compare speeds, not conduction times. A sustained run on
 which diffsol gives up (SOLVER_GAVE_UP) is repeated at a tenth of the
-tolerance and listed with the solver's message. Where native mode cannot run
-the library warns and runs mode="exact"; the first line printed is the mode
-that ran, and PYTHONWARNINGS='error:mode="native" asked for:UserWarning'
-makes that an error (as scripts/publish_tables.py does).
+tolerance and listed with the solver's message.
 """
 
 import argparse
@@ -79,13 +76,13 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import _fast, coincidence, initiation, multi, somatic, synaptic
+from msoaxon import coincidence, initiation, multi, somatic, synaptic
 
 _HERE = pathlib.Path(__file__).resolve().parent
 
 
 def _plane() -> Any:
-    """Loads scripts/coupling_plane.py for its mode switch and formatting."""
+    """Loads scripts/coupling_plane.py for its formatting."""
     spec = importlib.util.spec_from_file_location(
         "coupling_plane", _HERE / "coupling_plane.py"
     )
@@ -849,11 +846,6 @@ def main(argv: list[str] | None = None) -> None:
         help="the default geometry's lead [ms]; less its conduction time, "
         "the margin of every geometry (default %(default)s)",
     )
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        help="model mode (default: MSOAXON_MODE, else the library's)",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
         "--quick",
@@ -866,15 +858,12 @@ def main(argv: list[str] | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     record: dict[str, Any] = {}
-    # the workers take MSOAXON_MODE as it is when the pool is made
-    with plane.solver_mode(a.mode), msoaxon.process_pool(a.workers) as pool:
-        ran = _fast.effective(a.mode)
-        print(f"mode {ran}; quick: {a.quick}")
+    with msoaxon.process_pool(a.workers) as pool:
+        print(f"quick: {a.quick}")
         for row in a.rows:
             record[row], text = run_row(row, pool, a.quick, a.lead)
             print(f"\n{row}\n\n{text}", flush=True)
     record["meta"] = {
-        "mode": ran,
         "quick": a.quick,
         "wall_s": time.perf_counter() - t0,
         "args": vars(a),

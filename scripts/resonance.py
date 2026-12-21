@@ -14,12 +14,11 @@ msoaxon/resonance.py for the protocols and how they differ from the paper's.
 import argparse
 import json
 import math
-import os
 import pathlib
 from typing import Any
 
 import msoaxon
-from msoaxon import _fast, measure, resonance
+from msoaxon import measure, resonance
 
 TARGETS = {"subthreshold": 242.0, "spike": 285.0, "epsg": 317.0}  # [Hz]
 REBALANCED = {"rebalance_rest": True}
@@ -104,8 +103,6 @@ def measure_arm(
     pool: Any,
 ) -> dict[str, Any]:
     """Measures the three resonances, and the input resistance, of one arm.
-
-    In the mode MSOAXON_MODE selects, as the pool's workers do.
 
     Args:
         model: "multi" or "two".
@@ -294,13 +291,6 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/resonance")
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        help="model mode (default: native when the extension is installed, "
-        "within solver tolerance of the reference; fast is about 8x slower "
-        "and bit-identical to exact here)",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
         "--quick",
@@ -324,8 +314,6 @@ def main() -> None:
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    if a.mode is not None:  # the new API takes no mode: MSOAXON_MODE does
-        os.environ[_fast.MODE_ENV] = a.mode
     results = {}
     with msoaxon.process_pool(a.workers) as pool:
         for name, (model, knobs) in ARMS.items():
@@ -340,7 +328,6 @@ def main() -> None:
         out / "resonance.png",
         data=_clean(
             {
-                "mode": a.mode or "default",
                 "quick": a.quick,
                 "targets_hz": TARGETS,
                 "results": results,

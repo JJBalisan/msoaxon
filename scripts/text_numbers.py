@@ -26,7 +26,7 @@ exit status stays 0), a bound made looser, and a number outside the quotes.
 Not here, because another script writes them or a table repeats them: what
 scripts/publish_tables.py, resonance.py, dendrites.py, coincidence_window.py,
 initiation_site.py, somatic_spike.py and benchmark_search.py print. Not
-covered at all: exact mode's own values, timings, other simulators' errors and
+covered at all: what exact mode gave, timings, other simulators' errors and
 the history of earlier versions.
 """
 
@@ -36,7 +36,6 @@ import dataclasses
 import importlib.util
 import json
 import math
-import os
 import pathlib
 import re
 import sys
@@ -220,23 +219,19 @@ Extra = Implied | Between
 Numbers = Sequence[float | tuple[float, ...] | dict[str, float] | Extra]
 SECTIONS: dict[str, tuple[Callable[[], Numbers], tuple[str, ...]]] = {}
 COUNTS: dict[str, int] = {}  # how many values each section compares
-NATIVE_ONLY = set()  # sections whose text is about native mode alone
 
 
-def quotes(*texts: str, count: int, native: bool = False) -> Callable[..., Any]:
+def quotes(*texts: str, count: int) -> Callable[..., Any]:
     """Registers a section: its quotes, and the function that computes them.
 
     Args:
         *texts: The quotes.
         count: How many values it compares, all points of a number counted.
-        native: Whether its text is about native mode alone.
     """
 
     def register(fn: Callable[[], Numbers]) -> Callable[[], Numbers]:
         SECTIONS[fn.__name__] = fn, texts
         COUNTS[fn.__name__] = count
-        if native:
-            NATIVE_ONLY.add(fn.__name__)
         return fn
 
     return register
@@ -380,7 +375,6 @@ def deprived_ais() -> Numbers:
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
     "1e-10, and on `passive_step`'s default grid {=}, {=} and {=}. The golden "
     "tolerance",
-    native=True,
     count=13,
 )
 def native_digits() -> Numbers:
@@ -413,7 +407,6 @@ def native_digits() -> Numbers:
     "a slow mode at {=} to {=} /ms, and the least unstable rest found, node "
     "{=} at −65 mV, at +{=} /ms",
     "on Windows it is at {unstable} mV by 15 ms",
-    native=True,
     count=15,
 )
 def unstable_rests() -> Numbers:
@@ -986,7 +979,7 @@ def jing() -> Numbers:
     """What the axon compartment's KHT does to Jing et al.'s control."""
     deprivation = script("jing_deprivation")
     return [
-        deprivation.smallest({**deprivation.CELL, "gKHT2": g}, 1, None)
+        deprivation.smallest({**deprivation.CELL, "gKHT2": g}, 1)
         for g in (0.0, deprivation.GKHT2_CONTROL)
     ]
 
@@ -1029,7 +1022,6 @@ def hillock() -> Numbers:
     "agree on {=} of {=} spikes at the weak drive and {=} of {=} at the "
     "default one",
     # the page: exact mode has one spike of the 164 elsewhere
-    native=True,
     count=9,
 )
 def detectors() -> Numbers:
@@ -1153,7 +1145,6 @@ def moved(old: tuple[int, int, int], new: tuple[int, int, int]) -> bool:
     "soma | no tie in time occurred |",
     "at the default one. The rise from 150 to 50 µm is there in every noise "
     "seed",
-    native=True,
     count=302,
 )
 def detector_choices() -> Numbers:
@@ -1284,7 +1275,6 @@ def falls(short: Any, long: Any, coarse: Sequence[float]) -> dict[float, float]:
     "not move, except the 100 Hz sine, down {=}%) and its minima move from "
     "{Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
     "measured in native mode",
-    native=True,
     count=126,
 )
 def train_length() -> Numbers:
@@ -1330,11 +1320,10 @@ def train_length() -> Numbers:
     "most {<=} times, and none failed in either mode. All {=} are of the "
     "2-compartment model, and at a solver tolerance of 1e-12 the two modes "
     "agree on them to under {<} times it",
-    native=True,
     count=7,
 )
 def random_sweep() -> Numbers:
-    """random_sweep.py: needs exact mode too. Minutes: only with --only."""
+    """random_sweep.py: against tests/reference. Minutes: only with --only."""
     found = script("random_sweep").sweep(workers=1)
     past = found["past"]
     return [
@@ -1573,15 +1562,13 @@ def main(argv: list[str] | None = None) -> None:
 
     Raises:
         SystemExit: 1 if a number is outside its tolerance and is not what
-            KNOWN has for it, or if a section did not compare its COUNTS;
-            2 if --only names a section that the mode cannot run.
+            KNOWN has for it, or if a section did not compare its COUNTS.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/text_numbers")
-    ap.add_argument("--mode", choices=("exact", "fast", "native"))
     ap.add_argument("--only", nargs="+", choices=tuple(SECTIONS))
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
@@ -1594,26 +1581,13 @@ def main(argv: list[str] | None = None) -> None:
         "computed.json); the other sections of the file stay",
     )
     a = ap.parse_args(argv)
-    if a.mode is not None:  # the models read it; pool workers inherit it
-        os.environ[_fast.MODE_ENV] = a.mode
     default = [name for name in SECTIONS if name not in SLOW]
     names = a.only or (["two_parameters"] if a.quick else default)
-    mode = _fast.effective(a.mode)
-    asked = _fast.requested(a.mode)
-    if asked in ("fast", "native") and mode != asked:
-        ap.error(
-            f"mode={asked} was asked for, but msoaxon-core is not installed"
-        )
-    if mode != "native" and (left := [n for n in names if n in NATIVE_ONLY]):
-        if a.only:
-            ap.error(f"mode={mode} cannot run {left}: native mode only")
-        print(f"skipped, about native mode only: {', '.join(left)}")
-        names = [n for n in names if n not in NATIVE_ONLY]
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     shown = {n: shown_numbers(page, n) for n in names}
     results = msoaxon.map_tasks(compute, names, a.workers)
     record, bad = judge(shown, dict(zip(names, results, strict=True)))
-    print(f"{record_total(record)} numbers, {bad} outside (mode={mode})")
+    print(f"{record_total(record)} numbers, {bad} outside")
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "text_numbers.json").write_text(json.dumps(record, indent=1))
