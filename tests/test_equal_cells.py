@@ -519,6 +519,8 @@ def test_every_field_counts_in_the_contents():
             if field.name in ("key", "morph_key", "settings"):
                 continue  # no run reads them
             new = changed(getattr(cell, field.name))
+            if field.name in multi._INDICES:  # compartment numbers
+                new = new.astype(int)
             copied = dataclasses.replace(cell, **{field.name: new})
             assert contents(copied) != contents(cell), field.name
             hash(contents(copied))

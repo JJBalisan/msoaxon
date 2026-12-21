@@ -22,8 +22,9 @@ import dataclasses
 import functools
 import inspect
 import math
+import numbers
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -461,47 +462,64 @@ def _plain_label(label: object) -> str:
     return str.__str__(label) if isinstance(label, str) else repr(label)
 
 
-def _contents(bundle: "Morphology | Membrane") -> tuple[Any, ...]:
+def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     """Returns the contents of a bundle, hashable, as part of a cache key.
 
     Every field of Morphology and Membrane but the keys and `settings`, a
     membrane's morphology included; not the fields a subclass adds. Worked
-    out once for each bundle, as nothing in it can change.
+    out once for each bundle, as no value in it can change, and again if
+    an array's shape, strides or dtype has (numpy still lets them be set).
 
     Returns:
-        The other values and the arrays' shapes, then all the arrays' bytes
-        joined.
+        The other values, the arrays' shapes and dtypes, as one repr, so that
+        equal contents pickle alike; then all the arrays' bytes joined.
     """
     known = vars(bundle).get("_known_contents")
-    if known is not None:
-        return known
+    if known is not None and _layout(known[0]) == known[1]:
+        return known[2]
     _freeze(bundle)  # again: a slotted subclass is unpickled its own way
-    values, arrays = [], []
+    values, data, held = [], [], []
 
     def add(value: object) -> None:
         if isinstance(value, np.ndarray):
-            values.append(value.shape)
-            arrays.append(value.tobytes())
+            values.append((value.shape, value.dtype.str))
+            data.append(value.tobytes())
+            held.append(value)
         elif isinstance(value, tuple):
             values.append(len(value))
             for item in value:
                 add(item)
         elif isinstance(value, Morphology):
-            values.append(_contents(value))
+            inner = _contents(value)
+            values.append(inner[0])
+            data.append(inner[1])
+            held.extend(vars(value)["_known_contents"][0])
         elif sparse.issparse(value):
             add((value.shape, value.indptr, value.indices, value.data))
+        elif isinstance(value, bool | np.bool_):
+            values.append(bool(value))
+        elif isinstance(value, numbers.Integral):
+            values.append(int(value))
+        elif isinstance(value, numbers.Real):
+            values.append(float(value))
         else:
             values.append(value)
 
     own = Morphology if isinstance(bundle, Morphology) else Membrane
     for name in own.__dataclass_fields__:
         if name == "labels":  # as they are: a cell has many
-            values.append(bundle.labels)
+            values.append(tuple(map(_plain_label, bundle.labels)))
         elif name not in ("key", "morph_key", "settings"):
             add(getattr(bundle, name))
-    known = (*values, b"".join(arrays))
-    object.__setattr__(bundle, "_known_contents", known)
+    known = repr(tuple(values)), b"".join(data)
+    held = tuple(held)
+    object.__setattr__(bundle, "_known_contents", (held, _layout(held), known))
     return known
+
+
+def _layout(arrays: tuple[np.ndarray, ...]) -> tuple[Any, ...]:
+    """Returns what numpy lets change in a read-only array in place."""
+    return tuple((a.shape, a.strides, a.dtype) for a in arrays)
 
 
 # the fields that number compartments; the other arrays are floats
@@ -537,25 +555,57 @@ def _fixed_pattern(jac: Any) -> sparse.csc_matrix:
     return jac
 
 
+def _own_array(name: str, value: Any) -> np.ndarray:
+    """Returns a _fixed copy of one of the arrays of Morphology or Membrane.
+
+    A sequence is taken as numpy takes it.
+
+    Raises:
+        TypeError: If an index array does not hold integers, or another one
+            does not hold float64: 1.x computed with float32 or integer
+            densities in their own type, and 2.0 would in double (#322).
+    """
+    a = value if isinstance(value, np.ndarray) else np.asarray(value)
+    if name in _INDICES:
+        if a.dtype.kind not in "iu":
+            raise TypeError(f"{name} must hold integers, got {a.dtype}")
+        return _fixed(a, np.int64)
+    if a.dtype != np.float64:
+        raise TypeError(
+            f"{name} must hold float64 values, got {a.dtype}: msoaxon 1.x "
+            "computed with these in their own type, 2.0 would in double. "
+            f"Pass np.asarray({name}, dtype=float)"
+        )
+    return _fixed(a)
+
+
 def _freeze(bundle: "Morphology | Membrane") -> None:
     """Gives a bundle's arrays, and those in a tuple, _fixed copies.
 
     A subclass may keep any array of its own: the type of those is kept.
+
+    Raises:
+        TypeError: As _own_array, for an array of Morphology or Membrane.
     """
     own = Morphology if isinstance(bundle, Morphology) else Membrane
     for field in dataclasses.fields(bundle):
         name, value = field.name, getattr(bundle, field.name)
-        dtype = np.int64 if name in _INDICES else np.float64
-        if name not in own.__dataclass_fields__:
-            dtype = None
-        if isinstance(value, np.ndarray):
-            fixed = _fixed(value, dtype)
+        if name not in own.__dataclass_fields__:  # a subclass's
+            if not isinstance(value, np.ndarray):
+                continue
+            fixed = _fixed(value)
         elif name == "labels":
+            if isinstance(value, np.ndarray):
+                value = value.tolist()
             fixed = tuple(map(_plain_label, value))
-        elif name == "y0_gates" and value is not None:
-            fixed = tuple(_fixed(np.asarray(a), dtype) for a in value)
-        elif sparse.issparse(value):
+        elif value is None:
+            continue
+        elif name == "jac":
             fixed = _fixed_pattern(value)
+        elif name == "y0_gates":
+            fixed = tuple(_own_array(name, a) for a in value)
+        elif "ndarray" in str(field.type):
+            fixed = _own_array(name, value)
         else:
             continue
         if fixed is not value:
@@ -592,7 +642,13 @@ LUMPED = Morphology(
 
 
 def _plain(value: Any) -> Any:
-    """Returns a numpy number as a Python one, and anything else as it is."""
+    """Returns a numpy number as a Python one, an iterator as a tuple.
+
+    An iterator is read once, and a cell keeps its settings. Anything else
+    is returned as it is.
+    """
+    if isinstance(value, Iterator):
+        return tuple(value)
     if isinstance(value, np.floating):  # longdouble's item() is itself
         return float(value)
     if isinstance(value, np.generic) or (
@@ -1165,12 +1221,25 @@ def _defaults() -> dict[str, Any]:
     return {name: p.default for name, p in parameters.items()}
 
 
+def _owned(value: Any) -> Any:
+    """Returns a setting as a value of its own.
+
+    A list as a tuple, an array as a _fixed copy, so that a change to what
+    was given changes neither.
+    """
+    if isinstance(value, np.ndarray):
+        return _fixed(value)
+    if type(value) in (list, tuple):
+        return tuple(map(_owned, value))
+    return value
+
+
 def _settings(given: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
     """Returns Membrane.settings for membrane()'s arguments."""
     return (
         ("v0", float(given["v0"])),
         *(
-            (name, given[name])
+            (name, _owned(given[name]))
             for name, default in _defaults().items()
             if given[name] is not default and not _same(given[name], default)
         ),
