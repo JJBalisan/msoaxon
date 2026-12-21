@@ -1530,11 +1530,12 @@ pub(crate) fn logistic(u: f64) -> (f64, f64) {
 }
 
 /// `num / d^2`, the form of d tau / dV for a tau = k / d(V) + c (num being
-/// -k d'), or 0 where d has overflowed: `eval`'s tau is then flat at c,
-/// while the quotient would be inf / inf = NaN.
+/// -k d'), or 0 where either has overflowed: `eval`'s tau is then flat at c,
+/// while the quotient would be inf / inf = NaN. `num` can overflow first:
+/// for tau_w between 4888 and 4896 mV (#339).
 #[inline]
 pub(crate) fn finite_over(num: f64, d: f64) -> f64 {
-    if d.is_finite() {
+    if num.is_finite() && d.is_finite() {
         num / (d * d)
     } else {
         0.0
@@ -2036,6 +2037,27 @@ pub(crate) mod tests {
                 with_v(&|i| if i == 0 { -120.0 } else { -66.0 }),
             ),
         ]
+    }
+
+    #[test]
+    fn every_gates_derivatives_are_finite_at_any_voltage() {
+        // far past the exps' overflow, in steps finer than the 8 mV where
+        // tau_w's derivative was NaN (#339)
+        let c = gating();
+        for i in -60_000..=60_000 {
+            let v = 0.5 * f64::from(i);
+            for (gate, (dv, dx)) in [
+                ("m", jac_m(&c, v, 0.3)),
+                ("h", jac_h(&c, v, 62.5, 0.3)),
+                ("p", jac_p(&c, v, 0.3)),
+                ("w", jac_w(&c, v, 0.3)),
+                ("z", jac_z(&c, v, 0.3)),
+                ("a", jac_a(&c, v, 0.3)),
+                ("u", jac_u(&c, v, 0.3)),
+            ] {
+                assert!(dv.is_finite() && dx.is_finite(), "{gate} at {v}: {dv} {dx}");
+            }
+        }
     }
 
     #[test]
