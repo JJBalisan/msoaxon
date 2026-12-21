@@ -193,24 +193,64 @@ jobs:
           TAG: ${{ github.ref_name }}
 
   # Tags only, and only once the maintainer opts in: upload to PyPI by trusted
-  # publishing (OIDC; no token is stored anywhere). Two jobs, because PyPI
-  # lets one workflow file and one environment name belong to one new project
-  # only: the crate first (`pypi-core`: msoaxon-core, five wheels and its
-  # source package), then msoaxon (`pypi`: its wheel and source package,
-  # which requires the crate). Each is guarded three ways:
+  # publishing (OIDC; no token is stored anywhere). Two upload jobs, because
+  # PyPI lets one workflow file and one environment name belong to one new
+  # project only: the crate first (`pypi-core`: msoaxon-core, five wheels and
+  # its source package), then msoaxon (`pypi`: its wheel and source package,
+  # which requires the crate at this very version). Guarded four ways:
   #  1. the repository variable PUBLISH_PYPI must be "true". Until then the
   #     jobs are skipped, so GitHub does not even create their environments:
   #     one that does not exist yet is made WITHOUT protection on first use;
-  #  2. the environment's required reviewer: the job waits for the
+  #  2. `preflight` checks BOTH packages whole before either is uploaded, so
+  #     a final crate release cannot be left without its msoaxon;
+  #  3. each upload job's environment requires a reviewer: it waits for the
   #     maintainer's approval before its first step;
-  #  3. the first step reads the environment's rules and fails unless a
-  #     reviewer is required and administrators cannot bypass it, so an
-  #     environment that was left unprotected uploads nothing.
-  # The steps to set it up are in PYTHON.md ("On PyPI"). The files were
-  # attached to the release first (`release`), and are checked again here.
-  pypi-core:
+  #  4. its first step reads the environment's rules and fails unless the one
+  #     required reviewer is the repository's owner and administrators cannot
+  #     bypass it, so an environment left unprotected uploads nothing.
+  # Both upload exactly the files `preflight` hashed. The steps to set it up
+  # and what to do after a partial upload are in PYTHON.md ("On PyPI").
+  preflight:
     if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
     needs: [build, macos, sdist, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: all
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: all
+      # names, versions, the platforms, msoaxon -> msoaxon-core at this
+      # version, and the crate's name (no upload under the old one)
+      - run: python3 -I .github/release_files.py check all "$TAG" checked
+        env:
+          TAG: ${{ github.ref_name }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          save-cache: false
+      # the metadata, as PyPI reads it. Not --strict: the packages have no long description yet
+      - run: uvx twine@7.0.0 check checked/core/* checked/msoaxon/*
+      - id: sums
+        run: echo "sums=$(sha256sum checked/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked
+          path: checked
+          if-no-files-found: error
+
+  pypi-core:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
+    needs: [preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 10  # the wait for the approval comes before the job
     environment:
@@ -221,45 +261,55 @@ jobs:
       contents: read  # the checkout
       id-token: write  # the trusted publisher's token; no other job has it
     steps:
-      - name: The environment requires a reviewer
+      - name: The environment is the owner's alone
         shell: bash
         run: |
           set -euo pipefail
-          protected=$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" --jq "$PROTECTED")
-          [ "$protected" = true ] || {
-            echo "$ENVIRONMENT has no required reviewer, or administrators can bypass it: nothing is uploaded" >&2
+          gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" \
+            | jq -e --arg owner "$OWNER" "$PROTECTED" > /dev/null || {
+            echo "$ENVIRONMENT must require exactly one reviewer, $OWNER, and not let administrators bypass: nothing is uploaded" >&2
             exit 1
           }
         env:
           GH_TOKEN: ${{ github.token }}
           ENVIRONMENT: pypi-core
+          OWNER: ${{ github.repository_owner }}
           PROTECTED: >-
             .can_admins_bypass == false
-            and ([.protection_rules[]? | select(.type == "required_reviewers" and (.reviewers | length) > 0)] | length) > 0
+            and ([.protection_rules[]? | select(.type == "required_reviewers")] | length) == 1
+            and ([.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] as $r
+            | ($r | length) == 1 and $r[0].type == "User"
+            and ($r[0].reviewer.login | ascii_downcase) == ($owner | ascii_downcase))
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
-          path: all
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages
-          path: all
-      # the crate's six files only, and only as msoaxon-core
-      - name: Check the files
-        run: python3 -I .github/release_files.py core all "$TAG" dist
+          name: checked
+          path: checked
+      # exactly what the preflight checked, and nothing else
+      - name: The files are the preflight's
+        run: |
+          set -euo pipefail
+          [ "$(sha256sum checked/SHA256SUMS | cut -d' ' -f1)" = "$SUMS" ]
+          cd checked && sha256sum -c SHA256SUMS
+        env:
+          SUMS: ${{ needs.preflight.outputs.sums }}
+      # a retry after a partial upload: leave out what PyPI has with the same
+      # hash, fail if one has another
+      - id: prune
+        name: Leave out what PyPI has
+        run: python3 -I .github/release_files.py prune checked/core msoaxon-core "${TAG#v}"
         env:
           TAG: ${{ github.ref_name }}
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - if: steps.prune.outputs.left != '0'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: dist
+          packages-dir: checked/core
 
   pypi:
     if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
-    needs: [build, macos, sdist, release, pypi-core]
+    needs: [preflight, pypi-core]
     runs-on: ubuntu-24.04
     timeout-minutes: 10  # the wait for the approval comes before the job
     environment:
@@ -270,38 +320,48 @@ jobs:
       contents: read  # the checkout
       id-token: write  # the trusted publisher's token; no other job has it
     steps:
-      - name: The environment requires a reviewer
+      - name: The environment is the owner's alone
         shell: bash
         run: |
           set -euo pipefail
-          protected=$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" --jq "$PROTECTED")
-          [ "$protected" = true ] || {
-            echo "$ENVIRONMENT has no required reviewer, or administrators can bypass it: nothing is uploaded" >&2
+          gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" \
+            | jq -e --arg owner "$OWNER" "$PROTECTED" > /dev/null || {
+            echo "$ENVIRONMENT must require exactly one reviewer, $OWNER, and not let administrators bypass: nothing is uploaded" >&2
             exit 1
           }
         env:
           GH_TOKEN: ${{ github.token }}
           ENVIRONMENT: pypi
+          OWNER: ${{ github.repository_owner }}
           PROTECTED: >-
             .can_admins_bypass == false
-            and ([.protection_rules[]? | select(.type == "required_reviewers" and (.reviewers | length) > 0)] | length) > 0
+            and ([.protection_rules[]? | select(.type == "required_reviewers")] | length) == 1
+            and ([.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] as $r
+            | ($r | length) == 1 and $r[0].type == "User"
+            and ($r[0].reviewer.login | ascii_downcase) == ($owner | ascii_downcase))
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
-          path: all
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages
-          path: all
-      # msoaxon's two files only; it must not require a crate that PyPI lacks
-      - name: Check the files
-        run: python3 -I .github/release_files.py msoaxon all "$TAG" dist
+          name: checked
+          path: checked
+      # exactly what the preflight checked, and nothing else
+      - name: The files are the preflight's
+        run: |
+          set -euo pipefail
+          [ "$(sha256sum checked/SHA256SUMS | cut -d' ' -f1)" = "$SUMS" ]
+          cd checked && sha256sum -c SHA256SUMS
+        env:
+          SUMS: ${{ needs.preflight.outputs.sums }}
+      # a retry after a partial upload: leave out what PyPI has with the same
+      # hash, fail if one has another
+      - id: prune
+        name: Leave out what PyPI has
+        run: python3 -I .github/release_files.py prune checked/msoaxon msoaxon "${TAG#v}"
         env:
           TAG: ${{ github.ref_name }}
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - if: steps.prune.outputs.left != '0'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: dist
+          packages-dir: checked/msoaxon

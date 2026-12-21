@@ -1,5 +1,7 @@
 """Exercise the check of a release's files, as wheels.yml runs it (#320)."""
 
+import hashlib
+import importlib.util
 import io
 import os
 import pathlib
@@ -15,11 +17,11 @@ SCRIPT = (
     pathlib.Path(__file__).resolve().parents[1] / ".github/release_files.py"
 )
 PLATFORMS = [
-    "linux_x86_64",
-    "linux_aarch64",
+    "manylinux_2_17_x86_64.manylinux2014_x86_64",
+    "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "win_amd64",
-    "macos_arm64",
-    "macos_x86_64",
+    "macosx_11_0_arm64",
+    "macosx_10_12_x86_64",
 ]
 
 
@@ -72,43 +74,148 @@ def test_a_whole_release_passes(tmp_path):
     assert done.returncode == 0, done.stderr
 
 
-def test_the_crate_goes_to_pypi_only_as_msoaxon_core(tmp_path):
-    old = run("core", release(tmp_path), "v2.0.0", to=tmp_path / "up")
+def good(tmp_path, version="2.0.0"):
+    """A release as it is after the rename: what `check` accepts."""
+    req = [f"msoaxon-core=={version}; extra == 'fast'", "numpy>=2"]
+    return release(tmp_path, crate="msoaxon_core", requires=req)
+
+
+def check(folder, out, tag="v2.0.0", crate="msoaxon_core"):
+    return run("check", folder, tag, crate, out)
+
+
+def test_before_the_rename_nothing_is_uploaded(tmp_path):
+    old = check(release(tmp_path), tmp_path / "up", crate="msoaxon_fast")
     assert old.returncode != 0
     assert "not uploaded under that name" in old.stderr
     assert not (tmp_path / "up").exists()
 
 
-def test_after_the_rename_core_uploads_its_six_files(tmp_path):
-    folder = release(tmp_path, crate="msoaxon_core")
-    done = run("core", folder, "v2.0.0", "msoaxon_core", tmp_path / "up")
+def test_check_sorts_both_projects_and_hashes_the_files(tmp_path):
+    done = check(good(tmp_path), tmp_path / "up")
     assert done.returncode == 0, done.stderr
-    names = sorted(p.name for p in (tmp_path / "up").iterdir())
-    assert len(names) == 6
-    assert all(n.startswith("msoaxon_core-2.0.0") for n in names)
-
-
-def test_msoaxon_uploads_its_two_files_and_nothing_of_the_crate(tmp_path):
-    folder = release(
-        tmp_path, requires=["numpy>=2", "msoaxon-fast; extra == 'fast'"]
-    )
-    # an extra that names the old crate is a broken release
-    bad = run("msoaxon", folder, "v2.0.0", to=tmp_path / "up")
-    assert bad.returncode != 0
-    assert "msoaxon-fast" in bad.stderr
-    good = tmp_path / "good"
-    good.mkdir()
-    folder = release(
-        good,
-        crate="msoaxon_core",
-        requires=["numpy>=2", "msoaxon-core; extra == 'fast'"],
-    )
-    done = run("msoaxon", folder, "v2.0.0", "msoaxon_core", good / "up")
-    assert done.returncode == 0, done.stderr
-    assert sorted(p.name for p in (good / "up").iterdir()) == [
+    up = tmp_path / "up"
+    assert len(list((up / "core").iterdir())) == 6
+    assert sorted(p.name for p in (up / "msoaxon").iterdir()) == [
         "msoaxon-2.0.0-py3-none-any.whl",
         "msoaxon-2.0.0.tar.gz",
     ]
+    sums = (up / "SHA256SUMS").read_text().splitlines()
+    assert len(sums) == 8
+    for line in sums:
+        digest, name = line.split("  ")
+        assert hashlib.sha256((up / name).read_bytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize(
+    "requires",
+    [
+        ["msoaxon-fast; extra == 'fast'"],  # the old crate
+        ["msoaxon-core; extra == 'fast'"],  # any version
+        ["msoaxon-core>=2.0.0; extra == 'fast'"],
+        ["msoaxon-core==1.9.0; extra == 'fast'"],  # another version
+        ["numpy>=2"],  # none
+    ],
+)
+def test_msoaxon_must_require_the_crate_at_exactly_this_version(
+    tmp_path, requires
+):
+    folder = release(tmp_path, crate="msoaxon_core", requires=requires)
+    bad = check(folder, tmp_path / "up")
+    assert bad.returncode != 0
+    assert "msoaxon-core==2.0.0" in bad.stderr
+    assert not (tmp_path / "up" / "SHA256SUMS").exists()
+
+
+def test_five_wheels_of_one_platform_are_not_a_release(tmp_path):
+    folder = release(tmp_path)
+    for path in folder.glob("msoaxon_fast-*.whl"):
+        path.unlink()
+    for _ in range(5):
+        wheel(folder, "msoaxon_fast", "2.0.0", f"cp311-abi3-win_amd64{_}")
+    assert run("release", folder, "v2.0.0").returncode != 0
+
+
+def test_a_platform_twice_and_one_missing_is_not_a_release(tmp_path):
+    folder = release(tmp_path)
+    next(folder.glob("*macosx_11_0_arm64.whl")).unlink()
+    wheel(folder, "msoaxon_fast", "2.0.0", "cp311-abi3-win_amd64.win32")
+    assert run("release", folder, "v2.0.0").returncode != 0
+
+
+def test_a_wheel_must_be_abi3_for_python_3_11(tmp_path):
+    folder = release(tmp_path)
+    next(folder.glob("*win_amd64.whl")).unlink()
+    wheel(folder, "msoaxon_fast", "2.0.0", "cp312-cp312-win_amd64")
+    assert run("release", folder, "v2.0.0").returncode != 0
+
+
+def test_the_version_inside_a_file_is_the_tags(tmp_path):
+    folder = release(tmp_path)
+    old = next(folder.glob("*win_amd64.whl"))
+    with zipfile.ZipFile(old, "w") as z:
+        z.writestr(
+            "msoaxon_fast-2.0.0.dist-info/METADATA",
+            metadata("msoaxon-fast", "1.9.0"),
+        )
+    done = run("release", folder, "v2.0.0")
+    assert done.returncode != 0
+    assert "version 1.9.0" in done.stderr
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("release_files", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def folder_of(tmp_path):
+    folder = tmp_path / "core"
+    folder.mkdir()
+    (folder / "a.whl").write_bytes(b"a")
+    (folder / "b.tar.gz").write_bytes(b"b")
+    return folder
+
+
+def test_a_retry_skips_only_the_files_pypi_has_with_the_same_hash(tmp_path):
+    rf = load()
+    folder = folder_of(tmp_path)
+    same = hashlib.sha256(b"a").hexdigest()
+    assert rf.prune(folder, {"a.whl": same}) == 1
+    assert [p.name for p in folder.iterdir()] == ["b.tar.gz"]
+
+
+def test_a_retry_with_a_different_hash_fails_and_removes_nothing(tmp_path):
+    rf = load()
+    folder = folder_of(tmp_path)
+    with pytest.raises(ValueError, match="another hash"):
+        rf.prune(folder, {"b.tar.gz": "0" * 64})
+    assert len(list(folder.iterdir())) == 2
+
+
+def test_a_retry_with_nothing_on_pypi_uploads_everything(tmp_path):
+    rf = load()
+    assert rf.prune(folder_of(tmp_path), {}) == 2
+
+
+def test_pypi_that_cannot_be_asked_fails_closed(monkeypatch):
+    rf = load()
+
+    def refuse(url, timeout):
+        raise rf.urllib.error.HTTPError(url, 503, "down", {}, None)
+
+    monkeypatch.setattr(rf.urllib.request, "urlopen", refuse)
+    with pytest.raises(rf.urllib.error.HTTPError):
+        rf.on_pypi("msoaxon-core", "2.0.0")
+    monkeypatch.setattr(
+        rf.urllib.request,
+        "urlopen",
+        lambda url, timeout: (_ for _ in ()).throw(
+            rf.urllib.error.HTTPError(url, 404, "none", {}, None)
+        ),
+    )
+    assert rf.on_pypi("msoaxon-core", "2.0.0") == {}
 
 
 @pytest.mark.parametrize(
@@ -120,7 +227,7 @@ def test_the_tag_must_be_this_release(tmp_path, tag):
 
 def test_a_missing_file_fails(tmp_path):
     folder = release(tmp_path)
-    next(folder.glob("*macos_arm64.whl")).unlink()
+    next(folder.glob("*macosx_11_0_arm64.whl")).unlink()
     assert run("release", folder, "v2.0.0").returncode != 0
 
 

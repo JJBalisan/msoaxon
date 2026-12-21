@@ -675,7 +675,10 @@ are what their metadata says).
 **On PyPI (prepared, not yet enabled).** Two jobs of `wheels.yml` upload after a
 `v*` tag has built and released the files, by trusted publishing (no token is
 stored): `pypi-core` the crate (five wheels and its source package), then
-`pypi` msoaxon (its wheel and source package). Each uses a GitHub environment of
+`pypi` msoaxon (its wheel and source package). A job `preflight` first checks
+both packages whole (the five platforms, the version inside each file, msoaxon
+requiring `msoaxon-core==` this very version, `twine check`) and hashes the
+files; both uploads use exactly those files. Each upload uses a GitHub environment of
 its own and waits there for the maintainer's approval; PyPI allows one pending
 publisher for each combination of repository, workflow and environment, so two
 projects need two environments. Both are skipped until the repository variable
@@ -689,17 +692,18 @@ The crate is called `msoaxon-fast` until 2.0.0, which renames it
 `wheels.yml` changes). Until then `pypi-core` fails at its check of the files
 (after the approval has been given) and `pypi` does not run, on purpose:
 nothing is uploaded under the old name, and msoaxon's `fast` extra must name
-the new one first.
+the new one first, as `msoaxon-core==X.Y.Z` with the version of the release.
 
 Before the first tag after that, once (no job of the repository can do this):
 
 1. Settings > Environments > New environment, twice: `pypi-core` and `pypi`.
-   In each: Required reviewers: the maintainer (and leave "Prevent
-   self-review" off if the maintainer pushes the tag); untick "Allow
+   In each: Required reviewers: the repository's owner, alone (the
+   first step fails for any other or any second reviewer; leave "Prevent
+   self-review" off if the owner pushes the tag); untick "Allow
    administrators to bypass configured protection rules"; Deployment branches
    and tags: Selected, with the tag rule `v*`. The first step of each job reads
-   these and fails unless a reviewer is required and administrators cannot
-   bypass it, but only after GitHub has created a missing environment
+   these and fails unless that one reviewer is required and administrators
+   cannot bypass it, but only after GitHub has created a missing environment
    *without* protection, so create them first.
 2. On pypi.org (Your account > Publishing > Add a new pending publisher), one
    for each project, GitHub tab: owner `JJBalisan`, repository `msoaxon`,
@@ -711,8 +715,15 @@ Before the first tag after that, once (no job of the repository can do this):
 4. The next `v*` tag builds, attaches to the draft release, and asks for the
    approval of `pypi-core`, then of `pypi`.
 
-The first upload of a version is final: PyPI never accepts the same file name
-twice, so a re-run of a published tag fails at the upload.
+A file on PyPI is final: PyPI never accepts the same file name twice. If an
+upload stops half way (say after the crate's wheels, before its source package),
+use "Re-run failed jobs" on the run of the tag, and approve again. Each upload
+job first asks PyPI which of its files exist: it leaves out a file whose
+SHA-256 is the same, uploads the rest, and fails if a file on PyPI differs
+(that is a different build under the same name; it cannot be replaced: yank the
+version on PyPI and release the next one). If `pypi-core` is done and `pypi`
+failed, re-running the failed jobs runs only `pypi`. Nothing else is needed,
+and nothing is uploaded twice.
 
 `MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
 (API7 (a)): `MSOAXON_MODE=exact` runs
