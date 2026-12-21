@@ -384,9 +384,19 @@ def test_a_pool_has_the_cpus_this_process_may_use(monkeypatch):
     if hasattr(os, "process_cpu_count"):
         monkeypatch.setattr(os, "process_cpu_count", lambda: 3)
     elif not hasattr(os, "sched_getaffinity"):
-        monkeypatch.setattr(os, "cpu_count", lambda: 3)
+        pytest.skip("Python 3.11 and 3.12 cannot tell here")
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)  # the computer's
     with _parallel.process_pool() as pool:
         assert pool._max_workers == 3
+    made = []
+
+    def threads(workers):
+        made.append(workers)
+        return futures.ThreadPoolExecutor(workers)
+
+    monkeypatch.setattr(_parallel, "process_pool", threads)
+    assert _parallel.map_tasks(abs, [-1] * 9) == [1] * 9
+    assert made == [3]
 
 
 def test_a_computer_with_many_cpus(monkeypatch):
