@@ -1,0 +1,93 @@
+name: docs
+
+# The website (#324): Sphinx, the Markdown pages in docs/ and the docstrings.
+#
+# On a pull request that touches the documentation, the docstrings or this
+# setup: build with warnings as errors, check that the reference lists every
+# public name, and keep the HTML as an artifact.
+#
+# Deploy to GitHub Pages: only on a v* tag or by hand on main, AND only when
+# the repository variable PUBLISH_DOCS is 'true' (Settings > Secrets and
+# variables > Actions > Variables). Nothing is published until then; see
+# pr-324-site.md for the steps the maintainer takes.
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "msoaxon/**"
+      - "PYTHON.md"
+      - "CHANGELOG.md"
+      - "CONTRIBUTING.md"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "tests/test_docs.py"
+      - ".github/workflows/docs.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Building only reads the code; the deploy job raises its own token.
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its run; a tag's or a manual run has a
+# group of its own, and two deploys never overlap (the deploy job's group).
+concurrency:
+  group: docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # setup-uv is pinned by commit: see test.yml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - run: uv sync --locked --group docs
+      # -W: a dead link, an unknown cross reference or a docstring that does
+      # not parse fails the build. The matplotlib examples are not run.
+      - run: uv run sphinx-build -W --keep-going -b html docs docs/_build/html
+      # the reference lists every public name, and the build has all of them
+      - run: uv run pytest -q -n 0 tests/test_docs.py
+        env:
+          DOCS_HTML: docs/_build/html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-html
+          path: docs/_build/html
+          if-no-files-found: error
+      # the same site, in the form Pages takes; only where it is deployed
+      # (the condition of the deploy job below, spelled the same)
+      - if: >-
+          vars.PUBLISH_DOCS == 'true'
+          && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
+          && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/_build/html
+
+  deploy:
+    needs: build
+    if: >-
+      vars.PUBLISH_DOCS == 'true'
+      && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
