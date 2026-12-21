@@ -183,3 +183,16 @@ Any other value uses Ubuntu 24.04. Delete the variable to roll back.
 These settings cannot select a self-hosted runner. Check the runner image
 in the job log and the results before keeping an override. The latest label
 can move between Ubuntu releases.
+
+### Parity fixtures
+
+Keep `CI_RUNNER_PARITY` unset for the Ubuntu 24.04 reference. Pull requests
+touching parity generation also run the other hosted label and compare all
+four exact result groups with the committed fixtures. The separate
+`parity-review-only` artifact retains the candidate and its provenance,
+including on comparison failure. Never promote that artifact.
+
+Before selecting `ubuntu-latest`, verify P1 through P4 and compare ImageOS
+and ImageVersion in both job summaries. Matching images do not demonstrate
+cross-image parity. An alternate reference must match the committed results
+before upload. Clear the variable to restore the original reference job.
