@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.repository("PYTHON.md")
 
 
 @pytest.fixture(scope="module")
@@ -797,6 +798,8 @@ NOT_IN_EXACT_MODE: dict[str, str] = {
     "mode, 0.101 points apart (the allowance is 0.1)",
     "relative_criteria": "numbers 8 and 23 print native mode's 0.8 and 16.9; "
     "exact mode gives 0.732 and 16.81 (and takes 150 s)",
+    "resonance_text": "seven train searches of over 4 minutes each in exact "
+    "mode, since the search checks every step (#305)",
 }
 
 
