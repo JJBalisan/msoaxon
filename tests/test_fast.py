@@ -1285,7 +1285,9 @@ def test_native_spike_stop_agrees_with_scipys_event(quiet_native):
     assert abs(x_n[-1, 2] - x_n[-1, 0] - 20.0) < 1e-6
 
 
-def test_native_settled_stop_ends_a_subthreshold_run(quiet_native):
+def test_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
+    # native's stop: exact mode (MSOAXON_MODE in some CI jobs) ends it a
+    # rounding before t_off
     kw = {"stop_on_spike": 20.0, "stop_when_settled": True}
     t, x = multi.mso_axon(*EPSG8[:6], 40, *EPSG8[7:], **kw)
     t_off = 5.1 + _solve.EPSG_TAIL * max(synaptic.EPSG_TAU)
@@ -1557,7 +1559,9 @@ def test_two_native_spike_time_within_multis_bound(quiet_native):
     assert abs(t_n[-1] - t_f[-1]) < 1e-6
 
 
-def test_two_native_settled_stop_ends_a_subthreshold_run(quiet_native):
+def test_two_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
+    # native's stop: exact mode (MSOAXON_MODE in some CI jobs) ends it a
+    # rounding before t_off
     kw = {"stop_on_spike": 20.0, "stop_when_settled": True}
     args = ("EPSGpair", 5, 5.2, 30, 3, "active-full", 40, -68.0, 1)
     t, x = two.two_cpt(*args, **kw)
