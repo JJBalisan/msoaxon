@@ -824,24 +824,40 @@ class NativeSearch:
         rel_tol: float,
         *,
         descent: float = 1.25,
+        scan: bool = False,
     ) -> float:
         """The smallest amplitude that spikes, or inf.
 
         msoaxon_fast.Integrator.smallest_crossing; descent as in
-        _bisect.smallest_crossing.
+        _bisect.smallest_crossing. With scan it is _bisect.lowest_crossing,
+        which has no descent.
+
+        Raises:
+            RuntimeError: With scan, if the installed extension was built
+                before it had one (#305); other searches still run.
         """
-        return self._it.smallest_crossing(
-            self._y,
-            self._edges,
-            *self._tols,
-            self._spike,
-            self._settled,
-            self._prefix_peak,
-            float(guess),
-            float(ceiling),
-            float(rel_tol),
-            descent=float(descent),
-        )
+        kw = {"scan": True} if scan else {"descent": float(descent)}
+        try:
+            return self._it.smallest_crossing(
+                self._y,
+                self._edges,
+                *self._tols,
+                self._spike,
+                self._settled,
+                self._prefix_peak,
+                float(guess),
+                float(ceiling),
+                float(rel_tol),
+                **kw,
+            )
+        except TypeError as e:
+            if not scan or "scan" not in str(e):
+                raise
+            raise RuntimeError(
+                "the installed msoaxon-fast extension is older than this "
+                "msoaxon and cannot search a train's threshold; rebuild it "
+                "(uv sync --extra fast --reinstall-package msoaxon-fast)"
+            ) from e
 
     def hold(self, n: int) -> 'NativeSearch':
         """Keeps the run's first n events at their peaks; returns self.

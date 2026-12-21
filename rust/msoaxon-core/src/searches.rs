@@ -8,7 +8,12 @@
 //! arithmetic follows Python's order and its `min`/`max` tie rules, so the
 //! probes agree to the bit.
 
+use crate::consts::{EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
+use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
+
+/// The default `descent` of `_bisect.smallest_crossing`.
+pub const DESCENT: f64 = 1.25;
 
 /// Why a search stopped without a value.
 #[derive(Debug, PartialEq)]
@@ -59,11 +64,24 @@ fn py_max(a: f64, b: f64) -> f64 {
 
 fn check_positive<E>(name: &'static str, value: f64) -> Result<(), SearchError<E>> {
     // `not value > 0`, so NaN is refused too
-    if value > 0.0 {
+    if value > 0.0 && value < f64::INFINITY {
         Ok(())
     } else {
         Err(SearchError::Invalid(name, value))
     }
+}
+
+/// `_bisect._limits`: guess and ceiling, checked and cut to the range from
+/// `LEAST` to `MOST`.
+fn limits<E>(guess: f64, ceiling: f64, rel_tol: f64) -> Result<(f64, f64), SearchError<E>> {
+    check_positive("guess", guess)?;
+    check_positive("rel_tol", rel_tol)?;
+    if ceiling.is_nan() || ceiling == f64::NEG_INFINITY {
+        return Err(SearchError::Invalid("ceiling", ceiling));
+    }
+    // a guess above the ceiling stays above it, also where both are cut
+    let most = if guess > ceiling { MOST / 2.0 } else { MOST };
+    Ok((guess.clamp(LEAST, MOST), ceiling.min(most)))
 }
 
 fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
@@ -72,6 +90,12 @@ fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
     } else {
         Ok(())
     }
+}
+
+/// `_bisect._divisible`: whether a value lies between a and b.
+fn divisible(a: f64, b: f64) -> bool {
+    let middle = (a + b) / 2.0;
+    a.min(b) < middle && middle < a.max(b)
 }
 
 /// `_bisect.smallest_firing`: the smallest x with `fires(x)`, by doubling
@@ -83,8 +107,7 @@ pub fn smallest_firing<E>(
     ceiling: f64,
     rel_tol: f64,
 ) -> Result<f64, SearchError<E>> {
-    check_positive("guess", guess)?;
-    check_positive("rel_tol", rel_tol)?;
+    let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     let (mut lo, mut hi) = (0.0, guess);
     while !fires(hi)? {
         (lo, hi) = (hi, hi * 2.0);
@@ -95,8 +118,9 @@ pub fn smallest_firing<E>(
     if lo == 0.0 {
         check_quiet(fires(0.0)?)?;
     }
-    while hi - lo > rel_tol * hi {
+    while hi - lo > rel_tol * hi && divisible(lo, hi) {
         let mid = (lo + hi) / 2.0;
+        check_quiet(mid < LEAST)?;
         if fires(mid)? {
             hi = mid;
         } else {
@@ -163,7 +187,7 @@ pub fn crossing<E>(
     let mut pts = points.to_vec();
     let (mut same, mut last, mut mark) = (0usize, None, (x_yes - x_no).abs());
     let mut overshot = false;
-    while (x_yes - x_no).abs() > tol(x_no, x_yes)? {
+    while (x_yes - x_no).abs() > tol(x_no, x_yes)? && divisible(x_no, x_yes) {
         let (lo, hi) = (py_min(x_no, x_yes), py_max(x_no, x_yes));
         let t = PREDICT_MARGIN * tol(x_no, x_yes)?;
         let (mut split, mut predicted) = (None, false);
@@ -214,8 +238,7 @@ pub fn smallest_crossing<E>(
     level: f64,
     descent: f64,
 ) -> Result<f64, SearchError<E>> {
-    check_positive("guess", guess)?;
-    check_positive("rel_tol", rel_tol)?;
+    let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     // `not descent > 1`, so NaN is refused too
     if descent.partial_cmp(&1.0) != Some(std::cmp::Ordering::Greater) {
         return Err(SearchError::Invalid("descent", descent));
@@ -250,12 +273,195 @@ pub fn smallest_crossing<E>(
                 x = py_min(py_max(up.unwrap_or(2.0 * l), MIN_STEP_UP * l), 2.0 * l);
             }
             // everything spikes: come down, `descent` first, then halving
-            (None, Some(h)) => x = if h == guess { h / descent } else { h / 2.0 },
+            (None, Some(h)) => {
+                x = if h == guess { h / descent } else { h / 2.0 };
+                check_quiet(x < LEAST)?;
+            }
             _ => {}
         }
     };
     let tol = |_: f64, y: f64| Ok(rel_tol * y);
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
+}
+
+/// `lowest_crossing`'s probes: the response, and every answer so far.
+struct Probes<F> {
+    respond: F,
+    seen: Vec<(f64, (bool, f64))>,
+}
+
+impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
+    /// The response at x, run once only.
+    fn at(&mut self, x: f64) -> Result<(bool, f64), E> {
+        if let Some(p) = self.seen.iter().find(|p| p.0 == x) {
+            return Ok(p.1);
+        }
+        let got = (self.respond)(x)?;
+        self.seen.push((x, got));
+        Ok(got)
+    }
+
+    /// The largest value under `below` that did not spike.
+    fn silent(&self, below: f64) -> f64 {
+        let silent = self.seen.iter().filter(|p| p.0 < below && !p.1 .0);
+        silent.map(|p| p.0).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// The lowest value in (floor, found] that spiked.
+    fn lowest(&self, floor: f64, found: f64) -> Option<f64> {
+        let inside = |p: &&(f64, (bool, f64))| floor < p.0 && p.0 <= found && p.1 .0;
+        self.seen
+            .iter()
+            .filter(inside)
+            .map(|p| p.0)
+            .reduce(f64::min)
+    }
+
+    /// Halves the bracket below `yes` until it is `tol` of its spiking end
+    /// wide, and returns that end.
+    fn edge(&mut self, mut yes: f64, tol: f64) -> Result<f64, E> {
+        let mut no = self.silent(yes);
+        while yes - no > tol * yes && divisible(no, yes) {
+            let middle = (no + yes) / 2.0;
+            if self.at(middle)?.0 {
+                yes = middle;
+            } else {
+                no = middle;
+            }
+        }
+        Ok(yes)
+    }
+
+    /// The first of `WIDTH_PROBES` points over `MIN_WIDTH` above `yes` that
+    /// does not spike; none if the range is wide.
+    fn gap(&mut self, yes: f64) -> Result<Option<f64>, E> {
+        for j in 1..=WIDTH_PROBES {
+            let x = yes * (1.0 + j as f64 / WIDTH_PROBES as f64 * MIN_WIDTH);
+            if !self.at(x)?.0 {
+                return Ok(Some(x));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// `_bisect._scan`: a scan down from `top`, which is silent, over the points
+/// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
+/// last coarse one that can lie below `top`.
+struct Scan<'a, F> {
+    probes: &'a mut Probes<F>,
+    top: f64,
+    level: f64,
+    lowest: i64,
+}
+
+impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
+    fn at(&mut self, k: i64) -> Result<(bool, f64), SearchError<E>> {
+        let x = py_min(grid(k), self.top);
+        let got = self.probes.at(x)?;
+        if got.0 {
+            check_quiet(x < LEAST)?;
+            self.lowest = self.lowest.min(k);
+        }
+        Ok(got)
+    }
+
+    /// Whether the step between two responses is passed over: both silent,
+    /// the peak rising to less than `SCAN_QUIET` of the level.
+    fn passes(&self, below: (bool, f64), above: (bool, f64)) -> bool {
+        !(below.0 || above.0) && below.1 < above.1 && above.1 < SCAN_QUIET * self.level
+    }
+
+    /// Probes between points k and k - n, whose responses are known.
+    fn halve(
+        &mut self,
+        k: i64,
+        above: (bool, f64),
+        n: i64,
+        below: (bool, f64),
+    ) -> Result<(), SearchError<E>> {
+        if n > 1 && !self.passes(below, above) {
+            let middle = self.at(k - n / 2)?;
+            self.halve(k, above, n / 2, middle)?;
+            self.halve(k - n / 2, middle, n / 2, below)?;
+        }
+        Ok(())
+    }
+
+    /// Scans from point k until `SCAN_STEPS` points below `lowest`, to
+    /// `floor`, or to a passed step with a peak below `SCAN_END`.
+    fn run(&mut self, mut k: i64, floor: f64) -> Result<(), SearchError<E>> {
+        // known; grid(k) can round to just below it
+        let mut above = self.probes.at(self.top)?;
+        while k > self.lowest - SCAN_STEPS && grid(k) > floor {
+            let below = self.at(k - SCAN_COARSE)?;
+            self.halve(k, above, SCAN_COARSE, below)?;
+            if self.passes(below, above) && below.1 < SCAN_END * self.level {
+                break;
+            }
+            (k, above) = (k - SCAN_COARSE, below);
+        }
+        Ok(())
+    }
+}
+
+/// The scan's point k.
+fn grid(k: i64) -> f64 {
+    (k as f64 * SCAN_STEP).exp()
+}
+
+/// `_bisect.lowest_crossing`: the lower edge of the lowest firing range at
+/// least `MIN_WIDTH` wide (#305). [`smallest_crossing`] (its first step down
+/// the default 1.25x) to that width, a scan below the edge found (or below a
+/// silent ceiling), then the ranges seen are tested from the lowest up, each
+/// at the edge it would return; if all are narrow it goes on upwards from
+/// the last gap. Narrower ranges are left out on purpose.
+pub fn lowest_crossing<E>(
+    respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+) -> Result<f64, SearchError<E>> {
+    let (mut guess, ceiling) = limits(guess, ceiling, rel_tol)?;
+    let mut probes = Probes {
+        respond,
+        seen: Vec::new(),
+    };
+    let tol = rel_tol.min(EDGE_TOL);
+    let mut floor = 0.0; // silent, and no range below it is wide
+    while guess <= ceiling {
+        let known = probes.lowest(floor, ceiling).unwrap_or(ceiling);
+        let probe = |x: f64| probes.at(x);
+        let mut found = smallest_crossing(probe, guess, known, MIN_WIDTH, level, DESCENT)?;
+        let top = if found == f64::INFINITY {
+            found = ceiling; // it is silent
+            ceiling
+        } else {
+            probes.silent(found)
+        };
+        let coarse = SCAN_COARSE as f64;
+        let start = SCAN_COARSE * (top.ln() / SCAN_STEP / coarse).ceil() as i64;
+        let mut scan = Scan {
+            probes: &mut probes,
+            top,
+            level,
+            lowest: start - SCAN_COARSE, // start can lie a step above top
+        };
+        scan.run(start, floor)?;
+        if probes.lowest(floor, found).is_none() {
+            break;
+        }
+        while let Some(yes) = probes.lowest(floor, found) {
+            let yes = probes.edge(yes, tol)?;
+            match probes.gap(yes)? {
+                Some(x) => floor = x,
+                None => return Ok(yes),
+            }
+        }
+        guess = floor;
+    }
+    Ok(f64::INFINITY)
 }
 
 /// `threshold._search`: BinarySearch.m's halving search. From `max_i`,
@@ -336,6 +542,65 @@ mod tests {
         assert!(down.unwrap() >= 48.0);
         let bad = smallest_crossing(smooth(48.0, 10.0), 40.0, 1e4, 1e-4, 10.0, 1.0);
         assert!(matches!(bad, Err(SearchError::Invalid("descent", _))));
+    }
+
+    #[test]
+    fn lowest_crossing_finds_a_lower_range() {
+        // fires in [82.3, 82.39) too; the peak is high just below 83.4
+        let respond = |x: f64| -> R {
+            let fires = x >= 83.4 || (82.3..82.39).contains(&x);
+            let high = if x > 82.0 { 9.0 } else { 0.0 };
+            Ok((fires, f64::max(10.0 * (x / 83.4).powi(17), high)))
+        };
+        let first = smallest_crossing(respond, 50.0, 1e4, 1e-3, 10.0, DESCENT).unwrap();
+        assert!(first >= 83.4);
+        let got = lowest_crossing(respond, 50.0, 1e4, 1e-3, 10.0).unwrap();
+        assert!((82.3..82.39).contains(&got));
+        let one = lowest_crossing(smooth(48.0, 10.0), 40.0, 1e4, 1e-4, 10.0).unwrap();
+        assert!((48.0..48.0 * (1.0 + 1e-4)).contains(&one));
+    }
+
+    #[test]
+    fn lowest_crossing_leaves_out_a_narrow_range() {
+        // [82.3, 82.36) is 0.07% wide; with nothing wide there is no threshold
+        for (top, want) in [(83.4, 83.4), (f64::INFINITY, f64::INFINITY)] {
+            let respond = |x: f64| -> R {
+                let fires = x >= top || (82.3..82.36).contains(&x);
+                Ok((fires, if x > 82.0 { 9.0 } else { x / 10.0 }))
+            };
+            for guess in [50.0, 82.33] {
+                let got = lowest_crossing(respond, guess, 1e3, 1e-3, 10.0).unwrap();
+                assert!(got >= want && (got <= want * (1.0 + EDGE_TOL)), "{got}");
+            }
+        }
+    }
+
+    #[test]
+    fn lowest_crossing_scans_all_its_steps_below_the_edge() {
+        let fires = |x: f64| x >= 1.001 || (0.948..0.9495).contains(&x);
+        let respond = |x: f64| -> R { Ok((fires(x), 9.0)) };
+        let got = lowest_crossing(respond, 1.001, 2.0, 1e-3, 10.0).unwrap();
+        assert!((0.948..0.948 * (1.0 + EDGE_TOL)).contains(&got), "{got}");
+    }
+
+    #[test]
+    fn searches_end_at_the_ends_of_the_range() {
+        let silent = |x: f64| -> R {
+            assert!(x.is_finite());
+            Ok((false, 5.0))
+        };
+        let (guess, inf) = (1e308, f64::INFINITY);
+        let fires = |x: f64| silent(x).map(|r| r.0);
+        assert_eq!(smallest_firing(fires, guess, inf, 1e-20), Ok(inf));
+        let got = smallest_crossing(silent, guess, inf, 1e-20, 10.0, DESCENT);
+        assert_eq!(got, Ok(inf));
+        assert_eq!(lowest_crossing(silent, guess, inf, 1e-20, 10.0), Ok(inf));
+        // and near the smallest, where a step down rounded back up
+        let fires = |x: f64| -> R { Ok((x > 0.0, 10.0)) };
+        for guess in [5e-324, 1e-300, 50.0] {
+            let got = smallest_crossing(fires, guess, inf, 1e-4, 10.0, DESCENT);
+            assert_eq!(got, Err(SearchError::FiresWithoutInput));
+        }
     }
 
     #[test]

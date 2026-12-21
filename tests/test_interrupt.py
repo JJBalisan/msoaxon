@@ -19,7 +19,15 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _fast, _solve, coincidence, somatic, synaptic, threshold
+from msoaxon import (
+    _fast,
+    _solve,
+    coincidence,
+    resonance,
+    somatic,
+    synaptic,
+    threshold,
+)
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_fast)"
@@ -71,6 +79,9 @@ CALLS = {
         msoaxon.Two(), 20000.0, 20001.0, max_step=0.01
     ),
     "search": lambda: somatic.rheobase("multi", model_kw=TINY),
+    "train search": lambda: resonance.epsg_train_threshold(
+        "multi", 430.0, model_kw=TINY
+    ),
     "halving": lambda: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 200.0, zoom=1e-9, workers=1, model_kw=TINY
     ),
@@ -258,6 +269,12 @@ def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
                     *args, spike, None, -np.inf, 7.0, 1e6, 0.01
                 ),
             ),
+            "smallest_crossing, scan": (
+                [step],
+                lambda: step.smallest_crossing(
+                    *args, spike, None, -np.inf, 7.0, 1e6, 0.01, scan=True
+                ),
+            ),
             "halving": (
                 [step], lambda: step.halving(*args, spike, None, 7.0, 0.1)
             ),
@@ -289,7 +306,7 @@ def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
             "hold_events": lambda it: it.hold_events(0),
         }
         methods = {n for n in dir(msoaxon_fast.Integrator) if n[0] != "_"}
-        assert methods == {*RUNS, *BRIEF}
+        assert methods == {*(n.split(",")[0] for n in RUNS), *BRIEF}
 
         def short(it):
             return it.run_segments(Y0, [0.0, 5.0], *TOLS)

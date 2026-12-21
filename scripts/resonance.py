@@ -55,7 +55,7 @@ ARM_STYLES = {
     "2-compartment, KLT frozen at its resting conductance": ("two", 3),
     "2-compartment, KLT replaced by its slope conductance": ("two", 1),
 }
-# --quick: a smoke test with coarse grids, short trains and loose tolerances
+# --quick: a smoke test with coarse grids and short trains
 QUICK_ARMS = (
     "45-compartment (msoAxon.m)",
     "45-compartment, KLT replaced by its slope conductance",
@@ -65,7 +65,7 @@ QUICK: dict[str, dict[str, Any]] = {
     "zap": {"freqs": (20.0, 200.0, 350.0, 500.0), "n_fine": 3},
     "sine": {"freqs": (250.0, 450.0, 650.0), "n_fine": 1},
     "epsg": {"freqs": (300.0, 400.0, 500.0), "n_fine": 1},
-    "thresholds": {"dur": 20.0, "rel_tol": 3e-2},
+    "thresholds": {"dur": 20.0},
 }
 
 
@@ -305,8 +305,8 @@ def main() -> None:
     ap.add_argument(
         "--quick",
         action="store_true",
-        help="coarse grids, 20 ms trains and 3%% tolerance, three models: "
-        "a smoke test, not results",
+        help="coarse grids and 20 ms trains, three models: a smoke test, "
+        "not results",
     )
     ap.add_argument(
         "--replot",

@@ -395,7 +395,7 @@ def test_a_cached_verdict_still_warns_every_time():
             multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
     key = multi.membrane(-58.0, rebalance_rest=True).key
     assert (key, "lumped") in multi._STABILITY
-    assert multi._STABILITY[key, "lumped"] is None
+    assert multi._STABILITY[key, "lumped"][1] is None
 
 
 def _na_availability():
@@ -621,7 +621,6 @@ def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
 @BOTH_WAYS
 def test_membranes_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
     monkeypatch.setattr(multi, "_STABILITY", {})
-    monkeypatch.setattr(multi, "_STABILITY_OF", {})
     monkeypatch.setattr(multi, "_instability", lambda *_: _fast.backend())
     for mode in modes:
         monkeypatch.setenv(_fast.MODE_ENV, mode)
@@ -711,10 +710,16 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
     ("fn", "kw"),
     [
         (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
-        (resonance.sine_threshold_current, {"dur": 5.0, "rel_tol": 0.1}),
-        (
+        # six searches with a scan each: a minute in exact mode
+        pytest.param(
+            resonance.sine_threshold_current,
+            {"dur": 5.0, "rel_tol": 0.1},
+            marks=pytest.mark.slow,
+        ),
+        pytest.param(
             resonance.epsg_train_threshold_conductance,
             {"dur": 5.0, "rel_tol": 0.1},
+            marks=pytest.mark.slow,
         ),
     ],
 )
