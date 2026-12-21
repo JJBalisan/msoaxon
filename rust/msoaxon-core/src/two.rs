@@ -409,7 +409,7 @@ fn np_sum(a: &[f64]) -> f64 {
 /// on a numpy scalar is libm pow, not the s * s of numpy's arrays
 /// (`core::rate_a`); the two differ in the last bit now and then. LLVM folds
 /// powf(2.0) into s * s, so the exponent is hidden from it.
-fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
+pub(crate) fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
     let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
     let s = v + c.taua_v;
     let sq = s.powf(std::hint::black_box(2.0));

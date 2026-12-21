@@ -11,8 +11,7 @@ the night's number of them from seed n, which nightly.yml sets to its run's
 number; a failure prints the seed, so the same variable repeats it.
 
 Cells with an unstable rest are skipped and counted: they can leave it at any
-time, so whether they fire is up to the solver's rounding. One known fault
-(in fault) is counted too, so that the night fails on new ones only.
+time, so whether they fire is up to the solver's rounding.
 """
 
 import collections
@@ -50,7 +49,7 @@ OFF_MS = 3e-4  # and of a window's edge [ms], found to 1e-4
 # run and a complete one, by up to 0.002 mV where there is no real spike.
 SLACK = 0.01  # [mV]
 ON_REFERENCE = 0.15  # share of the draws of events
-MOST_SKIPPED, MOST_FAULTS = 0.3, 0.03  # shares of the draws
+MOST_SKIPPED = 0.3  # share of the draws
 T_END = coincidence.T_END
 REST = {"rebalance_rest": True}
 
@@ -79,9 +78,6 @@ def train(rate, dur, amp):
 def sine(f, dur, amp):
     t_end = 5.0 + dur + resonance.TAIL
     return "sine", 5.0, 5.0 + dur, amp, t_end, SynParams(t_end=t_end, f=f)
-
-
-SILENT = np.geomspace(1e3, 1e5, 9)  # see fault()
 
 
 def fires(cell, stimulus, criterion):
@@ -356,26 +352,6 @@ def wrong_claims(cell, criterion, question, on_reference=False):
     ]
 
 
-def fault(ask, cell, criterion, question, on_reference):
-    """The wrong claims, and the known fault that explains them, if any.
-
-    #339, the solver gives up at currents no cell sees: only the rheobase of
-    a Two with h alone, and only if complete runs find it silent from 1e3 to
-    1e5 pA.
-    """
-    two = isinstance(cell, Two)
-    try:
-        return wrong_claims(cell, criterion, question, on_reference), None
-    except RuntimeError as error:
-        if (
-            not (two and ask is ask_rheobase and cell.model_type == "active-H")
-            or "Step size is too small" not in str(error)
-            or any(fires(cell, step(a), criterion) for a in SILENT)
-        ):
-            raise
-        return [str(error)], "#339"
-
-
 def rests(cell):
     """False if the model warns that the cell's rest is unstable."""
     with warnings.catch_warnings(record=True) as caught:
@@ -405,16 +381,14 @@ def test_random_searches_agree_with_whole_runs(part):
         question = ask(rng, cell, {"criterion": criterion})
         events = question.nothing[0] == "Events" and ask is not ask_train
         check = events and rng.random() < ON_REFERENCE
-        wrong, known = fault(ask, cell, criterion, question, check)
-        counts[known or "checked"] += 1
+        wrong = wrong_claims(cell, criterion, question, check)
+        counts["checked"] += 1
         if wrong:
-            print(f"draw {i}: {ask.__name__}, {known=}", cell, criterion, wrong)
-        if wrong and not known:
+            print(f"draw {i}: {ask.__name__}", cell, criterion, wrong)
             bad.append(i)
     print(f"MSOAXON_RANDOM_SEED={SEED}, part {part}:", dict(counts))
     assert not bad, f"seed {SEED}, draws {bad}"
     assert counts["skipped"] <= MOST_SKIPPED * len(draws)
-    assert counts["#339"] <= MOST_FAULTS * len(draws)
 
 
 # --- cells and inputs that a search once got wrong ---------------------------
@@ -462,30 +436,13 @@ FIXED = {
     "#280": asked(Multi(-63.0, 10, "active-sodium"), THRESHOLD, together),
     # the cell fires 4 ms after the sine's end
     "#363": late_spike(),
-}
-# Wrong today: the solver gives up.
-SOLVER = asked(
-    Two(node=9, model_type="active-H"), somatic.rheobase_current, step
-)
-OPEN = {
-    "#339": (SOLVER, RuntimeError),
+    # inf: the solver used to give up at currents that no cell sees
+    "#339": asked(
+        Two(node=9, model_type="active-H"), somatic.rheobase_current, step
+    ),
 }
 
 
 @pytest.mark.parametrize("name", FIXED)
 def test_an_old_fault_stays_fixed(name):
     assert not wrong_claims(*FIXED[name])
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(
-            case, id=name, marks=pytest.mark.xfail(raises=error, strict=True)
-        )
-        for name, (case, error) in OPEN.items()
-    ],
-)
-def test_an_open_fault(case):
-    """Fixed? Then move the case to FIXED and drop its name from fault()."""
-    assert not wrong_claims(*case)
