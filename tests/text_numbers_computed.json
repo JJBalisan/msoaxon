@@ -185,7 +185,7 @@
   {"number": 8, "point": "", "computed": 57.8727664961453, "kind": "=", "printed": "58"},
   {"number": 9, "point": "", "computed": 250.24899982068357, "kind": "Hz", "printed": "250"},
   {"number": 10, "point": "", "computed": 260.01146268460377, "kind": "Hz", "printed": "260"},
-  {"number": 11, "point": "", "computed": 530.6774782107016, "kind": "Hz", "printed": "531"},
+  {"number": 11, "point": "", "computed": 528.9301917934557, "kind": "Hz", "printed": "529"},
   {"number": 12, "point": "", "computed": 0.8866745160817979, "kind": "<=", "printed": "1", "difference": true}],
  "impedance_settings": [{"number": 1, "point": "", "computed": 1.737636237216611, "kind": "<=", "printed": "2", "difference": true},
   {"number": 2, "point": "", "computed": 0.46984606327412637, "kind": "<=", "printed": "0.5", "difference": true},

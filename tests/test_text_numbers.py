@@ -756,7 +756,7 @@ def _with(page, slot, text):
 PLATFORM = {"% us": 0.3}
 
 
-def _close(tn, row, new, optimum=False):
+def _close(tn, row, new):
     """Whether a value computed again is the stored one, as far as a platform
     and a solver can move it: the kind's tolerance, or half a percent; for a
     number in % or points (a difference of two computed quantities), also
@@ -768,8 +768,6 @@ def _close(tn, row, new, optimum=False):
     absolute = max(absolute, PLATFORM.get(kind, 0.0))
     if row.get("difference"):
         absolute = max(absolute, tn.DIFFERENCE_ALLOWANCE)
-    if optimum:  # the place of a flat optimum: see OPTIMUM_ALLOWANCE
-        absolute = max(absolute, tn.OPTIMUM_ALLOWANCE)
     limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
@@ -823,11 +821,8 @@ def _recompute(tn, name):
             wrong.append((name, i, "points", sorted(now), sorted(rows)))
             continue
         for point, row in rows.items():
-            optimum = i in tn.OPTIMA.get(name, ())
-            if not _close(tn, row, now[point], optimum):
+            if not _close(tn, row, now[point]):
                 wrong.append((name, i, point, row["computed"], now[point]))
-            elif optimum:  # judged by the stored value, strictly, below
-                now[point] = row["computed"]
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
     # and what was computed now must be what the page prints: a stored value
     # that moves with the code is not a pass
@@ -1092,26 +1087,9 @@ def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
         _recompute(tn, "relative_criteria")
 
 
-def test_the_place_of_a_flat_optimum_has_its_own_allowance(tn):
-    """resonance_text 11: 528.12 Hz (Linux) against 530.68 stored passes the
-    stored-against-live check; the page (531, 2 Hz and a half digit) still
-    judges the live value strictly, and the stored one passes it."""
-    assert tn.OPTIMA == {"resonance_text": (11,)}  # 250 and 260 Hz are not
-    row = _row("Hz", 530.6774782107016)
-    for new in (528.12, 527.9, 528.75, 529.1, 532.9):
-        assert _close(tn, row, new, optimum=True), new
-    for new in (526.0, 534.0, 545.0):
-        assert not _close(tn, row, new, optimum=True), new
-    assert not _close(tn, row, 527.5)  # another Hz number's own rule
-    assert not tn.compare("Hz", "531", 528.12)[1]  # the page stays strict
-    assert tn.compare("Hz", "531", 530.6774782107016)[1]
-    assert not tn.compare("Hz", "531", 528.0)[1]
-
-
 @pytest.mark.slow
 def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, monkeypatch):
-    """The allowance on resonance_text 11 does not hide a real error: with
-    tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
+    """With tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
     if not tn._fast.available():
         pytest.skip("no native extension: a section twice takes minutes")
     monkeypatch.setenv("MSOAXON_MODE", "native")
