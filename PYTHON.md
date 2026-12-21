@@ -1459,7 +1459,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). Since #275
   no point fails in exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
-  threshold at (0.1, 0.1) does fall (9.55 nS at 2e4 nS), so "none" means
+  threshold at (0.1, 0.1) does fall (9.15 nS at 2e4 nS), so "none" means
   none in the bracket.
 - **The 45-compartment model sits at `couple12` ≈ 0.83.** The closest grid
   point is (0.8, 0.7), 200.6 µs, 0.2% narrower than 201.1 µs. The window
