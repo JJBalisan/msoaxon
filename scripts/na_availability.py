@@ -42,7 +42,6 @@ RESTS = (-68.0, -58.0)
 VHALFS = (-62.5, -77.0)
 MULTS = (1.5, 2.0, 3.0)
 MODELS = {"45-compartment": "multi", "2-compartment": "two"}
-CELLS = len(MODELS) * len(RESTS) * len(VHALFS)
 # a rest this unsteady (largest deviation from v0 between 100 and 200 ms after
 # a kick, [mV]) has no input resistance to measure: a 2 pA step moves a steady
 # cell by 5 uV
@@ -357,8 +356,7 @@ def main() -> None:
     ap.add_argument(
         "--workers",
         type=int,
-        default=min(CELLS, os.cpu_count() or 1),
-        help="processes (default: one per cell, or the cores if fewer)",
+        help="processes (default: one per cell, or the CPUs if fewer)",
     )
     a = ap.parse_args()
     out = pathlib.Path(a.out_dir)

@@ -664,7 +664,6 @@ def test_a_pattern_and_its_transpose_differ():
 def test_the_stability_verdict_counts_the_jac(monkeypatch):
     """rest_jacobian reads it."""
     monkeypatch.setattr(multi, "_STABILITY", {})
-    monkeypatch.setattr(multi, "_STABILITY_OF", {})
     asked = []
     monkeypatch.setattr(
         multi, "_instability", lambda mem, *_: asked.append(mem)
