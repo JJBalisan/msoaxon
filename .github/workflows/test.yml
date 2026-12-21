@@ -174,9 +174,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mac == 'true'
     runs-on: macos-26
-    # 25 as for pytest (3.x): the exact-mode tests of the new API names
-    # (15b) took the Windows run past 10 minutes
-    timeout-minutes: 25
+    # the exact-mode tests of the new API names (15b) took 8 minutes here,
+    # and the crate's build without a cache (none on main yet) more than 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
