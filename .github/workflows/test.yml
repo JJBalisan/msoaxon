@@ -167,6 +167,8 @@ jobs:
           # On Linux 40 too: the suite on Python 3.13 was cut off at 25 minutes
           # on a slow host (3.12 took 16), with the crate built and the
           # duration check after it
+          # Windows 40 as well: its suite took 21 minutes with the crate built,
+          # after the build
           SUITE: |
             [
               {"os": "ubuntu-24.04", "python": "3.11", "timeout": 40, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
@@ -174,7 +176,7 @@ jobs:
               {"os": "ubuntu-24.04", "python": "3.13", "timeout": 40, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04", "python": "3.14", "timeout": 40, "lint": true, "rust": true, "pytest-args": "-m \"not slow\""},
               {"os": "macos-26", "python": "3.12", "timeout": 40, "lint": true, "rust": true, "pytest-args": ""},
-              {"os": "windows-2025-vs2026", "python": "3.12", "timeout": 25, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""},
+              {"os": "windows-2025-vs2026", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04-arm", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": ""},
               {"os": "macos-15-intel", "python": "3.12", "timeout": 45, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
             ]
