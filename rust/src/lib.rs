@@ -613,19 +613,19 @@ impl AnyIntegrator {
         }
     }
 
-    /// `integrate::Integrator::event_trial`.
-    fn event_trial(
+    /// `integrate::Integrator::event_trials`.
+    fn event_trials(
         &mut self,
-        table: &core::EventTable,
+        tables: impl IntoIterator<Item = core::EventTable>,
         y0: &[f64],
         t_end: f64,
         tols: (f64, f64, f64),
         stops: (integrate::Spike, bool),
-        prefix: impl FnOnce(f64) -> Result<Vec<f64>, integrate::RunError>,
-    ) -> Result<(bool, f64), integrate::RunError> {
+        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+    ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
-            AnyIntegrator::Multi(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
-            AnyIntegrator::Two(it) => it.event_trial(table, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Multi(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::Two(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
         }
     }
 
@@ -967,7 +967,7 @@ impl Integrator {
     /// `coincidence.trial_spikes`' runs in one call: for each table (the
     /// columns of `synaptic.event_arrays`), this "Events" run with its
     /// events, read out as decide_segments' (spiked, t_last)
-    /// (`integrate::Integrator::event_trial`).
+    /// (`integrate::Integrator::event_trials`).
     /// A trial's quiet prefix is `quiet.quiet_prefix(key, y0, b, ...)`:
     /// `quiet` is the stimulus-free run's integrator (not this one), `key`
     /// its key. `settled` is whether the runs stop when settled. Raises as
@@ -991,28 +991,27 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
+        if std::ptr::eq(quiet.get(), self) {
+            return Err(PyValueError::new_err("quiet must be another integrator"));
+        }
         let hits = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
                 Ok(run.y[run.y.len() - n..].to_vec())
             };
-            let hits = tables
+            let tables = tables
                 .into_iter()
-                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| {
-                    let table = core::EventTable {
-                        t,
-                        k,
-                        g,
-                        rise,
-                        decay,
-                        inv_peak,
-                        e_rev,
-                    };
-                    it.event_trial(&table, &y0, t_end, tols, stops, prefix)
-                })
-                .collect::<Result<Vec<_>, _>>();
-            Ok(hits)
+                .map(|(t, k, g, rise, decay, inv_peak, e_rev)| core::EventTable {
+                    t,
+                    k,
+                    g,
+                    rise,
+                    decay,
+                    inv_peak,
+                    e_rev,
+                });
+            Ok(it.event_trials(tables, &y0, t_end, tols, stops, prefix))
         })?;
         hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
     }

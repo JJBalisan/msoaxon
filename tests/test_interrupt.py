@@ -150,7 +150,7 @@ SETUP = """
     TOLS = (1e-6, 1e-6, 0.01)
 
     def integrator(stim):
-        event = synaptic.Event(LONG - 1.0, 1, 1.0)
+        event = synaptic.Event(2.0, 1, 40.0)
         syn = synaptic.SynParams(events=(event,) if stim == "Events" else ())
         s = _common.stimulus(stim, 1.0, LONG, 1.0, LONG, syn)
         return _fast._build_two(stim, s, PARAMS).integrator()
@@ -234,7 +234,9 @@ def test_no_interrupt_is_lost_while_a_run_looks_for_the_main_thread():
     """)
 
 
-def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
+def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
+    # each method is interrupted by a handler that also calls every method:
+    # the interrupted and the refused calls must leave no change behind
     in_its_own_process("""
         spike, pair = (1, 20.0), (0.2, 0.2)
         step, epsgs, events, quiet, other = map(
@@ -243,6 +245,7 @@ def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
         args = (Y0, [0.0, LONG], *TOLS)
         ends = (Y0, (1.0, LONG), *TOLS)  # from the pair's start
         column = ([LONG - 1.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
+        # the amplitudes, onsets and events differ from those built in
         # every method: the integrators it holds, and a call that takes seconds
         RUNS = {
             "run_segments": ([step], lambda: step.run_segments(*args)),
@@ -252,11 +255,11 @@ def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
             "smallest_crossing": (
                 [step],
                 lambda: step.smallest_crossing(
-                    *args, spike, None, -np.inf, 1.0, 1e6, 0.01
+                    *args, spike, None, -np.inf, 7.0, 1e6, 0.01
                 ),
             ),
             "halving": (
-                [step], lambda: step.halving(*args, spike, None, 1.0, 0.1)
+                [step], lambda: step.halving(*args, spike, None, 7.0, 0.1)
             ),
             "delay_crossing": (
                 [epsgs],
@@ -268,7 +271,7 @@ def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
                 [epsgs, quiet],
                 lambda: epsgs.pair_trials(
                     Y0, LONG, *TOLS, spike, False, pair,
-                    [(1.0, LONG - 1.0, LONG - 1.0)], quiet,
+                    [(9.0, LONG - 1.0, LONG - 1.0)], quiet,
                 ),
             ),
             "quiet_prefix": (
@@ -288,8 +291,20 @@ def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
         methods = {n for n in dir(msoaxon_fast.Integrator) if n[0] != "_"}
         assert methods == {*RUNS, *BRIEF}
 
-        short = lambda: other.run_segments(Y0, [0.0, 5.0], *TOLS)
-        want = short()
+        def short(it):
+            return it.run_segments(Y0, [0.0, 5.0], *TOLS)
+
+        def same(got, exact):
+            for a, b in zip(got, exact, strict=True):
+                np.testing.assert_array_equal(a, b)
+
+        want = {
+            it: short(integrator(stim))
+            for it, stim in (
+                (step, "step"), (epsgs, "EPSGpair"), (events, "Events"),
+                (quiet, "none"), (other, "none"),
+            )
+        }
 
         def check(held):
             if not all(busy(lambda it=it: it.nnz) for it in held):
@@ -303,13 +318,13 @@ def test_a_handler_that_uses_a_running_integrator_is_told_it_is_busy():
             # what the run does not hold still works, and gives the same
             assert msoaxon_fast.quiet_cache_len() == 0
             msoaxon_fast.quiet_cache_clear()
-            for got, exact in zip(short(), want):
-                np.testing.assert_array_equal(got, exact)
+            same(short(other), want[other])
             raise Done
 
         for name, (held, call) in RUNS.items():
             assert stopped(call, lambda: check(held)), name
-            assert all(it.nnz for it in held)  # let go of
+            for it, exact in want.items():  # let go of, and unchanged
+                same(short(it), exact)
     """)
 
 
@@ -341,13 +356,22 @@ def test_a_handler_does_not_wait_for_another_threads_integrator():
 
 
 def test_an_integrator_cannot_be_its_own_quiet_run():
+    # whether the prefix is cached or not
     in_its_own_process("""
         it = integrator("Events")
         column = ([3.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
         trials = lambda: it.event_trials(
             it, b"k", Y0, 5.0, *TOLS, (1, 20.0), False, [column]
         )
-        assert busy(trials)
+        for warm in (False, True):
+            if warm:
+                it.quiet_prefix(b"k", Y0, 3.0, *TOLS)
+            try:
+                trials()
+            except ValueError as e:
+                assert "another integrator" in str(e), e
+            else:
+                raise AssertionError(warm)
     """)
 
 
