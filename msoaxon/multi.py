@@ -123,10 +123,9 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, and the _fast.backend and
-# the _contents of the membrane each was reached for
-_STABILITY: dict[tuple[Any, ...], str | None] = {}
-_STABILITY_OF: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+# (Membrane.key, morph_key), oldest dropped first, each after the
+# _fast.backend and the _contents of the membrane it was reached for
+_STABILITY: dict[tuple[Any, ...], tuple[tuple[Any, ...], str | None]] = {}
 _STABILITY_SIZE = 64
 
 
@@ -218,13 +217,11 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
         return morph.jac
     hit = _M_JAC.get((id(morph), gates))
     if hit is None or hit[0] is not morph:
-        if len(_M_JAC) >= 64:
-            _M_JAC.pop(next(iter(_M_JAC)))
         hit = (
             morph,
             _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates),
         )
-        _M_JAC[id(morph), gates] = hit
+        _solve.store(_M_JAC, 64, (id(morph), gates), hit)
     return hit[1]
 
 
@@ -2218,14 +2215,11 @@ def _unstable_rest(mem: Membrane) -> str | None:
         return None
     key = mem.key, mem.morph_key
     contents = (_fast.backend(), *_contents(mem, jac=True))
-    if key not in _STABILITY or _STABILITY_OF.get(key) != contents:
-        if key not in _STABILITY and len(_STABILITY) >= _STABILITY_SIZE:
-            oldest = next(iter(_STABILITY))
-            del _STABILITY[oldest]
-            _STABILITY_OF.pop(oldest, None)
-        _STABILITY[key] = _instability(mem, v0, axon_rest)
-        _STABILITY_OF[key] = contents
-    return _STABILITY[key]
+    hit = _STABILITY.get(key)
+    if hit is None or hit[0] != contents:
+        hit = contents, _instability(mem, v0, axon_rest)
+        _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
+    return hit[1]
 
 
 def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:
