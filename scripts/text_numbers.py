@@ -89,7 +89,6 @@ KNOWN: dict[tuple[str | int, ...], Known] = {}
 REB = {"rebalance_rest": True}
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
-SETTLE_MS = 10000.0  # the default Multi() is settled to 1e-9 mV by then
 HALF = co.Relative(0.5)
 # the searches of the windows that the page gives at several rtol: the
 # default 1e-4 moves a window by up to 0.2 us ("Native mode", solver jitter)
@@ -212,14 +211,14 @@ def cell_values() -> Numbers:
     tight = measure.passive_response(Multi(tol=1e-11))
     balanced = measure.passive_response(Multi(membrane=REB))
     default = measure.passive_response(cell)
-    # the default membrane drifts for seconds (-68.13 mV at 5 ms, -68.08 at
-    # 200 ms), so "settles" is read after SETTLE_MS
-    _, x = msoaxon.run(cell, "step", 5.0, 199.0, 0.0, SETTLE_MS)
+    # the default membrane drifts for seconds: -68.13 mV where the step starts
+    # (5 ms), -68.08 at 200 ms, -68.04 settled
+    t, x = msoaxon.run(cell, "step", 5.0, 199.0, 0.0, 200.0)
     soma = x[:, 0]
     return [
         somatic.rheobase_current(CELLS[1]),
         *(tight.rin_peak, balanced.rin_steady, balanced.rin_peak),
-        *(default.rin_steady, default.rin_peak, soma[-1]),
+        *(default.rin_steady, default.rin_peak, np.interp(5.0, t, soma)),
         *(abs(x[-1, 44] + 68), np.abs(soma + 68).max()),
     ]
 
