@@ -82,6 +82,10 @@ def sine(f, dur, amp):
     return "sine", 5.0, 5.0 + dur, amp, t_end, SynParams(t_end=t_end, f=f)
 
 
+LATE = Two(v0=-63.0, node=6)  # the cell of #363
+SILENT = np.geomspace(1e3, 1e5, 9)  # see fault()
+
+
 def fires(cell, stimulus, criterion):
     *stimulus, syn = stimulus
     t, x = run(cell, *stimulus, syn=syn)
@@ -136,6 +140,25 @@ def around(at, ceiling):
     return claims
 
 
+def lowest(at, others):
+    """The claims of a best delay and its threshold: at(delay, amplitude).
+
+    No other delay needs less, but for a dip between two that are tried;
+    one right beside the best delay needs no less at all.
+    """
+
+    def claims(delay, threshold):
+        if np.isinf(threshold):
+            return [(False, at(d, 2000.0)) for d in (0.0, *others)]
+        there = around(functools.partial(at, delay), 2000.0)(threshold)
+        beside = [delay - 0.03, delay + 0.03]
+        less = [(d, threshold * (1 - OFF)) for d in beside if abs(d) <= 0.5]
+        less += [(d, threshold * (1 - 2e-3)) for d in others]
+        return there + [(False, at(d, amp)) for d, amp in less]
+
+    return claims
+
+
 def ask_step(rng, cell, by):
     amp = 10 ** rng.uniform(2.5, 4.5)
     ask = functools.partial(somatic.step_fires, cell, amp, **by)
@@ -177,12 +200,14 @@ def ask_window(rng, cell, by):
     ask = functools.partial(coincidence.coincidence_window, cell, margin, **by)
 
     def claims(found):
+        reference = around(functools.partial(pair, 0.0), 2000.0)(found.th0)
         if np.isinf(found.th0):
-            return [(False, pair(0.0, 2000.0))]
+            return reference
         amp, edge = (1 + margin) * found.th0, found.width / 2
         if np.isnan(edge):
-            return [(True, pair(1.0, amp))]
+            return [*reference, (True, pair(1.0, amp))]
         return [
+            *reference,
             (True, pair(edge - OFF_MS, amp)),
             (False, pair(edge + OFF_MS, amp)),
         ]
@@ -193,42 +218,36 @@ def ask_window(rng, cell, by):
 def ask_inhibited_window(rng, cell, by):
     margin, inh = 10 ** rng.uniform(-2, -0.3), inhibition(rng)
     source = synaptic.PairSource(inh=inh)
+    at = functools.partial(pair, inh=inh)
+    best = lowest(at, rng.uniform(-0.5, 0.5, 3))
     ask = functools.partial(
         coincidence.coincidence_window_edges, cell, margin, events=source, **by
     )
 
     def claims(found):
+        out = best(found.best, found.th0)
         if np.isinf(found.th0):
-            return [(False, pair(0.0, 2000.0, inh=inh))]
-        amp, out = (1 + margin) * found.th0, []
+            return out
+        amp = (1 + margin) * found.th0
         for edge, side in ((found.lo, -1), (found.hi, 1)):
             if np.isnan(edge):
-                out.append((True, pair(found.best + side, amp, inh=inh)))
+                out.append((True, at(found.best + side, amp)))
                 continue
             for wanted, off in ((True, -OFF_MS), (False, OFF_MS)):
-                out.append((wanted, pair(edge + side * off, amp, inh=inh)))
+                out.append((wanted, at(edge + side * off, amp)))
         return out
 
     return Question(ask, claims, pair(0.0, 0.0, inh=inh))
 
 
 def ask_best_delay(rng, cell, by):
-    """No other delay needs less, but for a dip between two that are tried."""
-    inh, others = inhibition(rng), rng.uniform(-0.5, 0.5, 3)
-    source = synaptic.PairSource(inh=inh)
+    inh = inhibition(rng)
+    at, others = functools.partial(pair, inh=inh), rng.uniform(-0.5, 0.5, 3)
+    source, best = synaptic.PairSource(inh=inh), lowest(at, others)
     ask = functools.partial(
         coincidence.lowest_threshold, cell, events=source, **by
     )
-
-    def claims(found):
-        if np.isinf(found.threshold):
-            return [(False, pair(d, 2000.0, inh=inh)) for d in others]
-        at = functools.partial(pair, found.delay, inh=inh)
-        less = found.threshold * (1 - 2e-3)
-        rest = [(False, pair(d, less, inh=inh)) for d in others]
-        return around(at, 2000.0)(found.threshold) + rest
-
-    return Question(ask, claims, pair(0.0, 0.0, inh=inh))
+    return Question(ask, lambda found: best(*found), at(0.0, 0.0))
 
 
 def ask_trials(rng, cell, by):
@@ -339,23 +358,32 @@ def wrong_claims(cell, criterion, question, on_reference=False):
     ]
 
 
-def fault(monkeypatch, *case):
-    """The wrong claims, and which known fault explains them, if any.
+def fault(monkeypatch, ask, cell, criterion, question, on_reference):
+    """The wrong claims, and the known fault that explains them, if any.
 
-    "settled": the search ends a run too early, see OPEN below.
-    "solver": the solver gives up in a cell without real spikes (#339).
+    #363, the search ends a run before a late spike: only the threshold of a
+    sine in the one cell where it was found, and only if the search is right
+    without its early stop. #339, the solver gives up at currents no cell
+    sees: only the rheobase of a Two with h alone, and only if complete runs
+    find it silent from 1e3 to 1e5 pA.
     """
+    case = cell, criterion, question, on_reference
+    two = isinstance(cell, Two)
     try:
         wrong = wrong_claims(*case)
     except RuntimeError as error:
-        if "Step size is too small" not in str(error):
+        if (
+            not (two and ask is ask_rheobase and cell.model_type == "active-H")
+            or "Step size is too small" not in str(error)
+            or any(fires(cell, step(a), criterion) for a in SILENT)
+        ):
             raise
-        return [str(error)], "solver"
-    if wrong:
+        return [str(error)], "#339"
+    if wrong and question.nothing[0] == "sine" and cell == LATE:
         with monkeypatch.context() as patch:
             patch.setattr(_dispatch, "STOP_WHEN_SETTLED", False)
             if not wrong_claims(*case):
-                return wrong, "settled"
+                return wrong, "#363"
     return wrong, None
 
 
@@ -388,7 +416,7 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
         question = ask(rng, cell, {"criterion": criterion})
         events = question.nothing[0] == "Events" and ask is not ask_train
         check = events and rng.random() < ON_REFERENCE
-        wrong, known = fault(monkeypatch, cell, criterion, question, check)
+        wrong, known = fault(monkeypatch, ask, cell, criterion, question, check)
         counts[known or "checked"] += 1
         if wrong:
             print(f"draw {i}: {ask.__name__}, {known=}", cell, criterion, wrong)
@@ -397,7 +425,7 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
     print(f"MSOAXON_RANDOM_SEED={SEED}, part {part}:", dict(counts))
     assert not bad, f"seed {SEED}, draws {bad}"
     assert counts["skipped"] <= MOST_SKIPPED * len(draws)
-    assert counts["settled"] + counts["solver"] <= MOST_FAULTS * len(draws)
+    assert counts["#363"] + counts["#339"] <= MOST_FAULTS * len(draws)
 
 
 # --- cells and inputs that a search once got wrong ---------------------------
@@ -427,7 +455,7 @@ def two_dips(cell, inh):
 def late_spike(f=390.9620769881752, dur=21.480811890016696):
     ask = functools.partial(resonance.sine_threshold_current, f=f, dur=dur)
     at = functools.partial(sine, f, dur)
-    return asked(Two(v0=-63.0, node=6), ask, at, rel_tol=1e-4)
+    return asked(LATE, ask, at, rel_tol=1e-4)
 
 
 together = functools.partial(pair, 0.0)
@@ -451,7 +479,7 @@ SOLVER = asked(
     Two(node=9, model_type="active-H"), somatic.rheobase_current, step
 )
 OPEN = {
-    "a late spike": (SETTLED, AssertionError),
+    "#363": (SETTLED, AssertionError),
     "#339": (SOLVER, RuntimeError),
 }
 

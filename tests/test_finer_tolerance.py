@@ -5,6 +5,7 @@ largest change it may show. One that is taken from the solver's steps, not
 from the solution, moves with them (#56, #310, #314).
 """
 
+import numpy as np
 import pytest
 
 from msoaxon import (
@@ -69,6 +70,7 @@ def test_a_finer_tolerance_moves_no_measurement(name):
     cell, finer = CELLS[name](), CELLS[name](tol=1e-10)
     rheobase = somatic.rheobase_current(finer, **AT)
     now, exact = readouts(cell, rheobase), readouts(finer, rheobase)
+    assert np.isfinite([*now.values(), *exact.values()]).all()
     moved = {
         key: (now[key], exact[key])
         for key, limit in LIMITS.items()
