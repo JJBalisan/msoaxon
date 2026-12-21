@@ -268,8 +268,8 @@ def _margin_run(
     Returns:
         (spiked, peak): whether the run ended before t_end with
         axon - soma above SPIKE_TEST_FRACTION * factor, and the largest
-        axon - soma of the run [mV] (_solve.spike_decision; in native
-        mode one Rust call, with no trajectory back).
+        axon - soma of the run [mV] (_solve.spike_decision; one
+        Rust call, with no trajectory back).
     """
     out = run_model(
         model,

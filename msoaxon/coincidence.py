@@ -417,8 +417,8 @@ def threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
-    # a pair's (or a PairSource's) runs differ only in I: native mode runs
-    # the whole search in Rust, from one run's setup (_dispatch.search)
+    # a pair's (or a PairSource's) runs differ only in I: the whole search
+    # runs in Rust, from one run's setup (_dispatch.search)
     search = None
     try:
         if not guess > ceiling:  # a ceiling below: no run
@@ -1019,7 +1019,7 @@ def window(
             check_quiet=max_delay < 0,  # else the first onset stays at START
         )
 
-    # native mode: the whole delay search below in Rust, set up at delay 0
+    # the whole delay search below in Rust, set up at delay 0
     search = respond(0.0, search=True) if max_delay >= 0 else None
     if callable(search):
         found = search.delay(START, epsg_tau, max_delay, delay_tol)
@@ -1338,7 +1338,7 @@ def trial_spikes(
     Raises:
         ValueError: If an event list is empty or an event is out of
             range (see synaptic.check_events). Each list is checked just
-            before it runs (in native mode with its group of 16), after
+            before it runs (with its group of 16), after
             a Relative criterion's own runs, not all beforehand.
     """
     model_kw = model_kw or {}
@@ -1353,7 +1353,7 @@ def trial_spikes(
 
 
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """trial_spikes' trials of one task: in native mode one Rust call."""
+    """trial_spikes' trials of one task: one Rust call."""
     model, lists, node, v0, model_kw, factor = args
     run = _dispatch.event_trials(
         model, lists[0], node, T_END, v0, factor=factor, **model_kw
@@ -1399,7 +1399,7 @@ def _trial(args: tuple[Any, ...]) -> bool:
 
 
 def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """_trial over (amp, t1, t2) trials, in native mode in one Rust call."""
+    """_trial over (amp, t1, t2) trials, in one Rust call."""
     model, trials, *run = args
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
@@ -1539,7 +1539,7 @@ def probability_trials(
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
-    # 16 trials a task: in native mode one pair run's setup, all in Rust
+    # 16 trials a task: one pair run's setup, all in Rust
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
     done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]

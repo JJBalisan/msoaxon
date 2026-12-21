@@ -163,7 +163,7 @@ def impedance(
         settle: Time from the onset to the analysed window [ms].
         cycles: Whole cycles in the window.
         v0: Initial potential [mV].
-        model_kw: Further model keywords, e.g. mem, mode, model_type,
+        model_kw: Further model keywords, e.g. mem, model_type,
             or r1/tau_est for "two".
         node: The model's node (for "two", the compartment it stands
             for); the voltage read is the soma's whatever it is.
@@ -240,7 +240,7 @@ def sine_threshold(
         dur: Train length [ms].
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
-        model_kw: Further model keywords, e.g. mem or mode.
+        model_kw: Further model keywords, e.g. mem or max_step.
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
@@ -278,9 +278,9 @@ def _threshold(
 ) -> float:
     """The lowest amplitude from which a run makes `node` spike.
 
-    In native mode the whole search runs in Rust on one run's setup
-    (_dispatch.search); otherwise _bisect.lowest_crossing over
-    _dispatch.response, with the same values to the bit. Near resonance a
+    The whole search runs in Rust on one run's setup (_dispatch.search):
+    _bisect.lowest_crossing over _dispatch.response, with the same values
+    to the bit. Near resonance a
     train fires in several ranges of the amplitude with gaps between them;
     this is the edge of the lowest that is at least _bisect.MIN_WIDTH wide.
     lowest_crossing defines that, and says what it can miss (#305).
@@ -378,7 +378,7 @@ def epsg_train_threshold(
         dur: Train length [ms].
         node: The compartment compared with the soma, 1-indexed.
         v0: Initial potential [mV].
-        model_kw: Further model keywords, e.g. mem or mode.
+        model_kw: Further model keywords, e.g. mem or max_step.
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.

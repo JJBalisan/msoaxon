@@ -135,7 +135,7 @@ def fires(
         criterion: The spike criterion: axon - soma [mV], or a
             coincidence.Relative fraction of the spike height.
         model_kw: Further model keywords, as in coincidence.threshold():
-            mode, morph, model_type, max_step, or r1/tau_est for "two"
+            morph, model_type, max_step, or r1/tau_est for "two"
             (Goldwyn 2019: v0=-58, r1=8.5, tau_est=0.34, gKHT=0).
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
@@ -280,7 +280,7 @@ def rheobase(
     factor = _factor(criterion, model, node, v0, kw)
     ceiling = 1e6
     try:
-        # native mode: the step search whole in Rust, its runs set up once
+        # the step search whole in Rust, its runs set up once
         search = None
         if events is None and not guess > ceiling:
             (stim, start, stop), amp, _ = _run_args(guess, None)
