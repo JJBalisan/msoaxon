@@ -634,7 +634,7 @@ def calibrate_gna2(
     log_lo, log_hi = math.log(lo), math.log(hi)
     step = (log_hi - log_lo) / (samples - 1)
     points = [log_lo + i * step for i in range(samples - 1)] + [log_hi]
-    with _common.quiet_rest():
+    with _common.rest_warnings(None):
         if residual(log_lo) <= 0:
             raise ValueError(
                 f"no gNa2 in {bracket!r} nS brings the threshold down to "
@@ -667,11 +667,11 @@ def calibrate_gna2(
             residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
         )
     g = math.exp(log_g)
-    # the last run's warning shows on every call, also under the "default"
-    # filter, which shows one text once per line (of _dispatch, for a run)
-    vars(_dispatch).get("__warningregistry__", {}).clear()
+    # a registry of its own: the last run's warning shows on every call, also
+    # under the "default" filter, which shows one text once per line
     try:
-        th = run(g)
+        with _common.rest_warnings({}):
+            th = run(g)
     except _bisect.FiresWithoutInputError:
         th = 0.0
     # Brent's method converges onto a jump in the threshold as onto a

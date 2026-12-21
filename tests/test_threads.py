@@ -1,6 +1,5 @@
 """Calculations in several threads: the caches and the warning filters."""
 
-import contextlib
 import threading
 import types
 import warnings
@@ -12,7 +11,6 @@ import pytest
 from msoaxon import _common, _dispatch, _solve, coincidence, models, multi, two
 
 WAIT = 30.0  # [s], for what must happen; a failure, not a hang, without it
-PAUSE = 0.3  # [s], for what the old code did and a lock now holds up
 
 
 class Crowded(dict):
@@ -32,10 +30,25 @@ class Contested(dict):
 
     def __iter__(self):
         keys = list(self.keys())
-        # broken if the other thread is kept out
-        with contextlib.suppress(threading.BrokenBarrierError):
-            self.both.wait(PAUSE)
+        self.both.wait(WAIT)
         return iter(keys)
+
+
+class Growing(dict):
+    """A cache that another thread adds to between iter() and next()."""
+
+    def __iter__(self):
+        keys = super().__iter__()
+        super().__setitem__(("new", len(self)), None)
+        return keys
+
+
+class Emptied(dict):
+    """A cache that another thread clears before iter()."""
+
+    def __iter__(self):
+        self.clear()
+        return super().__iter__()
 
 
 def _height(i):
@@ -86,7 +99,6 @@ def cheap(monkeypatch):
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
     monkeypatch.setattr(multi, "_contents", lambda mem, jac: (mem.tag,))
-    monkeypatch.setattr(multi, "_STABILITY_OF", {})
     monkeypatch.setattr(_solve, "_segment", lambda *a: (t, x, None))
 
 
@@ -110,7 +122,22 @@ def test_two_threads_evict_at_once(name, cheap, monkeypatch):
         runs = [pool.submit(use, i) for i in range(2)]
         got = [run.result(WAIT) for run in runs]
     np.testing.assert_equal(got, want)
-    assert len(full) == size
+    # both dropped the same one; the next to store drops two
+    assert len(full) == size + 1
+    monkeypatch.setattr(module, cache, dict(full))
+    use(2)
+    assert len(getattr(module, cache)) == size
+
+
+@pytest.mark.parametrize("kind", [Growing, Emptied])
+@pytest.mark.parametrize("name", CACHES)
+def test_a_cache_changed_while_evicting(name, kind, cheap, monkeypatch):
+    module, cache, size, use = CACHES[name]
+    monkeypatch.setattr(module, cache, {})
+    want = use(0)
+    old = kind({("old", i): None for i in range(size)})
+    monkeypatch.setattr(module, cache, old)
+    np.testing.assert_equal(use(0), want)
 
 
 def test_an_unstable_rest_evicted_at_once_is_still_an_error(monkeypatch):
@@ -122,28 +149,47 @@ def test_an_unstable_rest_evicted_at_once_is_still_an_error(monkeypatch):
             _two_rest(0)
 
 
-def test_a_verdict_stays_with_the_contents_it_is_for(cheap, monkeypatch):
-    """Two membranes with one key, the second stored within the first."""
-    others = []
+def _once_stored(then):
+    """A cache that calls then() right after its first entry is stored."""
+    calls = [then]
 
     class Interrupted(dict):
         def __setitem__(self, key, value):
-            if not others:
-                others.append(
-                    threading.Thread(
-                        target=multi._unstable_rest, args=(_mem(0, "b"),)
-                    )
-                )
-                others[0].start()
-                others[0].join(PAUSE)
             super().__setitem__(key, value)
+            if calls:
+                calls.pop()()
+
+    return Interrupted()
+
+
+def test_a_verdict_stays_with_the_contents_it_is_for(cheap, monkeypatch):
+    """Two membranes with one key, the second stored within the first."""
+
+    def other():
+        with futures.ThreadPoolExecutor(1) as pool:
+            b = pool.submit(multi._unstable_rest, _mem(0, "b"))
+            assert b.result(WAIT) == "b"
+
+    monkeypatch.setattr(multi, "_STABILITY", _once_stored(other))
+    for tag in ("a", "a", "b"):
+        assert multi._unstable_rest(_mem(0, tag)) == tag
+
+
+def test_an_interrupted_verdict_stays_with_its_contents(cheap, monkeypatch):
+    """Ctrl-C right after the second membrane's verdict is stored."""
+
+    def interrupt():
+        raise KeyboardInterrupt
 
     monkeypatch.setattr(multi, "_STABILITY", {})
-    monkeypatch.setattr(multi, "_STABILITY_OF", Interrupted())
     assert multi._unstable_rest(_mem(0, "a")) == "a"
-    others[0].join(WAIT)
-    assert multi._unstable_rest(_mem(0, "a")) == "a"
-    assert multi._unstable_rest(_mem(0, "b")) == "b"
+    cache = _once_stored(interrupt)
+    cache.update(multi._STABILITY)
+    monkeypatch.setattr(multi, "_STABILITY", cache)
+    with pytest.raises(KeyboardInterrupt):
+        multi._unstable_rest(_mem(0, "b"))
+    for tag in ("a", "b"):
+        assert multi._unstable_rest(_mem(0, tag)) == tag
 
 
 @pytest.fixture
@@ -230,6 +276,28 @@ def test_overlapping_calibrations_leave_the_filters(action, unstable):
     else:
         assert errors == [None, None]
         assert len(record) == 2  # each one's last run
+
+
+@pytest.mark.parametrize("action", ["always", "default", "once", "module"])
+def test_equal_calibrations_in_step_both_warn(action, unstable):
+    """Each run of one waits for the same run of the other."""
+    both = threading.Barrier(2)
+    unstable.update(a=lambda: both.wait(WAIT), b=lambda: both.wait(WAIT))
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter(action, _common.UnstableRestWarning)
+        for run in [_in_thread(name, _calibrate) for name in "ab"]:
+            run.result(WAIT)
+    assert len(record) == 2
+
+
+def test_a_calibration_keeps_the_record_of_shown_warnings(unstable):
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("default", _common.UnstableRestWarning)
+        for _ in range(2):
+            _dispatch.warn_again("two", 3, -60.0, 1, {})
+            _calibrate()
+    names = [w.filename for w in record]
+    assert names == [_dispatch.__file__] * 3  # a run's, two calibrations'
 
 
 @pytest.mark.parametrize("action", ["always", "default", "once", "module"])

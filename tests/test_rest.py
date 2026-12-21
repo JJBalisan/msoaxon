@@ -395,7 +395,7 @@ def test_a_cached_verdict_still_warns_every_time():
             multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
     key = multi.membrane(-58.0, rebalance_rest=True).key
     assert (key, "lumped") in multi._STABILITY
-    assert multi._STABILITY[key, "lumped"] is None
+    assert multi._STABILITY[key, "lumped"][1] is None
 
 
 def _na_availability():
@@ -621,7 +621,6 @@ def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
 @BOTH_WAYS
 def test_membranes_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
     monkeypatch.setattr(multi, "_STABILITY", {})
-    monkeypatch.setattr(multi, "_STABILITY_OF", {})
     monkeypatch.setattr(multi, "_instability", lambda *_: _fast.backend())
     for mode in modes:
         monkeypatch.setenv(_fast.MODE_ENV, mode)

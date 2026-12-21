@@ -222,27 +222,46 @@ def check_times(
 _deferred = threading.local()
 
 
-# set while this thread is in quiet_rest()
-_quiet = threading.local()
+# set in rest_warnings(): this thread's registry there, or None
+_rest = threading.local()
 
 
 @contextlib.contextmanager
-def quiet_rest() -> Iterator[None]:
-    """Keeps this thread's two_cpt runs from issuing UnstableRestWarning.
+def rest_warnings(registry: dict[Any, Any] | None) -> Iterator[None]:
+    """Sets how this thread's two_cpt runs issue UnstableRestWarning.
 
     warnings.catch_warnings() would change the filters of every thread.
+
+    Args:
+        registry: Not at all if None; else with this dict in place of the
+            module's record of the warnings already shown.
     """
-    outer = rest_is_quiet()
-    _quiet.rest = True
+    outer = getattr(_rest, "registry", False)
+    _rest.registry = registry
     try:
         yield
     finally:
-        _quiet.rest = outer
+        _rest.registry = outer
 
 
-def rest_is_quiet() -> bool:
-    """Returns whether this thread is in quiet_rest()."""
-    return getattr(_quiet, "rest", False)
+def warn_rest(message: str) -> None:
+    """Issues UnstableRestWarning at the caller of its caller's caller.
+
+    That is what calls two_cpt, for its _warn_if_unstable.
+    """
+    registry = getattr(_rest, "registry", False)
+    if registry is False:  # not in rest_warnings()
+        warnings.warn(message, UnstableRestWarning, stacklevel=4)
+    elif registry is not None:
+        frame = sys._getframe(3)
+        warnings.warn_explicit(
+            message,
+            UnstableRestWarning,
+            frame.f_code.co_filename,
+            frame.f_lineno,
+            frame.f_globals.get("__name__", "<string>"),
+            registry,
+        )
 
 
 def warn_short_input(

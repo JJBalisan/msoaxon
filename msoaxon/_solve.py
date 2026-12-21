@@ -1,7 +1,6 @@
 """ode15s stand-in: scipy's or Rust's BDF, split at stimulus breakpoints."""
 
 import functools
-import threading
 from collections.abc import Callable, Hashable
 from typing import Any, NamedTuple
 
@@ -16,23 +15,24 @@ Event = Callable[[float, np.ndarray], float]
 _QUIET_CACHE = {}
 _QUIET_CACHE_SIZE = 64
 
-# held while one of the package's caches changes, never while a value is
-# computed
-CACHE_LOCK = threading.Lock()
-
 
 def store(
     cache: dict[Any, Any], size: int, key: Hashable, value: object
 ) -> None:
-    """Stores value in cache, dropping the oldest entry if size are there.
+    """Stores value in cache, dropping the oldest if size are there.
 
-    Other threads may store too, so a caller goes on with its own value:
-    the entry can be gone again at once.
+    Other threads may do so at the same time, without a lock: each step
+    on the dict is atomic. So the entry can be gone at once (a caller
+    goes on with its own value), and a few too many can be kept, until a
+    later call drops them.
     """
-    with CACHE_LOCK:
-        if key not in cache and len(cache) >= size:
-            del cache[next(iter(cache))]
-        cache[key] = value
+    if key not in cache:
+        try:
+            for _ in range(len(cache) - size + 1):
+                cache.pop(next(iter(cache)), None)
+        except (StopIteration, RuntimeError):
+            pass  # emptied or changed between iter() and next()
+    cache[key] = value
 
 
 # msoAxon.m and TwoCptODE.m hardcode 5 ms in the ramp stimuli: "ramp" is gated
@@ -414,8 +414,7 @@ def quiet_cache_len() -> int:
 
 def clear_quiet_cache() -> None:
     """Empties the quiet-prefix caches: here, and native mode's in Rust."""
-    with CACHE_LOCK:
-        _QUIET_CACHE.clear()
+    _QUIET_CACHE.clear()
     _native_quiet("quiet_cache_clear", lambda: None)()
 
 
