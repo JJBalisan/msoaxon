@@ -11,8 +11,8 @@ the night's number of them from seed n, which nightly.yml sets to its run's
 number; a failure prints the seed, so the same variable repeats it.
 
 Cells with an unstable rest are skipped and counted: they can leave it at any
-time, so whether they fire is up to the solver's rounding. Two known faults
-(in fault) are counted too, so that the night fails on new ones only.
+time, so whether they fire is up to the solver's rounding. One known fault
+(in fault) is counted too, so that the night fails on new ones only.
 """
 
 import collections
@@ -31,7 +31,6 @@ from msoaxon import (
     SynParams,
     Two,
     UnstableRestWarning,
-    _dispatch,
     coincidence,
     resonance,
     run,
@@ -82,7 +81,6 @@ def sine(f, dur, amp):
     return "sine", 5.0, 5.0 + dur, amp, t_end, SynParams(t_end=t_end, f=f)
 
 
-LATE = Two(v0=-63.0, node=6)  # the cell of #363
 SILENT = np.geomspace(1e3, 1e5, 9)  # see fault()
 
 
@@ -358,19 +356,16 @@ def wrong_claims(cell, criterion, question, on_reference=False):
     ]
 
 
-def fault(monkeypatch, ask, cell, criterion, question, on_reference):
+def fault(ask, cell, criterion, question, on_reference):
     """The wrong claims, and the known fault that explains them, if any.
 
-    #363, the search ends a run before a late spike: only the threshold of a
-    sine in the one cell where it was found, and only if the search is right
-    without its early stop. #339, the solver gives up at currents no cell
-    sees: only the rheobase of a Two with h alone, and only if complete runs
-    find it silent from 1e3 to 1e5 pA.
+    #339, the solver gives up at currents no cell sees: only the rheobase of
+    a Two with h alone, and only if complete runs find it silent from 1e3 to
+    1e5 pA.
     """
-    case = cell, criterion, question, on_reference
     two = isinstance(cell, Two)
     try:
-        wrong = wrong_claims(*case)
+        return wrong_claims(cell, criterion, question, on_reference), None
     except RuntimeError as error:
         if (
             not (two and ask is ask_rheobase and cell.model_type == "active-H")
@@ -379,12 +374,6 @@ def fault(monkeypatch, ask, cell, criterion, question, on_reference):
         ):
             raise
         return [str(error)], "#339"
-    if wrong and question.nothing[0] == "sine" and cell == LATE:
-        with monkeypatch.context() as patch:
-            patch.setattr(_dispatch, "STOP_WHEN_SETTLED", False)
-            if not wrong_claims(*case):
-                return wrong, "#363"
-    return wrong, None
 
 
 def rests(cell):
@@ -402,7 +391,7 @@ def _same_length(monkeypatch):
 
 
 @pytest.mark.parametrize("part", range(PARTS))
-def test_random_searches_agree_with_whole_runs(part, monkeypatch):
+def test_random_searches_agree_with_whole_runs(part):
     draws, counts, bad = range(part, DRAWS, PARTS), collections.Counter(), []
     for i in draws:
         rng = np.random.default_rng([SEED, i])
@@ -416,7 +405,7 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
         question = ask(rng, cell, {"criterion": criterion})
         events = question.nothing[0] == "Events" and ask is not ask_train
         check = events and rng.random() < ON_REFERENCE
-        wrong, known = fault(monkeypatch, ask, cell, criterion, question, check)
+        wrong, known = fault(ask, cell, criterion, question, check)
         counts[known or "checked"] += 1
         if wrong:
             print(f"draw {i}: {ask.__name__}, {known=}", cell, criterion, wrong)
@@ -425,7 +414,7 @@ def test_random_searches_agree_with_whole_runs(part, monkeypatch):
     print(f"MSOAXON_RANDOM_SEED={SEED}, part {part}:", dict(counts))
     assert not bad, f"seed {SEED}, draws {bad}"
     assert counts["skipped"] <= MOST_SKIPPED * len(draws)
-    assert counts["#363"] + counts["#339"] <= MOST_FAULTS * len(draws)
+    assert counts["#339"] <= MOST_FAULTS * len(draws)
 
 
 # --- cells and inputs that a search once got wrong ---------------------------
@@ -455,7 +444,7 @@ def two_dips(cell, inh):
 def late_spike(f=390.9620769881752, dur=21.480811890016696):
     ask = functools.partial(resonance.sine_threshold_current, f=f, dur=dur)
     at = functools.partial(sine, f, dur)
-    return asked(LATE, ask, at, rel_tol=1e-4)
+    return asked(Two(v0=-63.0, node=6), ask, at, rel_tol=1e-4)
 
 
 together = functools.partial(pair, 0.0)
@@ -471,15 +460,14 @@ FIXED = {
     "#337": asked(Multi(membrane=REST), THRESHOLD, together, rel_tol=1e-300),
     # fires at 1 ms, before the input
     "#280": asked(Multi(-63.0, 10, "active-sodium"), THRESHOLD, together),
+    # the cell fires 4 ms after the sine's end
+    "#363": late_spike(),
 }
-# Wrong today. A run is stopped once all voltages fall after the input's end,
-# but this cell fires 4 ms later: the threshold comes out 0.03% too high.
-SETTLED = late_spike()
+# Wrong today: the solver gives up.
 SOLVER = asked(
     Two(node=9, model_type="active-H"), somatic.rheobase_current, step
 )
 OPEN = {
-    "#363": (SETTLED, AssertionError),
     "#339": (SOLVER, RuntimeError),
 }
 
