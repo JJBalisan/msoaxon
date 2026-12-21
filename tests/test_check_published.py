@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.repository("PYTHON.md")
+
 PAGE = """
 | Model | Threshold | Spike at 1.5 / 2x |
 |---|---|---|
