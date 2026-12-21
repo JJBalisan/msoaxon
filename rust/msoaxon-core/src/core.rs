@@ -1530,11 +1530,12 @@ pub(crate) fn logistic(u: f64) -> (f64, f64) {
 }
 
 /// `num / d^2`, the form of d tau / dV for a tau = k / d(V) + c (num being
-/// -k d'), or 0 where d has overflowed: `eval`'s tau is then flat at c,
-/// while the quotient would be inf / inf = NaN.
+/// -k d'), or 0 where either has overflowed: `eval`'s tau is then flat at c,
+/// while the quotient would be inf / inf = NaN. `num` can overflow first:
+/// for tau_w between 4888 and 4896 mV (#339).
 #[inline]
 pub(crate) fn finite_over(num: f64, d: f64) -> f64 {
-    if d.is_finite() {
+    if num.is_finite() && d.is_finite() {
         num / (d * d)
     } else {
         0.0
@@ -1543,14 +1544,23 @@ pub(crate) fn finite_over(num: f64, d: f64) -> f64 {
 
 /// d/dV and d/dx of a gate's (x_inf(V) - x) / tau(V), from x_inf, tau and
 /// their derivatives with respect to V.
+///
+/// Without tau's part where d_tau is past a float's range, which was
+/// 0 * inf = NaN (#339): tau is then so long that the gate stands still.
 #[inline]
 pub(crate) fn relax(inf: f64, d_inf: f64, x: f64, tau: f64, d_tau: f64) -> (f64, f64) {
-    ((d_inf - (inf - x) / tau * d_tau) / tau, -1.0 / tau)
+    let slide = if d_tau.is_finite() {
+        (inf - x) / tau * d_tau
+    } else {
+        0.0
+    };
+    ((d_inf - slide) / tau, -1.0 / tau)
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::two_gate_h::{jac_b, rate_b, HTau};
 
     /// Numpy and Rust call the same libm on the machine the port was written
     /// on (darwin-arm64): bit-identical there, close elsewhere.
@@ -2036,6 +2046,235 @@ pub(crate) mod tests {
                 with_v(&|i| if i == 0 { -120.0 } else { -66.0 }),
             ),
         ]
+    }
+
+    type Rate = Box<dyn Fn(f64, f64) -> f64>;
+    type Slopes = Box<dyn Fn(f64, f64) -> (f64, f64)>;
+
+    /// Every gate's rate and its derivatives, both models'.
+    fn every_gate(c: &Gating, h: HTau) -> Vec<(&'static str, Rate, Slopes)> {
+        macro_rules! gate {
+            ($name:literal, $rate:expr, $jac:expr) => {{
+                let (c, c2) = (c.clone(), c.clone());
+                (
+                    $name,
+                    Box::new(move |v, x| $rate(&c, v, x)) as Rate,
+                    Box::new(move |v, x| $jac(&c2, v, x)) as Slopes,
+                )
+            }};
+        }
+        vec![
+            gate!("m", rate_m, jac_m),
+            gate!(
+                "h",
+                |c: &Gating, v, x| rate_h(c, v, 62.5, x),
+                |c: &Gating, v, x| jac_h(c, v, 62.5, x)
+            ),
+            gate!("p", rate_p, jac_p),
+            gate!("w", rate_w, jac_w),
+            gate!("z", rate_z, jac_z),
+            gate!("a", rate_a, jac_a),
+            gate!("two's a", crate::two::rate_a, jac_a),
+            gate!("u", rate_u, jac_u),
+            gate!(
+                "two-gate a",
+                |c: &Gating, v, x| rate_b(c, &h, v, x),
+                |c: &Gating, v, x| jac_b(c, &h, v, x)
+            ),
+        ]
+    }
+
+    /// Numbers for the settings a user can change, from a fixed seed.
+    struct Draw(u64);
+
+    impl Draw {
+        fn unit(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn log(&mut self, low: f64, high: f64) -> f64 {
+            10f64.powf(low.log10() + (high.log10() - low.log10()) * self.unit())
+        }
+        fn mv(&mut self) -> f64 {
+            -200.0 + 300.0 * self.unit()
+        }
+
+        /// The gating of a membrane with the slope factors within `slope`, the
+        /// h time constant's numbers and KHT's constant one within `size`, the
+        /// width of its bump within `width` and the rate factors within `q`, as
+        /// `_fast._gating` writes them; and any two-gate time constant within
+        /// `constants._HTAU_LIMITS`.
+        fn cell(
+            &mut self,
+            slope: (f64, f64),
+            size: (f64, f64),
+            width: (f64, f64),
+            q: (f64, f64),
+        ) -> (Gating, HTau) {
+            let mut c = gating();
+            c.minf_v = -self.mv();
+            c.minf_k = -self.log(slope.0, slope.1);
+            c.pinf_v = -self.mv();
+            c.pinf_k = self.log(slope.0, slope.1);
+            c.ainf_v = -self.mv();
+            c.ainf_k = 1.0 / self.log(slope.0, slope.1);
+            c.taua_c = self.log(size.0, size.1);
+            c.taua_a = self.log(size.0, size.1) * f64::from(self.unit() < 0.8);
+            c.taua_v = -self.mv();
+            c.taua_k = self.log(width.0, width.1);
+            if self.unit() < 0.3 {
+                (c.taup_temp, c.taup_num, c.taup_c) = (self.log(size.0, size.1), 0.0, 1.0);
+            }
+            let (q, qa) = (self.log(q.0, q.1), self.log(q.0, q.1));
+            c.taum_div *= q;
+            c.tauh_div *= q;
+            c.taup_temp /= q;
+            c.taua_temp /= qa;
+            c.tauu_temp /= q;
+            for tau in [
+                &mut c.tauw_num,
+                &mut c.tauw_c,
+                &mut c.tauz_num,
+                &mut c.tauz_c,
+            ] {
+                *tau /= q;
+            }
+            let mut h = self.h_tau();
+            h.num /= qa;
+            (c, h)
+        }
+
+        fn h_tau(&mut self) -> HTau {
+            loop {
+                let mut off = [1.0, 1.0];
+                if self.unit() < 0.5 {
+                    off[usize::from(self.unit() < 0.5)] = 0.0; // a term may be off
+                }
+                let h = HTau {
+                    num: self.log(1e-3, 1e9),
+                    a: self.log(1e-9, 1e6) * off[0],
+                    v_a: self.mv(),
+                    k_a: self.log(0.5, 100.0),
+                    b: self.log(1e-9, 1e6) * off[1],
+                    v_b: self.mv(),
+                    k_b: self.log(0.5, 100.0),
+                };
+                let mut c = gating();
+                c.ainf_v = 1e9; // a_inf = 0, so the rate at x = 1 is -1 / tau
+                let fits = |v: i32| {
+                    let tau = -1.0 / rate_b(&c, &h, f64::from(v), 1.0);
+                    (1e-9..=1e12).contains(&tau)
+                };
+                if fits(-200) && fits(100) && (-199..100).all(fits) {
+                    return h;
+                }
+            }
+        }
+
+        /// A voltage up to 30 V either way: half of them ordinary ones.
+        fn volts(&mut self) -> f64 {
+            let v = 3e4 * (2.0 * self.unit() - 1.0);
+            if self.unit() < 0.5 {
+                v / 100.0
+            } else {
+                v
+            }
+        }
+    }
+
+    /// (#339) The derivatives of every rate against its central differences,
+    /// up to 30 V either way and over a wide range of the settings.
+    #[test]
+    fn every_gates_derivatives_are_exact_at_any_voltage() {
+        let (mut draw, mut frozen) = (Draw(339), 0);
+        for i in 0..6_000 {
+            let wide = ((0.5, 1e3), (1e-3, 1e6), (1.0, 1e6), (1e-3, 1e3));
+            let (c, h) = draw.cell(wide.0, wide.1, wide.2, wide.3);
+            let (c, h) = if i % 10 == 0 { (gating(), h) } else { (c, h) };
+            let (v, x) = (draw.volts(), draw.unit());
+            // the steepest exponents: slope factors of 0.5 mV, the bump's
+            let width = 0.5f64.min(c.taua_k.sqrt() / 10.0);
+            let d = 1e-4 * width;
+            for (gate, rate, slopes) in every_gate(&c, h) {
+                // where the two-gate exponents stop growing, their slope jumps
+                let cap = |e: f64| (e.abs() - 650.0).abs() < 1e-3;
+                if gate == "two-gate a" && (cap((v - h.v_a) / h.k_a) || cap((v - h.v_b) / h.k_b)) {
+                    continue;
+                }
+                let (dv, dx) = slopes(v, x);
+                let per_ms = rate(v, 0.0) - rate(v, 1.0); // 1 / tau
+                let want = (rate(v + d, x) - rate(v - d, x)) / (2.0 * d);
+                // the voltage's own rounding, 4e-12 mV at 30 V, over d
+                let tol = 1e-4 * per_ms / width + 1e-290;
+                assert!(
+                    (dv - want).abs() <= tol,
+                    "{gate} at {v}: {dv} not {want}\n{c:?}\n{h:?}"
+                );
+                assert!(
+                    (dx + per_ms).abs() <= 1e-9 * per_ms + 1e-290,
+                    "{gate} at {v}: {dx} not {per_ms}"
+                );
+                frozen += u32::from(per_ms == 0.0);
+            }
+        }
+        assert!(frozen > 20, "{frozen}"); // tau past a float's range
+    }
+
+    /// (#339) No NaN from any setting the models accept, and no infinity
+    /// where the gate's own pace is an ordinary number.
+    #[test]
+    fn no_accepted_setting_gives_a_nan_derivative() {
+        let (mut draw, mut seen) = (Draw(33), 0);
+        for _ in 0..20_000 {
+            // one kind of setting at a time to the ends of a float's range
+            let far = (1e-290, 1e290);
+            let mut r = [(0.5, 1e3), (1e-3, 1e6), (1.0, 1e6), (1e-3, 1e3)];
+            r[(4.0 * draw.unit()) as usize] = far;
+            r[3].1 = f64::min(r[3].1, 1e15); // a faster gate's rate itself overflows
+            let (c, h) = draw.cell(r[0], r[1], r[2], r[3]);
+            let (mut v, x) = (draw.volts(), draw.unit());
+            if draw.unit() < 0.2 {
+                v = -[c.minf_v, c.pinf_v, c.ainf_v, c.taua_v][(4.0 * draw.unit()) as usize];
+            }
+            for (gate, rate, slopes) in every_gate(&c, h) {
+                let (f, (dv, dx)) = (rate(v, x), slopes(v, x));
+                let per_ms = rate(v, 0.0) - rate(v, 1.0); // 1 / tau
+                let sound = !f.is_nan() && !dv.is_nan() && !dx.is_nan();
+                // past 1e10 per ms the true slope can be past a float's range
+                let ordinary = per_ms < 1e10;
+                seen += u32::from(ordinary);
+                assert!(
+                    sound && (!ordinary || f.is_finite() && dv.is_finite() && dx.is_finite()),
+                    "{gate} at {v}: {f} {dv} {dx}\n{c:?}\n{h:?}"
+                );
+            }
+        }
+        assert!(seen > 160_000, "{seen}");
+    }
+
+    /// The defaults, in steps finer than the windows of #339.
+    #[test]
+    fn every_gates_derivatives_are_finite_at_any_voltage() {
+        // far past the exps' overflow, in steps finer than the 8 mV where
+        // tau_w's derivative was NaN (#339)
+        let c = gating();
+        for i in -60_000..=60_000 {
+            let v = 0.5 * f64::from(i);
+            for (gate, (dv, dx)) in [
+                ("m", jac_m(&c, v, 0.3)),
+                ("h", jac_h(&c, v, 62.5, 0.3)),
+                ("p", jac_p(&c, v, 0.3)),
+                ("w", jac_w(&c, v, 0.3)),
+                ("z", jac_z(&c, v, 0.3)),
+                ("a", jac_a(&c, v, 0.3)),
+                ("u", jac_u(&c, v, 0.3)),
+            ] {
+                assert!(dv.is_finite() && dx.is_finite(), "{gate} at {v}: {dv} {dx}");
+            }
+        }
     }
 
     #[test]
