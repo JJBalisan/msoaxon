@@ -666,28 +666,66 @@ cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 and runs msoaxon's tests from its unpacked package on 3.14.
 msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
 prototypes or the workflows. Tests marked `repository` need such files, or the
-git history, and skip there. Neither package is on a release or on PyPI.
+git history, and skip there. The same job builds msoaxon's own wheel from its
+source package. A `v*` tag attaches all eight files (the five wheels, the two
+source packages and that wheel) to the draft release of the tag
+(`.github/release_files.py` first checks that they are whole, are the tag's and
+are what their metadata says).
 
-**On PyPI (prepared, not yet enabled).** The `publish` job in
-`.github/workflows/wheels.yml` uploads the five wheels to PyPI by trusted
-publishing after a `v*` tag builds them, but it is skipped until the
-repository variable `PUBLISH_PYPI` is `true`, and no `msoaxon-fast` project
-exists on PyPI yet. Once one does, `uv sync --extra fast` resolves the wheel
-from the index and needs neither cargo nor a download; `[tool.uv.sources]`
-stays for development only (it makes uv build `rust/` instead of using the
-index). To enable it:
+**On PyPI (prepared, not yet enabled).** Two jobs of `wheels.yml` upload after a
+`v*` tag has built and released the files, by trusted publishing (no token is
+stored): `pypi-core` the crate (five wheels and its source package), then
+`pypi` msoaxon (its wheel and source package). A job `preflight` first checks
+both packages whole (the five platforms, the version inside each file, msoaxon
+requiring `msoaxon-core==` this very version, `twine check`) and hashes the
+files; both uploads use exactly those files. Each upload uses a GitHub environment of
+its own and waits there for the maintainer's approval; PyPI allows one pending
+publisher for each combination of repository, workflow and environment, so two
+projects need two environments. Both are skipped until the repository variable
+`PUBLISH_PYPI` is `true`, so nothing reaches PyPI before that. Once the crate
+is there, `uv sync --extra fast` resolves the wheel from the index and needs
+neither cargo nor a download; `[tool.uv.sources]` stays for development only
+(it makes uv build `rust/` instead of using the index).
 
-1. On pypi.org, create the project `msoaxon-fast` (a pending publisher does
-   this on the first upload) with a trusted publisher: owner `JJBalisan`,
-   repository `msoaxon`, workflow `wheels.yml`, environment
-   left blank.
-2. Set the repository variable: `gh variable set PUBLISH_PYPI --body true`
-   (or Settings > Secrets and variables > Actions > Variables).
-3. The next `v*` tag publishes; the crate's version is the package's, so
-   each release has one `msoaxon-fast` version on PyPI.
+The crate is called `msoaxon-fast` until 2.0.0, which renames it
+`msoaxon-core` in a pull request of its own (then `CRATE_PACKAGE` in
+`wheels.yml` changes). Until then `preflight` fails, before any approval is
+asked for, and neither upload runs, on purpose:
+nothing is uploaded under the old name, and msoaxon's `fast` extra must name
+the new one first, as `msoaxon-core==X.Y.Z` with the version of the release.
 
-The first upload of a version is final: PyPI never accepts the same file
-name twice, so a re-run of a published tag fails at the upload.
+Before the first tag after that, once (no job of the repository can do this):
+
+1. Settings > Environments > New environment, twice: `pypi-core` and `pypi`.
+   In each: Required reviewers: the repository's owner, alone (the
+   first step fails for any other or any second reviewer; leave "Prevent
+   self-review" off if the owner pushes the tag); untick "Allow
+   administrators to bypass configured protection rules"; Deployment branches
+   and tags: Selected, with the tag rule `v*`. The first step of each job reads
+   these and fails unless that one reviewer is required and administrators
+   cannot bypass it, but only after GitHub has created a missing environment
+   *without* protection, so create them first.
+2. On pypi.org (Your account > Publishing > Add a new pending publisher), one
+   for each project, GitHub tab: owner `JJBalisan`, repository `msoaxon`,
+   workflow `wheels.yml`; project `msoaxon-core` with environment `pypi-core`,
+   project `msoaxon` with environment `pypi`.
+3. Only then set the variable: `gh variable set PUBLISH_PYPI --body true` (or
+   Settings > Secrets and variables > Actions > Variables). Delete it to stop
+   uploads again.
+4. The next `v*` tag builds, attaches to the draft release, and asks for the
+   approval of `pypi-core`, then of `pypi`.
+
+A file on PyPI is final: PyPI never accepts the same file name twice. If an
+upload stops half way (say after the crate's wheels, before its source package),
+use "Re-run failed jobs" on the run of the tag, and approve again. Each upload
+job first asks PyPI which of its files exist: it leaves out a file whose
+SHA-256 is the same, uploads the rest, and fails if a file on PyPI differs
+(that is a different build under the same name; it cannot be replaced: yank the
+version on PyPI and release the next one). If `pypi-core` is done and `pypi`
+failed, re-running the failed jobs runs only `pypi`. PyPI's list of files can
+lag behind an upload for some minutes. A retry in that time may offer a file
+that is there already; PyPI refuses it, the job fails and nothing is harmed:
+wait 15 minutes and re-run the failed jobs again.
 
 `MSOAXON_MODE` picks the right-hand side for the new API, which takes no `mode`
 (API7 (a)): `MSOAXON_MODE=exact` runs
@@ -891,7 +929,7 @@ The numbers published here are native mode's. Native is held to the golden
 traces, and at the printed precision exact mode can differ from these numbers
 in the last digit. Windows move by up to 0.3 µs, which is enough to change how
 they round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.38 and
-167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10) and 215.26 and 215.53 for the
+167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10 with both searches at 1e-6) and 215.26 and 215.53 for the
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
 pA, and the passive-step peak (`passive_step`'s default −2 pA step) is 4.8690
@@ -916,9 +954,10 @@ node 6 at −60 and −58 mV (1.7 /ms at node 6, 38 at node 13, 57 at node 45). 
 −0.0033 /ms, and the least unstable rest found, node 32 at −65 mV, at +0.0088 /ms.
 Exact mode starts exactly on that fixed
 point and can hold it, and native falls off it, sometimes before any input
-arrives: with no input at node 13 at −58 mV, exact stays at −58 mV and native is
-at −71.7 mV by 15 ms, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in
-exact mode and never rises in native. Neither is a resting cell's response, so
+arrives: with no input at node 13 at −58 mV, exact stays at −58 mV, while
+native can fall off it: on Windows it is at −71.7 mV by 15 ms, on Linux it
+stays, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in exact mode
+and never rises in native. Neither is a resting cell's response, so
 `two_cpt` issues `UnstableRestWarning` in every mode, as `multi.membrane` does
 for a rest it rebalances. A function that takes a `Two` warns for each of its
 runs, and one that takes a `Multi` once a call, at the line that calls it. The
@@ -1613,7 +1652,7 @@ Values are for the Python port.
 |---|---|---|
 | EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
 | Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
-| Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, which settles at −68.13 mV where the conductances differ a little (`measure.passive_step`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_step`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
 | Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |

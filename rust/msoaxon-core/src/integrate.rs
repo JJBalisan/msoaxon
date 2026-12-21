@@ -261,6 +261,9 @@ pub fn nan_max(a: f64, b: f64) -> f64 {
 /// A failed run: the failing segment's bounds and the error.
 pub type RunError = (f64, f64, CoreError);
 
+/// The error of a run that its caller stopped ([`Integrator::with_stop`]).
+pub const STOPPED: &str = "stopped by the caller";
+
 fn err(e: impl Into<DiffsolError>) -> CoreError {
     CoreError(format!("diffsol: {}", e.into()))
 }
@@ -836,6 +839,23 @@ impl TreeLu {
 /// segment of every run that uses it.
 pub struct Integrator<R: Model = MultiRhs> {
     problem: OdeSolverProblem<Eqn<R>>,
+    /// Asked before every step: "should this run stop?"
+    stop: fn() -> bool,
+}
+
+/// Puts an integrator's right-hand side back on drop, so on every early
+/// exit, unless `before` is taken.
+struct Undo<'a, R: Model> {
+    it: &'a mut Integrator<R>,
+    before: Option<R>,
+}
+
+impl<R: Model> Drop for Undo<'_, R> {
+    fn drop(&mut self) {
+        if let Some(before) = self.before.take() {
+            self.it.problem.eqn.rhs = before;
+        }
+    }
 }
 
 impl<R: Model> Integrator<R> {
@@ -880,7 +900,31 @@ impl<R: Model> Integrator<R> {
             .h0(H0)
             .build_from_eqn(eqn)
             .map_err(err)?;
-        Ok(Self { problem })
+        Ok(Self {
+            problem,
+            stop: || false,
+        })
+    }
+
+    /// The same integrator with `stop` asked before every step of every run:
+    /// once it says yes, the run fails with [`STOPPED`], and so does the
+    /// search or the trials it is part of, whose changes to the stimulus are
+    /// undone. It has to be cheap: a step takes microseconds.
+    pub fn with_stop(mut self, stop: fn() -> bool) -> Self {
+        self.stop = stop;
+        self
+    }
+
+    /// `f`, which may change the stimulus between runs: if it fails, is
+    /// stopped or panics, the stimulus is what it was before (#349). Every
+    /// method that sets an amplitude, onsets or events for its runs is one
+    /// such call; all else a run sets, the next run sets anew.
+    fn or_undo<T, E>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let before = Some(self.problem.eqn.rhs.clone());
+        let mut undo = Undo { it: self, before };
+        let out = f(undo.it)?;
+        undo.before = None;
+        Ok(out)
     }
 
     /// Holds the run's first `n` events at their peaks for the searches'
@@ -1006,6 +1050,9 @@ impl<R: Model> Integrator<R> {
         // whether the last step had a root that did not end the run
         let mut skipped = false;
         loop {
+            if (self.stop)() {
+                return Err(CoreError(STOPPED.into()));
+            }
             if let Some(c) = cap {
                 // the next step is h * factor with factor <= the growth
                 // bound; lowering the dead zone's floor with it lets the
@@ -1183,12 +1230,14 @@ impl<R: Model> Integrator<R> {
     ) -> Result<f64, SearchError<RunError>> {
         let factor = events.spike.expect("a search stops on spikes").factor;
         let whole = (edges[0], edges[edges.len() - 1]);
-        let respond = |x: f64| {
-            let rhs = &mut self.problem.eqn.rhs;
-            rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
-            self.respond(y0, edges, tols, events, prefix_peak)
-        };
-        searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
+        self.or_undo(|it| {
+            let respond = |x: f64| {
+                let rhs = &mut it.problem.eqn.rhs;
+                rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
+                it.respond(y0, edges, tols, events, prefix_peak)
+            };
+            searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
+        })
     }
 
     /// `searches::halving` over this model's runs, BinarySearch.m's search
@@ -1206,12 +1255,14 @@ impl<R: Model> Integrator<R> {
         (max_i, zoom): (f64, f64),
     ) -> Result<f64, SearchError<RunError>> {
         let whole = (edges[0], edges[edges.len() - 1]);
-        let fires = |x: f64| {
-            let rhs = &mut self.problem.eqn.rhs;
-            rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
-            Ok(self.respond(y0, edges, tols, events, f64::NEG_INFINITY)?.0)
-        };
-        searches::halving(fires, max_i, zoom)
+        self.or_undo(|it| {
+            let fires = |x: f64| {
+                let rhs = &mut it.problem.eqn.rhs;
+                rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
+                Ok(it.respond(y0, edges, tols, events, f64::NEG_INFINITY)?.0)
+            };
+            searches::halving(fires, max_i, zoom)
+        })
     }
 
     /// [`respond`](Self::respond) for an EPSG pair with its onsets moved to
@@ -1281,18 +1332,20 @@ impl<R: Model> Integrator<R> {
         prefix_peak: f64,
         (max_delay, delay_tol): (f64, f64),
     ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
-        let mut respond = |d: f64| {
-            let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
-            let found = self.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak);
-            found.map(|(spiked, peak, _)| (spiked, peak))
-        };
-        let (spiked, peak) = respond(max_delay)?;
-        if spiked {
-            return Ok(None);
-        }
-        let tol = |_, _| Ok(delay_tol);
-        let pts = [(max_delay, peak)];
-        searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
+        self.or_undo(|it| {
+            let mut respond = |d: f64| {
+                let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
+                let found = it.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak);
+                found.map(|(spiked, peak, _)| (spiked, peak))
+            };
+            let (spiked, peak) = respond(max_delay)?;
+            if spiked {
+                return Ok(None);
+            }
+            let tol = |_, _| Ok(delay_tol);
+            let pts = [(max_delay, peak)];
+            searches::crossing(respond, max_delay, 0.0, tol, spike.factor, &pts, false).map(Some)
+        })
     }
 
     /// One `_dispatch.spikes` run of an "Events" stimulus with `table`'s
@@ -1305,7 +1358,7 @@ impl<R: Model> Integrator<R> {
     ///
     /// On failure, returns the failing segment's bounds with the error (a
     /// table `set_events` rejects, over the whole run).
-    pub fn event_trial(
+    fn event_trial(
         &mut self,
         table: &EventTable,
         y0: &[f64],
@@ -1343,6 +1396,26 @@ impl<R: Model> Integrator<R> {
         Ok((spiked, run.t[run.t.len() - 1]))
     }
 
+    /// `event_trial` per table, in one call: each trial's (spiked, t_last),
+    /// or the first failure.
+    #[allow(clippy::too_many_arguments)]
+    pub fn event_trials(
+        &mut self,
+        tables: impl IntoIterator<Item = EventTable>,
+        y0: &[f64],
+        t_end: f64,
+        tols: (f64, f64, f64),
+        stops: (Spike, bool),
+        mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
+    ) -> Result<Vec<(bool, f64)>, RunError> {
+        self.or_undo(|it| {
+            tables
+                .into_iter()
+                .map(|table| it.event_trial(&table, y0, t_end, tols, stops, &mut prefix))
+                .collect()
+        })
+    }
+
     /// `coincidence.probability_trials`' EPSG-pair trials, all in Rust: per
     /// (amp, t1, t2), `Model::set_amp` and [`pair_respond`](Self::pair_respond)
     /// at start = min(t1, t2), stop = start + (max(t1, t2) - start), as
@@ -1363,26 +1436,28 @@ impl<R: Model> Integrator<R> {
         trials: &[(f64, f64, f64)],
         mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
-        let mut out = Vec::with_capacity(trials.len());
-        for &(amp, t1, t2) in trials {
-            // Python's min and max: t1 unless t2 is strictly beyond it
-            let first = if t2 < t1 { t2 } else { t1 };
-            let second = if t2 > t1 { t2 } else { t1 };
-            let (start, stop) = (first, first + (second - first));
-            let rhs = &mut self.problem.eqn.rhs;
-            rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
-            let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
-            let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
-                (cuts[0], prefix(cuts[0])?)
-            } else {
-                (0.0, y0.to_vec())
-            };
-            let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
-            let (spiked, _, t_last) =
-                self.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
-            out.push((spiked, t_last));
-        }
-        Ok(out)
+        self.or_undo(|it| {
+            let mut out = Vec::with_capacity(trials.len());
+            for &(amp, t1, t2) in trials {
+                // Python's min and max: t1 unless t2 is strictly beyond it
+                let first = if t2 < t1 { t2 } else { t1 };
+                let second = if t2 > t1 { t2 } else { t1 };
+                let (start, stop) = (first, first + (second - first));
+                let rhs = &mut it.problem.eqn.rhs;
+                rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
+                let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+                let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+                    (cuts[0], prefix(cuts[0])?)
+                } else {
+                    (0.0, y0.to_vec())
+                };
+                let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
+                let (spiked, _, t_last) =
+                    it.pair_respond(&y, (t0, t_end), tols, stops, pair, ninf)?;
+                out.push((spiked, t_last));
+            }
+            Ok(out)
+        })
     }
 }
 
@@ -1616,6 +1691,146 @@ mod tests {
             .unwrap_err();
         assert_eq!((a, b), (1.0, 1.0));
         assert!(e.0.starts_with("need t0 < t1"), "{}", e.0);
+    }
+
+    #[test]
+    fn a_stopped_run_fails_and_the_next_one_is_whole() {
+        use std::cell::Cell;
+        thread_local!(static LEFT: Cell<u32> = const { Cell::new(0) });
+        fn stop() -> bool {
+            LEFT.set(LEFT.get().saturating_sub(1));
+            LEFT.get() == 0
+        }
+        let mut it = Integrator::new(model()).unwrap().with_stop(stop);
+        let y0 = state();
+        let (edges, ev) = ([0.0, 5.0, 10.0], Events::default());
+        let mut run = |left| {
+            LEFT.set(left);
+            it.run_segments(&y0, &edges, 1e-6, 1e-8, 0.5, H0, &ev)
+        };
+        let whole = run(u32::MAX).unwrap();
+        assert_eq!(run(3), Err((0.0, 5.0, CoreError(STOPPED.into()))));
+        let last = whole.t.len() as u32 - 1; // one step per row but the first
+        assert_eq!(run(last), Err((5.0, 10.0, CoreError(STOPPED.into()))));
+        assert_eq!(run(last + 1).unwrap(), whole);
+    }
+
+    #[test]
+    fn a_stopped_or_failed_call_leaves_the_stimulus_as_it_was() {
+        use std::cell::Cell;
+        thread_local!(static LEFT: Cell<u32> = const { Cell::new(u32::MAX) });
+        fn stop() -> bool {
+            LEFT.set(LEFT.get() - 1);
+            LEFT.get() == 0
+        }
+        type Call<'a> = &'a dyn Fn(&mut Integrator, bool) -> bool;
+        let (y0, t_end, tols) = (state(), 8.0, (1e-6, 1e-6, 1.0));
+        let spike = Spike {
+            axon_col: 10,
+            factor: 1e3, // no run spikes
+        };
+        let ev = Events {
+            spike: Some(spike),
+            settled: None,
+        };
+        let edges = [0.0, t_end, t_end]; // the last segment fails
+        let (pair, low) = ((0.2, 0.2), f64::NEG_INFINITY);
+        let refused = |b: f64| Err((0.0, b, CoreError("busy".into())));
+        // each method, with an error after its first change if asked to fail
+        let smallest: Call = &|it, fail| {
+            let search = (7.0, 1e3, 0.5, 1.25);
+            it.smallest_crossing(&y0, &edges[..2 + usize::from(fail)], tols, &ev, low, search)
+                .is_err()
+        };
+        let halving: Call = &|it, fail| {
+            it.halving(&y0, &edges[..2 + usize::from(fail)], tols, &ev, (7.0, 0.5))
+                .is_err()
+        };
+        let delay: Call = &|it, fail| {
+            let t0 = if fail { 4.0 } else { 5.0 }; // 4: not the pair's prefix
+            let (stops, pair) = ((spike, false), (5.0, pair));
+            it.delay_crossing(&y0, (t0, t_end), tols, stops, pair, low, (0.5, 0.1))
+                .is_err()
+        };
+        let pairs: Call = &|it, fail| {
+            // the second trial's prefix is refused
+            let prefix = |b| {
+                if fail && b > 6.5 {
+                    refused(b)
+                } else {
+                    Ok(y0.clone())
+                }
+            };
+            let trials = [(7.0, 6.0, 6.5), (9.0, 7.0, 7.5)];
+            it.pair_trials(&y0, t_end, tols, (spike, true), pair, &trials, prefix)
+                .is_err()
+        };
+        let one = |t: f64, k: i64| {
+            let mut table = events_table();
+            (table.t, table.k) = (vec![t, t, t], vec![k, 0, 30]);
+            table
+        };
+        let refusing: Call = &|it, fail| {
+            let prefix = |b| {
+                if fail && b > 6.5 {
+                    refused(b)
+                } else {
+                    Ok(y0.clone())
+                }
+            };
+            let tables = [one(6.0, 2), one(7.0, 2)];
+            it.event_trials(tables, &y0, t_end, tols, (spike, true), prefix)
+                .is_err()
+        };
+        let bad_table: Call = &|it, fail| {
+            let tables = [one(6.0, 2), one(7.0, if fail { 45 } else { 2 })];
+            it.event_trials(tables, &y0, t_end, tols, (spike, true), |_| Ok(y0.clone()))
+                .is_err()
+        };
+        let built = |rhs: MultiRhs, held: bool| {
+            let mut it = Integrator::new(rhs).unwrap().with_stop(stop);
+            if held {
+                it.hold_events(1).unwrap();
+            }
+            it
+        };
+        // the next run, and one at another amplitude (which reads the held)
+        let next = |it: &mut Integrator| {
+            LEFT.set(u32::MAX);
+            let first = run(it, &y0, t_end, 1.0, &Events::default());
+            it.problem.eqn.rhs.set_amp(2.5).unwrap();
+            (first, run(it, &y0, t_end, 1.0, &Events::default()))
+        };
+        for (name, call, rhs, held) in [
+            ("smallest_crossing", smallest, step_model(1.0), false),
+            ("halving", halving, step_model(1.0), false),
+            ("delay_crossing", delay, pair_model(1.0), false),
+            ("pair_trials", pairs, pair_model(1.0), false),
+            ("event_trials, refused", refusing, events_model(3.0), true),
+            (
+                "event_trials, bad table",
+                bad_table,
+                events_model(3.0),
+                true,
+            ),
+        ] {
+            let want = next(&mut built(rhs.clone(), held));
+            let mut it = built(rhs.clone(), held);
+            LEFT.set(u32::MAX);
+            assert!(!call(&mut it, false), "{name}");
+            let asked = u32::MAX - LEFT.get();
+            assert!(next(&mut it) != want, "{name}: changes nothing");
+            for left in [1, asked / 2, asked] {
+                let mut it = built(rhs.clone(), held);
+                LEFT.set(left);
+                assert!(call(&mut it, false), "{name}: not stopped at {left}");
+                assert!(next(&mut it) == want, "{name}: stopped at {left}");
+            }
+            let mut it = built(rhs, held);
+            LEFT.set(u32::MAX);
+            assert!(call(&mut it, true), "{name}: no error");
+            assert!(next(&mut it) == want, "{name}: failed");
+        }
     }
 
     #[test]

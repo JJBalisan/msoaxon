@@ -3,7 +3,7 @@ name = "msoaxon"
 version = "1.15.0.dev0"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "matplotlib", "threadpoolctl"]
+dependencies = ["numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0"]
 license-files = ["LICENSE"]
 classifiers = [
   "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
@@ -27,6 +27,10 @@ neuroml = [
   "ziglang>=0.14 ; sys_platform == 'win32'",
 ]
 
+# the website (docs/, #324): `uv sync --group docs`, then
+# `uv run sphinx-build -W --keep-going -b html docs docs/_build/html`
+docs = ["sphinx", "myst-parser", "furo"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -34,7 +38,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["msoaxon"]
 
-# The source package: no MATLAB files, prototypes, crate or workflows. Hatchling
+# The source package: no 2019 MATLAB files, prototypes, crate or workflows. Hatchling
 # adds pyproject.toml, the licence and .gitignore itself. By kind of file, so
 # that a local one is not packed; the sdist job of wheels.yml compares the list
 # with git's.
@@ -44,6 +48,9 @@ include = [
   "/msoaxon/data/*.json",
   "/msoaxon/msoaxon.mplstyle",
   "/scripts/*.py",
+  "/scripts/compare_matlab/*.py",
+  "/scripts/compare_matlab/*.m",
+  "/scripts/compare_matlab/cases.json",
   "/tests/**/*.py",
   "/tests/**/*.json",
   "/README.md",

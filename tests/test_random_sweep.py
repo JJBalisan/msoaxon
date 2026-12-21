@@ -98,6 +98,46 @@ def test_a_run_that_fails_is_reported_and_the_mode_put_back(rs, monkeypatch):
     assert found["failed"][0]["error"] == "native: Step size is too small"
 
 
+def _nan_between(times, t, x):
+    """One soma sample that no comparison time is interpolated from."""
+    i = np.searchsorted(t, times)
+    free = set(range(1, len(t) - 1)) - set(i) - set(i - 1)
+    x[min(free, key=lambda k: abs(t[k] - 8)), 0] = np.nan
+    return t, x
+
+
+def _cut_off(times, t, x):
+    """np.interp holds the last voltage for the times after it."""
+    return t[t < 12], x[t < 12]
+
+
+@pytest.mark.parametrize(
+    ("damage", "error"),
+    [(_nan_between, "missing"), (_cut_off, "does not cover")],
+)
+def test_a_native_trace_with_a_gap_fails_the_sweep(
+    rs, tmp_path, monkeypatch, damage, error
+):
+    """Both passed: the check came after the interpolation."""
+    real = rs.msoaxon.run
+    times = rs.golden().TIMES
+
+    def run(cell, *args, **kw):
+        t, x = (np.array(a) for a in real(cell, *args, **kw))
+        native = os.environ[_fast.MODE_ENV] == "native"
+        # a run that is repeated at FINE is whole there
+        return damage(times, t, x) if native and cell.tol != rs.FINE else (t, x)
+
+    monkeypatch.setattr(rs.msoaxon, "run", run)
+    status, found = _main(rs, tmp_path, "--runs", "2")
+    assert status == 1
+    assert found["stable"] == 0
+    assert len(found["failed"]) == 2
+    for x in found["failed"]:
+        assert x["error"].startswith("native: the trace")
+        assert error in x["error"]
+
+
 def test_a_fallback_to_exact_mode_is_an_error(rs, monkeypatch):
     """It would compare exact mode with itself and find no difference."""
     monkeypatch.setattr(_fast, "_ext", None)

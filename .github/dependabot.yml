@@ -1,0 +1,55 @@
+# Dependabot (#341): one pull request a week for each of the three kinds of
+# dependency, so that it adds three at most. Every update of a kind is in the
+# same pull request (`groups`), so a pull request is never one dependency; the
+# CI of that pull request is the check. A security update is neither grouped
+# nor delayed by this file.
+version: 2
+updates:
+  # the pinned `uses:` of the workflows: it moves the commit and the
+  # version in the comment after it together
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # a release waits a week before it is proposed (zizmor asks for 7 days)
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # the crate (rust/, with msoaxon-core, one Cargo.lock)
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: weekly
+      day: monday
+    # a release waits a week before it is proposed (zizmor asks for 7 days)
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore:
+      # Both stay at the exact version of Cargo.toml (#110): the fast mode is
+      # tested bit for bit against the numpy reference, and the two crates
+      # have to match each other. Bump them by hand, with the reference tests.
+      - dependency-name: diffsol
+      - dependency-name: diffsol-la
+
+  # Python: uv.lock. `lockfile-only`: the lowest versions in pyproject.toml are
+  # the oldest that the tests pass with (the weekly run of `oldest` in
+  # dependencies.yml proves it), so Dependabot must not raise them.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # a release waits a week before it is proposed (zizmor asks for 7 days)
+    cooldown:
+      default-days: 7
+    versioning-strategy: lockfile-only
+    groups:
+      python:
+        patterns: ["*"]
