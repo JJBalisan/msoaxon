@@ -42,7 +42,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NamedTuple
 
-from msoaxon import Multi, Two, _fast, coincidence, models, somatic, two
+from msoaxon import Multi, Two, _checks, coincidence, models, somatic, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -1030,7 +1030,7 @@ def main(argv: list[str] | None = None) -> None:
         "--reuse", action="store_true", help="compare what --out-dir holds"
     )
     a = ap.parse_args(argv)
-    _fast.check_environment()  # else every script fails, one by one
+    _checks.check_environment()  # else every script fails, one by one
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
