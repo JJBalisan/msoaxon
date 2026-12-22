@@ -545,7 +545,7 @@ def same_half_width(delays, thresholds, margin):
     message = refused(delays, thresholds, margin)
     if message:
         with pytest.raises(ValueError, match=f"^{message}"):
-            coincidence.threshold_curve_width(delays, thresholds, margin)
+            coincidence._half_width(delays, thresholds, margin)
         return None
     delays, thresholds = (
         np.asarray(delays, float),
@@ -555,9 +555,9 @@ def same_half_width(delays, thresholds, margin):
         want = numpys_half_width(delays, thresholds, margin)
     except ValueError as e:
         with pytest.raises(ValueError, match=f"^{re.escape(str(e))}$"):
-            coincidence.threshold_curve_width(delays, thresholds, margin)
+            coincidence._half_width(delays, thresholds, margin)
         return None
-    got = coincidence.threshold_curve_width(delays, thresholds, margin)
+    got = coincidence._half_width(delays, thresholds, margin)
     if FUSES_ALIKE or np.isnan(want):
         assert np.float64(got).tobytes() == np.float64(want).tobytes()
     else:

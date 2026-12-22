@@ -717,6 +717,28 @@ def _half_width(
     return np.nan if np.isinf(around).any() else 2 * d
 
 
+def _check_zero_based(delays: Any, thresholds: Any) -> None:
+    """Raises ValueError unless a threshold curve starts at delay 0.
+
+    threshold_curve_width reads its first threshold as the coincident one
+    and doubles the crossing delay, so a curve that starts later gives the
+    width of another curve, and a negative threshold has no meaning. A
+    nan (nothing found) and an infinite threshold pass. A curve that is
+    empty or has another shape is refused first, as _half_width does.
+    """
+    _checks.check_all_finite("delays", delays)
+    _checks.check_curve("delays", delays, "thresholds", thresholds)
+    first = np.asarray(delays, float)
+    if first.ndim == 1 and first[0] != 0:
+        raise ValueError(
+            f"delays must start at 0, got {float(first[0])!r}: the first "
+            "threshold is the coincident one"
+        )
+    below = np.asarray(thresholds, float)
+    if (np.isfinite(below) & (below < 0)).any():
+        raise ValueError("thresholds must not be negative")
+
+
 def _check_max_delay(max_delay: float) -> None:
     """Raises ValueError unless max_delay is finite and >= 0.
 
@@ -1859,10 +1881,13 @@ def threshold_curve_width(
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
             threshold has no crossing on the rising curve), a delay is
-            not finite, delays is empty or falls anywhere, or thresholds
-            is not one value per delay. Thresholds and margin may be inf.
+            not finite, delays is empty, falls anywhere or does not start
+            at 0, or thresholds is not one value per delay or has a
+            negative one. Thresholds and margin may be inf, and a
+            threshold nan (a delay where nothing was found).
     """
     _checks.check_environment()
+    _check_zero_based(delays, thresholds)
     return _half_width(delays, thresholds, margin)
 
 
