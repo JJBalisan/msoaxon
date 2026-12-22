@@ -707,6 +707,8 @@ def _window(
             max_delay,
             events=source,
             criterion=criterion,
+            # a Relative criterion's spike: the pair at the sites (#323)
+            site=(_pair_stim(input_node2), input_node, input_node2),
         )
         return edges.width, edges.th0
     if threshold0 is None:
@@ -884,8 +886,13 @@ def _window_edges(
     *,
     events: synaptic.EventsLike,
     criterion: Criterion = FACTOR,
+    site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
 ) -> WindowEdges:
-    """coincidence_window_edges's body, on a resolved cell."""
+    """coincidence_window_edges's body, on a resolved cell.
+
+    `site` is (stim, input_node, input_node2) of the pair whose spike a
+    Relative criterion is measured against.
+    """
     model, v0, node, model_kw = cell
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
@@ -900,8 +907,14 @@ def _window_edges(
     source = _source(events)
     _check_source(source)
     model_kw = model_kw or {}
+    stim, input_node, input_node2 = site
     factor = _resolve_criterion(
-        criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
+        criterion,
+        models._Resolved(model, v0, node, model_kw),
+        epsg_tau,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
     )
     best, th0 = reference or _best_delay(
         models._Resolved(model, v0, node, model_kw),
@@ -961,12 +974,21 @@ def _trial_spikes(
     executor: futures.Executor | None = None,
     *,
     criterion: Criterion = FACTOR,
+    site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
 ) -> np.ndarray:
-    """spiking_trials's body, on a resolved cell."""
+    """spiking_trials's body, on a resolved cell.
+
+    `site` as in _window_edges.
+    """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
+    stim, input_node, input_node2 = site
     factor = _resolve_criterion(
-        criterion, models._Resolved(model, v0, node, model_kw)
+        criterion,
+        models._Resolved(model, v0, node, model_kw),
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
     )
     lists = [tuple(ev) for ev in event_lists]
     tasks = [
@@ -1085,6 +1107,7 @@ def _probability_trials(
             workers,
             executor,
             criterion,
+            (_pair_stim(input_node2), input_node, input_node2),
         )
     site = (stim, input_node, input_node2)
     factor = _resolve_criterion(
@@ -1127,8 +1150,9 @@ def _probability_events(
     workers: int | None,
     executor: futures.Executor | None,
     criterion: Criterion,
+    site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
 ) -> np.ndarray:
-    """Does spike_probability for an event source."""
+    """Does spike_probability for an event source; site: see _window_edges."""
     rng = np.random.default_rng(seed)
     trials = []
     for d in delays:
@@ -1163,6 +1187,7 @@ def _probability_events(
         workers,
         executor,
         criterion=criterion,
+        site=site,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
 
@@ -1779,7 +1804,9 @@ def coincidence_window(
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()). A given
-            threshold0 must have been found with the same one.
+            threshold0 must have been found with the same one. A Relative
+            one's spike is the pair's at input_node and input_node2, with
+            dt_inh or inh too.
         events: An event source (see coincident_threshold()) to measure instead
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
@@ -2217,7 +2244,8 @@ def spike_probability(
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()), resolved
-            here once rather than in every worker.
+            here once rather than in every worker. A Relative one's spike is
+            the pair's at input_node and input_node2, with dt_inh or inh too.
         events: An event source or tuple (see coincident_threshold()), or None.
         dt_inh: The IPSG onset relative to the pair's first EPSG [ms]
             (see coincidence_window()).
