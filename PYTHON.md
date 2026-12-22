@@ -2589,6 +2589,8 @@ AIS in every geometry on this page:
 | AIS 24, internodes 50 µm | 0.42 | 107 | 36% | 23% | 13% | 175 | 9% | 6% | 2% |
 | AIS 24, internodes 150 µm | 0.79 | 89 | 7% | 7% | 0% | 169 | 1% | 1% | 0% |
 
+In the 0.8 µm row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and the row then reads 37% and 25% in place of 35% and 24%.
+
 By Lehnert et al.'s detector:
 
 | Geometry | Node to node (µs) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
@@ -2640,6 +2642,8 @@ sustained input:
 | 1.5 | 32% | 18% | 14% | 10% | 9% | 2% | 43% | 13% |
 | 1.67 (L/d 60) | 40% | 26% | 14% | 12% | 10% | 2% | 45% | 13% |
 
+In the 0.8 row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and this repository's weak share then reads 37% in place of 35%.
+
 How far to trust the shares:
 
 - **The input is held fixed here, not the firing.** Lehnert et al. compare
@@ -2678,6 +2682,8 @@ How far to trust the shares:
 | L/d 120 by length | 34% | 34% | 27% |
 | L/d 60 by diameter | 21% | 21% | 18% |
 | L/d 120 by diameter | 24% | 24% | 16% |
+
+In the 0.8 µm row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and the 0.222 ms column then reads 25% in place of 24%.
 
 - **With a 14 µm AIS and 50 µm internodes the detectors disagree**: at the default
   drive theirs puts 74% at node 1 or 2 and this repository's 25%, and only 39 of 164

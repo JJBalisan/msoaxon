@@ -14,6 +14,9 @@ behind the tables and reads the numbers PYTHON.md prints. It fails if
 - benchmark_search.py --check finds a decision that the settled stop changes.
 nightly.yml runs it.
 
+One spike has two answers (ONE_SPIKE): the check takes the printed numbers or
+the alternative ones, all five together, and says when it took the alternative.
+
 It lists as well every number within tolerance that would print differently
 now. KNOWN holds the numbers outside their tolerance that are understood, each
 for one printed value and a narrow band of computed ones.
@@ -75,6 +78,42 @@ class Known(NamedTuple):
 
 # (table, row, number), counted from 1; none now
 KNOWN: dict[tuple[str, int, int], Known] = {}
+
+
+class OneSpike(NamedTuple):
+    """A spike that some computers place elsewhere than the printed tables do.
+
+    The numbers, and the count, are accepted as printed or as the alternative:
+    every one of them on the same side, else none.
+    """
+
+    what: str
+    why: str
+    numbers: dict[tuple[str, int, int], float]  # (table, row, number): value
+    count_key: str  # in counts()
+    count: Any  # what counts() gives for the alternative
+
+
+# "axon geometry, lehnert, diameter 0.8 um": the weak drive's 79 spikes, seed
+# 2, t = 52.789 ms, gE 6.5e6. Its steepest rise is first in the AIS (printed)
+# or at node 1 or 2 (19 of 79 spikes there become 20, so 24% becomes 25% and,
+# as a sum, 35% becomes 37%). Changing the drive by 1e-14 to 7e-7 flips this
+# spike and no other; the same commit gave both on three tries on GitHub's
+# runners: the machine decides, where the solver's steps fall (#318, JJ's
+# decision A).
+ONE_SPIKE = OneSpike(
+    what="diameter 0.8 um, gE 6.5e6, seed 2, t = 52.789 ms",
+    why="its steepest rise is first in the AIS or at node 1 or 2, which "
+    "differs between computers",
+    numbers={
+        ("axon geometry, Lehnert, sites", 11, 3): 37,
+        ("axon geometry, Lehnert, sites", 11, 4): 25,
+        ("axon diameter", 4, 7): 37,
+        ("detector margin", 11, 2): 25,
+    },
+    count_key="axon_geometry, lehnert, diameter 0.8 um, sites",
+    count=[[79, 20, 9], [164, 15, 1]],
+)
 
 # The spike counts at fixed seeds that exact mode gave; the file says when.
 # They must be equal: "the rule is not loosened" (N3a, JJ's first ruling).
@@ -315,6 +354,19 @@ def counts(r: Results) -> dict[str, Any]:
     out["inhibition_window, noisy_check"] = inhibition_counts(
         r["inhibition_window"]["noisy_check"]
     )
+    out |= site_counts(r)
+    out["axon_geometry, myelin"] = [
+        x["sustained"] for x in r["axon_geometry"]["myelin"]["points"]
+    ]
+    return out
+
+
+SHARES = ("distal", "other")
+
+
+def site_counts(r: Results) -> dict[str, Any]:
+    """The spike counts and sites of the axon geometry runs."""
+    out: dict[str, Any] = {}
     for run in ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7"):
         for section in ("lehnert", "ld"):
             for x in r[run][section]:
@@ -323,13 +375,7 @@ def counts(r: Results) -> dict[str, Any]:
                         [d["n"], *(whole(d["n"] * d[k]) for k in SHARES)]
                         for d in x[detector]
                     ]
-    out["axon_geometry, myelin"] = [
-        x["sustained"] for x in r["axon_geometry"]["myelin"]["points"]
-    ]
     return out
-
-
-SHARES = ("distal", "other")
 
 
 def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
@@ -907,6 +953,7 @@ class Finding(NamedTuple):
     where: tuple[str, int, int]
     text: str
     outside: bool  # beyond the tolerance, and not KNOWN
+    shown: float | None = None  # the computed number, as the page would print
 
 
 Term = tuple[Printed | None, Value]  # what is printed, and what is computed
@@ -998,8 +1045,62 @@ def compare(
         for j, term in enumerate(terms, 1):
             where = (table.name, i, j)
             if found := judge(term, terms[: j - 1], KNOWN.get(where)):
-                findings.append(Finding(where, *found))
+                new, old = term[1][0], term[0]
+                shown = None
+                if old is not None and new is not None and math.isfinite(new):
+                    shown = float(f"{new:.{old.digits}f}")
+                findings.append(Finding(where, *found, shown))
     return count, findings
+
+
+def one_spike_side(
+    findings: list[Finding], now: dict[str, Any], exact: dict[str, Any]
+) -> str | None:
+    """Which side of ONE_SPIKE the run is on.
+
+    Args:
+        findings: Those of every table.
+        now: counts() of the run.
+        exact: The counts that the page was made from.
+
+    Returns:
+        "printed" if all of its numbers and its count are as printed,
+        "alternative" if all are the alternative's, else None: a mix, or a
+        value that is neither.
+    """
+    found = {f.where: f for f in findings}
+    sides = set()
+    for where, alternative in ONE_SPIKE.numbers.items():
+        if (f := found.get(where)) is None:
+            sides.add("printed")
+        elif f.shown == alternative:
+            sides.add("alternative")
+        else:
+            return None
+    key = ONE_SPIKE.count_key
+    if now.get(key) == exact.get(key):
+        sides.add("printed")
+    elif now.get(key) == ONE_SPIKE.count:
+        sides.add("alternative")
+    else:
+        return None
+    return sides.pop() if len(sides) == 1 else None
+
+
+def take_one_spike(
+    findings: list[Finding], changed: list[str]
+) -> tuple[list[Finding], list[str]]:
+    """Returns findings and changed counts without the alternative's own."""
+    note = ": the one-spike alternative"
+    return (
+        [
+            f._replace(text=f.text + note, outside=False)
+            if f.where in ONE_SPIKE.numbers
+            else f
+            for f in findings
+        ],
+        [c for c in changed if not c.startswith(f"{ONE_SPIKE.count_key}: ")],
+    )
 
 
 def flipped(results: Results) -> int:
@@ -1042,13 +1143,35 @@ def main(argv: list[str] | None = None) -> None:
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
-    changed = changed_counts(counts(results), exact)
-    for line in changed:
-        print(f"a spike count changed: {line}")
-    bad = len(changed)
+    now = counts(results)
+    changed = changed_counts(now, exact)
+    compared = []
     for table in TABLES:
         n, findings = compare(table, page, results)
         total += n
+        compared.append((table, n, findings))
+    every = [f for _, _, findings in compared for f in findings]
+    side = one_spike_side(every, now, exact)
+    if side == "alternative":
+        changed = take_one_spike([], changed)[1]
+        compared = [(t, n, take_one_spike(f, [])[0]) for t, n, f in compared]
+        print(
+            f"the one-spike alternative was met ({ONE_SPIKE.what}: "
+            f"{ONE_SPIKE.why}): its {len(ONE_SPIKE.numbers) + 1} numbers "
+            "are all on the other side, as a whole"
+        )
+    elif side is None and any(
+        f.where in ONE_SPIKE.numbers and f.shown == ONE_SPIKE.numbers[f.where]
+        for f in every
+    ):
+        print(
+            "the one-spike alternative is taken only as a whole, and these "
+            "numbers are not: some on each side, or another value"
+        )
+    for line in changed:
+        print(f"a spike count changed: {line}")
+    bad = len(changed)
+    for table, n, findings in compared:
         outside = [f for f in findings if f.outside]
         bad += len(outside)
         print(f"{table.name}: {n} numbers, {len(outside)} outside")
