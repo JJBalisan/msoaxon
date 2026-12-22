@@ -15,8 +15,9 @@ import zipfile
 
 import pytest
 
-pytestmark = pytest.mark.repository(".github")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+if (ROOT / "PKG-INFO").exists():  # the scripts are loaded below, before marks
+    pytest.skip("needs the repository: .github", allow_module_level=True)
 RUST = ROOT / "rust"
 DIST = "msoaxon_core-2.0.0.dist-info"
 SBOM = f"{DIST}/sboms/msoaxon-core.cyclonedx.json"

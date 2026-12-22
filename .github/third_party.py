@@ -19,6 +19,7 @@ rust/third-party/sources.toml. A licence that is not in COMPATIBLE, a crate
 without a text and a licence file that nothing accounts for are errors.
 """
 
+import difflib
 import json
 import pathlib
 import re
@@ -137,7 +138,9 @@ def read(path: pathlib.Path) -> str:
 
 def own_text(folder: pathlib.Path, licence: str) -> pathlib.Path | None:
     """Returns a crate's file with the text of the chosen licence, if any."""
-    files = [p for p in sorted(folder.iterdir()) if LICENCE_FILE.match(p.name)]
+    # by name: Windows sorts paths without their case, Linux with it
+    files = sorted(folder.iterdir(), key=lambda p: p.name)
+    files = [p for p in files if LICENCE_FILE.match(p.name)]
     word = licence.split("-", maxsplit=1)[0].lower()
     named = [p for p in files if re.search(rf"[-_.]{word}\b", p.name.lower())]
     whole = [p for p in files if re.fullmatch(r"licen[cs]e", p.stem.lower())]
@@ -280,10 +283,14 @@ def main(what: str) -> None:
         NOTICE.write_text(new, encoding="utf-8", newline="\n")
     elif what != "check":
         raise ValueError(f"write or check, not {what!r}")
-    elif not NOTICE.exists() or NOTICE.read_text(encoding="utf-8") != new:
+    old = NOTICE.read_text(encoding="utf-8") if NOTICE.exists() else ""
+    if old != new:
+        lines = (old.splitlines(), new.splitlines(), NOTICE.name, "now")
+        diff = "\n".join([*difflib.unified_diff(*lines, lineterm="")][:60])
         raise ValueError(
             f"{NOTICE.name} does not fit Cargo.lock: run "
-            "`python -I .github/third_party.py write` and read the difference"
+            "`python -I .github/third_party.py write` and read the "
+            f"difference, which starts\n{diff}"
         )
 
 

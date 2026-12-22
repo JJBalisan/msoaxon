@@ -608,7 +608,7 @@ def test_the_exported_names():
 
 def test_the_package_help_has_no_removed_switch():
     assert "model=" not in msoaxon.__doc__
-    assert "passive_response(msoaxon.Two(v0=-60.0))" in msoaxon.__doc__
+    assert "passive_response(Two(v0=-60.0))" in msoaxon.__doc__
 
 
 def test_every_new_name_has_a_row():
