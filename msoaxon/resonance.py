@@ -49,6 +49,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _keywords,
     _parallel,
     _removed,
     models,
@@ -182,6 +183,7 @@ def impedance_times(
     return _times(f, settle, cycles)
 
 
+@_keywords.checked
 def soma_impedance(
     cell: models.Cell,
     f: float,
@@ -256,6 +258,7 @@ def soma_impedance(
     )
 
 
+@_keywords.checked
 def sine_threshold_current(
     cell: models.Cell,
     f: float,
@@ -399,6 +402,7 @@ def epsg_train_events(
     return _train(rate, dur, input_node)
 
 
+@_keywords.checked
 def epsg_train_threshold_conductance(
     cell: models.Cell,
     rate: float,
@@ -497,6 +501,7 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 
 
+@_keywords.checked
 def best_frequency(
     fn: Callable[..., float | complex],
     cell: models.Cell,
@@ -704,6 +709,7 @@ _GRIDS: dict[Callable[..., Any], tuple[float, ...]] = {
 }
 
 
+@_keywords.checked
 def subthreshold_resonance_scan(
     cell: models.Cell,
     *,
@@ -768,6 +774,7 @@ def subthreshold_resonance_scan(
     )
 
 
+@_keywords.checked
 def spike_resonance_scan(
     cell: models.Cell,
     *,
@@ -813,6 +820,7 @@ def spike_resonance_scan(
     )
 
 
+@_keywords.checked
 def epsg_resonance_scan(
     cell: models.Cell,
     *,

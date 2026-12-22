@@ -32,6 +32,7 @@ from msoaxon import (
     measure,
     models,
     multi,
+    resonance,
     somatic,
 )
 
@@ -323,7 +324,7 @@ def test_run_lists_the_keywords_a_run_takes(cell):
 
 def cell_functions() -> list[tuple[str, object]]:
     found = []
-    for module in (somatic, measure, initiation, coincidence):
+    for module in (somatic, measure, initiation, coincidence, resonance):
         for name, fn in vars(module).items():
             wrapped = getattr(fn, "__wrapped__", None)
             if (
@@ -338,12 +339,15 @@ def cell_functions() -> list[tuple[str, object]]:
 
 
 ALL_FUNCTIONS = cell_functions()
-# these take **, which they hand to the events code (part 5's): an unknown
-# keyword is refused further in, by another function
+# these take **, which they hand on: the events code (part 5's) and the
+# function a resonance scan runs, which refuses an unknown keyword itself
 TAKE_STARS = {
     "msoaxon.coincidence.bilateral_spike_probability",
     "msoaxon.coincidence.fibre_window",
     "msoaxon.coincidence.itd_tuning",
+    "msoaxon.resonance.subthreshold_resonance_scan",
+    "msoaxon.resonance.spike_resonance_scan",
+    "msoaxon.resonance.epsg_resonance_scan",
 }
 FUNCTIONS = [
     (n, f)
@@ -369,8 +373,11 @@ def test_every_public_function_that_takes_a_cell_is_checked():
         "msoaxon.initiation.initiation_fractions",
         "msoaxon.coincidence.coincident_threshold",
         "msoaxon.coincidence.itd_tuning",
+        "msoaxon.resonance.soma_impedance",
+        "msoaxon.resonance.sine_threshold_current",
+        "msoaxon.resonance.epsg_train_threshold_conductance",
     } <= names
-    for module in (somatic, measure, initiation, coincidence):
+    for module in (somatic, measure, initiation, coincidence, resonance):
         for name, fn in vars(module).items():
             if name[0] == "_" or not inspect.isfunction(fn):
                 continue
@@ -392,6 +399,49 @@ def test_a_function_that_takes_a_cell_lists_its_keywords(name, fn):
     names = listed(str(e))
     assert names[0] == typo[:-1]
     assert sorted(names) == sorted(wrong)
+
+
+def test_best_frequency_lists_its_keywords():
+    # it takes the function to scan first, then the cell
+    e = refused(
+        lambda: resonance.best_frequency(
+            resonance.soma_impedance, Two(), (100, 200), maximum=True, n_fin=1
+        )
+    )
+    assert type(e) is TypeError
+    assert "best_frequency() got an unexpected keyword argument 'n_fin'" in str(
+        e
+    )
+    names = listed(str(e))
+    assert names[0] == "n_fine"
+    wrapped = resonance.best_frequency.__wrapped__
+    assert sorted(names) == sorted(inspect.signature(wrapped).parameters)
+
+
+@pytest.mark.parametrize(
+    ("scan", "typo", "runs"),
+    [
+        ("subthreshold_resonance_scan", "ampp", "soma_impedance"),
+        ("spike_resonance_scan", "rel_toll", "sine_threshold_current"),
+        ("epsg_resonance_scan", "dur_", "epsg_train_threshold_conductance"),
+    ],
+)
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_scan_hands_a_wrong_keyword_to_what_it_runs(
+    scan, typo, runs, workers
+):
+    # the scan's ** goes to the function it runs, whose own call refuses it,
+    # in a worker too: that function's keywords, closest first
+    fn = getattr(resonance, scan)
+    e = refused(
+        lambda: fn(Two(), freqs=(100, 200), workers=workers, **{typo: 1})
+    )
+    assert type(e) is TypeError
+    assert f"{runs}() got an unexpected keyword argument {typo!r}" in str(e)
+    names = listed(str(e))
+    assert names[0] == typo[:-1]
+    inner = getattr(resonance, runs).__wrapped__
+    assert sorted(names) == sorted(inspect.signature(inner).parameters)
 
 
 def test_the_errors_keep_their_order(monkeypatch):
