@@ -58,7 +58,10 @@ def test_a_hillock_that_comes_with_the_membrane_warns():
 
 
 # F21: a pool worker's warning filters keep the parent's order.
-def test_a_workers_filters_keep_the_parents_order():
+def test_a_workers_filters_keep_the_parents_order(monkeypatch):
+    # worker_init() sets the first and drops the second: both are put back
+    monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", False)
+    monkeypatch.setenv("MSOAXON_MODE", "native")
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)  # behind
         warnings.simplefilter("ignore", msoaxon.UnstableRestWarning)  # in front

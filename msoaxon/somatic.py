@@ -38,11 +38,11 @@ FACTOR = _common.FACTOR  # spike = axon rises this far above soma
 CHARGING = 0.15  # ms after step onset excluded from the inflection search
 LOOKBACK = 0.5  # ms before the spike-detection time searched for the takeoff
 # Smallest d2V/dt2 at the inflection [mV/ms^2] that counts as a distinct one.
-# Set from the multi and two models' scan of step size (issue #38): the peak is
-# 0-11 up to 1.25x rheobase (concave throughout, the smooth hump), 60-66 at
-# 1.3x, 240-327 at 1.5x and 1600-1950 at 3x. 100 is passed near 1.35x (multi
-# just before it, two just after), 2.4x below the weakest published point (two,
-# 1.5x).
+# Set from the multi and two models' scan of step size (issue #38). The peak
+# (multi, two) is below 10 up to 1.25x rheobase (concave throughout, the smooth
+# hump), then 60 and 45 at 1.3x, 120 and 84 at 1.35x, 180 and 122 at 1.4x, 305
+# and 199 at 1.5x, 1902 and 1421 at 3x. 100 is passed near 1.35x, 2x below the
+# weakest published point (two, 1.5x).
 D2_MIN = 100.0
 # _sharpest() fits seven samples only if no two are closer than this times the
 # widest gap between neighbours: a closer pair turns the solver's error into a
