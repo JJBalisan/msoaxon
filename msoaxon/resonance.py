@@ -311,7 +311,7 @@ def sine_threshold_current(
     Raises:
         ValueError: If f, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
+        ValueError: If the cell fires with no input.
     """
     cell = models._enter(cell)
     cell = cell._replace(
@@ -458,7 +458,7 @@ def epsg_train_threshold_conductance(
     Raises:
         ValueError: If rate, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
+        ValueError: If the cell fires with no input.
     """
     cell = models._enter(cell)
     cell = cell._replace(
