@@ -425,8 +425,8 @@ class GNa2Calibration(NamedTuple):
 
     Attributes:
         gNa2: The calibrated axonal Na conductance [nS].
-        threshold: threshold("two", ...) at gNa2 [nS], within the
-            calibration's rel_tol of the target, relative:
+        threshold: coincident_threshold of the Two with this gNa2 [nS],
+            within the calibration's rel_tol of the target, relative:
             calibrated_gna2 checks this and raises rather than return a
             threshold further off (where the threshold jumps across the
             target, Brent's method converges onto the jump).

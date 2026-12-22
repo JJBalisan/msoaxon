@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _deprecate, _parallel, models
+from msoaxon import _checks, _parallel, models
 
 
 def _row(
@@ -85,7 +85,7 @@ def batch(
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
-    if _deprecate.internal(getattr(quantity, "__module__", None) or ""):
+    if _checks.internal(getattr(quantity, "__module__", None) or ""):
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)
     sig = inspect.signature(quantity)

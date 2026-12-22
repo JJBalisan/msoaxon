@@ -1,9 +1,10 @@
-"""The website's reference has every public name and no deprecated one (#324).
+"""The website's reference has every public name and no removed one (#324).
 
 docs/_ext/public_api.py takes the list from the package: what msoaxon exports
-and what the analysis modules define, less the old names that 2.0.0 removes.
-These tests fail when a new name or module needs a decision, and (with
-DOCS_HTML set to a built site) when the built reference lacks a name.
+and what the analysis modules define. No docstring of it points at a name
+2.0.0 removed (removed_names.GONE). These tests fail when a new name or
+module needs a decision, and (with DOCS_HTML set to a built site) when the
+built reference lacks a name.
 """
 
 import importlib
@@ -15,9 +16,9 @@ import pkgutil
 import re
 
 import pytest
+from removed_names import GONE
 
 import msoaxon
-from msoaxon._deprecate import RENAMED
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -39,25 +40,16 @@ def listed(api):
     return {(path, name) for path in api.sections() for name in api.names(path)}
 
 
-def test_every_exported_name_is_listed_or_deprecated(api):
+def test_every_exported_name_is_listed(api):
     where = {name for _, name in listed(api)}
     for name in msoaxon.__all__:
-        obj = getattr(msoaxon, name)
-        module = getattr(obj, "__module__", "").removeprefix("msoaxon.")
-        old = f"{module}.{getattr(obj, '__name__', '')}" in RENAMED
-        assert name in where or old or name in api.NOT_LISTED, (
-            f"msoaxon.{name} is neither in the reference nor deprecated"
+        assert name in where or name in api.NOT_LISTED, (
+            f"msoaxon.{name} is not in the reference"
         )
 
 
-def test_no_deprecated_name_is_listed(api):
-    for path, name in listed(api):
-        module = path.removeprefix("msoaxon").removeprefix(".")
-        key = f"{module}.{name}" if module else name
-        obj = getattr(importlib.import_module(path), name)
-        home = getattr(obj, "__module__", "").removeprefix("msoaxon.")
-        assert key not in RENAMED
-        assert f"{home}.{obj.__name__}" not in RENAMED, key
+def test_no_private_name_is_listed(api):
+    for _, name in listed(api):
         assert not name.startswith("_") or name == "__version__"
 
 
@@ -73,7 +65,7 @@ def test_every_public_name_of_an_analysis_module_is_listed(api):
             if not callable(obj):
                 continue
             key = f"{module}.{name}"
-            if key in RENAMED or key in api.NOT_PUBLIC:
+            if key in api.NOT_PUBLIC:
                 continue
             assert (f"msoaxon.{module}", name) in listed(api), key
 
@@ -110,15 +102,11 @@ def test_every_listed_name_has_a_docstring(api):
         assert (obj.__doc__ or "").strip(), f"{path}.{name}"
 
 
-def deprecated_names():
-    """The old names, qualified as the inventory spells them."""
-    names = {f"msoaxon.{key}" for key in RENAMED}
-    for name in msoaxon.__all__:
-        obj = getattr(msoaxon, name)
-        module = getattr(obj, "__module__", "").removeprefix("msoaxon.")
-        if f"{module}.{getattr(obj, '__name__', '')}" in RENAMED:
-            names.add(f"msoaxon.{name}")
-    return names
+def removed_names():
+    """The removed names, qualified as the inventory spells them."""
+    return {
+        key if key.startswith("msoaxon.") else f"msoaxon.{key}" for key in GONE
+    }
 
 
 def built_inventory():
@@ -149,7 +137,7 @@ def test_the_built_reference_has_every_listed_name(api):
 
 
 @needs_site
-def test_the_built_reference_has_no_deprecated_name(api):
+def test_the_built_reference_has_no_removed_name(api):
     """Whatever put one there, a line of api.md included."""
     inventory = built_inventory()
     documented = {
@@ -157,19 +145,19 @@ def test_the_built_reference_has_no_deprecated_name(api):
         for kind in ("py:function", "py:class", "py:method", "py:attribute")
         for name in inventory.get(kind, {})
     }
-    assert sorted(documented & deprecated_names()) == []
+    assert sorted(documented & removed_names()) == []
 
 
-def pointing_at_deprecated_names(api):
-    """(listed name, old name) for each docstring that mentions an old one.
+def pointing_at_removed_names(api):
+    """(listed name, old name) for each docstring that mentions a removed one.
 
     An old name counts as `module.old`, as a call `old(`, and, when it has an
     underscore (so it is no common word), by itself.
     """
-    names = sorted(listed(api))  # imports the modules, which fills RENAMED
+    names = sorted(listed(api))
     patterns = {}
-    for key in RENAMED:
-        module, old = key.split(".")
+    for key in GONE:
+        module, old = key.rsplit(".", 1)
         pattern = rf"\b{module.removeprefix('_')}\.{old}\b|\b{old}\("
         if "_" in old:
             pattern += rf"|\b{old}\b"
@@ -193,6 +181,6 @@ def pointing_at_deprecated_names(api):
     return found
 
 
-def test_no_public_docstring_points_at_a_deprecated_name(api):
-    found = pointing_at_deprecated_names(api)
+def test_no_public_docstring_points_at_a_removed_name(api):
+    found = pointing_at_removed_names(api)
     assert not found, "\n".join(f"{where} -> {old}" for where, old in found)

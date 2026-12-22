@@ -1,11 +1,9 @@
 """The public API, taken from the package itself (#324).
 
-The reference lists what stays in 2.0.0: the names `msoaxon` exports, and the
-new functions, cells and results of the analysis modules. A name is left out
-only here, by a reason (`NOT_PUBLIC`), or because it is a deprecated old name
-(the registry `msoaxon._deprecate.RENAMED` knows them all). So a new public
-name appears in the reference by itself, and tests/test_docs.py fails when
-one needs a decision.
+The reference lists the names `msoaxon` exports, and the functions, cells and
+results of the analysis modules. A name is left out only here, by a reason
+(`NOT_PUBLIC`, `NOT_LISTED`). So a new public name appears in the reference
+by itself, and tests/test_docs.py fails when one needs a decision.
 
 Used by the `public-api` directive of docs/api.md; the tests import it too, and
 it needs only msoaxon, not Sphinx, until the directive runs.
@@ -49,18 +47,8 @@ NOT_LISTED = {
 }
 
 
-def _deprecated():
-    import msoaxon  # noqa: F401 -- fills RENAMED as the modules load
-    from msoaxon._deprecate import RENAMED
-
-    for module in MODULES:
-        importlib.import_module(f"msoaxon.{module}")
-    return RENAMED
-
-
 def defined_in(module):
     """Public functions and classes `msoaxon.<module>` defines, as names."""
-    deprecated = _deprecated()
     mod = importlib.import_module(f"msoaxon.{module}")
     return [
         name
@@ -68,31 +56,15 @@ def defined_in(module):
         if not name.startswith("_")
         and (inspect.isfunction(obj) or inspect.isclass(obj))
         and getattr(obj, "__module__", None) == mod.__name__
-        and f"{module}.{name}" not in deprecated
         and f"{module}.{name}" not in NOT_PUBLIC
     ]
 
 
 def exported():
-    """The names `msoaxon.__all__` lists, without the deprecated ones.
-
-    The old initiation names (`find_spikes`, ...) are exported by msoaxon too,
-    and their new names stay in `msoaxon.initiation`.
-    """
+    """The names `msoaxon.__all__` lists, but for NOT_LISTED."""
     import msoaxon
 
-    deprecated = _deprecated()
-
-    def old(name):
-        obj = getattr(msoaxon, name)
-        module = getattr(obj, "__module__", "").removeprefix("msoaxon.")
-        return f"{module}.{getattr(obj, '__name__', '')}" in deprecated
-
-    return [
-        name
-        for name in msoaxon.__all__
-        if name not in NOT_LISTED and not old(name)
-    ]
+    return [name for name in msoaxon.__all__ if name not in NOT_LISTED]
 
 
 def names(path):

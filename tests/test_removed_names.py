@@ -1,9 +1,8 @@
-"""The old API names' deprecation (plan row 15c; D2b).
+"""The names 2.0.0 has removed (#323) are gone, and nothing reaches them.
 
-Each old name still works, warns DeprecationWarning naming its new name,
-and returns exactly what the new name returns; msoaxon's own calls (the new
-names run the old bodies) do not warn, and no script calls an old name.
-The names 2.0.0 has removed (#323) are gone, in GONE.
+Each removed name raises AttributeError, and what replaces it works and
+warns nothing, called from outside msoaxon; no script calls a removed name.
+removed_names.GONE lists them.
 """
 
 import ast
@@ -14,18 +13,16 @@ import warnings
 
 import numpy as np
 import pytest
+from removed_names import GONE
 
 import msoaxon
 from msoaxon import (
     Multi,
     Two,
-    _deprecate,
     _dispatch,
     coincidence as co,
     initiation,
-    measure,
     multi,
-    somatic,
     synaptic,
 )
 
@@ -44,74 +41,6 @@ SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
 
 def synaptic_run():
     return msoaxon.run(Multi(), "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=SYN)
-
-
-# old name -> its new name, for the names 2.0.0 has removed (#323)
-GONE = {
-    "_dispatch.run_model": "msoaxon.run",
-    "resonance.sample_times": "resonance.impedance_times",
-    "resonance.impedance": "resonance.soma_impedance",
-    "resonance.sine_threshold": "resonance.sine_threshold_current",
-    "resonance.epsg_train": "resonance.epsg_train_events",
-    "resonance.epsg_train_threshold": (
-        "resonance.epsg_train_threshold_conductance"
-    ),
-    "resonance.scan": "resonance.best_frequency",
-    "resonance.subthreshold": "resonance.subthreshold_resonance_scan",
-    "resonance.spike_resonance": "resonance.spike_resonance_scan",
-    "resonance.epsg_resonance": "resonance.epsg_resonance_scan",
-    "threshold.binary_search": "threshold.halving_threshold",
-    "somatic.fires": "somatic.step_fires",
-    "somatic.response": "somatic.step_response",
-    "somatic.rheobase": "somatic.rheobase_current",
-    "somatic.spike_amplitude": "somatic.ap_amplitude",
-    "measure.passive_step": "measure.passive_response",
-    "measure.soma_on_grid": "measure.soma_voltage",
-    "measure.curve_summary": "measure.tuning_summary",
-    "measure.train_rin": "measure.train_resistance",
-    "initiation.find_spikes": "initiation.spike_sites",
-    "initiation.group_fractions": "initiation.site_fractions",
-    "initiation.sustained_input": "initiation.initiation_fractions",
-    "coincidence.threshold": "coincidence.coincident_threshold",
-    "coincidence.calibrate_gna2": "coincidence.calibrated_gna2",
-    "coincidence.threshold_curve": "coincidence.coincident_threshold_curve",
-    "coincidence.half_width": "coincidence.threshold_curve_width",
-    "coincidence.window": "coincidence.coincidence_window",
-    "coincidence.best_delay": "coincidence.lowest_threshold",
-    "coincidence.window_edges": "coincidence.coincidence_window_edges",
-    "coincidence.trial_spikes": "coincidence.spiking_trials",
-    "coincidence.probability_trials": "coincidence.spike_probability",
-    "coincidence.spike_height": "coincidence.axon_spike_height",
-    "coincidence.resolve_criterion": "coincidence.spike_criterion",
-    "coincidence.bilateral_probability": (
-        "coincidence.bilateral_spike_probability"
-    ),
-    "coincidence.fibre_window_trials": "coincidence.fibre_window",
-    "coincidence.itd_sweep": "coincidence.itd_tuning",
-    "coincidence.prepulse_thresholds": (
-        "coincidence.prepulse_coincident_thresholds"
-    ),
-}
-
-
-def resolve(name):
-    """Returns the function a dotted name ("somatic.rheobase") names."""
-    module, attr = name.rsplit(".", 1)
-    if module != "msoaxon":
-        module = f"msoaxon.{module}"
-    return getattr(__import__(module, fromlist=[attr]), attr)
-
-
-def test_no_old_name_is_left():
-    for name in GONE.values():
-        resolve(name)  # imports its module, which would register old names
-    assert _deprecate.RENAMED == {}
-
-
-def test_the_removed_names_are_all_listed():
-    # resonance 9, threshold 1, coincidence 15, somatic 4, measure 4,
-    # initiation 3, and msoaxon.run's old name
-    assert len(GONE) == 37
 
 
 # a call of each removed name's replacement
@@ -196,6 +125,20 @@ REPLACED = {
 }
 
 
+def resolve(name):
+    """Returns the function a dotted name ("somatic.rheobase") names."""
+    module, attr = name.rsplit(".", 1)
+    if module != "msoaxon":
+        module = f"msoaxon.{module}"
+    return getattr(__import__(module, fromlist=[attr]), attr)
+
+
+def test_the_removed_names_are_all_listed():
+    # resonance 9, threshold 1, coincidence 15, somatic 4, measure 4,
+    # initiation 3, and msoaxon.run's old name
+    assert len(GONE) == 37
+
+
 def test_every_removed_name_has_a_replacement_call():
     assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
 
@@ -221,40 +164,6 @@ def test_the_initiation_names_are_gone_from_the_package_too(name):
     with pytest.raises(AttributeError):
         getattr(msoaxon, name)
     assert name not in msoaxon.__all__
-
-
-def test_the_new_names_of_the_removed_ones_do_not_warn():
-    # the old names warned; what replaces them must not, called from here
-    two, multi = Two(), Multi()
-    t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
-    calls = {
-        "somatic.step_fires": lambda: somatic.step_fires(two, 3000.0),
-        "somatic.step_response": lambda: somatic.step_response(two, 3000.0),
-        "somatic.rheobase_current": lambda: somatic.rheobase_current(
-            two, rel_tol=1e-2
-        ),
-        "somatic.ap_amplitude": lambda: somatic.ap_amplitude(two, 6000.0),
-        "measure.passive_response": lambda: measure.passive_response(
-            two, n_grid=2001
-        ),
-        "measure.soma_voltage": lambda: measure.soma_voltage(
-            t, x, -68.0, 0.0, 1.0
-        ),
-        "measure.tuning_summary": lambda: measure.tuning_summary(
-            [0, 1, 2], [0.1, 0.9, 0.2]
-        ),
-        "measure.train_resistance": lambda: measure.train_resistance(two, n=2),
-        "initiation.spike_sites": lambda: initiation.spike_sites(t, x),
-        "initiation.site_fractions": lambda: initiation.site_fractions([]),
-        "initiation.initiation_fractions": lambda: (
-            initiation.initiation_fractions(multi, t_end=20.0)
-        ),
-    }
-    assert set(calls) <= set(GONE.values())
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        for call in calls.values():
-            call()
 
 
 def removed_calls(path):
@@ -328,7 +237,7 @@ def test_the_script_check_sees_removed_names(tmp_path):
     ]
 
 
-def test_searches_under_a_run_stand_in_do_not_warn(monkeypatch):
+def test_a_search_under_a_run_stand_in_gives_the_whole_ones(monkeypatch):
     # msoaxon calls the stand-in, which calls the run, as
     # scripts/benchmark_search.py's counter does; a whole
     # searches see it has no search to give and run from Python
@@ -338,32 +247,28 @@ def test_searches_under_a_run_stand_in_do_not_warn(monkeypatch):
         runs.append(args[0])
         return body(*args, **kw)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
-        monkeypatch.setattr(_dispatch, "_run", stand_in)
-        counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    monkeypatch.setattr(_dispatch, "_run", stand_in)
+    counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert len(runs) > 1
     assert counted == pytest.approx(whole, rel=2e-2)
 
 
-def test_the_benchmarks_counter_does_not_warn(monkeypatch):
+def test_the_benchmarks_counter_counts_without_a_mismatch(monkeypatch):
     bench = runpy.run_path(str(SCRIPTS / "benchmark_search.py"))
     for name in ("_run", "spikes", "response", "search"):  # put back
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     bench["instrument"](stats, True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        co.coincident_threshold(TWO, 0.1, **LOOSE)
+    co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert stats["runs"] > 1
     assert stats["mismatches"] == 0
 
 
-def test_pool_workers_calls_do_not_warn():
+def test_a_replacement_warns_nothing_in_a_pools_worker():
     new = resolve("threshold.halving_threshold")
     with msoaxon.process_pool(1) as pool:  # one worker, so it has the filter
-        pool.submit(warnings.simplefilter, "error", DeprecationWarning).result()
+        pool.submit(warnings.simplefilter, "error").result()
         assert new(*SWEEP, executor=pool) == new(*SWEEP, workers=1)
 
 

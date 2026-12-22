@@ -9,8 +9,6 @@ written and where numpy and Rust call the same libm.
 """
 
 import dataclasses
-import importlib
-import inspect
 import multiprocessing
 import pathlib
 import platform
@@ -31,7 +29,6 @@ from msoaxon import (
     _bisect,
     _checks,
     _common,
-    _deprecate,
     _dispatch,
     _fast,
     _parallel,
@@ -691,12 +688,6 @@ TAKES_MODE = {
 }
 
 
-def old_name(name):
-    module, _, fn = name.partition(".")
-    return getattr(importlib.import_module(f"msoaxon.{module}"), fn)
-
-
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize("mode", ["exact", "fast", "native", None])
 @pytest.mark.parametrize("name", TAKES_MODE)
 def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
@@ -706,21 +697,6 @@ def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
     )
     with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
         TAKES_MODE[name](mode=mode)
-
-
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.parametrize("name", _deprecate.RENAMED)
-def test_every_old_name_refuses_the_old_modes(name, monkeypatch):
-    # before it looks at its other arguments: here they are missing
-    fn = old_name(name)
-    with pytest.raises(TypeError, match="^mode='exact': native is the only"):
-        fn(mode="exact")
-    if "model_kw" in inspect.signature(fn).parameters:
-        with pytest.raises(TypeError, match="^mode='fast': native is the only"):
-            fn(model_kw={"mode": "fast"})
-    monkeypatch.setenv(_checks.MODE_ENV, "exact")
-    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact: native is"):
-        fn()
 
 
 def own_quantity(cell, mode):
