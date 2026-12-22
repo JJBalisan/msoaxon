@@ -8,7 +8,9 @@ Most code needs three changes:
    `v0`, `node`, `mem=` and `model_kw`.
 
 The new call gives the same number as the old one, to the last digit, except
-where this page says otherwise ("Numbers that change", at the end).
+where this page says otherwise ("Numbers that change", at the end). Compare
+the two with the same versions of numpy and scipy: another version of those can
+change the last few digits by itself.
 
 **Read "Membranes" first.** One change there gives no error: code that passes
 `mem.morph` still runs, but on the plain cell, without the membrane's settings.
@@ -76,10 +78,11 @@ two-compartment one. `node` is where the spike is detected.
 
 ## Run options
 
-`max_step` (the solver's largest step, in ms) and `stop_on_spike` (stop a run
-this many mV after a spike) were keys of `model_kw`. Now they are keywords of
-the functions that take them. Leaving one out, or giving `None`, means the
-function's own default, as leaving the key out did.
+`max_step` (the solver's largest step, in ms) and `stop_on_spike` (end the run
+as soon as the axon compartment, `node` for `Multi`, the second compartment for
+`Two`, rises this many mV above the soma) were keys of `model_kw`. Now they are
+keywords of the functions that take them. Leaving one out, or giving `None`,
+means the function's own default, as leaving the key out did.
 
 | Function | `max_step=` | `stop_on_spike=` |
 |---|---|---|
@@ -290,4 +293,9 @@ number:
   always differed from those a little.
 - The sine and EPSG-train thresholds: their search changed after 1.14.0, so
   that it finds the lowest amplitude that fires (#305), and the thresholds
-  moved with it; the change of name did not move them.
+  moved with it; the change of name did not move them. These searches now also
+  find the threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3
+  too, acts as 1e-4. So calls that give no `rel_tol` change a little as well.
+  With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
+  to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
+  84.140 nS.
