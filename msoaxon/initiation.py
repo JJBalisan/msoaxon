@@ -46,7 +46,6 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
 import dataclasses
 from collections.abc import Sequence
-from typing import NoReturn
 
 import numpy as np
 
@@ -322,6 +321,4 @@ def initiation_fractions(
     return site_fractions(spike_sites(t, x, morph), morph)
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)

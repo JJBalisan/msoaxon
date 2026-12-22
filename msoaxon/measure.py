@@ -3,7 +3,7 @@
 Shared by the scripts and the tests.
 """
 
-from typing import NamedTuple, NoReturn
+from typing import NamedTuple
 
 import numpy as np
 
@@ -346,6 +346,4 @@ def train_resistance(
     )
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)

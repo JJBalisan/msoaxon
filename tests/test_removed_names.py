@@ -8,6 +8,7 @@ replacement.
 
 import ast
 import collections
+import importlib
 import pathlib
 import re
 import runpy
@@ -168,8 +169,9 @@ def test_every_removed_name_has_a_replacement_call():
 
 @pytest.mark.parametrize("new_name", REPLACED)
 def test_a_removed_names_replacement_does_not_warn(new_name):
+    # no warning of any category, called from outside msoaxon
     with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
+        warnings.simplefilter("error")
         REPLACED[new_name](resolve(new_name))
 
 
@@ -304,7 +306,9 @@ def test_a_search_under_a_run_stand_in_gives_the_whole_ones(monkeypatch):
 
     whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
     monkeypatch.setattr(_dispatch, "_run", stand_in)
-    counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert len(runs) > 1
     assert counted == pytest.approx(whole, rel=2e-2)
 
@@ -315,9 +319,34 @@ def test_the_benchmarks_counter_counts_without_a_mismatch(monkeypatch):
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     bench["instrument"](stats, True)
-    co.coincident_threshold(TWO, 0.1, **LOOSE)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert stats["runs"] > 1
     assert stats["mismatches"] == 0
+
+
+STAR = (
+    "_dispatch",
+    "coincidence",
+    "initiation",
+    "measure",
+    "resonance",
+    "somatic",
+    "threshold",
+)
+
+
+@pytest.mark.parametrize("module", STAR)
+def test_the_hook_adds_nothing_to_a_star_import(module):
+    # `from msoaxon.x import *` gives the names it gave before the hook:
+    # neither the hook nor what typing it needs
+    names: dict[str, object] = {}
+    exec(f"from msoaxon.{module} import *", names)  # noqa: S102
+    assert "NoReturn" not in names
+    hook = vars(importlib.import_module(f"msoaxon.{module}"))["__getattr__"]
+    assert not [n for n, v in names.items() if v is hook]
+    assert hook.__module__ == "msoaxon._removed"
 
 
 def test_a_replacement_warns_nothing_in_a_pools_worker():

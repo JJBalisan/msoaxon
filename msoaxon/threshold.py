@@ -6,7 +6,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 
 from collections.abc import Callable
 from concurrent import futures
-from typing import Any, NoReturn
+from typing import Any
 
 from msoaxon import (
     _bisect,
@@ -264,6 +264,4 @@ def halving_threshold(
     return results[:n_points], results[n_points:]
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)
