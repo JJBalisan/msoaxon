@@ -50,8 +50,8 @@ class Multi:
         node: The readout compartment, 1-indexed.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
-            is LUMPED. Two built with the same settings are equal, so
-            the cells are too.
+            is LUMPED. Two with the same contents are equal, so the
+            cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs; None is the default membrane.
         tol: The BDF's rtol = atol (multi.RTOL).
@@ -104,12 +104,13 @@ def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
-    _contents: tuple[Any, ...],  # morph's, whose key may be a copy's (#294)
+    _contents: tuple[Any, ...],
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
     The build itself is silent: _args warns on every use of the cell, also
-    when the membrane comes from the cache (#317).
+    when the membrane comes from the cache (#317). `_contents` is morph's
+    (multi._contents): a subclass's own == may go by less (#322).
     """
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
     return mem, multi._unstable_rest(mem)

@@ -127,10 +127,9 @@ _AXON_LABELS = ("internode", "node")
 # largest |dV/dt| [mV/ms] and |dgate/dt| [1/ms] membrane() accepts at the
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
-# _unstable_rest's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, each after
-# the _contents of the membrane it was reached for
-_STABILITY: dict[tuple[Any, ...], tuple[tuple[Any, ...], str | None]] = {}
+# _unstable_rest's verdicts, (None or the warning's message,), by the axon's
+# rest and the membrane's _contents, oldest dropped first
+_STABILITY: dict[tuple[Any, ...], tuple[str | None]] = {}
 _STABILITY_SIZE = 64
 
 
@@ -206,9 +205,9 @@ def _tree_jac_sparsity(
     return sparse.bmat(blocks).tocsc()
 
 
-# jac_sparsity's patterns with more than six gates, by morphology (the object
-# itself) and gate count
-_M_JAC: dict[tuple[int, int], tuple["Morphology", sparse.csc_matrix]] = {}
+# jac_sparsity's patterns with more than six gates, by the morphology's
+# _contents (a subclass may have its own ==) and gate count
+_M_JAC: dict[tuple[Any, ...], sparse.csc_matrix] = {}
 
 
 def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
@@ -220,14 +219,12 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     gates = mem.blocks - 1
     if gates == 6:
         return morph.jac
-    hit = _M_JAC.get((id(morph), gates))
-    if hit is None or hit[0] is not morph:
-        hit = (
-            morph,
-            _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates),
-        )
-        _solve.store(_M_JAC, 64, (id(morph), gates), hit)
-    return hit[1]
+    key = _contents(morph), gates
+    jac = _M_JAC.get(key)
+    if jac is None:
+        jac = _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates)
+        _solve.store(_M_JAC, 64, key, jac)
+    return jac
 
 
 class _Densities(NamedTuple):
@@ -291,21 +288,19 @@ class Morphology(_Bundle):
     The geometry, and the densities a membrane starts from. membrane() never
     changes it: the densities a run uses are the Membrane's.
 
-    Two built with the same settings are equal and hash alike (#282), also
-    after pickling: the same `key` and the same contents. eq=False keeps
-    the ndarray fields from a generated __eq__.
+    Two are equal, and hash alike, when their contents are: every field but
+    `key`, to the last bit (#322). So two built with the same settings are,
+    also after pickling (#282), and a changed copy is not, whatever its key
+    (#294). Cells and caches go by this.
     The arrays are read-only copies of those given, and `labels` is a
-    tuple, since every run that uses a Morphology shares it. The caches go
-    by its contents as well as by `key` (_contents), so a copy made with
-    dataclasses.replace under the old key gets results of its own (#294).
+    tuple, since every run that uses a Morphology shares it.
     Treat it as frozen: changing it in place by any means numpy still
     allows (__setstate__, strides, the buffer behind an np.frombuffer
     input, resizing jac) is unsupported. Build a new one, with
     dataclasses.replace or with_axon(), with_dendrites().
 
     Attributes:
-        key: Hashable summary of every setting, part of the pre-stimulus
-            cache key and what hashing goes by.
+        key: A label that says how it was built. Nothing compares it.
         n: Number of compartments (45 for LUMPED).
         sa: Membrane area per compartment [um^2].
         cap: Capacitance per compartment [ms nS/um^2].
@@ -348,23 +343,16 @@ class Morphology(_Bundle):
     medial: np.ndarray | None = None
 
     def __eq__(self, other: object) -> bool:
-        """Whether the two were built from the same settings (`key`).
-
-        With equal keys the contents are compared too: a copy made with
-        dataclasses.replace may have kept the key of the original.
-        """
+        """Whether the two have the same contents, whatever their `key`."""
         if self is other:
             return True
         if not isinstance(other, Morphology):
             return NotImplemented
-        return self.key == other.key and all(
-            _same(getattr(self, f.name), getattr(other, f.name))
-            for f in dataclasses.fields(self)
-        )
+        return _contents(self) == _contents(other)
 
     def __hash__(self) -> int:
-        """Hashes the settings, as __eq__ compares them."""
-        return hash(self.key)
+        """Hashes the contents, as __eq__ compares them."""
+        return hash(_contents(self))
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -377,9 +365,7 @@ class Membrane(_Bundle):
     Morphology: build a new one with membrane() or dataclasses.replace.
 
     Attributes:
-        key: The settings membrane() was built from, part of the
-            pre-stimulus cache key; the caches add the contents.
-        morph_key: The morphology's key.
+        v0: The resting potential it was built for [mV].
         morph: The morphology these arrays are for: the very object
             membrane() was given, unchanged.
         cap: Capacitance per compartment [ms nS/um^2].
@@ -421,8 +407,7 @@ class Membrane(_Bundle):
             not at its default, for messages only.
     """
 
-    key: tuple[float | bool, ...]
-    morph_key: str | tuple[Any, ...]
+    v0: float
     morph: Morphology
     cap: np.ndarray
     g_na: np.ndarray
@@ -454,15 +439,6 @@ def _blocks(g_m: np.ndarray | None, fits: C.GateFits) -> int:
     return 7 + (g_m is not None) + (fits.two_gate is not None)
 
 
-def _same(a: object, b: object) -> bool:
-    """Returns whether two fields of a Morphology hold the same values."""
-    if sparse.issparse(a) and sparse.issparse(b):
-        return a.shape == b.shape and (a != b).nnz == 0
-    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
-        return a is not None and b is not None and np.array_equal(a, b)
-    return bool(a == b)
-
-
 def _plain_label(label: object) -> str:
     """Returns a label as a plain str: a subclass need not be hashable."""
     if type(label) is str:
@@ -473,10 +449,10 @@ def _plain_label(label: object) -> str:
 def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     """Returns the contents of a bundle, hashable, as part of a cache key.
 
-    Every field of Morphology and Membrane but the keys and `settings`, a
-    membrane's morphology included; not the fields a subclass adds. Worked
-    out once for each bundle, as no value in it can change, and again if
-    an array's shape, strides or dtype has (numpy still lets them be set).
+    Every field but Morphology.key and Membrane.settings, which no run
+    reads, a membrane's morphology included; not the fields a subclass adds.
+    Worked out once for each bundle, as no value in it can change, and again
+    if an array's shape, strides or dtype has (numpy still lets them be set).
 
     Returns:
         The other values, the arrays' shapes and dtypes, as one repr, so that
@@ -517,7 +493,7 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     for name in own.__dataclass_fields__:
         if name == "labels":  # as they are: a cell has many
             values.append(tuple(map(_plain_label, bundle.labels)))
-        elif name not in ("key", "morph_key", "settings"):
+        elif name not in ("key", "settings"):
             add(getattr(bundle, name))
     known = repr(tuple(values)), b"".join(data)
     held = tuple(held)
@@ -1183,11 +1159,6 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
             raise ValueError(f"{name} must be > 0, got {value}")
 
 
-def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
-    """Returns what soma_kht_density adds to a key: nothing if None."""
-    return () if density is None else (("soma_kht_density", float(density)),)
-
-
 def _densities(
     morph: Morphology,
     conductance: float,
@@ -1266,6 +1237,13 @@ def _defaults() -> dict[str, Any]:
     return {name: p.default for name, p in parameters.items()}
 
 
+def _is_default(value: Any, default: Any) -> bool:
+    """Whether a keyword's value is its default; an array never is."""
+    if value is default:
+        return True
+    return not isinstance(value, np.ndarray) and bool(value == default)
+
+
 def _owned(value: Any) -> Any:
     """Returns a setting as a value of its own, at any depth.
 
@@ -1290,7 +1268,7 @@ def _settings(given: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
         *(
             (name, _owned(given[name]))
             for name, default in _defaults().items()
-            if given[name] is not default and not _same(given[name], default)
+            if not _is_default(given[name], default)
         ),
     )
 
@@ -1631,44 +1609,7 @@ def membrane(
     if klt_to_leak:
         d, vlk = _klt_to_leak(klt_to_leak, d, vlk, float(v0), v_rest)
     return Membrane(
-        # v0 is in the key because the leak reversals (vlk) are built from
-        # it: without it, membrane(-60) and membrane(-68) would share a
-        # pre-stimulus cache entry; axon_rest likewise
-        key=(
-            float(v0),
-            float(soma_klt_scale),
-            float(ais_klt_scale),
-            float(soma_na_vhalf),
-            bool(rebalance_rest),
-            float(dendrite_klt_scale),
-            axon_rest,
-            float(ih_density_scale),
-            float(ih_vhalf),
-            float(ih_tau_scale),
-            float(na_act_vhalf),
-            float(na_act_slope),
-            float(dendrite_kht_scale),
-            float(temperature),
-            float(q10),
-            float(q10_conductance),
-        )
-        # the M densities only when set, so every key without them is
-        # what it was before #85
-        + (
-            (
-                (
-                    "kv7",
-                    *map(
-                        float, (soma_m_density, ais_m_density, node_m_density)
-                    ),
-                ),
-            )
-            if d.g_m is not None
-            else ()
-        )
-        + _kht_key(soma_kht_density)
-        + _fits_key(fits),
-        morph_key=morph.key,
+        v0=float(v0),
         morph=morph,
         **d._asdict(),
         na_vhalf=na_vhalf,
@@ -1687,29 +1628,6 @@ def membrane(
 
 # membrane() without its warnings
 _silent_membrane = membrane.__wrapped__
-
-
-def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
-    """Returns what fits adds to a cache key: nothing at the default (#246).
-
-    So every key without a changed fit stays what it was, and a changed h
-    fit's is what it was before the KHT gate and the second h gate.
-    """
-    last = () if fits.e_h is None else (("ih_reversal", fits.e_h),)
-    if fits.ih_axon is not None:
-        last += (("ih_axon_curve", *fits.ih_axon),)
-    if fits._replace(e_h=None, ih_axon=None) == C.GATE_FITS:
-        return last
-    kht, two_gate = fits[2:6], fits.two_gate
-    return (
-        (
-            "fits",
-            *fits[:2],
-            *(kht if kht != C.GATE_FITS[2:6] else ()),
-            *(() if two_gate is None else (two_gate,)),
-        ),
-        *last,
-    )
 
 
 def _gates_at(
@@ -1903,7 +1821,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
         it is taken at.
     """
     morph = mem.morph
-    x = initial_state(morph, mem, mem.key[0])
+    x = initial_state(morph, mem, mem.v0)
     rhs = _fast.quiet(mem, morph)
     pattern = sparse.csc_matrix(jac_sparsity(morph, mem))
     J = np.zeros((x.size, x.size))
@@ -1922,31 +1840,26 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
 def _unstable_rest(mem: Membrane) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
-    The verdict is cached by the membrane's settings (key and morph_key),
-    for one state of its contents at a time, so rebuilding a membrane skips
-    the eigenvalue problem; an unstable rest still warns every time.
-
-    Args:
-        mem: A membrane as membrane() built it, with the key it gave.
+    The verdict is cached by the membrane's contents, so rebuilding a
+    membrane skips the eigenvalue problem; an unstable rest still warns
+    every time.
     """
-    v0, _, _, _, rebalanced, _, axon_rest, *_ = mem.key
-    if not rebalanced:
+    if mem.y0_gates is None:  # not rebalanced
         return None
-    key = mem.key, mem.morph_key
-    contents = _contents(mem)
+    axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
+    key = axon_rest, _contents(mem)
     hit = _STABILITY.get(key)
-    if hit is None or hit[0] != contents:
-        hit = contents, _instability(mem, v0, axon_rest)
+    if hit is None:
+        hit = (_instability(mem, axon_rest),)
         _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
-    return hit[1]
+    return hit[0]
 
 
-def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:
+def _instability(mem: Membrane, axon_rest: float) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if stable.
 
     Args:
         mem: A membrane built with rebalance_rest.
-        v0: The soma's rest [mV].
         axon_rest: The axon's [mV].
     """
     J, x = rest_jacobian(mem)
@@ -1960,7 +1873,7 @@ def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:
     family = mem.morph.labels[k]
     rests = x[:n][np.array(mem.morph.labels) == family]
     return (
-        f"the rebalanced rest (soma {v0} mV, axon {axon_rest} mV) is "
+        f"the rebalanced rest (soma {mem.v0} mV, axon {axon_rest} mV) is "
         f"unstable: the leading eigenvalue is {lam[i].real:+.3f} "
         f"+/- {abs(lam[i].imag):.3f}j /ms, and its mode is largest in "
         f"the {family} compartments (most at compartment {k + 1}), which "
@@ -2151,15 +2064,7 @@ def mso_axon(
         start, stop = s.start, s.stop  # the first and last onset
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
     mem = mem or membrane(v0, morph=morph)
-    if mem.morph_key != morph.key or (
-        # under the same key: a copy with other contents (#294)
-        mem.morph is not morph
-        and not all(
-            # a subclass may have an equality of its own
-            _same(getattr(mem.morph, name), getattr(morph, name))
-            for name in Morphology.__dataclass_fields__
-        )
-    ):
+    if mem.morph is not morph and _contents(mem.morph) != _contents(morph):
         raise ValueError(
             "mem was built for a different morphology; pass morph= to "
             "membrane(), and mem alone or with morph=mem.morph here"
@@ -2179,15 +2084,10 @@ def mso_axon(
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at
     # t == start are still stimulus-free.
-    # The contents tell a copy that kept its key apart (#294), morph's
-    # within mem's.
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
-            (
-                *("mso", model_type, float(v0), mem.key, morph.key),
-                _contents(mem),
-            ),
+            ("mso", model_type, float(v0), _contents(mem)),
             quiet_rhs,
         )
     return _solve.integrate(

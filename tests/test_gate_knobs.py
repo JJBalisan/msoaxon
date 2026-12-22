@@ -67,7 +67,7 @@ def test_default_gating_functions_are_the_old_literals_bit_for_bit():
 def test_defaults_build_the_default_membrane():
     m = multi.membrane(-68.0)
     assert m.morph is multi.LUMPED
-    assert m.morph_key == "lumped"
+    assert m.v0 == -68.0 and m.settings == (("v0", -68.0),)
     assert (m.na_act_vhalf, m.na_act_k) == (46.0, -11.0)
     assert (m.ih_vhalf, m.rate, m.ih_rate) == (80.4, 1.0, 1.0)
     d = multi.membrane(-68.0, morph=D)

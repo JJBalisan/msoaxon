@@ -52,26 +52,19 @@ def membrane(v0=-68.0, **kw):
 
 def test_off_adds_nothing():
     mem = multi.membrane(-68.0, ih_two_gate=None)
-    assert mem.key == multi.membrane(-68.0).key
+    assert multi._contents(mem) == multi._contents(multi.membrane(-68.0))
     assert (mem.blocks, mem.fits) == (7, C.GATE_FITS)
     assert multi.jac_sparsity(mem.morph, mem) is mem.morph.jac
     P = two.get_params(-68.0, 3, 1, "active-full", ih_two_gate=None)
     assert type(P) is two.TwoCptParams
     assert two.initial_state(P).size == 11
-    # nor to the key of a membrane with another fit (#246)
-    key = multi.membrane(-68.0, ih_slope=8.0).key[-1]
-    assert key == ("fits", 1 / 8.0, C.GATE_FITS.ih_tau)
 
 
-def test_the_key_holds_each_changed_part_of_the_fits():
-    tau, kht = C.GATE_FITS.ih_tau, {"kht_vhalf": -44.9, "kht_power": 2}
-    for settings, want in (
-        ({"ih_two_gate": PAIR}, (0.1, tau, PAIR)),
-        (kht, (0.1, tau, 44.9, 6.0, 2.0, 0.0)),
-        ({"ih_two_gate": PAIR, **kht}, (0.1, tau, 44.9, 6.0, 2.0, 0.0, PAIR)),
-    ):
-        key = multi.membrane(-68.0, **settings).key
-        assert key == (*multi.membrane(-68.0).key, ("fits", *want))
+def test_each_changed_part_of_the_fits_counts():
+    changes = ({}, {"ih_two_gate": PAIR}, {"kht_vhalf": -44.9})
+    changes += ({"kht_power": 2}, {"ih_two_gate": PAIR, "kht_power": 2})
+    found = {multi._contents(multi.membrane(-68.0, **kw)) for kw in changes}
+    assert len(found) == len(changes)
 
 
 @pytest.mark.parametrize("tau", [FAST, SLOW])
@@ -297,9 +290,11 @@ def test_two_equal_gates_are_one_gate(name):
 
 
 def test_cells_that_differ_in_one_number_share_no_cache(fresh_quiet_cache):
-    """Each has its own key, and its own prefix before the stimulus."""
+    """Each has its own prefix before the stimulus."""
     other = PAIR._replace(slow=SLOW._replace(num=3e5))
-    assert membrane().key != membrane(ih_two_gate=other).key
+    assert multi._contents(membrane()) != multi._contents(
+        membrane(ih_two_gate=other)
+    )
     text = _dispatch.describe("multi", 3, -68.0, mem=membrane())
     assert "TwoGateH(fast_share=0.7" in text
     for name in ("multi", "two"):

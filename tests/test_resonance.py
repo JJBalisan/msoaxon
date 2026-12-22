@@ -208,7 +208,7 @@ def test_spike_and_epsg_resonance_find_an_interior_minimum(
 def test_default_membrane_is_untouched_by_the_option():
     m = multi.membrane(-68.0)
     assert m.morph is multi.LUMPED
-    assert m.key == multi.membrane(-68.0, klt_to_leak=None).key
+    assert m.settings == multi.membrane(-68.0, klt_to_leak=None).settings
     assert m.g_klt.sum() > 0
 
 

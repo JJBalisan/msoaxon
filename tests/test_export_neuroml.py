@@ -709,7 +709,7 @@ def is_refused(ex, folder, model, node=3):
     else:
         n = model.morph.n
         family = "dendrites" if n > 45 else "multi"
-        start = multi.initial_state(model.morph, model, model.key[0])
+        start = multi.initial_state(model.morph, model, model.v0)
     try:
         files = ex.cell_files(ex.Variant(family, (), node=node), model)
     except ValueError:
@@ -894,7 +894,7 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
         *(f"fits.{name}" for name in ex.REFUSED["GateFits"]),
         "na_vhalf",  # only two midpoints
         *("sa", "g_ax", "key"),  # the cylinders no longer give g_ax
-        *("y0_gates", "chain"),
+        *("v0", "y0_gates", "chain"),
     }
     # morph's fields are changed one by one; the others are its structure,
     # which test_the_axial_coupling_is_the_models compares
@@ -1054,9 +1054,7 @@ def own_run(name, p):
     if model.y0_gates is None:
         # NeuroML starts the gates at their steady state, not rounded
         gates = multi._gates_at(np.full(n, -68.0), model.na_vhalf)
-        model = dataclasses.replace(
-            model, y0_gates=gates, key=("steady", *model.key)
-        )
+        model = dataclasses.replace(model, y0_gates=gates)
     first, second = p.nodes
     t, x = multi.mso_axon(
         *(*drive, 3, "active-full", p.t_end, -68.0, first),

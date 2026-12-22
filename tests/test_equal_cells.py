@@ -151,7 +151,7 @@ def test_a_membrane_does_not_depend_on_the_number_type(kind):
     a, b = (
         multi.membrane(**kw) for kw in (given, {**given, **as_python(given)})
     )
-    assert a.key == b.key and a.morph_key == b.morph_key
+    assert multi._contents(a) == multi._contents(b)
     for name in ("g_na", "g_klt", "na_vhalf", "vlk", "g_m"):
         np.testing.assert_array_equal(getattr(a, name), getattr(b, name))
 
@@ -196,9 +196,8 @@ def contents(morph):
 def test_different_settings_give_different_cells(build, changes):
     built = [build()] + [build(**{k: v}) for k, v in changes.items()]
     for a, b in itertools.combinations(built, 2):
-        if contents(a) != contents(b):
-            assert a.key != b.key
-            assert a != b and Multi(morph=a) != Multi(morph=b)
+        assert (a == b) == (contents(a) == contents(b))
+        assert (Multi(morph=a) == Multi(morph=b)) == (a == b)
 
 
 def test_the_builders_have_no_other_argument():
@@ -227,7 +226,61 @@ def test_a_changed_copy_that_kept_its_key_is_not_equal(field):
 
 def test_a_morphology_is_not_equal_to_something_else():
     assert multi.LUMPED != "lumped"
-    assert multi.with_axon() != multi.LUMPED  # same arrays, other settings
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        multi.with_axon,
+        lambda: multi.with_axon(hillock_klt=False),
+        lambda: dataclasses.replace(multi.LUMPED, key="my own"),
+        lambda: dataclasses.replace(
+            multi.LUMPED, parent=multi.LUMPED.parent.astype(np.int32)
+        ),
+    ],
+    ids=["with_axon", "no hillock", "own key", "int32"],
+)
+def test_the_key_and_the_way_it_was_built_do_not_count(fresh_quiet_cache, make):
+    """Equal by contents alone (#322), in every cache."""
+    a, b = multi.LUMPED, make()
+    assert a is not b and a == b and hash(a) == hash(b)
+    assert Multi(morph=a) == Multi(morph=b)
+    models._membrane.cache_clear()
+    knobs = {"soma_klt_scale": 0.5}
+    one, two = (
+        models._args(Multi(morph=m, membrane=knobs))[3]["mem"] for m in (a, b)
+    )
+    assert one is two
+    kinds = [{"morph": a}, {"morph": b}]
+    keys = {
+        coincidence._height_key("multi", 3, -68.0, (0.1, 0.18), kw)
+        for kw in kinds
+    }
+    assert len(keys) == 1
+    for kw in kinds:
+        multi.mso_axon(
+            *("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1), **kw
+        )
+    assert _solve.quiet_cache_len() == 1
+
+
+@pytest.mark.parametrize(
+    "field", ["sa", "cap", "g_lk", "parent", "g_ax", "labels", "lateral", "jac"]
+)
+def test_one_bit_makes_another_cell(field):
+    a = multi.with_dendrites()
+    value = getattr(a, field)
+    if field == "labels":
+        new = (*value[:-1], "tip")
+    elif field == "jac":
+        new = value.copy()
+        new.data = np.r_[value.data[:-1], 2.0]
+    elif value.dtype.kind == "i":
+        new = np.r_[value[:-1], value[-1] - 1]
+    else:
+        new = np.r_[value[:-1], np.nextafter(value[-1], np.inf)]
+    b = dataclasses.replace(a, **{field: new})
+    assert a.key == b.key and a != b
 
 
 def test_equal_cells_share_a_membrane_with_the_same_contents():
@@ -248,7 +301,6 @@ def leakier_copy(kind):
     else:
         cell = multi.membrane(-68.0)
         copied = dataclasses.replace(cell, vlk=cell.vlk + 3.0)
-    assert copied.key == cell.key
     return cell, copied
 
 
@@ -305,7 +357,7 @@ H_SETTINGS = {
 def test_a_copy_with_other_h_settings_gets_its_own_pre_stimulus_run(
     fresh_quiet_cache, setting
 ):
-    """All but the settings is equal: the key and the starting state too."""
+    """All but the settings is equal, the starting state too."""
 
     def run(x):
         return multi.mso_axon(
@@ -315,7 +367,7 @@ def test_a_copy_with_other_h_settings_gets_its_own_pre_stimulus_run(
 
     of_cell, of_copy = H_SETTINGS[setting]
     cell = multi.membrane(-68.0, **of_cell)
-    copied = dataclasses.replace(multi.membrane(-68.0, **of_copy), key=cell.key)
+    copied = multi.membrane(-68.0, **of_copy)
     np.testing.assert_array_equal(
         *(multi.initial_state(x.morph, x, -68.0) for x in (cell, copied))
     )
@@ -516,7 +568,7 @@ def test_every_field_counts_in_the_contents():
     for cell in (multi.LUMPED, multi.with_dendrites(), mem):
         assert contents(dataclasses.replace(cell)) == contents(cell)
         for field in dataclasses.fields(cell):
-            if field.name in ("key", "morph_key", "settings"):
+            if field.name in ("key", "settings"):
                 continue  # no run reads them
             new = changed(getattr(cell, field.name))
             if field.name in multi._INDICES:  # compartment numbers
@@ -576,6 +628,11 @@ def test_a_subclass_still_runs(fresh_quiet_cache):
     ):
         for got, expected in zip(run(**kw), want, strict=True):
             np.testing.assert_array_equal(got, expected)
+    # the pattern of a run with the M current is cached: no hash is needed
+    with_m = multi.membrane(-68.0, morph=mem.morph, ais_m_density=0.01)
+    assert multi.jac_sparsity(mem.morph, with_m) is multi.jac_sparsity(
+        multi.LUMPED, with_m
+    )
 
 
 @pytest.mark.parametrize("form", ["coo", "csr", "lil"])
@@ -619,3 +676,27 @@ def test_the_stability_verdict_counts_the_jac(monkeypatch):
     ):
         multi.membrane(-68.0, morph=cell, rebalance_rest=True, axon_rest=-64.0)
     assert len(asked) == 2
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class ByKey(multi.Morphology):
+    """A subclass whose == and hash go by the key alone."""
+
+    def __eq__(self, other):
+        return isinstance(other, multi.Morphology) and self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+
+def test_a_cell_keeps_its_membrane_whatever_its_morphology_s_eq():
+    models._membrane.cache_clear()
+    a = ByKey(**fields_of(multi.LUMPED))
+    b = dataclasses.replace(a, g_lk=a.g_lk * 2)
+    knobs = {"soma_klt_scale": 0.5}
+    for morph in (a, b):
+        mem = models._args(Multi(morph=morph, membrane=knobs))[3]["mem"]
+        assert mem.morph is morph
+        assert multi._contents(mem) == multi._contents(
+            multi.membrane(-68.0, morph=morph, **knobs)
+        )
