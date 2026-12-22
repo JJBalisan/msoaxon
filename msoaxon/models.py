@@ -209,3 +209,20 @@ def _kind(cell: AnyCell) -> str:
     if isinstance(cell, Two):
         return "two"
     raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+
+
+def _enter(cell: AnyCell, given: Mapping[str, Any] | None = None) -> _Resolved:
+    """Resolves a public function's cell, then refuses what 2.0.0 removed.
+
+    These are the checks the old names' wrapper made, in its order, after
+    the cell was resolved: MSOAXON_MODE (_checks.check_environment), then
+    a mode= among the call's further keywords, `given` (#323).
+
+    Raises:
+        TypeError: As _resolve, or for a mode= in given.
+        ValueError: For an MSOAXON_MODE other than "native".
+    """
+    resolved = _resolve(cell)
+    _checks.check_environment()
+    _checks.refuse_mode(given)
+    return resolved

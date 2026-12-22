@@ -36,6 +36,7 @@ EPSG train has the repo's EPSG (rise and decay 0.1 and 0.18 ms), not the
 paper's 0.3 ms alpha.
 """
 
+import inspect
 import math
 from collections.abc import Callable
 from concurrent import futures
@@ -212,8 +213,7 @@ def soma_impedance(
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 1.
     """
-    model, v0, node, kw = models._resolve(cell)
-    _checks.check_environment()
+    model, v0, node, kw = models._enter(cell)
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles)
@@ -282,8 +282,7 @@ def sine_threshold_current(
             finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
-    cell = models._resolve(cell)
-    _checks.check_environment()
+    cell = models._enter(cell)
     _bisect.check_positive("f", f)
     if not dur > 0:  # an infinite one is an infinite t_end to the model
         raise ValueError(f"dur must be > 0, got {dur!r}")
@@ -425,8 +424,7 @@ def epsg_train_threshold_conductance(
             finite, or ceiling is nan.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
-    cell = models._resolve(cell)
-    _checks.check_environment()
+    cell = models._enter(cell)
     _bisect.check_positive("rate", rate)
     _bisect.check_positive("dur", dur)
     events = _train(rate, dur, 1)
@@ -472,6 +470,9 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
     sine_threshold_current,
     epsg_train_threshold_conductance,
 )
+
+# their own first two arguments, which a kw must not give again
+_FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 
 
 def best_frequency(
@@ -521,6 +522,9 @@ def best_frequency(
     Raises:
         ValueError: If freqs is empty, falls anywhere or is not finite,
             or n_fine is not a whole number >= 0.
+        TypeError: For one of the three functions above, if kw gives what
+            the cell does (v0, node, model_kw) or the function's own first
+            two arguments, before any run.
     """
     kw = kw or {}
     on: Any = cell
@@ -528,6 +532,17 @@ def best_frequency(
     ours = any(fn is own for own in _ON_CELL)
     if ours:
         on = models._resolve(cell)
+        # the cell gives these, as 1.x's dict(v0=..., node=..., model_kw=...,
+        # **kw) did: a kw that gives one too is refused before anything else
+        for k in kw:
+            if k in ("v0", "node", "model_kw"):
+                raise TypeError(
+                    "best_frequency() got multiple values for keyword "
+                    f"argument {k!r}"
+                )
+        # a copy, as 1.x's: what key or fn do to the caller's kw later
+        # does not reach the runs still to come
+        kw = dict(kw)
     _checks.check_environment()  # before the arguments, as since #321
     freqs = np.asarray(freqs, dtype=float)
     _checks.check_all_finite("freqs", freqs)  # before the first run
@@ -535,6 +550,13 @@ def best_frequency(
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
         _checks.refuse_mode(kw)  # as each of its runs would
+        # fn's own first two arguments (1.x's model and f or rate, now
+        # cell and f or rate): refused before any pool gets work
+        for k in kw:
+            if k in ("model", *_FIRST[fn]):
+                raise TypeError(
+                    f"{fn.__name__}() got multiple values for argument {k!r}"
+                )
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, on, float(f), kw) for f in fs]
@@ -600,8 +622,9 @@ def _dip(r: Scan) -> ThresholdResonance:
 
 def _scan_on(
     fn: Callable[..., Any],
+    names: tuple[str, str],
     cell: models.Cell,
-    freqs: tuple[float, ...] | np.ndarray,
+    freqs: tuple[float, ...] | np.ndarray | None,
     maximum: bool,
     options: tuple[int | None, futures.Executor | None, int],
     kw: dict[str, Any],
@@ -609,11 +632,32 @@ def _scan_on(
 ) -> Scan:
     """best_frequency of fn on cell, after the checks every scan makes.
 
-    options: (workers, executor, n_fine). kw: fn's own keywords.
+    names: (the scan's name, for errors; 1.x's name of the grid, "freqs" or
+    "rates"). options: (workers, executor, n_fine). kw: fn's own keywords.
+
+    1.x's scans called their old function as old(model, *grid,
+    model_kw=..., workers=..., executor=..., n_fine=..., v0=..., node=...,
+    **kw), with grid empty for freqs None. Its binding stays, before
+    anything else is looked at (#323): a kw that gives one of those is a
+    TypeError, and after MSOAXON_MODE and mode= (the old names' wrapper
+    looked at those first) so is one that gives model, or the grid when
+    freqs is given too. With freqs None the grid may come in kw (epsg's
+    rates=).
     """
-    on: Any = models._resolve(cell)
-    _checks.check_environment()
-    _checks.refuse_mode(kw)
+    name, grid = names
+    on = models._resolve(cell)
+    for k in kw:
+        if k in ("model_kw", "workers", "executor", "n_fine", "v0", "node"):
+            raise TypeError(
+                f"{name}() got multiple values for keyword argument {k!r}"
+            )
+    models._enter(on, kw)
+    for k in kw:  # bound to the old function's own arguments after those
+        if k == "model" or (k == grid and freqs is not None):
+            raise TypeError(f"{name}() got multiple values for argument {k!r}")
+    kw = dict(kw)
+    if freqs is None:
+        freqs = kw.pop(grid, _GRIDS[fn])
     workers, executor, n_fine = options
     return best_frequency(
         fn,
@@ -626,6 +670,14 @@ def _scan_on(
         key=key,
         n_fine=n_fine,
     )
+
+
+# each scan's coarse grid when freqs is None
+_GRIDS: dict[Callable[..., Any], tuple[float, ...]] = {
+    soma_impedance: IMPEDANCE_FREQS,
+    sine_threshold_current: SINE_FREQS,
+    epsg_train_threshold_conductance: EPSG_RATES,
+}
 
 
 def subthreshold_resonance_scan(
@@ -662,8 +714,9 @@ def subthreshold_resonance_scan(
     """
     r = _scan_on(
         soma_impedance,
+        ("subthreshold_resonance_scan", "freqs"),
         cell,
-        IMPEDANCE_FREQS if freqs is None else freqs,
+        freqs,
         True,
         (workers, executor, n_fine),
         kw,
@@ -719,8 +772,9 @@ def spike_resonance_scan(
     return _dip(
         _scan_on(
             sine_threshold_current,
+            ("spike_resonance_scan", "freqs"),
             cell,
-            SINE_FREQS if freqs is None else freqs,
+            freqs,
             False,
             (workers, executor, n_fine),
             kw,
@@ -749,7 +803,8 @@ def epsg_resonance_scan(
         executor: An existing process pool.
         n_fine: Points of the second pass (see best_frequency).
         **kw: dur, rel_tol, guess or ceiling for
-            epsg_train_threshold_conductance().
+            epsg_train_threshold_conductance(); with freqs None, also
+            rates, 1.x's name of the rates.
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
@@ -761,8 +816,9 @@ def epsg_resonance_scan(
     return _dip(
         _scan_on(
             epsg_train_threshold_conductance,
+            ("epsg_resonance_scan", "rates"),
             cell,
-            EPSG_RATES if freqs is None else freqs,
+            freqs,
             False,
             (workers, executor, n_fine),
             kw,

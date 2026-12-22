@@ -212,6 +212,50 @@ def test_a_removed_name_is_gone(old_name):
     assert old_name not in CASES
 
 
+# a cheap call of each new name whose old name 2.0.0 has removed (#323)
+SHORT = {"dur": 5.0, "rel_tol": 1e-2}
+REPLACED = {
+    "resonance.impedance_times": lambda f: f(350.0),
+    "resonance.soma_impedance": lambda f: f(TWO, 350.0, cycles=2),
+    "resonance.sine_threshold_current": lambda f: f(TWO, 350.0, **SHORT),
+    "resonance.epsg_train_events": lambda f: f(300.0),
+    "resonance.epsg_train_threshold_conductance": lambda f: f(
+        TWO, 400.0, **SHORT
+    ),
+    "resonance.best_frequency": lambda f: f(
+        msoaxon.resonance.soma_impedance,
+        TWO,
+        (300.0, 400.0),
+        maximum=True,
+        kw={"cycles": 2},
+        workers=1,
+        key=abs,
+    ),
+    "resonance.subthreshold_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, cycles=2
+    ),
+    "resonance.spike_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, **SHORT
+    ),
+    "resonance.epsg_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, **SHORT
+    ),
+    "threshold.halving_threshold": lambda f: f(*SWEEP, workers=1),
+}
+
+
+def test_every_replacement_has_a_call():
+    gone = {new for old, new in GONE.items() if old != "_dispatch.run_model"}
+    assert set(REPLACED) == gone
+
+
+@pytest.mark.parametrize("new_name", REPLACED)
+def test_a_new_name_does_not_warn(new_name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        REPLACED[new_name](resolve(new_name))
+
+
 @pytest.mark.parametrize("old_name", CASES)
 def test_old_name_warns_and_returns_what_the_new_name_does(old_name):
     call_old, call_new = CASES[old_name]
