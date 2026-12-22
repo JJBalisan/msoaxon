@@ -508,3 +508,102 @@ def test_a_huge_integer_is_a_gap(tmp_path):
     text, complete = page(tmp_path, content)
     assert not complete
     assert "rheobase.multi: not a finite number" in text
+
+
+def gaps_of(text: str) -> str:
+    """The lines of the page's opening that list its gaps."""
+    return text.split("## ", maxsplit=1)[0]
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "word"),
+    [
+        ("python_speed_r3.json", {"cpu": "Other machine"}, "cpu differs"),
+        ("python_speed_r3.json", {"msoaxon": "1.13.0"}, "msoaxon differs"),
+        ("python_results.json", {"numpy": "1"}, "numpy differs"),
+        ("python_accuracy.json", {"platform": "Mac"}, "platform differs"),
+        ("python_speed_r2.json", {"cores": 2}, "cores differs"),
+        ("matlab_speed_r4.json", {"matlab": "R2025b"}, "matlab differs"),
+        ("matlab_accuracy.json", {"cpu": "Other machine"}, "cpu differs"),
+        ("matlab_results.json", {"date": "2026-11-01"}, "dated 2026-11-01"),
+        ("python_speed_r5.json", {"date": "2026-12-30"}, "dated 2026-12-21"),
+    ],
+)
+def test_files_of_different_runs_are_not_a_complete_page(
+    tmp_path, name, change, word
+):
+    # old code: complete, with the header of whichever file came first
+    content = files()
+    content[name].update(change)
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "INCOMPLETE" in text
+    assert word in gaps_of(text)
+
+
+def test_the_two_sides_must_name_one_cpu(tmp_path):
+    content = files()
+    for n, x in content.items():
+        if n.startswith("python"):
+            x["cpu"] = "Another CPU"
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "not one machine" in gaps_of(text)
+
+
+def test_a_gkht_that_is_not_the_one_saved_is_a_gap(tmp_path):
+    content = files()
+    content["python_results.json"]["gkht"] = 875.0  # from Area.mat, it says
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "not the one saved from Area.mat" in gaps_of(text)
+    assert "875 nS" not in text  # the page does not print what it denies
+
+
+@pytest.mark.parametrize("ids", [(0, 4, 6), (1, 4, 7), (1, 4), (1, 1, 4, 6)])
+def test_the_accuracy_cases_must_be_the_ones_asked_for(tmp_path, ids):
+    # old: case 0 read the last input through the index -1
+    content = files()
+    for side in ("matlab", "python"):
+        cases = content[f"{side}_accuracy.json"]["cases"]
+        content[f"{side}_accuracy.json"]["cases"] = [
+            {**cases[min(i, len(cases) - 1)], "case": c}
+            for i, c in enumerate(ids)
+        ]
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "0: ramp" not in text
+    if len(ids) == len(ACC):
+        assert f"the cases are not {ACC}" in gaps_of(text)
+
+
+def test_a_tight_tolerance_that_is_not_cases_json_s_is_a_gap(tmp_path):
+    content = files()
+    for side in ("matlab", "python"):
+        content[f"{side}_accuracy.json"]["tight_tol"] = 1e-9
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "tight_tol is not cases.json's" in gaps_of(text)
+
+
+@pytest.mark.parametrize("where", ["matlab", "python"])
+def test_a_zero_threshold_curve_has_no_window_and_is_a_gap(tmp_path, where):
+    # old: "two | nan | ..." in the table and a complete page
+    content = files()
+    if where == "matlab":
+        for r in range(1, ROUNDS + 1):
+            content[f"matlab_speed_r{r}.json"]["sweep25"]["two"] = [0] * 25
+    else:
+        content["python_results.json"]["own"]["search"]["two"] = [0.0] * 25
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert re.search(r"the window of (own )?two", gaps_of(text))
+    assert "all zero" in gaps_of(text)
+    assert "nan" not in text.split("Coincidence window")[-1].split("##")[0]
+
+
+def test_the_threshold_grid_is_not_called_one_ns(tmp_path):
+    text, _ = page(tmp_path, files())
+    assert "1 nS grid" not in text.replace("not on a 1 nS grid", "")
+    assert "whole nS" in text
+    assert "0.59 nS" in text  # 150/256, the step the bisection ends on
