@@ -287,10 +287,20 @@ number:
 | `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
+| `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.913 µs, 3.4096 nS |
+| the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 78.478 µs, 2.1001 nS |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
+  <!-- #323: the two Relative rows and their bullet are a proposal that
+  waits for JJ (feat/issue-323-relative-at-sites). -->
+- The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
+  default, `coincidence_window` and `spike_probability` measure a `Relative`
+  criterion's spike with the pair at those sites, as `coincident_threshold`
+  does; 1.x measured it with the pair at node 1. `spike_probability` changes
+  with it: at 3.5 nS and one site, 0.6 at delay 0 in place of 0. With the
+  default sites, or another criterion, nothing changes.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the

@@ -155,6 +155,30 @@ def test_a_relative_criterion_still_takes_the_bilateral_site(name, monkeypatch):
     assert got == SITED[name](MULTI, events=PAIR, criterion=10.0)
 
 
+@pytest.mark.parametrize("inh", INH)
+@pytest.mark.parametrize("name", ["coincidence_window", "spike_probability"])
+def test_with_inhibition_a_relative_criterion_takes_the_sites(
+    name, inh, monkeypatch
+):
+    """Its reference spike is the pair's at the sites, as for the threshold."""
+    asked = []
+
+    def height(*_a, **kw):
+        asked.append((kw["stim"], kw["input_node"], kw["input_node2"]))
+        raise ReachedError
+
+    monkeypatch.setattr(co, "_spike_height", height)
+    for sites, want in (
+        ({}, ("EPSGpair", 1, None)),
+        ({"input_node": 2}, ("EPSGpair", 2, None)),
+        ({"input_node": 2, "input_node2": 20}, ("EPSGbilateral", 2, 20)),
+    ):
+        asked.clear()
+        with pytest.raises(ReachedError):
+            SITED[name](MULTI, criterion=co.Relative(0.5), **sites, **INH[inh])
+        assert asked == [want]
+
+
 @pytest.mark.parametrize("stim", ["step", "EPSGpair", "Synaptic"])
 def test_one_run_rejects_input_node2_too(stim):
     with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
