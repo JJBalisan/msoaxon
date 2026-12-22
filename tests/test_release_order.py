@@ -1,0 +1,91 @@
+"""The order of the release workflow's steps (deep review D1 to D3, D7).
+
+A program that a release job downloads must not be able to change a file of
+the release without a later check seeing it.
+"""
+
+import hashlib
+import pathlib
+import re
+import shutil
+
+import pytest
+from test_release_files import good, run
+
+pytestmark = pytest.mark.repository(".github")
+
+WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
+
+
+def steps(workflow: str, job: str) -> list[str]:
+    """The steps of one job, as text without its comments, in order."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    text = re.sub(r"^ *#.*\n", "", text, flags=re.M)
+    (body,) = re.findall(rf"^  {job}:\n((?:    .*\n|\n)+)", text, flags=re.M)
+    return re.split(
+        r"^      - ", body.partition("    steps:\n")[2], flags=re.M
+    )[1:]
+
+
+def place(found: list[str], *words: str) -> int:
+    """Where the one step with all of these words is."""
+    (at,) = [i for i, s in enumerate(found) if all(w in s for w in words)]
+    return at
+
+
+def digest(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def tamper(checked: pathlib.Path) -> None:
+    """Changes a wheel and writes the list of hashes to fit."""
+    wheel = next((checked / "core").glob("*win_amd64.whl"))
+    wheel.write_bytes(wheel.read_bytes() + b"not from the build")
+    sums = checked / "SHA256SUMS"
+    names = [line.split("  ")[1] for line in sums.read_text().splitlines()]
+    sums.write_text(
+        "".join(f"{digest(checked / n)}  {n}\n" for n in names), newline="\n"
+    )
+
+
+def intact(checked: pathlib.Path, wanted: str) -> bool:
+    """What the upload jobs' step "The files are the preflight's" asks."""
+    sums = checked / "SHA256SUMS"
+    return digest(sums) == wanted and all(
+        digest(checked / name) == line_digest
+        for line_digest, name in (
+            line.split("  ") for line in sums.read_text().splitlines()
+        )
+    )
+
+
+def test_a_wheel_changed_beside_twine_is_not_uploaded(tmp_path):
+    # the preflight's steps in the workflow's order, with a changed wheel
+    # from the first downloaded program on
+    checked, artifact = tmp_path / "checked", tmp_path / "artifact"
+    files = good(tmp_path, "2.0.0rc1")
+    wanted, stopped = "", False
+    for step in steps("wheels.yml", "preflight"):
+        if "release_files.py check" in step:
+            done = run("check", files, "v2.0.0rc1", to=checked)
+            assert done.returncode == 0, done.stderr
+            honest = digest(checked / "SHA256SUMS")
+        elif "sums=$(" in step:
+            wanted = digest(checked / "SHA256SUMS")
+        elif "upload-artifact" in step:
+            shutil.copytree(checked, artifact)
+        elif "setup-uv" in step:
+            tamper(checked)
+        elif "sha256sum -c" in step:
+            stopped = not intact(checked, wanted)
+    assert wanted == honest
+    assert intact(artifact, wanted)
+    assert stopped
+
+
+def test_no_other_program_runs_in_an_upload_job():
+    for job in ("pypi-core", "pypi"):
+        found = steps("wheels.yml", job)
+        assert not [s for s in found if re.search(r"setup-uv|uvx|pip ", s)]
+        check = place(found, "sha256sum -c", "needs.preflight.outputs.sums")
+        assert check < place(found, "gh-action-pypi-publish")
