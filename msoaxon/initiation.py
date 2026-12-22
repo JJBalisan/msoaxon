@@ -199,8 +199,9 @@ def spike_sites(
         raise ValueError(f"reference must be 1..{n}, got {reference}")
     soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
     sites, times, every = _fast._ext.find_spikes(
-        _checks.whole_array(t),
-        _checks.whole_array(x),
+        # Rust copies the columns it reads, and a packed array whole
+        np.asarray(t, np.float64),
+        np.asarray(x, np.float64),
         n,
         [int(c) for c in eligible],
         ref,
