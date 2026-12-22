@@ -1,0 +1,444 @@
+# The models
+
+## Model descriptions
+
+One table set per model, in the spirit of Nordlie, Gewaltig & Plesser 2009
+([doi](https://doi.org/10.1371/journal.pcbi.1000456)): what the model is, then
+every parameter with its value and where the value comes from. Everything below
+was read from the code (`msoaxon/constants.py`, `multi.py`, `two.py`,
+`synaptic.py`, `_common.py`), not from the papers, so where a paper and the code
+differ the code is described. Source "code" means the value is in the code with
+no citation; "derived" means the code computes it from the rows above it.
+Units are mV, ms, nS, pF, µm, µF/cm² and Ω·cm unless a row says otherwise.
+Compartments are 1-indexed, as in the MATLAB.
+The values are module constants of `constants`, `multi` and `two`. A script
+may rebind one between runs (`multi.V_NA = 74.0`), and the cached membranes,
+stability verdicts, pre-stimulus runs and spike heights follow (#321); not while
+a run is going on in another thread. A container in one, such as a dict, must
+not be changed in place, and `importlib.reload` of an msoaxon module is
+unsupported.
+
+### Shared channels and gates
+
+Both models use the same gating functions (`msoaxon/constants.py`). V is in
+mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
+
+| Channel, gate | Steady state x∞(V) | Time constant τ(V) | Source |
+|---|---|---|---|
+| Na, m | 1 / (1 + exp((V + 46) / -11)) | (0.141 - 0.0826 / (1 + exp((-20.5 - V) / 10.8))) / 3 | Scott et al. 2010 (x∞, τ as in `msoAxon.m`; `TwoCpt.m` credits Rothman & Manis 2003 for τ) |
+| Na, h | 1 / (1 + exp((V + 62.5) / 7.77)) | (4 - 3.74 / (1 + exp((-40.6 - V) / 5.05))) / 3 | Scott et al. 2010 |
+| KHT, p | 1 / (1 + exp(-(V + 23) / 6)) | 3^(-1.3) (100 / (4 exp((V + 60) / 32) + 5 exp(-(V + 60) / 22)) + 5) | Rothman & Manis 2003, without their slow gate; 22 to 35 °C with Q10 = 3 |
+| KLT, w | 1 / (1 + exp((V + 57.34) / -11.7)) | 21.5 / (6 exp((V + 60) / 7) + 24 exp(-(V + 60) / 50.6)) + 0.35 | Mathews et al. 2010 |
+| KLT, z | 0.73 / (1 + exp((V + 67) / 6.16)) + 0.27 | 170 / (5 exp((V + 60) / 10) + exp(-(V + 70) / 8)) + 10.7 | Mathews et al. 2010 |
+| h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
+| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
+
+Currents, as the 45-compartment model writes them (the other is the same with the Na,
+KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
+
+| Current | Expression | Reversal |
+|---|---|---|
+| Na | g_Na m⁴ (0.993 h + 0.007) (V - E_Na) | E_Na = 69 mV (code) |
+| KHT | g_KHT p (V - E_K) | E_K = -90 mV (code) |
+| KLT | g_KLT w⁴ z (V - E_K) | E_K = -90 mV (code) |
+| h | g_h a (V - E_h) | E_h = -35 mV (code) |
+| M-type K (off by default) | g_M u (V - E_K), without `km.mod`'s temperature factor on g_M | E_K = -90 mV (code) |
+| Leak | g_lk (V - E_lk) | E_lk = v0 (the resting potential; code) |
+
+The 0.007 is the non-inactivating Na fraction (code). The h current is linear
+in the activation gate, as in Rothman & Manis 2003, since neither Lehnert et
+al. 2014 nor Baumann et al. 2013 give a power (code comment). `model_type`
+acts differently in the two models. In `mso_axon`, it only freezes gates
+(`multi.ACTIVE_GATES`): a gate that is off holds `_GATE0` and its channel still
+conducts at that fixed open fraction, so `"passive"` is not leak-only. In
+`two_cpt`, every gate evolves (z alone is frozen, always) and a switched-off
+channel has conductance 0 (`two.get_params`).
+
+### 45-compartment model (`multi.mso_axon`, `msoAxon.m`)
+
+| Item | Value | Source |
+|---|---|---|
+| Type | Conductance-based, unbranched cable, Hodgkin-Huxley-style channels | Lehnert et al. 2014 (equations, unless the code notes otherwise) |
+| Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
+| State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
+| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV) | `msoAxon.m` (`_GATE0`) |
+| Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
+| Default analysis v0 | -68 mV | code |
+| Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
+| Input | Current density [pA/µm²] into `input_node`; see "Stimuli" below | `msoAxon.m` |
+
+Per-compartment geometry and densities (`constants.py`, `multi.py`). Channel
+densities are in nS/µm²:
+
+| Parameter | Soma (1) | AIS (2, 3) | Internode (4, 6, ...) | Node (5, 7, ...) | Source |
+|---|---|---|---|---|---|
+| Membrane area SA [µm²] | 8750 | 36.14 (2), 20.73 (3) | 207.3 (π 100 · 0.66) | 2.073 (π · 1 · 0.66) | `Constants.m`; SA(2) uses 1.66/3 where 0.66/2 was probably meant (see "Quirks kept on purpose") |
+| Length L [µm] | 52.78 (√(SA/π), a cylinder as long as the sphere's diameter) | 10, 10 | 100 | 1 | `Constants.m` |
+| Cross-section XA [µm²] | derived: π (SA / 2πL)² | derived | derived | derived | `Constants.m` |
+| Capacitance [µF/cm²] | 0.8 | 0.8 | 0.01 | 0.8 | code |
+| g_Na | 0.2 | 4 | 0 | 4 | Lehnert et al. 2014 Table 2 |
+| g_KHT | 0.1 | 0 | 0 | 0 | Lehnert et al. 2014 Table 2 |
+| g_KLT | 1.55 | 1.55 | 0 | 1.55 | Lehnert et al. 2014 Table 2 |
+| g_h | 0.02 | 0.02 | 0 | 0 | Lehnert et al. 2014 Table 2 |
+| g_lk | 0.0005 | 0.0005 | 0.0002 | 0.05 | Lehnert et al. 2014 Table 2 |
+
+Between neighbours i and i + 1 the axial conductance is
+(2 / R_a) / (L_i / XA_i + L_{i+1} / XA_{i+1}) with R_a = 100 Ω·cm (code). The
+fractions of the resting conductance that are KLT, h and Na
+(`constants.KLT_FRAC`, `H_FRAC`, `NA_FRAC`, computed at -68 mV) are not inputs
+to this model; the two-compartment model reads them (below).
+
+`membrane()` changes the channel set without changing the rows above:
+
+| Argument | Default | Effect |
+|---|---|---|
+| `soma_klt_scale`, `ais_klt_scale`, `dendrite_klt_scale` | 1.0 | Multiply g_KLT in that region (Scott et al. 2005; Mathews et al. 2010) |
+| `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
+| `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
+| `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
+| `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
+| `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
+| `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
+| `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2012_H`, `KHURANA_2011_H`) |
+| `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248; `KHURANA_2012_H` sets -38, `KHURANA_2011_H` -37) |
+| `ih_axon_curve` | None | The h activation midpoint and slope factor [mV] in the axon, in place of `ih_vhalf` and `ih_slope` (#246; `KO_2016_H` sets -64.4, 10.0). Compartments 2 to 45, of which only the AIS's two have h; the soma and the dendrites keep theirs |
+| `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
+| `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
+| `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
+| `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
+| `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
+| `morph` | `LUMPED` | The geometry: `with_dendrites`, or the axon builder under "Axon geometry" |
+
+### Two-compartment model (`two.two_cpt`, `TwoCpt.m`)
+
+Soma (1) coupled to one axon compartment (`node`, 2 to 45), after Goldwyn,
+Remme & Rinzel 2019. State: 11 = [V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2].
+Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
+subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
+unused; every gate starts at its exact steady state at v0. Integration:
+BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
+else the axon compartment.
+
+The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
+is what the golden traces and the analyses use for nodes 3 and 5.
+
+| Parameter | Node 3 | Node 5 | Source |
+|---|---|---|---|
+| r1, soma input resistance (passive) [MΩ] | 10 | 10 | `TwoCpt.m`; Goldwyn et al. 2019 give 8.5 (`two.GOLDWYN_2019`) |
+| τ_est, passive soma decay [ms] | 0.71 | 0.71 | `TwoCpt.m`; Goldwyn et al. 2019 give 0.34 |
+| couple12 (soma to axon) | 0.9762 | 0.779 | `Coupling.mat` (`data/coupling.json`, by node) |
+| couple21 (axon to soma) | 0.2931 | 0.029 | `Coupling.mat` |
+| area ratio, axon / soma | 0.002370 | 0.0002370 | derived: SA(node) / SA(1) |
+| g_C, coupling [nS] | 41.06 | 2.967 | derived: (1 / r1) couple21 / (1 - couple12 couple21) |
+| g_tot1, g_tot2 [nS] | 99.02, 1.001 | 99.34, 0.8417 | derived: g_C (1 / couple21 - 1), g_C (1 / couple12 - 1) |
+| τ1, τ2 [ms] | 0.5069, 0.004000 | 0.6940, 0.004417 | derived: τ_est (1 - couple12 couple21); τ1 · area ratio · couple12 / couple21 |
+| C1, C2 [pF] | 71.0, 0.1682 | 71.0, 0.01682 | derived: τ (g_tot + g_C) |
+| KLT fraction of rest conductance, soma, axon | 0.5787, 0.5574 | 0.5787, 0.1211 | derived: `constants.KLT_FRAC` at -68 mV; override with `klt1`, `klt2` |
+| h fraction, soma, axon | 0.3729, 0.3592 | 0.3729, 0 | derived: `H_FRAC`; `h1`, `h2` |
+| Na fraction, soma | 0.002255 | 0.002255 | derived: `NA_FRAC`; `na1` |
+| KHT fraction, soma | 0.004592 | 0.004592 | derived: `KHT_FRAC` |
+| g_KLT1, g_KLT2 [nS] | 12750, 124.1 | 12792, 22.69 | derived: fraction · g_tot / (w∞⁴ z∞) at v0 |
+| g_h1, g_h2 [nS] | 164.5, 1.602 | 165.1, 0 | derived: fraction · g_tot / a∞ at v0 |
+| g_lk1, g_lk2 [nS] | 4.113, 0.08353 | 4.126, 0.7398 | derived: (1 - sum of fractions) g_tot, the soma's also less KHT's share |
+| g_Na1 [nS] | 1645 | 1651 | derived: Na fraction · g_tot1 / (m∞⁴ (0.993 h∞ + 0.007)) at v0 |
+| g_Na2 [nS] | 119 | 25.5 | `TwoCpt.m`, calibrated for nodes 3 and 5 only, apparently at -68 mV; 140 for every other node |
+| g_KHT1 (soma only) [nS] | 822.6 | 825.3 | derived: KHT fraction · g_tot1 / p∞ at v0; not `TwoCpt.m`'s, see "Deliberate differences" |
+| E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
+
+`ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
+and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
+`membrane()`'s do (#246). `gh` (nS) fixes the h conductance in place of the h
+fractions (below, and "Whole-cell h and KHT presets"). `ih_two_gate` gives both
+compartments a fast and a slow h gate, with the slow gates b1, b2 last in the
+state (2 more states), `ih_reversal` is E_h (-35 mV; #248), and
+`ih_axon_curve` gives the axon compartment its own midpoint and slope factor
+(#246).
+The Na inactivation midpoint, soma and axon, is -62.5 mV (`soma_na_vhalf`,
+`axon_na_vhalf`). The M-type K current is off: `gM1`, `gM2` (nS, default 0)
+add it to the soma or the axon, with the gates u1, u2 (13 states);
+`soma_klt_to_m`, `klt_to_m` swap a compartment's KLT for M of the same
+maximal conductance, and `axon_cap_scale`, `axon_leak_scale` (1.0) scale the
+axon compartment (#85). The axon compartment has no KHT unless `gKHT2` (nS,
+default 0) adds it (#85, for Jing et al. 2025's model, which has KHT in the
+AIS): its gate p2 has the soma's KHT kinetics at V2 and comes after u1, u2,
+which are then there whatever `gM1`, `gM2` are (14 states); its resting
+current is subtracted and the leak keeps its value, so rest stays at v0.
+`coincidence.calibrated_gna2` finds the g_Na2 that
+gives a target threshold at any node and v0 (see "Quirks kept on purpose").
+The channel sets for each `model_type` are in `two._channels`
+and `two.get_params`. `'active-sodium'` gives no Na in this model (see "Quirks
+kept on purpose").
+
+### Whole-cell h and KHT presets
+
+Off by default (#246). The default h curve is Baumann et al. 2013's fit for
+dorsal MSO cells. Each preset is a dict of keywords in both `multi` and `two`,
+for `membrane(v0, **multi.KHURANA_2012_H)` and `two_cpt(...,
+**two.KHURANA_2012_H)`; `multi`'s also set `rebalance_rest=True`, so
+combine two as `{**multi.KHURANA_2012_H, **multi.NABEL_2019_KHT}`. Every h
+midpoint is corrected for the liquid junction potential by its authors (10 mV;
+Baumann 10.5 mV, Khurana et al. 2011 9 mV), and every curve has power 1. The
+numbers were checked in the papers' full text (PubMed Central).
+
+| Preset | V½, slope [mV] | τ_a at 32 °C [ms] | Cells | Where in the paper |
+|---|---|---|---|---|
+| default | -80.4, 10 | 79 + 417 exp(-(V + 61.5)² / 800) | Gerbil P22, dorsal, 32 °C | Baumann et al. 2013 ([doi](https://doi.org/10.3389/fncir.2013.00117)), Methods, "Modeling" |
+| `BAUMANN_2013_VENTRAL_H` | -75.5, 1 / 0.095 = 10.53 | 65 + 292 exp(-(V + 62.5)² / 722) | The same, ventral | The same |
+| `KHURANA_2012_H` | -60, 7.5 | two gates, the 2011 paper's, below | Gerbil, older than P18, 35 °C, whole cell | Khurana et al. 2012 ([doi](https://doi.org/10.1523/JNEUROSCI.3882-11.2012)), Fig. 5B; the Results text gives -61 mV too |
+| `KO_2016_H` | soma -65.7, 8.7; axon -64.4, 10.0 | the default's | Gerbil P18-23, soma and axon initial segment, room temperature | Ko et al. 2016 ([doi](https://doi.org/10.1038/nn.4293)), Results on Fig. 2d-e |
+| `KHURANA_2011_H` | -60.3, 7.3 | two gates, below | Gerbil P18-22, 35 °C, whole cell | Khurana et al. 2011 ([doi](https://doi.org/10.1523/JNEUROSCI.1079-11.2011)), Methods, "Computational modeling" |
+
+What each preset sets in `mso_axon`, and the leak reversal the soma needs to
+rest at -68 or -58 mV (`Membrane.vlk[0]`; the axon's nodes and internodes rest
+at -68 mV in both):
+
+| Preset | Sets | Soma's g_h, g_KHT | Leak reversal, rest at -68 | Rest at -58 |
+|---|---|---|---|---|
+| default, `rebalance_rest=True` | nothing | 175, 875 nS | -63 mV | +2053 mV |
+| `BAUMANN_2013_VENTRAL_H` | gating only | 175, 875 nS | -201 mV | +1995 mV |
+| `KHURANA_2012_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-38`) | 70, 875 nS | -124 mV | +2003 mV |
+| `KO_2016_H` | gating, with the axon's own curve (`ih_axon_curve=(-64.4, 10.0)`), and conductance (`ih_density_scale=0.4`) | 70, 875 nS | -65 mV | +2034 mV |
+| `KHURANA_2011_H` | gating, two gates, conductance (`ih_density_scale=0.4`) and reversal (`ih_reversal=-37`) | 70, 875 nS | -134 mV | +2000 mV |
+| `NABEL_2019_KHT` | gating and conductance (`soma_kht_density=0.005449`) | 175, 48 nS | -41 mV | +2088 mV |
+
+- **The 70 nS** is the maximal h conductance Khurana et al. 2012 measured at
+  P30-32 (70.17 nS, Results on Fig. 1D, F). It is a whole-cell value, and they
+  give no separate dendritic part. The shipped density gives 175 nS over the
+  soma, and the same over the soma and dendrites of `with_dendrites()`, so one
+  scale serves both. The presets' 70 nS is over those; the AIS has h too, and
+  the model's total is 70.455 nS. Ko et al. 2016's preset borrows it: it is not
+  their number.
+- **The leak reversals are an artificial balancing current, not a measured
+  leak.** They are what holds the soma at v0 with the leak conductance as it
+  is. Below E_K (-90 mV) or above 0 mV no real leak has them: at -68 mV that is
+  both Khurana presets and Baumann's curve, and at -58 mV every row, the
+  default's too.
+- **`KO_2016_H` has two curves**, with `ih_axon_curve` for the axon: in
+  `mso_axon` that is every compartment beyond the soma but the dendrites, of
+  which only the two of the AIS have h; in `two_cpt` it is the axon compartment
+  (at node 5 it has no h). The soma and the dendrites of `with_dendrites()` take
+  the soma's. Ko et al. measured the axon initial segment, not the rest of the
+  axon, and its curve does not differ significantly from the soma's (p = 0.74
+  for the midpoint and 0.16 for the slope).
+- **Neither Khurana et al. 2012 nor Ko et al. 2016 gives a τ(V).**
+  `KHURANA_2012_H` takes the two gates of the 2011 paper, share and time
+  constants, on the 2012 curve. `KO_2016_H` keeps the default single gate,
+  104 ms at -100 mV and 35 °C, in the axon too.
+- No paper gives a Q10: the factor 3^(-0.3) from 32 to 35 °C is this repo's,
+  and no midpoint is corrected for temperature.
+- **The Khurana presets have two h gates** (#248), 65% fast and 35% slow, with
+  one steady state and, at 35 °C, the time constants of Khurana et al. 2011,
+  τ_fast = 10⁴ / (7.4 (V + 60) / (1 - exp(-(V + 60) / 0.8)) + 65 exp(-(V + 56) / 23)) ms,
+  τ_slow = 10⁶ / (56 (V + 59) / (1 - exp(-(V + 59) / 0.8)) + 0.24 exp(-(V - 68) / 16)) ms.
+  At -100 mV they are 22.7 and 115 ms, and at rest (-68 mV) 91 and 848 ms. The
+  authors fitted them to their own voltage clamp, and do not show the fitted
+  time constants or their errors. At -100 mV the mature cells of 2012 had
+  26 ms, with 74% of the current, and 190 ms (their Figs. 1E and 5C), so the
+  slow time constant here is 40% shorter. The two time courses stay within
+  about 3% of full activation; the default's single gate is up to 31% off.
+- **What `KHURANA_2011_H` takes from the paper is the h current only**, with
+  its 70 nS (`gh=70` in `two_cpt`) and its E_h of -37 mV; the other currents
+  and the capacitance stay this model's.
+- **`KHURANA_2012_H` sets E_h to -38 mV**, the value Khurana et al. 2012 used to
+  turn their h current into conductance (Methods), so the one their 70 nS goes
+  with. The other presets keep -35 mV, `KO_2016_H` included, which borrows the
+  70 nS.
+- **In `two_cpt`, both Khurana presets and `KO_2016_H` set the same 70 nS**
+  (`gh=70`), at every v0. It is a whole-cell value, so it is the soma's and the
+  axon's together, split as the shared h is: at node 3, 69.3 and 0.7 nS; at
+  node 5, whose axon has no h, 70 and 0.
+- **That moves the two-compartment model off its calibration.** It otherwise
+  shares a fixed resting conductance out between the currents; `gh` stands
+  outside it. At node 3 the soma's resting conductance is 99 nS by default; it
+  becomes 114 nS with `KHURANA_2012_H` at -68 mV and 92 at -58, 114 and 91 with
+  `KHURANA_2011_H`, and 101 and 82 with Ko's. Input resistance, time constant,
+  threshold and spike height move with it; rest stays at v0, because the
+  resting current is subtracted. `r1` and `tau_est` are then no longer the
+  passive model's input resistance and time constant.
+- **`BAUMANN_2013_VENTRAL_H` is gating only in `two_cpt`:** the h fractions
+  stay, so g_h1 and g_h2 fall by the ratio of the open fractions at v0, and the
+  resting conductance stays 99 nS. The same holds for `ih_vhalf` and `ih_slope`
+  given without `gh`.
+
+`NABEL_2019_KHT` (both modules) is the KHT gate of Nabel et al. 2019
+([doi](https://doi.org/10.3389/fncel.2019.00038)), Methods, "Compartmental
+Modeling": I = g X² (V - E_K), X∞ = 1 / (1 + exp(-(V + 44.9) / 30)),
+τ_x = 0.8 ms. They fitted X² to whole-cell peak activation in gerbil MSO
+cells (P45-65, 34-36 °C, 100 nM dendrotoxin, corrected for a junction potential
+of about 14 mV). The time constant is a constant they assumed, not a fit: they
+ran 0.8 and 1.5 ms (`kht_tau=1.5`) and report 0.8's results. It is used as it
+stands at 35 °C. The gate is part open near rest (X∞² is 0.10 at -68 mV, 0.15 at
+-58), where the default's is closed (0.0006, 0.003).
+
+- **In `mso_axon` the preset also sets the soma's density** to that of their
+  model with KLT, 0.5449 mS/cm² (0.005449 nS/µm²), 1/18 of the default. At the
+  default density this gate alone would add 88 nS at rest. Theirs is the same
+  in every compartment; here the dendrites of `with_dendrites()` take it with
+  `dendrite_kht_scale=0.05449`, and the AIS and nodes have none.
+- **In `two_cpt` it is gating only:** g_KHT stays 0.46% of the resting
+  conductance. Their density over the soma, 48 nS, is rejected at the default
+  shares: it conducts 4.8 nS at -68 mV (7.3 at -58), and the other channels
+  leave 4.6 of the soma's 99 nS. To use `gKHT=47.7` at node 3, lower
+  `klt1` (0.5787) to 0.5766 at -68 mV or 0.5506 at -58, or `h1` (0.3729) to
+  0.3707 or 0.3447, or `r1` (10 MΩ) to 9.5 or 6.2.
+
+### Dendritic variant (`multi.with_dendrites`)
+
+The 45-compartment model with two unbranched dendrites appended as
+compartments 46 to 55 (lateral 46 to 50, medial 51 to 55, proximal to distal),
+after Lehnert et al. 2014 (Fig. 8). The rows of the 45-compartment tables hold
+for compartments 1 to 45 except as listed here. Arguments and defaults:
+
+| Parameter | Default | Source |
+|---|---|---|
+| Dendrite length, diameter, segments per dendrite | 200 µm, 5 µm, 5 (40 µm each) | Lehnert et al. 2014 Fig. 8 |
+| Soma area | 2466.8 µm² = 8750 - 10 × π · 5 · 40 | "the somatic surface was reduced to 2467 µm²" (Lehnert et al. 2014); the dendrites take their membrane from the lumped soma |
+| Soma length | √(SA / π) of the new area | `Constants.m`'s rule |
+| Dendrite segment area | 628.3 µm² (π · 5 · 40), length 40 µm | derived |
+| Soma g_Na | 0.7094 nS/µm² (0.2 × 8750 / 2466.8), dendrites 0 | derived: total Na conserved; "no Na" in the dendrites by the paper |
+| g_KHT | soma 0.1, dendrites 0 | as the lumped model |
+| g_KLT and g_h in dendrite segment k | soma density × exp(-x_k / 74 µm), x_k = 20, 60, 100, 140, 180 µm | length constant from Mathews et al. 2010 (`klt_lambda`) |
+| `conserve_totals` | True | The paper does not say. True scales soma and dendrite KLT and h by one factor so their totals equal the lumped soma's: soma g_KLT 1.55 → 2.942, g_h 0.02 → 0.03796; dendrite g_KLT 2.245, 1.308, 0.7617, 0.4436, 0.2584; g_h 0.02897, 0.01688, 0.009829, 0.005724, 0.003334. False keeps the soma's Table 2 densities (dendrite g_KLT 1.183, 0.6890, 0.4013, 0.2337, 0.1361) and halves total KLT |
+| Dendrite g_lk, capacitance | 0.0005 nS/µm², 0.8 µF/cm² (the soma's) | code |
+| Dendrite R_a (`dendrite_ra`) | 100 Ω·cm (Mathews et al. 2010 used 200); the soma and axon keep 100 | code; see "Dendritic axial resistivity" |
+| Attachment | Compartment 46 and 51 connect to the soma (1); segments chain outward | code |
+| `dendrite_klt_scale` | 1.0 | Multiplies dendritic g_KLT (`membrane`) |
+| New stimulus `EPSGbilateral` | EPSG at `input_node` at `start`, at `input_node2` at `stop`; also runs on the lumped 45-compartment model, but `two_cpt` rejects it | code |
+
+### NeuroML export (`scripts/export_neuroml.py`)
+
+`uv run scripts/export_neuroml.py --out-dir neuroml` writes the models as
+NeuroML 2.3.1 (#86), one folder per variant (`--variant` picks some): the cell,
+its channels, and LEMS files for rest, a 1000 pA step and pairs of EPSGs below
+and above threshold. The dendritic variant also has one EPSG in each dendrite.
+
+| Model | Variants |
+|---|---|
+| Two compartments, axon node 3 or 5 | default; `GOLDWYN_2019`; `SCOTT_2010_NA`; axonal KLT-to-M substitution (`klt_to_m`) |
+| 45 compartments | default; `SCOTT_2010_NA`; Kv7 deprivation, with two strengths of M |
+| 45 compartments with `with_dendrites()` | the same four |
+
+`GOLDWYN_2019` is a setting of the two-compartment model only. In the Kv7
+variants the AIS has M in place of KLT, its capacitance and leak × 1.5, and the
+rest rebalanced. They are Jing et al. 2025's deprivation changes applied to this
+repository's cell, not a reproduction: their AIS is a much larger compartment
+(14.5 pF). The two differ in M:
+
+| Ending | M in the AIS, total | Density | Source | AIS leak reversal | Rheobase, node 3 |
+|---|---|---|---|---|---|
+| `klt_density` | 88.2 nS | 1.55 nS/µm² | The removed KLT's density, as in `scripts/kv7_deprivation.py` | +292.5 mV | 3763 pA |
+| `jing_21.9nS` | 21.9 nS | 0.385 nS/µm² | Jing et al. 2025, Table 1 | -201.4 mV | 3686 pA |
+
+The rebalanced control has -206.5 mV and 3793 pA (45 compartments,
+without dendrites). The leak reversals follow from rebalancing and are not
+measured values. The two-compartment `klt_to_m` variants only swap the channel.
+Channel shifts, temperatures, a rest that is not uniform and the whole-cell h
+and KHT presets (above) are refused.
+
+The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
+`Morphology` or `constants.GateFits` that it does not export and that is not at
+its default, including one it does not know. The exception is a list of fields
+that it ignores, with the reason for each in the script: `couple12`, `couple21`,
+`gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
+`Membrane.settings`, and `Morphology`'s densities, which the membrane's
+replace, `jac`, `lateral` and `medial`. It also raises
+where a compartment's leak cannot carry its resting currents, as when it has
+none. A test fails when the models gain a field or a setting until the exporter
+is told about it.
+
+Each compartment is one segment, and every number and every time constant's
+formula is read from the package. The rewrites, all exact in real arithmetic,
+fit the model to NeuroML's own types, so that only time constants need
+ComponentTypes:
+
+- Na is two channels (m⁴h and m⁴), and so is KLT where its z moves (w⁴ and
+  w⁴s, with z = 0.27 + 0.73 s). The two-compartment model's frozen z is a
+  factor of the density.
+- M is the pair of rates behind `uinf` and `tauu`, with 1/0.36 as a fixed Q10.
+- The two-compartment model's resting currents move into the leak's reversal
+  (-62.73 and -89.57 mV at node 3), and its g_C is a resistivity (166.5 Ω·cm at
+  node 3; 22,900 at node 5, where it is no real cytoplasm's).
+- The dendritic cell's axial resistivities carry the model's coupling and are
+  not measured. The model gives each pair of neighbours a conductance of its
+  own, half of each cylinder at 100 Ω·cm. NEURON makes branches that leave one
+  end of the soma share the soma's half, and EDEN 0.2.3 never does, whatever
+  `fractionAlong` says. So the soma gets a millionth of its resistivity, and
+  along each branch the compartments alternately hold the soma's half more
+  (102.2 Ω·cm in the dendrites) and less (97.8). By either simulator's
+  rule every pair then has the model's conductance, to about 2e-8 relative;
+  NEURON's own rounding of the geometry adds about 1e-6.
+
+`tests/test_export_neuroml.py` reads the files back and finds each model's
+equations at random states (dV/dt to a relative 1e-10 plus 1e-6 mV/ms, the gates'
+rates to 1e-9 plus 1e-9 /ms), and the axial conductances under both simulators'
+rules. With the `neuroml` dependency
+group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
+checks the schema and runs every file in EDEN 0.2.3, an independent simulator
+with a fixed time step, a first-order method and single precision. Largest
+difference from 1.x's `mode="exact"` over all variants and recorded compartments
+[mV]:
+
+| Protocol | 1 µs | 0.5 µs |
+|---|---|---|
+| Rest | 0.002 | 0.004 |
+| 1000 pA step | 0.06 | 0.03 |
+| EPSG pairs, no spike | 0.26 | 0.13 |
+| EPSG pairs, spike: soma and dendrites | 0.27 | 0.14 |
+| EPSG pairs, spike: axon, two compartments | 17.9 | 9.4 |
+| EPSG pairs, spike: axon, 45 compartments | 34.7 | 18.3 |
+
+With EPSGs the differences halve with the time step, as a first-order method's
+do; the large ones sit on the spike's steep rise, which comes late by more at
+each node down the axon. At rest and in the step they need not shrink. From 0.5
+to 0.25 µs the rest error grows by more than 0.001 mV at node 3 (default, Scott
+Na and `klt_to_m`), at node 5 with Goldwyn's settings only, and in the
+45-compartment default and Kv7 variants and the dendritic default; the step
+error at node 3 and node 5 (default and `klt_to_m`), node 3 with Scott Na, and
+in the 45-compartment default and `jing_21.9nS`. That is consistent with
+single-precision rounding. In single precision forward Euler on the model's own
+right-hand side shows the same in the step (two and 45 compartments) and at
+rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
+off at 0.25 µs.
+
+NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
+by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for the
+45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
+(`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
+of 1e-10 they are 0.011 and 0.009 mV.
+
+On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
+fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
+EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
+container.
+
+The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
+from the steady state; the comparisons start both at the steady state. The
+package's own start differs from it by up to 0.3 mV while it settles.
+
+### Stimuli
+
+| Stimulus | Parameters | Source |
+|---|---|---|
+| `EPSG`, `EPSGpair`, `EPSGbilateral`, `Events` | Unitary conductance g (e^(-t/τdecay) - e^(-t/τrise)) / peak, peak normalised to 1; `epsg_tau` = (0.1, 0.18) ms; reversal 0 mV; amplitude `I` in nS | Franken et al. 2015 waveform, as used in the MATLAB; Myoga et al. 2014 used a decay of 0.3 ms |
+| `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
+| `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
+| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
+
+The conductance table of `Synaptic` and `SynapticPair` ends at
+`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+run's length: if it then ends before both the stimulus and the run, the run
+issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
+for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
+you mean, to silence it. A run with no `syn` at all gets a table of its own
+length.
+
+A stimulus site a call would not use is an error (#281). The coincidence
+functions take no `stim` since 2.0.0 (#323): `input_node2` puts the second EPSG
+of the pair at another site, as `stim="EPSGbilateral"` did, and without it both
+enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
+`coincidence_window` and `spike_probability` it splits their pair over two
+sites. The sites are for calls without `events=`: with them, which bring their
+own compartments, `input_node2` and an `input_node` other than 1 raise, unless
+the criterion of `coincident_threshold` or its curve is a `Relative` one, whose
+reference spike is measured with the pair at those sites.
