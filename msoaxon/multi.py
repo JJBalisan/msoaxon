@@ -1085,30 +1085,6 @@ def with_axon(
     )
 
 
-# What LUMPED was built with. A default morphology, one that is asked for
-# with morph=None, follows a rebound R_AXIAL (#A18): with_axon() at its
-# defaults builds LUMPED to the bit, and reads the constants now. An
-# explicit LUMPED stays as built, and rebinding LUMPED itself replaces the
-# default. G_NA and the other arrays that LUMPED holds are not rebindable
-# (_watch.REFUSED): Two's fractions were computed from them at the import.
-_built_lumped = LUMPED
-_built_r_axial = R_AXIAL
-
-
-@functools.lru_cache(maxsize=4)
-def _rebuilt(r_axial: float) -> Morphology:
-    """Returns with_axon() at the defaults, for R_AXIAL == r_axial."""
-    _ = r_axial  # the cache's key: with_axon() reads R_AXIAL itself
-    return with_axon()
-
-
-def _default_morph() -> Morphology:
-    """Returns the morphology of a cell that gives none (see above)."""
-    if LUMPED is not _built_lumped or _built_r_axial == R_AXIAL:
-        return LUMPED
-    return _rebuilt(R_AXIAL)
-
-
 def _klt_to_leak(
     kind: str,
     d: _Densities,
@@ -1552,7 +1528,7 @@ def membrane(
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
     given = dict(locals())  # first, so that it is the arguments alone
-    morph = morph or _default_morph()
+    morph = morph or LUMPED
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1651,7 +1627,7 @@ def membrane(
         y0_gates = gates
     if klt_to_leak:
         d, vlk = _klt_to_leak(klt_to_leak, d, vlk, float(v0), v_rest)
-    return Membrane(
+    mem = Membrane(
         v0=float(v0),
         morph=morph,
         **d._asdict(),
@@ -1667,6 +1643,30 @@ def membrane(
         fits=fits,
         settings=_settings(given),
     )
+    # its leak and its rest are for these; an attribute, not a field, so that
+    # replace() and the exporters do not know it (check_built_now)
+    object.__setattr__(mem, "_reversals", (V_NA, V_K, V_H))
+    return mem
+
+
+def check_built_now(mem: Membrane) -> None:
+    """Raises ValueError if V_NA, V_K or V_H changed since mem was built.
+
+    A membrane holds its leak reversals and its rest, which are for the
+    reversal potentials of that day: under others it is not at rest, and a
+    run would drift (the review of #410). Build it again. One made by hand,
+    or by dataclasses.replace of one, is not checked: it has no record.
+    """
+    now = (V_NA, V_K, V_H)
+    built = getattr(mem, "_reversals", ())
+    if built and built != now:
+        raise ValueError(
+            f"this membrane was built with V_NA, V_K, V_H = {built}, "
+            f"and they are {now} now: its rest is not the model's rest. "
+            "Build it again with multi.membrane(...), or give membrane= "
+            "settings to the cell, which builds it for the constants of the "
+            "run"
+        )
 
 
 # membrane() without its warnings
@@ -2030,8 +2030,7 @@ def mso_axon(
         mem: Channel overrides from membrane() (default: msoAxon.m's
             own).
         morph: LUMPED, with_dendrites() or with_axon(); defaults to
-            mem's morphology, else the default one (_default_morph(): LUMPED,
-            or what with_axon() builds if R_AXIAL has been rebound).
+            mem's morphology, else LUMPED.
         input_node2: Second input site for "EPSGbilateral" (first EPSG
             at input_node at `start`, second at input_node2 at `stop`),
             e.g. the middle compartment of each dendrite; an error with
@@ -2067,7 +2066,9 @@ def mso_axon(
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
-    morph = morph or (mem.morph if mem is not None else _default_morph())
+    morph = morph or (mem.morph if mem is not None else LUMPED)
+    if mem is not None:
+        check_built_now(mem)
     node, input_node = _common.check_args(
         stim_type,
         model_type,
@@ -2133,7 +2134,7 @@ def mso_axon(
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
-            ("mso", model_type, active, float(v0), _contents(mem)),
+            ("mso", model_type, float(v0), _contents(mem)),
             quiet_rhs,
         )
     return _solve.integrate(

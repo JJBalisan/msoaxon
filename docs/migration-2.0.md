@@ -113,42 +113,55 @@ below names the new type.
 
 ## Constants that a script sets
 
-1.x let a script rebind any module constant (`constants.G_NA = ...`), and half
-of them changed the model in part only: a copy made at the import kept the old
-value, and a worker process read the defaults again. In 2.0 a constant is
-either followed completely (one process, workers, a reused pool, every cache)
-or refused with an `AttributeError` that names what to use. Setting the very
-same object is still allowed.
+1.x let a script rebind any module constant (`constants.G_NA = ...`). Most of
+them changed the model in part only: the import had copied the value into a
+default argument, a preset or a derived array, a worker process read the
+defaults again, and a pool of your own ignored the change. In 2.0 a constant is
+either followed completely or refused with an `AttributeError` that names what
+to use. Setting the very same object is still allowed.
 
-**Still work** (`docs/models.md` has the list): `multi.V_NA`, `V_K`, `V_H`,
-`R_AXIAL`, `AXON_REST`, `LUMPED`, `ACTIVE_GATES`, `MAX_STEP_FRACTION`;
-`constants.NA_H_SLOPE`, `AREA_RATIO`, `COUPLING1`, `COUPLING2`, the `*_FRAC`
-ratios and the temperature constants; the literature presets; and
-`synaptic.CURRENT_E_REV`. With `R_AXIAL` or `LUMPED` changed, `Multi()` is the
-cell `multi.with_axon()` builds now; a morphology you give stays as built.
+**Still work, and are followed everywhere** (one process, `batch`,
+`map_tasks`, a `process_pool()` that you use with `submit` or `map`): the
+reversal potentials `multi.V_NA`, `V_K` and `V_H`, and the Q10 factors
+`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. A membrane that you built before
+changing a reversal potential is refused by `mso_axon(mem=...)`: build it again.
 
-**Raise now**, with the call to use (each of these ran):
+**Refused**, with the replacement. Each line ran in 1.14.0 (the constant set,
+then the fresh builder `multi.with_axon()`, since `multi.LUMPED` was built at the
+import) and in 2.0 with the replacement (`multi.mso_axon("step", 5, 8, 1500,
+3, "active-full", 12, -68, 1, ...)`, the peak of the soma and a digest of the
+whole trace). Same bits means the traces are equal to the last bit:
 
-| 1.x script | 2.0 |
-|---|---|
-| `constants.G_NA[0] *= 1.2` (same for `G_KLT`, `G_KHT`, `G_H`, `G_LK`) | `m = multi.with_axon(); g = m.g_na.copy(); g[0] *= 1.2; Multi(morph=dataclasses.replace(m, g_na=g))`, with `g_klt`, `g_kht`, `g_h`, `g_lk`. As a scale: `Multi(membrane={"soma_klt_scale": 1.2})`, `{"soma_kht_density": 0.2}`, `{"ih_density_scale": 1.2}`, `{"ais_leak_scale": 1.2}` |
-| the same for a `Two` cell | `Two(params={"gNa2": 5.0})`, `{"klt1": 0.3}`, `{"h1": 0.05}`, `{"gKHT": 0.2}` (the soma's `klt1`, `h1` and `na1` are fractions that sum to at most 1) |
-| `constants.SA[0] *= 1.2`, `multi.CAP[0] *= 1.2` | `dataclasses.replace(m, sa=a)` or `cap=a` as above; `Multi(membrane={"ais_cap_scale": 1.2})`; `Two(params={"area_ratio": 0.003})` |
-| axon geometry (`multi._AXON_DIAM`, `_NODE_LEN`, `_INTERNODE_LEN`, `_AIS_LEN`, `_MYELIN_CM`) | `Multi(morph=multi.with_axon(diameter=1.0, node_length=2.0, internode_length=120.0, ais_length=40.0, myelin_cap=0.02))` |
-| `multi.RTOL = 1e-8`, `two.ATOL = ...` | `Multi(tol=1e-8)`, `Two(tol=1e-8)`, or the call's `tol=` |
-| `synaptic.EPSG_TAU = (0.2, 0.6)` | `syn=synaptic.SynParams(epsg_tau=(0.2, 0.6))`, or `synaptic.Event(t, tau=(0.2, 0.6))` |
-| `synaptic.IPSG_G`, `IPSG_TAU`, `IPSG_E_REV` | `synaptic.Inhibition(g=..., tau=..., e_rev=...)` |
-| `constants.E_H = -40.0` | `Multi(membrane={"ih_reversal": -40.0})`, `Two(params={"ih_reversal": -40.0})` |
-| `constants.IH_TAU_DORSAL_BAUMANN_2013 = ...` | `Multi(membrane={"ih_tau_fit": (79.0, 417.0, -61.5, 900.0)})` |
-| `two.R1_DEFAULT`, `two.NA_VHALF` | `Two(params={"r1": 3.0})`, `Two(params={"soma_na_vhalf": -60.0, "axon_na_vhalf": -60.0})` |
+| 1.x script | 2.0 | 1.14.0 and 2.0 |
+|---|---|---|
+| `constants.G_NA = constants.G_NA * 1.2` (also `G_KLT`, `G_KHT`, `G_H`, `G_LK`; the arrays are read-only, so `G_NA[0] *= 1.2` was an error) | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_na=m.g_na * 1.2))`, with `g_klt`, `g_kht`, `g_h`, `g_lk`. The default `Multi()` did not follow it in 1.x either | same bits for all five (soma peak -61.5815, -62.4730, -61.6968, -61.6658 and -61.7123 mV) |
+| `multi.R_AXIAL = 200.0` | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_ax=m.g_ax * 100.0 / 200.0))`. For the dendrites, `multi.with_dendrites(dendrite_ra=...)` | same bits (-61.6892 mV) |
+| `multi.RTOL = multi.ATOL = 1e-4` | `Multi(tol=1e-4)` or the call's `tol=`. It sets both tolerances; one alone has no argument | same bits (-61.6893 mV) |
+| `constants.E_H = -40.0` | no effect in 1.x either (`multi.V_H` was the live one). `Multi(membrane={"ih_reversal": -40.0})`, or `multi.V_H = -40.0`, which still works | 1.x: no change (-61.6929 mV). 2.0: -61.8257 mV, which 1.14.0 gives for `V_H = -40.0` with `membrane=` |
+| `synaptic.EPSG_TAU = (0.2, 0.6)` | `synaptic.SynParams(t_end=12, epsg_tau=(0.2, 0.6))` or `synaptic.Event(t, tau=(0.2, 0.6))` | **not the same**: 1.x applied it in part (peak -57.83 mV), 2.0 applies it all (-54.71 mV) |
+| `synaptic.IPSG_G = 60.0` (and `IPSG_TAU`, `IPSG_E_REV`) | `synaptic.Inhibition(g=60.0, tau=..., e_rev=...)` | 1.x: `Inhibition().g` stayed 40; 2.0: 60 |
+| `multi._AXON_DIAM = 1.0`, `_NODE_LEN`, `_INTERNODE_LEN`, `_AIS_LEN`, `_MYELIN_CM` | `multi.with_axon(diameter=1.0, node_length=2.0, internode_length=120.0, ais_length=40.0, myelin_cap=0.02)` | **not the same**: 1.x changed `_AXON_DIAM` in part (-61.6929 mV, the baseline's -61.6929 to 4 digits) and the others not at all; 2.0 applies them (-61.7008 mV for the diameter, -61.6959 mV for `node_length=2.0`) |
+| `two.R1_DEFAULT`, `two.NA_VHALF` | `Two(params={"r1": 3.0})`, `Two(params={"soma_na_vhalf": -60.0, "axon_na_vhalf": -60.0})` | not compared with 1.14.0 |
 
-**No replacement argument** (so there is none to use; the constants stay as they
-are): the soma's length and cross-section (`constants.L`, `L_CM`, `XA`, `XA_CM`,
-`R_CYL`), which fix the axial coupling: only the whole coupling array can be
-given, `dataclasses.replace(m, g_ax=...)`; `constants.V_REST_REF`;
-`synaptic.T0`, `EPSG_NORM` and `EPSG_T_FLOOR`; `two.MAX_STEP` on a `Two` cell
+**No replacement argument** (and so none to use; the constants stay as they
+are): the soma's area, length and cross-section (`constants.SA`, `L`, `L_CM`,
+`SA_CM`, `XA`, `XA_CM`, `R_CYL`) go together into the axial coupling.
+`dataclasses.replace(m, sa=...)` changes the membrane area only: for 20% more
+soma area it gives -62.697998 mV, and 1.14.0 with `constants.SA` set gives
+-62.697996 mV, with a first axial link that is 0.08% different, so it is not the
+same model; `constants.V_REST_REF`; `synaptic.T0`, `EPSG_NORM` and
+`EPSG_T_FLOOR`; `constants.NA_H_SLOPE` and the fractions and couplings of `Two`
+(`KLT_FRAC`, `H_FRAC`, `NA_FRAC`, `KHT_FRAC`, `AREA_RATIO`, `COUPLING1`,
+`COUPLING2`; `Two(params={"klt1": ...})` and the other fractions set one
+value, but not these arrays); the presets (pass your own dict); `multi.LUMPED` (give `morph=`);
+`multi.ACTIVE_GATES` (give `model_type=`); `two.MAX_STEP` on a `Two` cell
 (`two.two_cpt(max_step=...)` takes it); and the structure constants (`N_CPT`,
 `_PARENT`, ...), which are not settings.
+
+One difference that is not a constant: with no `membrane=` given, `multi.V_H =
+-40.0` changes the peak of the same step to -62.47 mV in 1.14.0 and to -61.83 mV
+in 2.0, which is what 1.14.0 gives when you give the cell a membrane; the 2.0
+default cell now follows `V_H` the same way as one with a membrane.
 
 ## Names that are gone
 

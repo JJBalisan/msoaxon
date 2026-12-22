@@ -51,51 +51,22 @@ CACHES = frozenset(
     }
 )
 
-# What may be rebound between runs, each read when a run is built or made (no
-# function default, no preset, no derived array holds it), and each with a test
-# (tests/test_rebound_constants.py) that a run follows it in this process and
-# in workers. "module.NAME", the module without "msoaxon.".
+# What may be rebound between runs. A constant is here only if (a) nothing
+# else is derived from it, at the import, in Python or in Rust, (b) no argument
+# does the same, and (c) its effect is one step. Each was checked by
+# rebind-proof/truth/run.py: the model with the constant rebound at run time
+# gives the same bits as the model with the constant edited in the source,
+# before the import. Each has a test (tests/test_rebound_constants.py) that a
+# run follows it in this process, in workers and in a pool of its own.
+# "module.NAME", the module without "msoaxon.".
 SUPPORTED = frozenset(
     {
-        # Two's parameters (two.get_params reads them at its call)
-        "constants.AREA_RATIO",
-        "constants.COUPLING1",
-        "constants.COUPLING2",
-        "constants.H_FRAC",
-        "constants.KHT_FRAC",
-        "constants.KLT_FRAC",
-        "constants.NA_FRAC",
-        # the gating, which Python and Rust both read (_fast._gating)
-        "constants.NA_H_SLOPE",
-        "constants._P_TEMP",
-        "constants._A_TEMP",
-        "constants._U_TEMP",
-        "multi.V_NA",
+        "multi.V_NA",  # the three reversal potentials, read when a run is made
         "multi.V_K",
         "multi.V_H",
-        # the 45-compartment model
-        "multi.R_AXIAL",  # also the default morphology (multi._default_morph)
-        "multi.LUMPED",  # the default morphology itself
-        "multi.AXON_REST",
-        "multi.ACTIVE_GATES",
-        "multi.MAX_STEP_FRACTION",
-        "multi._STABILITY_SIZE",
-        "two._STABILITY_SIZE",
-        # the settings that membrane(**preset) and get_params(**preset) take
-        *(
-            f"{module}.{name}"
-            for module in ("multi", "two")
-            for name in (
-                "BAUMANN_2013_VENTRAL_H",
-                "KHURANA_2011_H",
-                "KHURANA_2012_H",
-                "KO_2016_H",
-                "NABEL_2019_KHT",
-                "SCOTT_2010_NA",
-            )
-        ),
-        "two.GOLDWYN_2019",
-        "synaptic.CURRENT_E_REV",
+        "constants._P_TEMP",  # the Q10 factors of the p, a and u gates' times
+        "constants._A_TEMP",
+        "constants._U_TEMP",
     }
 )
 
@@ -108,6 +79,8 @@ BOUND = {
     "derived": "other constants and arrays were computed from it at the "
     "import (the default morphology, Two's fractions, ...), so the model would "
     "follow it in part only",
+    "choice": "it is an argument of the model, or the model's own default: "
+    "give the argument",
     "mirrored": "the Rust right-hand side holds a copy of its value: it would "
     "change one side of the model only",
     "structure": "it is the model's structure or a check, not a setting",
@@ -116,6 +89,7 @@ REFUSED: dict[str, str] = {}
 for _kind, _names in {
     "default": (
         "constants.GATE_FITS constants.IH_TAU_DORSAL_BAUMANN_2013 "
+        "multi.AXON_REST multi.MAX_STEP_FRACTION "
         "constants.V_REST_REF multi.ATOL multi.RTOL multi._AIS_BASE_DIAM "
         "multi._AIS_LEN multi._AXON_DIAM multi._INTERNODE_LEN "
         "multi._MYELIN_CM multi._NODE_LEN multi._SOMA_CM two.ATOL two.RTOL "
@@ -137,7 +111,25 @@ for _kind, _names in {
         "constants.G_H constants.G_KHT constants.G_KLT constants.G_LK "
         "constants.G_NA constants.L constants.L_CM constants.R_CYL "
         "constants.SA constants.SA_CM constants.XA constants.XA_CM "
-        "multi.CAP multi._AIS_TAPER multi._G_AX"
+        "multi.CAP multi._AIS_TAPER multi._G_AX multi.R_AXIAL "
+        "constants.NA_H_SLOPE constants.AREA_RATIO constants.COUPLING1 "
+        "constants.COUPLING2 constants.H_FRAC constants.KHT_FRAC "
+        "constants.KLT_FRAC constants.NA_FRAC"
+    ),
+    "choice": (
+        "multi.LUMPED multi.ACTIVE_GATES two.GOLDWYN_2019 "
+        + " ".join(
+            f"{m}.{n}"
+            for m in ("multi", "two")
+            for n in [
+                "BAUMANN_2013_VENTRAL_H",
+                "KHURANA_2011_H",
+                "KHURANA_2012_H",
+                "KO_2016_H",
+                "NABEL_2019_KHT",
+                "SCOTT_2010_NA",
+            ]
+        )
     ),
     "mirrored": (
         "_fast._GATING constants._MAX_EXP multi._GATE0 synaptic.EPSG_NORM "
@@ -148,7 +140,8 @@ for _kind, _names in {
         "multi.C multi.MSO_STIM_TYPES multi.N multi.N_PAIRS "
         "multi._AXON_LABELS multi._CHILD multi._INDICES multi._PARENT "
         "multi._REST_RESIDUAL two.C two._IH_TAU_FIELDS two._REST_KW "
-        "two._UNSTABLE_ABOVE _fast.RELEASES _fast.TYPE_CHECKING"
+        "two._UNSTABLE_ABOVE _fast.RELEASES _fast.TYPE_CHECKING "
+        "synaptic.CURRENT_E_REV multi._STABILITY_SIZE two._STABILITY_SIZE"
     ),
 }.items():
     REFUSED.update(dict.fromkeys(_names.split(), _kind))
@@ -242,7 +235,10 @@ USE: dict[str, str] = {
     "constants.IH_TAU_DORSAL_BAUMANN_2013": (
         "give `membrane={'ih_tau_fit': ...}`"
     ),
-    "constants.GATE_FITS": "give `fits=` to `multi.membrane`",
+    "constants.GATE_FITS": (
+        "give the settings it holds to `membrane={...}`: `ih_vhalf`, "
+        "`ih_slope`, `kht_vhalf`, `kht_slope`, ..."
+    ),
     "synaptic.EPSG_TAU": "give `syn=SynParams(epsg_tau=(rise, decay))`, or "
     "`tau=` to the `Event`",
     "synaptic.IPSG_TAU": "give `tau=` to `synaptic.Inhibition`",
@@ -254,10 +250,30 @@ USE: dict[str, str] = {
     "constants.XA": _SOMA,
     "constants.XA_CM": _SOMA,
 }
+_FRACTIONS = (
+    "give `Two(params={...})`: the fractions `klt1`, `klt2`, `h1`, `h2`, "
+    "`na1`, `gNa2`, `gKHT`, `area_ratio`, `couple12`, `couple21`"
+)
+_PRESET = "pass your own dict of settings: `membrane={...}` or `params={...}`"
+USE |= {
+    "multi.R_AXIAL": "for the axon, `m = multi.with_axon(); "
+    "Multi(morph=dataclasses.replace(m, g_ax=m.g_ax * 100.0 / ra))`; for the "
+    "dendrites, `multi.with_dendrites(dendrite_ra=...)`",
+    "multi.LUMPED": "give `Multi(morph=...)` or `multi.mso_axon(morph=...)`",
+    "multi.ACTIVE_GATES": "give `model_type=`, one of its keys",
+    "multi.MAX_STEP_FRACTION": "give `max_step=` to the call",
+    "multi.AXON_REST": "give `membrane={'axon_rest': ...}`",
+    "constants.AREA_RATIO": _FRACTIONS,
+    "constants.COUPLING1": _FRACTIONS,
+    "constants.COUPLING2": _FRACTIONS,
+    "constants.H_FRAC": _FRACTIONS,
+    "constants.KHT_FRAC": _FRACTIONS,
+    "constants.KLT_FRAC": _FRACTIONS,
+    "constants.NA_FRAC": _FRACTIONS,
+}
 _USE_KIND = {
-    "preset": (
-        "give the setting itself: `membrane={...}` or `Two(params={...})`"
-    ),
+    "choice": _PRESET,
+    "preset": _PRESET,
     "structure": _NONE + ": it is the model's structure, not a setting",
 }
 
@@ -329,6 +345,7 @@ def delta() -> tuple[tuple[str, str, Any], ...]:
     imports the defaults, follows the constants of the process that sends
     the task, and goes back to the defaults when they do.
     """
+    global _sealed  # noqa: PLW0603
     if _changes == _sealed:
         return ()
     found = []
@@ -336,6 +353,8 @@ def delta() -> tuple[tuple[str, str, Any], ...]:
         now = vars(sys.modules[module]).get(attr, _MISSING)
         if now is not base and not _same(now, base):
             found.append((module, attr, now))
+    if not found:  # all back as at the import: the next call costs a comparison
+        _sealed = _changes
     return tuple(found)
 
 

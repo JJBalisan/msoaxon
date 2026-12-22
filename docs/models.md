@@ -12,44 +12,34 @@ no citation; "derived" means the code computes it from the rows above it.
 Units are mV, ms, nS, pF, µm, µF/cm² and Ω·cm unless a row says otherwise.
 Compartments are 1-indexed, as in the MATLAB.
 The values are module constants of `constants`, `multi`, `two` and `synaptic`.
-A script may rebind the ones listed below between runs (`multi.V_NA = 74.0`),
-but not while a run is going on in another thread. The cached membranes,
-stability verdicts, pre-stimulus runs and spike heights follow (#321). So does
-every run: in this process, in the workers of `batch`, `map_tasks` and
-`process_pool` (each task carries the constants that differ from the import, so
-a pool that you use again follows them too), and in the default morphology of a
-cell that gives none (it follows `multi.R_AXIAL`; the fresh builder
-`multi.with_axon()` gives the same cell). A morphology or membrane that you
-give stays as it was built.
+Six of them may be rebound between runs (`multi.V_NA = 74.0`), but not while a
+run is going on in another thread:
 
-Any other constant is refused with an error that says why. The import has put
-its value into a function's default, a preset, a derived array or the Rust side
-(for example `constants.G_NA` into the default morphology and into `Two`'s
-fractions), and a new value would change one part of the model only. Give such
-a value as an argument instead, or build the morphology or membrane with it
-(`multi.with_axon()`, `multi.membrane()`). A container in a constant, such as a
-dict, must not be changed in place, and `importlib.reload` of an msoaxon module
-is unsupported.
+- the reversal potentials `multi.V_NA`, `multi.V_K` and `multi.V_H`;
+- the Q10 factors of the time constants of the p, a and u gates,
+  `constants._P_TEMP`, `constants._A_TEMP` and `constants._U_TEMP`.
 
-The constants that can be rebound:
+A constant is on this list only if nothing else was computed from it at the
+import, in Python or in Rust, no argument sets the same thing, and its effect
+is one step. For these six the cached membranes, stability verdicts,
+pre-stimulus runs and spike heights follow (#321), and so does every run: in
+this process, in the workers of `batch` and `map_tasks`, and in a pool from
+`process_pool` that you use with `submit` or `map` (each task carries the
+constants that differ from the import, and the worker puts them back after it,
+also when the task fails). A membrane that you built with `multi.membrane()`
+before a change of `V_NA`, `V_K` or `V_H` has its leak and its rest for the old
+potentials: `multi.mso_axon(mem=...)` refuses it with an error. Build it again,
+or give the cell `membrane=` settings, which it builds for the run.
 
-- Na inactivation slope and temperature factors: `constants.NA_H_SLOPE`,
-  `constants._P_TEMP`, `constants._A_TEMP`, `constants._U_TEMP`.
-- Reversal potentials: `multi.V_NA`, `multi.V_K`, `multi.V_H`.
-- Axial resistivity and the default morphology: `multi.R_AXIAL`,
-  `multi.LUMPED` (rebinding it replaces the default morphology).
-- Rest and solver: `multi.AXON_REST`, `multi.ACTIVE_GATES`,
-  `multi.MAX_STEP_FRACTION`, `multi._STABILITY_SIZE`, `two._STABILITY_SIZE`.
-- What `two.get_params` reads: `constants.AREA_RATIO`, `constants.COUPLING1`,
-  `constants.COUPLING2`, `constants.H_FRAC`, `constants.KHT_FRAC`,
-  `constants.KLT_FRAC`, `constants.NA_FRAC`.
-- The presets that you pass on as settings (`multi.membrane(**preset)`):
-  `multi.BAUMANN_2013_VENTRAL_H`, `multi.KHURANA_2011_H`,
-  `multi.KHURANA_2012_H`, `multi.KO_2016_H`, `multi.NABEL_2019_KHT`,
-  `multi.SCOTT_2010_NA`, `two.BAUMANN_2013_VENTRAL_H`, `two.KHURANA_2011_H`,
-  `two.KHURANA_2012_H`, `two.KO_2016_H`, `two.NABEL_2019_KHT`,
-  `two.SCOTT_2010_NA`, and `two.GOLDWYN_2019`.
-- `synaptic.CURRENT_E_REV`.
+Any other constant is refused with an error that says why and what to use
+instead, or that no argument replaces it. The import has put its value into a
+function's default, a preset, a derived array or the Rust side (for example
+`constants.G_NA` into the default morphology `multi.LUMPED` and into `Two`'s
+fractions, and `multi.R_AXIAL` into `with_dendrites`'s default), and a new
+value would change one part of the model only. `docs/migration-2.0.md` has the
+replacements, each run in 1.14.0 and in 2.0. A container in a constant, such as
+a dict, must not be changed in place, and `importlib.reload` of an msoaxon
+module is unsupported.
 
 ### Shared channels and gates
 

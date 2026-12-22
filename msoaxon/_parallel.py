@@ -162,7 +162,7 @@ def process_pool(
         max_workers = _cpus()
     if sys.platform == "win32":
         max_workers = min(max_workers, _MOST_ON_WINDOWS)
-    return futures.ProcessPoolExecutor(
+    return _Pool(
         max_workers=max_workers,
         mp_context=pool_context(),
         initializer=worker_init,
@@ -171,6 +171,48 @@ def process_pool(
             warning_filters(),
         ),
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _Carry:
+    """A call that a worker makes under its sender's constants.
+
+    The worker takes them first and puts the import's back after, also when
+    the call raises, so that nothing a task needed stays for the next one.
+
+    Attributes:
+        fn: The function to call.
+        constants: _watch.delta() of the sender.
+    """
+
+    fn: Callable[..., Any]
+    constants: tuple[tuple[str, str, Any], ...] = ()
+
+    def __call__(self, *args: Any, **kw: Any) -> Any:
+        """Returns fn(*args, **kw) under the sender's constants."""
+        _watch.adopt(self.constants)
+        try:
+            return self.fn(*args, **kw)
+        finally:
+            _watch.adopt(())
+
+
+class _Pool(futures.ProcessPoolExecutor):
+    """A process pool whose every task carries the constants it was sent with.
+
+    submit() and map() (which goes through submit) send _watch.delta() with
+    each task and restore the import's in the worker after it (#A2): a script
+    that opens one pool with process_pool() and calls submit() itself gets
+    the model it has now, not the defaults a worker imported, nor what an
+    earlier task left. A pool of another kind is served through map_tasks,
+    as before.
+    """
+
+    def submit(  # type: ignore[override]
+        self, fn: Callable[..., Any], /, *args: Any, **kw: Any
+    ) -> futures.Future[Any]:
+        """Returns the future of fn(*args, **kw), run under the constants."""
+        return super().submit(_Carry(fn, _sendable()), *args, **kw)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -205,6 +247,7 @@ class _Deferred:
             return self.fn(task), bool(noted)
         finally:
             _common._deferred.noted = outer
+            _watch.adopt(())  # what the next task starts from: the import's
 
 
 def _sendable() -> tuple[tuple[str, str, Any], ...]:

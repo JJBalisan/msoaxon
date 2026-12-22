@@ -185,7 +185,7 @@ def spike_sites(
             gives no spikes, NaN or not.
     """
     _checks.check_environment()
-    morph = morph or multi._default_morph()
+    morph = morph or multi.LUMPED
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
@@ -230,7 +230,7 @@ def site_fractions(
         The fractions; all nan if there are no spikes.
     """
     _checks.check_environment()
-    morph = morph or multi._default_morph()
+    morph = morph or multi.LUMPED
     ais = set(_sites(morph, ("AIS",)) + 1)
     nodes = _sites(morph, ("node",)) + 1
     where = {int(nodes[0]): "node 1", int(nodes[1]): "node 2"}
@@ -295,7 +295,7 @@ def initiation_fractions(
     morph = kw.pop("morph", None)
     model_type = kw.pop("model_type")
     mem = kw.get("mem")
-    morph = morph or (mem.morph if mem is not None else multi._default_morph())
+    morph = morph or (mem.morph if mem is not None else multi.LUMPED)
     syn = synaptic.SynParams(
         t_end=t_end, freq=freq, gE=g_e, random_in=random_in
     )

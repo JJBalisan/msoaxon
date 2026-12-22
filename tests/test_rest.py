@@ -241,7 +241,7 @@ def test_two_cpt_checks_a_rest_once_and_still_warns_each_run(monkeypatch):
     assert len(calls) == 1
 
 
-def test_two_cpt_rest_verdicts_are_bounded(monkeypatch):
+def test_two_cpt_rest_verdicts_are_bounded(unlocked, monkeypatch):
     monkeypatch.setattr(two, "_STABILITY", {})
     monkeypatch.setattr(two, "_STABILITY_SIZE", 2)
     for g in (1000.0, 1100.0, 1200.0):

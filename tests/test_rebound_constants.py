@@ -12,6 +12,7 @@ those someone thought of.
 
 import dataclasses
 import hashlib
+import json
 import pathlib
 import re
 import sys
@@ -43,9 +44,6 @@ NAMES = [
 ]
 SUPPORTED = sorted(_watch.SUPPORTED)
 REFUSED = sorted(_watch.REFUSED)
-
-# a constant that no result follows: how many stability verdicts are kept
-NO_RESULT = {"multi._STABILITY_SIZE", "two._STABILITY_SIZE"}
 
 
 def module_of(full: str):
@@ -90,59 +88,48 @@ def test_every_replacement_is_for_a_refused_constant():
 
 
 def test_the_replacements_the_page_gives_work():
-    """The calls of docs/migration-2.0.md, section "Constants"."""
-    import dataclasses  # noqa: PLC0415
+    """The 2.0 column of docs/migration-2.0.md, "Constants that a script sets".
 
-    def peak(cell, **kw):
-        stim = ("step", 5.0, 8.0, 1500.0, 12.0)
-        return float(np.max(run(cell, *stim, **kw)[1]))
+    The numbers are what 1.14.0 gave for the 1.x line (the constant set, then
+    the fresh builder with_axon()); the first six, to the last bit.
+    """
+    stim = ("step", 5.0, 8.0, 1500.0, 3, "active-full", 12.0, -68.0, 1)
 
-    base = peak(Multi())
+    def peak(stim=stim, **kw):
+        return float(np.max(multi.mso_axon(*stim, **kw)[1][:, 0]))
+
     m = multi.with_axon()
-    for field in ("g_na", "g_klt", "g_kht", "g_h", "g_lk", "sa", "cap"):
-        a = getattr(m, field).copy()
-        a[0] *= 1.2
-        cell = Multi(morph=dataclasses.replace(m, **{field: a}))
-        assert peak(cell) != base, field
-    for knob in ("soma_klt_scale", "ih_density_scale", "ais_cap_scale"):
-        assert peak(Multi(membrane={knob: 1.2})) != base, knob
-    for kw in (
-        {"diameter": 1.0},
-        {"internode_length": 120.0},
-        {"node_length": 2.0},
-        {"ais_length": 40.0},
-        {"myelin_cap": 0.02},
+    for field, want in (
+        ("g_na", -61.581538638),
+        ("g_klt", -62.473041625),
+        ("g_kht", -61.696775997),
+        ("g_h", -61.66575119),
+        ("g_lk", -61.712257892),
     ):
-        assert peak(Multi(morph=multi.with_axon(**kw))) != base, kw
-    assert peak(Multi(tol=1e-4)) != base
-    two_base = peak(Two())
-    for kw in (
-        {"h1": 0.05},
-        {"gNa2": 5.0},
-        {"gKHT": 0.2},
-        {"area_ratio": 0.003},
-    ):
-        assert peak(Two(params=kw)) != two_base, kw
-    stim = ("EPSG", 1.0, 5.0, 1.3e7, 12.0)
-    plain = synaptic.SynParams(t_end=12.0)
-    slow = synaptic.SynParams(t_end=12.0, epsg_tau=(0.2, 0.6))
-    assert not np.array_equal(
-        run(Multi(), *stim, syn=plain)[1], run(Multi(), *stim, syn=slow)[1]
+        morph = dataclasses.replace(m, **{field: getattr(m, field) * 1.2})
+        assert peak(morph=morph) == pytest.approx(want, abs=1e-8), field
+    morph = dataclasses.replace(m, g_ax=m.g_ax * 100.0 / 200.0)  # R_AXIAL 200
+    assert peak(morph=morph) == pytest.approx(-61.689217057, abs=1e-8)
+    assert peak(tol=1e-4) == pytest.approx(-61.689308189, abs=1e-8)
+    mem = multi.membrane(-68.0, ih_reversal=-40.0)
+    assert peak(mem=mem) == pytest.approx(-61.825700222, abs=1e-8)
+    plain = ("EPSG", 5.0, 10.0, 60.0, *stim[4:])
+    syn = synaptic.SynParams(t_end=12.0, epsg_tau=(0.2, 0.6))
+    assert peak(plain, syn=syn) == pytest.approx(-54.707620649, abs=1e-8)
+    assert peak(morph=multi.with_axon(diameter=1.0)) == pytest.approx(
+        -61.700827587, abs=1e-8
     )
+    assert peak(morph=multi.with_axon(node_length=2.0)) == pytest.approx(
+        -61.695933329, abs=1e-8
+    )
+    assert synaptic.Inhibition(g=60.0).g == 60.0
+    assert synaptic.Inhibition().g == 40.0  # IPSG_G did not move it in 1.x
 
 
 def perturbed(full: str):
     """Returns another value for a supported constant."""
     module, name = module_of(full)
     value = getattr(module, name)
-    if full == "multi.ACTIVE_GATES":
-        return {**value, "active-full": (1, 1, 0, 1, 1, 1)}
-    if full == "multi.LUMPED":
-        return multi.with_axon(internode_length=90.0)
-    if full in NO_RESULT:
-        return 32
-    if full == "multi.MAX_STEP_FRACTION":
-        return value * 0.05
     return scaled(value)
 
 
@@ -231,7 +218,6 @@ def probes(_=None) -> dict:
             Two(), 0.0, criterion=coincidence.Relative(0.5), rel_tol=1e-3
         ),
         "current event": repr(synaptic.current_event(1.0, 3, 100.0)),
-        "default morph": digest(multi._default_morph().g_ax),
     }
     for module, label in ((multi, "multi"), (two, "two")):
         for preset in (
@@ -288,10 +274,7 @@ def test_a_supported_constant_is_followed_in_this_process(full, monkeypatch):
     # what is cached is what a cold run gives: no stale prefix (#A2's kin)
     cold()
     assert probes() == now, "a cache holds a result of the old constants"
-    if full in NO_RESULT:
-        assert now == before
-    else:
-        assert now != before, "no run follows it"
+    assert now != before, "no run follows it"
     # the model stays at rest where it should: Rust and Python agree
     assert now["rest"] == (True, True)
     monkeypatch.undo()
@@ -343,40 +326,16 @@ def test_one_and_two_workers_agree_where_the_page_says_they_differ():
         assert rows[0][0]["value"] == pytest.approx(expected, rel=1e-9)
 
 
-def test_the_na_slope_reaches_the_rust_side(monkeypatch):
-    # the deep review's A1: Python's slope, 5, and Rust's, once 7.77
+def test_the_na_slope_is_one_value_in_python_and_rust(unlocked, monkeypatch):
+    # the deep review's A1: Python read the slope, Rust held 7.77. The slope
+    # is refused now (Two's fractions were computed from it), so this is for
+    # whoever lifts the refusal, as the tests of the key do
     monkeypatch.setattr(constants, "NA_H_SLOPE", 5.0)
     assert _fast._gating()["hinf_k"] == 5.0
-    assert probes()["rest"] == (True, True)
-
-
-def test_the_default_morphology_follows_the_axial_resistivity(monkeypatch):
-    # the deep review's A18: it was frozen at the import
-    assert multi._default_morph() is multi.LUMPED
-    old = multi.LUMPED
-    stim = ("step", 5.0, 8.0, 1500.0, 12.0)
-    base = run(Multi(), *stim)
-    monkeypatch.setattr(multi, "R_AXIAL", 200.0)
-    default = run(Multi(), *stim)
-    built = run(Multi(morph=multi.with_axon()), *stim)
-    assert not np.array_equal(default[1], base[1])
-    assert np.array_equal(default[1], built[1])  # the fresh default builder
-    # what is explicit stays as it was built
-    assert np.array_equal(run(Multi(morph=old), *stim)[1], base[1])
-    monkeypatch.undo()
-    assert multi._default_morph() is multi.LUMPED
-    assert np.array_equal(run(Multi(), *stim)[1], base[1])
-
-
-def test_a_rebound_morphology_is_the_default(monkeypatch):
-    other = multi.with_axon(internode_length=90.0)
-    monkeypatch.setattr(multi, "LUMPED", other)
-    assert multi._default_morph() is other
 
 
 def test_nothing_is_sent_or_changed_at_the_defaults():
     assert _watch.delta() == ()
-    assert multi._default_morph() is multi.LUMPED
     assert _parallel._sendable() == ()
 
 
@@ -403,3 +362,164 @@ def test_the_message_names_a_constant_by_its_module():
         AttributeError, match=re.escape("msoaxon.constants.G_NA")
     ):
         constants.G_NA = constants.G_NA * 1.1
+
+
+# --- a pool of its own: submit() and map() carry the constants (review of #410)
+
+
+def seen_v_na(_=None) -> float:
+    return multi.V_NA
+
+
+def boom(_=None):
+    raise RuntimeError("a task that fails")
+
+
+def test_a_pool_submit_carries_the_constants_and_puts_them_back():
+    cell = Multi(membrane={"rebalance_rest": True})
+    with _parallel.process_pool(2) as pool:
+        here = [pool.submit(seen_v_na).result() for _ in range(4)]
+        assert here == [69.0] * 4
+        multi.V_NA = 74.0
+        try:
+            # old: the workers' own 69.0 (submit sent nothing)
+            assert [pool.submit(seen_v_na).result() for _ in range(4)] == [
+                74.0
+            ] * 4
+            assert list(pool.map(seen_v_na, range(4))) == [74.0] * 4
+            far = pool.submit(somatic.rheobase_current, cell).result()
+            assert far == pytest.approx(3682.8295100689, rel=1e-9)
+            assert far == somatic.rheobase_current(cell)
+        finally:
+            multi.V_NA = 69.0
+        # old: a worker that ran a task at 74 kept it
+        assert [pool.submit(seen_v_na).result() for _ in range(4)] == [69.0] * 4
+        multi.V_NA = 76.0
+        try:
+            with pytest.raises(RuntimeError, match="a task that fails"):
+                pool.submit(boom).result()
+        finally:
+            multi.V_NA = 69.0
+        # old: 76.0, left by the task that failed
+        assert [pool.submit(seen_v_na).result() for _ in range(4)] == [69.0] * 4
+    assert _watch.delta() == ()
+
+
+def test_the_constants_come_back_after_a_failed_map_task(pool):
+    multi.V_NA = 71.0
+    try:
+        with pytest.raises(RuntimeError):
+            _parallel.map_tasks(boom, [0, 1], executor=pool)
+    finally:
+        multi.V_NA = 69.0
+    assert (
+        _parallel.map_tasks(seen_v_na, [0, 1, 2, 3], executor=pool)
+        == [69.0] * 4
+    )
+
+
+def test_the_delta_is_empty_again_at_the_cost_of_a_comparison():
+    multi.V_NA = 74.0
+    multi.V_NA = 69.0
+    assert _watch.delta() == ()
+    assert _watch.changes() == _watch._sealed  # nothing to compare any more
+
+
+# --- a membrane built before a change of the reversals (review of #410)
+
+
+def test_a_membrane_built_before_the_reversals_changed_is_refused(monkeypatch):
+    mem = multi.membrane(-68.0, rebalance_rest=True)
+    args = ("step", 5.0, 8.0, 1500.0, 3, "active-full", 12.0, -68.0, 1)
+    before = multi.mso_axon(*args, mem=mem)
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_K", -85.0)
+    # old: it ran, off its rest (the residual was 4.4 nA at 3% of V_K)
+    with pytest.raises(ValueError, match=r"built with V_NA, V_K, V_H"):
+        multi.mso_axon(*args, mem=mem)
+    fresh = multi.membrane(-68.0, rebalance_rest=True)
+    multi.mso_axon(*args, mem=fresh)
+    # a cell builds its membrane for the run's constants
+    assert probes()["rest"] == (True, True)
+    monkeypatch.undo()
+    again = multi.mso_axon(*args, mem=mem)
+    assert np.array_equal(again[1], before[1])
+
+
+# --- the rule itself, by script: a constant is supported if it is the same
+# --- as the constant set in the source, before anything derives from it
+
+
+CHILD = """
+import json, sys, warnings
+warnings.simplefilter("ignore")
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import test_rebound_constants as t
+from msoaxon import _watch
+if sys.argv[3] != "-":
+    module, name = sys.argv[3].rsplit(".", 1)
+    with _watch.unlocked():
+        setattr(sys.modules["msoaxon." + module], name, float(sys.argv[4]))
+print("@@" + json.dumps(t.probes(), default=str))
+"""
+
+
+def edited_source(text: str, name: str, value: float) -> str:
+    """Returns the module text with `name` set to value where it is made."""
+    one = re.subn(rf"(?m)^{name} = [^\n]*$", f"{name} = {value!r}", text)
+    if one[1]:
+        return one[0]
+    for found in re.finditer(r"(?m)^([A-Za-z_, ]+) = ([^\n#]*)$", text):
+        names = [x.strip() for x in found.group(1).split(",")]
+        values = [x.strip() for x in found.group(2).split(",")]
+        if name in names and len(names) == len(values) > 1:
+            values[names.index(name)] = repr(value)
+            return (
+                text[: found.start(2)]
+                + ", ".join(values)
+                + text[found.end(2) :]
+            )
+    raise AssertionError(f"{name} is not made by one line")
+
+
+def probed(root, tests, what: str, value: float) -> dict:
+    import subprocess  # noqa: PLC0415
+
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", CHILD, str(root), str(tests), what, repr(value)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = [x for x in done.stdout.splitlines() if x.startswith("@@")]
+    assert lines, done.stderr[-2000:]
+    return json.loads(lines[-1][2:])
+
+
+@pytest.mark.parametrize("full", SUPPORTED)
+def test_a_supported_constant_equals_the_constant_set_in_the_source(
+    full, tmp_path
+):
+    # the rule (a): nothing is derived from it, here or in Rust. If something
+    # were, the package whose source has the new value (everything derived
+    # from it recomputed at the import) would differ from one rebound later.
+    import shutil  # noqa: PLC0415
+
+    repo = pathlib.Path(__file__).resolve().parents[1]
+    short, name = full.split(".", 1)
+    value = getattr(module_of(full)[0], name) * 1.03
+    shutil.copytree(
+        repo / "msoaxon",
+        tmp_path / "msoaxon",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    path = tmp_path / "msoaxon" / f"{short}.py"
+    path.write_text(
+        edited_source(path.read_text(encoding="utf-8"), name, value),
+        encoding="utf-8",
+    )
+    tests = pathlib.Path(__file__).parent
+    truth = probed(tmp_path, tests, "-", 0.0)
+    rebound = probed(repo, tests, full, value)
+    assert rebound == truth
+    assert truth != probed(repo, tests, "-", 0.0), "it changes nothing"

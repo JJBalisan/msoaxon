@@ -62,7 +62,7 @@ def same(a, b):
 
 @pytest.mark.parametrize(("module", "name", "value"), CHANGES)
 def test_a_cell_gets_the_membrane_of_the_constants_now(
-    fresh, monkeypatch, module, name, value
+    unlocked, fresh, monkeypatch, module, name, value
 ):
     cell = Multi(membrane=REBALANCED)
     before = membrane_of(cell)
@@ -111,7 +111,7 @@ def test_the_key_holds_arrays_and_frozen_values(monkeypatch):
     assert _watch.key() == before
 
 
-def test_a_cell_follows_the_axon_rest(fresh, monkeypatch):
+def test_a_cell_follows_the_axon_rest(unlocked, fresh, monkeypatch):
     knobs = {"rebalance_rest": True}
     cell = Multi(membrane=knobs)
     before = membrane_of(cell)
@@ -121,7 +121,7 @@ def test_a_cell_follows_the_axon_rest(fresh, monkeypatch):
     assert not same(now, before)
 
 
-def test_two_cpt_s_verdict_follows_its_na_slope(fresh, monkeypatch):
+def test_two_cpt_s_verdict_follows_its_na_slope(unlocked, fresh, monkeypatch):
     calls = counted(monkeypatch, two, "_leading_eigenvalue")
     P = two.get_params(-58.0, 3, 1, "active-full", gNa2=800.0)
     with pytest.warns(_common.UnstableRestWarning):  # stable at slope 2

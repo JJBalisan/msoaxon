@@ -218,7 +218,7 @@ def _resolve(cell: AnyCell) -> _Resolved:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             given = cell.v0, cell.morph, cell.membrane
-            contents = multi._contents(cell.morph or multi._default_morph())
+            contents = multi._contents(cell.morph or multi.LUMPED)
             try:
                 kw["mem"], unstable = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
