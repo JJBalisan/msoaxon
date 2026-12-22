@@ -11,10 +11,22 @@ so each new entry point computes what the old function does.
 import dataclasses
 import functools
 import inspect
+import math
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
-from msoaxon import _checks, _common, _keywords, _watch, multi, two
+import numpy as np
+
+from msoaxon import (
+    _checks,
+    _common,
+    _keywords,
+    _watch,
+    constants,
+    multi,
+    two,
+)
 
 
 def _frozen(
@@ -154,6 +166,19 @@ class _ConstantChangedError(Exception):
     """A module constant changed while _membrane built: keep nothing."""
 
 
+def _as_given(
+    mem: multi.Membrane, v0: float, knobs: tuple[tuple[str, Any], ...]
+) -> multi.Membrane:
+    """Returns mem with the settings its cell gave, for messages only.
+
+    Membrane.settings holds what is not at its default, so that a message
+    would drop a setting that the user gave at its default and print another
+    cell than theirs (#345). Nothing reads settings but messages: the
+    membrane is equal to mem, to the bit.
+    """
+    return dataclasses.replace(mem, settings=(("v0", float(v0)), *knobs))
+
+
 @functools.lru_cache(maxsize=32)
 def _membrane(
     v0: float,
@@ -175,7 +200,9 @@ def _membrane(
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
             no result then.
     """
-    mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
+    mem = _as_given(
+        multi._silent_membrane(v0, morph=morph, **dict(knobs)), v0, knobs
+    )
     unstable = multi._unstable_rest(mem)
     if _watch.key() != constants:
         raise _ConstantChangedError
@@ -210,8 +237,12 @@ def _resolve(cell: AnyCell) -> _Resolved:
             try:
                 kw["mem"], unstable = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
-                kw["mem"] = multi._silent_membrane(
-                    given[0], morph=given[1], **dict(given[2])
+                kw["mem"] = _as_given(
+                    multi._silent_membrane(
+                        given[0], morph=given[1], **dict(given[2])
+                    ),
+                    given[0],
+                    given[2],
                 )
                 unstable = multi._unstable_rest(kw["mem"])
             if unstable is not None:
@@ -291,3 +322,69 @@ def _twice(
     for name in given:
         if name in names:
             raise TypeError(f"{fn}() got multiple values for {what} {name!r}")
+
+
+def _constant_name(value: object) -> str | None:
+    """Returns "multi.LUMPED" and the like for a constant of a module."""
+    for module in (multi, two, constants):
+        for name, obj in vars(module).items():
+            if name.isupper() and obj is value:
+                return f"{module.__name__.rsplit('.', 1)[-1]}.{name}"
+    return None
+
+
+def _scalar(value: object) -> str | None:
+    """Returns a plain Python spelling of None, a bool, str or number."""
+    if value is None or isinstance(value, bool | str):
+        return repr(value)
+    if isinstance(value, np.bool_):
+        return repr(bool(value))
+    if isinstance(value, int | np.integer):
+        return repr(int(value))
+    if isinstance(value, float | np.floating):
+        number = float(value)
+        return repr(number) if math.isfinite(number) else f"float('{number}')"
+    return None
+
+
+def _code(value: object) -> str:
+    """Returns value as code to paste, or as <a ...> where it has no short form.
+
+    Numbers as plain Python ones, a module's constant by its name
+    (multi.LUMPED), a constants.TwoGateH or HTau as its call. A value with no
+    short form (a morphology built by with_axon(), an array) is "<your
+    morphology>" or "<a ...>": that is not code, and the message that holds
+    it says so (_dispatch.named).
+    """
+    text = _scalar(value) or _constant_name(value)
+    if text is None:
+        text = _container(value)
+    if text is None:
+        shown = (
+            "your morphology"
+            if isinstance(value, multi.Morphology)
+            else (f"a {type(value).__name__}")
+        )
+        text = f"<{shown}>"
+    return text
+
+
+def _container(value: object) -> str | None:
+    """Returns the code of a tuple, list, dict or constants tuple, or None."""
+    if isinstance(value, tuple) and hasattr(value, "_fields"):
+        if type(value).__module__ != constants.__name__:
+            return None
+        args = ", ".join(_code(v) for v in value)
+        return f"constants.{type(value).__name__}({args})"
+    if isinstance(value, tuple | list):
+        inner = ", ".join(_code(v) for v in value)
+        if isinstance(value, list):
+            return f"[{inner}]"
+        return f"({inner},)" if len(value) == 1 else f"({inner})"
+    if isinstance(value, dict):
+        inner = ", ".join(f"{_code(k)}: {_code(v)}" for k, v in value.items())
+        return f"{{{inner}}}"
+    return None
+
+
+PLACEHOLDER = re.compile(r"<(?:your|an?) [^<>]*>")

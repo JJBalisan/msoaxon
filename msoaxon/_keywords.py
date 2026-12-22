@@ -66,8 +66,38 @@ def describe(name: str, valid: Iterable[str]) -> str:
     return f"{guess}The keywords are: {', '.join(ordered)}."
 
 
+def _wrappers(fn: Callable[..., Any]) -> set[Any]:
+    """Returns the code objects of the wrappers around fn's own function."""
+    codes: set[Any] = set()
+    while hasattr(fn, "__wrapped__"):
+        codes.add(getattr(fn, "__code__", None))
+        fn = fn.__wrapped__
+    return codes
+
+
+def _binding(error: TypeError, fn: Callable[..., Any]) -> bool:
+    """Returns whether error came from binding the call of fn, nowhere deeper.
+
+    Python raises a refused keyword in the frame that calls fn; the only
+    frames below that one are fn's own wrappers (functools.wraps ones). A
+    frame of fn's body, or of anything it calls, means that the refusal was
+    some other call's, which then stays as it was.
+    """
+    frame = error.__traceback__
+    frame = frame.tb_next if frame is not None else None
+    wrappers = _wrappers(fn)
+    while frame is not None:
+        if frame.tb_frame.f_code not in wrappers:
+            return False
+        frame = frame.tb_next
+    return True
+
+
 def explain(
-    error: TypeError, fn: Callable[..., Any], skip: Iterable[str] = ()
+    error: TypeError,
+    fn: Callable[..., Any],
+    skip: Iterable[str] = (),
+    name: str | None = None,
 ) -> TypeError | None:
     """Returns the error with the valid keywords, if it is fn's own refusal.
 
@@ -75,21 +105,25 @@ def explain(
         error: A TypeError caught around the call of fn.
         fn: The function called.
         skip: Names of fn that the caller cannot give.
+        name: What to call the function in the message, if not what Python
+            called it (a private one behind a public one).
 
     Returns:
         A TypeError that says what the error said and which keywords fn
         takes, closest first; None if error is not a refusal of a keyword
-        by fn (a body's own call of something else), which then stays as it
-        was.
+        by fn's own call (a call of something else of the same name from
+        a body or a callback, see _binding), which then stays as it was.
     """
     found = _UNEXPECTED.match(str(error))
     if found is None or found["fn"].split(".")[-1] != fn.__name__:
         return None
-    name = found["name"]
-    valid = describe(name, keywords(fn, skip))
-    where = found["fn"].removesuffix(".__init__")
+    if not _binding(error, fn):
+        return None
+    given = found["name"]
+    valid = describe(given, keywords(fn, skip))
+    where = name or found["fn"].removesuffix(".__init__")
     return TypeError(
-        f"{where}() got an unexpected keyword argument {name!r}. {valid}"
+        f"{where}() got an unexpected keyword argument {given!r}. {valid}"
     )
 
 

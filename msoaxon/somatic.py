@@ -273,11 +273,13 @@ def rheobase_current(
             descent=2.0,
         )
     except _bisect.FiresWithoutInputError as e:
-        config = _dispatch.describe(
-            cell, **({} if events is None else {"events": True})
-        )
         raise _bisect.FiresWithoutInputError(
-            f"somatic.rheobase_current({config}): {e}"
+            _dispatch.named(
+                "somatic.rheobase_current",
+                cell,
+                e,
+                **({} if events is None else {"events": True}),
+            )
         ) from e
 
 

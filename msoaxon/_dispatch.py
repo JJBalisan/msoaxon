@@ -137,9 +137,17 @@ _NOT_KEYWORDS = (
 )
 
 
-def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
-    """Raises error again with the valid keywords, if the model refused one."""
-    better = _keywords.explain(error, model, _NOT_KEYWORDS)
+def _unknown_keyword(
+    error: TypeError, model: Callable[..., Any], held: tuple[str, ...]
+) -> None:
+    """Raises error again with the valid keywords, if the model refused one.
+
+    The list leaves out what the cell already sets (held) and says
+    msoaxon.run: the model's own function is not what the caller used.
+    """
+    better = _keywords.explain(
+        error, model, (*_NOT_KEYWORDS, *held), name="msoaxon.run"
+    )
     if better is not None:
         raise better from None
 
@@ -159,6 +167,7 @@ def _simulate(
     mem: multi.Membrane | None = None,
     morph: multi.Morphology | None = None,
     input_node2: int | None = None,
+    held: tuple[str, ...] = (),
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
@@ -178,6 +187,8 @@ def _simulate(
         mem: Channel overrides from multi.membrane(); multi only.
         morph: A multi-compartment morphology; multi only.
         input_node2: Second input site for "EPSGbilateral"; multi only.
+        held: Names the cell's keywords set: an error for an unknown
+            keyword does not list them, they cannot be given again.
         **kw: Further model keywords (max_step, stop_on_spike, r1,
             tau_est, ...), passed on unchanged.
 
@@ -212,7 +223,7 @@ def _simulate(
                 **kw,
             )
         except TypeError as error:
-            _unknown_keyword(error, multi.mso_axon)
+            _unknown_keyword(error, multi.mso_axon, held)
             raise
     if model != "two":
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
@@ -244,7 +255,7 @@ def _simulate(
             **kw,
         )
     except TypeError as error:
-        _unknown_keyword(error, two.two_cpt)
+        _unknown_keyword(error, two.two_cpt, held)
         raise
 
 
@@ -302,6 +313,7 @@ def _run(
         v0,
         input_node,
         syn,
+        held=tuple(model_kw),
         **model_kw,
         **kw,
     )
@@ -679,32 +691,69 @@ def describe(cell: models.AnyCell, **settings: object) -> str:
 
     Returns:
         The cell as code to paste: "Multi(v0=-68.0, node=3,
-        membrane={'soma_klt_scale': 0.5})", with only what is not at its
-        default besides v0 and node (a morphology: "morph=<your
-        morphology>", which has no short form), then the settings. Run
-        keywords that a cell cannot hold (max_step, ...) come with the
-        settings.
+        membrane={'soma_klt_scale': 0.5})", with what the cell was given
+        (for a Multi or Two, every setting, one at its default too) and
+        v0 and node, then the settings. A value with no short form, a
+        morphology that with_axon() built, is "<your morphology>": not
+        code, which named() says. Run keywords that a cell cannot hold
+        (max_step, ...) come with the settings.
     """
     model, v0, node, kw = models._resolve(cell)
     kw = dict(kw)
     cls = models.Multi if model == "multi" else models.Two
     fields = {f.name: f.default for f in dataclasses.fields(cls)}
-    parts = [f"v0={v0!r}", f"node={node!r}"]
-    for name in ("model_type", "tol"):
-        value = kw.pop(name, fields[name])
-        if value != fields[name]:
-            parts.append(f"{name}={value!r}")
+    parts = [f"v0={models._code(v0)}", f"node={models._code(node)}"]
+    own: dict[str, object] = {}
     if model == "multi":
-        mem, morph = kw.pop("mem", None), kw.pop("morph", None)
+        parts += _differing(fields, kw, "model_type")
+        morph, mem = kw.pop("morph", None), kw.pop("mem", None)
         if morph is not None:
-            parts.append("morph=<your morphology>")
+            parts.append(f"morph={models._code(morph)}")
         if mem is not None:
             knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
             if knobs:
-                parts.append(f"membrane={knobs!r}")
-    elif kw:
-        parts.append(f"params={kw!r}")
+                parts.append(f"membrane={models._code(knobs)}")
+        parts += _differing(fields, kw, "tol")
+    else:
+        parts += _differing(fields, kw, "model_type")
+        tol = _differing(fields, kw, "tol")
+        if kw:
+            parts.append(f"params={models._code(kw)}")
+        parts += tol
         kw = {}
-    parts = [f"{cls.__name__}({', '.join(parts)})"]
-    parts += [f"{k}={v!r}" for k, v in {**kw, **settings}.items()]
-    return ", ".join(parts)
+    own.update(kw)
+    text = f"{cls.__name__}({', '.join(parts)})"
+    more = {**own, **settings}
+    return ", ".join(
+        [text, *(f"{k}={models._code(v)}" for k, v in more.items())]
+    )
+
+
+def _differing(
+    fields: dict[str, Any], kw: dict[str, Any], name: str
+) -> list[str]:
+    """Pops name from kw: ["name=value"] if it is not the class's default."""
+    value = kw.pop(name, fields[name])
+    return [] if value == fields[name] else [f"{name}={models._code(value)}"]
+
+
+def named(
+    function: str, cell: models.AnyCell, error: object, **settings: object
+) -> str:
+    """Returns "function(cell, ...): error", saying where the cell is not code.
+
+    Args:
+        function: The public function's name, as the user calls it.
+        cell: The cell it was called with.
+        error: The error's text.
+        **settings: Further settings of the call, as describe() takes them.
+    """
+    config = describe(cell, **settings)
+    note = ""
+    if models.PLACEHOLDER.search(config):
+        note = (
+            " (the cell is shown as code to paste, except for the parts in "
+            "<angle brackets>: a value with no short form, to be replaced by "
+            "your own)"
+        )
+    return f"{function}({config}){note}: {error}"

@@ -407,16 +407,17 @@ def _threshold(
             factor,
         )
     except _bisect.FiresWithoutInputError as e:
-        config = _dispatch.describe(
-            models._Resolved(model, v0, node, model_kw),
-            delay=delay,
-            stim=stim,
-            input_node=input_node,
-            input_node2=input_node2,
-            **({} if source is None else {"events": type(source).__name__}),
-        )
         raise _bisect.FiresWithoutInputError(
-            f"coincidence.coincident_threshold({config}): {e}"
+            _dispatch.named(
+                "coincidence.coincident_threshold",
+                models._Resolved(model, v0, node, model_kw),
+                e,
+                delay=delay,
+                stim=stim,
+                input_node=input_node,
+                input_node2=input_node2,
+                **({} if source is None else {"events": type(source).__name__}),
+            )
         ) from e
 
 
@@ -1233,12 +1234,14 @@ def _spike_height(
             f"coincidence.axon_spike_height: {e}"
         ) from e
     if not np.isfinite(th):
-        config = _dispatch.describe(
-            models._Resolved(model, v0, node, model_kw), **site
-        )
         raise ValueError(
-            f"coincidence.axon_spike_height({config}): no EPSG pair up to the "
-            "ceiling spikes, so there is no spike height"
+            _dispatch.named(
+                "coincidence.axon_spike_height",
+                models._Resolved(model, v0, node, model_kw),
+                "no EPSG pair up to the ceiling spikes, so there is no "
+                "spike height",
+                **site,
+            )
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     kw = model_kw
