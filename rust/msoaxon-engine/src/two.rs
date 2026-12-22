@@ -267,9 +267,6 @@ impl Stim {
         }
     }
 
-    /// Moves an EPSG pair's EPSGs to `start` and `stop`, as rebuilding the
-    /// stimulus with them would (`td = stop - start`); for a delay search or
-    /// trials. Any other stimulus is an error.
     /// The bounds this stimulus puts on the steps of the segment [t0, t1].
     fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
         let b = StepBound::NONE;
@@ -277,9 +274,10 @@ impl Stim {
             Stim::Sine {
                 start,
                 stop,
+                amp,
                 two_pi_f,
                 ..
-            } => b.sine(*start, *stop, *two_pi_f, t0, t1),
+            } if *amp != 0.0 => b.sine(*start, *stop, *two_pi_f, t0, t1),
             Stim::Epsg { start, w, .. } => b.onset(*start, w, t0, t1),
             Stim::EpsgPair { start, td, w, .. } => {
                 b.onset(*start, w, t0, t1).onset(*start + *td, w, t0, t1)
@@ -293,6 +291,9 @@ impl Stim {
         }
     }
 
+    /// Moves an EPSG pair's EPSGs to `start` and `stop`, as rebuilding the
+    /// stimulus with them would (`td = stop - start`); for a delay search or
+    /// trials. Any other stimulus is an error.
     fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } => (*start, *td) = (to, stop - to),
