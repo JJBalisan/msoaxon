@@ -1538,7 +1538,8 @@ def coincident_threshold(
             and finite (checked before any run, a Relative criterion's
             included), delay is not finite, ceiling is nan, input_node
             (other than 1) or input_node2 is given where events replace
-            the pair, or events is a plain tuple and delay is not 0.
+            the pair and the criterion is not Relative, or events is a
+            plain tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     return _threshold(
@@ -1598,8 +1599,9 @@ def coincident_threshold_curve(
 
     Raises:
         ValueError: If rel_tol is not > 0, input_node (other than 1) or
-            input_node2 is given where events replace the pair, or events is
-            a plain tuple and a delay is not 0.
+            input_node2 is given where events replace the pair and the
+            criterion is not Relative, or events is a plain tuple and a
+            delay is not 0.
     """
     return _threshold_curve(
         models._enter(
@@ -1716,9 +1718,10 @@ def coincidence_window(
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
             reference is the lowest threshold over delay, th0 below), and
-            threshold0 may not be given. So a call with events measures the
-            window about the delay with the lowest threshold, and one
-            without it about delay 0: the two can differ slightly.
+            threshold0 may not be given. So a call with events, dt_inh or
+            inh measures the window about the delay with the lowest
+            threshold, and one with a plain pair about delay 0: the two can
+            differ slightly.
         dt_inh: The onset of an IPSG relative to the pair's first EPSG
             [ms]; negative leads. Builds a synaptic.PairSource from
             epsg_tau, input_node and input_node2 with the IPSG of `inh`,

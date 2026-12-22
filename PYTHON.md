@@ -2120,8 +2120,9 @@ event pair agrees with the `EPSGpair` threshold within the search tolerance.
 `coincidence_window_edges` returns both edges and the centre: the reference is
 the lowest threshold over delay (`lowest_threshold`), and with a plain identical
 pair it reproduces `coincidence_window`'s width to a few µs.
-A call with `events=` measures the window about the delay with the lowest
-threshold, and one without it about delay 0, so the two can differ slightly.
+A call with `events=`, `dt_inh=` or `inh=` measures the window about the delay
+with the lowest threshold, and one with a plain pair about delay 0, so the two
+can differ slightly.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):

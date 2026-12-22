@@ -198,3 +198,42 @@ def test_two_sites_with_inhibition_stay_allowed(monkeypatch):
     co.coincidence_window(MULTI, 0.1, dt_inh=-0.2, **sites)
     inh = synaptic.Inhibition(-0.2)
     assert ran == [synaptic.PairSource(node=2, node2=20, inh=inh)]
+
+
+# which coincidence_window measures about the lowest threshold over delay
+# (coincidence_window_edges) and which about delay 0 (#323)
+REFERENCES = {
+    "plain pair": ({}, "delay 0"),
+    "bilateral pair": ({"input_node": 2, "input_node2": 20}, "delay 0"),
+    "events": ({"events": PAIR}, "lowest threshold"),
+    "dt_inh": (INH["dt_inh"], "lowest threshold"),
+    "inh": (INH["inh"], "lowest threshold"),
+}
+
+
+@pytest.mark.parametrize("case", REFERENCES)
+def test_which_windows_are_measured_about_the_lowest_threshold(
+    case, monkeypatch
+):
+    """Only those about delay 0 take a threshold0."""
+    kw, want = REFERENCES[case]
+    about = []
+
+    def edges(*_a, **_kw):
+        about.append("lowest threshold")
+        return co.WindowEdges(-0.1, 0.1, 0.0, 50.0)
+
+    def respond(_model, _amp, delay, *_a, **_kw):
+        about.append(f"delay {delay:g}")
+        raise ReachedError
+
+    monkeypatch.setattr(co, "_window_edges", edges)
+    monkeypatch.setattr(co, "_respond", respond)
+    if want == "delay 0":
+        with pytest.raises(ReachedError):
+            co.coincidence_window(MULTI, 0.1, threshold0=40.0, **kw)
+    else:
+        assert co.coincidence_window(MULTI, 0.1, **kw) == (0.2, 50.0)
+        with pytest.raises(ValueError, match="threshold0 does not apply"):
+            co.coincidence_window(MULTI, 0.1, threshold0=40.0, **kw)
+    assert about == [want]
