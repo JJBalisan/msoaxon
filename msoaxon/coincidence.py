@@ -919,8 +919,15 @@ def _best_delay(
 
     best = refine(-span, span) if np.isfinite(th(0.0)) else (np.nan, np.inf)
     if source is None or (
-        type(source) is synaptic.PairSource and source.inh is None
+        type(source) is synaptic.PairSource
+        and source.inh is None
+        and not source.pre
     ):
+        # Brent's method never tries the bounds themselves: a minimum at or
+        # beyond an end converges to within delay_tol of it (deep review B2)
+        for d in (-span, span):
+            if abs(best[0] - d) <= 2 * delay_tol:
+                best = min(best, (d, th(d)), key=lambda at: at[1])
         return best
 
     def lower(d: float) -> bool:
@@ -1967,17 +1974,20 @@ def lowest_threshold(
     """Finds the delay where an event source's threshold is lowest.
 
     A bounded scalar minimisation of coincident_threshold() over delay (Brent's
-    method, scipy), to delay_tol. Without inhibition the curve is smooth
-    and has one minimum over the +-0.5 ms where the inputs overlap.
-    Strong or axonal inhibition can give it a second one, or delays at
-    which nothing fires (#300), so any source but a PairSource without an
-    `inh` is also checked at GRID_DELAYS delays: one run each, below
+    method, scipy), to delay_tol. For a plain pair (no `inh` and no `pre`)
+    the curve is smooth and has one minimum over the +-0.5 ms where the
+    inputs overlap. A prepulse can give a lower one
+    elsewhere, where the second EPSG sums with it, and strong or axonal
+    inhibition a second one, or delays at which nothing fires (#300); so
+    any source but a PairSource without an `inh` or a `pre` is also
+    checked at GRID_DELAYS delays, both ends included: one run each, below
     the threshold found, says whether that delay needs less: at 1 - 2 *
     rel_tol of it, so that a difference within the tolerance does not
     count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
     fraction is left. If one fires, the minimisation is repeated around the
-    lowest. A minimum narrower than
-    the grid's spacing (0.05 ms at the default span) can still be missed.
+    lowest. A minimum narrower than the grid's spacing (0.05 ms at the
+    default span) can still be missed. A plain pair whose minimum lies
+    within 2 * delay_tol of an end of the span is also tried at that end.
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -1991,7 +2001,9 @@ def lowest_threshold(
 
     Returns:
         (delay, threshold) at the minimum; (nan, inf) if nothing fires at
-        any delay tried (without inhibition: at delay 0).
+        any delay tried (for a plain pair: at delay 0). A delay of -span
+        or +span is the lowest over the span only: the threshold may fall
+        further beyond it, so widen `span` to find where it turns.
 
     Raises:
         ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
