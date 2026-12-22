@@ -112,6 +112,45 @@ def check_flags(**values: Any) -> None:
             raise ValueError(f"{name} must be True or False, got {value!r}")
 
 
+def check_resolved(
+    what: str, amp: float, response: float, floor: float
+) -> None:
+    """Raises ValueError unless a test current gave a response above floor.
+
+    A response of a few ulp of the membrane voltage (about 1e-14 mV near
+    -68 mV) is rounding, and dividing it by an equally small current gives
+    a finite resistance of no meaning (#B12). The message gives the amp
+    that the response seen would take to reach the floor, or, where there
+    is no response to scale from, the amp that does so at 1 MOhm, a
+    smaller input resistance than any cell here has.
+
+    Args:
+        what: The measurement, for the message.
+        amp: The test current [pA].
+        response: The size of the response [mV].
+        floor: The smallest response worth dividing by [mV].
+
+    Raises:
+        ValueError: If response is below floor, or nan.
+    """
+    if response >= floor:
+        return
+    seen = abs(amp) * floor / response if response > floor * 1e-3 else None
+    least = (
+        f"about {seen:.3g} pA" if seen is not None else f"{floor * 1e3:.3g} pA"
+    )
+    raise ValueError(
+        f"{what}: a current of {abs(amp):.3g} pA gave a response of "
+        f"{float(response):.3g} mV, below the {floor:g} mV the solver "
+        f"resolves. Use an amp of at least {least}"
+        + (
+            ""
+            if seen is not None
+            else " (for 1 MOhm; a larger cell needs less)"
+        )
+    )
+
+
 def check_finite(**values: float | None) -> None:
     """Raises ValueError unless every value is finite (None is skipped).
 

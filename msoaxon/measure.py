@@ -69,6 +69,12 @@ def soma_voltage(
     return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
 
 
+# The smallest response [mV] that passive_response divides by its step: the
+# difference of two runs is exact to the solver's step, so at 1e-9 mV (some
+# 1e5 ulp of -68 mV) a resistance is right to 0.05%, and at 1e-12 mV it is not.
+PASSIVE_RESOLUTION = 1e-9
+
+
 class Passive(NamedTuple):
     """passive_response's result."""
 
@@ -125,7 +131,10 @@ def passive_response(
         the response there.
 
     Raises:
-        ValueError: If amp is zero, or n_grid is not a whole number >= 2.
+        ValueError: If amp is zero, or n_grid is not a whole number >= 2,
+            or the response to it is smaller than PASSIVE_RESOLUTION (1e-9
+            mV: the step is then rounding, and its ratio to amp no
+            resistance); the message gives the amp to use.
     """
     cell = models._enter(
         cell,
@@ -146,6 +155,9 @@ def passive_response(
 
     g = np.linspace(start, 44.9, n_grid)
     dv = soma(amp) - soma(0.0)
+    _checks.check_resolved(
+        "passive_response", amp, float(np.max(np.abs(dv))), PASSIVE_RESOLUTION
+    )
     w = dv * np.sign(amp)  # the response in the direction of the step
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
     return Passive(

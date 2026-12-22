@@ -72,6 +72,11 @@ STEPS_PER_CYCLE = 64  # solver max_step = period / this
 # coarse frequencies [Hz]; 20 is the reference for Q (the lowest frequency)
 IMPEDANCE_FREQS = (20.0, 50.0, *np.arange(100.0, 801.0, 50.0))
 
+# The smallest response amplitude [mV] soma_impedance divides by the current's:
+# its fit is of a few mV-scale terms (the drift polynomial) and a sine, and
+# below this the sine's share is lost in the others' rounding.
+IMPEDANCE_RESOLUTION = 1e-6
+
 # thresholds
 DUR = 50.0  # train length [ms]; thresholds fall 0-12% by 500 ms
 TAIL = 5.0  # run time after the last input [ms]
@@ -221,7 +226,9 @@ def soma_impedance(
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 2 (over one cycle the fit
-            that removes the drift takes up part of the response).
+            that removes the drift takes up part of the response), or the
+            response is smaller than IMPEDANCE_RESOLUTION (1e-6 mV:
+            rounding, not a response); the message gives the amp to use.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -250,12 +257,12 @@ def soma_impedance(
     g = _times(f, settle, cycles)
     phase = 2 * np.pi * f * (g - START) / 1000.0
     current = amp * np.maximum(np.sin(phase), 0.0)
-    # mV / pA = GOhm
-    return (
-        _fundamental(phase, np.interp(g, t, x[:, 0]))
-        / _fundamental(phase, current)
-        * 1e3
+    response = _fundamental(phase, np.interp(g, t, x[:, 0]))
+    _checks.check_resolved(
+        "soma_impedance", amp, abs(response), IMPEDANCE_RESOLUTION
     )
+    # mV / pA = GOhm
+    return response / _fundamental(phase, current) * 1e3
 
 
 @_keywords.checked
