@@ -146,6 +146,9 @@ class Row:
     """Result field -> the option without which it is None."""
     cells: str = "multi two"
     spread: bool = True  # an old ** takes the model keywords one by one
+    cell_kw: str = ""
+    """New parameters that a body gets among the resolved cell's keywords,
+    when not None, as the old name got them in model_kw (#323)."""
 
 
 # msoaxon.run has no old function: test_run_* below
@@ -222,13 +225,15 @@ TABLE = {
     "coincidence.coincident_threshold": Row(
         "coincidence._threshold",
         "cell delay * epsg_tau rel_tol guess ceiling stim input_node "
-        "input_node2 criterion events",
+        "input_node2 criterion events max_step",
+        cell_kw="max_step",
         defaults={"delay": 0.0},
     ),
     "coincidence.coincident_threshold_curve": Row(
         "coincidence._threshold_curve",
         "cell delays * epsg_tau rel_tol workers executor stim input_node "
-        "input_node2 criterion events",
+        "input_node2 criterion events max_step",
+        cell_kw="max_step",
     ),
     "coincidence.threshold_curve_width": Row(
         "coincidence._half_width", "delays thresholds margin"
@@ -236,53 +241,64 @@ TABLE = {
     "coincidence.coincidence_window": Row(
         "coincidence._window",
         "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 stim "
-        "input_node input_node2 criterion events dt_inh inh",
+        "input_node input_node2 criterion events dt_inh inh max_step",
+        cell_kw="max_step",
         result=co.Window,
         fields="width th0",
     ),
     "coincidence.lowest_threshold": Row(
         "coincidence._best_delay",
-        "cell * events epsg_tau rel_tol span delay_tol criterion",
+        "cell * events epsg_tau rel_tol span delay_tol criterion max_step",
+        cell_kw="max_step",
         result=co.LowestThreshold,
         fields="delay threshold",
     ),
     "coincidence.coincidence_window_edges": Row(
         "coincidence._window_edges",
-        "cell margin * events epsg_tau rel_tol delay_tol max_delay reference "
-        "criterion",
+        "cell margin * events epsg_tau rel_tol delay_tol max_delay "
+        "reference criterion max_step",
+        cell_kw="max_step",
     ),
     "coincidence.axon_spike_height": Row(
         "coincidence._spike_height",
-        "cell * epsg_tau stim input_node input_node2",
+        "cell * epsg_tau stim input_node input_node2 max_step",
+        cell_kw="max_step",
     ),
     "coincidence.spike_criterion": Row(
         "coincidence._resolve_criterion",
-        "criterion cell * epsg_tau stim input_node input_node2",
+        "criterion cell * epsg_tau stim input_node input_node2 max_step",
+        cell_kw="max_step",
     ),
     "coincidence.calibrated_gna2": Row(
         "coincidence._calibrate_gna2",
-        "target cell * delay bracket rel_tol ceiling samples",
+        "target cell * delay bracket rel_tol ceiling samples max_step",
+        cell_kw="max_step",
         cells="two",
     ),
     "coincidence.spike_probability": Row(
         "coincidence._probability_trials",
-        "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed workers "
-        "executor stim input_node input_node2 criterion events dt_inh inh "
-        "inh_jitter",
+        "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed "
+        "workers executor stim input_node input_node2 criterion events "
+        "dt_inh inh inh_jitter max_step",
+        cell_kw="max_step",
     ),
     "coincidence.spiking_trials": Row(
         "coincidence._trial_spikes",
-        "cell event_lists * workers executor criterion",
+        "cell event_lists * workers executor criterion max_step",
+        cell_kw="max_step",
     ),
     "coincidence.bilateral_spike_probability": Row(
         "coincidence._bilateral_probability",
-        "cell delays * n_trials repeats seed workers executor criterion ** "
-        "n g g_sd jitter release_p nodes tau rate duration t0",
+        "cell delays * n_trials repeats seed workers executor criterion "
+        "max_step ** n g g_sd jitter release_p nodes tau rate duration t0",
+        cell_kw="max_step",
     ),
     "coincidence.fibre_window": Row(
         "coincidence._fibre_window_trials",
-        "cell delays * n_fibres jitter n_trials repeats seed ** workers "
-        "executor criterion g g_sd release_p nodes tau rate duration t0",
+        "cell delays * n_fibres jitter n_trials repeats seed max_step ** "
+        "workers executor criterion g g_sd release_p nodes tau rate "
+        "duration t0",
+        cell_kw="max_step",
         defaults={"seed": 0},  # the old one takes it through its **
         result=co.FibreWindow,
         fields="probability summaries",
@@ -290,8 +306,9 @@ TABLE = {
     ),
     "coincidence.itd_tuning": Row(
         "coincidence._itd_sweep",
-        "cell itds * n_trials n_syn release_p g jitter seed ** workers "
-        "executor criterion g_sd nodes tau rate duration t0",
+        "cell itds * n_trials n_syn release_p g jitter seed max_step ** "
+        "workers executor criterion g_sd nodes tau rate duration t0",
+        cell_kw="max_step",
         defaults={"seed": 0},
         result=co.ItdTuning,
         fields="probability summary",
@@ -300,7 +317,8 @@ TABLE = {
     "coincidence.prepulse_coincident_thresholds": Row(
         "coincidence._prepulse_thresholds",
         "cell pre_dts * g_pre delay epsg_tau rel_tol workers executor "
-        "criterion",
+        "criterion max_step",
+        cell_kw="max_step",
         result=co.PrepulseThresholds,
         fields="th0 thresholds",
     ),
@@ -455,6 +473,8 @@ def expected(row, cell, given):
         want[row.to["cell"]] = CELLS[cell][0]
     elif cell is not None and "cell" in old:  # a body: the cell resolved
         _, (model, v0, node), kw = CELLS[cell]
+        options = {k: given.get(k) for k in row.cell_kw.split()}
+        kw = kw | {k: v for k, v in options.items() if v is not None}
         want["cell"] = models._Resolved(model, v0, node, kw)
     elif cell is not None:
         _, (model, v0, node), kw = CELLS[cell]
@@ -463,6 +483,8 @@ def expected(row, cell, given):
         spread = row.spread and "model_kw" not in old
         want |= kw if spread else {"model_kw": kw}
     for k, value in given.items():
+        if k in row.cell_kw.split():
+            continue  # in the cell, above
         if value is None and k in row.sent:
             continue  # as if left out
         if row.to.get(k, k) is not None:

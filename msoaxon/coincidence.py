@@ -1452,6 +1452,7 @@ def coincident_threshold(
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> float:
     """Finds the smallest EPSG-pair amplitude that spikes at this delay.
 
@@ -1483,6 +1484,7 @@ def coincident_threshold(
             not apply to it. A Relative criterion's spike height is still
             measured with the EPSG pair they name; without one,
             input_node2 is an error.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The threshold amplitude, to rel_tol, or inf if nothing up to
@@ -1498,7 +1500,9 @@ def coincident_threshold(
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     return _threshold(
-        models._enter(cell),
+        models._enter(
+            cell, fn="coincident_threshold", run={"max_step": max_step}
+        ),
         delay,
         epsg_tau,
         rel_tol,
@@ -1525,6 +1529,7 @@ def coincident_threshold_curve(
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> np.ndarray:
     """Computes coincident_threshold() at each delay, in parallel.
 
@@ -1546,6 +1551,7 @@ def coincident_threshold_curve(
             here once rather than in every worker.
         events: An event source or tuple (see coincident_threshold()); the
             delays go to the source.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         An array of thresholds, one per delay.
@@ -1556,7 +1562,9 @@ def coincident_threshold_curve(
             a plain tuple and a delay is not 0.
     """
     return _threshold_curve(
-        models._enter(cell),
+        models._enter(
+            cell, fn="coincident_threshold_curve", run={"max_step": max_step}
+        ),
         delays,
         epsg_tau,
         rel_tol,
@@ -1631,6 +1639,7 @@ def coincidence_window(
     events: synaptic.EventsLike | None = None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
+    max_step: float | None = None,
 ) -> Window:
     """Finds the coincidence-window width at `margin` directly.
 
@@ -1677,6 +1686,7 @@ def coincidence_window(
         inh: The IPSG's settings (synaptic.Inhibition: peak, kinetics,
             reversal, compartment); by default a 40 nS glycinergic one.
             Without dt_inh its own dt is used.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         (width, th0): the width [ms], nan if the input still spikes at
@@ -1698,7 +1708,9 @@ def coincidence_window(
     """
     return Window(
         *_window(
-            models._enter(cell),
+            models._enter(
+                cell, fn="coincidence_window", run={"max_step": max_step}
+            ),
             margin,
             epsg_tau,
             rel_tol,
@@ -1732,6 +1744,7 @@ def lowest_threshold(
     span: float = 0.5,
     delay_tol: float = 2e-3,
     criterion: Criterion = FACTOR,
+    max_step: float | None = None,
 ) -> LowestThreshold:
     """Finds the delay where an event source's threshold is lowest.
 
@@ -1756,6 +1769,7 @@ def lowest_threshold(
         delay_tol: The tolerance of the delay [ms].
         events: The event source (see coincident_threshold()).
         criterion: The spike criterion (see coincident_threshold()).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         (delay, threshold) at the minimum; (nan, inf) if nothing fires at
@@ -1768,7 +1782,9 @@ def lowest_threshold(
     """
     return LowestThreshold(
         *_best_delay(
-            models._enter(cell),
+            models._enter(
+                cell, fn="lowest_threshold", run={"max_step": max_step}
+            ),
             epsg_tau,
             rel_tol,
             span,
@@ -1790,6 +1806,7 @@ def coincidence_window_edges(
     max_delay: float = 1.0,
     reference: tuple[float, float] | None = None,
     criterion: Criterion = FACTOR,
+    max_step: float | None = None,
 ) -> WindowEdges:
     """Finds both edges of the coincidence window of an event source.
 
@@ -1818,6 +1835,7 @@ def coincidence_window_edges(
         events: The event source (see coincident_threshold()), with a signed
             delay.
         criterion: The spike criterion (see coincident_threshold()).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The WindowEdges; its edges are nan where the input still spikes
@@ -1832,7 +1850,9 @@ def coincidence_window_edges(
             delay is not finite where its threshold is.
     """
     return _window_edges(
-        models._enter(cell),
+        models._enter(
+            cell, fn="coincidence_window_edges", run={"max_step": max_step}
+        ),
         margin,
         epsg_tau,
         rel_tol,
@@ -1851,6 +1871,7 @@ def axon_spike_height(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
+    max_step: float | None = None,
 ) -> float:
     """Measures the model's spike height, for a Relative criterion.
 
@@ -1871,6 +1892,7 @@ def axon_spike_height(
         stim: "EPSGpair" or "EPSGbilateral" (see coincident_threshold()).
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The peak axon - soma [mV].
@@ -1883,7 +1905,7 @@ def axon_spike_height(
         TypeError: If a model keyword can't be part of the cache key.
     """
     return _spike_height(
-        models._enter(cell),
+        models._enter(cell, fn="axon_spike_height", run={"max_step": max_step}),
         epsg_tau,
         stim=stim,
         input_node=input_node,
@@ -1899,6 +1921,7 @@ def spike_criterion(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
+    max_step: float | None = None,
 ) -> float:
     """Turns a spike criterion into mV for this configuration.
 
@@ -1910,6 +1933,7 @@ def spike_criterion(
         stim: "EPSGpair" or "EPSGbilateral" (see coincident_threshold()).
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The criterion [mV]: a float unchanged, a Relative times the
@@ -1923,7 +1947,7 @@ def spike_criterion(
     """
     return _resolve_criterion(
         criterion,
-        models._enter(cell),
+        models._enter(cell, fn="spike_criterion", run={"max_step": max_step}),
         epsg_tau,
         stim=stim,
         input_node=input_node,
@@ -1940,6 +1964,7 @@ def calibrated_gna2(
     rel_tol: float = 1e-4,
     ceiling: float | None = None,
     samples: int = 9,
+    max_step: float | None = None,
 ) -> GNa2Calibration:
     """Finds the gNa2 at which the two-compartment threshold is `target`.
 
@@ -1999,6 +2024,7 @@ def calibrated_gna2(
         samples: The number of log-spaced points, the two ends
             included, at which the bracket is sampled for a crossing,
             >= 2.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The gNa2 found and the threshold there.
@@ -2020,7 +2046,7 @@ def calibrated_gna2(
         raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
     return _calibrate_gna2(
         target,
-        models._enter(cell),
+        models._enter(cell, fn="calibrated_gna2", run={"max_step": max_step}),
         delay=delay,
         bracket=bracket,
         rel_tol=rel_tol,
@@ -2049,6 +2075,7 @@ def spike_probability(
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
     inh_jitter: float | None = None,
+    max_step: float | None = None,
 ) -> np.ndarray:
     """Measures spike probability per delay from noisy trials.
 
@@ -2088,6 +2115,7 @@ def spike_probability(
         inh_jitter: The standard deviation of the inhibitory events'
             onsets [ms], with events, dt_inh or inh; None jitters them
             like the others (by `jitter`), 0.0 holds them fixed.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         An array with the fraction of trials that spiked, per delay.
@@ -2101,7 +2129,7 @@ def spike_probability(
             neither them nor "EPSGbilateral", or with events.
     """
     return _probability_trials(
-        models._enter(cell),
+        models._enter(cell, fn="spike_probability", run={"max_step": max_step}),
         delays,
         amplitude,
         n_trials,
@@ -2129,6 +2157,7 @@ def spiking_trials(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     criterion: Criterion = FACTOR,
+    max_step: float | None = None,
 ) -> np.ndarray:
     """Runs one trial per event list, in parallel, and says which spiked.
 
@@ -2144,6 +2173,7 @@ def spiking_trials(
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         A boolean array, True where the trial spiked.
@@ -2155,7 +2185,7 @@ def spiking_trials(
             a Relative criterion's own runs, not all beforehand.
     """
     return _trial_spikes(
-        models._enter(cell),
+        models._enter(cell, fn="spiking_trials", run={"max_step": max_step}),
         event_lists,
         workers,
         executor,
@@ -2173,6 +2203,7 @@ def bilateral_spike_probability(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     criterion: Criterion = FACTOR,
+    max_step: float | None = None,
     **drive: Any,
 ) -> np.ndarray:
     """Measures spike probability per delay for two sides of random fibres.
@@ -2197,6 +2228,7 @@ def bilateral_spike_probability(
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()).
+        max_step: The solver's largest step [ms]; None: the function's default.
         **drive: Further synaptic.bilateral_events arguments: n, g,
             g_sd, jitter, release_p, nodes, tau, rate, duration. The
             defaults here are n=4, g=37, jitter=0.32.
@@ -2215,6 +2247,7 @@ def bilateral_spike_probability(
             drive,
             fn="bilateral_spike_probability",
             late=("model", "node", "v0", "model_kw"),
+            run={"max_step": max_step},
         ),
         delays,
         n_trials,
@@ -2243,6 +2276,7 @@ def fibre_window(
     n_trials: int = 50,
     repeats: int = 5,
     seed: int = 0,
+    max_step: float | None = None,
     **kw: Any,
 ) -> FibreWindow:
     """Measures the half-width of the fibre-drive window over repeats.
@@ -2263,6 +2297,7 @@ def fibre_window(
         n_trials: Trials per delay and repeat.
         repeats: Independent repeats.
         seed: Seed of the generator.
+        max_step: The solver's largest step [ms]; None: the function's default.
         **kw: Further bilateral_spike_probability arguments (g, g_sd,
             workers, executor, criterion, ...).
 
@@ -2277,7 +2312,13 @@ def fibre_window(
     """
     return FibreWindow(
         *_fibre_window_trials(
-            models._enter(cell, kw, fn="fibre_window", **_PARTS),
+            models._enter(
+                cell,
+                kw,
+                fn="fibre_window",
+                run={"max_step": max_step},
+                **_PARTS,
+            ),
             delays,
             n_fibres,
             jitter,
@@ -2306,6 +2347,7 @@ def itd_tuning(
     g: float = CASAREZ_G,
     jitter: float = 0.1,
     seed: int = 0,
+    max_step: float | None = None,
     **kw: Any,
 ) -> ItdTuning:
     """Runs a Casarez-style trial-based ITD sweep.
@@ -2330,6 +2372,7 @@ def itd_tuning(
         g: The unitary peak [nS].
         jitter: The standard deviation of each onset [ms].
         seed: Seed of the generator.
+        max_step: The solver's largest step [ms]; None: the function's default.
         **kw: Further bilateral_spike_probability arguments (workers,
             executor, criterion, nodes, g_sd, ...).
 
@@ -2344,7 +2387,9 @@ def itd_tuning(
     """
     return ItdTuning(
         *_itd_sweep(
-            models._enter(cell, kw, fn="itd_tuning", **_PARTS),
+            models._enter(
+                cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
+            ),
             itds,
             n_trials,
             n_syn,
@@ -2375,6 +2420,7 @@ def prepulse_coincident_thresholds(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     criterion: Criterion = FACTOR,
+    max_step: float | None = None,
 ) -> PrepulseThresholds:
     """Finds the EPSG-pair threshold after a preceding EPSG.
 
@@ -2397,6 +2443,7 @@ def prepulse_coincident_thresholds(
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         (th0, thresholds): the pair's threshold amplitude with no
@@ -2410,7 +2457,11 @@ def prepulse_coincident_thresholds(
     """
     return PrepulseThresholds(
         *_prepulse_thresholds(
-            models._enter(cell),
+            models._enter(
+                cell,
+                fn="prepulse_coincident_thresholds",
+                run={"max_step": max_step},
+            ),
             pre_dts,
             g_pre,
             delay,

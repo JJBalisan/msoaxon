@@ -203,3 +203,34 @@ def test_event_trials(name):
     new = co.itd_tuning(cell, delays, **kw)
     assert isinstance(new, co.ItdTuning) and np.array_equal(new[0], p)
     assert repr(new.summary) == repr(summary)
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_max_step_is_the_old_model_kw(name, fresh_quiet_cache):
+    # max_step=x gives what the old names gave with model_kw={"max_step":
+    # x}, and None what they gave without it; the default runs first, so a
+    # cache that kept it under the same key would show (#323)
+    cell, old = old_args(name)
+    fine = old._replace(kw={**old.kw, "max_step": 0.005})
+    co._HEIGHTS.clear()
+    height = co.axon_spike_height(cell)
+    assert co.axon_spike_height(cell, max_step=None) == height
+    assert height == co._spike_height(old)
+    new = co.axon_spike_height(cell, max_step=0.005)
+    assert new == co._spike_height(fine) and new != height
+    th = co.coincident_threshold(cell, 0.1, max_step=0.005, **FAST)
+    assert th == co._threshold(fine, 0.1, **FAST)
+
+
+def test_max_step_in_the_cells_keywords_too_is_refused():
+    cell = models._Resolved("two", -68.0, 3, {"max_step": 0.01})
+    with pytest.raises(
+        TypeError,
+        match=r"coincident_threshold\(\) got "
+        r"multiple values for argument 'max_step'",
+    ):
+        co.coincident_threshold(cell, 0.1, max_step=0.02)
+    with pytest.raises(TypeError, match=r"^spiking_trials\(\) got"):
+        co.spiking_trials(cell, [], max_step=0.01)
+    th = co.coincident_threshold(cell, 0.1, **FAST)  # None: the cell's own
+    assert th == co._threshold(cell, 0.1, **FAST)

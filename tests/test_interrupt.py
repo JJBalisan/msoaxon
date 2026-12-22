@@ -23,7 +23,6 @@ from msoaxon import (
     _fast,
     _solve,
     coincidence,
-    models,
     resonance,
     somatic,
     synaptic,
@@ -80,16 +79,17 @@ CALLS = {
     "halving": lambda: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 200.0, zoom=1e-9, workers=1, model_kw=TINY
     ),
-    "delay search": lambda: coincidence._window(
-        models._Resolved("multi", -68.0, 3, TINY), 0.2, threshold0=50.0
+    "delay search": lambda: coincidence.coincidence_window(
+        msoaxon.Multi(), 0.2, threshold0=50.0, **TINY
     ),
-    "pair trials": lambda: coincidence._probability_trials(
-        models._Resolved("multi", -68.0, 3, TINY), [0.1], 50.0, 20, workers=1
+    "pair trials": lambda: coincidence.spike_probability(
+        msoaxon.Multi(), [0.1], 50.0, n_trials=20, workers=1, **TINY
     ),
-    "event trials": lambda: coincidence._trial_spikes(
-        models._Resolved("multi", -68.0, 3, TINY),
+    "event trials": lambda: coincidence.spiking_trials(
+        msoaxon.Multi(),
         [(synaptic.Event(5.0, 1, 40.0),)] * 20,
         workers=1,
+        **TINY,
     ),
     "batch": lambda: msoaxon.batch(
         step,
