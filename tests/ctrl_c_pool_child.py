@@ -30,9 +30,27 @@ TASK = 4.0  # s that a task takes
 N = 12  # tasks, on 2 workers
 
 
+def both_started() -> None:
+    """Waits until two tasks have started, or START seconds."""
+    notes = Path(os.environ["CTRL_C_DIR"])
+    end = time.monotonic() + START
+    while len(list(notes.glob("start-*"))) < 2 and time.monotonic() < end:
+        time.sleep(0.01)
+
+
+def note_start(i: int) -> None:
+    """Notes a task's start, and waits for the other worker's first task.
+
+    A worker can start seconds after the other: without the wait, the first
+    one's task could end, and its next start, before the interrupt.
+    """
+    Path(os.environ["CTRL_C_DIR"], f"start-{i}").touch()
+    both_started()
+
+
 def task(i: int) -> int:
     """Notes its start, takes TASK seconds (in short sleeps), notes its end."""
-    Path(os.environ["CTRL_C_DIR"], f"start-{i}").touch()
+    note_start(i)
     end = time.monotonic() + TASK
     while time.monotonic() < end:
         time.sleep(0.01)
@@ -52,7 +70,7 @@ class SlowResult:
 
 def slow_result(i: int) -> SlowResult:
     """Notes its start and returns a result that is slow to send."""
-    Path(os.environ["CTRL_C_DIR"], f"start-{i}").touch()
+    note_start(i)
     return SlowResult()
 
 
@@ -64,15 +82,6 @@ def quantity(cell: msoaxon.Two) -> float:
 def square(i: int) -> int:
     """A quick task for the call after the interrupt."""
     return i * i
-
-
-def wait_for_workers() -> None:
-    """Waits until both workers run a task, then PRESS seconds."""
-    notes = Path(os.environ["CTRL_C_DIR"])
-    end = time.monotonic() + START
-    while len(list(notes.glob("start-*"))) < 2 and time.monotonic() < end:
-        time.sleep(0.01)
-    time.sleep(PRESS)
 
 
 def press(how: str) -> None:
@@ -111,7 +120,8 @@ def main(how: str, kind: str, method: str) -> dict:
     pressed = []
 
     def interrupt() -> None:
-        wait_for_workers()
+        both_started()
+        time.sleep(PRESS)
         pressed.append(time.monotonic())
         press(how)
 
