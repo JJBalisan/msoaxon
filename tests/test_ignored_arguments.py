@@ -179,6 +179,28 @@ def test_with_inhibition_a_relative_criterion_takes_the_sites(
         assert asked == [want]
 
 
+@pytest.mark.parametrize(
+    "source", [*INH.values(), {"events": PAIR}], ids=[*INH, "events"]
+)
+@pytest.mark.parametrize("name", ["coincidence_window", "spike_probability"])
+def test_a_relative_criterion_takes_the_call_s_epsg_tau(
+    name, source, monkeypatch
+):
+    """Its reference spike is the pair's with the call's EPSG kinetics."""
+    asked = []
+
+    def height(*_a, **kw):
+        asked.append(tuple(kw["epsg_tau"]))
+        raise ReachedError
+
+    monkeypatch.setattr(co, "_spike_height", height)
+    for tau in ({}, {"epsg_tau": (0.1, 0.3)}):
+        asked.clear()
+        with pytest.raises(ReachedError):
+            SITED[name](MULTI, criterion=co.Relative(0.5), **tau, **source)
+        assert asked == [tuple(tau.get("epsg_tau", synaptic.EPSG_TAU))]
+
+
 @pytest.mark.parametrize("stim", ["step", "EPSGpair", "Synaptic"])
 def test_one_run_rejects_input_node2_too(stim):
     with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
