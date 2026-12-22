@@ -388,7 +388,8 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         "margins": MARGINS,
         "myoga_half_width_us": MYOGA_US,
         "half_width_method": (
-            "coincidence.window: fixed input, bisection over delay"
+            "coincidence.coincidence_window: fixed input, "
+            "bisection over delay"
         ),
         "curves": {f"{c} | {k}": v.tolist() for (c, k), v in curves.items()},
         "half_widths_us": [
