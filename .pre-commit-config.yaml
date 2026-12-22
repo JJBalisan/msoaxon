@@ -1,9 +1,9 @@
 # Google-style gate (from the shared repo-audit toolchain), trimmed to what
 # this repo has: Python, Markdown, YAML and JSON. Install once per clone:
 # `uvx pre-commit install`.
-# The MATLAB files (*.m, *.mat) are the historical original of the port, kept
-# unchanged, and are never touched by a hook.
-exclude: '\.(m|mat)~?$'
+# The 2019 MATLAB data (tests/data/matlab/*.mat) is kept unchanged and is never
+# touched by a hook.
+exclude: '\.mat$'
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.10

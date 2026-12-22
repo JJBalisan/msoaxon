@@ -28,6 +28,9 @@ scripts/publish_tables.py, resonance.py, dendrites.py, coincidence_window.py,
 initiation_site.py, somatic_spike.py and benchmark_search.py print. Not
 covered at all: what exact mode gave, timings, other simulators' errors and
 the history of earlier versions.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

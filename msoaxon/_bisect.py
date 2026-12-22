@@ -12,6 +12,9 @@ Both searches assume zero input doesn't fire. When their first value fires
 they check that with one run at zero, and raise FiresWithoutInputError if the
 cell fires anyway (otherwise they would halve towards zero: smallest_firing
 for ~1000 runs, smallest_crossing for ever).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """
 
 import math

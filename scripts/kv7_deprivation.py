@@ -56,6 +56,9 @@ h, its minimum over the step and the soma's V at the step's end, since a
 soma with little K can depolarise far past any spike (to +95 mV at 3 nA with
 both compartments' KLT swapped for gM = 0 and no KHT) and still count as one
 spike. Nothing here changes a default; the tables are proposals for the PR.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

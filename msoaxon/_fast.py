@@ -9,6 +9,9 @@ fails and says how to repair that (_import_ext).
 Up to 1.x this was one of three modes, "native"; "fast" ran the Rust equations
 and "exact" numpy's under scipy's BDF. 2.0.0 removed those two (#321), and with
 them the mode argument (_checks.refuse_mode) and the variable MSOAXON_MODE.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """
 
 import dataclasses

@@ -1,4 +1,8 @@
-"""Spiking-threshold search (port of BinarySearch.m)."""
+"""Spiking-threshold search (port of BinarySearch.m).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
+"""
 
 from collections.abc import Callable
 from concurrent import futures

@@ -1,4 +1,8 @@
-"""Stimulus and argument handling shared by both models (from TwoCpt.m)."""
+"""Stimulus and argument handling shared by both models (from TwoCpt.m).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
+"""
 
 import contextlib
 import dataclasses
