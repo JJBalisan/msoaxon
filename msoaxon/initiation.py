@@ -258,7 +258,6 @@ def initiation_fractions(
     t_end: float = 100.0,
     random_in: int = 1396,
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
 ) -> Fractions:
     """Runs the model on sustained Synaptic input and reads where it fires.
 
@@ -276,21 +275,18 @@ def initiation_fractions(
             defaults.
         random_in: The noise seed (SynParams.random_in).
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
-            A run it ends early is an error (ValueError).
 
     Returns:
         The fractions of spikes by site.
 
     Raises:
         TypeError: If cell is not a Multi.
-        ValueError: If cell.node is out of range, or stop_on_spike ends
-            the run early.
+        ValueError: If cell.node is out of range.
     """
     model, v0, node, kw = models._enter(
         cell,
         fn="initiation_fractions",
-        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
+        run={"max_step": max_step},
     )
     _checks.refuse_mode(kw)
     if model != "multi":
@@ -317,7 +313,6 @@ def initiation_fractions(
         morph=morph,
         **kw,
     )
-    _checks.check_whole_run("initiation_fractions", kw, t, t_end)
     return site_fractions(spike_sites(t, x, morph), morph)
 
 

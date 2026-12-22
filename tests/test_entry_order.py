@@ -207,18 +207,19 @@ def test_the_helpers_refuse_the_mode_before_their_arguments(name, monkeypatch):
         PURE[name]()
 
 
-# max_step and stop_on_spike (#323): the new names whose old ones took them
-# through model_kw (step_fires, step_response and rheobase_current refused a
-# stop_on_spike there: the run sets its own). spike_amplitude took one, but it
-# only cut the sampled run short, so ap_amplitude does not
+# max_step (#323): the new names whose old ones took it through model_kw.
+# None takes stop_on_spike: step_fires, step_response and rheobase_current
+# refused one there (the run sets its own); spike_amplitude's only cut the
+# sampled run short; and the measurements read their runs whole, so a run it
+# cut short could only be an error
 OPTIONS = {
     "step_fires": ("max_step",),
     "step_response": ("max_step",),
     "rheobase_current": ("max_step",),
     "ap_amplitude": ("max_step",),
-    "passive_response": ("max_step", "stop_on_spike"),
-    "train_resistance": ("max_step", "stop_on_spike"),
-    "initiation_fractions": ("max_step", "stop_on_spike"),
+    "passive_response": ("max_step",),
+    "train_resistance": ("max_step",),
+    "initiation_fractions": ("max_step",),
 }
 VALUES = {"max_step": 0.05, "stop_on_spike": 7.5}
 

@@ -192,7 +192,6 @@ def soma_impedance(
     settle: float = SETTLE,
     cycles: int = CYCLES,
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
 ) -> complex:
     """Returns the soma's impedance at f from a small rectified-sine run.
 
@@ -210,8 +209,6 @@ def soma_impedance(
         settle: Time from the onset to the analysed window [ms].
         cycles: Whole cycles in the window.
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
-            A run it ends early is an error (ValueError).
 
     Returns:
         The impedance [MOhm]; angle() is the voltage's lead over the
@@ -220,12 +217,11 @@ def soma_impedance(
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 1.
-        ValueError: If stop_on_spike ends the run early.
     """
     model, v0, node, kw = models._enter(
         cell,
         fn="soma_impedance",
-        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
+        run={"max_step": max_step},
     )
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
@@ -246,7 +242,6 @@ def soma_impedance(
         input_node=1,
         syn=synaptic.SynParams(t_end=t_end, f=f),
     )
-    _checks.check_whole_run("soma_impedance", run_kw, t, t_end)
     g = _times(f, settle, cycles)
     phase = 2 * np.pi * f * (g - START) / 1000.0
     current = amp * np.maximum(np.sin(phase), 0.0)
@@ -720,6 +715,9 @@ def _scan_refusal(
     skip = {*own, "f", "rate"}
     handed = [k for k in _keywords.keywords(fn) if k not in skip]
     valid = _keywords.describe(found, [*own, *handed])
+    removed = _removed.keyword(globals()[name], found)
+    if removed is not None:
+        valid = f"{removed} {valid}"
     return TypeError(
         f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
@@ -747,7 +745,6 @@ def subthreshold_resonance_scan(
     executor: futures.Executor | None = None,
     n_fine: int = N_FINE,
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
     **kw: Any,
 ) -> SubthresholdResonance:
     """Measures the soma's resonance: where ``|Z|`` peaks, and how sharply.
@@ -767,8 +764,6 @@ def subthreshold_resonance_scan(
         executor: An existing process pool.
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
-            A run it ends early is an error (ValueError).
         **kw: amp, settle or cycles for soma_impedance().
 
     Returns:
@@ -783,7 +778,7 @@ def subthreshold_resonance_scan(
         freqs,
         True,
         (workers, executor, n_fine),
-        _given(kw, max_step=max_step, stop_on_spike=stop_on_spike),
+        _given(kw, max_step=max_step),
         key=abs,
     )
     z = np.array([abs(v) for v in r.values])
