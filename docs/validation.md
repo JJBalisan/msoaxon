@@ -182,7 +182,7 @@ a sweep shows it once. The results stay as above.
   keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
   See the note beside `GOLDWYN_2019` under "Lineage".
 
-  The helper is `coincidence.calibrated_gna2(target, Two(v0, node))`. It
+  The helper is `coincidence.calibrated_gna2(Two(v0, node), target)`. It
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
   (`coincidence.coincident_threshold(Two(v0, node), 0.0)`) equals `target`. The
   threshold need not fall monotonically as `gNa2` grows (at weak coupling it
@@ -216,7 +216,7 @@ a sweep shows it once. The results stay as above.
 
   cell = Multi(v0=-58.0, membrane={"rebalance_rest": True})
   target = coincidence.coincident_threshold(cell, 0.0)
-  coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
+  coincidence.calibrated_gna2(Two(v0=-58.0), target).gNa2  # 62.76
   ```
 
   The table is the Rust integrator's (targets and

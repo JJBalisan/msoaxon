@@ -17,7 +17,7 @@ SITED = {
     ),
     "coincidence_window": lambda c, **kw: co.coincidence_window(c, 0.1, **kw),
     "axon_spike_height": co.axon_spike_height,
-    "spike_criterion": lambda c, **kw: co.spike_criterion(10.0, c, **kw),
+    "spike_criterion": lambda c, **kw: co.spike_criterion(c, 10.0, **kw),
     "spike_probability": lambda c, **kw: co.spike_probability(
         c, [0.0], 50.0, n_trials=1, workers=1, **kw
     ),
@@ -83,7 +83,7 @@ def test_a_second_site_makes_the_pair_bilateral(name, monkeypatch):
         monkeypatch.setattr(co._dispatch, fn, run)
     call = SITED[name]
     if name == "spike_criterion":  # a float one needs no run
-        call = lambda c, **kw: co.spike_criterion(co.Relative(0.5), c, **kw)  # noqa: E731
+        call = lambda c, **kw: co.spike_criterion(c, co.Relative(0.5), **kw)  # noqa: E731
     for sites, want in (
         ({}, ("EPSGpair", 1, None)),
         ({"input_node": 2}, ("EPSGpair", 2, None)),

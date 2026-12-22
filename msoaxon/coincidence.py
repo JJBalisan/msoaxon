@@ -2191,8 +2191,8 @@ def axon_spike_height(
 
 @_keywords.checked
 def spike_criterion(
-    criterion: Criterion,
     cell: models.Cell,
+    criterion: Criterion,
     *,
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
     input_node: int = 1,
@@ -2202,9 +2202,9 @@ def spike_criterion(
     """Turns a spike criterion into mV for this configuration.
 
     Args:
+        cell: The model: a models.Multi or models.Two.
         criterion: axon - soma [mV], or a Relative fraction of
             axon_spike_height().
-        cell: The model: a models.Multi or models.Two.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -2234,8 +2234,8 @@ def spike_criterion(
 
 @_keywords.checked
 def calibrated_gna2(
-    target: float,
     cell: models.Two,
+    target: float,
     *,
     delay: float = 0.0,
     bracket: tuple[float, float] = (1.0, 1000.0),
@@ -2288,9 +2288,9 @@ def calibrated_gna2(
     returned.
 
     Args:
-        target: The threshold to match [nS], > 0.
         cell: The model: a models.Two (TwoCpt.m's axonal Na is the one
             calibrated); its params may not set gNa2.
+        target: The threshold to match [nS], > 0.
         delay: The EPSG-pair delay of the threshold [ms] (0: coincident).
         bracket: The (low, high) gNa2 [nS] searched between, 0 < low <
             high.

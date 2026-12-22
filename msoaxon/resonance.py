@@ -82,7 +82,7 @@ SINE_GUESS = 2000.0  # first sine amplitude tried [pA]
 SINE_CEILING = 2e4
 EPSG_GUESS = 50.0  # first EPSG peak conductance tried [nS]
 EPSG_CEILING = 2000.0
-REL_TOL = 1e-3
+REL_TOL = 1e-4  # the largest that _bisect.lowest_crossing uses
 N_FINE = 9  # points of the second, local pass
 # A peak of |Z| (or dip of a threshold) is resonance only if it differs from
 # the lowest frequency's value by more than this ratio: a membrane that is flat

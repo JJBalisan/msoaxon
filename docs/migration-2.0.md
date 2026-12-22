@@ -197,8 +197,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.best_delay("two")` | `coincidence.lowest_threshold(Two())`, a `LowestThreshold(delay, threshold)` |
 | `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
-| `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(c, Two())` |
-| `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(target, Two(v0, node, ...), ...)`: a `Two` only, whose `params` may not set `gNa2` |
+| `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first |
+| `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(Two(v0, node, ...), target, ...)`: the cell comes first; a `Two` only, whose `params` may not set `gNa2` |
 | `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amplitude, ...)` |
 | `coincidence.trial_spikes("two", event_lists)` | `coincidence.spiking_trials(Two(), event_lists)` |
 | `coincidence.bilateral_probability("two", delays, ...)` | `coincidence.bilateral_spike_probability(Two(), delays, ...)` |
@@ -365,8 +365,8 @@ number:
   `threshold0=47.7558 / 1.1` and `max_delay=0.001` gave 0.0010625 ms (row
   above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
-  threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
-  as 1e-4. That finer tolerance is the main reason why the `Two()` rows above
+  threshold to 1e-4 at least: a larger `rel_tol`, 1.x's default 1e-3 too, acts
+  as 1e-4, which is now the default. That finer tolerance is the main reason why the `Two()` rows above
   move; the change of name is none. A small difference stays when 1.14.0 gets
   `rel_tol=1e-4` too, since the search itself changed: 4485.04 against
   4484.92 pA (300 Hz) and 84.1402 against 84.1396 nS (400 Hz), inside the

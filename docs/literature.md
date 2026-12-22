@@ -123,8 +123,8 @@ with their literal reference input and `TwoCpt.m`'s cell.
 - the cell is the one above: `TwoCpt.m` at −68 mV, node 3's area ratio and
   channel fractions; only `couple12`, `couple21` and `gNa2` change;
 - g_Na^ref is the `gNa2` at which a coincident pair of those EPSGs (delay 0)
-  just reaches the 10 mV criterion (`coincidence.calibrated_gna2(26.70,
-  Two(params=...))`, searched from 1 to 1e4 nS to 1e-4), so every point's
+  just reaches the 10 mV criterion (`coincidence.calibrated_gna2(
+  Two(params=...), 26.70)`, searched from 1 to 1e4 nS to 1e-4), so every point's
   pair threshold is the reference input; the row reports g_Na^ref and the 3%
   window at it, with the 30 mV spike-height check above;
 - the 45-compartment model is placed by its window alone: 201.1 µs, searched

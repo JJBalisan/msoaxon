@@ -700,7 +700,7 @@ def test_refusals():
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
     with pytest.raises(TypeError, match="needs a Two"):
-        co.calibrated_gna2(45.0, Multi())
+        co.calibrated_gna2(Multi(), 45.0)
 
 
 # cheap arguments for each new name that takes a **

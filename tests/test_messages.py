@@ -708,7 +708,7 @@ STIM_TOOK = {
         Two(), **kw
     ),
     "spike_criterion": lambda **kw: coincidence.spike_criterion(
-        10.0, Two(), **kw
+        Two(), 10.0, **kw
     ),
     "spike_probability": lambda **kw: coincidence.spike_probability(
         Two(), [0.0], 50.0, **kw

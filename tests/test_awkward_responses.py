@@ -433,9 +433,9 @@ def test_the_calibration_of_gna2(case, tol, replace):
     replace(respond)
     if wanted is None:
         with pytest.raises(ValueError, match="no gNa2 in"):
-            C.calibrated_gna2(60.0, CELL, rel_tol=tol)
+            C.calibrated_gna2(CELL, 60.0, rel_tol=tol)
         return
-    got = C.calibrated_gna2(60.0, CELL, rel_tol=tol)
+    got = C.calibrated_gna2(CELL, 60.0, rel_tol=tol)
     assert got.gNa2 == pytest.approx(wanted, rel=4 * tol)
     assert got.threshold == pytest.approx(60.0, rel=2 * tol)
 

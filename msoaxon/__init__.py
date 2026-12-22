@@ -18,7 +18,7 @@ objects, Multi and Two (msoaxon.models), run, one model run
 cells.
 """
 
-from typing import NoReturn
+from typing import NoReturn as _NoReturn
 
 from msoaxon import _removed
 
@@ -59,7 +59,7 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> NoReturn:
+def __getattr__(name: str) -> _NoReturn:
     """Says what became of a name 1.x had here.
 
     DriftWarning, whose filter 1.x told users to add, and the initiation

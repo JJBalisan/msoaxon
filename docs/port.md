@@ -106,7 +106,7 @@ trace only with `with_trace=True`), `passive_response` (was
 `coincidence_window` (`Window(width, th0)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
 `coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
-(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`; for
+(`resolve_criterion`) and `calibrated_gna2(Two(...), target)`; for
 trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
 `fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
 `prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
