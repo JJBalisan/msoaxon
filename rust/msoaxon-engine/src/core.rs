@@ -651,7 +651,19 @@ impl Stim {
             } => {
                 let a = on(t >= start) * amp * (t - start) * slope / 1000.0;
                 let b = amp / 1000.0;
-                let i0 = if b < a { b } else { a }; // Python's min(a, b)
+                // Python's min(a, b), or max(a, b) for a negative ramp, which
+                // falls to its target and holds there (deep review A3)
+                let i0 = if amp < 0.0 {
+                    if b > a {
+                        b
+                    } else {
+                        a
+                    }
+                } else if b < a {
+                    b
+                } else {
+                    a
+                };
                 (k, -i0 * 1e3 / sa[0])
             }
             Stim::Step { start, stop, amp } => {

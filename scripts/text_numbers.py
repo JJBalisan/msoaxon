@@ -281,8 +281,9 @@ def params(v0: float = -68.0, node: int = 3, **kw: Any) -> two.TwoCptParams:
 @quotes(
     "somatic.rheobase_current(Two()) # {pA} pA",
     "Multi(tol=1e-11)).rin_peak # {MOhm} MΩ",
-    "active, at rest | {MOhm} MΩ steady, ~{MOhm} MΩ peak with the leak "
-    "rebalanced at −68 mV",
+    "active, at rest | {MOhm} MΩ at the end of a 40 ms step (\"steady\"; held "
+    "for 3 s the h current lowers it to 2.1 MΩ), ~{MOhm} MΩ peak with the "
+    "leak rebalanced at −68 mV",
     "as in the dendrites table); {MOhm} / {MOhm} MΩ for the default membrane, "
     "whose soma is at {=} mV when the step starts, where the",
     "(compartment 45) settles about {=} mV away from it, the soma under {<} mV",

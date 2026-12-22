@@ -17,6 +17,8 @@ from msoaxon import _checks, _common
 _OURS = (
     _common.UnstableRestWarning,
     _common.ShortInputWarning,
+    _common.NotAtRestWarning,
+    _common.StimulusWarning,
 )
 
 # every module whose functions run in pool workers
@@ -174,27 +176,33 @@ def process_pool(
 
 @dataclasses.dataclass(frozen=True)
 class _Deferred:
-    """A pool task's function that notes a ShortInputWarning, not issues it.
+    """A pool task's function that notes msoaxon's warnings, not issues them.
 
-    A worker would issue it once per process, at a line of the pool's own
-    code and out of reach of the parent's filters.
+    Those that _common.warn_deferred issues (ShortInputWarning,
+    NotAtRestWarning, StimulusWarning): a worker would issue them once per
+    process, at a line of the pool's own code and out of reach of the
+    parent's filters.
 
     Attributes:
         fn: The function to apply.
-        error: Raise it inside fn instead, as it is in-process where the
-            filters make it an error.
+        filters: The parent's warning_filters(), read once, to raise in fn
+            a warning they make an error, as it is in-process.
+        module: The module of the parent's first caller outside msoaxon.
+        lineno: Its line.
     """
 
     fn: Callable[[Any], Any]
-    error: bool = False
+    filters: tuple[tuple[Any, ...], ...] = ()
+    module: str = ""
+    lineno: int = 0
 
-    def __call__(self, task: Any) -> tuple[Any, bool]:
-        """Returns (fn(task), whether a ShortInputWarning was due)."""
+    def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
+        """Returns (fn(task), the warnings it was due)."""
         outer = getattr(_common._deferred, "noted", None)
-        noted: list[bool] = []
-        _common._deferred.noted = "raise" if self.error else noted
+        noted = _common.Noted(self.filters, self.module, self.lineno)
+        _common._deferred.noted = noted
         try:
-            return self.fn(task), bool(noted)
+            return self.fn(task), noted.due
         finally:
             _common._deferred.noted = outer
 
@@ -205,20 +213,29 @@ def _map(
     tasks: Sequence[Any],
     chunksize: int,
 ) -> list[Any]:
-    """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
+    """Runs map_tasks on a pool, issuing the workers' warnings once each.
 
-    Where the caller's filters make it an error, it is raised in the task
-    instead, so that fn can handle it: batch then loses those rows only,
-    as it does in-process.
+    Those of _common.warn_deferred. Where the caller's filters make one an
+    error, it is raised in the task instead, so that fn can handle it:
+    batch then loses those rows only, as it does in-process.
 
     The filters are read here, once, for the line that calls msoaxon. Two
     things in-process runs follow are not known here: a filter for the
     module or line of fn's own code, and one that fn sets itself.
     """
-    call = _Deferred(fn, error=_common.short_input_is_error())
+    _, frame = _common._outside()
+    call = _Deferred(
+        fn,
+        tuple(warning_filters()),
+        frame.f_globals.get("__name__", "<string>"),
+        frame.f_lineno,
+    )
     done = list(pool.map(call, tasks, chunksize=chunksize))
-    if any(due for _, due in done):
-        _common.issue_short_input()
+    due: list[tuple[str, Any]] = []
+    for _, noted in done:
+        due += [w for w in noted if w not in due]
+    for message, category in due:
+        _common.warn_outside(message, category)
     return [result for result, _ in done]
 
 

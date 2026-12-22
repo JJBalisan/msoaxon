@@ -583,7 +583,7 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
 @pytest.mark.parametrize(
     ("fn", "kw"),
     [
-        (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
+        (resonance.soma_impedance, {"cycles": 2, "settle": 1.0}),
         # six searches with a scan each
         pytest.param(
             resonance.sine_threshold_current,

@@ -178,6 +178,10 @@ than the spike.
   a positive real part, naming the compartments the growing mode lives in. A
   `Multi` with such a membrane warns each time a function uses it.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
+  A `Multi` whose v0 is not −68 mV and whose membrane has no
+  `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
+  only starts at v0, goes back to about −68 mV within 5 ms, and from a v0 of
+  about −62 mV up that start fires a spike in its far axon.
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
 - Gate knobs (#82), for the cell-to-cell diversity along the frequency map
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.

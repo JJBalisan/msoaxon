@@ -63,7 +63,11 @@ class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
     Attributes:
-        v0: Rest and initial potential [mV]; the membrane is built at it.
+        v0: Initial potential [mV], and the rest only with
+            membrane={"rebalance_rest": True}: without it the membrane's
+            leak reversal is v0 but the cell rests near -68 mV whatever v0
+            is, so another v0 drifts first, and warns
+            (msoaxon.NotAtRestWarning).
         node: The readout compartment, 1-indexed.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
@@ -207,6 +211,9 @@ def _resolve(cell: AnyCell) -> _Resolved:
     Warns:
         UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
             the first caller outside msoaxon. A Two's runs warn themselves.
+        NotAtRestWarning: If a Multi's v0 is not -68 mV and its membrane
+            has no rebalance_rest, likewise (from a pool worker's task, once
+            in the parent).
     """
     if isinstance(cell, _Resolved):
         return cell
@@ -230,10 +237,31 @@ def _resolve(cell: AnyCell) -> _Resolved:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for
                 kw["morph"] = kw["mem"].morph
+        if not multi.starts_at_rest(cell.v0, kw.get("mem")):
+            _common.warn_deferred(
+                _common.not_at_rest(float(cell.v0), _rebalanced(cell)),
+                _common.NotAtRestWarning,
+            )
         return _Resolved("multi", cell.v0, cell.node, kw)
     return _Resolved(
         "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
     )
+
+
+def _rebalanced(cell: Multi) -> str:
+    """Returns cell with rebalance_rest added, as code to paste.
+
+    Fields at their default are left out, but v0, which is never at it here.
+    """
+    parts = []
+    for field in dataclasses.fields(Multi):
+        value = getattr(cell, field.name)
+        if field.name == "membrane":
+            value = {**dict(value or ()), "rebalance_rest": True}
+        elif field.name != "v0" and value == field.default:
+            continue
+        parts.append(f"{field.name}={_code(value)}")
+    return f"Multi({', '.join(parts)})"
 
 
 def _kind(cell: AnyCell) -> str:
