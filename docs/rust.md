@@ -57,6 +57,16 @@ last release and its version ends in `.dev0`: no wheel fits it, so it needs
 cargo. With a wheel of another version, or only the old `msoaxon-fast`,
 importing it fails (#325, #321).
 
+**Licences of the crates.** A wheel's extension has some 85 Rust crates and
+the Rust standard library compiled into it. `rust/THIRD-PARTY-LICENSES.txt`
+lists them with their licences and texts, and goes into every wheel and into
+the crate's source package. `.github/third_party.py` writes it from
+`Cargo.lock` and the crates; CI fails when it does not fit `Cargo.lock` or is
+missing from a wheel. After a change of `Cargo.lock` or of the compiler, run
+`uv run --no-project python -I .github/third_party.py write` and read what
+changed: a licence that does not fit the GPL, or a crate without a text, stops
+the script.
+
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
 --sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
 Installing both compiles the crate, for a platform without a wheel; it needs

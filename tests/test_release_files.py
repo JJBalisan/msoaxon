@@ -16,6 +16,7 @@ pytestmark = pytest.mark.repository(".github")
 SCRIPT = (
     pathlib.Path(__file__).resolve().parents[1] / ".github/release_files.py"
 )
+LICENCES = ("LICENSE", "THIRD-PARTY-LICENSES.txt")
 PLATFORMS = [
     "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "manylinux_2_17_aarch64.manylinux2014_aarch64",
@@ -25,9 +26,10 @@ PLATFORMS = [
 ]
 
 
-def metadata(name, version, requires=()):
+def metadata(name, version, requires=(), licences=LICENCES):
     lines = ["Metadata-Version: 2.4", f"Name: {name}", f"Version: {version}"]
     lines += [f"Requires-Dist: {r}" for r in requires]
+    lines += [f"License-File: {f}" for f in licences]
     return "\n".join(lines) + "\n"
 
 
@@ -80,6 +82,19 @@ def test_a_whole_release_passes(tmp_path, version):
 )
 def test_a_release_candidate_is_not_the_release(tmp_path, version, tag):
     assert run("release", release(tmp_path, version=version), tag).returncode
+
+
+@pytest.mark.parametrize("kind", ["wheel", "sdist"])
+def test_the_crate_names_the_third_party_licences(tmp_path, monkeypatch, kind):
+    folder = release(tmp_path)
+    monkeypatch.setattr(metadata, "__defaults__", ((), ("LICENSE",)))
+    if kind == "wheel":
+        wheel(folder, "msoaxon_core", "2.0.0", "cp311-abi3-win_amd64")
+    else:
+        sdist(folder, "msoaxon_core", "2.0.0")
+    done = run("release", folder, "v2.0.0")
+    assert done.returncode
+    assert "has only ['LICENSE']" in done.stderr
 
 
 def test_check_accepts_a_release_candidate(tmp_path):

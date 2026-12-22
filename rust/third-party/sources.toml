@@ -1,0 +1,177 @@
+# What .github/third_party.py cannot read from the crates themselves. The
+# texts beside this file are copies; each `url` says where one came from.
+
+# Crates whose package on crates.io holds no text of its own licence. The text
+# is the one in the crate's repository, at the commit the package was made from.
+# A crate that is updated needs a new look: an entry holds for its versions only.
+[[crates]]
+names = ["diffsol 0.18.0", "diffsol-la 0.3.0", "diffsol-nl 0.3.0"]
+file = "diffsol.txt"
+url = "https://github.com/martinjrobins/diffsol/blob/9d9201e104c37bb45fa926d5cb90af2efdaf1dc1/LICENSE.txt"
+
+[[crates]]
+names = ["equator 0.2.2"]
+file = "equator.txt"
+url = "https://github.com/sarah-ek/equator/blob/9d4107bdd6a75598aed4a60fe46200c9e9f4e653/LICENSE"
+
+[[crates]]
+names = ["faer 0.24.4"]
+file = "faer.txt"
+url = "https://codeberg.org/sarah-quinones/faer/src/commit/0539947ffb757a739d7e703a7d2fa0c792a909c1/LICENSE"
+
+[[crates]]
+names = ["faer-traits 0.24.0"]
+file = "faer.txt"
+url = "https://codeberg.org/sarah-quinones/faer/src/commit/8dfcceee8eb3d81231366acc9d3f157ac5e7057a/LICENSE"
+
+[[crates]]
+names = [
+  "nano-gemm-c32 0.2.1",
+  "nano-gemm-c64 0.2.1",
+  "nano-gemm-core 0.2.1",
+  "nano-gemm-f32 0.2.1",
+  "nano-gemm-f64 0.2.1",
+]
+file = "nano-gemm.txt"
+url = "https://github.com/sarah-ek/nano-gemm/blob/d5f1cd77f0af31fb90aa0d128a76e2366c5dabc7/LICENSE"
+
+[[crates]]
+names = ["nano-gemm 0.2.2"]
+file = "nano-gemm.txt"
+url = "https://github.com/sarah-ek/nano-gemm/blob/806b012a6f5ee0615042bf64675180fb97ff2ccc/LICENSE"
+
+[[crates]]
+names = ["pulp-wasm-simd-flag 0.1.1"]
+file = "pulp.txt"
+url = "https://github.com/sarah-quinones/pulp/blob/5eb07fd7b68edf0a5e19f71737d315f72a510295/LICENSE"
+
+# Code from others inside a crate, under a licence of its own. `files` are in
+# the crate and go into the notice beside the crate's licence; for a source
+# file, only the comment at its top does.
+[[parts]]
+name = "faer"
+licence = "MPL-2.0 AND BSD-3-Clause"
+files = [
+  "COPYING.EIGEN.MPL2",
+  "COPYING.LAPACK.BSD",
+  "COPYING.SUITE_SPARSE.AMD.BSD",
+  "COPYING.SUITE_SPARSE.COLAMD.BSD",
+]
+note = "algorithms ported from Eigen, LAPACK, AMD and COLAMD"
+
+[[parts]]
+name = "pyo3"
+licence = "MIT"
+files = ["src/buffer.rs"]
+note = "the buffer module, by Daniel Grunwald"
+
+# Its cube roots also have constants from SLEEF, under BSL-1.0, which asks for
+# no notice in compiled code.
+[[parts]]
+name = "wide"
+licence = "Apache-2.0"
+files = ["LICENSE-APACHE.txt"]
+note = "functions from Agner Fog's vector class library"
+
+# Licence files in a crate that are not in the notice, and why.
+[[left_out]]
+name = "crossbeam-channel"
+file = "LICENSE-THIRD-PARTY"
+why = "for an example and two tests, which are not compiled"
+
+[[left_out]]
+name = "typenum"
+file = "LICENSE"
+why = "says only MIT OR Apache-2.0"
+
+# The Rust standard library, which rustc links into the extension: its own
+# code, and the crates its library/Cargo.lock names and that are in the
+# compiler's lib folder for one of the five targets. After a new compiler
+# (rust-toolchain.toml), compare both with this list, copy the texts of what
+# changed, and set `rust`.
+[std]
+rust = "1.99.1"
+
+[[std.parts]]
+name = "std, core, alloc, std_detect, panic_unwind, unwind, windows-link"
+licence = "MIT"
+file = "rust.txt"
+url = "https://github.com/rust-lang/rust/blob/1.99.1/LICENSE-MIT"
+
+[[std.parts]]
+name = "std's backtrace module"
+licence = "MIT"
+file = "cfg-if.txt"  # the same text
+url = "https://github.com/rust-lang/backtrace-rs/blob/d902726a1dcdc1e1c66f73d1162181b5423c645b/LICENSE-MIT"
+
+[[std.parts]]
+name = "core::unicode"
+licence = "Unicode-3.0"
+file = "unicode.txt"
+url = "https://github.com/rust-lang/rust/blob/1.99.1/LICENSES/Unicode-3.0.txt"
+
+[[std.parts]]
+name = "compiler_builtins 0.1.160"
+licence = "MIT AND Apache-2.0 WITH LLVM-exception"
+file = "compiler-builtins.txt"
+url = "https://github.com/rust-lang/rust/blob/1.99.1/library/compiler-builtins/LICENSE.txt"
+
+[[std.parts]]
+name = "addr2line 0.27.1"
+licence = "MIT"
+file = "addr2line.txt"
+url = "https://crates.io/crates/addr2line/0.27.1"
+
+[[std.parts]]
+name = "adler2 2.0.1"
+licence = "MIT"
+file = "adler2.txt"
+url = "https://crates.io/crates/adler2/2.0.1"
+
+[[std.parts]]
+name = "cfg-if 1.0.4"
+licence = "MIT"
+file = "cfg-if.txt"
+url = "https://crates.io/crates/cfg-if/1.0.4"
+
+[[std.parts]]
+name = "gimli 0.34.0"
+licence = "MIT"
+file = "gimli.txt"
+url = "https://crates.io/crates/gimli/0.34.0"
+
+[[std.parts]]
+name = "hashbrown 0.17.1"
+licence = "MIT"
+file = "hashbrown.txt"
+url = "https://crates.io/crates/hashbrown/0.17.1"
+
+[[std.parts]]
+name = "libc 0.2.189"
+licence = "MIT"
+file = "libc.txt"
+url = "https://crates.io/crates/libc/0.2.189"
+
+[[std.parts]]
+name = "memchr 2.8.3"
+licence = "MIT"
+file = "memchr.txt"
+url = "https://crates.io/crates/memchr/2.8.3"
+
+[[std.parts]]
+name = "miniz_oxide 0.9.1"
+licence = "MIT"
+file = "miniz_oxide.txt"
+url = "https://crates.io/crates/miniz_oxide/0.9.1"
+
+[[std.parts]]
+name = "object 0.39.1"
+licence = "MIT"
+file = "object.txt"
+url = "https://crates.io/crates/object/0.39.1"
+
+[[std.parts]]
+name = "rustc-demangle 0.1.28"
+licence = "MIT"
+file = "rustc-demangle.txt"
+url = "https://crates.io/crates/rustc-demangle/0.1.28"

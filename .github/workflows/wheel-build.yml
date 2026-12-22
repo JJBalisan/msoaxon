@@ -74,6 +74,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
+      # the licences of the crates that are compiled in go with the wheel
+      - name: What the wheel holds
+        shell: bash
+        run: uv run --no-project --python 3.14 python -I .github/wheel_contents.py check rust/dist/*.whl
       # A fresh venv per Python: msoaxon from this checkout plus the wheel
       # that was just built (not the path source, which would rebuild it),
       # then import and a few runs. The script lives outside

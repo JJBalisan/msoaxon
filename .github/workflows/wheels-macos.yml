@@ -19,6 +19,7 @@ on:
       - ".github/workflows/wheels-macos.yml"
       - ".github/workflows/wheel-build.yml"
       - ".github/wheel_runners.py"
+      - ".github/wheel_contents.py"
 
 permissions:
   contents: read
