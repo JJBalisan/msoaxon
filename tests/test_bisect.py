@@ -868,6 +868,7 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
         (((1.0, 2.0),), math.inf),  # under the last step
         (((1e-299, 500.0),), 1e-299),  # halves on down to it
         (((3500.0, math.inf),), 3500.0),  # above the guess, as before
+        (((20.0, 30.0), (700.0, 800.0)), 20.0),  # the lower of two ranges
     ],
 )
 def test_a_range_below_a_silent_guess_is_found(ranges, lo):

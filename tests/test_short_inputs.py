@@ -13,7 +13,15 @@ import math
 
 import pytest
 
-from msoaxon import Multi, SynParams, coincidence, resonance, run, synaptic
+from msoaxon import (
+    Multi,
+    SynParams,
+    Two,
+    coincidence,
+    resonance,
+    run,
+    synaptic,
+)
 
 TAU = (0.01, 0.018)  # a short EPSG, peak at 0.0132 ms
 
@@ -64,3 +72,29 @@ def test_a_tight_trial_spikes():
     ]
     got = coincidence.spiking_trials(tight(), [events], workers=1)
     assert got.tolist() == [True]
+
+
+@pytest.mark.parametrize("stim", ["EPSGpair", "Events"])
+def test_a_rise_shorter_than_a_step_can_be_is_seen(stim):
+    # half way to this peak is under the spacing of doubles at 5 ms, and the
+    # bound was left out: no spike, and a threshold of inf
+    tau = (1e-15, 0.018)
+    if stim == "Events":
+        event = synaptic.Event(5.0, 1, 2.0, tau=tau)
+        syn = SynParams(events=(event,))
+    else:
+        syn = SynParams(epsg_tau=tau)
+    peaks = []
+    for kw in ({}, {"max_step": 0.02}):
+        _, x = run(tight(), stim, 5.0, 5.0, 700.0, 12.0, syn=syn, **kw)
+        peaks.append((x[:, 2] - x[:, 0]).max())
+    assert peaks[0] > 30.0  # 36.936 mV
+    assert peaks[0] == pytest.approx(peaks[1], abs=1e-2)
+
+
+@pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
+def test_a_sine_of_no_amplitude_bounds_no_step(cell):
+    # 100 MHz for 0.1 ms: 40,000 steps with the bound
+    syn = SynParams(f=1e8)
+    ts, _ = run(cell, "sine", 0.0, 0.1, 0.0, 0.1, syn=syn)
+    assert len(ts) < 200

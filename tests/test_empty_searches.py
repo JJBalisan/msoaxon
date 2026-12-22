@@ -14,7 +14,7 @@ import math
 
 import pytest
 
-from msoaxon import Multi, Two, coincidence, resonance, somatic
+from msoaxon import Multi, Two, coincidence, resonance, somatic, synaptic
 from msoaxon.coincidence import Relative
 
 
@@ -78,3 +78,20 @@ def test_the_spike_height_reference_is_a_firing_probe(cell, guess, monkeypatch):
     assert got == pytest.approx(want, rel=2e-4)
     monkeypatch.setattr(coincidence, "_known_firing", lambda *a: None)
     assert coincidence.coincident_threshold(cell, guess=guess, **kw) == math.inf
+
+
+def test_the_lower_of_two_firing_ranges_below_the_guess_is_found():
+    # the first halving, 198.5 nS, fires in a narrow range of its own
+    kw = {"criterion": 115.0}
+    got = coincidence.coincident_threshold(Two(node=7), 1.0, guess=397.0, **kw)
+    want = coincidence.coincident_threshold(Two(node=7), 1.0, guess=22.0, **kw)
+    assert got == pytest.approx(want, rel=2e-4)  # 20.911 nS; it was 198.137
+
+
+def test_the_spike_height_reference_is_a_probe_for_event_sources():
+    kw = {"criterion": Relative(0.98), "guess": 1e5, "ceiling": 1e7}
+    got = coincidence.coincident_threshold(
+        Two(node=7), events=synaptic.PairSource(), **kw
+    )
+    want = coincidence.coincident_threshold(Two(node=7), **kw)
+    assert got == pytest.approx(want, rel=2e-4)  # 10.455 nS; it was inf

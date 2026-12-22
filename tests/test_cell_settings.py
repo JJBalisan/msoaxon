@@ -3,6 +3,7 @@
 import collections
 import copy
 import dataclasses
+import enum
 import pickle
 
 import numpy as np
@@ -190,3 +191,19 @@ def test_a_cells_morphology_cannot_be_changed():
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(cell.morph, name, value)
     assert hash(cell) == before
+
+
+def test_a_text_or_number_class_is_kept_as_the_value_it_holds():
+    """Not as what its own conversion says: str() of Mode.CHORD is its name."""
+
+    class Mode(str, enum.Enum):  # noqa: UP042  (StrEnum's str() is the value)
+        CHORD = "chord"
+
+    class Odd(float):
+        def __float__(self) -> float:
+            return 0.0
+
+    kept = Two(params={"klt_to_leak": Mode.CHORD})
+    assert kept == Two(params={"klt_to_leak": "chord"})
+    assert type(dict(kept.params)["klt_to_leak"]) is str
+    assert Two(v0=Odd(-68.0)) == Two(v0=-68.0)

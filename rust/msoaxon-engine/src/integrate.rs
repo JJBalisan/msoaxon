@@ -1080,12 +1080,22 @@ impl<R: Model> Integrator<R> {
         // follows the step it chose
         let mut stop = next_stop(solver.state().h, t0);
         // from rest at an onset, that step can pass a whole short input
-        // unseen (deep review B1); where diffsol cannot step that short,
-        // the bound is left out
-        let first = t0 + bound.first;
-        let early = solver.state().h > bound.first && first < stop && arm(&mut solver, first)?;
+        // unseen (deep review B1); where diffsol cannot step that short
+        // (a rise of 1e-15 ms), the bound is the shortest double of it that
+        // it can
+        let h = solver.state().h;
+        let mut first = bound.first.max(f64::EPSILON * (t0.abs() + h.abs()));
+        let early = loop {
+            if !(h > first && t0 + first < stop) {
+                break false;
+            }
+            if arm(&mut solver, t0 + first)? {
+                break true;
+            }
+            first *= 2.0;
+        };
         if early {
-            stop = first;
+            stop = t0 + first;
         } else if !arm(&mut solver, stop)? {
             return self.end_short(out, stop, t1);
         }

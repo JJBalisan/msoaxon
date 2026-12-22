@@ -391,9 +391,7 @@ def _threshold(
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
             # `known`, whatever the search missed on its way
-            known = _known_firing(
-                criterion, cell, delay, epsg_tau, site, source
-            )
+            known = _known_firing(criterion, cell, delay, epsg_tau, site)
             if known is not None and known <= ceiling:
                 found = _search_threshold(
                     model, known, ceiling, rel_tol, delay, node, v0, epsg_tau,
@@ -421,22 +419,18 @@ def _known_firing(
     delay: float,
     epsg_tau: tuple[float, float],
     site: tuple[str, int, int | None],
-    source: synaptic.Source | None,
 ) -> float | None:
     """An amplitude known to fire by a Relative criterion, or None.
 
     The reference spike's run (_spike_height): HEIGHT_AT times the plain
     pair's threshold, at delay 0, with these time constants and sites. Its
     peak is the height, above any fraction of it, so a search over the same
-    drive fires there. None for a float criterion, another delay, or an
-    event source. The pair's threshold is searched again, as
+    drive fires there; an event source's (its own pair, with a prepulse or
+    another shape) mostly does, and the search checks it. None for a float
+    criterion or another delay. The pair's threshold is searched again, as
     _spike_height's own run is not kept: only when a search gave inf.
     """
-    if (
-        not isinstance(criterion, Relative)
-        or delay != 0.0
-        or source is not None
-    ):
+    if not isinstance(criterion, Relative) or delay != 0.0:
         return None
     stim, input_node, input_node2 = site
     th = _threshold(
