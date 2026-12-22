@@ -374,7 +374,9 @@ def _container(value: object) -> str | None:
     if isinstance(value, tuple) and hasattr(value, "_fields"):
         if type(value).__module__ != constants.__name__:
             return None
-        args = ", ".join(_code(v) for v in value)
+        args = ", ".join(
+            f"{k}={_code(v)}" for k, v in zip(value._fields, value, strict=True)
+        )
         return f"constants.{type(value).__name__}({args})"
     if isinstance(value, tuple | list):
         inner = ", ".join(_code(v) for v in value)
