@@ -196,17 +196,17 @@ def test_describe_names_the_settings_given():
     for kw, said in (
         ({}, ""),
         ({"soma_klt_scale": 1.0, "ih_slope": 10, "rebalance_rest": False}, ""),
-        ({"soma_m_density": 0.01}, ", soma_m_density=0.01"),
-        ({"klt_to_leak": "slope"}, ", klt_to_leak='slope'"),
+        ({"soma_m_density": 0.01}, ", membrane={'soma_m_density': 0.01}"),
+        ({"klt_to_leak": "slope"}, ", membrane={'klt_to_leak': 'slope'}"),
         (
             {"ih_axon_curve": (-64.4, 10.0), "ais_klt_scale": 2.0},
-            ", ais_klt_scale=2.0, ih_axon_curve=(-64.4, 10.0)",
+            ", membrane={'ais_klt_scale': 2.0, 'ih_axon_curve': (-64.4, 10.0)}",
         ),
     ):
         m = multi.membrane(-68.0, **kw)
         assert _dispatch.describe(
             models._Resolved("multi", -68.0, 3, {"mem": m})
-        ) == (f"'multi', node=3, v0=-68.0, mem=membrane(v0=-68.0{said})")
+        ) == (f"Multi(v0=-68.0, node=3{said})")
 
 
 def _old_multi_y0(morph, mem, v0):
@@ -349,7 +349,7 @@ def test_describe_names_every_membrane_setting():
         assert text(**base, **{name: value}) != text(**base), name
     both = text(ais_cap_scale=1.5, ais_leak_scale=2.0, klt_to_leak="slope")
     assert both.endswith(
-        "klt_to_leak='slope', ais_cap_scale=1.5, ais_leak_scale=2.0)"
+        "'klt_to_leak': 'slope', 'ais_cap_scale': 1.5, 'ais_leak_scale': 2.0})"
     )
 
 
@@ -362,6 +362,6 @@ def test_a_firing_cell_with_m_current_raises_the_documented_error():
         }
     )
     with pytest.raises(
-        _bisect.FiresWithoutInputError, match="ais_m_density=0.01"
+        _bisect.FiresWithoutInputError, match="'ais_m_density': 0.01"
     ):
         somatic.rheobase_current(cell)
