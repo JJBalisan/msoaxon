@@ -1967,7 +1967,7 @@ def mso_axon(
               into the soma);
             - ramp: rises from 0 at start to I [pA] at stop, then off;
             - ramp2: rises with slope I/(stop - start) from start, then
-              holds at I [pA];
+              holds at I [pA] (a negative I falls to I and holds there);
             - EPSG: peak conductance [nS] of the unitary EPSG waveform,
               onset at start (in this model it is also cut off at
               stop);

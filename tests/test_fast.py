@@ -75,6 +75,7 @@ STIMULI = {
     "ramp": ("ramp", 5, 5.5, 8500, 1, None, {}),
     "ramp-long": ("ramp", 5.0, 5.3, 12000.0, 3, None, {}),
     "ramp2": ("ramp2", 5, 5.5, 8500, 1, None, {}),
+    "ramp2-down": ("ramp2", 5, 5.5, -3000, 1, None, {}),  # holds at -3000
     "sine": ("sine", 5, 7.5, 8500, 1, None, {}),
     "sine-int-f": ("sine", 5.0, 6.25, 9000.0, 3, None, {"f": 400}),
     "Synaptic": ("Synaptic", 5, 15, 0, 1, None, {"random_in": 1396}),
@@ -987,6 +988,7 @@ TWO_STIMULI = {
     "step": ("step", 5, 10, 3000, {}),
     "ramp": ("ramp", 5, 5.5, 3000, {}),
     "ramp2": ("ramp2", 4, 5.5, 3000, {}),  # starts at 5 whatever start is
+    "ramp2-down": ("ramp2", 4, 5.5, -3000, {}),
     "sine": ("sine", 5, 7.5, 3000, {}),
     "Synaptic": ("Synaptic", 5, 15, 0, {"random_in": 1396}),
     "SynapticPair": ("SynapticPair", 5, 15, 0, {"diff": 1.0}),

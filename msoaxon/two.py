@@ -1217,7 +1217,8 @@ def applied_current(  # noqa: PLR0911
     if stim_type == "ramp":
         return float(s.start <= t <= s.t_top) * s.I * (t - s.start) * s.slope
     if stim_type == "ramp2":
-        return min(
+        # a negative ramp falls to I and holds there (deep review A3)
+        return (max if s.I < 0 else min)(
             s.I,
             float(t >= _solve.RAMP_RISE)
             * s.I

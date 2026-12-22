@@ -117,7 +117,8 @@ class Input:
                 return -(up * I * late * self.slope / 1000) * 1e3 / soma
             case "ramp2":
                 up = (t >= start) * I * late * self.slope / 1000
-                return -min(up, I / 1000) * 1e3 / soma
+                # a negative ramp falls to I and holds there
+                return -(max if I < 0 else min)(up, I / 1000) * 1e3 / soma
             case "sine":
                 wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
                 return -(I * max(wave, 0.0)) / soma if on else 0.0
@@ -152,7 +153,8 @@ class Input:
                 up = start <= t <= start + 1 / self.slope
                 return up * I * late * self.slope
             case "ramp2":  # from 5 ms, whatever start is
-                return min(I, (t >= RAMP) * I * (t - RAMP) * self.slope)
+                ramp = (t >= RAMP) * I * (t - RAMP) * self.slope
+                return (max if I < 0 else min)(I, ramp)
             case "sine":
                 wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
                 return on * I * max(wave, 0.0)

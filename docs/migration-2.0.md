@@ -292,6 +292,8 @@ number:
 | `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
 | the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
 | `coincidence.coincidence_window(Two(), 0.1, threshold0=40.0)`: a threshold0 below the real one (47.757 nS) | width 0.0000976 ms | nan |
+| `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
+| the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
@@ -316,6 +318,10 @@ number:
   0.1089 ms above). Where the two edges agree to `delay_tol`, as at the
   mirror-image sites of `with_dendrites()`, the width stays twice the first,
   to the bit; so do calls with one site.
+- The `ramp2` rows: a negative `ramp2` now falls to its target and holds
+  there. 1.x, as both MATLAB files, took `min(ramp, I)`, which for a negative
+  `I` gave the whole current before the onset and a ramp that never stopped
+  falling after it. Positive ramps are unchanged, to the bit.
 - The `threshold0` row: an input that does not spike at delay 0 has no
   window, but 1.x bisected down to delay 0 and returned its last bracket.
   The width is now nan, as `coincidence_window_edges` gives nan edges.

@@ -67,6 +67,14 @@ reference these are history; they are not reverted.
   instead of a hand-copied version that indexed 2-CPT voltages with
   multi-compartment time steps. The `z1`/`a` line fits (broken:
   `graph.graph.tEnd`, length mismatch) were not ported.
+- **A negative `ramp2`** falls to its target `I` and holds there. Both
+  `msoAxon.m` and `TwoCptODE.m` take `min(ramp, I)`, which for a negative `I`
+  is the whole of `I` before the ramp starts and, after it, a ramp that never
+  stops falling: from 5 to 6 ms to −100 pA, −500 pA at 10 ms and −1000 pA at
+  15 ms. The port takes `max(ramp, I)` for a negative `I`, so the current is 0
+  before the ramp, −50 pA half way and −100 pA from then on. A positive ramp
+  is computed as before, to the bit, and each model keeps its own onset (see
+  the quirks below).
 - **EPSGpair threshold x-axis** shows the delay between the two EPSGs, like the
   jpgs do, rather than the second EPSG's absolute time (`5 + (i-1)/25`) that
   `Making_Threshold_graphs.m` plots.
