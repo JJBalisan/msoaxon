@@ -50,7 +50,16 @@ from typing import NoReturn
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, _removed, models, multi, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _keywords,
+    _removed,
+    models,
+    multi,
+    synaptic,
+)
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -241,6 +250,7 @@ def site_fractions(
     )
 
 
+@_keywords.checked
 def initiation_fractions(
     cell: models.Multi,
     *,

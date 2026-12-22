@@ -7,7 +7,15 @@ from typing import NamedTuple, NoReturn
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _dispatch, _removed, models, synaptic
+from msoaxon import (
+    _bisect,
+    _checks,
+    _dispatch,
+    _keywords,
+    _removed,
+    models,
+    synaptic,
+)
 
 
 class SomaGrid(NamedTuple):
@@ -61,6 +69,7 @@ class Passive(NamedTuple):
     tau: float  # time to 63% of the steady response [ms]
 
 
+@_keywords.checked
 def passive_response(
     cell: models.Cell,
     *,
@@ -213,6 +222,7 @@ class TrainResistance(NamedTuple):
     depolarisation: float  # the train's own, at the probe's peak [mV]
 
 
+@_keywords.checked
 def train_resistance(
     cell: models.Cell,
     *,

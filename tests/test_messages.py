@@ -1,0 +1,601 @@
+"""Messages that a new user can act on (#345).
+
+The first run says nothing; a cell that fires with no input is named as code
+to paste and the fix is 2.0's; an unknown keyword gets the valid names,
+closest first; a refused import is reported once, whichever process.
+"""
+
+import ast
+import importlib.util
+import inspect
+import multiprocessing
+import os
+import subprocess
+import sys
+import textwrap
+import traceback
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import (
+    Multi,
+    Two,
+    _bisect,
+    _dispatch,
+    _keywords,
+    _parallel,
+    coincidence,
+    constants,
+    initiation,
+    measure,
+    models,
+    multi,
+    somatic,
+)
+
+# --- the first run -----------------------------------------------------------
+
+
+def test_the_first_run_of_a_new_process_issues_no_warning():
+    code = textwrap.dedent(
+        """
+        import warnings
+        warnings.simplefilter("error")
+        import msoaxon
+        for cell in (msoaxon.Two(), msoaxon.Multi()):
+            msoaxon.run(cell, "step", 5.0, 10.0, 3000.0, 15.0)
+        """
+    )
+    done = subprocess.run(
+        [sys.executable, "-W", "error", "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stderr == ""
+    assert done.stdout == ""
+
+
+# --- a cell that fires with no input -----------------------------------------
+
+
+def pasted(message: str, name: str) -> object:
+    """Evaluates the cell that a message gives as the call's first argument."""
+    head = message.split("): ", maxsplit=1)[0] + ")"
+    call = ast.parse(head, mode="eval").body
+    assert isinstance(call, ast.Call)
+    assert ast.unparse(call.func) == name
+    cell = ast.Expression(call.args[0])
+    return eval(  # noqa: S307  (our own message, a Multi or a Two)
+        compile(ast.fix_missing_locations(cell), "<message>", "eval"),
+        {
+            "Multi": Multi,
+            "Two": Two,
+            "multi": multi,
+            "constants": constants,
+        },
+    )
+
+
+CELLS = [
+    Multi(),
+    Multi(v0=-65.0, node=4, membrane={"soma_klt_scale": 0.0}),
+    Multi(model_type="passive", tol=1e-6),
+    Two(),
+    Two(v0=-60.0, params={"gC": 56.4}, tol=1e-6),
+]
+
+
+@pytest.mark.parametrize("cell", CELLS, ids=repr)
+def test_a_cell_that_fires_alone_is_named_as_code_to_paste(cell, monkeypatch):
+    def response(cell, amp, *args, **kw):
+        return True, 10.0
+
+    monkeypatch.setattr(somatic, "_response", response)
+    monkeypatch.setattr(_dispatch, "search", lambda *a, **k: None)
+    with pytest.raises(_bisect.FiresWithoutInputError) as err:
+        somatic.rheobase_current(cell)
+    message = str(err.value)
+    assert pasted(message, "somatic.rheobase_current") == cell
+    # the names of 2.0, not of 1.x
+    assert "multi.membrane(" not in message
+    assert "model_kw" not in message
+    assert 'Multi(membrane={..., "rebalance_rest": True})' in message
+
+
+def test_the_threshold_names_its_cell_the_same_way(monkeypatch):
+    cell = Multi(node=5, membrane={"ais_klt_scale": 0.0, "soma_klt_scale": 0.0})
+
+    def respond(*args, **kw):
+        return True, 10.0
+
+    monkeypatch.setattr(coincidence, "_respond", respond)
+    with pytest.raises(_bisect.FiresWithoutInputError) as err:
+        coincidence.coincident_threshold(cell, 0.1)
+    message = str(err.value)
+    assert pasted(message, "coincidence.coincident_threshold") == cell
+    assert "delay=0.1" in message
+    assert "model_kw" not in message
+
+
+def test_a_real_cell_that_fires_alone_is_named_in_2_0_terms():
+    cell = Multi(membrane={"soma_klt_scale": 0.0, "ais_klt_scale": 0.0})
+    with pytest.raises(_bisect.FiresWithoutInputError) as err:
+        somatic.rheobase_current(cell)
+    assert pasted(str(err.value), "somatic.rheobase_current") == cell
+
+
+def fires_alone(cell, monkeypatch):
+    monkeypatch.setattr(somatic, "_response", lambda *a, **k: (True, 10.0))
+    monkeypatch.setattr(_dispatch, "search", lambda *a, **k: None)
+    with pytest.raises(_bisect.FiresWithoutInputError) as err:
+        somatic.rheobase_current(cell)
+    return str(err.value)
+
+
+PASTEABLE = [
+    Multi(morph=multi.LUMPED),
+    Multi(membrane={"soma_klt_scale": 1.0}),  # the default, given
+    Multi(membrane={"ih_two_gate": constants.IH_TWO_GATE_KHURANA_2011}),
+    Multi(membrane={**multi.KHURANA_2011_H, "soma_klt_scale": 0.0}),
+    Multi(v0=np.float64(-65.0), node=np.int64(4)),
+    Multi(membrane={"soma_klt_scale": np.float64(0.0)}),
+    Two(params={"gC": np.float64(56.4)}),
+    Two(v0=np.float64(-60.0)),
+    Multi(v0=-50.0, membrane={}),
+    Two(params={}),
+    Multi(membrane={"rebalance_rest": True, "axon_rest": None}),
+    Multi(membrane={np.str_("soma_klt_scale"): 0.0}),
+]
+
+
+def same_to_run(a, b) -> None:
+    """a and b resolve to the same settings and run to the same bits."""
+    ra, rb = models._resolve(a), models._resolve(b)
+    assert ra[:3] == rb[:3]
+    assert ra.kw.keys() == rb.kw.keys()
+    for key, value in ra.kw.items():
+        if key == "mem":
+            assert multi._contents(value) == multi._contents(rb.kw[key])
+        elif key != "morph":
+            assert value == rb.kw[key], key
+    args = ("step", 5.0, 10.0, 3000.0, 15.0)
+    (ta, xa), (tb, xb) = msoaxon.run(a, *args), msoaxon.run(b, *args)
+    assert np.array_equal(ta, tb)
+    assert np.array_equal(xa, xb)
+
+
+@pytest.mark.parametrize(
+    "cell", PASTEABLE, ids=[f"cell{i}" for i in range(len(PASTEABLE))]
+)
+def test_the_cell_in_a_message_is_valid_python_that_runs_the_same(
+    cell, monkeypatch
+):
+    message = fires_alone(cell, monkeypatch)
+    assert "np." not in message
+    assert "<" not in message.split("): ")[0]
+    assert "np." not in message and "str_" not in message
+    same_to_run(pasted(message, "somatic.rheobase_current"), cell)
+
+
+def test_explicit_defaults_run_as_they_did(monkeypatch):
+    # the settings a cell holds are what runs: a default given as None too
+    cell = Multi(membrane={"rebalance_rest": True, "axon_rest": None})
+    t, x = msoaxon.run(cell, "step", 5.0, 10.0, 3000.0, 15.0)
+    assert np.isfinite(x).all()
+
+
+def test_an_empty_mapping_is_shown_as_given(monkeypatch):
+    assert "membrane={}" in fires_alone(
+        Multi(v0=-50.0, membrane={}), monkeypatch
+    )
+    assert "params={}" in fires_alone(Two(params={}), monkeypatch)
+
+
+def test_an_internal_argument_is_not_reachable_by_keyword():
+    e = refused(
+        lambda: msoaxon.run(Two(), "step", 5.0, 10.0, 3000.0, 15.0, held=1)
+    )
+    assert type(e) is TypeError
+    assert "_simulate" not in str(e)
+    assert str(e).startswith("msoaxon.run() got an unexpected keyword")
+    assert "held" in str(e).split("The keywords")[0]
+
+
+def test_a_morphology_is_a_module_constant_by_name(monkeypatch):
+    message = fires_alone(Multi(morph=multi.LUMPED), monkeypatch)
+    assert "morph=multi.LUMPED" in message
+
+
+def test_what_the_user_gave_is_kept_default_or_not(monkeypatch):
+    message = fires_alone(Multi(membrane={"soma_klt_scale": 1.0}), monkeypatch)
+    assert "'soma_klt_scale': 1.0" in message
+
+
+def test_a_value_with_no_short_form_is_not_code_and_the_message_says_so(
+    monkeypatch,
+):
+    cell = Multi(morph=multi.with_axon())
+    message = fires_alone(cell, monkeypatch)
+    assert "morph=<your morphology>" in message
+    assert "angle brackets" in message
+    with pytest.raises(SyntaxError):
+        pasted(message, "somatic.rheobase_current")
+
+
+def test_a_message_with_pasteable_code_has_no_note_about_brackets(monkeypatch):
+    assert "angle brackets" not in fires_alone(Multi(), monkeypatch)
+
+
+# --- an unknown keyword ------------------------------------------------------
+
+
+def refused(call) -> Exception:
+    with pytest.raises((TypeError, ValueError)) as err:
+        call()
+    return err.value
+
+
+def listed(message: str) -> list[str]:
+    """The keywords a message lists, in its order."""
+    text = message.split("The keywords are: ")[1].rstrip(".")
+    return text.split(", ")
+
+
+def test_a_cell_class_lists_its_keywords_closest_first():
+    for cls, wrong, close in (
+        (Multi, "nod", "node"),
+        (Two, "paramz", "params"),
+    ):
+        e = refused(lambda cls=cls, wrong=wrong: cls(**{wrong: 1}))
+        assert type(e) is TypeError
+        assert f"{cls.__name__}() got an unexpected keyword argument" in str(e)
+        assert f"Did you mean {close!r}?" in str(e)
+        names = listed(str(e))
+        assert names[0] == close
+        assert sorted(names) == sorted(
+            f.name for f in __import__("dataclasses").fields(cls)
+        )
+
+
+def test_a_far_keyword_lists_them_in_their_order():
+    e = refused(lambda: Multi(qqqqqq=1))
+    assert "Did you mean" not in str(e)
+    assert listed(str(e)) == [
+        "v0",
+        "node",
+        "model_type",
+        "morph",
+        "membrane",
+        "tol",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("make", "kind", "known"),
+    [
+        (
+            lambda k: Multi(membrane={k: 1.0}),
+            "multi.membrane",
+            models._MEMBRANE_KW,
+        ),
+        (lambda k: Two(params={k: 1.0}), "two.get_params", models._PARAMS_KW),
+    ],
+)
+def test_a_wrong_membrane_or_params_name_lists_the_valid_ones(
+    make, kind, known
+):
+    wrong = "SOMA_KLT_SCAL" if kind == "multi.membrane" else "gc"
+    e = refused(lambda: make(wrong))
+    assert type(e) is ValueError  # as before
+    assert str(e).startswith(f"unknown {kind} keywords: {wrong}.")
+    names = listed(str(e))
+    assert sorted(names) == sorted(known)
+    assert names[0].lower().startswith(wrong[:2].lower())
+    assert "Did you mean" in str(e)
+
+
+@pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
+def test_run_lists_the_keywords_a_run_takes(cell):
+    e = refused(
+        lambda: msoaxon.run(cell, "step", 5.0, 10.0, 3000.0, 15.0, max_stp=0.1)
+    )
+    assert type(e) is TypeError
+    assert "Did you mean 'max_step'?" in str(e)
+    names = listed(str(e))
+    assert names[0] == "max_step"
+    assert {"stop_on_spike", "input_node", "syn"} <= set(names)
+    # what the cell holds, and the run's own arguments, are not offered
+    assert not {
+        "v0",
+        "node",
+        "model_type",
+        "tol",
+        "mem",
+        "morph",
+        "stim",
+    } & set(names)
+    assert not [n for n in names if n.startswith("_")]
+
+
+def cell_functions() -> list[tuple[str, object]]:
+    found = []
+    for module in (somatic, measure, initiation, coincidence):
+        for name, fn in vars(module).items():
+            wrapped = getattr(fn, "__wrapped__", None)
+            if (
+                name[0] == "_"
+                or wrapped is None
+                or fn.__module__ != module.__name__
+            ):
+                continue
+            if next(iter(inspect.signature(wrapped).parameters)) == "cell":
+                found.append((f"{module.__name__}.{name}", fn))
+    return found
+
+
+ALL_FUNCTIONS = cell_functions()
+# these take **, which they hand to the events code (part 5's): an unknown
+# keyword is refused further in, by another function
+TAKE_STARS = {
+    "msoaxon.coincidence.bilateral_spike_probability",
+    "msoaxon.coincidence.fibre_window",
+    "msoaxon.coincidence.itd_tuning",
+}
+FUNCTIONS = [
+    (n, f)
+    for n, f in ALL_FUNCTIONS
+    if not any(
+        p.kind is inspect.Parameter.VAR_KEYWORD
+        for p in inspect.signature(f).parameters.values()
+    )
+]
+
+
+def test_the_functions_that_take_stars_are_these():
+    stars = {n for n, _ in ALL_FUNCTIONS} - {n for n, _ in FUNCTIONS}
+    assert stars == TAKE_STARS
+
+
+def test_every_public_function_that_takes_a_cell_is_checked():
+    names = {n for n, _ in ALL_FUNCTIONS}
+    assert {
+        "msoaxon.somatic.step_fires",
+        "msoaxon.somatic.rheobase_current",
+        "msoaxon.measure.passive_response",
+        "msoaxon.initiation.initiation_fractions",
+        "msoaxon.coincidence.coincident_threshold",
+        "msoaxon.coincidence.itd_tuning",
+    } <= names
+    for module in (somatic, measure, initiation, coincidence):
+        for name, fn in vars(module).items():
+            if name[0] == "_" or not inspect.isfunction(fn):
+                continue
+            params = list(inspect.signature(fn).parameters)
+            if params[:1] == ["cell"] and fn.__module__ == module.__name__:
+                assert (f"{module.__name__}.{name}", fn) in ALL_FUNCTIONS, name
+
+
+@pytest.mark.parametrize(
+    ("name", "fn"), FUNCTIONS, ids=[n for n, _ in FUNCTIONS]
+)
+def test_a_function_that_takes_a_cell_lists_its_keywords(name, fn):
+    short = name.rsplit(".", 1)[1]
+    wrong = inspect.signature(fn).parameters
+    typo = next(p for p in wrong if p != "cell") + "_"
+    e = refused(lambda: fn(Two(), **{typo: 1}))
+    assert type(e) is TypeError
+    assert f"{short}() got an unexpected keyword argument {typo!r}" in str(e)
+    names = listed(str(e))
+    assert names[0] == typo[:-1]
+    assert sorted(names) == sorted(wrong)
+
+
+def test_the_errors_keep_their_order(monkeypatch):
+    # an unknown keyword is Python's refusal at the call, before MSOAXON_MODE
+    # and everything else, as before
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        somatic.step_fires(Two(), 3000.0, bogus=1)
+    with pytest.raises(ValueError, match="MSOAXON_MODE"):
+        somatic.step_fires(Two(), 3000.0)
+
+
+def test_other_type_errors_are_not_touched(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise TypeError("spikes() got an unexpected keyword argument 'q'")
+
+    monkeypatch.setattr(_dispatch, "spikes", refuse)
+    with pytest.raises(TypeError) as err:
+        somatic.step_fires(Two(), 3000.0)
+    assert str(err.value) == "spikes() got an unexpected keyword argument 'q'"
+    with pytest.raises(TypeError, match="missing 1 required"):
+        somatic.step_fires(Two())
+
+
+def test_a_call_that_works_never_reads_the_signature(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("read after a call that worked")
+
+    for name in ("explain", "keywords", "describe", "nearest_first"):
+        monkeypatch.setattr(_keywords, name, fail)
+    assert somatic.step_fires(Two(), 3000.0) in (True, False)
+    assert isinstance(Multi(node=4), Multi)
+    msoaxon.run(Two(), "step", 5.0, 10.0, 3000.0, 15.0)
+
+
+def test_a_callback_calling_a_function_of_the_same_name_keeps_its_error():
+    def step_fires():
+        pass
+
+    with pytest.raises(TypeError) as err:
+        somatic.step_fires(
+            Two(), 3000.0, events=lambda *a, **k: step_fires(typo=1)
+        )
+    # Python's own message, with the callback's frame in the traceback
+    assert str(err.value) == (
+        "test_a_callback_calling_a_function_of_the_same_name_keeps_its_error"
+        ".<locals>.step_fires() got an unexpected keyword argument 'typo'"
+    )
+    assert "The keywords are" not in str(err.value)
+    assert err.value.__cause__ is None
+    assert any(
+        frame.name == "<lambda>"
+        for frame in traceback.extract_tb(err.value.__traceback__)
+    )
+
+
+def test_a_function_called_from_the_function_body_keeps_its_error(monkeypatch):
+    def refuse(*args, **kwargs):
+        return somatic.step_fires(typo=1)
+
+    monkeypatch.setattr(_dispatch, "spikes", refuse)
+    with pytest.raises(TypeError) as err:
+        somatic.step_fires(Two(), 3000.0)
+    # the inner call's own refusal is the inner call's, named once
+    assert str(err.value).count("The keywords are") <= 1
+
+
+def test_run_does_not_offer_what_the_cell_sets():
+    cell = Two(params={"gC": 56.4})
+    e = refused(
+        lambda: msoaxon.run(cell, "step", 5.0, 10.0, 3000.0, 15.0, gc=1.0)
+    )
+    names = listed(str(e))
+    assert "gC" not in names
+    assert str(e).startswith("msoaxon.run() got an unexpected keyword")
+    assert "two_cpt" not in str(e) and "mso_axon" not in str(e)
+    # a name that only a call can give is still offered
+    assert "max_step" in names
+
+
+def test_the_signature_and_docstring_are_the_functions_own():
+    fn = somatic.step_fires
+    assert inspect.signature(fn).parameters["max_step"].default is None
+    assert fn.__doc__ and fn.__wrapped__.__doc__ == fn.__doc__
+    assert fn.__name__ == "step_fires"
+
+
+def test_close_names_come_first_whatever_the_case():
+    assert _keywords.nearest_first("gc", ["area", "gC", "gh"])[0] == "gC"
+    assert _keywords.nearest_first("zzz", ["b", "a"]) == ["b", "a"]
+
+
+# --- the message of #325 and the pool -----------------------------------------
+
+WRONG_CORE = textwrap.dedent(
+    """\
+    Metadata-Version: 2.1
+    Name: msoaxon-core
+    Version: 0.0.1
+    """
+)
+
+
+def run_script(tmp_path, body: str, wrong_core: bool):
+    script = tmp_path / "script.py"
+    script.write_text(textwrap.dedent(body))
+    env = None
+    if wrong_core:
+        # a dist-info first on the path: the installed msoaxon-core then reads
+        # as another version than msoaxon's, which refuses it (#325)
+        meta = tmp_path / "shadow" / "msoaxon_core-0.0.1.dist-info"
+        meta.mkdir(parents=True)
+        (meta / "METADATA").write_text(WRONG_CORE)
+        env = {**os.environ, "PYTHONPATH": str(tmp_path / "shadow")}
+    return subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+    )
+
+
+MESSAGE = "cannot use the installed msoaxon-core 0.0.1"
+
+POOL = """\
+    import msoaxon
+
+    def task(x):
+        return x * 2
+
+    if __name__ == "__main__":
+        print(msoaxon.map_tasks(task, [1, 2, 3], workers=2))
+    """
+
+
+def test_a_pool_run_prints_nothing_to_stderr(tmp_path):
+    done = run_script(tmp_path, POOL, wrong_core=False)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[2, 4, 6]"
+    assert done.stderr == ""
+
+
+def test_a_refused_import_is_reported_once_and_starts_no_pool(tmp_path):
+    # the script's import fails before a pool exists; on Linux a server
+    # process that imported the script again would print the message a
+    # second time (#325), and Python 3.14's forkserver is the default there
+    done = run_script(tmp_path, POOL, wrong_core=True)
+    assert done.returncode != 0
+    assert done.stderr.count(MESSAGE) == 1, done.stderr
+
+
+FORKSERVER = "forkserver" in multiprocessing.get_all_start_methods()
+# pool_context() as it is on this platform, and as it is on one whose default
+# is fork (Linux up to 3.13): the same call, with the preload set
+METHODS = [None, *(["fork"] if FORKSERVER else [])]
+
+
+@pytest.mark.parametrize("method", METHODS, ids=lambda m: m or "default")
+def test_a_refused_import_in_a_worker_is_reported_once_per_worker(
+    tmp_path, method
+):
+    # the parent imports msoaxon fine, and the pool it starts inherits the
+    # wrong msoaxon-core: its one worker cannot import msoaxon, which is
+    # reported once, by that worker. On Linux the forkserver also preloads
+    # _PRELOAD: a second message from the server process would make two, and
+    # fail here (#325). Through msoaxon's own process_pool, as users do.
+    shadow = tmp_path / "shadow"
+    meta = shadow / "msoaxon_core-0.0.1.dist-info"
+    meta.mkdir(parents=True)
+    (meta / "METADATA").write_text(WRONG_CORE)
+    body = f"""\
+        import os, sys
+
+        def task(x):
+            return x
+
+        if __name__ == "__main__":
+            import msoaxon
+            from concurrent.futures.process import BrokenProcessPool
+            from msoaxon import _parallel
+
+            # a worker takes the parent's sys.path, not its environment
+            sys.path.insert(0, {str(shadow)!r})
+            os.environ["PYTHONPATH"] = {str(shadow)!r}
+            real = _parallel.pool_context
+            _parallel.pool_context = lambda method=None: real({method!r})
+            with _parallel.process_pool(1) as pool:
+                print("START", pool._mp_context.get_start_method())
+                try:
+                    pool.submit(task, 1).result()
+                except BrokenProcessPool:
+                    print("BROKEN")
+        """
+    done = run_script(tmp_path, body, wrong_core=False)
+    assert "BROKEN" in done.stdout, done.stderr
+    if method == "fork":
+        assert "START forkserver" in done.stdout
+    assert done.stderr.count(MESSAGE) == 1, done.stderr
+
+
+def test_the_preload_is_msoaxon_modules_that_import_cleanly():
+    for name in _parallel._PRELOAD:
+        assert name.startswith("msoaxon.")
+        assert importlib.util.find_spec(name) is not None, name
