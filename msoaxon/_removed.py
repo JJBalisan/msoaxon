@@ -1,12 +1,23 @@
-"""The names msoaxon 2.0.0 has removed, each with what replaces it (#323).
+"""The names msoaxon 2.0.0 removed, each with what replaces it (#323).
 
-Shared by test_removed_names.py and test_docs.py. 1.x warned
-DeprecationWarning for one minor release before they went; the migration
-guide gives each one's new call.
+1.x kept them for one release with a DeprecationWarning. Each module that
+had one hands an unknown attribute to `attribute`, which names the
+replacement: `somatic.spike_amplitude was removed in msoaxon 2.0; use
+somatic.ap_amplitude (see ...)`, as an AttributeError (so hasattr stays
+False) or, for `from msoaxon.somatic import spike_amplitude`, an ImportError
+with the same text. Any other name gets Python's own message. Not public:
+the reference lists none of these (docs/_ext/public_api.py).
 """
 
-# old name -> its new name
-GONE = {
+import dis
+import sys
+from typing import NoReturn
+
+# where the old names and their new calls are listed
+GUIDE = "PYTHON.md, 'The new API'"
+
+# old name, as "module.name" -> its new name, as a user calls it
+REMOVED: dict[str, str] = {
     "_dispatch.run_model": "msoaxon.run",
     "resonance.sample_times": "resonance.impedance_times",
     "resonance.impedance": "resonance.soma_impedance",
@@ -51,3 +62,44 @@ GONE = {
         "coincidence.prepulse_coincident_thresholds"
     ),
 }
+
+# 1.x exported these from msoaxon itself too
+PACKAGE = {
+    "find_spikes": "initiation.find_spikes",
+    "group_fractions": "initiation.group_fractions",
+    "sustained_input": "initiation.sustained_input",
+}
+
+_IMPORT_FROM = dis.opmap["IMPORT_FROM"]
+
+
+def message(old: str) -> str:
+    """The error's text for an old name of REMOVED."""
+    return f"{old} was removed in msoaxon 2.0; use {REMOVED[old]} (see {GUIDE})"
+
+
+def attribute(module: str, name: str) -> NoReturn:
+    """Raises for a name `module` (msoaxon.x) lacks, as a module __getattr__.
+
+    Args:
+        module: The module's __name__.
+        name: The attribute asked for.
+
+    Raises:
+        AttributeError: Naming the replacement of a removed name, or
+            Python's own text for any other name.
+        ImportError: The same text for a removed name, when the caller is a
+            `from module import name` (Python would replace an
+            AttributeError there with its own text).
+    """
+    short = module.removeprefix("msoaxon.").removeprefix("msoaxon")
+    old = f"{short}.{name}" if short else PACKAGE.get(name, "")
+    if old not in REMOVED:
+        raise AttributeError(f"module {module!r} has no attribute {name!r}")
+    text = message(old)
+    if not short:
+        text = f"msoaxon.{name}" + text.removeprefix(old)
+    caller = sys._getframe(2)  # the line that asked, past __getattr__
+    if caller.f_code.co_code[caller.f_lasti] == _IMPORT_FROM:
+        raise ImportError(text, name=module)
+    raise AttributeError(text)

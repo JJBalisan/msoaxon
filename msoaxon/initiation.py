@@ -46,10 +46,11 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
 import dataclasses
 from collections.abc import Sequence
+from typing import NoReturn
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, models, multi, synaptic
+from msoaxon import _checks, _common, _fast, _removed, models, multi, synaptic
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -309,3 +310,8 @@ def initiation_fractions(
     )
     _checks.check_whole_run("initiation_fractions", kw, t, t_end)
     return site_fractions(spike_sites(t, x, morph), morph)
+
+
+def __getattr__(name: str) -> NoReturn:
+    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+    _removed.attribute(__name__, name)

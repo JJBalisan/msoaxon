@@ -40,7 +40,7 @@ import inspect
 import math
 from collections.abc import Callable
 from concurrent import futures
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 import numpy as np
 
@@ -50,6 +50,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _parallel,
+    _removed,
     models,
     synaptic,
 )
@@ -856,3 +857,8 @@ def epsg_resonance_scan(
             _given(kw, max_step=max_step),
         )
     )
+
+
+def __getattr__(name: str) -> NoReturn:
+    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+    _removed.attribute(__name__, name)

@@ -3,11 +3,11 @@
 Shared by the scripts and the tests.
 """
 
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _dispatch, models, synaptic
+from msoaxon import _bisect, _checks, _dispatch, _removed, models, synaptic
 
 
 class SomaGrid(NamedTuple):
@@ -334,3 +334,8 @@ def train_resistance(
         change=rin_train / rin_rest - 1,
         depolarisation=float(np.mean(v_train - v_rest)),
     )
+
+
+def __getattr__(name: str) -> NoReturn:
+    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+    _removed.attribute(__name__, name)

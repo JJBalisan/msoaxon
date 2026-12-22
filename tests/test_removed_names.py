@@ -2,18 +2,19 @@
 
 Each removed name raises AttributeError, and what replaces it works and
 warns nothing, called from outside msoaxon; no script calls a removed name.
-removed_names.GONE lists them.
+msoaxon._removed.REMOVED (GONE here) lists them, and the error names the
+replacement.
 """
 
 import ast
 import collections
 import pathlib
+import re
 import runpy
 import warnings
 
 import numpy as np
 import pytest
-from removed_names import GONE
 
 import msoaxon
 from msoaxon import (
@@ -25,6 +26,7 @@ from msoaxon import (
     multi,
     synaptic,
 )
+from msoaxon._removed import REMOVED as GONE
 
 SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
 TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
@@ -151,9 +153,22 @@ def test_a_removed_names_replacement_does_not_warn(new_name):
 
 
 @pytest.mark.parametrize("old_name", GONE)
-def test_a_removed_name_is_gone(old_name):
-    with pytest.raises(AttributeError):
-        resolve(old_name)
+def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
+    module, name = old_name.rsplit(".", 1)
+    mod = __import__(f"msoaxon.{module}", fromlist=[name])
+    text = (
+        f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
+        "(see PYTHON.md, 'The new API')"
+    )
+    with pytest.raises(AttributeError) as error:
+        getattr(mod, name)
+    assert str(error.value) == text
+    assert not isinstance(error.value, ImportError)
+    with pytest.raises(ImportError) as error:
+        exec(f"from msoaxon.{module} import {name}", {})  # noqa: S102
+    assert str(error.value) == text
+    assert not hasattr(mod, name)
+    assert name not in dir(mod)
     resolve(GONE[old_name])  # what replaces it
 
 
@@ -161,9 +176,28 @@ def test_a_removed_name_is_gone(old_name):
     "name", ["find_spikes", "group_fractions", "sustained_input"]
 )
 def test_the_initiation_names_are_gone_from_the_package_too(name):
-    with pytest.raises(AttributeError):
+    new = GONE[f"initiation.{name}"]
+    text = f"msoaxon.{name} was removed in msoaxon 2.0; use {new} "
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}"):
         getattr(msoaxon, name)
+    with pytest.raises(ImportError, match=f"^{re.escape(text)}"):
+        exec(f"from msoaxon import {name}", {})  # noqa: S102
+    assert not hasattr(msoaxon, name)
     assert name not in msoaxon.__all__
+    assert name not in dir(msoaxon)
+
+
+@pytest.mark.parametrize(
+    "module", ["msoaxon", *sorted({f"msoaxon.{k.split('.')[0]}" for k in GONE})]
+)
+def test_any_other_missing_name_gets_pythons_own_message(module):
+    mod = __import__(module, fromlist=["x"])
+    text = f"module {module!r} has no attribute 'no_such_name'"
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}$"):
+        mod.no_such_name  # noqa: B018
+    with pytest.raises(ImportError, match="^cannot import name 'no_such_name'"):
+        exec(f"from {module} import no_such_name", {})  # noqa: S102
+    assert getattr(mod, "no_such_name", None) is None
 
 
 def removed_calls(path):

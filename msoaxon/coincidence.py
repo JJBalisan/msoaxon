@@ -41,7 +41,7 @@ import dataclasses
 import math
 from collections.abc import Sequence
 from concurrent import futures
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 import numpy as np
 from scipy import optimize
@@ -53,6 +53,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _parallel,
+    _removed,
     _solve,
     measure,
     models,
@@ -2475,3 +2476,8 @@ def prepulse_coincident_thresholds(
             criterion=criterion,
         )
     )
+
+
+def __getattr__(name: str) -> NoReturn:
+    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+    _removed.attribute(__name__, name)

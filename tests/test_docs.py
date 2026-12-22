@@ -16,9 +16,9 @@ import pkgutil
 import re
 
 import pytest
-from removed_names import GONE
 
 import msoaxon
+from msoaxon._removed import REMOVED as GONE
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -184,3 +184,10 @@ def pointing_at_removed_names(api):
 def test_no_public_docstring_points_at_a_removed_name(api):
     found = pointing_at_removed_names(api)
     assert not found, "\n".join(f"{where} -> {old}" for where, old in found)
+
+
+def test_the_reference_lists_no_removed_name_and_no_hook(api):
+    for path, name in listed(api):
+        module = path.removeprefix("msoaxon").removeprefix(".")
+        assert f"{module}.{name}" not in GONE, (path, name)
+        assert name != "__getattr__"

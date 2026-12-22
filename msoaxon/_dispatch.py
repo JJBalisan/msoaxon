@@ -7,13 +7,14 @@ stand-in in its place).
 """
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 
 from msoaxon import (
     _checks,
     _common,
+    _removed,
     _solve,
     models,
     multi,
@@ -655,3 +656,8 @@ def describe(cell: models.AnyCell, **settings: object) -> str:
         knobs = ", ".join(f"{k}={v!r}" for k, v in mem.settings)
         parts.append(f"mem=membrane({knobs})")
     return ", ".join(parts)
+
+
+def __getattr__(name: str) -> NoReturn:
+    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+    _removed.attribute(__name__, name)

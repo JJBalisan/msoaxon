@@ -15,6 +15,10 @@ objects, Multi and Two (msoaxon.models), run, one model run
 cells.
 """
 
+from typing import NoReturn
+
+from msoaxon import _removed
+
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
 from msoaxon._common import ShortInputWarning
@@ -46,11 +50,15 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> object:
-    """Says what became of DriftWarning, whose filter 1.x told users to add."""
+def __getattr__(name: str) -> NoReturn:
+    """Says what became of a name 1.x had here.
+
+    DriftWarning, whose filter 1.x told users to add, and the initiation
+    names it exported (msoaxon._removed).
+    """
     if name == "DriftWarning":
         raise AttributeError(
             "msoaxon.DriftWarning is gone: msoaxon 2.0.0 never issues it. "
             "Remove the warnings filter that names it"
         )
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    _removed.attribute(__name__, name)
