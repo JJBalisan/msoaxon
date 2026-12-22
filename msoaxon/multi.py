@@ -230,17 +230,18 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     """Returns the Jacobian pattern of a run on morph with mem.
 
     morph.jac, unless mem has the M current or the two-gate h current: then
-    the same tree with those gates too, built once per morphology.
+    the same tree with those gates too, built once per morphology. A copy,
+    the caller's to change: every later run on morph uses the one kept.
     """
     gates = mem.blocks - 1
     if gates == 6:
-        return morph.jac
+        return morph.jac.copy()
     key = _contents(morph), gates
     jac = _M_JAC.get(key)
     if jac is None:
         jac = _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates)
         _solve.store(_M_JAC, 64, key, jac)
-    return jac
+    return jac.copy()
 
 
 class _Densities(NamedTuple):
