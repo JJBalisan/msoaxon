@@ -274,6 +274,15 @@ def provenance(data: dict) -> list[tuple[list[str], str]]:
         side: {x["cpu"] for n, x in data.items() if n.startswith(side) and x}
         for side in IDENTITY
     }
+    dates = sorted({x["date"] for x in data.values() if x})
+    if len(dates) > 1 and _days(dates[0], dates[-1]) > DAYS and not out:
+        out.append(
+            (
+                ["matlab_results.json", "python_results.json"],
+                f"the two sides are not of one run: dated {dates[0]} to "
+                f"{dates[-1]}",
+            )
+        )
     if len(both["matlab"] | both["python"]) > 1 and all(both.values()):
         out.append(
             (
@@ -310,7 +319,8 @@ def undefined_widths(data: dict, cj: dict) -> list[tuple[list[str], str]]:
                 for k in TRIO
             ]
     for name, k, th in curves:
-        if not np.isfinite(width(th)) or not (arr(th) > 0).any():
+        t = arr(th)
+        if (t < 0).any() or not (t > 0).any() or not np.isfinite(width(th)):
             out.append(
                 (
                     [name],
@@ -325,6 +335,8 @@ def _why(th: Any) -> str:
     t = arr(th)
     if not np.all(np.isfinite(t)):
         return "not finite"
+    if (t < 0).any():
+        return "below zero"
     return "all zero" if not (t > 0).any() else "never crossing its level"
 
 
@@ -379,14 +391,18 @@ def mismatch(data: dict, cj: dict) -> list[tuple[list[str], str]]:
                 "MATLAB's noise trace was not used for Synaptic",
             )
         )
-    if mr and len(mr["synaptic"]["noise_t"]) != len(mr["synaptic"]["noise_g"]):
-        out.append(
-            (
-                ["matlab_results.json"],
-                "the noise trace's t and g differ in length",
-            )
-        )
+    if mr and (bad := noise_gap(mr["synaptic"], cj["t_end"])):
+        out.append((["matlab_results.json"], f"the noise trace: {bad}"))
     return out
+
+
+def noise_gap(syn: dict, end: float) -> str | None:
+    """Returns what is wrong with MATLAB's saved noise conductance."""
+    t, g = syn["noise_t"], syn["noise_g"]
+    as_trace = {"t": t, "soma": g, "axon": g}
+    if bad := trace_gap(as_trace, end, 0, False):
+        return bad.replace("t, soma and axon differ", "t and g differ")
+    return None if any(g) else "g is 0 throughout"
 
 
 def validate(d: pathlib.Path, cj: dict) -> tuple[dict, list[str]]:

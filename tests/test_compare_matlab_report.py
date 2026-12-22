@@ -127,7 +127,7 @@ def files(quick: int | None = None) -> dict:
             "checked_runs": 72,
             "gkht_two": 0.0114,
             "synaptic": pair(20.0)
-            | {"noise_t": [0.0, 1.0, 2.0], "noise_g": [1, 2, 3]},
+            | {"noise_t": tr()["t"], "noise_g": [1.0] * 41},
         },
         "python_results.json": meta("results", 1, "p")
         | {
@@ -600,6 +600,41 @@ def test_a_zero_threshold_curve_has_no_window_and_is_a_gap(tmp_path, where):
     assert re.search(r"the window of (own )?two", gaps_of(text))
     assert "all zero" in gaps_of(text)
     assert "nan" not in text.split("Coincidence window")[-1].split("##")[0]
+
+
+def test_the_two_sides_must_be_of_one_date(tmp_path):
+    content = files()
+    for n, x in content.items():
+        if n.startswith("matlab"):
+            x["date"] = "2020-01-01"
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "not of one run: dated 2020-01-01" in gaps_of(text)
+
+
+@pytest.mark.parametrize(
+    ("t", "g", "word"),
+    [
+        ([0], [0], "cut short"),
+        (tr(10.0)["t"], [1.0] * 41, "not 0 to 20"),
+        (tr()["t"], [1.0] * 40, "t and g differ in length"),
+        (tr()["t"], [0.0] * 41, "0 throughout"),
+    ],
+)
+def test_a_noise_trace_that_is_not_whole_is_a_gap(tmp_path, t, g, word):
+    content = files()
+    content["matlab_results.json"]["synaptic"] |= {"noise_t": t, "noise_g": g}
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert word in gaps_of(text)
+
+
+def test_a_threshold_below_zero_is_a_gap(tmp_path):
+    content = files()
+    content["python_results.json"]["own"]["search"]["multi"][0] = -1
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "own multi is undefined: the curve is below zero" in gaps_of(text)
 
 
 def test_the_threshold_grid_is_not_called_one_ns(tmp_path):

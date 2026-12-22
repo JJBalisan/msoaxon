@@ -104,3 +104,20 @@ def test_a_command_with_spaces_can_be_replayed(pt, tmp_path, monkeypatch):
         done = subprocess.run(command, cwd=rec["cwd"], check=False)
         assert done.returncode == 0
         assert (out / "t" / "ran").read_text() == str(out / "t")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd is Windows'")
+def test_a_command_keeps_its_arguments_in_cmd(pt, tmp_path):
+    show = tmp_path / "show.py"
+    show.write_text("import json, sys; print(json.dumps(sys.argv[1:]))")
+    args = [r"D:\A&B", "D:\\A&B\\", "a (1)", "x^y", "plain", "D:\\C D\\"]
+    line = pt.quoted([sys.executable, str(show), *args])
+    batch = tmp_path / "run.cmd"
+    batch.write_text(f"@echo off\n{line}\n")
+    done = subprocess.run(
+        ["cmd", "/d", "/c", str(batch)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout) == args

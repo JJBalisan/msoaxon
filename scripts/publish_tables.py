@@ -75,12 +75,23 @@ def git(*args: str) -> str:
 def quoted(argv: list[str]) -> str:
     """The command line for argv in this platform's shell, for a person.
 
-    Paths with spaces stay one argument. "argv" in the record is what to
-    replay from a program: a program should not parse this string.
+    Paths with spaces stay one argument, and so do those with a character
+    cmd gives a meaning (&, |, ^, parentheses ...), but for a %NAME% that is
+    a variable. "argv" in the record is what to replay from a program: a
+    program should not parse this string.
     """
     if sys.platform == "win32":
-        return subprocess.list2cmdline(argv)
+        return " ".join(map(_cmd_quoted, argv))
     return shlex.join(argv)
+
+
+def _cmd_quoted(arg: str) -> str:
+    """Returns one argument as cmd and the C runtime both read it."""
+    text = subprocess.list2cmdline([arg])
+    if text.startswith('"') or not set(arg) & set("&|<>^()@!;,=%"):
+        return text
+    ends = len(arg) - len(arg.rstrip("\\"))  # they would escape the quote
+    return '"' + text + "\\" * ends + '"'
 
 
 def versions() -> dict[str, str | None]:
