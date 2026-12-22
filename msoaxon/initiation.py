@@ -199,8 +199,8 @@ def spike_sites(
         raise ValueError(f"reference must be 1..{n}, got {reference}")
     soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
     sites, times, every = _fast._ext.find_spikes(
-        np.asarray(t, float),
-        np.asarray(x, float),
+        _checks.whole_array(t),
+        _checks.whole_array(x),
         n,
         [int(c) for c in eligible],
         ref,

@@ -14,7 +14,7 @@ pub use msoaxon_engine::{
     two_gate_h,
 };
 
-use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{ndarray::Dimension, Element, Ix1, Ix2, PyArray1, PyArray2, PyArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
@@ -30,6 +30,33 @@ use std::time::{Duration, Instant};
 /// types live in other crates).
 fn py_err(e: core::CoreError) -> PyErr {
     PyValueError::new_err(e.0)
+}
+
+/// An array argument whose elements lie where ndarray's views and slices look:
+/// aligned, and whole elements apart. numpy's crate checks neither, and reads
+/// one field of a packed record array at the wrong places, so any other array
+/// is copied first. Every array argument here is one of these.
+struct Whole<'py, T: Element, D: Dimension>(numpy::PyReadonlyArray<'py, T, D>);
+type PyReadonlyArray1<'py, T> = Whole<'py, T, Ix1>;
+type PyReadonlyArray2<'py, T> = Whole<'py, T, Ix2>;
+
+impl<'py, T: Element, D: Dimension> FromPyObject<'py> for Whole<'py, T, D> {
+    fn extract_bound(ob: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let a: numpy::PyReadonlyArray<'py, T, D> = ob.extract()?;
+        let size = std::mem::size_of::<T>() as isize;
+        let strides = numpy::PyUntypedArrayMethods::strides(&*a);
+        if a.data().is_aligned() && strides.iter().all(|s| s % size == 0) {
+            return Ok(Self(a));
+        }
+        ob.call_method1("copy", ("C",))?.extract().map(Self)
+    }
+}
+
+impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
+    type Target = numpy::PyReadonlyArray<'py, T, D>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {

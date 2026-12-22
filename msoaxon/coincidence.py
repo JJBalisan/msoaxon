@@ -632,8 +632,8 @@ def _half_width(
     _checks.check_all_finite("delays", delays)
     _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
-        np.asarray(delays, float),
-        np.asarray(thresholds, float),
+        _checks.whole_array(delays),
+        _checks.whole_array(thresholds),
     )
     # In Rust (the same arithmetic, so the same width to the bit), but for
     # what it does not take: arrays of more dimensions, and a float32 margin,

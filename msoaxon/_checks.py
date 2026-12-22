@@ -172,6 +172,15 @@ def check_not_negative(**values: float | None) -> None:
             raise ValueError(f"{name} must be >= 0, got {value!r}")
 
 
+def whole_array(values: Any) -> np.ndarray:
+    """Returns values as float64, aligned and contiguous for Rust.
+
+    One field of a packed record array is neither, and np.asarray keeps it
+    so. An ordinary C-ordered array comes back as it is.
+    """
+    return np.require(values, np.float64, ["A", "C"])
+
+
 def check_increasing(name: str, values: Any) -> None:
     """Raises ValueError for an empty, 2-D or anywhere falling sequence.
 
