@@ -138,6 +138,23 @@ def test_mso_axon_called_directly_warns_with_the_membrane_to_pass():
     assert len(caught(lambda: direct(multi.membrane(-60.0), -68.0))) == 1
 
 
+def test_a_part_with_no_short_form_is_said_not_to_be_code():
+    morph = multi.with_dendrites()
+    note = "with your own value in place of each part in <angle brackets>"
+    uses = [
+        lambda: msoaxon.run(dataclasses.replace(OFF, morph=morph), *RUN),
+        lambda: multi.mso_axon(
+            *RUN[:4], 3, "active-full", 6.0, -60.0, 1, morph=morph
+        ),
+    ]
+    for use in uses:
+        (w,) = caught(use)
+        assert "morph=<your morphology>" in str(w.message)
+        assert note in str(w.message)
+    (w,) = caught(lambda: msoaxon.run(OFF, *RUN))
+    assert note not in str(w.message)
+
+
 def test_mso_axon_at_rest_does_not_warn():
     assert not caught(lambda: direct(v0=-68.0))
     assert not caught(lambda: direct(multi.membrane(-68.0), -68.0))
