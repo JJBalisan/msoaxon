@@ -133,3 +133,33 @@ def test_a_run_on_a_tag_restores_no_cache(workflow):
             assert re.search(
                 rf"(enable|restore)-cache: ({re.escape(NO_TAG)}|false)", step
             )
+
+
+def test_a_release_file_is_kept_before_other_packages_come(tmp_path):
+    found = steps("wheel-build.yml", "build")
+    kept = place(found, "upload-artifact", "rust/dist/*.whl")
+    assert place(found, "PyO3/maturin-action") < kept
+    assert place(found, "wheel_contents.py check") < kept
+    found = found[:kept] + ["KEPT"] + found[kept + 1 :]
+    assert place(found, "KEPT") < place(found, "pip install")
+    found = steps("wheels.yml", "sdist")
+    kept = place(found, "upload-artifact", "name: packages")
+    assert place(found, "uv build") < place(found, "--wheel") + 1 == kept
+    assert kept < place(found, "pip install")
+
+
+def test_the_programs_that_build_a_release_have_a_version():
+    names = ("wheels.yml", "wheel-build.yml")
+    text = "".join((WORKFLOWS / n).read_text("utf-8") for n in names)
+    uv = re.split("uses: astral-sh/setup-uv", text)[1:]
+    assert len(uv) == 3
+    for step in uv:
+        inputs = step.split("\n      - ")[0]
+        assert re.search(r'version: "\d+\.\d+\.\d+"', inputs)
+        assert "require-checksums: true" in inputs
+    pinned = (WORKFLOWS.parent / "build-constraints.txt").read_text("utf-8")
+    (maturin,) = re.findall(r"^maturin==(\S+) ", pinned, re.M)
+    assert f"maturin-version: v{maturin}\n" in text
+    assert re.search(r"^hatchling==\S+ ", pinned, re.M)
+    assert len(re.findall(r"manylinux2014_\w+@sha256:[0-9a-f]{64}'", text)) == 2
+    assert "uv build --sdist" not in text  # without the constraints

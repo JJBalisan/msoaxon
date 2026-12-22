@@ -66,8 +66,7 @@ jobs:
 
   # The two source packages, for a platform without a wheel (#28, 2.0.0): built
   # and installed as an installer does it, which compiles the crate. With
-  # msoaxon's own wheel (pure Python), built from the source package that was
-  # just tested, they are the artifact `packages` that `release` and the
+  # msoaxon's own wheel (pure Python), built from its source package, they are the artifact `packages` that `release` and the
   # `pypi*` jobs take, beside the five wheels.
   sdist:
     runs-on: ubuntu-24.04
@@ -83,11 +82,29 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.12"  # see wheel-build.yml
+          require-checksums: true
           enable-cache: false  # a release's files: see wheel-build.yml
       # local files, as a developer's checkout has: they must stay out
       - run: touch tests/local.env scripts/local.csv msoaxon/local.json
-      - run: uv build --sdist --out-dir dist
-      - run: uv build --sdist --out-dir dist rust
+      # hatchling and maturin by version and hash
+      - name: The source packages, and msoaxon's wheel from its own
+        shell: bash
+        run: |
+          set -euo pipefail
+          build=(uv build --build-constraints .github/build-constraints.txt --require-hashes --out-dir dist)
+          "${build[@]}" --sdist
+          "${build[@]}" --sdist rust
+          "${build[@]}" --wheel dist/msoaxon-*.tar.gz
+      # Kept now, before the tests install packages of any version beside them.
+      # If a test fails nothing is released: `release` waits for this whole job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages  # not wheel-*: those are the crate's five wheels
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+          if-no-files-found: error
       # outside the checkout, so that only the packages can be found; the
       # oldest and the newest Python, which share one cargo target folder
       - name: Install from source
@@ -140,15 +157,6 @@ jobs:
             g = coincidence.coincident_threshold(Multi(), 0.1)
             assert abs(g - 49.43) < 0.01, g
             print(f"threshold(delay 0.1) {g}")
-      - name: msoaxon's wheel, from its source package
-        run: uv build --wheel --out-dir dist dist/msoaxon-*.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: packages  # not wheel-*: those are the crate's five wheels
-          path: |
-            dist/*.tar.gz
-            dist/*.whl
-          if-no-files-found: error
 
   # Tags only: put every file of the release on it: the five wheels, the two
   # source packages and msoaxon's wheel. The release is normally written by
@@ -252,6 +260,8 @@ jobs:
           if-no-files-found: error
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.12"  # see wheel-build.yml
+          require-checksums: true
           enable-cache: false
       # the metadata and the README, as PyPI reads them
       - run: uvx twine@7.0.0 check --strict checked/core/* checked/msoaxon/*
