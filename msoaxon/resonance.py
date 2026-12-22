@@ -118,7 +118,7 @@ class Scan(NamedTuple):
     """best_frequency's result."""
 
     f_best: float  # the extremum's frequency, a parabola's vertex [Hz]
-    value: Any  # fn's result at the best run
+    value: Any  # fn's result at the best run, not at f_best
     at_edge: bool  # the extremum is at an end of the coarse frequencies
     freqs: list[float]  # every run's frequency, increasing [Hz]
     values: list[Any]  # fn's result for each
@@ -127,9 +127,9 @@ class Scan(NamedTuple):
 class SubthresholdResonance(NamedTuple):
     """subthreshold_resonance_scan's result."""
 
-    f_res: float  # [Hz]; nan unless resonant
-    z_peak: float  # [MOhm]; nan unless resonant
-    q: float  # the peak |Z| over |Z| at f_low
+    f_res: float  # a parabola's vertex [Hz]; nan unless resonant
+    z_peak: float  # the largest of z [MOhm]; nan unless resonant
+    q: float  # the largest of z over |Z| at f_low
     z_low: float  # [MOhm]
     f_low: float  # the lowest frequency [Hz]
     resonant: bool
@@ -141,8 +141,9 @@ class SubthresholdResonance(NamedTuple):
 class ThresholdResonance(NamedTuple):
     """spike_resonance_scan's and epsg_resonance_scan's result."""
 
-    f_best: float  # the frequency or rate of the lowest threshold [Hz]
-    threshold: float  # there [pA for spike, nS per event for epsg]
+    f_best: float  # where a parabola puts the lowest threshold [Hz]
+    # the lowest of thresholds, not one at f_best [pA; epsg: nS per event]
+    threshold: float
     dip: float  # the threshold at the lowest frequency over it
     resonant: bool
     at_edge: bool
@@ -537,13 +538,15 @@ def best_frequency(
         executor: An existing process pool to use instead.
         key: Maps fn's result to the number being extremised (abs for
             the impedance).
-        n_fine: Points of the second pass, between the extremum's
-            neighbours; the middle one is already known, so 1 skips it.
+        n_fine: Points of the second pass, spread evenly between the
+            extremum's neighbours; one that is in `freqs` is not run
+            again. 0 adds none.
 
     Returns:
         Scan(f_best, value, at_edge, freqs, values): the extremum's
-        frequency (the vertex) and value there (the best run's), whether
-        it sits at an end of `freqs` (then f_best is that end and no
+        frequency (the vertex), the best run's value (that run is at one
+        of the result's freqs, not at f_best), whether the extremum sits
+        at an end of the coarse `freqs` (then f_best is that end and no
         second pass ran), and every run, sorted by frequency (values
         are fn's results). If no run has a finite key (nothing fired
         at any frequency), f_best is nan and at_edge True.
@@ -778,8 +781,9 @@ def subthreshold_resonance_scan(
 
     Returns:
         SubthresholdResonance(f_res, z_peak, q, z_low, f_low, resonant,
-        freqs, z, phase): f_res and z_peak [MOhm] (nan unless resonant),
-        Q, ``|Z|`` at f_low, and the curve (``|Z|`` in MOhm, phase in degrees).
+        freqs, z, phase): f_res (a parabola's vertex) and z_peak, the
+        largest ``|Z|`` of the runs [MOhm] (both nan unless resonant), Q,
+        ``|Z|`` at f_low, and the curve (``|Z|`` in MOhm, phase in degrees).
     """
     r = _scan_on(
         soma_impedance,
@@ -837,9 +841,10 @@ def spike_resonance_scan(
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
         freqs, thresholds): the frequency of the lowest threshold (a
-        parabola's vertex), that threshold [pA], the threshold at the
-        lowest frequency over it (the dip), whether the minimum is
-        interior with a finite dip above MIN_RATIO, and the curve.
+        parabola's vertex), the lowest threshold of the runs [pA], the
+        threshold at the lowest frequency over it (the dip), whether the
+        minimum is interior with a finite dip above MIN_RATIO, and the
+        curve.
     """
     return _dip(
         _scan_on(
@@ -884,9 +889,10 @@ def epsg_resonance_scan(
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
         freqs, thresholds): the rate of the lowest threshold (a
-        parabola's vertex), that threshold [nS per event], the threshold
-        at the lowest rate over it (the dip), whether the minimum is
-        interior with a finite dip above MIN_RATIO, and the curve.
+        parabola's vertex), the lowest threshold of the runs [nS per
+        event], the threshold at the lowest rate over it (the dip),
+        whether the minimum is interior with a finite dip above
+        MIN_RATIO, and the curve.
     """
     return _dip(
         _scan_on(

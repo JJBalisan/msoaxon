@@ -47,7 +47,7 @@ change the last few digits by itself.
 | `Multi(morph=mem.morph)`, with `mem = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `Multi(morph=cell, membrane={"ih_density_scale": 1.5})`. **The old line runs without an error, but on the plain cell** |
 | `multi.mso_axon(..., morph=mem.morph)` | `multi.mso_axon(..., mem=mem)`. **The old line runs without an error, but on the plain cell** |
 | `b = multi.membrane(-68.0, morph=a.morph, soma_klt_scale=0.5)` after `a = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `b = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5, soma_klt_scale=0.5)`: all settings in one call. The old lines run, but `b` loses `a`'s settings |
-| `mem.morph.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from |
+| `mem.morph.g_na`, `.g_klt`, `.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_na`, `mem.g_klt`, `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from: with `temperature=30.0` the largest `mem.morph.g_na` was 2.828 nS/µm² and is 4.0 now, and `g_klt` was 1.096 and is 1.55 |
 | `mem.key[0]` | `mem.v0` |
 | `mem.key` | `mem.settings`: `((name, value), ...)`, the voltage and every setting not at its default |
 | `mem.morph_key` | `mem.morph` |
@@ -130,7 +130,19 @@ AttributeError: somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.
 ```
 
 `from msoaxon.somatic import spike_amplitude` raises an `ImportError` with the
-same text. The tables below give every old name with its new call.
+same text. The tables below give each of these with its new call.
+
+That is for the functions of 1.x's public API. Some lower-level helpers went
+too, and the error for them says so:
+
+- `multi.axial_current`, `multi.external_current`, `multi.bilateral_current`,
+  `multi.events_current` and `two.event_currents`: nothing replaces them. The
+  compiled package `msoaxon-core` computes these currents inside a run;
+- `multi.Applied` and `multi.warn_if_unknown`: see "Membranes".
+
+`plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
+`mode` now, only `script`, `args` and `version`. A script that reads old and
+new files can use `meta.get("mode")`.
 
 ## Running a model
 
@@ -354,8 +366,11 @@ number:
   above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
-  as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
-  change of name did not. So calls that give no `rel_tol` change a little as well.
+  as 1e-4. That finer tolerance is the main reason why the `Two()` rows above
+  move; the change of name is none. A small difference stays when 1.14.0 gets
+  `rel_tol=1e-4` too, since the search itself changed: 4485.04 against
+  4484.92 pA (300 Hz) and 84.1402 against 84.1396 nS (400 Hz), inside the
+  tolerance. So calls that give no `rel_tol` change a little as well.
   With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
   to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
   84.140 nS.
@@ -364,3 +379,22 @@ number:
   wide. There the threshold can move by more than the tolerance, and at the
   same `rel_tol` too: for `Multi()` with a rebalanced membrane, the 420 Hz
   EPSG-train threshold at `rel_tol=1e-4` goes from 82.99 to 83.43 nS.
+
+Two more changes show only in some cells. The first cell here is
+`late = Two(params={"couple12": 0.1, "couple21": 0.1, "gNa2": 2e4})`; 1.14.0
+took the same settings as `model_kw=`:
+
+| Call | 1.14.0 | 2.0 |
+|---|---|---|
+| `coincidence.coincident_threshold(late, 0.0)` | 9.5519 nS | 9.1549 nS |
+| `coincidence.coincidence_window(late, 0.03)` | width 0.14020 ms, th0 9.5519 nS | 0.13641 ms, 9.1549 nS |
+| `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
+| `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
+
+- **Late spikes (#363):** near an unstable rest a cell can hesitate for
+  milliseconds and then fire. In the run of the third row the axon first rises
+  10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
+  1.14.0's searches ended a run early when it looked settled, before that spike,
+  so they called it silent and gave a threshold that is too high. 2.0 runs it to
+  its end ([Validation](validation.md), "Settled stop, off"). This can
+  change any threshold, window or spike count of a cell with changed settings.

@@ -386,7 +386,9 @@ predictive and halving searches behind `coincident_threshold`,
 not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
 (`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
 and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
-`msoaxon_core`, built by maturin as the `fast` extra. What stays in Python
+`msoaxon_core`, built by maturin as the package `msoaxon-core`, which msoaxon
+needs at its own version ([the migration guide](migration-2.0.md#installing)
+says how to install it; the `fast` extra adds nothing now). What stays in Python
 by decision: plotting, the builders (`multi.membrane`, `two.get_params`,
 `synaptic`), the scripts (A7, D5); the Synaptic tables and every seed,
 drawn in Python and passed to the crate as inputs (A6); `measure`, which

@@ -53,7 +53,8 @@ def batch(
 
     Row i holds "model" ("multi" or "two"), the cell's fields (v0, node,
     model_type, ..., tol), "seed", the result's fields (a NamedTuple's
-    `_asdict()`, or "value" for a float or None) and "error": None, or
+    `_asdict()`; any other result, a float or an initiation.Fractions, is
+    under "value") and "error": None, or
     "<ExceptionType>: <message>" when the run raised, in which case the
     row has no result fields and the other rows are unaffected. A
     NamedTuple with a field of one of the row's own names (such as "node",
@@ -61,9 +62,10 @@ def batch(
 
     Seeds (API9 (a)): row i's seed is the integer
     SeedSequence(seed).spawn(len(cells))[i].generate_state(1)[0], drawn in
-    this process, so rows do not depend on workers or on chunking, and
-    `quantity(cells[i], seed=rows[i]["seed"], **kw)` reruns row i alone. It
-    is passed as seed= when quantity takes one; otherwise "seed" is None.
+    this process, so rows do not depend on workers or on chunking. It is
+    passed as seed= when quantity takes one; otherwise "seed" is None. To
+    rerun row i alone, with the same kw: `quantity(cells[i], **kw)` if its
+    seed is None, else `quantity(cells[i], seed=rows[i]["seed"], **kw)`.
 
     Args:
         quantity: A new-API entry point taking the cell first, e.g.

@@ -282,7 +282,12 @@ width against a resonance, a mismatch of measure.
 - **Resonance** means an interior peak (|Z|) or dip (threshold) more than 5%
   from the value at the lowest frequency (`resonance.MIN_RATIO`); the minimum is
   a parabola through the five points around the best, after a second, finer
-  pass.
+  pass. The parabola gives the frequency only (`f_best`, `f_res`). The value
+  beside it (`threshold`, `z_peak`, and so `dip` and `q`) is the best run's, at
+  a frequency nearby: for a threshold result `r`,
+  `r.freqs[r.thresholds.index(r.threshold)]`. For `Two()` with
+  `freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2` the sine scan gives
+  437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at 437.5 Hz needs 3469.2 pA.
 - **Firing ranges (#305):** near resonance a train has no single threshold. The
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is

@@ -56,7 +56,7 @@ nitpicky = True
 nitpick_ignore = [
     ("py:class", "msoaxon.multi.Morphology"),
     ("py:class", "msoaxon.multi.Membrane"),
-    ("py:class", "msoaxon.synaptic.Inhibition"),
+    ("py:class", "msoaxon.two.TwoCptParams"),
     ("py:class", "msoaxon.constants.TwoGateH"),
     ("py:class", "msoaxon._solve.Decision"),
     ("py:class", "concurrent.futures._base.Executor"),

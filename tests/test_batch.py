@@ -21,6 +21,7 @@ from msoaxon import (
     Two,
     _parallel,
     coincidence,
+    initiation,
     measure,
     somatic,
 )
@@ -246,6 +247,28 @@ def test_seeds_spawned_and_rerunnable():
     assert all(a["seed"] != b["seed"] for a, b in zip(rows, other, strict=True))
     same = msoaxon.batch(noisy, [Two(), Two()], workers=1)  # repeats differ
     assert same[0]["mean"] != same[1]["mean"]
+
+
+@pytest.mark.parametrize(
+    ("quantity", "cell", "kw"),
+    [
+        (somatic.rheobase_current, Two(), {"rel_tol": 1e-2}),
+        (initiation.initiation_fractions, Multi(), {"t_end": 40.0, "g_e": 5e6}),
+        (
+            coincidence.spike_probability,
+            Two(),
+            {"delays": [0.1], "amplitude": 50, "n_trials": 4, "amp_cv": 0.2},
+        ),
+    ],
+)
+def test_a_row_is_rerun_as_the_docstring_says(quantity, cell, kw):
+    # seed= only if the row has one: the first two quantities take none
+    (row,) = msoaxon.batch(quantity, [cell], workers=1, seed=3, **kw)
+    assert row["error"] is None
+    seed = {} if row["seed"] is None else {"seed": row["seed"]}
+    assert bool(seed) == (quantity is coincidence.spike_probability)
+    again = quantity(cell, **seed, **kw)
+    np.testing.assert_equal(fields(row, cell), {"value": again})
 
 
 @pytest.mark.parametrize(

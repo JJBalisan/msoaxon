@@ -103,6 +103,23 @@ PACKAGE = {
     "sustained_input": "initiation.sustained_input",
 }
 
+# Other names 1.x's modules had, without a new function: "module.name"
+# ("msoaxon.name" for msoaxon's own) -> the error's text after the name
+_HELPER = "was removed in msoaxon 2.0"
+_NO_CALL = f"{_HELPER}; nothing replaces it: msoaxon-core computes it"
+GONE: dict[str, str] = {
+    "multi.axial_current": _NO_CALL,
+    "multi.external_current": _NO_CALL,
+    "multi.bilateral_current": _NO_CALL,
+    "multi.events_current": _NO_CALL,
+    "two.event_currents": _NO_CALL,
+    "multi.Applied": f"{_HELPER}; use Membrane.settings",
+    "multi.warn_if_unknown": f"{_HELPER}; delete the call",
+    # 1.x told users to add a filter that names it
+    "msoaxon.DriftWarning": "is gone: msoaxon 2.0.0 never issues it. "
+    "Remove the warnings filter that names it",
+}
+
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
 
@@ -132,18 +149,23 @@ def attribute(module: str, name: str) -> NoReturn:
 
     Raises:
         AttributeError: Naming the replacement of a removed name, or
-            Python's own text for any other name.
+            what became of one without (GONE), or Python's own
+            text for any other name.
         ImportError: The same text for a removed name, when the caller is a
             `from module import name` (Python would replace an
             AttributeError there with its own text).
     """
     short = module.removeprefix("msoaxon.").removeprefix("msoaxon")
-    old = f"{short}.{name}" if short else PACKAGE.get(name, "")
-    if old not in REMOVED:
+    here = f"{short or 'msoaxon'}.{name}"
+    old = here if short else PACKAGE.get(name, "")
+    if old in REMOVED:
+        text = here + message(old).removeprefix(old)
+    elif here in GONE:
+        text = f"{here} {GONE[here]}"
+        if here != "msoaxon.DriftWarning":
+            text += f" (see {GUIDE})"
+    else:
         raise AttributeError(f"module {module!r} has no attribute {name!r}")
-    text = message(old)
-    if not short:
-        text = f"msoaxon.{name}" + text.removeprefix(old)
     caller = sys._getframe(2)  # the line that asked, past __getattr__
     if caller.f_code.co_code[caller.f_lasti] == _IMPORT_FROM:
         raise ImportError(text, name=module)

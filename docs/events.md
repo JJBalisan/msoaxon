@@ -58,19 +58,25 @@ more restarts per run; there is no coarser restart grid.
 cell with the `"Events"` stimulus instead of a pair or a step. `events` is
 either
 
-- a tuple of `Event`s, whose peaks the search scales (the searched amplitude
-  plays the role of `I`: `I=1` uses the peaks as given); it has no delay, so
+- a tuple of `Event`s, whose peaks the search scales. The searched amplitude
+  plays the role of `I`: it is a multiplier, not a conductance, and `I=1` uses
+  the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
+  two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
   `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
   reject a delay other than 0 for it; or
 - an *event source*, a callable `(delay, amp) -> tuple[Event, ...]`, which can
   hold some events fixed (a pre-pulse, an IPSG) and scale only the rest.
+  The callable gives `amp` its unit: with peaks of `amp` it is nS per event,
+  with peaks of `50 * amp` a multiplier of 50 nS.
   `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
   its delay, a second compartment and fixed-peak pre-pulses.
 
 The search runs a source with `I = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and
-`scripts/benchmark_search.py --check` do not move), and `coincident_threshold` of an
-event pair agrees with the `EPSGpair` threshold within the search tolerance.
+`scripts/benchmark_search.py --check` do not move), and `coincident_threshold`
+of a `PairSource`, or of two events with a peak of 1 nS, agrees with the
+`EPSGpair` threshold within the search tolerance. The results
+`LowestThreshold.threshold` and `Window.th0` are in the same unit as `amp`.
 `coincidence_window(events=...)` measures a window on a *signed* delay,
 `coincidence_window_edges` returns both edges and the centre: the reference is
 the lowest threshold over delay (`lowest_threshold`), and with a plain identical
