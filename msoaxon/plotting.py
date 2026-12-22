@@ -94,16 +94,28 @@ def figure(
     return plt.figure(figsize=(w, 0.75 * w if height is None else height), **kw)
 
 
+def _is_checkout(folder: pathlib.Path) -> bool:
+    """Whether a folder is the top of a git checkout of msoaxon itself."""
+    if not (folder / ".git").exists():  # a file, in a worktree
+        return False
+    try:
+        text = (folder / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return 'name = "msoaxon"' in text.splitlines()
+
+
 @functools.lru_cache(maxsize=1)
 def version() -> str:
     """Returns `git describe` of the checkout, else the package version.
 
     The scripts run from a checkout; an installed package, a missing git
     (the tests run scripts with PATH="") or a failing git falls back to
-    this source's version.
+    this source's version. A repository above an installed package is
+    somebody else's project, whose tag says nothing about msoaxon.
     """
     git = shutil.which("git")
-    if git is not None:
+    if git is not None and _is_checkout(pathlib.Path(__file__).parents[1]):
         try:
             r = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
                 [git, "describe", "--tags", "--always", "--dirty"],
