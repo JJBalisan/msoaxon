@@ -975,9 +975,9 @@ Python callable (row 10b, skipped).
 P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
-the committed `tests/parity_fixtures.json` (Q4). They were made by exact mode;
-from now on P1 comes from the model in `tests/reference`, which gives the same
-traces (`tests/test_golden.py`), and P2 to P4 stay as they are.
+the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in
+`tests/reference`, which gives the golden traces (`tests/test_golden.py`); P2 to
+P4 were made by 1.x's exact mode and stay as they are.
 `tests/test_parity.py` checks native against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
 the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
