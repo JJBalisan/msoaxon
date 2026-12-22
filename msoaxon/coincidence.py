@@ -1626,7 +1626,10 @@ def coincident_threshold(
         delay: Time from the first EPSG onset to the second [ms].
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
-        guess: The first amplitude tried.
+        guess: The first amplitude tried. The search goes up from it, so
+            a guess above `ceiling` gives inf with no run, and one above
+            the amplitudes that spike can give inf too, although smaller
+            ones spike.
         ceiling: The largest amplitude worth trying.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -1646,8 +1649,8 @@ def coincident_threshold(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        The threshold amplitude, to rel_tol, or inf if nothing up to
-        `ceiling` spikes.
+        The threshold amplitude, to rel_tol, or inf if neither guess nor
+        any amplitude above it up to `ceiling` spikes.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0

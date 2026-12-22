@@ -285,7 +285,8 @@ def sine_threshold_current(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first amplitude tried [pA].
+        guess: The first amplitude tried [pA]; one above `ceiling` gives
+            inf with no run, although smaller amplitudes fire.
         ceiling: The largest amplitude worth trying [pA].
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -431,7 +432,8 @@ def epsg_train_threshold_conductance(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first peak conductance tried [nS].
+        guess: The first peak conductance tried [nS]; one above
+            `ceiling` gives inf with no run, although smaller ones fire.
         ceiling: The largest peak conductance worth trying [nS].
         max_step: The solver's largest step [ms]; None: the function's default.
 
