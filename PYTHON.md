@@ -2065,6 +2065,7 @@ scales every peak, so `I=1.0` uses them as given; `start`, `stop` and
 with `msoaxon.run`:
 
 ```python
+import msoaxon
 from msoaxon import Two
 
 syn = msoaxon.SynParams(

@@ -26,6 +26,7 @@ from msoaxon import (
     coincidence as co,
     initiation,
     multi,
+    somatic,
     synaptic,
 )
 from msoaxon._removed import REMOVED as GONE
@@ -364,7 +365,7 @@ def test_the_proximal_ais_warning_names_the_callers_line():
         msoaxon.run(cell, "step", 2.0, 4.0, 0.0, 3.0)
     assert {w.filename for w in record} == {__file__}
     with pytest.warns(UserWarning, match="proximal AIS") as record:
-        msoaxon.somatic.step_fires(cell, 100.0)
+        somatic.step_fires(cell, 100.0)
     assert {w.filename for w in record} == {__file__}
 
 
