@@ -153,6 +153,7 @@ def guide_rows() -> list[str]:
     return [line for line in text.splitlines() if line.startswith("| `")]
 
 
+@pytest.mark.repository("docs/migration-2.0.md")
 @pytest.mark.parametrize("old_name", GONE)
 def test_the_migration_guide_has_a_row_for_each_removed_name(old_name):
     # its 1.x column, as code: `module.name(...)` or `module.name`
