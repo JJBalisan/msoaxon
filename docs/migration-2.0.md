@@ -73,34 +73,38 @@ two-compartment one. `node` is where the spike is detected.
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
-| `model_kw={"max_step": x}` or `{"stop_on_spike": y}` | `max_step=x` or `stop_on_spike=y`, as keywords of the function, where it takes them (see "Run options") |
+| `model_kw={"max_step": x}` or `{"stop_on_spike": y}` | `max_step=x`, as a keyword of the function, where it takes it (see "Run options"); no function below takes `stop_on_spike` |
 | any other `model_kw` key | not taken by the functions below; `msoaxon.run(cell, ..., **kw)` still takes it |
 
 ## Run options
 
 `max_step` (the solver's largest step, in ms) and `stop_on_spike` (end the run
 as soon as the axon compartment, `node` for `Multi`, the second compartment for
-`Two`, rises this many mV above the soma) were keys of `model_kw`. Now they are
-keywords of the functions that take them. Leaving one out, or giving `None`,
-means the function's own default, as leaving the key out did.
+`Two`, rises this many mV above the soma) were keys of `model_kw`. Now
+`max_step` is a keyword of the functions below; leaving it out, or giving
+`None`, means the function's own default, as leaving the key out did. None of
+them takes `stop_on_spike`: `msoaxon.run(cell, ..., stop_on_spike=y)` still
+does.
 
-| Function | `max_step=` | `stop_on_spike=` |
-|---|---|---|
-| every `coincidence` function but `threshold_curve_width` | yes | no |
-| `somatic.step_fires`, `step_response`, `rheobase_current`, `ap_amplitude` | yes | no |
-| `measure.passive_response`, `train_resistance` (default 0.01), `initiation.initiation_fractions` | yes | yes |
-| `resonance.soma_impedance`, `subthreshold_resonance_scan` | yes | yes |
-| `resonance.sine_threshold_current`, `epsg_train_threshold_conductance`, `spike_resonance_scan`, `epsg_resonance_scan` | yes | no |
+| Function | `max_step=` |
+|---|---|
+| every `coincidence` function but `threshold_curve_width` | yes |
+| `somatic.step_fires`, `step_response`, `rheobase_current`, `ap_amplitude` | yes |
+| `measure.passive_response`, `train_resistance` (default 0.01), `initiation.initiation_fractions` | yes |
+| `resonance.soma_impedance`, `subthreshold_resonance_scan`, `sine_threshold_current`, `epsg_train_threshold_conductance`, `spike_resonance_scan`, `epsg_resonance_scan` | yes |
+
+<!-- #323: the measurements' stop_on_spike= going is a proposal that waits
+for JJ (feat/issue-323-no-early-stop). -->
 
 - `ap_amplitude` takes no `stop_on_spike`: it needs the whole spike.
-- **A run that `stop_on_spike` ends early is now an error** where a function
-  reads the whole run (`soma_impedance` and its scans, `passive_response`,
-  `train_resistance`, `initiation_fractions`). 1.x returned a wrong number
-  without a word: with `model_kw={"stop_on_spike": 0.01}`, the impedance of
-  `Two` at −55 mV and 350 Hz came out near 0 MΩ instead of 6.729−1.761j, and
-  with `stop_on_spike` 5.0 the initiation sites of `Multi()` counted 0 spikes
-  instead of 25. Now each raises a `ValueError` that says when the run stopped
-  and when it should have ended. Leave `stop_on_spike` out, or raise it.
+- **The measurements that read their runs whole take no `stop_on_spike`:**
+  `soma_impedance` and its scans, `passive_response`, `train_resistance` and
+  `initiation_fractions`. 1.x took it in `model_kw` and returned a wrong number
+  without a word for a run it ended early: with `model_kw={"stop_on_spike":
+  0.01}`, the impedance of `Two` at −55 mV and 350 Hz came out near 0 MΩ instead
+  of 6.729−1.761j, and with `stop_on_spike` 5.0 the initiation sites of
+  `Multi()` counted 0 spikes instead of 25. Now `stop_on_spike=` is a
+  `TypeError` that says why. Leave it out.
 
 ## Results
 

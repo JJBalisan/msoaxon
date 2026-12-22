@@ -79,6 +79,22 @@ KEYWORDS: dict[str, dict[str, str]] = {
         "spike_probability",
     )
 }
+# these read every run whole, which stop_on_spike would only cut short
+KEYWORDS.update(
+    {
+        where: {
+            "stop_on_spike": "this function reads its runs whole, which a "
+            "stop on a spike would cut short"
+        }
+        for where in (
+            "resonance.soma_impedance",
+            "resonance.subthreshold_resonance_scan",
+            "measure.passive_response",
+            "measure.train_resistance",
+            "initiation.initiation_fractions",
+        )
+    }
+)
 
 # 1.x exported these from msoaxon itself too
 PACKAGE = {

@@ -1,14 +1,11 @@
 """A run without a stop rule is whole, or it raises (#28).
 
-And one with a stop rule that a measurement reads whole, raises if it stops
-(#323): soma_impedance (and so subthreshold_resonance_scan and
-best_frequency, in a pool too), measure.passive_response,
-measure.train_resistance and initiation.initiation_fractions take
-stop_on_spike, as 1.x's names took it in model_kw. A run it ended early read
-as a whole one there and gave a wrong number silently, such as an impedance
-of about 0; now it is a ValueError naming the function, the value, when the
-run stopped and when it should have ended. A value that stops nothing gives
-the same bits as none.
+The measurements that read their runs whole take no stop_on_spike (#323):
+soma_impedance (and so subthreshold_resonance_scan and best_frequency, in a
+pool too), measure.passive_response, measure.train_resistance and
+initiation.initiation_fractions. 1.x's names took it in model_kw, and a run
+it ended early read as a whole one and gave a wrong number silently, such as
+an impedance of about 0. Now it is a TypeError that says why, before any run.
 
 measure and resonance read their runs with np.interp, which holds the last
 value of a trace that stops too early. So every run they make is checked here:
@@ -21,8 +18,6 @@ test_solver_failure_is_reported, and in the crate (integrate.rs)
 a_run_starts_at_y0_and_ends_on_t1_exactly and its two-compartment twin.
 """
 
-import re
-
 import numpy as np
 import pytest
 
@@ -34,6 +29,7 @@ from msoaxon import (
     initiation,
     measure,
     models,
+    multi,
     resonance,
     synaptic,
 )
@@ -83,66 +79,8 @@ WARM = Two(v0=-55.0)  # its axon stands 0.01 mV above the soma at once
 FREQS = (300.0, 400.0)
 
 
-def stopped(fn, value, end):
-    return (
-        rf"^{fn}: stop_on_spike={re.escape(repr(value))} stopped the run at "
-        rf"[0-9.e+-]+ ms, before its end at {re.escape(end)} ms, so it has no "
-        "result; leave stop_on_spike out or raise it$"
-    )
-
-
-CUT = {
-    "soma_impedance": (
-        lambda: resonance.soma_impedance(WARM, 350.0, stop_on_spike=0.01),
-        0.01,
-        "63.5714",
-    ),
-    "passive_response": (
-        lambda: measure.passive_response(Two(), amp=-100.0, stop_on_spike=1e-6),
-        1e-6,
-        "50",
-    ),
-    "train_resistance": (
-        lambda: measure.train_resistance(Two(), stop_on_spike=0.001),
-        0.001,
-        "48.3333",
-    ),
-    "initiation_fractions": (
-        lambda: initiation.initiation_fractions(Multi(), stop_on_spike=5.0),
-        5.0,
-        "100",
-    ),
-}
-
-
-@pytest.mark.parametrize("fn", CUT)
-def test_a_run_cut_short_is_an_error(fn):
-    call, value, end = CUT[fn]
-    with pytest.raises(ValueError, match=stopped(fn, value, end)):
-        call()
-
-
-@pytest.mark.parametrize("pooled", [False, True], ids=["workers=1", "pool"])
-def test_a_scan_of_runs_cut_short_is_an_error(pooled):
-    with msoaxon.process_pool(1) as pool:
-        ways = {"executor": pool} if pooled else {"workers": 1}
-        with pytest.raises(ValueError, match="^soma_impedance: stop_on_spike"):
-            resonance.subthreshold_resonance_scan(
-                WARM, freqs=FREQS, stop_on_spike=0.01, **ways
-            )
-        with pytest.raises(ValueError, match="^soma_impedance: stop_on_spike"):
-            resonance.best_frequency(
-                resonance.soma_impedance,
-                WARM,
-                FREQS,
-                maximum=True,
-                kw={"stop_on_spike": 0.01},
-                key=abs,
-                **ways,
-            )
-
-
-SAME = {
+# each measurement that reads its runs whole, called with a keyword
+TAKE_NO_STOP = {
     "soma_impedance": lambda **kw: resonance.soma_impedance(WARM, 350.0, **kw),
     "subthreshold_resonance_scan": lambda **kw: (
         resonance.subthreshold_resonance_scan(
@@ -159,8 +97,45 @@ SAME = {
 }
 
 
-@pytest.mark.parametrize("fn", SAME)
-def test_a_stop_that_stops_nothing_changes_nothing(fn):
-    plain = SAME[fn]()
-    assert repr(SAME[fn](stop_on_spike=1000.0)) == repr(plain)
-    assert repr(SAME[fn](stop_on_spike=None)) == repr(plain)
+def refused(fn):
+    return (
+        rf"^{fn}\(\) got an unexpected keyword argument 'stop_on_spike'\. "
+        "stop_on_spike= was removed in msoaxon 2.0; this function reads its "
+        "runs whole, which a stop on a spike would cut short "
+        r"\(see the migration guide, docs/migration-2\.0\.md\)\. "
+        "The keywords are: "
+    )
+
+
+@pytest.mark.parametrize("fn", TAKE_NO_STOP)
+@pytest.mark.parametrize("value", [0.01, 1000.0, None])
+def test_a_measurement_takes_no_stop_on_spike(fn, value, monkeypatch):
+    def ran(*_a, **_kw):
+        pytest.fail("a model ran before the keyword was refused")
+
+    monkeypatch.setattr(_dispatch, "_run", ran)
+    monkeypatch.setattr(multi, "mso_axon", ran)
+    with pytest.raises(TypeError, match=refused(fn)) as err:
+        TAKE_NO_STOP[fn](stop_on_spike=value)
+    assert "stop_on_spike" not in str(err.value).split("The keywords are: ")[1]
+
+
+@pytest.mark.parametrize("pooled", [False, True], ids=["workers=1", "pool"])
+def test_a_scan_takes_no_stop_on_spike_either(pooled):
+    with msoaxon.process_pool(1) as pool:
+        ways = {"executor": pool} if pooled else {"workers": 1}
+        scan = "subthreshold_resonance_scan"
+        with pytest.raises(TypeError, match=refused(scan)):
+            resonance.subthreshold_resonance_scan(
+                WARM, freqs=FREQS, stop_on_spike=0.01, **ways
+            )
+        with pytest.raises(TypeError, match=refused("soma_impedance")):
+            resonance.best_frequency(
+                resonance.soma_impedance,
+                WARM,
+                FREQS,
+                maximum=True,
+                kw={"stop_on_spike": 0.01},
+                key=abs,
+                **ways,
+            )
