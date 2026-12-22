@@ -299,8 +299,9 @@ number:
   default, `coincidence_window` and `spike_probability` measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`
   does; 1.x measured it with the pair at node 1. `spike_probability` changes
-  with it: at 3.5 nS and one site, 0.6 at delay 0 in place of 0. With the
-  default sites, or another criterion, nothing changes.
+  with it: at 3.5 nS and one site, with `n_trials=10, amp_cv=0.1, seed=1`,
+  0.6 at delay 0 in place of 0. With the default sites, or another criterion,
+  nothing changes.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
