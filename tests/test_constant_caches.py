@@ -53,7 +53,7 @@ def counted(monkeypatch, module, name):
 
 
 def membrane_of(cell):
-    return models._args(cell)[3]["mem"]
+    return models._resolve(cell)[3]["mem"]
 
 
 def same(a, b):
@@ -198,8 +198,8 @@ def test_a_verdict_reached_during_a_change_is_not_kept(
 def test_the_default_cells_are_unchanged(fresh):
     """A cached membrane runs as a fresh one, to the bit."""
     args = ("EPSGpair", 5, 5, 40, 3, "active-full", 8, -68.0, 1)
-    kw = models._args(Multi(membrane=REBALANCED))[3]
-    assert models._args(Multi(membrane=REBALANCED))[3]["mem"] is kw["mem"]
+    kw = models._resolve(Multi(membrane=REBALANCED))[3]
+    assert models._resolve(Multi(membrane=REBALANCED))[3]["mem"] is kw["mem"]
     got = multi.mso_axon(*args, mem=kw["mem"])
     _solve.clear_quiet_cache()
     want = multi.mso_axon(

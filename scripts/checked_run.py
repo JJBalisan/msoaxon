@@ -41,8 +41,8 @@ def run(
 
 def states(cell: Any) -> int:
     """The number of states of a Multi or a Two: its initial state's."""
-    _, v0, node, kw = models._args(cell)
-    del kw["tol"]  # the solver's, not the cell's
+    _, v0, node, kw = models._resolve(cell)
+    kw = {k: v for k, v in kw.items() if k != "tol"}  # the solver's
     if isinstance(cell, msoaxon.Two):
         return two.initial_state(two.get_params(v0, node, 1, **kw)).size
     morph = kw.get("morph", multi.LUMPED)

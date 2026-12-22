@@ -17,6 +17,7 @@ from msoaxon import (
     _common,
     _dispatch,
     constants as C,
+    models,
     multi,
     synaptic,
     two,
@@ -155,7 +156,7 @@ def test_it_is_named_and_counts():
     mem = multi.membrane(-68.0, ih_axon_curve=AXON)
     assert mem.settings == (("v0", -68.0), ("ih_axon_curve", AXON))
     assert multi._contents(mem) != multi._contents(multi.membrane(-68.0))
-    text = _dispatch.describe("multi", 3, -68.0, mem)
+    text = _dispatch.describe(models._Resolved("multi", -68.0, 3, {"mem": mem}))
     assert ", ih_axon_curve=(-64.4, 10.0)" in text
 
 

@@ -3,7 +3,7 @@
 Each old name still works, warns DeprecationWarning naming its new name,
 and returns exactly what the new name returns; msoaxon's own calls (the new
 names run the old bodies) do not warn, and no script calls an old name.
-_dispatch.run_model, the private run msoaxon.run replaces, is one of them.
+The names 2.0.0 has removed (#323) are gone, in GONE.
 """
 
 import ast
@@ -200,11 +200,9 @@ CASES = {
         lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
         lambda f: f(*SWEEP, 10.0, 0.1, False, 1, model_kw={"max_step": 0.1}),
     ),
-    "_dispatch.run_model": (
-        lambda f: f("two", "step", 5.0, 10.0, 3000.0, 3, 15.0, -68.0, 1),
-        lambda f: f(TWO, "step", 5.0, 10.0, 3000.0, 15.0),
-    ),
 }
+# old name -> its new name, for the names 2.0.0 has removed (#323)
+GONE = {"_dispatch.run_model": "msoaxon.run"}
 
 
 def resolve(name):
@@ -238,6 +236,14 @@ def test_every_renamed_name_has_a_case():
     for name in CASES:
         resolve(name)  # imports its module, which registers its old names
     assert set(_deprecate.RENAMED) == set(CASES)
+
+
+@pytest.mark.parametrize("old_name", GONE)
+def test_a_removed_name_is_gone(old_name):
+    with pytest.raises(AttributeError):
+        resolve(old_name)
+    resolve(GONE[old_name])  # what replaces it
+    assert old_name not in CASES
 
 
 @pytest.mark.parametrize("old_name", CASES)
@@ -297,16 +303,11 @@ def deprecated_calls(path):
     return found
 
 
-# replaced, not called: the benchmark counts every run through this hook
-HOOKS = {"benchmark_search.py": {"msoaxon._dispatch.run_model"}}
-
-
 @pytest.mark.parametrize(
     "path", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.name
 )
 def test_no_script_calls_an_old_name(path):
-    hooks = HOOKS.get(path.name, set())
-    assert [n for n in deprecated_calls(path) if n not in hooks] == []
+    assert deprecated_calls(path) == []
 
 
 def test_the_script_check_sees_old_names(tmp_path):
@@ -315,8 +316,6 @@ def test_the_script_check_sees_old_names(tmp_path):
         "import msoaxon\n"
         "from msoaxon import coincidence as co, measure, threshold\n"
         "from msoaxon.initiation import find_spikes\n"
-        "from msoaxon import _dispatch\n"
-        "_dispatch.run_model('two', 'step', 5, 10, 1, 3, 15, -68, 1)\n"
         "co.threshold('multi', 0.0)\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
         "measure.passive_step('two')\n"
@@ -325,7 +324,6 @@ def test_the_script_check_sees_old_names(tmp_path):
         "msoaxon.sustained_input()\n"
     )
     assert sorted(deprecated_calls(script)) == [
-        "msoaxon._dispatch.run_model",
         "msoaxon.coincidence.threshold",
         "msoaxon.initiation.find_spikes",
         "msoaxon.measure.passive_step",
@@ -342,11 +340,11 @@ def test_halving_threshold_keeps_binary_searchs_signature():
     assert inspect.signature(new) == inspect.signature(old)
 
 
-def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
-    # msoaxon calls the stand-in, which calls the body, as
+def test_searches_under_a_run_stand_in_do_not_warn(monkeypatch):
+    # msoaxon calls the stand-in, which calls the run, as
     # scripts/benchmark_search.py's counter does; a whole
     # searches see it has no search to give and run from Python
-    body, runs = inspect.unwrap(_dispatch.run_model), []
+    body, runs = _dispatch._run, []
 
     def stand_in(*args, _decide=False, **kw):
         runs.append(args[0])
@@ -355,7 +353,7 @@ def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
         whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
-        monkeypatch.setattr(_dispatch, "run_model", stand_in)
+        monkeypatch.setattr(_dispatch, "_run", stand_in)
         counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert len(runs) > 1
     assert counted == pytest.approx(whole, rel=2e-2)
@@ -363,7 +361,7 @@ def test_searches_under_a_run_model_stand_in_do_not_warn(monkeypatch):
 
 def test_the_benchmarks_counter_does_not_warn(monkeypatch):
     bench = runpy.run_path(str(SCRIPTS / "benchmark_search.py"))
-    for name in ("run_model", "spikes", "response", "search"):  # put back
+    for name in ("_run", "spikes", "response", "search"):  # put back
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     bench["instrument"](stats, True)
@@ -381,9 +379,12 @@ def test_pool_workers_calls_do_not_warn():
         assert new(*SWEEP, executor=pool) == new(*SWEEP, workers=1)
 
 
-def test_the_proximal_ais_warning_names_run_models_caller():
-    args = ("step", 2.0, 4.0, 0.0)
-    m = multi.with_axon(ais_start=4.0)
+def test_the_proximal_ais_warning_names_the_callers_line():
+    """The first line outside msoaxon, however deep the run (#323)."""
+    cell = Multi(morph=multi.with_axon(ais_start=4.0))
     with pytest.warns(UserWarning, match="proximal AIS") as record:
-        _dispatch.run_model("multi", *args, 3, 3.0, -68.0, 1, morph=m)
+        msoaxon.run(cell, "step", 2.0, 4.0, 0.0, 3.0)
+    assert {w.filename for w in record} == {__file__}
+    with pytest.warns(UserWarning, match="proximal AIS") as record:
+        msoaxon.somatic.step_fires(cell, 100.0)
     assert {w.filename for w in record} == {__file__}

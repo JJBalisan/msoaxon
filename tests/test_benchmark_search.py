@@ -9,13 +9,12 @@ stop must be counted as a mismatch on both paths.
 
 import collections
 import importlib.util
-import inspect
 import pathlib
 
 import numpy as np
 import pytest
 
-from msoaxon import _dispatch, coincidence, synaptic
+from msoaxon import _dispatch, coincidence, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FACTOR = coincidence.FACTOR
@@ -36,8 +35,8 @@ def _load_benchmark():
     return module
 
 
-def _fake_run_model(disagree, peak_differs=False):
-    """Builds a run_model stand-in that never simulates anything.
+def _fake_run(disagree, peak_differs=False):
+    """Builds a _dispatch._run stand-in that never simulates anything.
 
     Args:
         disagree: If True, the run spikes with the settled stop on and does
@@ -47,26 +46,23 @@ def _fake_run_model(disagree, peak_differs=False):
             settings while the spike decision stays the same.
 
     Returns:
-        A function with run_model's signature returning (t, x) for a model
+        A function with _run's signature returning (t, x) for a model
         whose soma is column 0 and axon is column 1 or node - 1.
     """
 
-    def run_model(
-        model,
+    def run(
+        cell,
         stim,
         start,
         stop,
         amp,
-        node,
         t_end,
-        v0,
-        input_node,
-        syn=None,
         *,
         stop_on_spike,
         stop_when_settled,
         **kw,
     ):
+        model, _, node, _ = models._resolve(cell)
         spiked = stop_when_settled or not disagree
         t = np.array([0.0, 1.0 if spiked else t_end])
         x = np.zeros((2, max(node, 2)))
@@ -76,7 +72,7 @@ def _fake_run_model(disagree, peak_differs=False):
             x[0, axon] = 2 * stop_on_spike
         return t, x
 
-    return run_model
+    return run
 
 
 @pytest.fixture
@@ -89,14 +85,14 @@ def instrumented(monkeypatch):
     """
     bench = _load_benchmark()
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
-    monkeypatch.setattr(_dispatch, "run_model", _dispatch.run_model)
+    monkeypatch.setattr(_dispatch, "_run", _dispatch._run)
     monkeypatch.setattr(_dispatch, "response", _dispatch.response)
     monkeypatch.setattr(_dispatch, "spikes", _dispatch.spikes)
     monkeypatch.setattr(_dispatch, "search", _dispatch.search)
 
     def install(disagree, peak_differs=False):
         monkeypatch.setattr(
-            _dispatch, "run_model", _fake_run_model(disagree, peak_differs)
+            _dispatch, "_run", _fake_run(disagree, peak_differs)
         )
         stats = collections.defaultdict(float)
         bench.instrument(stats, True)
@@ -121,9 +117,8 @@ def _epsg_pair_decision():
 
 def _spikes_decision():
     """One yes/no through _dispatch.spikes, as the BinarySearch.m port."""
-    return _dispatch.spikes(
-        "multi", "step", 0.0, 1.0, 100.0, 3, T_END, -68.0, 1, factor=FACTOR
-    )
+    cell = models._Resolved("multi", -68.0, 3, {})
+    return _dispatch.spikes(cell, "step", 0.0, 1.0, 100.0, T_END, factor=FACTOR)
 
 
 def test_check_flags_disagreeing_response(instrumented):
@@ -161,13 +156,13 @@ def _source(delay, amp):  # no PairSource: such a search stays in Python
 
 
 def test_a_search_from_python_is_counted_by_its_probes(monkeypatch):
-    run_model, calls = inspect.unwrap(_dispatch.run_model), []
+    run, calls = _dispatch._run, []
 
     def seen(*args, **kw):
         calls.append(kw.get("_decide"))
-        return run_model(*args, **kw)
+        return run(*args, **kw)
 
-    monkeypatch.setattr(_dispatch, "run_model", seen)
+    monkeypatch.setattr(_dispatch, "_run", seen)
     for name in ("spikes", "response", "search"):
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)

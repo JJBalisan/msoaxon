@@ -25,6 +25,7 @@ from msoaxon import (
     Multi,
     Two,
     _deprecate,
+    _dispatch,
     _fast,
     coincidence as co,
     initiation as ini,
@@ -143,14 +144,8 @@ class Row:
     spread: bool = True  # an old ** takes the model keywords one by one
 
 
+# msoaxon.run has no old function: test_run_* below
 TABLE = {
-    "msoaxon.run": Row(
-        "_dispatch.run_model",
-        "cell stim start stop amp t_end * input_node syn input_node2 ** "
-        "max_step stop_on_spike stop_when_settled",
-        to={"amp": "I"},
-        defaults={"input_node": 1},
-    ),
     "somatic.step_fires": Row(
         "somatic.fires", "cell amp * criterion events", to={"amp": "I"}
     ),
@@ -668,6 +663,68 @@ def test_every_new_name_has_a_row():
         and f not in OLD.values()
     }
     assert top - kept == {"batch", "run"}
+
+
+RUN_ARGS = ("stim", "start", "stop", "amp", "t_end")
+RUN_OPTIONS = {"input_node": 1, "syn": None, "input_node2": None}
+
+
+def test_run_hands_every_argument_to_the_run(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        _dispatch, "_run", lambda *a, **kw: seen.append((a, kw)) or "out"
+    )
+    cell = Two(v0=-60.0)
+    args = [marker(k) for k in RUN_ARGS]
+    extra = {k: marker(k) for k in ("max_step", "stop_on_spike")}
+    for given in ({}, {k: marker(k) for k in RUN_OPTIONS}):
+        seen.clear()
+        assert msoaxon.run(cell, *args, **given, **extra) == "out"
+        ((a, kw),) = seen
+        assert a == (cell, *args)  # the cell as it is: _run resolves it
+        assert kw == {**RUN_OPTIONS, **given, **extra}
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        Multi(),
+        Multi(
+            v0=-60.0,
+            node=5,
+            model_type="passive",
+            morph=multi.with_axon(ais_start=4.0),
+            membrane={"soma_klt_scale": 0.5},
+            tol=1e-7,
+        ),
+        Two(),
+        Two(
+            v0=-60.0,
+            node=5,
+            model_type="passive",
+            params={"gC": 50.0},
+            tol=1e-7,
+        ),
+    ],
+)
+def test_run_hands_every_field_of_the_cell_to_the_model(cell, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        _dispatch, "_simulate", lambda *a, **kw: seen.append((a, kw)) or "out"
+    )
+    syn = synaptic.SynParams(t_end=7.0)
+    assert msoaxon.run(cell, "step", 5.0, 6.0, 1.0, 7.0, syn=syn) == "out"
+    ((a, kw),) = seen
+    model = "multi" if isinstance(cell, Multi) else "two"
+    assert a == (model, "step", 5.0, 6.0, 1.0, cell.node, 7.0, cell.v0, 1, syn)
+    want = {"model_type": cell.model_type, "tol": cell.tol, "input_node2": None}
+    if model == "two":
+        want |= dict(cell.params or ())
+    elif cell.membrane is not None:
+        mem = multi.membrane(cell.v0, morph=cell.morph, **dict(cell.membrane))
+        want |= {"mem": kw["mem"], "morph": cell.morph}
+        assert multi._contents(kw["mem"]) == multi._contents(mem)
+    assert kw == want
 
 
 def test_a_step_that_does_not_fire_has_no_amplitude(spied):

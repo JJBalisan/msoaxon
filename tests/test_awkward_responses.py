@@ -94,11 +94,12 @@ def replace(monkeypatch):
                 return response
             return lambda amp, delay: response(amp, delay, kw["gNa2"])
 
-        def one(_model, stim, start, stop, amp, *rest, **kw):
-            return with_kw(kw)(*read(stim, start, stop, amp, rest[4]))
+        def one(cell, stim, start, stop, amp, _t_end, *, syn=None, **kw):
+            kw = {**cell.kw, **kw}
+            return with_kw(kw)(*read(stim, start, stop, amp, syn))
 
-        def search(_model, stim, start, stop, amp, *rest, **kw):
-            syn = rest[4] if len(rest) > 4 else None
+        def search(cell, stim, start, stop, amp, _t_end, *, syn=None, **kw):
+            kw = {**cell.kw, **kw}
             return Native(with_kw(kw), *read(stim, start, stop, amp, syn))
 
         monkeypatch.setattr(_dispatch, "response", one)
@@ -375,8 +376,8 @@ def test_a_curve_over_the_delay(replace):
 
 
 def test_a_curve_over_the_prepulse(monkeypatch):
-    def search(_model, _stim, _start, _stop, amp, *rest, **_kw):
-        them = rest[4].events
+    def search(_cell, _stim, _start, _stop, amp, _t_end, *, syn, **_kw):
+        them = syn.events
         limit = 40 + 10 * (them[-2].t - them[0].t)
         return Native(lambda x, _: (x >= limit, approach(x, limit)), amp, 0.0)
 

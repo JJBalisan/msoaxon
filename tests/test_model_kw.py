@@ -13,6 +13,7 @@ from msoaxon import (
     _bisect,
     _dispatch,
     coincidence,
+    models,
     multi,
     somatic,
     threshold,
@@ -36,17 +37,13 @@ def test_goldwyn_rheobase_through_the_public_api():
 def test_goldwyn_rheobase_matches_a_direct_dispatch_search():
     def response(amp):
         return _dispatch.response(
-            "two",
+            models._Resolved("two", GOLDWYN_V0, 3, GOLDWYN_KW),
             "step",
             somatic.START,
             somatic.STOP,
             amp,
-            3,
             somatic.T_END,
-            GOLDWYN_V0,
-            1,
             factor=somatic.FACTOR,
-            **GOLDWYN_KW,
         )
 
     direct = _bisect.smallest_crossing(
@@ -63,21 +60,26 @@ def seen(monkeypatch):
     """Fakes the runs; returns the model keywords each one was given."""
     got = []
 
-    def spikes(model, stim, start, stop, amp, *args, factor, **kw):
-        got.append(kw)
+    def given(cell, kw):
+        """The model keywords: the cell's and those of the call itself."""
+        run = {"input_node", "syn", "check_quiet"}
+        return {**cell.kw, **{k: v for k, v in kw.items() if k not in run}}
+
+    def spikes(cell, stim, start, stop, amp, *args, factor, **kw):
+        got.append(given(cell, kw))
         return False
 
-    def response(model, stim, start, stop, amp, *args, factor, **kw):
-        got.append(kw)
+    def response(cell, stim, start, stop, amp, *args, factor, **kw):
+        got.append(given(cell, kw))
         return False, 0.0
 
-    def run_model(model, *args, **kw):
-        got.append(kw)
+    def run(cell, *args, **kw):
+        got.append(given(cell, kw))
         return np.array([0.0, somatic.T_END]), np.zeros((2, 2))
 
     monkeypatch.setattr(_dispatch, "spikes", spikes)
     monkeypatch.setattr(_dispatch, "response", response)
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
+    monkeypatch.setattr(_dispatch, "_run", run)
     # no native search: every probe goes through the fakes above
     monkeypatch.setattr(_dispatch, "search", lambda *a, **k: None)
     return got
@@ -113,14 +115,15 @@ def test_no_model_kw_passes_nothing_extra(seen):
 def test_spike_amplitude_keeps_its_fine_max_step(monkeypatch):
     runs = []
 
-    def run_model(model, *args, **kw):
+    def run(cell, *args, **kw):
+        kw = {**cell.kw, **kw}
         runs.append(kw)
         if "stop_on_spike" in kw:  # the spike is at 6 ms
             return np.array([0.0, 5.0, 6.0]), np.zeros((3, 2))
         t = np.linspace(0.0, 8.0, 801)
         return t, np.zeros((len(t), 2))
 
-    monkeypatch.setattr(_dispatch, "run_model", run_model)
+    monkeypatch.setattr(_dispatch, "_run", run)
     somatic.spike_amplitude("two", 100.0, model_kw={"max_step": 0.5})
     assert [kw["max_step"] for kw in runs] == [0.5, 0.005]
 

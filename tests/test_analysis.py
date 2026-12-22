@@ -16,6 +16,7 @@ from msoaxon import (
     _solve,
     coincidence,
     measure,
+    models,
     multi,
     somatic,
     spiking,
@@ -157,16 +158,11 @@ def test_noisy_trials_are_seeded_probabilities():
 
 def test_spikes_is_an_early_stop():
 
+    cell = models._Resolved("two", -68.0, 3, {})
     for I, expected in ((150.0, True), (20.0, False)):
-        assert (
-            _dispatch.spikes(
-                "two", "EPSGpair", 5, 5, I, 3, 20, -68.0, 1, factor=10
-            )
-            is expected
-        )
-        t, _ = _dispatch.run_model(
-            "two", "EPSGpair", 5, 5, I, 3, 20, -68.0, 1, stop_on_spike=10
-        )
+        args = (cell, "EPSGpair", 5, 5, I, 20)
+        assert _dispatch.spikes(*args, factor=10) is expected
+        t, _ = _dispatch._run(*args, stop_on_spike=10)
         assert bool(t[-1] < 20) is expected
 
 
@@ -323,19 +319,10 @@ def test_input_end_per_stimulus():
 @pytest.mark.parametrize("model", ["multi", "two"])
 def test_settled_stop_ends_quiet_runs_early_with_the_same_answer(model):
 
-    args = (
-        model,
-        "EPSGpair",
-        5,
-        5.3,
-        20.0,
-        3,
-        20,
-        -68.0,
-        1,
-    )  # far below threshold
-    t_full, _ = _dispatch.run_model(*args, stop_on_spike=10)
-    t, x = _dispatch.run_model(*args, stop_on_spike=10, stop_when_settled=True)
+    cell = models._Resolved(model, -68.0, 3, {})
+    args = (cell, "EPSGpair", 5, 5.3, 20.0, 20)  # far below threshold
+    t_full, _ = _dispatch._run(*args, stop_on_spike=10)
+    t, x = _dispatch._run(*args, stop_on_spike=10, stop_when_settled=True)
     t_off = _solve.input_end("EPSGpair", 5, 5.3, 20, (0.1, 0.18))
     # stopped after the input ended (the root-finder may land a few 1e-15 ms
     # early when the condition already holds at t_off, where the event switches)
@@ -354,11 +341,16 @@ def test_settled_stop_ends_quiet_runs_early_with_the_same_answer(model):
 def test_spike_stops_are_still_spikes(model):
     # a spike happens before the input ends, so the settled event can't touch it
 
-    args = (model, "EPSGpair", 5, 5.3, 150.0, 3, 20, -68.0, 1)
-    t1, y1 = _dispatch.run_model(*args, stop_on_spike=10)
-    t2, y2 = _dispatch.run_model(
-        *args, stop_on_spike=10, stop_when_settled=True
+    args = (
+        models._Resolved(model, -68.0, 3, {}),
+        "EPSGpair",
+        5,
+        5.3,
+        150.0,
+        20,
     )
+    t1, y1 = _dispatch._run(*args, stop_on_spike=10)
+    t2, y2 = _dispatch._run(*args, stop_on_spike=10, stop_when_settled=True)
     np.testing.assert_array_equal(y1, y2)
     axon = 2 if model == "multi" else 1
     assert y2[-1, axon] - y2[-1, 0] == pytest.approx(10, abs=1e-6)
@@ -367,24 +359,13 @@ def test_spike_stops_are_still_spikes(model):
 
 def test_runs_that_never_settle_are_unchanged():
 
-    args = (
-        "multi",
-        "ramp2",
-        5,
-        5.5,
-        3000.0,
-        3,
-        20,
-        -68.0,
-        1,
-    )  # ramp2 never ends
-    t1, y1 = _dispatch.run_model(*args, stop_on_spike=30)
-    t2, y2 = _dispatch.run_model(
-        *args, stop_on_spike=30, stop_when_settled=True
-    )
+    cell = models._Resolved("multi", -68.0, 3, {})
+    args = (cell, "ramp2", 5, 5.5, 3000.0, 20)  # ramp2 never ends
+    t1, y1 = _dispatch._run(*args, stop_on_spike=30)
+    t2, y2 = _dispatch._run(*args, stop_on_spike=30, stop_when_settled=True)
     np.testing.assert_array_equal(y1, y2)
     with pytest.raises(ValueError, match="needs stop_on_spike"):
-        _dispatch.run_model(*args, stop_when_settled=True)
+        _dispatch._run(*args, stop_when_settled=True)
 
 
 # --- coincidence windows found directly (coincidence.window, C1) -------------

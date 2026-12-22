@@ -18,6 +18,7 @@ from msoaxon import (
     _common,
     _dispatch,
     constants as C,
+    models,
     multi,
     synaptic,
     two,
@@ -84,7 +85,9 @@ def test_it_is_named_and_counts():
     other = multi.membrane(-68.0, ih_slope=8.0)
     assert mem.settings == (*other.settings, ("ih_reversal", E))
     assert multi._contents(mem) != multi._contents(other)
-    assert f", ih_reversal={E}" in _dispatch.describe("multi", 3, -68.0, mem)
+    assert f", ih_reversal={E}" in _dispatch.describe(
+        models._Resolved("multi", -68.0, 3, {"mem": mem})
+    )
 
 
 @pytest.mark.parametrize("extra", [{}, PAIR, {"gh": 70.0}, {"gKHT2": 50.0}])

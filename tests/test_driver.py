@@ -20,6 +20,7 @@ from msoaxon import (
     _fast,
     _solve,
     coincidence,
+    models,
     multi,
     resonance,
     somatic,
@@ -375,11 +376,11 @@ def test_a_trial_chunk_is_each_trials_run(
     search = coincidence._respond(model, 1.0, 0.0, *run[:-1], search=True)
     got = search.pair_trials(tau, trials, settled)
     want = [
-        _dispatch.run_model(
-            model, "EPSGpair", min(t1, t2), max(t1, t2), amp, 3,
-            coincidence.T_END, v0, 1,
-            synaptic.SynParams(t_end=coincidence.T_END, epsg_tau=tau),
-            stop_on_spike=10.0, stop_when_settled=settled, _decide=True, **kw,
+        _dispatch._run(
+            models._Resolved(model, v0, 3, kw), "EPSGpair", min(t1, t2),
+            max(t1, t2), amp, coincidence.T_END,
+            syn=synaptic.SynParams(t_end=coincidence.T_END, epsg_tau=tau),
+            stop_on_spike=10.0, stop_when_settled=settled, _decide=True,
         )[::2]  # (spiked, t_last)
         for amp, t1, t2 in trials
     ]  # fmt: skip
@@ -472,7 +473,14 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     assert 10.0 < got < 1e5
 
 
-SEARCH = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
+SEARCH = (
+    models._Resolved("multi", -68.0, 3, {}),
+    "EPSGpair",
+    5.0,
+    5.3,
+    50.0,
+    20.0,
+)
 
 
 def test_a_search_runs_in_rust():
@@ -690,13 +698,13 @@ def test_the_rust_event_trials_are_pythons_to_the_bit(
         m.setattr(_fast.Native, "decide_segments", no_decision)
         first = EVENT_LISTS[2 if settled else 1]  # with no prefix, and one
         run = _dispatch.event_trials(
-            model, first, 3, t_end, -68.0, factor=factor
+            models._Resolved(model, -68.0, 3, {}), first, t_end, factor=factor
         )
         got = run(EVENT_LISTS)
     want = [
-        _dispatch.run_model(
-            model, "Events", 0.0, 0.0, 1.0, 3, t_end, -68.0, 1,
-            synaptic.SynParams(t_end=t_end, events=ev),
+        _dispatch._run(
+            models._Resolved(model, -68.0, 3, {}), "Events", 0.0, 0.0, 1.0,
+            t_end, syn=synaptic.SynParams(t_end=t_end, events=ev),
             stop_on_spike=factor, stop_when_settled=settled, _decide=True,
         )[::2]  # (spiked, t_last)
         for ev in EVENT_LISTS
@@ -741,7 +749,8 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
     t_off = 5.0 + _solve.EPSG_TAIL * tau[1]
     stops = {"stop_on_spike": factor, "stop_when_settled": True}
     ev = (E(5.0, 1, 200.0, tau=tau),)
-    run = _dispatch.event_trials(model, ev, 5, t_end, -68.0, factor=factor)
+    cell = models._Resolved(model, -68.0, 5, {})
+    run = _dispatch.event_trials(cell, ev, t_end, factor=factor)
     got = run([ev])
     site = ("EPSGpair", 1, None)
     search = coincidence._respond(
@@ -749,9 +758,9 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
     )
     got += search.pair_trials(tau, [(100.0, 5.0, 5.0)], True)
     want = [
-        _dispatch.run_model(
-            model, stim, 5.0, 5.0, amp, 5, t_end, -68.0, 1,
-            synaptic.SynParams(t_end=t_end, epsg_tau=tau, events=ev),
+        _dispatch._run(
+            cell, stim, 5.0, 5.0, amp, t_end,
+            syn=synaptic.SynParams(t_end=t_end, epsg_tau=tau, events=ev),
             **stops, _decide=True,
         )[::2]  # (spiked, t_last)
         for stim, amp in (("Events", 1.0), ("EPSGpair", 100.0))
@@ -761,7 +770,7 @@ def test_trials_settle_below_half_the_criterion(model, monkeypatch):
 
 
 def test_event_trials_check_every_list():
-    args = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
+    args = (models._Resolved("multi", -68.0, 3, {}), EVENT_LISTS[0], 20.0)
     run = _dispatch.event_trials(*args, factor=20.0)
     with pytest.raises(ValueError, match="at least one Event"):
         run([EVENT_LISTS[0], ()])

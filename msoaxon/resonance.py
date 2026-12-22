@@ -188,18 +188,15 @@ def impedance(
         "max_step": period / STEPS_PER_CYCLE,
         **(model_kw or {}),
     }
-    t, x = _dispatch.run_model(
-        model,
+    t, x = _dispatch._run(
+        models._Resolved(model, v0, node, kw),
         "sine",
         START,
         t_end,
         amp,
-        node,
         t_end,
-        v0,
-        1,
-        synaptic.SynParams(t_end=t_end, f=f),
-        **kw,
+        input_node=1,
+        syn=synaptic.SynParams(t_end=t_end, f=f),
     )
     g = sample_times(f, settle, cycles)
     phase = 2 * np.pi * f * (g - START) / 1000.0
@@ -304,15 +301,23 @@ def _threshold(
     _checks.check_finite_or_inf(ceiling=ceiling)
     model, stim, start, stop = run
     node, t_end, v0, syn = where
-    args = (model, stim, start, stop, guess, node, t_end, v0, 1, syn)
+    cell = models._Resolved(model, v0, node, kw)
     if not guess > ceiling:
-        search = _dispatch.search(*args, factor=FACTOR, **kw)
+        search = _dispatch.search(
+            *(cell, stim, start, stop, guess, t_end),
+            input_node=1,
+            syn=syn,
+            factor=FACTOR,
+        )
         if search is not None:
             return search(guess, ceiling, rel_tol, scan=True)
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
-            model, stim, start, stop, amp, *args[5:], factor=FACTOR, **kw
+            *(cell, stim, start, stop, amp, t_end),
+            input_node=1,
+            syn=syn,
+            factor=FACTOR,
         )
 
     return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
@@ -751,7 +756,7 @@ def soma_impedance(
 
     One run; see impedance() for the arguments and the errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return impedance(model, f, amp, settle, cycles, v0, kw, node=node)
 
 
@@ -770,7 +775,7 @@ def sine_threshold_current(
     ranges narrower than 0.1% can exist below the value and are left out.
     See sine_threshold() for that, the arguments, inf and the errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return sine_threshold(model, f, dur, node, v0, kw, rel_tol, guess, ceiling)
 
 
@@ -800,7 +805,7 @@ def epsg_train_threshold_conductance(
     exist below the value and are left out; see it for that, the
     arguments, inf and the errors.
     """
-    model, v0, node, kw = models._args(cell)
+    model, v0, node, kw = models._resolve(cell)
     return epsg_train_threshold(
         model, rate, dur, node, v0, kw, rel_tol, guess, ceiling
     )
@@ -838,7 +843,7 @@ def best_frequency(
     on_model = next((m for c, m in _ON_MODEL if fn is c), None)
     if on_model is not None:
         fn = on_model
-        on, v0, node, model_kw = models._args(cell)
+        on, v0, node, model_kw = models._resolve(cell)
         # dict() refuses a kw that sets one of these, as the cell does
         kw = dict(v0=v0, node=node, model_kw=model_kw, **(kw or {}))
     return Scan(
@@ -857,7 +862,7 @@ def _resonance(
     kw: dict[str, Any],
 ) -> Any:
     """Runs fn (subthreshold, spike_resonance or epsg_resonance) on cell."""
-    model, v0, node, model_kw = models._args(cell)
+    model, v0, node, model_kw = models._resolve(cell)
     grid = () if freqs is None else (freqs,)
     r = fn(
         model,

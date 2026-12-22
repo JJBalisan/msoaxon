@@ -15,6 +15,7 @@ from msoaxon import (
     _deprecate,
     _dispatch,
     _parallel,
+    models,
     spiking,
     synaptic,
 )
@@ -135,23 +136,20 @@ def _point(
     Module-level so worker processes can import it.
     """
     model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw = task
-    kw = {"model_type": MODEL_TYPE, **kw}
+    cell = models._Resolved(model, V0, node, {"model_type": MODEL_TYPE, **kw})
     stop, syn, I_override = sweep_setting(stim_type, i, epsg_pair_dt)
     # every run in Rust (and none when the loop would run none)
     if I_override is None and max_I > zoom > 0:
         search = _dispatch.search(
-            model,
+            cell,
             stim_type,
             START,
             stop,
             max_I,
-            node,
             T_END,
-            V0,
-            INPUT_NODE,
-            syn,
+            input_node=INPUT_NODE,
+            syn=syn,
             factor=factor,
-            **kw,
         )
         if search is not None:
             return search.halving(max_I, zoom)
@@ -165,18 +163,15 @@ def _point(
         factor: float,
     ) -> bool:  # the search only needs yes/no
         return _dispatch.spikes(
-            model,
+            cell,
             stim,
             start,
             stop,
             I,
-            node,
             T_END,
-            V0,
-            INPUT_NODE,
-            syn,
+            input_node=INPUT_NODE,
+            syn=syn,
             factor=factor,
-            **kw,
         )
 
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)

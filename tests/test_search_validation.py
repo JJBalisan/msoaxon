@@ -17,6 +17,7 @@ from msoaxon import (
     coincidence,
     initiation,
     measure,
+    models,
     multi,
     resonance,
     somatic,
@@ -356,7 +357,8 @@ def test_searches_take_any_whole_number(three):
             for n in (3, three)
         )
         assert got == want
-    assert _dispatch.axon_column("multi", three) == 2
+    cell = models._Resolved("multi", -68.0, three, {})
+    assert _dispatch.axon_column(cell) == 2
 
 
 def test_threshold_curve_width_needs_finite_delays():

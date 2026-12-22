@@ -124,7 +124,7 @@ def test_the_cell_object_and_the_caches_tell_gh_apart():
     assert len(set(cells)) == 3
     keys = set()
     for cell in cells:
-        model, v0, node, kw = msoaxon.models._args(cell)
+        model, v0, node, kw = msoaxon.models._resolve(cell)
         keys.add(coincidence._height_key(model, node, v0, (0.1, 0.18), kw))
     assert len(keys) == 3
     th = [coincidence.coincident_threshold(c) for c in (*cells, cells[0])]

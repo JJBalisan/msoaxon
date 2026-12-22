@@ -158,16 +158,16 @@ def test_somatic_spike_does_not_depend_on_solver_steps(monkeypatch, k):
     # linearly interpolated d2V/dt2 followed the knots and moved this row by
     # 0.6-1.9 mV; the spline pick moves it by less than 0.1 mV
     mem = multi.membrane(-68.0, **DTX)
-    run_model = somatic._dispatch.run_model
+    run = somatic._dispatch._run
     amps = []
     for max_step in (0.004, 0.006):
 
-        def stepped(*args, max_step=max_step, **kw):
-            if kw.get("max_step") == 0.005:
-                kw["max_step"] = max_step
-            return run_model(*args, **kw)
+        def stepped(cell, *args, step=max_step, **kw):
+            if cell.kw.get("max_step") == 0.005:
+                cell = cell._replace(kw={**cell.kw, "max_step": step})
+            return run(cell, *args, **kw)
 
-        monkeypatch.setattr(somatic._dispatch, "run_model", stepped)
+        monkeypatch.setattr(somatic._dispatch, "_run", stepped)
         r = somatic.spike_amplitude("multi", k * 199.524, mem=mem)
         assert r["distinct"]
         amps.append(r["amplitude"])
