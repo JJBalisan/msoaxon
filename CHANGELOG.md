@@ -7,7 +7,7 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## 2.0.0rc1 (DD Dec 2026)
+## 2.0.0rc1 (22 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
 exact and fast mode are gone, and msoaxon needs its compiled part,
@@ -62,8 +62,9 @@ is -68.12 mV instead of -66.83 mV.
 
 - **Everything that ran in exact or fast mode** now runs in native mode. Native
   mode's results are 1.14.0's to the bit; exact mode's differ from them within
-  the limits PYTHON.md gives under "Native mode". For example, the rheobase of
-  `Two()` with `rel_tol=1e-3` is 3851.50 pA, not exact mode's 3851.49 pA (#321).
+  the limits of the agreement contract ([the Rust engine](docs/rust.md)). For
+  example, the rheobase of `Two()` with `rel_tol=1e-3` is 3851.50 pA, not
+  exact mode's 3851.49 pA (#321).
 - **Sine and EPSG-train thresholds** (`resonance`) are now the lower edge of the
   lowest firing range at least 0.1% wide (#305). Where a model fires in
   several ranges they can be lower or higher than before.
@@ -95,12 +96,16 @@ is -68.12 mV instead of -66.83 mV.
   at 3% goes from 144.351 µs (th0 7.0573 nS) to 134.913 µs (3.4096 nS), and
   with `input_node2=5` too from 170.702 µs (10.6011 nS) to 78.478 µs
   (2.1001 nS). No published number moves.
-<!-- PLACE 3b: spike_probability's Relative reference with the call's own
-epsg_tau (feat/issue-323-relative-epsg-tau). Take its entry from
-briefs/changelog-queue/ when the branch is merged; delete this comment. -->
+- **`coincidence.spike_probability` with `events=`, `dt_inh=` or `inh=`**
+  measures a `Relative` criterion's reference spike with the call's
+  `epsg_tau`, as `coincidence_window` does; before, with the default time
+  constants (#323). Only calls with a `Relative` criterion and a non-default
+  `epsg_tau` change: on `Multi()` with `epsg_tau=(0.2, 0.6)` the reference
+  spike is 38.001 mV, not 38.425 mV. No published number moves.
 
-Numbers published in PYTHON.md that move, none of them by a change to the
-model: the resonance numbers follow the new train search (#305). The EPSG-train
+Published numbers that move, none of them by a change to the model: the
+resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
+follow the new train search (#305). The EPSG-train
 minimum is 427 Hz, not 430 Hz (45 compartments, default), 430 Hz, not 446 Hz
 (rest rebalanced), and 419 Hz, not 420 Hz (two compartments). The rebalanced
 sine minimum is 438 Hz, not 439 Hz. The page now says that the place of a
@@ -109,18 +114,20 @@ thresholds fall from 50 to 500 ms: 0 to 12% for sines and 0 to 4% for EPSGs,
 not 2 to 6%. In the two-compartment model the 150 Hz sine also falls by 3%.
 This settles the note on 446 and 154 Hz under 1.14.0's known faults: 154 Hz
 stays.
-<!-- PLACE edge spike: the one spike on a firing edge whose published value
-stays, and which check_published accepts on either side (fix/one-edge-spike).
-Take its entry from briefs/changelog-queue/ when the branch is merged; delete
-this comment. -->
+
+One published spike lies on an edge: in the axon geometry tables, the spike of
+"diameter 0.8 µm" starts at almost the same moment in the AIS and at a node,
+and on some computers the node is first, so 35% reads 37% and 24% reads 25%
+in four places. The printed numbers stay, with a note under each of the three
+tables; the nightly check accepts either set as a whole (#318).
 
 ### Added
 
-- A website, built with Sphinx from `docs/`: the quickstart, PYTHON.md, the
-  migration guide, the changelog, CONTRIBUTING and an API reference taken from
-  the docstrings. It is built on pull requests and on a tag, and published to
-  GitHub Pages only when the repository variable `PUBLISH_DOCS` is `true`
-  (#324).
+- A website, built with Sphinx from `docs/`: the quickstart, the eight pages
+  that were PYTHON.md, the migration guide, the changelog, CONTRIBUTING and an
+  API reference taken from the docstrings. It is built on pull requests and on
+  a tag, and published to GitHub Pages only when the repository variable
+  `PUBLISH_DOCS` is `true` (#324).
 - The [migration guide](docs/migration-2.0.md) lists every change that 1.x
   code needs for 2.0 (#321, #322, #323), with the calls before and after and
   the numbers that change. The error for a removed name points to it.
@@ -134,7 +141,7 @@ this comment. -->
   is marked as a pre-release. Uploads to PyPI are prepared, in two jobs that
   each wait for the maintainer's approval. They stay off until the repository
   variable `PUBLISH_PYPI` is `true` (#320).
-- `scripts/check_published.py`, run nightly, checks PYTHON.md's tables against
+- `scripts/check_published.py`, run nightly, checks the published tables against
   a native run of the scripts behind them (#318, #28).
 
 ### Changed
@@ -188,9 +195,9 @@ this comment. -->
   refused (#322).
 - The scripts no longer take `--mode`; they run in native mode. No published
   number changes (#321).
-- PYTHON.md's sections "Fast mode" and "Native mode" are now "The Rust
-  right-hand sides" and "The BDF integrator in Rust"; "Modes of 1.x" says what
-  `exact`, `fast` and `native` were (#324).
+- The sections "Fast mode" and "Native mode" are now "The Rust right-hand
+  sides" and "The BDF integrator in Rust" ([the Rust engine](docs/rust.md));
+  "Modes of 1.x" says what `exact`, `fast` and `native` were (#324).
 - PYTHON.md's text is now eight pages of the website (`docs/port.md`,
   `models.md`, `rust.md`, `validation.md`, `literature.md`,
   `spike-and-resonance.md`, `events.md`, `geometry.md`), moved without a change
