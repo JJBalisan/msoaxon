@@ -250,4 +250,9 @@ def test_a_float32_grid_does_not_run_past_the_run():
     grid = measure.soma_voltage(t, x, 0.0, *np.float32([5.0, 5.2, 0.01]))
     assert len(grid.t) == 20
     assert grid.t.dtype == np.float64
-    assert abs(grid.t[-1] - 5.19) < 1e-5
+    assert abs(grid.t[-1] - 5.19) < 1e-9
+    t = np.array([0.0, 0.99])
+    x = np.zeros((2, 1))
+    for end in (1, np.float32(1.0), np.array(1.0)):
+        grid = measure.soma_voltage(t, x, 0.0, 0, end, np.float32(0.01))
+        assert len(grid.t) == 100
