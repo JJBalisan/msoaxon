@@ -1032,6 +1032,7 @@ def get_params(
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
+    _checks.check_flags(klt_to_m=klt_to_m, soma_klt_to_m=soma_klt_to_m)
     _check_knobs(
         gC,
         couple12,

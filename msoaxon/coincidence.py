@@ -2677,9 +2677,15 @@ def itd_tuning(
         centre and centroid).
 
     Raises:
-        ValueError: If itds is empty or falls anywhere; see also
-            bilateral_spike_probability().
+        ValueError: If itds is empty or falls anywhere, or repeats is
+            given and is not 1; see also bilateral_spike_probability().
     """
+    if kw.get("repeats", 1) != 1:
+        raise ValueError(
+            f"itd_tuning gives one sweep, not repeats={kw['repeats']!r}: it "
+            "would pay for them all and return the first. Use "
+            "bilateral_spike_probability for separate repeats"
+        )
     resolved = models._enter(
         cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
     )

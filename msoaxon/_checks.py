@@ -99,6 +99,19 @@ def check_number(**values: Any) -> None:
             ) from None
 
 
+def check_flags(**values: Any) -> None:
+    """Raises ValueError unless every value is a bool (NumPy's too).
+
+    Python's truth test takes the text "False", NaN and None as it finds
+    them, and a flag read so swaps a channel without a sign of it. A 0-d
+    array holding one is that bool.
+    """
+    for name, value in values.items():
+        held = scalar(value)
+        if not isinstance(held, bool | np.bool_):
+            raise ValueError(f"{name} must be True or False, got {value!r}")
+
+
 def check_finite(**values: float | None) -> None:
     """Raises ValueError unless every value is finite (None is skipped).
 
