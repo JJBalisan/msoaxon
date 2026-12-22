@@ -163,3 +163,19 @@ def test_the_programs_that_build_a_release_have_a_version():
     assert re.search(r"^hatchling==\S+ ", pinned, re.M)
     assert len(re.findall(r"manylinux2014_\w+@sha256:[0-9a-f]{64}'", text)) == 2
     assert "uv build --sdist" not in text  # without the constraints
+
+
+def test_a_tag_must_be_on_main():
+    found = steps("wheels.yml", "release")
+    check = place(found, "merge-base --is-ancestor", "origin/main")
+    assert place(found, "actions/checkout", "fetch-depth: 0") < check
+    assert check < place(found, "gh release upload")
+    text = (WORKFLOWS / "wheels.yml").read_text(encoding="utf-8")
+    assert "needs: [build, macos, sdist, release]" in text
+
+
+def test_a_release_candidate_does_not_publish_the_website():
+    text = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
+    for sign in ("a", "b", "rc"):
+        # the step that packs the site, and the job that publishes it
+        assert text.count(f"!contains(github.ref_name, '{sign}')") == 2

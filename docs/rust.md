@@ -144,6 +144,21 @@ lag behind an upload for some minutes. A retry in that time may offer a file
 that is there already; PyPI refuses it, the job fails and nothing is harmed:
 wait 15 minutes and re-run the failed jobs again.
 
+A `v*` tag releases nothing unless its commit is on `main`.
+
+**The website (prepared, not yet enabled).** `docs.yml` publishes the pages on
+GitHub Pages, for a `v*` tag that is a release (not for a release candidate) or by
+hand on `main`, once the repository variable `PUBLISH_DOCS` is `true`. Before
+that is set, the owner creates the environment, since GitHub creates a missing
+one *without* protection:
+
+1. Settings > Environments > New environment: `github-pages`. Required
+   reviewers: the owner. Deployment branches and tags: Selected, with the
+   branch `main` and the tag rule `v*`.
+2. Settings > Pages > Source: GitHub Actions. Then look at the environment
+   again: its reviewer must still be there.
+3. `gh variable set PUBLISH_DOCS --body true`.
+
 **Modes of 1.x.** Up to 1.x msoaxon had three modes: `"exact"`, the numpy
 equations under scipy's BDF; `"fast"`, the Rust port under scipy's BDF; and
 `"native"`, the default, the Rust equations under the Rust integrator below.
