@@ -12,6 +12,11 @@ where this page says otherwise ("Numbers that change", at the end). Compare
 the two with the same versions of numpy and scipy: another version of those can
 change the last few digits by itself.
 
+**If you ran 1.x without `msoaxon-fast`** (a plain `uv sync`; it then warned
+that it ran `mode="exact"`), all your numbers were exact-mode numbers, though
+your code never said so. They all change a little, as the first four rows of
+"Numbers that change" show: most in the fifth to seventh digit.
+
 **Read "Membranes" first.** One change there gives no error: code that passes
 `mem.morph` still runs, but on the plain cell, without the membrane's settings.
 
@@ -24,6 +29,9 @@ change the last few digits by itself.
 | package `msoaxon-fast`, module `msoaxon_fast` | package `msoaxon-core`, module `msoaxon_core` |
 | a wheel installed by hand: `msoaxon_fast-1.14.0-...whl` | `uv pip uninstall msoaxon-fast`, then install the `msoaxon_core` wheel of the same release as msoaxon (another version fails at import) |
 | numpy, scipy, matplotlib, threadpoolctl at any version | at least numpy 2.0.0, scipy 1.13.0, matplotlib 3.9.0 and threadpoolctl 3.1.0 |
+
+Never run `pip install msoaxon-fast`: this project has not put that name on
+PyPI and never will, so whatever is there is somebody else's code.
 
 ## Modes
 
@@ -68,6 +76,10 @@ two-compartment one. `node` is where the spike is detected. A cell keeps its
 own copy of its settings: a list or array among `params` or `membrane` (such as
 `ih_tau_fit`) becomes a tuple, and a dict, a set, a
 masked value or an object of your own class there is a `ValueError`.
+
+A function that takes a cell takes all else by keyword now, but for the one or
+two arguments that every call needs (a delay, a frequency, a current): each table
+shows which.
 
 | 1.x | 2.0 |
 |---|---|
@@ -215,7 +227,8 @@ too, and the error for them says so:
 - `multi.axial_current`, `multi.external_current`, `multi.bilateral_current`,
   `multi.events_current` and `two.event_currents`: nothing replaces them. The
   compiled package `msoaxon-core` computes these currents inside a run;
-- `multi.Applied` and `multi.warn_if_unknown`: see "Membranes".
+- `multi.Applied` and `multi.warn_if_unknown`, and the fields `key` and
+  `morph_key` of a membrane and `applied` of a morphology: see "Membranes".
 
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
@@ -402,7 +415,8 @@ number:
   end between two points to the nearer one, up to 5 µs after `t_end`. Ends on
   the grid, which every published number uses, keep their table to the bit.
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
-  always differed from those a little.
+  always differed from those a little. 1.x ran exact mode by itself where
+  `msoaxon-fast` was not installed.
 - Settings given as `np.float32`, `np.float16` or a small integer type: a
   `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
   computed in double now, as a membrane's were. 1.x computed them in their own

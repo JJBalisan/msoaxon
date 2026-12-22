@@ -16,11 +16,16 @@ uv sync                        # fetches Python and all packages, compiles
 uv run docs/quickstart.py      # runs all the code on this page
 ```
 
+On Windows, Rust also needs Microsoft's C++ build tools (several GB); its
+installer offers them. To install without Rust, use a release and its prebuilt
+wheel: [The Rust engine](rust.md), "Without cargo".
+
 The third line compiles for a few minutes, once. The last line takes a few
 seconds.
 
 The sections below explain that code step by step. To try your own changes, copy
-`docs/quickstart.py`, edit the copy and start it with `uv run`.
+`docs/quickstart.py`, edit the copy and start it with `uv run`. In the file the
+code stands under `def main():`; the last section says why.
 
 ## One spike
 
@@ -125,10 +130,40 @@ resting voltage at -68 mV. Without it, a change of the channels can also move th
 resting voltage (here to about -66 mV), and then you would see two effects at
 once.
 
+## Many runs at once
+
+Some functions use all the processor cores of your computer, such as
+`coincident_threshold_curve`, `spike_probability`, the resonance scans and
+`msoaxon.batch`. They start more Python processes, and each of those loads your
+script again. So a script that calls one must have this form, with all its code
+but the imports in `main`:
+
+```python
+from msoaxon import Multi, coincidence
+
+
+def main():
+    curve = coincidence.coincident_threshold_curve(Multi(), [0.0, 0.1, 0.2])
+    print(curve.round(1))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```text
+[48.  49.4 54.2]
+```
+
+Without the last two lines every new process would start the calculation anew.
+Python stops that with a long error, which ends in `BrokenProcessPool`.
+
 ## Where to go next
 
 - `help(coincidence.coincident_threshold)` in Python explains a function; it works
   for every function. `uv run python` starts Python.
+- The [API reference](api.md) lists every function with its arguments and units.
+  [Events](events.md) shows how to drive the cell with your own synaptic input.
 - [The models](models.md) describes the model and every setting, and
   [Comparison with the literature](literature.md) how the
   results compare with experiments.

@@ -112,6 +112,12 @@ named below links to it.
 | [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | Threshold graphs, via [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `scripts/making_threshold_graphs.py` |
 | [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see [Validation](https://github.com/JJBalisan/msoaxon/blob/main/docs/validation.md)) |
 
+## How to cite
+
+[CITATION.cff](https://github.com/JJBalisan/msoaxon/blob/main/CITATION.cff) has
+the reference; on GitHub, "Cite this repository" gives it as BibTeX or text.
+Name the version you used (`msoaxon.__version__`) too.
+
 ## Contributing
 
 Questions, error reports and small fixes are welcome:

@@ -75,7 +75,7 @@ max-statements = 50      # ~ pyguide 3.18 "about 40 lines"
 "msoaxon/measure.py" = ["N803", "E741"]
 "msoaxon/coincidence.py" = ["N803", "E741"]
 "msoaxon/plotting.py" = ["N803", "N806"]
-"docs/quickstart.py" = ["T20"]  # an example for users: it prints
+"docs/quickstart.py" = ["ANN201", "D103", "T20"]  # an example for users
 # The Sphinx setup (#324): its functions are hooks Sphinx calls, untyped as in
 # its own documentation, and the extension imports Sphinx and docutils only
 # when Sphinx loads it, so that the tests can use it without them.

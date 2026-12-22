@@ -7,6 +7,7 @@ import json
 import math
 import pathlib
 import runpy
+import shutil
 import subprocess
 import sys
 
@@ -887,6 +888,36 @@ def test_save_writes_the_replot_json(tmp_path):
     again = plotting.load(tmp_path / "f.json")
     assert math.isnan(again.pop("nan"))
     assert {k: v for k, v in d.items() if k != "nan"} == again
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("theirs", [True, False], ids=["theirs", "ours"])
+def test_version_is_not_that_of_a_project_around_msoaxon(
+    tmp_path, monkeypatch, theirs
+):
+    # an installed msoaxon lies in the .venv of a user's own repository
+    inside = ".venv/Lib/site-packages" if theirs else "."
+    package = tmp_path / inside / "msoaxon"
+    package.mkdir(parents=True)
+    name = "theirs" if theirs else "msoaxon"
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n')
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for command in (
+        ["init", "-q"],
+        ["add", "pyproject.toml"],
+        [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+        [*who, "tag", "--no-sign", "v9.9.9"],
+    ):
+        subprocess.run(
+            [shutil.which("git"), *command], cwd=tmp_path, check=True
+        )
+    monkeypatch.setattr(plotting, "__file__", str(package / "plotting.py"))
+    plotting.version.cache_clear()
+    try:
+        own = f"msoaxon {msoaxon.__version__}"
+        assert plotting.version() == (own if theirs else "v9.9.9")
+    finally:
+        plotting.version.cache_clear()
 
 
 def test_version_falls_back_without_git(monkeypatch):

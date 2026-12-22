@@ -15,6 +15,7 @@ import sys
 import textwrap
 import traceback
 import typing
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 import pytest
@@ -684,6 +685,43 @@ def test_a_refused_import_in_a_worker_is_reported_once_per_worker(
     if method == "fork":
         assert "START forkserver" in done.stdout
     assert done.stderr.count(MESSAGE) == 1, done.stderr
+
+
+def _die(_task):
+    os._exit(3)
+
+
+def test_a_worker_that_dies_later_is_not_blamed_on_the_script():
+    with _parallel.process_pool(1) as pool:
+        for _ in range(3):  # the pool stays broken, and so does the reason
+            with pytest.raises(BrokenProcessPool) as error:
+                _parallel.map_tasks(_die, [1, 2], executor=pool)
+            assert "could start" not in str(error.value)
+
+
+def _lose_connection(_task):
+    raise ConnectionResetError("the task's own")
+
+
+def test_a_tasks_own_connection_error_stays():
+    with pytest.raises(ConnectionResetError, match="the task's own"):
+        _parallel.map_tasks(_lose_connection, [1, 2], workers=2)
+
+
+@pytest.mark.parametrize(
+    "cause", [BrokenProcessPool, ConnectionResetError, EOFError]
+)
+def test_no_worker_at_all_names_the_usual_cause(monkeypatch, cause):
+    # ConnectionResetError, EOFError: the forkserver died (Python 3.14)
+    def fail(*args, **kwargs):
+        raise cause("why")
+
+    with _parallel.process_pool(1) as pool:
+        monkeypatch.setattr(pool, "map", fail)
+        for _ in range(2):
+            with pytest.raises(BrokenProcessPool, match="usual cause") as e:
+                _parallel.map_tasks(abs, [1, 2], executor=pool)
+            assert type(e.value.__cause__) is cause
 
 
 def test_the_preload_is_msoaxon_modules_that_import_cleanly():

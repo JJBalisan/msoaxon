@@ -5,26 +5,32 @@ import matplotlib.pyplot as plt
 import msoaxon
 from msoaxon import Multi, coincidence, multi, somatic
 
-cell = Multi()
-t, x = msoaxon.run(cell, "step", start=5, stop=10, amp=4000, t_end=15)
-soma = x[:, 0]  # compartment 1
-axon = x[:, 2]  # compartment 3, in the axon initial segment
-print(f"peak: soma {soma.max():.1f} mV, axon {axon.max():.1f} mV")
 
-plt.plot(t, soma, label="soma")
-plt.plot(t, axon, label="axon initial segment")
-plt.xlabel("time [ms]")
-plt.ylabel("voltage [mV]")
-plt.legend()
-plt.savefig("first_spike.png")
+def main():
+    cell = Multi()
+    t, x = msoaxon.run(cell, "step", start=5, stop=10, amp=4000, t_end=15)
+    soma = x[:, 0]  # compartment 1
+    axon = x[:, 2]  # compartment 3, in the axon initial segment
+    print(f"peak: soma {soma.max():.1f} mV, axon {axon.max():.1f} mV")
 
-print(f"rheobase: {somatic.rheobase_current(cell):.0f} pA")
-for delay in (0.0, 0.1, 0.2):
-    g = coincidence.coincident_threshold(cell, delay)
-    print(f"two EPSGs {delay} ms apart: {g:.1f} nS each")
+    plt.plot(t, soma, label="soma")
+    plt.plot(t, axon, label="axon initial segment")
+    plt.xlabel("time [ms]")
+    plt.ylabel("voltage [mV]")
+    plt.legend()
+    plt.savefig("first_spike.png")
 
-changed = Multi(
-    morph=multi.with_axon(ais_length=30),
-    membrane={"soma_klt_scale": 0.5, "rebalance_rest": True},
-)
-print(f"rheobase, changed cell: {somatic.rheobase_current(changed):.0f} pA")
+    print(f"rheobase: {somatic.rheobase_current(cell):.0f} pA")
+    for delay in (0.0, 0.1, 0.2):
+        g = coincidence.coincident_threshold(cell, delay)
+        print(f"two EPSGs {delay} ms apart: {g:.1f} nS each")
+
+    changed = Multi(
+        morph=multi.with_axon(ais_length=30),
+        membrane={"soma_klt_scale": 0.5, "rebalance_rest": True},
+    )
+    print(f"rheobase, changed cell: {somatic.rheobase_current(changed):.0f} pA")
+
+
+if __name__ == "__main__":
+    main()

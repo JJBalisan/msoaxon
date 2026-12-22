@@ -280,6 +280,10 @@ class _Bundle:
         """Takes read-only copies of the arrays."""
         _freeze(self)
 
+    def __getattr__(self, name: str) -> Any:
+        """Says what became of a field 1.x had (msoaxon._removed)."""
+        _removed.field(self, name)
+
     def __getstate__(self) -> Any:
         """Returns what a copy or a pickle keeps: not _contents' result."""
         state = super().__getstate__()
