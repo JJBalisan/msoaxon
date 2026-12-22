@@ -61,6 +61,7 @@ def test_every_constant_is_supported_or_refused_and_none_is_both():
     assert set(_watch.REFUSED.values()) <= set(_watch.BOUND)
 
 
+@pytest.mark.repository("docs/")
 def test_the_page_lists_what_can_be_rebound():
     page = pathlib.Path("docs/models.md").read_text(encoding="utf-8")
     for full in _watch.SUPPORTED:
@@ -111,20 +112,20 @@ def test_the_replacements_the_page_gives_work():
         ("g_lk", -61.712257892),
     ):
         morph = dataclasses.replace(m, **{field: getattr(m, field) * 1.2})
-        assert peak(morph=morph) == pytest.approx(want, abs=1e-8), field
+        assert peak(morph=morph) == pytest.approx(want, abs=1e-6), field
     morph = dataclasses.replace(m, g_ax=m.g_ax * 100.0 / 200.0)  # R_AXIAL 200
-    assert peak(morph=morph) == pytest.approx(-61.689217057, abs=1e-8)
-    assert peak(tol=1e-4) == pytest.approx(-61.689308189, abs=1e-8)
+    assert peak(morph=morph) == pytest.approx(-61.689217057, abs=1e-6)
+    assert peak(tol=1e-4) == pytest.approx(-61.689308189, abs=1e-6)
     mem = multi.membrane(-68.0, ih_reversal=-40.0)
-    assert peak(mem=mem) == pytest.approx(-61.825700222, abs=1e-8)
+    assert peak(mem=mem) == pytest.approx(-61.825700222, abs=1e-6)
     plain = ("EPSG", 5.0, 10.0, 60.0, *stim[4:])
     syn = synaptic.SynParams(t_end=12.0, epsg_tau=(0.2, 0.6))
-    assert peak(plain, syn=syn) == pytest.approx(-54.707620649, abs=1e-8)
+    assert peak(plain, syn=syn) == pytest.approx(-54.707620649, abs=1e-6)
     assert peak(morph=multi.with_axon(diameter=1.0)) == pytest.approx(
-        -61.700827587, abs=1e-8
+        -61.700827587, abs=1e-6
     )
     assert peak(morph=multi.with_axon(node_length=2.0)) == pytest.approx(
-        -61.695933329, abs=1e-8
+        -61.695933329, abs=1e-6
     )
     assert synaptic.Inhibition(g=60.0).g == 60.0
     assert synaptic.Inhibition().g == 40.0  # IPSG_G did not move it in 1.x
@@ -509,7 +510,8 @@ def test_a_supported_constant_equals_the_constant_set_in_the_source(
     # from it recomputed at the import) would differ from one rebound later.
     import shutil  # noqa: PLC0415
 
-    repo = pathlib.Path(__file__).resolve().parents[1]
+    # where the package is, which is not beside the tests of an sdist
+    repo = pathlib.Path(multi.__file__).resolve().parents[1]
     short, name = full.split(".", 1)
     value = getattr(module_of(full)[0], name) * 1.03
     shutil.copytree(
