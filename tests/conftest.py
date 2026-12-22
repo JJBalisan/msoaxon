@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import _solve
+from msoaxon import _solve, _watch
 
 if sys.platform == "win32":
     import winreg
@@ -133,3 +133,11 @@ def load_script():
         return module
 
     return load
+
+
+@pytest.fixture
+def unlocked():
+    """Lets a test set a constant that msoaxon refuses (set up before and
+    torn down after the monkeypatch that sets it)."""
+    with _watch.unlocked():
+        yield

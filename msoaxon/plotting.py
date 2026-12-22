@@ -968,8 +968,16 @@ def threshold_residual(
 
     Returns:
         (two - multi) / multi in percent, per point.
+
+    Raises:
+        ValueError: If the two do not have one shape (NumPy would repeat a
+            single value across the longer one).
     """
     m, t = np.asarray(multi, dtype=float), np.asarray(two, dtype=float)
+    if m.shape != t.shape:
+        raise ValueError(
+            f"multi and two must have one shape, got {m.shape} and {t.shape}"
+        )
     r = (t - m) / m * 100
     if ceiling is not None:
         r[ceiling_mask(m, ceiling) | ceiling_mask(t, ceiling)] = np.nan

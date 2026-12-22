@@ -177,9 +177,10 @@ def spike_sites(
 
     Raises:
         ValueError: If no compartment has a label in `labels`, or
-            `reference` is out of range or not a whole number, rise or
-            lead is nan, t is empty or falls anywhere, or x is not one
-            row per time with a column for each compartment of morph. Also
+            `reference` is out of range or not a whole number, rise is
+            nan, lead is nan or negative, t is empty or falls anywhere, or
+            x is not one row per time with a column for each compartment
+            of morph. Also
             if a voltage that a slope is read from is not finite. The rest
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
@@ -189,6 +190,7 @@ def spike_sites(
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
+    _checks.check_not_negative(lead=lead)  # else a window may be backwards
     if reference is not None:
         reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)

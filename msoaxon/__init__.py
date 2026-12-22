@@ -20,7 +20,7 @@ cells.
 
 from typing import NoReturn as _NoReturn
 
-from msoaxon import _removed
+from msoaxon import _removed, _watch
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
@@ -37,6 +37,8 @@ from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
 from msoaxon.synaptic import Event, SynParams
 from msoaxon.two import two_cpt
+
+_watch.seal()  # what is set on a watched module from here is a change
 
 __all__ = [
     "Event",

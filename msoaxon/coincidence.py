@@ -56,6 +56,7 @@ from msoaxon import (
     _parallel,
     _removed,
     _solve,
+    _watch,
     measure,
     models,
     multi,
@@ -690,8 +691,17 @@ def _half_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
     margin: float,
+    zero_based: bool = True,
 ) -> float:
-    """threshold_curve_width's body."""
+    """threshold_curve_width's body.
+
+    zero_based: Whether to refuse a curve that does not start at delay 0 or
+    has a finite negative threshold, as threshold_curve_width does. The width
+    is twice the crossing delay of the first threshold's level, so a curve
+    that starts later gives the width of another curve, and a negative
+    threshold has no meaning; nan (nothing found) and inf pass. The tests
+    of the Rust arithmetic against NumPy's pass False.
+    """
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -700,6 +710,14 @@ def _half_width(
         _checks.whole_array(delays),
         _checks.whole_array(thresholds),
     )
+    if zero_based:
+        if delays.ndim == 1 and delays[0] != 0:
+            raise ValueError(
+                f"delays must start at 0, got {float(delays[0])!r}: the "
+                "first threshold is the coincident one"
+            )
+        if (np.isfinite(thresholds) & (thresholds < 0)).any():
+            raise ValueError("thresholds must not be negative")
     # In Rust (the same arithmetic, so the same width to the bit), but for
     # what it does not take: arrays of more dimensions, and a float32 margin,
     # for which numpy rounds 1 + margin in its own type.
@@ -913,6 +931,11 @@ def _best_delay(
     _checks.check_finite(span=span)
     _checks.check_not_negative(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
+    if 0 < span < delay_tol:  # the search then ends where it starts
+        raise ValueError(
+            f"delay_tol must not be above span, got delay_tol={delay_tol!r} "
+            f"and span={span!r}"
+        )
     _bisect.check_positive("rel_tol", rel_tol)
     source = _source(events)
     _check_source(source)
@@ -1219,6 +1242,7 @@ def _probability_trials(
         input_node=input_node,
         input_node2=input_node2,
     )
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     draws = []
     for d in delays:
@@ -1258,6 +1282,7 @@ def _probability_events(
 
     `site` and `epsg_tau`: see _trial_spikes.
     """
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     trials = []
     for d in delays:
@@ -1347,6 +1372,7 @@ def _height_key(
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
         tuple(_fast._gating().items()),  # multi's and constants' own (#321)
+        _watch.key(),  # every other constant: the height is of that model (C2)
     )
 
 
@@ -1480,6 +1506,7 @@ def _bilateral_probability(
     n_trials = _checks.count("n_trials", n_trials)
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = []
@@ -1857,8 +1884,10 @@ def threshold_curve_width(
     Raises:
         ValueError: If margin is not >= 0 (a level below the coincident
             threshold has no crossing on the rising curve), a delay is
-            not finite, delays is empty or falls anywhere, or thresholds
-            is not one value per delay. Thresholds and margin may be inf.
+            not finite, delays is empty, falls anywhere or does not start
+            at 0, or thresholds is not one value per delay or has a
+            negative one. Thresholds and margin may be inf, and a
+            threshold nan (a delay where nothing was found).
     """
     _checks.check_environment()
     return _half_width(delays, thresholds, margin)
@@ -2675,9 +2704,15 @@ def itd_tuning(
         centre and centroid).
 
     Raises:
-        ValueError: If itds is empty or falls anywhere; see also
-            bilateral_spike_probability().
+        ValueError: If itds is empty or falls anywhere, or repeats is
+            given and is not 1; see also bilateral_spike_probability().
     """
+    if kw.get("repeats", 1) != 1:
+        raise ValueError(
+            f"itd_tuning gives one sweep, not repeats={kw['repeats']!r}: it "
+            "would pay for them all and return the first. Use "
+            "bilateral_spike_probability for separate repeats"
+        )
     resolved = models._enter(
         cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
     )

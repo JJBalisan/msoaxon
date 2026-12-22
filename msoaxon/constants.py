@@ -7,9 +7,11 @@ from data/coupling.json (extracted from Coupling.mat).
 All arrays are 0-indexed numpy arrays of length N_CPT. Compartment k in the
 MATLAB code (1-indexed) is index k-1 here.
 
-Its constants (the names in capitals) may be rebound between runs, as in
-`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
-on in another thread. A container in one must not be changed in place, and
+Some of its constants (the names in capitals) may be rebound between runs, as
+in `multi.V_NA = 74.0`, and the runs, the workers and the caches follow (#321);
+not while a run is going on in another thread. The others are refused with an
+error that says why. docs/models.md lists both (_watch.SUPPORTED and
+_watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m
@@ -240,24 +242,29 @@ def _floats(values: Iterable[Any]) -> tuple[float, ...]:
     return tuple(map(float, values))
 
 
-def h_reversal(ih_reversal: float) -> float | None:
+def h_reversal(
+    ih_reversal: float, e_k: float = -90.0, e_na: float = 69.0
+) -> float | None:
     """Checks ih_reversal of membrane() and get_params (#248).
 
     Args:
         ih_reversal: The h reversal potential [mV].
+        e_k: The K reversal potential it must be above [mV]: membrane() gives
+            the multi module's V_K of now.
+        e_na: The Na reversal potential it must be below [mV]: V_NA of now.
 
     Returns:
         It as a float, or None if it is the default, E_H.
 
     Raises:
-        ValueError: If it is not a number between E_K (-90 mV) and E_Na
-            (69 mV): h is a mixed Na and K current.
+        ValueError: If it is not a number between E_K and E_Na (-90 and 69
+            mV unless given others): h is a mixed Na and K current.
     """
     _checks.check_number(ih_reversal=ih_reversal)
-    if not -90.0 < ih_reversal < 69.0:
+    if not e_k < ih_reversal < e_na:
         raise ValueError(
-            "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
-            f"{ih_reversal}"
+            f"ih_reversal must be between E_K ({e_k:g} mV) and E_Na "
+            f"({e_na:g} mV), got {ih_reversal}"
         )
     return None if ih_reversal == E_H else float(ih_reversal)
 

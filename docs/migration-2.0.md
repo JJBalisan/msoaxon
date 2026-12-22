@@ -115,10 +115,87 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+## Constants that a script sets
+
+1.x let a script rebind any module constant (`constants.G_NA = ...`). Most of
+them changed the model in part only: the import had copied the value into a
+default argument, a preset or a derived array, a worker process read the
+defaults again, and a pool of your own ignored the change. In 2.0 a constant is
+either followed completely or refused with an `AttributeError` that names what
+to use. Setting the very same object is still allowed.
+
+**Still work, and are followed everywhere** (one process, `batch`,
+`map_tasks`, a `process_pool()` that you use with `submit` or `map`): the
+reversal potentials `multi.V_NA`, `V_K` and `V_H`, and the Q10 factors
+`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. A membrane that you built before
+changing a reversal potential is refused by `mso_axon(mem=...)`: build it again.
+
+**Refused**, with the replacement. Each line ran in 1.14.0 (the constant set,
+then the fresh builder `multi.with_axon()`, since `multi.LUMPED` was built at the
+import) and in 2.0 with the replacement (`multi.mso_axon("step", 5, 8, 1500,
+3, "active-full", 12, -68, 1, ...)`, the peak of the soma and a digest of the
+whole trace). Same bits means the traces are equal to the last bit:
+
+| 1.x script | 2.0 | 1.14.0 and 2.0 |
+|---|---|---|
+| `constants.G_NA = constants.G_NA * 1.2` (also `G_KLT`, `G_KHT`, `G_H`, `G_LK`; the arrays are read-only, so `G_NA[0] *= 1.2` was an error) | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_na=m.g_na * 1.2))`, with `g_klt`, `g_kht`, `g_h`, `g_lk`. The default `Multi()` did not follow it in 1.x either | same bits for all five (soma peak -61.5815, -62.4730, -61.6968, -61.6658 and -61.7123 mV) |
+| `multi.R_AXIAL = 200.0` | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_ax=m.g_ax * 100.0 / 200.0))`. For the dendrites, `multi.with_dendrites(dendrite_ra=...)` | same bits (-61.6892 mV) |
+| `multi.RTOL = multi.ATOL = 1e-4` | `Multi(tol=1e-4)` or the call's `tol=`. It sets both tolerances; one alone has no argument | same bits (-61.6893 mV) |
+| `constants.E_H = -40.0` | no effect in 1.x either (`multi.V_H` was the live one). `Multi(membrane={"ih_reversal": -40.0})`, or `multi.V_H = -40.0`, which still works | 1.x: no change (-61.6929 mV). 2.0: -61.8257 mV, which 1.14.0 gives for `V_H = -40.0` with `membrane=` |
+| `synaptic.EPSG_TAU = (0.2, 0.6)` | `synaptic.SynParams(t_end=12, epsg_tau=(0.2, 0.6))` or `synaptic.Event(t, tau=(0.2, 0.6))` | **not the same**: 1.x applied it in part (peak -57.83 mV), 2.0 applies it all (-54.71 mV) |
+| `synaptic.IPSG_G = 60.0` (and `IPSG_TAU`, `IPSG_E_REV`) | `synaptic.Inhibition(g=60.0, tau=..., e_rev=...)` | 1.x: `Inhibition().g` stayed 40; 2.0: 60 |
+| `multi._AXON_DIAM = 1.0`, `_NODE_LEN`, `_INTERNODE_LEN`, `_AIS_LEN`, `_MYELIN_CM` | `multi.with_axon(diameter=1.0, node_length=2.0, internode_length=120.0, ais_length=40.0, myelin_cap=0.02)` | **not the same**: 1.x changed `_AXON_DIAM` in part (-61.6929 mV, the baseline's -61.6929 to 4 digits) and the others not at all; 2.0 applies them (-61.7008 mV for the diameter, -61.6959 mV for `node_length=2.0`) |
+| `two.R1_DEFAULT`, `two.NA_VHALF` | `Two(params={"r1": 3.0})`, `Two(params={"soma_na_vhalf": -60.0, "axon_na_vhalf": -60.0})` | not compared with 1.14.0 |
+
+**No replacement argument** (and so none to use; the constants stay as they
+are): the soma's area, length and cross-section (`constants.SA`, `L`, `L_CM`,
+`SA_CM`, `XA`, `XA_CM`, `R_CYL`) go together into the axial coupling.
+`dataclasses.replace(m, sa=...)` changes the membrane area only: for 20% more
+soma area it gives -62.697998 mV, and 1.14.0 with `constants.SA` set gives
+-62.697996 mV, with a first axial link that is 0.08% different, so it is not the
+same model; `constants.V_REST_REF`; `synaptic.T0`, `EPSG_NORM` and
+`EPSG_T_FLOOR`; `constants.NA_H_SLOPE` and the fractions and couplings of `Two`
+(`KLT_FRAC`, `H_FRAC`, `NA_FRAC`, `KHT_FRAC`, `AREA_RATIO`, `COUPLING1`,
+`COUPLING2`; `Two(params={"klt1": ...})` and the other fractions set one
+value, but not these arrays); the presets (pass your own dict); `multi.LUMPED` (give `morph=`);
+`multi.ACTIVE_GATES` (give `model_type=`); `two.MAX_STEP` on a `Two` cell
+(`two.two_cpt(max_step=...)` takes it); and the structure constants (`N_CPT`,
+`_PARENT`, ...), which are not settings.
+
+One difference that is not a constant: with no `membrane=` given, `multi.V_H =
+-40.0` changes the peak of the same step to -62.47 mV in 1.14.0 and to -61.83 mV
+in 2.0, which is what 1.14.0 gives when you give the cell a membrane; the 2.0
+default cell now follows `V_H` the same way as one with a membrane. The reason
+is that 1.14.0 with no membrane used the leak that the default morphology's
+arrays held from the import, made with the `V_H` of that time, while 2.0 sets
+the leak for the constants of the run, as 1.14.0 did for a cell with a membrane.
+
 In `msoaxon.batch`, a function of your own may return a named tuple with a field
 of one of the row's own names, such as `node`, `seed` or `error`. That field
 replaced the cell's `node` or the row's `seed`, or was lost. Now the row holds
 the whole tuple as `row["value"]`; rename the field to get a column for each.
+
+## Wrong input that now raises
+
+These calls gave a number without an error in 1.x and in the first 2.0
+builds; they now raise a `ValueError` that names the argument. `itd_tuning`
+takes `repeats=1` only (it returned the first repeat of several: use
+`bilateral_spike_probability` for separate repeats). `klt_to_m` and
+`soma_klt_to_m` must be `True` or `False` (a NumPy bool too), not a text, `nan`,
+`None` or a number. The spike counters in `spiking` need traces of one length,
+finite values and criterion, and the columns of the model, and they subtract in
+floating point. `initiation.spike_sites` takes a `lead` of 0 or more. A
+threshold curve for `threshold_curve_width` starts at delay 0 and has no
+negative threshold; `tuning_summary` takes probabilities in [0, 1].
+`measure.soma_voltage` refuses a grid outside the run's times (a run that
+stopped on a spike has no later voltage) and leaves `t1` out, as documented.
+`synaptic.interp_g`, `synaptic.event_currents` and `plotting.threshold_residual`
+need arrays of matching shape, increasing times, and one voltage per event.
+`passive_response` and `soma_impedance` refuse a test current whose response
+is below what the solver resolves (1e-9 mV and 1e-6 mV), and say what amp to
+use; below 1 pA `soma_impedance` also runs the membrane's drift without the
+sine and wants a response ten times it. A `delay_tol` above `span` in `lowest_threshold`, a negative seed and a
+negative `syn.t_end` also raise, naming the argument.
 
 ## Names that are gone
 
