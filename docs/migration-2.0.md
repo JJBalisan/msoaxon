@@ -25,6 +25,9 @@ change the last few digits by itself.
 | a wheel installed by hand: `msoaxon_fast-1.14.0-...whl` | `uv pip uninstall msoaxon-fast`, then install the `msoaxon_core` wheel of the same release as msoaxon (another version fails at import) |
 | numpy, scipy, matplotlib, threadpoolctl at any version | at least numpy 2.0.0, scipy 1.13.0, matplotlib 3.9.0 and threadpoolctl 3.1.0 |
 
+Never run `pip install msoaxon-fast`: this project has not put that name on
+PyPI and never will, so whatever is there is somebody else's code.
+
 ## Modes
 
 1.x had three ways to run a model: `"exact"` (numpy and scipy), `"fast"` and
