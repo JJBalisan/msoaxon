@@ -51,7 +51,7 @@ jobs:
                 dropped=$((dropped + 1))
                 # the jobs that make a coverage file, and the one they need
                 case "${name#tests / }" in
-                  "pytest (3.14)" | pytest-slow* | "pytest-fast (ubuntu-24.04,"* | changes) file=yes ;;
+                  "pytest (ubuntu-24.04, 3.14)" | pytest-slow* | changes) file=yes ;;
                 esac
                 continue
               fi

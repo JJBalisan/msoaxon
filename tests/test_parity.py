@@ -70,7 +70,7 @@ def check_provenance(prov, modes=("exact",)):
     A pull_request run checks out a merge ref, so the event must be
     workflow_dispatch and the ref main's, recorded in the `github` key.
     """
-    # P1 came from exact mode and comes from tests/reference from now on
+    # P1 comes from tests/reference, P2 to P4 from 1.x's exact mode
     assert prov["mode"] in modes
     assert prov["tree_clean"]
     assert prov["runner_image"]["ImageOS"] == "ubuntu24"
@@ -342,7 +342,7 @@ def test_fixtures_name_their_runner(fixtures):
     assert checks == ["P1", "P2", "P3", "P4"]
     assert sorted(fixtures["provenance"]) == checks
     for check in checks:
-        modes = ("exact", "reference") if check == "P1" else ("exact",)
+        modes = ("reference",) if check == "P1" else ("exact",)
         check_provenance(fixtures["provenance"][check], modes)
     assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
     assert len(fixtures["P4"]) == 28

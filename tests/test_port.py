@@ -1,6 +1,9 @@
 """Checks that need no MATLAB.
 
-Constants vs the stored .mat files, the rest state, and helpers.
+Constants vs the stored .mat files, the rest state, and helpers. The .mat
+files are the 2019 MATLAB code's data; they sit in tests/data/matlab/,
+unchanged. That code is at the tag v1.14.0: Constants.m writes Area.mat and
+Fractions.mat, and TwoCpt.m loads all three.
 """
 
 import pathlib
@@ -12,15 +15,14 @@ import pytest
 import msoaxon
 from msoaxon import constants as C, spiking
 
-REPO = pathlib.Path(__file__).resolve().parents[1]
+MATLAB_DATA = pathlib.Path(__file__).resolve().parent / "data" / "matlab"
 
 
 def _mat(name):
-    with h5py.File(REPO / name) as h:
+    with h5py.File(MATLAB_DATA / name) as h:
         return {k: np.asarray(h[k]).ravel() for k in h if not k.startswith("#")}
 
 
-@pytest.mark.repository("Area.mat")
 def test_area_matches_constants_m_output():
     m = _mat("Area.mat")
     for key, ours in [
@@ -36,7 +38,6 @@ def test_area_matches_constants_m_output():
         np.testing.assert_allclose(ours, m[key], rtol=1e-12, err_msg=key)
 
 
-@pytest.mark.repository("Fractions.mat")
 def test_fractions_match_constants_m_output():
     m = _mat("Fractions.mat")
     np.testing.assert_allclose(C.KLT_FRAC, m["KLT_frac"], rtol=1e-12)
@@ -44,7 +45,6 @@ def test_fractions_match_constants_m_output():
     np.testing.assert_allclose(C.NA_FRAC, m["Na_frac"], rtol=1e-12)
 
 
-@pytest.mark.repository("Coupling.mat")
 def test_coupling_matches_mat():
     m = _mat("Coupling.mat")
     np.testing.assert_array_equal(C.COUPLING1, m["coupling1"])

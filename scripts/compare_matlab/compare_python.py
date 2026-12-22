@@ -11,6 +11,9 @@ part, so a part that fails loses nothing else. Three cells are run: multi,
 two (as shipped) and two_compat, the 2-CPT cell with TwoCpt.m's own gKHT and
 solver tolerance,
 which separates a deliberate departure from the solver (see report.py).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

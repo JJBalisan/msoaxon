@@ -35,6 +35,9 @@ search).
 
 The bracket's upper end is 1e4 nS, with which no point fails. Node 3's point
 itself calibrates with 2e4 nS.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

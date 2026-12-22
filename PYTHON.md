@@ -3,8 +3,8 @@
 A numpy/scipy port of the MATLAB model comparison. The Python package is the
 reference: its results, pinned by `tests/test_golden.py` to the tolerance in
 "Agreement contract" below, are the ones the analyses below use. The `.m` files
-are the historical original it was ported from. They stay in the repo,
-untouched, but the Python no longer has to match them: where this page says
+are the historical original it was ported from. They stay at the tag
+`v1.14.0`, untouched, but the Python no longer has to match them: where this page says
 the port reproduces the MATLAB, that describes how it was built, not a promise
 for future changes.
 
@@ -33,15 +33,15 @@ new public function in those modules needs a row in its table.
 
 | MATLAB | Python |
 |---|---|
-| `Constants.m` → `Area.mat`, `Fractions.mat` | `msoaxon/constants.py` (computed on import) |
-| `Coupling.mat` | `msoaxon/data/coupling.json` |
-| `TwoCpt.m`, `TwoCptODE.m` | `msoaxon/two.py` → `two_cpt(...)` |
-| `msoAxon.m` | `msoaxon/multi.py` → `mso_axon(...)` |
-| `Synaptic.m` | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
-| `Spiking.m` | `msoaxon/spiking.py` |
-| `BinarySearch.m` | `msoaxon/threshold.py` → `halving_threshold(...)` |
-| `Graphing.m` | `msoaxon/plotting.py` → `graphing(graph, ...)` |
-| `Combine_all.m`, `Making_Threshold_graphs.m` | `scripts/` |
+| [`Constants.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m) → [`Area.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Area.mat), [`Fractions.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Fractions.mat) | `msoaxon/constants.py` (computed on import) |
+| [`Coupling.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Coupling.mat) | `msoaxon/data/coupling.json` |
+| [`TwoCpt.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m), [`TwoCptODE.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCptODE.m) | `msoaxon/two.py` → `two_cpt(...)` |
+| [`msoAxon.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m) | `msoaxon/multi.py` → `mso_axon(...)` |
+| [`Synaptic.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m) | `msoaxon/synaptic.py` (`SynParams` replaces the `Syn` struct) |
+| [`Spiking.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m) | `msoaxon/spiking.py` |
+| [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `msoaxon/threshold.py` → `halving_threshold(...)` |
+| [`Graphing.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m) | `msoaxon/plotting.py` → `graphing(graph, ...)` |
+| [`Combine_all.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m), [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | `scripts/` |
 
 `two_cpt` and `mso_axon` take the MATLAB argument order
 `(stimType, start, stop, I, node, type, tEnd, v0, inputNode, syn)`. `node` and
@@ -662,8 +662,8 @@ Installing both compiles the crate, for a platform without a wheel; it needs
 cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 `sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
 and runs msoaxon's tests from its unpacked package on 3.14.
-msoaxon's holds the package, `tests/` and `scripts/`, not the MATLAB files, the
-prototypes or the workflows. Tests marked `repository` need such files, or the
+msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
+read) and `scripts/`, not the prototypes or the workflows. Tests marked `repository` need such files, or the
 git history, and skip there. The same job builds msoaxon's own wheel from its
 source package. A `v*` tag attaches all eight files (the five wheels, the two
 source packages and that wheel) to the draft release of the tag
@@ -975,9 +975,9 @@ Python callable (row 10b, skipped).
 P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
-the committed `tests/parity_fixtures.json` (Q4). They were made by exact mode;
-from now on P1 comes from the model in `tests/reference`, which gives the same
-traces (`tests/test_golden.py`), and P2 to P4 stay as they are.
+the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in
+`tests/reference`, which gives the golden traces (`tests/test_golden.py`); P2 to
+P4 were made by 1.x's exact mode and stay as they are.
 `tests/test_parity.py` checks native against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
 the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
@@ -1040,7 +1040,7 @@ There is no MATLAB here, so nothing was compared run-for-run. What was checked:
   model's far axon (compartment 45) settles about 0.9 mV away from it, the soma under 0.3 mV. The same happens in MATLAB, since
   `msoAxon.m` starts from rounded gating values and doesn't subtract resting
   currents.
-- **EPSGpair thresholds vs `EPSGpair_Thresholds*.jpg`:** every plotted value is
+- **EPSGpair thresholds vs [`EPSGpair_Thresholds*.jpg`](https://github.com/JJBalisan/msoaxon/tree/v1.14.0):** every plotted value is
   a multiple of q = 150/128, i.e. raw output of the halving search. Re-running
   that grid (`--jpg-grid`, delays 0–0.6 ms, nodes 3 and 5, both models) matches
   20 of 28 values exactly. The other 8 are one possible output away (2q ≈ 2.3
@@ -1124,7 +1124,7 @@ reference these are history; they are not reverted.
   for a pair, a window or a rheobase).
   The stop is still there (`STOP_WHEN_SETTLED` in `msoaxon/_dispatch.py`), for
   `scripts/benchmark_search.py` to compare.
-- **`fitExp.m`** was not ported and won't be. It contains an unresolved merge
+- **[`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m)** was not ported and won't be. It contains an unresolved merge
   conflict and fits 301 samples against a 49-point x-axis, and with MATLAB
   compatibility no longer a goal nothing here needs the fit. The `.m` file stays
   as part of the historical record.

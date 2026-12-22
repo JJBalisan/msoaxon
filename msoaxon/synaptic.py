@@ -1,4 +1,8 @@
-"""Synaptic input conductance (port of Synaptic.m)."""
+"""Synaptic input conductance (port of Synaptic.m).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
+(the other MATLAB files: the same address with their name)
+"""
 
 import dataclasses
 import functools

@@ -6,6 +6,9 @@ from data/coupling.json (extracted from Coupling.mat).
 
 All arrays are 0-indexed numpy arrays of length N_CPT. Compartment k in the
 MATLAB code (1-indexed) is index k-1 here.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m
+(the other MATLAB files: the same address with their name)
 """
 
 import json

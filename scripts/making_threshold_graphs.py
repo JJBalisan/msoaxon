@@ -14,6 +14,9 @@ Each binary-search point runs about 8 simulations per model for EPSGpair
 (ceiling 150) and about 14 for ramp, ramp2 and sine (ceiling 15000), halving
 from the ceiling to a step of 1. Points run in parallel across all CPUs unless
 --workers says otherwise.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m
+(the other MATLAB files: the same address with their name)
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse

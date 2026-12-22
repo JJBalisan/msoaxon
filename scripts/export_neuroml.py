@@ -8,6 +8,9 @@ msoaxon.constants, whose own functions are traced into LEMS expressions.
 PYTHON.md, "NeuroML export", says how the models map onto NeuroML's types.
 
     uv run scripts/export_neuroml.py --out-dir neuroml
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
