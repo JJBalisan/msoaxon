@@ -297,7 +297,7 @@ def main() -> None:
     ap.add_argument(
         "--matlab-results",
         help="MATLAB's results part: its "
-        "noise trace and TwoCpt.m's gKHT (else PYTHON.md's)",
+        "noise trace and TwoCpt.m's gKHT (else docs/validation.md's)",
     )
     ap.add_argument("--round", type=int, default=1)
     a = ap.parse_args()

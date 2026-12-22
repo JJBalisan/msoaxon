@@ -35,8 +35,9 @@ CAUSES = (
     "No cause is given here: causes of differences are examined by hand "
     "from the raw files (the artifact). The candidates are the three known "
     "changes. (1) `gKHT`: TwoCpt.m's value against the one two.py computes "
-    "(PYTHON.md, Deliberate differences); the columns 'with TwoCpt.m's "
-    "gKHT' are msoaxon's 2-CPT with TwoCpt.m's value and tolerance. "
+    "(docs/validation.md, Deliberate differences); the columns "
+    "'with TwoCpt.m's gKHT' are msoaxon's 2-CPT with TwoCpt.m's value and "
+    "tolerance. "
     "(2) `location1` "
     "in BinarySearch.m's second loop, which leaves a 2-CPT threshold at 0 "
     "where the 45-CPT search ended at the maximum: a 0 in MATLAB's 2-CPT "
@@ -431,7 +432,9 @@ def voltage_section(D: dict, cj: dict) -> str:
             rows.append(
                 [label, k, *fmt(sm[0], ax[0], sm[1], ax[1]), *diffs, *twin]
             )
-    where = "MATLAB's Area.mat" if p["gkht_from_matlab"] else "PYTHON.md"
+    where = (
+        "MATLAB's Area.mat" if p["gkht_from_matlab"] else "docs/validation.md"
+    )
     return (
         "Peaks of the soma and axon voltage [mV]. A largest difference is "
         "over time, soma and axon, on both runs' own time points, "

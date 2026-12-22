@@ -1,11 +1,12 @@
-"""Checks PYTHON.md's tables against a fresh run of the crate.
+"""Checks the published tables against a fresh run of the crate.
 
     uv run scripts/check_published.py                       # run, then compare
     uv run scripts/check_published.py --reuse --out-dir DIR  # compare only
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
-behind the tables and reads the numbers PYTHON.md prints. It fails if
+behind the tables and reads the numbers the pages print (the pages of
+docs/ that hold PYTHON.md's old text, scripts/manual.py). It fails if
 - a number differs from the value just computed by more than the tolerance
   approved for that quantity (TOLERANCES) plus half a unit of the last digit
   printed, where a quantity without a tolerance has none but that half;
@@ -13,6 +14,9 @@ behind the tables and reads the numbers PYTHON.md prints. It fails if
 - a spike count at a fixed seed is not the one exact mode gave (COUNTS);
 - benchmark_search.py --check finds a decision that the settled stop changes.
 nightly.yml runs it.
+
+One spike has two answers (ONE_SPIKE): the check takes the printed numbers or
+the alternative ones, all five together, and says when it took the alternative.
 
 It lists as well every number within tolerance that would print differently
 now. KNOWN holds the numbers outside their tolerance that are understood, each
@@ -31,6 +35,7 @@ timings.
 import argparse
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import math
 import pathlib
@@ -45,6 +50,16 @@ from typing import Any, NamedTuple
 from msoaxon import Multi, Two, _checks, coincidence, models, somatic, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+
+
+def pages() -> str:
+    """The pages that hold PYTHON.md's old text, as one (scripts/manual.py)."""
+    path = REPO / "scripts" / "manual.py"
+    spec = importlib.util.spec_from_file_location("manual", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.text(REPO)
+
 
 # (relative, absolute) tolerance by quantity, today's value against the
 # published value: P3 (rust-port.md, section 3) and P9
@@ -67,7 +82,7 @@ TOLERANCES = {
 class Known(NamedTuple):
     """A number outside its tolerance that is understood."""
 
-    printed: float  # what PYTHON.md prints, exactly
+    printed: float  # what the pages print, exactly
     low: float  # what the crate may give: a narrow band around its value
     high: float
     why: str
@@ -75,6 +90,43 @@ class Known(NamedTuple):
 
 # (table, row, number), counted from 1; none now
 KNOWN: dict[tuple[str, int, int], Known] = {}
+
+
+class OneSpike(NamedTuple):
+    """A spike that some computers place elsewhere than the printed tables do.
+
+    The numbers, and the count, are accepted as printed or as the alternative:
+    every one of them on the same side, else none.
+    """
+
+    what: str
+    why: str
+    # (table, row, number): the printed value, the alternative one
+    numbers: dict[tuple[str, int, int], tuple[float, float]]
+    count_key: str  # in counts()
+    counts: tuple[Any, Any]  # what counts() gives: printed, alternative
+
+
+# "axon geometry, lehnert, diameter 0.8 um": the weak drive's 79 spikes, seed
+# 2, t = 52.789 ms, gE 6.5e6. Its steepest rise is first in the AIS (printed)
+# or at node 1 or 2 (19 of 79 spikes there become 20, so 24% becomes 25% and,
+# as a sum, 35% becomes 37%). Changing the drive by 1e-14 to 7e-7 flips this
+# spike and no other; the same commit gave both on three tries on GitHub's
+# runners: the machine decides, where the solver's steps fall (#318, JJ's
+# decision A).
+ONE_SPIKE = OneSpike(
+    what="diameter 0.8 um, gE 6.5e6, seed 2, t = 52.789 ms",
+    why="its steepest rise is first in the AIS or at node 1 or 2, which "
+    "differs between computers",
+    numbers={
+        ("axon geometry, Lehnert, sites", 11, 3): (35, 37),
+        ("axon geometry, Lehnert, sites", 11, 4): (24, 25),
+        ("axon diameter", 4, 7): (35, 37),
+        ("detector margin", 11, 2): (24, 25),
+    },
+    count_key="axon_geometry, lehnert, diameter 0.8 um, sites",
+    counts=([[79, 19, 9], [164, 15, 1]], [[79, 20, 9], [164, 15, 1]]),
+)
 
 # The spike counts at fixed seeds that exact mode gave; the file says when.
 # They must be equal: "the rule is not loosened" (N3a, JJ's first ruling).
@@ -315,6 +367,19 @@ def counts(r: Results) -> dict[str, Any]:
     out["inhibition_window, noisy_check"] = inhibition_counts(
         r["inhibition_window"]["noisy_check"]
     )
+    out |= site_counts(r)
+    out["axon_geometry, myelin"] = [
+        x["sustained"] for x in r["axon_geometry"]["myelin"]["points"]
+    ]
+    return out
+
+
+SHARES = ("distal", "other")
+
+
+def site_counts(r: Results) -> dict[str, Any]:
+    """The spike counts and sites of the axon geometry runs."""
+    out: dict[str, Any] = {}
     for run in ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7"):
         for section in ("lehnert", "ld"):
             for x in r[run][section]:
@@ -323,13 +388,7 @@ def counts(r: Results) -> dict[str, Any]:
                         [d["n"], *(whole(d["n"] * d[k]) for k in SHARES)]
                         for d in x[detector]
                     ]
-    out["axon_geometry, myelin"] = [
-        x["sustained"] for x in r["axon_geometry"]["myelin"]["points"]
-    ]
     return out
-
-
-SHARES = ("distal", "other")
 
 
 def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
@@ -341,7 +400,7 @@ def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
     ]
 
 
-# --- the rows of each table, in the order PYTHON.md prints them ------------
+# --- the rows of each table, in the order the pages print them -------------
 
 
 def coupling(r: Results) -> Iterator[Row]:
@@ -772,7 +831,7 @@ def failure_edge(r: Results) -> Iterator[Row]:
 
 
 class Table(NamedTuple):
-    """One of PYTHON.md's tables."""
+    """One of the published tables."""
 
     name: str
     header: str  # how its header row starts
@@ -849,7 +908,7 @@ NUMBER = re.compile(r"(?<![\w.])[-+\N{MINUS SIGN}]?\d+(?:\.\d+)?")
 
 
 class Printed(NamedTuple):
-    """A number as PYTHON.md prints it."""
+    """A number as the pages print it."""
 
     value: float
     digits: int  # after the decimal point
@@ -882,7 +941,7 @@ def table_rows(
     lines = [line.strip() for line in page.splitlines()]
     at = [i for i, line in enumerate(lines) if line.startswith(header)]
     if len(at) != (1 if nth is None else 2):
-        raise ValueError(f"{len(at)} tables in PYTHON.md start {header!r}")
+        raise ValueError(f"{len(at)} tables in the pages start {header!r}")
     rows = []
     for line in lines[at[nth or 0] + 2 :]:
         if not line.startswith("|"):
@@ -907,6 +966,8 @@ class Finding(NamedTuple):
     where: tuple[str, int, int]
     text: str
     outside: bool  # beyond the tolerance, and not KNOWN
+    # the printed number, and the computed one as the page would print it
+    values: tuple[float, float] | None = None
 
 
 Term = tuple[Printed | None, Value]  # what is printed, and what is computed
@@ -998,8 +1059,58 @@ def compare(
         for j, term in enumerate(terms, 1):
             where = (table.name, i, j)
             if found := judge(term, terms[: j - 1], KNOWN.get(where)):
-                findings.append(Finding(where, *found))
+                new, old = term[1][0], term[0]
+                values = None
+                if old is not None and new is not None and math.isfinite(new):
+                    values = old.value, float(f"{new:.{old.digits}f}")
+                findings.append(Finding(where, *found, values))
     return count, findings
+
+
+def one_spike_side(
+    findings: list[Finding], now: dict[str, Any], exact: dict[str, Any]
+) -> str | None:
+    """Which side of ONE_SPIKE the run is on.
+
+    Args:
+        findings: Those of every table.
+        now: counts() of the run.
+        exact: The counts that the page was made from.
+
+    Returns:
+        "printed" if all of its numbers and its count are as printed,
+        "alternative" if all are the alternative's and the page and the
+        recorded count hold the printed ones, else None: a mix, or a value
+        that is neither.
+    """
+    found = {f.where: f for f in findings}
+    sides = set()
+    for where, both in ONE_SPIKE.numbers.items():
+        if (f := found.get(where)) is None:
+            sides.add("printed")
+        elif f.values == both:
+            sides.add("alternative")
+        else:
+            return None
+    key = ONE_SPIKE.count_key
+    if now.get(key) == exact.get(key):
+        sides.add("printed")
+    elif (exact.get(key), now.get(key)) == ONE_SPIKE.counts:
+        sides.add("alternative")
+    else:
+        return None
+    return sides.pop() if len(sides) == 1 else None
+
+
+def take_one_spike(findings: list[Finding]) -> list[Finding]:
+    """Returns the findings with the alternative's own not outside."""
+    note = ": the one-spike alternative"
+    return [
+        f._replace(text=f.text + note, outside=False)
+        if f.where in ONE_SPIKE.numbers
+        else f
+        for f in findings
+    ]
 
 
 def flipped(results: Results) -> int:
@@ -1039,16 +1150,41 @@ def main(argv: list[str] | None = None) -> None:
     results = load(out)
     if wrong := unvouched(out, SCRIPTS):
         sys.exit(f"not the runs their provenance describes: {', '.join(wrong)}")
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = pages()
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
-    changed = changed_counts(counts(results), exact)
-    for line in changed:
-        print(f"a spike count changed: {line}")
-    bad = len(changed)
+    now = counts(results)
+    compared = []
     for table in TABLES:
         n, findings = compare(table, page, results)
         total += n
+        compared.append((table, n, findings))
+    every = [f for _, _, findings in compared for f in findings]
+    side = one_spike_side(every, now, exact)
+    if side == "alternative":
+        # the alternative's count is judged: hold the others only
+        del now[ONE_SPIKE.count_key], exact[ONE_SPIKE.count_key]
+        compared = [(t, n, take_one_spike(f)) for t, n, f in compared]
+        print(
+            f"the one-spike alternative was met ({ONE_SPIKE.what}: "
+            f"{ONE_SPIKE.why}): its {len(ONE_SPIKE.numbers) + 1} numbers "
+            "are all on the other side, as a whole"
+        )
+    elif side is None and any(
+        f.where in ONE_SPIKE.numbers
+        and f.values is not None
+        and f.values[1] == ONE_SPIKE.numbers[f.where][1]
+        for f in every
+    ):
+        print(
+            "the one-spike alternative is taken only as a whole, and these "
+            "numbers are not: some on each side, or another value"
+        )
+    changed = changed_counts(now, exact)
+    for line in changed:
+        print(f"a spike count changed: {line}")
+    bad = len(changed)
+    for table, n, findings in compared:
         outside = [f for f in findings if f.outside]
         bad += len(outside)
         print(f"{table.name}: {n} numbers, {len(outside)} outside")

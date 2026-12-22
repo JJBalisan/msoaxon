@@ -24,7 +24,7 @@ jobs:
 
   # Nightly-only jobs go here, each with the same `if`.
 
-  # PYTHON.md's tables against a run of the scripts behind them, and
+  # the published tables (docs/) against a run of the scripts behind them, and
   # benchmark_search.py --check (#28, exit conditions 2 and 3). It fails on a
   # number outside the tolerance approved for it (scripts/check_published.py).
   published:

@@ -55,5 +55,5 @@ def test_a_test_file_that_reads_what_is_left_out_is_marked():
         outside = {p.split("/")[0] for p in path.findall(text)} - packed
         if outside:
             found[file.name] = "mark.repository(" in text
-    assert found.get("test_text_numbers.py"), "the pattern finds nothing"
+    assert found.get("test_docs.py"), "the pattern finds nothing"
     assert all(found.values()), found

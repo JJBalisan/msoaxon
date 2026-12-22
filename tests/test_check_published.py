@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-pytestmark = pytest.mark.repository("PYTHON.md")
+pytestmark = pytest.mark.repository("docs/")
 
 PAGE = """
 | Model | Threshold | Spike at 1.5 / 2x |
@@ -110,7 +110,7 @@ def test_a_different_shape_is_an_error(check):
 
 
 def test_every_table_is_found_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     for t in check.TABLES:
         body = check.table_rows(page, t.header, t.nth)[t.skip :]
         for cells in body:
@@ -147,7 +147,7 @@ def run(check, monkeypatch, tmp_path):
     ):
         if page is not None:
             monkeypatch.setattr(check, "REPO", tmp_path)
-            (tmp_path / "PYTHON.md").write_text(page, encoding="utf-8")
+            monkeypatch.setattr(check, "pages", lambda: page)
         reference = tmp_path / "counts.json"
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
         total = {"mismatches": flips, "decisions": decisions}
@@ -197,7 +197,7 @@ def test_a_change_must_follow_from_its_terms(check, run):
 
 
 def test_the_known_numbers_are_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     tables = {t.name: t for t in check.TABLES}
     for (name, row, number), known in check.KNOWN.items():
         t = tables[name]
@@ -408,7 +408,7 @@ def test_results_that_are_not_their_runs_are_refused(
     monkeypatch.setattr(check, "counts", lambda _: {})
     monkeypatch.setattr(check, "TABLES", [])
     monkeypatch.setattr(check, "REPO", tmp_path)
-    (tmp_path / "PYTHON.md").write_text("", encoding="utf-8")
+    monkeypatch.setattr(check, "pages", lambda: "")
     args = ["--reuse", "--out-dir", str(tmp_path)]
     assert exits(check, args) == (
         "not the runs their provenance describes: "
@@ -502,3 +502,154 @@ def test_the_published_job_writes_where_git_ignores():
     out = re.search(r"check_published\.py --out-dir (\S+)", workflow)[1]
     ignored = (root / ".gitignore").read_text("utf-8").split()
     assert out.split("/")[0] + "/" in ignored  # else the checkout is dirty
+
+
+# --- the one spike that some computers place elsewhere (#318) ---
+
+DATA = pathlib.Path(__file__).parent / "data" / "one_edge_spike"
+SPIKE_TABLES = (
+    "axon geometry, Lehnert, sites",
+    "axon diameter",
+    "detector margin",
+)
+RERUNS = ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7")
+
+
+def saved_runs(side):
+    """The axon geometry runs of the nightly job that printed (green: GitHub's
+    run 50968408704) or did not print (red: 50985255948) the tables' numbers."""
+    return json.loads((DATA / f"{side}.json").read_text(encoding="utf-8"))
+
+
+def judged(check, results, page=None):
+    """Findings of the three tables, and the side, for a run's results."""
+    page = page or check.pages()
+    findings = []
+    for t in check.TABLES:
+        if t.name in SPIKE_TABLES:
+            findings += check.compare(t, page, results)[1]
+    now = check.site_counts(results)
+    exact = check.site_counts(saved_runs("green"))
+    return findings, check.one_spike_side(findings, now, exact)
+
+
+def test_the_green_runs_values_are_the_printed_set(check):
+    findings, side = judged(check, saved_runs("green"))
+    assert findings == []
+    assert side == "printed"
+
+
+def test_the_red_runs_values_are_the_alternative_set(check):
+    findings, side = judged(check, saved_runs("red"))
+    assert {f.where for f in findings} == set(check.ONE_SPIKE.numbers)
+    assert all(f.outside for f in findings)
+    assert side == "alternative"
+    # what the page would print for each: the alternative's own numbers
+    assert {f.where: f.values for f in findings} == check.ONE_SPIKE.numbers
+
+
+def test_the_alternative_is_written_out_once_with_its_reason(check):
+    spike = check.ONE_SPIKE
+    assert len(spike.numbers) + 1 == 5
+    assert spike.why and "0.8 um" in spike.what
+    assert spike.count_key == "axon_geometry, lehnert, diameter 0.8 um, sites"
+    assert spike.counts[0] == [[79, 19, 9], [164, 15, 1]]
+    assert spike.counts[1] == [[79, 20, 9], [164, 15, 1]]
+
+
+@pytest.fixture
+def published(check, run, capsys):
+    """Returns a function: main()'s status on results and a page."""
+    page = check.pages()
+    tables = [t for t in check.TABLES if t.name in SPIKE_TABLES]
+
+    def call(results, page=page, counts=None, exact=None):
+        if exact is None:
+            exact = check.site_counts(saved_runs("green"))
+        now = counts if counts is not None else check.site_counts(results)
+        status = run(tables, results, page, counts=now, exact=exact)
+        return status, capsys.readouterr().out
+
+    return call
+
+
+def test_the_printed_set_passes_and_says_nothing(published):
+    status, out = published(saved_runs("green"))
+    assert status == 0
+    assert "alternative" not in out
+
+
+def test_the_alternative_set_passes_and_is_reported(published):
+    status, out = published(saved_runs("red"))
+    assert status == 0
+    assert "the one-spike alternative was met" in out
+    assert "diameter 0.8 um, gE 6.5e6, seed 2, t = 52.789 ms" in out
+    assert "OUTSIDE" not in out
+    assert "a spike count changed" not in out
+    assert "35 printed, 37 now" in out  # still shown, as the alternative
+
+
+def test_a_mix_of_the_two_sets_fails(check, published):
+    red = saved_runs("red")
+    # the page prints one of the five as the alternative has it: that number
+    # is on the other side from the four that move
+    page = check.pages()
+    row = "| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |"
+    assert row in page
+    status, out = published(red, page.replace(row, row.replace("35%", "37%")))
+    assert status == 1
+    assert "only as a whole" in out
+    # the count on the printed side, the numbers on the other
+    status, out = published(red, counts=check.site_counts(saved_runs("green")))
+    assert status == 1
+    assert "OUTSIDE" in out
+
+
+def test_the_alternative_needs_the_printed_page_and_the_recorded_count(
+    check, published
+):
+    red = saved_runs("red")
+    page = check.pages()
+    row = "| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |"
+    status, out = published(red, page.replace(row, row.replace("35%", "99%")))
+    assert status == 1
+    assert "99 printed, 37 now" in out
+    assert "the one-spike alternative was met" not in out
+
+    key = check.ONE_SPIKE.count_key
+    recorded = check.site_counts(saved_runs("green"))
+    for wrong in (
+        {k: v for k, v in recorded.items() if k != key},
+        recorded | {key: [[79, 18, 9], [164, 15, 1]]},
+        recorded | {key + ": extra": [1]},  # another count, not in the run
+    ):
+        status, out = published(red, exact=wrong)
+        assert status == 1
+        assert "a spike count changed" in out
+
+
+def test_another_value_fails_even_where_the_alternative_would_not(
+    check, published
+):
+    red = saved_runs("red")
+    row = next(
+        x
+        for x in red["axon_geometry"]["lehnert"]
+        if x["label"] == "diameter 0.8 um"
+    )
+    row["sites"][0]["distal"] = 21 / 79  # 21 of 79: neither side's 19 or 20
+    row["sites"][0]["other"] = 9 / 79
+    status, out = published(red)
+    assert status == 1
+    assert "the one-spike alternative was met" not in out
+
+
+def test_the_same_shift_in_another_row_fails(check, published):
+    page = check.pages()
+    row = "| diameter 0.6 µm | 0.62 | 80 | 38% |"
+    assert row in page
+    shifted = page.replace(row, row.replace("38%", "36%"))  # 2 points
+    for side in ("green", "red"):
+        status, out = published(saved_runs(side), shifted)
+        assert status == 1, side
+        assert "row 10, number 3" in out
