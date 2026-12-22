@@ -71,9 +71,7 @@ def batch(
             call (default: all CPUs, or 1 in a process that
             multiprocessing started); 1 runs in-process, and so by
             default do the quantity's own trials (see map_tasks).
-        executor: An existing pool, e.g. msoaxon.process_pool(). Ctrl-C
-            ends a pool batch makes, but on this one only cancels the
-            rows that have not started (see map_tasks).
+        executor: An existing pool, e.g. msoaxon.process_pool().
         **kw: Keywords for every call of quantity.
 
     Returns:
