@@ -211,18 +211,45 @@ def _kind(cell: AnyCell) -> str:
     raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
 
 
-def _enter(cell: AnyCell, given: Mapping[str, Any] | None = None) -> _Resolved:
+def _enter(
+    cell: AnyCell,
+    given: Mapping[str, Any] | None = None,
+    *,
+    fn: str = "",
+    early: tuple[str, ...] = (),
+    late: tuple[str, ...] = (),
+) -> _Resolved:
     """Resolves a public function's cell, then refuses what 2.0.0 removed.
 
     These are the checks the old names' wrapper made, in its order, after
     the cell was resolved: MSOAXON_MODE (_checks.check_environment), then
     a mode= among the call's further keywords, `given` (#323).
 
+    A new name that took a ** handed the cell's parts on as the old
+    function's arguments, so a part among `given` was a TypeError: one
+    the new name passed by keyword (`early`) before these checks, at its
+    call, and one it passed by position (`late`) after them, as the old
+    function bound it. The first such keyword in given's order is named,
+    with fn, the new name, as the function.
+
     Raises:
-        TypeError: As _resolve, or for a mode= in given.
+        TypeError: As _resolve, for a mode= in given, or for a keyword of
+            given in early or late.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell)
+    given = given or {}
+    _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
     _checks.refuse_mode(given)
+    _twice(fn, given, late, "argument")
     return resolved
+
+
+def _twice(
+    fn: str, given: Mapping[str, Any], names: tuple[str, ...], what: str
+) -> None:
+    """Raises Python's TypeError for the first of names among given."""
+    for name in given:
+        if name in names:
+            raise TypeError(f"{fn}() got multiple values for {what} {name!r}")

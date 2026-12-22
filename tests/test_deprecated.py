@@ -28,16 +28,20 @@ from msoaxon import (
     initiation as ini,
     multi,
     resonance as R,
+    synaptic,
 )
 
 SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
-TWO = Two()
+TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
 LOOSE = {"rel_tol": 1e-2}
 COARSE = (20.0, 200.0, 350.0, 500.0)
 SCAN = {"dur": 5.0, "rel_tol": 1e-2}
 X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
 T = np.linspace(0.0, 2.0, 21)
 STATE = np.column_stack([np.sin(T), np.cos(T)])
+TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
+DELAYS = [-0.2, 0.0, 0.2]
+PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
 SWEEP = ("EPSGpair", 2, 3, 10.0, 150.0)
 SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
 
@@ -191,6 +195,57 @@ def test_every_renamed_name_has_a_case():
     for name in CASES:
         resolve(name)  # imports its module, which registers its old names
     assert set(_deprecate.RENAMED) == set(CASES)
+
+
+# a call of each removed name's replacement, as its CASES row had it
+REPLACED = {
+    "coincidence.coincident_threshold": lambda f: f(TWO, 0.1, **LOOSE),
+    "coincidence.coincident_threshold_curve": lambda f: f(
+        TWO, [0.0, 0.4], workers=1, **LOOSE
+    ),
+    "coincidence.threshold_curve_width": lambda f: f(
+        [0.0, 0.4], [50.0, 60.0], 0.1
+    ),
+    "coincidence.coincidence_window": lambda f: f(
+        TWO, 0.1, delay_tol=1e-2, threshold0=50.0
+    ),
+    "coincidence.lowest_threshold": lambda f: f(
+        GC, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.coincidence_window_edges": lambda f: f(
+        GC, 0.1, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.axon_spike_height": lambda f: f(TWO),
+    "coincidence.spike_criterion": lambda f: f(co.Relative(0.5), TWO),
+    "coincidence.calibrated_gna2": lambda f: f(
+        45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
+    ),
+    "coincidence.spike_probability": lambda f: f(
+        TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS
+    ),
+    "coincidence.spiking_trials": lambda f: f(GC, PAIRS, workers=1),
+    "coincidence.bilateral_spike_probability": lambda f: f(
+        GC, DELAYS, g=45.0, **TRIALS
+    ),
+    "coincidence.fibre_window": lambda f: f(
+        GC, DELAYS, g=45.0, repeats=1, **TRIALS
+    ),
+    "coincidence.itd_tuning": lambda f: f(GC, DELAYS, **TRIALS),
+    "coincidence.prepulse_coincident_thresholds": lambda f: f(
+        TWO, pre_dts=(-0.75,), workers=1, **LOOSE
+    ),
+}
+
+
+def test_every_removed_name_has_a_replacement_call():
+    assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
+
+
+@pytest.mark.parametrize("new_name", REPLACED)
+def test_a_removed_names_replacement_does_not_warn(new_name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        REPLACED[new_name](resolve(new_name))
 
 
 @pytest.mark.parametrize("old_name", GONE)

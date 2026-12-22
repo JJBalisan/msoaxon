@@ -459,7 +459,9 @@ def _calibrate_gna2(
         raise ValueError(f"samples must be an int >= 2, got {samples!r}")
     model_kw = dict(model_kw or {})
     if "gNa2" in model_kw:
-        raise ValueError("model_kw cannot set gNa2: it is what is searched")
+        raise ValueError(
+            "the cell's params cannot set gNa2: it is what is searched"
+        )
     beyond = math.log(2.0 * ceiling / target)
 
     def run(g: float) -> float:
@@ -1429,6 +1431,13 @@ def _prepulse_thresholds(
 # The public functions (plan row 15a), taking a models.Multi or models.Two:
 # each resolves its cell (models._enter) and runs its body above (#323).
 
+# fibre_window and itd_tuning handed the cell on as keywords, but its model
+# by position: how a part among their ** was refused (models._enter)
+_PARTS: dict[str, tuple[str, ...]] = {
+    "early": ("node", "v0", "model_kw"),
+    "late": ("model",),
+}
+
 
 def coincident_threshold(
     cell: models.Cell,
@@ -1936,11 +1945,11 @@ def calibrated_gna2(
 
     TwoCpt.m calibrated its axonal Na for nodes 3 (119 nS) and 5 (25.5)
     only, apparently at -68 mV, and gives every other node 140 nS (#163).
-    This finds the value for any `node` and `v0` instead: the gNa2 at
-    which threshold("two", delay, node, v0) equals `target`, e.g. the
-    45-compartment model's threshold in the same configuration. It does
-    not change any default; pass the result as two_cpt(..., gNa2=) or in
-    model_kw.
+    This finds the value for any node and v0 instead: the gNa2 at which
+    coincident_threshold(cell, delay) equals `target` for a models.Two
+    with gNa2 set to it, e.g. the 45-compartment model's threshold in the
+    same configuration. It does not change any default; pass the result
+    as Two(params={"gNa2": ...}) or two_cpt(..., gNa2=).
 
     The threshold need not fall monotonically as gNa2 grows: at weak
     coupling it can first rise and then fall, so the target may be
@@ -1977,7 +1986,8 @@ def calibrated_gna2(
 
     Args:
         target: The threshold to match [nS], > 0.
-        cell: The model: a models.Multi or models.Two.
+        cell: The model: a models.Two (TwoCpt.m's axonal Na is the one
+            calibrated); its params may not set gNa2.
         delay: The EPSG-pair delay of the threshold [ms] (0: coincident).
         bracket: The (low, high) gNa2 [nS] searched between, 0 < low <
             high.
@@ -1997,13 +2007,14 @@ def calibrated_gna2(
         ValueError: If target, rel_tol or ceiling is not > 0 and finite,
             or delay or the bracket is not finite, ceiling is
             not above target, the bracket is not 0 < low < high, samples
-            is not an int >= 2, model_kw has gNa2, the threshold at the
+            is not an int >= 2, the cell's params set gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
             threshold does not cross the target between any two
             neighbouring samples, or the threshold at the gNa2 found
             misses the target by more than rel_tol, relative (a jump
             across it, not a root). Each refusal for want of a gNa2 that
             gives the target starts "no gNa2 in".
+        TypeError: If cell is not a models.Two.
     """
     if not isinstance(cell, models.Two):
         raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
@@ -2199,7 +2210,12 @@ def bilateral_spike_probability(
             before any run; see synaptic.fibre_events).
     """
     return _bilateral_probability(
-        models._enter(cell, drive),
+        models._enter(
+            cell,
+            drive,
+            fn="bilateral_spike_probability",
+            late=("model", "node", "v0", "model_kw"),
+        ),
         delays,
         n_trials,
         repeats,
@@ -2261,7 +2277,7 @@ def fibre_window(
     """
     return FibreWindow(
         *_fibre_window_trials(
-            models._enter(cell, kw),
+            models._enter(cell, kw, fn="fibre_window", **_PARTS),
             delays,
             n_fibres,
             jitter,
@@ -2328,7 +2344,7 @@ def itd_tuning(
     """
     return ItdTuning(
         *_itd_sweep(
-            models._enter(cell, kw),
+            models._enter(cell, kw, fn="itd_tuning", **_PARTS),
             itds,
             n_trials,
             n_syn,

@@ -118,7 +118,9 @@ def edges(
     delay_tol: float,
     reference: tuple[float, float] | None = None,
 ) -> tuple[float, float, float, float]:
-    """Runs window_edges for one configuration and dt_inh (a pool job).
+    """Runs coincidence_window_edges for one configuration and dt_inh.
+
+    A pool job.
 
     Args:
         cell: The configuration.
@@ -155,18 +157,20 @@ def noisy_check(
     jobs: dict[tuple[str, float | None], futures.Future],
     dts: tuple[float, ...],
 ) -> dict[str, Any]:
-    """Checks window_edges against noisy trials (two-compartment, one dt_inh).
+    """Checks coincidence_window_edges against noisy trials.
+
+    Two-compartment, one dt_inh.
 
     Trials jitter each EPSG's onset by 5 us and the amplitude by 1% (as in
     scripts/coincidence_window.py), at 3% above the lowest threshold; the
     width and centre of the resulting probability curve are compared with
-    window_edges'.
+    coincidence_window_edges'.
 
     Args:
         a: The parsed command-line arguments.
         pool: The process pool the trials run on.
         cfgs: The configurations of run().
-        jobs: run()'s window_edges jobs, keyed by (name, dt_inh).
+        jobs: run()'s coincidence_window_edges jobs, keyed by (name, dt_inh).
         dts: The dt_inh values of run(); the check uses -0.2 ms if there.
 
     Returns:
@@ -197,7 +201,7 @@ def noisy_check(
     print(
         f"\nnoisy-trial check ({name}, dt_inh {dt:+g} ms): peak probability "
         f"{s.peak:.2f}, half-width {s.width * 1e3:.0f} us, centre "
-        f"{s.centre * 1e3:+.0f} us; window_edges: "
+        f"{s.centre * 1e3:+.0f} us; coincidence_window_edges: "
         f"{(hi - lo) * 1e3:.0f} us, {(hi + lo) / 2 * 1e3:+.0f} us"
     )
     return {

@@ -69,7 +69,7 @@ GOLDWYN_EPSG_PEAK_NS = GOLDWYN_EPSG_AMPLITUDE_NS / synaptic.epsg_inv_peak()
 MULTI_WINDOW_US = plane.MULTI_WINDOW_US
 BRACKET = (1.0, 1e4)  # [nS], the gNa2 searched
 STATUSES = ("fires", "graded", "wide", "unreferenced", "failed")
-NO_CROSSING = "no gNa2 in"  # the start of calibrate_gna2's own refusal
+NO_CROSSING = "no gNa2 in"  # the start of calibrated_gna2's own refusal
 
 
 def _run_failed(e: Exception) -> bool:
