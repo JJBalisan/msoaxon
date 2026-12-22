@@ -157,7 +157,7 @@ def test_it_is_named_and_counts():
     assert mem.settings == (("v0", -68.0), ("ih_axon_curve", AXON))
     assert multi._contents(mem) != multi._contents(multi.membrane(-68.0))
     text = _dispatch.describe(models._Resolved("multi", -68.0, 3, {"mem": mem}))
-    assert ", ih_axon_curve=(-64.4, 10.0)" in text
+    assert "'ih_axon_curve': (-64.4, 10.0)" in text
 
 
 def test_the_stability_check_sees_it(monkeypatch):

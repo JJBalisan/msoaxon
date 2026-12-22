@@ -25,6 +25,7 @@ from msoaxon import (
     Event,
     Multi,
     Two,
+    _deprecate,
     _dispatch,
     coincidence as C,
     resonance as Q,
@@ -488,7 +489,7 @@ def public_searches():
         for name, fn in inspect.getmembers(module, inspect.isfunction):
             if fn.__module__ != module.__name__ or name.startswith("_"):
                 continue
-            if hasattr(fn, "__wrapped__"):  # a deprecated name
+            if f"{info.name}.{name}" in _deprecate.RENAMED:  # deprecated
                 continue
             words = {*inspect.signature(fn).parameters}
             words |= set(re.findall(r"\w+", fn.__doc__ or ""))

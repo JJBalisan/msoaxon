@@ -377,7 +377,7 @@ def test_threshold_reports_a_cell_that_fires_at_rest(monkeypatch):
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         coincidence._threshold(models._Resolved("multi", -68.0, 5, {}), 0.1)
     msg = str(err.value)
-    assert "'multi'" in msg and "node=5" in msg and "delay=0.1" in msg
+    assert "Multi(v0=-68.0, node=5)" in msg and "delay=0.1" in msg
     assert "rebalance_rest=True" in msg
 
 
@@ -401,7 +401,7 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         somatic.rheobase_current(Multi(v0=-60.0))
     msg = str(err.value)
-    assert "'multi'" in msg and "v0=-60.0" in msg
+    assert "Multi(v0=-60.0, node=3)" in msg
     assert "rebalance_rest=True" in msg
 
 

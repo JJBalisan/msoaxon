@@ -52,6 +52,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _keywords,
     _parallel,
     _solve,
     measure,
@@ -412,7 +413,6 @@ def _threshold(
             stim=stim,
             input_node=input_node,
             input_node2=input_node2,
-            model_kw=sorted(model_kw),
             **({} if source is None else {"events": type(source).__name__}),
         )
         raise _bisect.FiresWithoutInputError(
@@ -1442,6 +1442,7 @@ _PARTS: dict[str, tuple[str, ...]] = {
 }
 
 
+@_keywords.checked
 def coincident_threshold(
     cell: models.Cell,
     delay: float = 0.0,
@@ -1519,6 +1520,7 @@ def coincident_threshold(
     )
 
 
+@_keywords.checked
 def coincident_threshold_curve(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -1626,6 +1628,7 @@ class Window(NamedTuple):
     th0: float  # the threshold the margin is taken from [nS]
 
 
+@_keywords.checked
 def coincidence_window(
     cell: models.Cell,
     margin: float,
@@ -1738,6 +1741,7 @@ class LowestThreshold(NamedTuple):
     threshold: float  # the threshold there [nS]; inf if none
 
 
+@_keywords.checked
 def lowest_threshold(
     cell: models.Cell,
     *,
@@ -1798,6 +1802,7 @@ def lowest_threshold(
     )
 
 
+@_keywords.checked
 def coincidence_window_edges(
     cell: models.Cell,
     margin: float,
@@ -1867,6 +1872,7 @@ def coincidence_window_edges(
     )
 
 
+@_keywords.checked
 def axon_spike_height(
     cell: models.Cell,
     *,
@@ -2058,6 +2064,7 @@ def calibrated_gna2(
     )
 
 
+@_keywords.checked
 def spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2153,6 +2160,7 @@ def spike_probability(
     )
 
 
+@_keywords.checked
 def spiking_trials(
     cell: models.Cell,
     event_lists: Sequence[Sequence[synaptic.Event]],
@@ -2196,6 +2204,7 @@ def spiking_trials(
     )
 
 
+@_keywords.checked
 def bilateral_spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2270,6 +2279,7 @@ class FibreWindow(NamedTuple):
     summaries: list[dict[str, float]]  # measure.tuning_summary per repeat
 
 
+@_keywords.checked
 def fibre_window(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2340,6 +2350,7 @@ class ItdTuning(NamedTuple):
     summary: dict[str, float]  # measure.tuning_summary of the curve
 
 
+@_keywords.checked
 def itd_tuning(
     cell: models.Cell,
     itds: Sequence[float] | np.ndarray | None = None,
@@ -2412,6 +2423,7 @@ class PrepulseThresholds(NamedTuple):
     thresholds: np.ndarray  # with each pre-pulse; the rise is minus th0
 
 
+@_keywords.checked
 def prepulse_coincident_thresholds(
     cell: models.Cell,
     pre_dts: Sequence[float] = (-1.0, -0.75, -0.5),

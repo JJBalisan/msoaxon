@@ -26,6 +26,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _keywords,
     coincidence,
     models,
     synaptic,
@@ -82,6 +83,7 @@ class Response(NamedTuple):
     peak: float  # the run's largest axon - soma [mV]
 
 
+@_keywords.checked
 def step_fires(
     cell: models.Cell,
     amp: float,
@@ -155,6 +157,7 @@ def _response(
     )
 
 
+@_keywords.checked
 def step_response(
     cell: models.Cell,
     amp: float,
@@ -187,6 +190,7 @@ def step_response(
     return Response(*_response(cell, amp, criterion, events, False))
 
 
+@_keywords.checked
 def rheobase_current(
     cell: models.Cell,
     *,
@@ -269,11 +273,8 @@ def rheobase_current(
             descent=2.0,
         )
     except _bisect.FiresWithoutInputError as e:
-        extra = sorted(k for k in cell.kw if k != "mem")
         config = _dispatch.describe(
-            cell,
-            **({"model_kw": extra} if extra else {}),
-            **({} if events is None else {"events": True}),
+            cell, **({} if events is None else {"events": True})
         )
         raise _bisect.FiresWithoutInputError(
             f"somatic.rheobase_current({config}): {e}"
@@ -354,6 +355,7 @@ class SpikeAmplitude(NamedTuple):
     trace: tuple[np.ndarray, np.ndarray] | None  # with_trace=True only
 
 
+@_keywords.checked
 def ap_amplitude(
     cell: models.Cell,
     amp: float,

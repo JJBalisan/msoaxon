@@ -203,7 +203,7 @@ def test_soma_kht_density_sets_the_soma_only():
     a, b, c = (multi.membrane(REST, soma_kht_density=x) for x in (None, 0.0, g))
     assert a.morph is multi.LUMPED and b.g_kht[0] == 0.0
     assert len({multi._contents(m) for m in (a, b, c)}) == 3
-    assert ", soma_kht_density=0.0" in _dispatch.describe(
+    assert "'soma_kht_density': 0.0" in _dispatch.describe(
         models._Resolved("multi", REST, 3, {"mem": b})
     )
     for bad in (-0.1, math.nan):
@@ -456,7 +456,7 @@ def test_two_takes_an_h_gate_nearly_shut_at_rest():
 def test_describe_names_a_changed_fit():
     mem = multi.membrane(REST, **multi.KHURANA_2012_H)
     text = _dispatch.describe(models._Resolved("multi", REST, 3, {"mem": mem}))
-    assert "ih_vhalf=-60.0" in text and ", ih_slope=7.5, " in text
+    assert "'ih_vhalf': -60.0" in text and "'ih_slope': 7.5" in text
 
 
 @pytest.mark.parametrize("name", PRESETS)

@@ -6,6 +6,7 @@ one run they all make (tests and scripts/benchmark_search.py put a
 stand-in in its place).
 """
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -14,6 +15,7 @@ import numpy as np
 from msoaxon import (
     _checks,
     _common,
+    _keywords,
     _solve,
     models,
     multi,
@@ -117,6 +119,31 @@ def warn_again(cell: models.AnyCell, input_node: int) -> None:
         two.warn_rest(v0, node, input_node, model_kw)
 
 
+# what a run's caller cannot give as a keyword: _run's own arguments, and what
+# the cell holds
+_NOT_KEYWORDS = (
+    "stim",
+    "stim_type",
+    "start",
+    "stop",
+    "I",
+    "node",
+    "model_type",
+    "t_end",
+    "v0",
+    "mem",
+    "morph",
+    "tol",
+)
+
+
+def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
+    """Raises error again with the valid keywords, if the model refused one."""
+    better = _keywords.explain(error, model, _NOT_KEYWORDS)
+    if better is not None:
+        raise better from None
+
+
 def _simulate(
     model: str,
     stim: str,
@@ -167,22 +194,26 @@ def _simulate(
     node = _checks.whole("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
-        return multi.mso_axon(
-            stim,
-            start,
-            stop,
-            I,
-            node,
-            model_type,
-            t_end,
-            v0,
-            input_node,
-            syn,
-            mem=mem,
-            morph=morph,
-            input_node2=input_node2,
-            **kw,
-        )
+        try:
+            return multi.mso_axon(
+                stim,
+                start,
+                stop,
+                I,
+                node,
+                model_type,
+                t_end,
+                v0,
+                input_node,
+                syn,
+                mem=mem,
+                morph=morph,
+                input_node2=input_node2,
+                **kw,
+            )
+        except TypeError as error:
+            _unknown_keyword(error, multi.mso_axon)
+            raise
     if model != "two":
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
     given = [
@@ -198,19 +229,23 @@ def _simulate(
         raise ValueError(
             f"{', '.join(given)} only apply to the multi-compartment model"
         )
-    return two.two_cpt(
-        stim,
-        start,
-        stop,
-        I,
-        node,
-        model_type,
-        t_end,
-        v0,
-        input_node,
-        syn,
-        **kw,
-    )
+    try:
+        return two.two_cpt(
+            stim,
+            start,
+            stop,
+            I,
+            node,
+            model_type,
+            t_end,
+            v0,
+            input_node,
+            syn,
+            **kw,
+        )
+    except TypeError as error:
+        _unknown_keyword(error, two.two_cpt)
+        raise
 
 
 def _run(
@@ -636,22 +671,40 @@ def event_trials(
 
 
 def describe(cell: models.AnyCell, **settings: object) -> str:
-    """Names a model configuration, for error messages.
+    """Names a model configuration, for error messages, as the user wrote it.
 
     Args:
-        cell: A models.Multi, models.Two or models._Resolved; its
-            membrane (from multi.membrane()), if any, is named last.
+        cell: A models.Multi, models.Two or models._Resolved.
         **settings: Further settings to name, in order.
 
     Returns:
-        E.g. "'multi', node=3, v0=-68.0, mem=membrane(v0=-68.0,
-        soma_klt_scale=0.5)": of the membrane, what is not at its default.
+        The cell as code to paste: "Multi(v0=-68.0, node=3,
+        membrane={'soma_klt_scale': 0.5})", with only what is not at its
+        default besides v0 and node (a morphology: "morph=<your
+        morphology>", which has no short form), then the settings. Run
+        keywords that a cell cannot hold (max_step, ...) come with the
+        settings.
     """
-    model, v0, node, model_kw = models._resolve(cell)
-    mem = model_kw.get("mem")
-    parts = [repr(model), f"node={node}", f"v0={v0}"]
-    parts += [f"{k}={v!r}" for k, v in settings.items()]
-    if mem is not None:
-        knobs = ", ".join(f"{k}={v!r}" for k, v in mem.settings)
-        parts.append(f"mem=membrane({knobs})")
+    model, v0, node, kw = models._resolve(cell)
+    kw = dict(kw)
+    cls = models.Multi if model == "multi" else models.Two
+    fields = {f.name: f.default for f in dataclasses.fields(cls)}
+    parts = [f"v0={v0!r}", f"node={node!r}"]
+    for name in ("model_type", "tol"):
+        value = kw.pop(name, fields[name])
+        if value != fields[name]:
+            parts.append(f"{name}={value!r}")
+    if model == "multi":
+        mem, morph = kw.pop("mem", None), kw.pop("morph", None)
+        if morph is not None:
+            parts.append("morph=<your morphology>")
+        if mem is not None:
+            knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
+            if knobs:
+                parts.append(f"membrane={knobs!r}")
+    elif kw:
+        parts.append(f"params={kw!r}")
+        kw = {}
+    parts = [f"{cls.__name__}({', '.join(parts)})"]
+    parts += [f"{k}={v!r}" for k, v in {**kw, **settings}.items()]
     return ", ".join(parts)

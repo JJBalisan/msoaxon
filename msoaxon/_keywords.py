@@ -1,0 +1,113 @@
+"""Says which keywords a function takes when given one it does not (#345).
+
+Python's own TypeError names only the one keyword, and a close name at best.
+These helpers read the signature after the error, so that a call that works
+pays nothing: a try/except costs nothing on the normal path, and the wrapper
+below only calls the function.
+"""
+
+import difflib
+import functools
+import inspect
+import re
+from collections.abc import Callable, Iterable
+from typing import Any, TypeVar
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+# CPython's: "f() got an unexpected keyword argument 'x'", and from 3.12
+# ". Did you mean 'y'?" after it
+_UNEXPECTED = re.compile(
+    r"^(?P<fn>\S+)\(\) got an unexpected keyword argument '(?P<name>.*?)'"
+    r"(?:\. Did you mean .*)?$"
+)
+_KEYWORD = (
+    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    inspect.Parameter.KEYWORD_ONLY,
+)
+
+
+def keywords(fn: Callable[..., Any], skip: Iterable[str] = ()) -> list[str]:
+    """Returns the names fn takes by keyword, in its order.
+
+    Not `skip`, and not the private ones (a leading underscore).
+    """
+    skip = set(skip)
+    return [
+        name
+        for name, p in inspect.signature(fn).parameters.items()
+        if p.kind in _KEYWORD and name not in skip and name[0] != "_"
+    ]
+
+
+def _close(name: str, valid: list[str]) -> list[str]:
+    """Returns the close matches of name, closest first, case ignored."""
+    by_lower = {v.lower(): v for v in reversed(valid)}
+    found = difflib.get_close_matches(
+        name.lower(), list(by_lower), n=len(valid)
+    )
+    return [by_lower[f] for f in found]
+
+
+def nearest_first(name: str, valid: Iterable[str]) -> list[str]:
+    """Returns valid with the close matches of name first, closest first.
+
+    The rest keeps its order. "Close" is difflib's default (ratio 0.6).
+    """
+    valid = list(valid)
+    close = _close(name, valid)
+    return close + [v for v in valid if v not in close]
+
+
+def describe(name: str, valid: Iterable[str]) -> str:
+    """Returns "Did you mean 'x'? The keywords are: x, y, z." for a bad name."""
+    ordered = nearest_first(name, valid)
+    guess = f"Did you mean {ordered[0]!r}? " if _close(name, ordered) else ""
+    return f"{guess}The keywords are: {', '.join(ordered)}."
+
+
+def explain(
+    error: TypeError, fn: Callable[..., Any], skip: Iterable[str] = ()
+) -> TypeError | None:
+    """Returns the error with the valid keywords, if it is fn's own refusal.
+
+    Args:
+        error: A TypeError caught around the call of fn.
+        fn: The function called.
+        skip: Names of fn that the caller cannot give.
+
+    Returns:
+        A TypeError that says what the error said and which keywords fn
+        takes, closest first; None if error is not a refusal of a keyword
+        by fn (a body's own call of something else), which then stays as it
+        was.
+    """
+    found = _UNEXPECTED.match(str(error))
+    if found is None or found["fn"].split(".")[-1] != fn.__name__:
+        return None
+    name = found["name"]
+    valid = describe(name, keywords(fn, skip))
+    where = found["fn"].removesuffix(".__init__")
+    return TypeError(
+        f"{where}() got an unexpected keyword argument {name!r}. {valid}"
+    )
+
+
+def checked(fn: F) -> F:
+    """Makes fn say which keywords it takes when it is given another.
+
+    Only the refusal of a keyword is changed (see explain()): its type, the
+    moment it comes and every other error stay Python's.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except TypeError as error:
+            better = explain(error, fn)
+            if better is None:
+                raise
+            raise better from None
+
+    return wrapper  # type: ignore[return-value]

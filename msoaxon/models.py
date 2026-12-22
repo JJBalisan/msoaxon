@@ -14,7 +14,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
-from msoaxon import _checks, _common, _watch, multi, two
+from msoaxon import _checks, _common, _keywords, _watch, multi, two
 
 
 def _frozen(
@@ -28,16 +28,20 @@ def _frozen(
     pairs = tuple(sorted(dict(knobs).items()))
     unknown = [k for k, _ in pairs if k not in allowed]
     if unknown:
-        raise ValueError(f"unknown {what} keywords: {', '.join(unknown)}")
+        valid = sorted(allowed)
+        raise ValueError(
+            f"unknown {what} keywords: {', '.join(unknown)}. "
+            f"{_keywords.describe(unknown[0], valid)}"
+        )
     return pairs
 
 
-def _keywords(fn: Any, skip: set[str]) -> frozenset[str]:
+def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:
     return frozenset(inspect.signature(fn).parameters) - skip
 
 
-_MEMBRANE_KW = _keywords(multi.membrane, {"v0", "morph"})
-_PARAMS_KW = _keywords(
+_MEMBRANE_KW = _keyword_names(multi.membrane, {"v0", "morph"})
+_PARAMS_KW = _keyword_names(
     two.get_params, {"v0", "node", "input_node", "model_type"}
 )
 
@@ -96,6 +100,26 @@ class Two:
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "node", _checks.whole("node", self.node))
 
+
+def _names_keywords(cls: type) -> None:
+    """Makes the cell class say which keywords it takes when given another."""
+    init = cls.__init__
+
+    @functools.wraps(init)
+    def named(self: Any, *args: Any, **kwargs: Any) -> None:
+        try:
+            init(self, *args, **kwargs)
+        except TypeError as error:
+            better = _keywords.explain(error, init, skip=("self",))
+            if better is None:
+                raise
+            raise better from None
+
+    cls.__init__ = named  # type: ignore[misc]
+
+
+_names_keywords(Multi)
+_names_keywords(Two)
 
 Cell = Multi | Two
 
