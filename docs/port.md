@@ -77,6 +77,9 @@ Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
 Both are frozen and hashable, and equal when their settings are; two
 morphologies are equal when their contents are, whatever their `key` (#322).
+A list or array among `membrane` or `params` is kept as a tuple, so editing it
+later does not change the cell, and what a cell cannot keep unchanged (a dict,
+a set) is a `ValueError`.
 Their defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8).
 `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
@@ -103,7 +106,7 @@ trace only with `with_trace=True`), `passive_response` (was
 `coincidence_window` (`Window(width, th0)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
 `coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
-(`resolve_criterion`) and `calibrated_gna2(target, Two(...))`; for
+(`resolve_criterion`) and `calibrated_gna2(Two(...), target)`; for
 trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
 `fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
 `prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
@@ -135,11 +138,15 @@ takes nothing else.
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,
 the cell's fields, `seed`, the result's fields (or `value` for a float) and
-`error`, None unless that cell's run raised. Row i's seed is
+`error`, None unless that cell's run raised. A result with a field of one of
+the row's own names, such as `node` or `seed`, is whole under `value`, so that
+neither replaces the other. Row i's seed is
 `np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
 the quantity's `seed=` when it takes one (None in the row otherwise), so
-the rows do not depend on `workers` and `quantity(cells[i],
-seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
+the rows do not depend on `workers`. To rerun row i, call `quantity(cells[i],
+**kw)` with the same keywords, and add `seed=rows[i]["seed"]` only if that is
+not None: `rheobase_current` below takes no seed. Only a named tuple becomes
+fields; the `Fractions` of `initiation_fractions` are whole under `value`. Inside a worker process a
 quantity that has `workers` of its own (`spike_probability`) runs
 in-process by default, so `batch` starts one pool, not one more per worker;
 with `workers=1` the rows run in-process, and so do the quantity's own trials
@@ -156,6 +163,21 @@ if __name__ == "__main__":
 
 In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
+
+**Ctrl-C** in a terminal raises `KeyboardInterrupt` in the script within
+about 0.1 s in-process. With `workers` above 1, on the pool that `batch` or
+`map_tasks` makes itself, it reaches the worker processes too: each stops its
+run, the tasks still queued end without running, and the script gets
+`KeyboardInterrupt` once the workers have ended, well within 1 s (0.1 to
+0.3 s measured). Two cases are not covered. An interrupt that reaches the
+script alone (Jupyter's interrupt button, a signal sent to its process only)
+cancels the tasks not yet handed out, but those the workers hold (the
+running ones, and up to one more than there are workers; with `chunksize`,
+that many chunks of tasks) still run to their end before it is raised. On a
+pool of your own (`executor=`) Ctrl-C does what `concurrent.futures` does:
+the call's tasks not yet handed out are cancelled, and the others still run.
+A terminal's Ctrl-C also reaches your worker processes, and interrupts the
+task each is running.
 
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time

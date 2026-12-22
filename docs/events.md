@@ -58,19 +58,25 @@ more restarts per run; there is no coarser restart grid.
 cell with the `"Events"` stimulus instead of a pair or a step. `events` is
 either
 
-- a tuple of `Event`s, whose peaks the search scales (the searched amplitude
-  plays the role of `I`: `I=1` uses the peaks as given); it has no delay, so
+- a tuple of `Event`s, whose peaks the search scales. The searched amplitude
+  plays the role of `I`: it is a multiplier, not a conductance, and `I=1` uses
+  the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
+  two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
   `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
   reject a delay other than 0 for it; or
 - an *event source*, a callable `(delay, amp) -> tuple[Event, ...]`, which can
   hold some events fixed (a pre-pulse, an IPSG) and scale only the rest.
+  The callable gives `amp` its unit: with peaks of `amp` it is nS per event,
+  with peaks of `50 * amp` a multiplier of 50 nS.
   `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
   its delay, a second compartment and fixed-peak pre-pulses.
 
 The search runs a source with `I = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and
-`scripts/benchmark_search.py --check` do not move), and `coincident_threshold` of an
-event pair agrees with the `EPSGpair` threshold within the search tolerance.
+`scripts/benchmark_search.py --check` do not move), and `coincident_threshold`
+of a `PairSource`, or of two events with a peak of 1 nS, agrees with the
+`EPSGpair` threshold within the search tolerance. The results
+`LowestThreshold.threshold` and `Window.th0` are in the same unit as `amp`.
 `coincidence_window(events=...)` measures a window on a *signed* delay,
 `coincidence_window_edges` returns both edges and the centre: the reference is
 the lowest threshold over delay (`lowest_threshold`), and with a plain identical
@@ -78,6 +84,14 @@ pair it reproduces `coincidence_window`'s width to a few µs.
 A call with `events=`, `dt_inh=` or `inh=` measures the window about the delay
 with the lowest threshold, and one with a plain pair about delay 0, so the two
 can differ slightly.
+With two input sites (`input_node2`), a plain pair's window adds its two
+edges, each with the earlier EPSG at the fixed onset, so the width does not
+depend on which site is named first. A `PairSource` with a negative delay
+moves the first onset instead (the second EPSG comes before `start`). For a
+cell that is not at rest at its start the two can then differ slightly:
+`Multi()` with sites 1 and 2 gives 0.77071 ms by `coincidence_window` and
+0.77043 ms from the edges of `PairSource(node=2, node2=1)`; a rebalanced cell
+gives the same width both ways.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):
@@ -118,12 +132,14 @@ below, after #77's table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
 101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
-measurements: the pre-pulse size (Franken 2015's pre-pulse EPSG is not in the
-notes this was built from, so four sizes are swept) and the ITD sweep's
+measurements: the pre-pulse size (Franken 2015 give their pre-pulse as the
+EPSP it makes, about 3 mV, not as a conductance, so four sizes are swept) and
+the ITD sweep's
 unitary conductance, `CASAREZ_G` = 1.1 nS (calibrated to this model so that
 the sweep is tuned; Casarez's own value is not in those notes).
 
-1. Fibre drive: n fibres × 37 nS per side, Gaussian onset jitter 0.32 ms,
+1. Fibre drive: n fibres × 37 nS per side, Gaussian onset jitter of standard
+   deviation 0.32 ms (an assumption, below),
    delays −0.8 to +0.8 ms in 0.1 ms steps, 30 trials per delay, 8 repeats.
 
    | model | fibres/side | P(ITD 0) | P(\|ITD\| 0.8 ms) | half-width [µs], mean ± sd (range) |
@@ -133,15 +149,19 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 2 | 0.37 | 0.07 | 728 ± 136 (464–943) |
    | 2-compartment | 3 | 0.68 | 0.24 | 1008 ± 73 (904–1139) |
 
-   Every repeat falls below half maximum. Two fibres per side (74 nS)
-   fire the cell about a third of the time at ITD 0, three (111 nS) 70%,
-   in line with Couchman 2010's 2–4 fibres (about 90 nS) firing it from
-   rest. The half-widths are 2–5 times the 3% window of a deterministic pair,
-   because the 0.32 ms jitter (Myoga 2014's figure) dominates.
+   Every repeat falls below half maximum. Two fibres per side (74 nS per
+   side, 148 nS from both) fire the cell about a third of the time at ITD 0,
+   three (111 nS per side) 70%. Couchman 2010 estimate that 2–4 synchronous
+   fibres (about 90 nS in all) fire it; the jitter spreads these inputs in
+   time, so that is a comparison, not a calibration. Every trial has both
+   sides, also at ±0.8 ms. The half-widths are 2–5 times the 3% window of a
+   deterministic pair, because the jitter dominates. It is an assumption, and
+   wider than Myoga 2014's: their 320 µs (one of five widths, 80 to 640 µs)
+   is the half-width of a gamma distribution, where a Gaussian of standard
+   deviation 0.32 ms is 0.75 ms wide at half maximum.
 
 2. Pre-pulse: the EPSG-pair threshold rise [nS] after one EPSG of the given
-   peak at −1.0 / −0.75 / −0.5 ms (Franken 2015: +7.2 / +6.6 nS at 1.0 /
-   0.75 ms). Tolerance 1e-4.
+   peak at −1.0 / −0.75 / −0.5 ms, for each EPSG of the pair. Tolerance 1e-4.
 
    | model | pre-pulse [nS] (assumed) | threshold, none [nS] | −1.0 ms | −0.75 ms | −0.5 ms |
    |---|---|---|---|---|---|
@@ -154,15 +174,19 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 20 | 47.76 | +10.1 | +9.9 | +4.3 |
    | 2-compartment | 37 | 47.76 | +18.5 | +20.3 | +9.3 |
 
-   The rise scales with the assumed pre-pulse; a 15 nS pre-pulse gives
-   Franken's +7.2 / +6.6 nS within 0.1–0.6 nS. That match is a choice of
-   pre-pulse, not a prediction. At every size the rise at −0.5 ms is less
-   than half that at −0.75 ms.
+   The rise scales with the assumed pre-pulse. At every size the rise at
+   −0.5 ms is less than half that at −0.75 ms. **This table is not
+   comparable with Franken 2015's +7.2 / +6.6 nS** (at 1.0 / 0.75 ms):
+   Franken varied one main EPSG after a pre-pulse of a ~3 mV EPSP, where the
+   table gives the rise of each EPSG of a pair (the two add, so one EPSG
+   would need twice the rise), and their threshold is the 50% point of a
+   spike probability, this one a deterministic threshold. A comparison in
+   Franken's protocol is not published here.
 
 3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
    the train (Khurana 2011: a rise of up to 60%).
 
-   | model | rate [Hz] | Rin rest [MΩ] | Rin train [MΩ] | change | depolarisation [mV] |
+   | model | rate [Hz] | Rin rest [MΩ] | Rin train [MΩ] | change | mean depolarisation [mV] |
    |---|---|---|---|---|---|
    | 45-compartment | 100 | 2.62 | 2.62 | +0% | +0.21 |
    | 45-compartment | 200 | 2.81 | 2.73 | −3% | +0.41 |
@@ -173,10 +197,15 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 300 | 2.95 | 2.78 | −6% | +0.53 |
    | 2-compartment | 400 | 2.89 | 2.41 | −17% | +0.71 |
 
-   **Neither model reproduces Khurana's rise:** the input resistance falls by
-   up to 17% during a train, where the slices rose by up to 60%, while the
-   trains depolarise the soma by under 1 mV. Which current causes the fall is
-   not measured here. "Rin rest" is the same probe without the train, timed
+   **Neither model reproduces Khurana's rise in these trains:** the input
+   resistance falls by up to 17% during a train, where the slices rose by up
+   to 60%, while the trains depolarise the soma by under 1 mV on average over
+   one period (within the period it swings by several mV either way). Which
+   current causes the fall is not measured here. Khurana's rise built up
+   gradually over trains of 10 to 2000 ms, measured after the train; these 20
+   pulses last under 200 ms and are probed during the train, so a slower rise
+   is not tested. Khurana's model kept the sum of the Ih and KLT *currents*
+   nearly constant, which does not require either conductance to stay put. "Rin rest" is the same probe without the train, timed
    to the middle of that rate's train and averaged over one of its periods, so
    it differs by rate.
 
@@ -196,8 +225,8 @@ the sweep is tuned; Casarez's own value is not in those notes).
 ### Inhibition: the IPSG and `dt_inh` (#77)
 
 `synaptic.ipsg(t, g=40, node=1, tau=(0.28, 1.5), e_rev=-80)` is one glycinergic
-event: rise 0.28 ms (Roberts 2013), decay 1.5 ms (Myoga 2014 report 1.5 to
-1.85), 30 to 60 nS, reversal -80 mV. **These are slice kinetics: in vivo IPSG
+event: rise 0.28 ms (Roberts 2013), decay 1.5 ms (Myoga 2014; Roberts 2013
+used 1.85), 30 to 60 nS, reversal -80 mV. **These are slice kinetics: in vivo IPSG
 kinetics are not in the literature**, so every `dt_inh` result inherits that
 assumption (inhibition in vivo may be faster or slower).
 `synaptic.Inhibition(dt, g, tau, e_rev, node)` times one against the first
@@ -211,8 +240,10 @@ leading) and `inh=` (its other settings) are arguments of
 `PairSource` or your own source as `events=`). Because the IPSG is timed
 against one EPSG the window is no longer symmetric in the delay, so
 `coincidence_window(dt_inh=...)` measures it by `coincidence_window_edges`
-(width `hi - lo`, centre `(hi + lo) / 2`, which is the optimum Myoga et al.
-report shifting), with the excitation 3% above the lowest threshold over delay.
+(width `hi - lo`, centre `(hi + lo) / 2`, which stands in for the optimum
+Myoga et al. report shifting: the peak of the AP-probability curve they fit
+to their recordings, which the midpoint matches only if that curve is
+symmetric), with the excitation 3% above the lowest threshold over delay.
 Inhibition can give that threshold a second minimum, so `lowest_threshold` then
 also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
@@ -254,15 +285,19 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 
 - **With KLT, inhibition shifts the centre by at most 49 µs and changes the
   width by at most 10 µs** (207 to 223 against 217 to 219 µs), in both models,
-  and the balanced rest moves nothing by more than 2 µs. That is closer to
-  Roberts 2013, Franken 2015 and Casarez 2026 (no significant shift of best
-  ITD) than to Myoga 2014, though not their narrowing either: at −0.2 ms the
-  width is 217 to 220 µs against 217 to 219 µs without inhibition, where Myoga
-  report 208 against 221 µs. Myoga's shifts, −73 µs with inhibition leading by
-  0.1 ms and +41 µs lagging by 0.6 ms, are not reproduced: here −19 µs at
-  dt_inh −0.1 ms, and 0 at +0.6 ms. Myoga's shifts are of the AP-probability
-  optimum in their model; this table's centre is the threshold window's, on
-  the signed delay above.
+  and the balanced rest moves nothing by more than 2 µs. The shifts have the
+  sign of Myoga 2014's and 60 to 70% of their size: Myoga measured −73 ± 2 µs
+  with inhibition lagging by 0.1 ms and +41 ± 2 µs with it leading by 0.6 ms;
+  here −49 µs at dt_inh +0.1 ms and +24 µs at −0.6 ms (45-compartment; at
+  −0.2 ms, −5 µs against Myoga's 6 ± 3 µs). With Myoga's 60 nS IPSG in place
+  of this table's 40 nS, the 45-compartment model gives −70 and +32 µs. Roberts
+  2013, Franken 2015 and Casarez 2026 found no significant shift of best ITD.
+  The narrowing is not reproduced: at −0.2 ms the width is 217 to 220 µs
+  against 217 to 219 µs without inhibition, where Myoga report 208 against
+  221 µs. Myoga's shifts are measured, in slices
+  under conductance clamp with a 60 nS IPSG, as the peak of a curve fitted to
+  the AP probability; this table's centre is the midpoint of a deterministic
+  threshold window, on the signed delay above.
 - **Replacing KLT by an equal leak makes the shift four times larger** (up to
   −213 µs at +0.1 to +0.2 ms) and the window about twice as wide, in both
   models: the Kv1 history effect Roberts et al. invoke is what keeps the

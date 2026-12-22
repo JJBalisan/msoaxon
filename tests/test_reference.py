@@ -247,10 +247,16 @@ def compare(case, got, want):
     # between two steps a line is off by more than the tolerance on an
     # upstroke, so both are read at the same times
     at = np.arange(0, min(t[-1], s[-1]), 0.1)
+    if not stops:
+        at = np.r_[at, t[-1]]
     for c in range(n):
         np.testing.assert_allclose(
             np.interp(at, t, x[:, c]), np.interp(at, s, y[:, c]), **TRACE
         )
+    # no gate is compared here (the rates are, below), but each is a share.
+    # 1e-6: a step's error, at a tolerance of 1e-8
+    assert np.isfinite(x).all()
+    assert x[:, n:].min() >= -1e-6 and x[:, n:].max() <= 1 + 1e-6
     if stops:  # on the crossing itself
         return
     reads = [(lambda x: x[:, readout] - x[:, 0], 10.0)]
@@ -265,6 +271,19 @@ def compare(case, got, want):
         found = initiation.spike_sites(t, x, case.built[1].morph)
         sites = spike_sites(s, y, labels)
         assert [f.compartment for f in found] == [c for c, _ in sites]
+
+
+@pytest.mark.parametrize("fault", ["last voltage", "gate", "nan"])
+def test_the_comparison_sees(fault):
+    case = CASES["two/default"]
+    (t, x), want = package_run(case), case.reference()
+    compare(case, (t, x), want)
+    if fault == "last voltage":
+        x[-1, :2] += 50
+    else:
+        x[:, 2] = 42 if fault == "gate" else np.nan
+    with pytest.raises(AssertionError):
+        compare(case, (t, x), want)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -511,7 +530,7 @@ def test_every_stimulus_and_model_type_has_a_case():
 # Fields that only describe what others hold, or that the package alone needs;
 # the densities are the membrane's
 DERIVED = {
-    "Membrane": {"v0", "settings"},
+    "Membrane": {"v0", "settings", "reversals"},
     "Morphology": {
         *("key", "chain", "jac", "lateral", "medial"),
         *("cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk"),
@@ -591,8 +610,19 @@ def test_the_numbers_of_every_case_are_as_pinned():
     assert got.keys() == PINNED.keys(), {
         k: v for k, v in got.items() if k not in PINNED
     }
-    off = {k: v for k, v in got.items() if abs(v / PINNED[k] - 1) > 1e-9}
-    assert off == {}
+    assert moved(got) == {}
+
+
+def moved(got):
+    """The numbers that are not as pinned; nan is not."""
+    return {k: v for k, v in got.items() if not abs(v / PINNED[k] - 1) <= 1e-9}
+
+
+def test_a_number_that_is_nan_is_not_as_pinned():
+    name = next(iter(PINNED))
+    assert moved(PINNED) == {}
+    for wrong in (np.nan, np.inf, PINNED[name] * (1 + 1e-8)):
+        assert list(moved({**PINNED, name: wrong})) == [name]
 
 
 # --- faults ------------------------------------------------------------------
@@ -679,7 +709,7 @@ FAULTS = [
     ("inputs", "on = start < t <= stop", "on = start <= t <= stop"),
     ("inputs", "on = start < t <= stop", "on = start < t < stop"),
     ("inputs", "if not RAMP < t <= stop + RAMP", "if not start < t <= stop"),
-    ("inputs", "-min(up, I / 1000)", "-up"),
+    ("inputs", "-(max if I < 0 else min)(up, I / 1000)", "-(up)"),
     ("inputs", "-(I * max(wave, 0.0)) / soma", "-(I * wave) / soma"),
     (
         "inputs",

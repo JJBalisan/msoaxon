@@ -7,6 +7,9 @@ directory, for the logs and the children's outputs alike.
 import importlib.util
 import json
 import pathlib
+import shlex
+import subprocess
+import sys
 import textwrap
 
 import pytest
@@ -74,3 +77,47 @@ def test_a_run_is_recorded_with_absolute_paths(pt, tmp_path, monkeypatch):
     assert pathlib.Path(rec["output"]) == out / "t.txt"
     assert (out / "t.txt").exists()
     assert "tree" in rec  # the tree hash survives a squash merge
+
+
+@pytest.mark.repository("its git history")
+def test_a_command_with_spaces_can_be_replayed(pt, tmp_path, monkeypatch):
+    # old: "uv run <script> --out-dir <dir with spaces>": not the interpreter
+    # that ran, and it split at the space when replayed
+    child = _child(tmp_path, "")
+    monkeypatch.setattr(pt, "TABLES", {"t": str(child)})
+    out = tmp_path / "out dir"
+    pt.main(["--out-dir", str(out)])
+    rec = json.loads((out / "provenance.json").read_text())["t"]
+    assert rec["executable"] == sys.executable == rec["argv"][0]
+    assert rec["argv"][2:] == ["--out-dir", str(out / "t")]
+    assert rec["shell"] in ("cmd", "posix")
+    assert {"python", "msoaxon", "numpy", "scipy"} <= set(rec["versions"])
+    assert rec["cwd"] == str(REPO)
+    # both records run again, with the directory of the spaces
+    for command in (
+        rec["argv"],
+        rec["command"]
+        if sys.platform == "win32"
+        else shlex.split(rec["command"]),
+    ):
+        (out / "t" / "ran").unlink()
+        done = subprocess.run(command, cwd=rec["cwd"], check=False)
+        assert done.returncode == 0
+        assert (out / "t" / "ran").read_text() == str(out / "t")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd is Windows'")
+def test_a_command_keeps_its_arguments_in_cmd(pt, tmp_path):
+    show = tmp_path / "show.py"
+    show.write_text("import json, sys; print(json.dumps(sys.argv[1:]))")
+    args = [r"D:\A&B", "D:\\A&B\\", "a (1)", "x^y", "plain", "D:\\C D\\"]
+    line = pt.quoted([sys.executable, str(show), *args])
+    batch = tmp_path / "run.cmd"
+    batch.write_text(f"@echo off\n{line}\n")
+    done = subprocess.run(
+        ["cmd", "/d", "/c", str(batch)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout) == args

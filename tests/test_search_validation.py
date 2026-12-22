@@ -375,7 +375,7 @@ def test_calibrated_gna2_needs_finite_numbers(no_solver):
     for kw in ({"delay": NAN}, {"bracket": (1.0, INF)}, {"ceiling": INF}):
         (name,) = kw
         with pytest.raises(ValueError, match=f"^{name} must be finite"):
-            coincidence.calibrated_gna2(50.0, Two(), **kw)
+            coincidence.calibrated_gna2(Two(), 50.0, **kw)
 
 
 def test_reading_a_run_needs_numbers():

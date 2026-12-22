@@ -7,12 +7,14 @@
 DIR must hold exactly the eight files of a release, named for TAG: the
 crate's source package and one wheel for each of the five platforms, msoaxon's
 source package and wheel. Each file's own metadata must give the name that its
-file name does, and the version of TAG. `check` is the preflight of the PyPI
-upload: it also needs msoaxon to require msoaxon-core at exactly TAG's version,
-and then copies the two projects' files to OUT/core and OUT/msoaxon with a
-SHA256SUMS file, which are what both uploads use. `prune` runs before an
-upload and removes the files that PyPI has already, if (and only if) their
-hash is the same: a retry after a partial upload. A different hash fails.
+file name does, and the version of TAG; the crate's must name its two licence
+files, its own and that of the crates compiled into it. `check` is the
+preflight of the PyPI upload: it also needs msoaxon to require msoaxon-core at
+exactly TAG's version, and then copies the two projects' files to OUT/core and
+OUT/msoaxon with a SHA256SUMS file, which are what both uploads use. `prune`
+runs before an upload and removes the files that PyPI has already, if (and only
+if) their hash is the same: a retry after a partial upload. A different hash
+fails.
 
 The crate's name is CRATE_PACKAGE in the environment. `check` fails for any but
 msoaxon-core: nothing goes to PyPI under its old name, msoaxon-fast (up to
@@ -35,6 +37,7 @@ import urllib.request
 import zipfile
 
 CORE = "msoaxon_core"  # the crate as PyPI will know it
+LICENCES = {"LICENSE", "THIRD-PARTY-LICENSES.txt"}  # the crate's files
 # the crate's wheels: one for each of these, as maturin tags them
 PLATFORMS = {
     "linux-x86_64": r"manylinux.*_x86_64",
@@ -106,6 +109,9 @@ def release(
                 raise ValueError(f"{path.name} is {meta['Name']}")
             if meta["Version"] != version:
                 raise ValueError(f"{path.name} is version {meta['Version']}")
+            named = set(meta.get_all("License-File") or [])
+            if package == crate and not named >= LICENCES:
+                raise ValueError(f"{path.name} has only {sorted(named)}")
     return found
 
 

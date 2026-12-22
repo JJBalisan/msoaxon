@@ -6,10 +6,11 @@ name: docs
 # setup: build with warnings as errors, check that the reference lists every
 # public name, and keep the HTML as an artifact.
 #
-# Deploy to GitHub Pages: only on a v* tag or by hand on main, AND only when
+# Deploy to GitHub Pages: only on a v* tag on main that is a release (no candidate:
+# no a, b or rc in its name) or by hand on main, AND only when
 # the repository variable PUBLISH_DOCS is 'true' (Settings > Secrets and
-# variables > Actions > Variables). Nothing is published until then; see
-# pr-324-site.md for the steps the maintainer takes.
+# variables > Actions > Variables). Nothing is published until then; the steps
+# the maintainer takes first are in docs/rust.md ("The website").
 on:
   pull_request:
     paths:
@@ -42,13 +43,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0  # main too, for the next step
           persist-credentials: false
+      # the deploy job waits for this one
+      - name: The tag's commit is on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "$GITHUB_REF_NAME is not on main: nothing is published" >&2
+            exit 1
+          }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
         with:
           toolchain: 1.99.1  # see rust/rust-toolchain.toml
       # setup-uv is pinned by commit: see test.yml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          restore-cache: ${{ !startsWith(github.ref, 'refs/tags/') }}  # see wheel-build.yml
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: uv sync --locked --group docs
       # -W: a dead link, an unknown cross reference or a docstring that does
@@ -68,7 +79,8 @@ jobs:
       - if: >-
           vars.PUBLISH_DOCS == 'true'
           && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
-          && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+          && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+          && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b') && !contains(github.ref_name, 'rc'))
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs/_build/html
@@ -78,7 +90,8 @@ jobs:
     if: >-
       vars.PUBLISH_DOCS == 'true'
       && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
-      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+      && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b') && !contains(github.ref_name, 'rc'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

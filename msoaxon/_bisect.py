@@ -39,6 +39,10 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
+# where nothing spikes from its guess up to the ceiling, smallest_crossing
+# halves the guess at most this many times before it gives inf (deep review
+# B3): a firing range can lie wholly below a guess that does not fire
+BELOW_STEPS = 10
 # the searches try no input outside this range (by more than a few percent):
 # in it no step, sum or product of theirs overflows or underflows
 LEAST = 1e-300
@@ -259,23 +263,28 @@ def smallest_crossing(
     level: float,
     *,
     descent: float = 1.25,
+    below: bool = True,
 ) -> float:
     """Does smallest_firing with the bisection replaced by prediction.
 
-    Starts at `guess` like smallest_firing, but finds the bracket by
-    prediction (see crossing) rather than by doubling up or halving
-    towards zero: while everything spikes it steps down (`descent` first,
-    1.25x by default since EPSG thresholds usually sit just below the
-    guess, then 2x per step), while nothing does it steps up (to the
-    prediction, at most 2x per step). A step past `ceiling` tries the
-    ceiling itself, and only if that does not spike gives up with inf
-    (#299); a `guess` above the ceiling gives inf with no run. The search
-    assumes that more input keeps firing: where only a range between two
-    values tried fires, it gives inf or another range's edge. It keeps
-    the same guarantee as smallest_firing; the value differs from
-    smallest_firing's within the tolerance. Like smallest_firing, it
-    tests zero once if `guess` spikes; that run is not used for
-    prediction.
+    Starts at `guess` like smallest_firing, but finds the bracket by prediction
+    (see crossing) rather than by doubling up or halving towards zero: while
+    everything spikes it steps down (`descent` first, 1.25x by default since
+    EPSG thresholds usually sit just below the guess, then 2x per step), while
+    nothing does it steps up (to the prediction, at most 2x per step). A step
+    past `ceiling` tries the ceiling itself, and only if that does not spike
+    gives up with inf (#299); a `guess` above the ceiling starts at the
+    ceiling. Where nothing fires from the guess up to the ceiling, it halves
+    the guess BELOW_STEPS times and, from the lowest value that fires, comes
+    down to one that does not, then closes that bracket (deep review B3): a
+    cell whose steps stop firing above some amplitude, or an EPSG pair whose
+    spike shrinks again, can fire only below the guess. Only a search that
+    finds nothing from its guess up makes these runs. The search assumes
+    otherwise that more input keeps firing: where only a range between two
+    values tried fires, it gives that range's edge, another range's, or inf. It
+    keeps the same guarantee as smallest_firing; the value differs from
+    smallest_firing's within the tolerance. Like smallest_firing, it tests zero
+    once if `guess` spikes; that run is not used for prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).
@@ -286,10 +295,13 @@ def smallest_crossing(
         descent: The first step down when `guess` spikes, as a ratio.
             With 2.0 a response with nothing to predict from (an
             all-or-none spike) gets exactly smallest_firing's runs.
+        below: Whether to look below a guess that fires nowhere up to
+            the ceiling (lowest_crossing scans down itself).
 
     Returns:
         A value that spikes, with a non-spiking one within rel_tol of
-        it, or inf if the ceiling does not spike.
+        it, or inf if neither the ceiling nor the values below the guess
+        that it tried spike.
 
     Raises:
         ValueError: See _limits; or if `descent` is not > 1.
@@ -304,6 +316,8 @@ def smallest_crossing(
     lo = hi = None
     while lo is None or hi is None:
         if x > ceiling:
+            if lo is not None and lo >= ceiling and hi is None and below:
+                return _below(respond, guess, rel_tol, level)
             if lo is None or lo >= ceiling:
                 return math.inf
             x = ceiling  # the threshold may lie between lo and it (#299)
@@ -330,6 +344,43 @@ def smallest_crossing(
             _check_quiet(x < LEAST)
     _, hi = crossing(
         respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True
+    )
+    return hi
+
+
+def _below(
+    respond: Response, guess: float, rel_tol: float, level: float
+) -> float:
+    """smallest_crossing below a guess that fires nowhere up to the ceiling.
+
+    Halves from the guess BELOW_STEPS times, but not below LEAST (inf where
+    none spikes), and closes the bracket under the lowest value that spikes:
+    another range may fire above it. Where the last value still spikes, it
+    halves on until one does not.
+    """
+    x, hi, under = guess, None, None
+    for _ in range(BELOW_STEPS):
+        if x / 2 < LEAST:
+            break
+        x /= 2
+        spiked, peak = respond(x)
+        if spiked:
+            hi, under = x, None
+        elif hi is not None and under is None:
+            under = x, peak
+    if hi is None:
+        return math.inf
+    while under is None:
+        x = hi / 2
+        _check_quiet(x < LEAST)
+        spiked, peak = respond(x)
+        if spiked:
+            hi = x
+        else:
+            under = x, peak
+    lo = under[0]
+    _, hi = crossing(
+        respond, lo, hi, lambda _, y: rel_tol * y, level, [under], log=True
     )
     return hi
 
@@ -361,6 +412,18 @@ def check_positive(name: str, value: float) -> None:
         raise ValueError(f"{name} must be finite, got {value!r}")
 
 
+def start(guess: float, ceiling: float) -> float:
+    """The first value a search tries: the guess, or the ceiling below it.
+
+    As _limits does, for the callers that set a run up at the first value
+    before the search. A ceiling below LEAST leaves the guess above it, so
+    that the search gives inf with no run.
+    """
+    if math.isfinite(ceiling) and LEAST <= ceiling < guess:
+        return float(ceiling)
+    return guess
+
+
 def _limits(
     guess: float, ceiling: float, rel_tol: float
 ) -> tuple[float, float, float]:
@@ -368,8 +431,10 @@ def _limits(
 
     In floats, as an array or a narrow NumPy scalar computes otherwise. A
     guess or ceiling outside LEAST to MOST is cut to it, not refused: a guess
-    under the range still finds the threshold, and one above the ceiling
-    still gives inf with no run. An infinite ceiling is cut too.
+    under the range still finds the threshold. A guess above the ceiling
+    starts at the ceiling (deep review B4); only a ceiling below LEAST, which
+    no search can reach, still gives inf with no run. An infinite ceiling is
+    cut too.
 
     Raises:
         ValueError: If guess or rel_tol is not > 0 and finite, or ceiling is
@@ -380,9 +445,10 @@ def _limits(
     check_positive("guess", guess)
     check_positive("rel_tol", rel_tol)
     _checks.check_finite_or_inf(ceiling=ceiling)
-    # a guess above the ceiling stays above it, also where both are cut
-    most = MOST / 2 if guess > ceiling else MOST
-    return min(max(guess, LEAST), MOST), min(ceiling, most), rel_tol
+    guess, ceiling = min(max(guess, LEAST), MOST), min(ceiling, MOST)
+    if ceiling >= LEAST:  # a guess above the ceiling starts at it
+        guess = min(guess, ceiling)
+    return guess, ceiling, rel_tol
 
 
 # --- a cell that fires with no input ------------------------------------------
@@ -515,7 +581,9 @@ def lowest_crossing(
     floor = 0.0  # silent, and no range below it is wide
     while guess <= ceiling:
         known = min(fires(floor, ceiling), default=ceiling)
-        found = smallest_crossing(probe, guess, known, MIN_WIDTH, level)
+        found = smallest_crossing(
+            probe, guess, known, MIN_WIDTH, level, below=False
+        )
         if found == math.inf:  # so the ceiling is silent
             top = found = ceiling
         else:

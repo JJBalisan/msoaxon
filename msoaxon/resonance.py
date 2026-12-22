@@ -65,9 +65,20 @@ FACTOR = _common.FACTOR  # spike = NODE rises this far above the soma [mV]
 AMP = 20.0  # sine amplitude [pA]; the response is linear to ~1% up to 80 pA
 SETTLE = 30.0  # discarded after onset [ms]
 CYCLES = 10  # whole cycles analysed
+# fewer: over one cycle the detrend in _fundamental takes up part of the
+# sine, and |Z| was 27% to 48% off (deep review B6)
+MIN_CYCLES = 2
 STEPS_PER_CYCLE = 64  # solver max_step = period / this
 # coarse frequencies [Hz]; 20 is the reference for Q (the lowest frequency)
 IMPEDANCE_FREQS = (20.0, 50.0, *np.arange(100.0, 801.0, 50.0))
+
+# The smallest response amplitude [mV] soma_impedance divides by the current's:
+# its fit is of a few mV-scale terms (the drift polynomial) and a sine, and
+# below this the sine's share is lost in the others' rounding.
+IMPEDANCE_RESOLUTION = 1e-6
+# From this amp [pA] on, soma_impedance does not run the drift without the sine
+# to compare the response with: 1 pA gives some 1e-3 mV, far above the 1e-6.
+IMPEDANCE_TRUSTED_AMP = 1.0
 
 # thresholds
 DUR = 50.0  # train length [ms]; thresholds fall 0-12% by 500 ms
@@ -79,7 +90,7 @@ SINE_GUESS = 2000.0  # first sine amplitude tried [pA]
 SINE_CEILING = 2e4
 EPSG_GUESS = 50.0  # first EPSG peak conductance tried [nS]
 EPSG_CEILING = 2000.0
-REL_TOL = 1e-3
+REL_TOL = 1e-4  # the largest that _bisect.lowest_crossing uses
 N_FINE = 9  # points of the second, local pass
 # A peak of |Z| (or dip of a threshold) is resonance only if it differs from
 # the lowest frequency's value by more than this ratio: a membrane that is flat
@@ -115,7 +126,7 @@ class Scan(NamedTuple):
     """best_frequency's result."""
 
     f_best: float  # the extremum's frequency, a parabola's vertex [Hz]
-    value: Any  # fn's result at the best run
+    value: Any  # fn's result at the best run, not at f_best
     at_edge: bool  # the extremum is at an end of the coarse frequencies
     freqs: list[float]  # every run's frequency, increasing [Hz]
     values: list[Any]  # fn's result for each
@@ -124,9 +135,9 @@ class Scan(NamedTuple):
 class SubthresholdResonance(NamedTuple):
     """subthreshold_resonance_scan's result."""
 
-    f_res: float  # [Hz]; nan unless resonant
-    z_peak: float  # [MOhm]; nan unless resonant
-    q: float  # the peak |Z| over |Z| at f_low
+    f_res: float  # a parabola's vertex [Hz]; nan unless resonant
+    z_peak: float  # the largest of z [MOhm]; nan unless resonant
+    q: float  # the largest of z over |Z| at f_low
     z_low: float  # [MOhm]
     f_low: float  # the lowest frequency [Hz]
     resonant: bool
@@ -138,8 +149,9 @@ class SubthresholdResonance(NamedTuple):
 class ThresholdResonance(NamedTuple):
     """spike_resonance_scan's and epsg_resonance_scan's result."""
 
-    f_best: float  # the frequency or rate of the lowest threshold [Hz]
-    threshold: float  # there [pA for spike, nS per event for epsg]
+    f_best: float  # where a parabola puts the lowest threshold [Hz]
+    # the lowest of thresholds, not one at f_best [pA; epsg: nS per event]
+    threshold: float
     dip: float  # the threshold at the lowest frequency over it
     resonant: bool
     at_edge: bool
@@ -152,7 +164,7 @@ def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     _checks.check_finite(f=f, settle=settle)
     _bisect.check_positive("f", f)
     _checks.check_not_negative(settle=settle)
-    cycles = _checks.count("cycles", cycles)
+    cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -176,7 +188,7 @@ def impedance_times(
 
     Raises:
         ValueError: If f is not > 0 or settle not >= 0, one of them is
-            not finite, or cycles is not a whole number >= 1; or if
+            not finite, or cycles is not a whole number >= 2; or if
             MSOAXON_MODE asks for a mode 2.0.0 removed.
     """
     _checks.check_environment()  # as every name of the package does (#321)
@@ -216,7 +228,10 @@ def soma_impedance(
 
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
-            cycles is not a whole number >= 1.
+            cycles is not a whole number >= 2 (over one cycle the fit
+            that removes the drift takes up part of the response), or the
+            response is smaller than IMPEDANCE_RESOLUTION (1e-6 mV:
+            rounding, not a response); the message gives the amp to use.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -225,32 +240,50 @@ def soma_impedance(
     )
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
-    cycles = _checks.count("cycles", cycles)
+    cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     if not settle > 0:  # an infinite one is an infinite t_end to the model
         raise ValueError(f"settle must be > 0, got {settle!r}")
     period = 1000.0 / f
     t0 = START + settle
     t_end = t0 + cycles * period
     run_kw: dict[str, Any] = {"max_step": period / STEPS_PER_CYCLE, **kw}
-    t, x = _dispatch._run(
-        models._Resolved(model, v0, node, run_kw),
-        "sine",
-        START,
-        t_end,
-        amp,
-        t_end,
-        input_node=1,
-        syn=synaptic.SynParams(t_end=t_end, f=f),
-    )
-    g = _times(f, settle, cycles)
-    phase = 2 * np.pi * f * (g - START) / 1000.0
+
+    def grid() -> tuple[np.ndarray, np.ndarray]:
+        """Returns the analysis times and the sine's phase at them."""
+        g = _times(f, settle, cycles)
+        return g, 2 * np.pi * f * (g - START) / 1000.0
+
+    def fitted(current_amp: float) -> complex:
+        """Returns the response's fundamental to a sine of this amp."""
+        t, x = _dispatch._run(
+            models._Resolved(model, v0, node, run_kw),
+            "sine",
+            START,
+            t_end,
+            current_amp,
+            t_end,
+            input_node=1,
+            syn=synaptic.SynParams(t_end=t_end, f=f),
+        )
+        g, phase = grid()
+        return _fundamental(phase, np.interp(g, t, x[:, 0]))
+
+    response = fitted(amp)
+    phase = grid()[1]
     current = amp * np.maximum(np.sin(phase), 0.0)
+    if amp < IMPEDANCE_TRUSTED_AMP:
+        # the default membrane drifts, and the fit takes some of that for
+        # the sine's: judge the response by what the sine adds to it
+        drift = fitted(0.0)
+        _checks.check_resolved(
+            "soma_impedance",
+            amp,
+            abs(response - drift),
+            IMPEDANCE_RESOLUTION,
+            abs(drift),
+        )
     # mV / pA = GOhm
-    return (
-        _fundamental(phase, np.interp(g, t, x[:, 0]))
-        / _fundamental(phase, current)
-        * 1e3
-    )
+    return response / _fundamental(phase, current) * 1e3
 
 
 @_keywords.checked
@@ -281,7 +314,8 @@ def sine_threshold_current(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first amplitude tried [pA].
+        guess: The first amplitude tried [pA]; one above `ceiling` starts
+            the search there.
         ceiling: The largest amplitude worth trying [pA].
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -338,6 +372,7 @@ def _threshold(
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
     cell, stim, start, stop, t_end, syn = run
+    guess = _bisect.start(guess, ceiling)
     if not guess > ceiling:
         search = _dispatch.search(
             *(cell, stim, start, stop, guess, t_end),
@@ -427,7 +462,8 @@ def epsg_train_threshold_conductance(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first peak conductance tried [nS].
+        guess: The first peak conductance tried [nS]; one above
+            `ceiling` starts the search there.
         ceiling: The largest peak conductance worth trying [nS].
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -530,13 +566,15 @@ def best_frequency(
         executor: An existing process pool to use instead.
         key: Maps fn's result to the number being extremised (abs for
             the impedance).
-        n_fine: Points of the second pass, between the extremum's
-            neighbours; the middle one is already known, so 1 skips it.
+        n_fine: Points of the second pass, spread evenly between the
+            extremum's neighbours; one that is in `freqs` is not run
+            again. 0 adds none.
 
     Returns:
         Scan(f_best, value, at_edge, freqs, values): the extremum's
-        frequency (the vertex) and value there (the best run's), whether
-        it sits at an end of `freqs` (then f_best is that end and no
+        frequency (the vertex), the best run's value (that run is at one
+        of the result's freqs, not at f_best), whether the extremum sits
+        at an end of the coarse `freqs` (then f_best is that end and no
         second pass ran), and every run, sorted by frequency (values
         are fn's results). If no run has a finite key (nothing fired
         at any frequency), f_best is nan and at_edge True.
@@ -579,6 +617,9 @@ def best_frequency(
                 raise TypeError(
                     f"{fn.__name__}() got multiple values for argument {k!r}"
                 )
+        if fn is soma_impedance and "cycles" in kw:
+            # each run would refuse it, but only once the pool is up
+            _checks.count("cycles", kw["cycles"], MIN_CYCLES)
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, on, float(f), kw) for f in fs]
@@ -768,8 +809,9 @@ def subthreshold_resonance_scan(
 
     Returns:
         SubthresholdResonance(f_res, z_peak, q, z_low, f_low, resonant,
-        freqs, z, phase): f_res and z_peak [MOhm] (nan unless resonant),
-        Q, ``|Z|`` at f_low, and the curve (``|Z|`` in MOhm, phase in degrees).
+        freqs, z, phase): f_res (a parabola's vertex) and z_peak, the
+        largest ``|Z|`` of the runs [MOhm] (both nan unless resonant), Q,
+        ``|Z|`` at f_low, and the curve (``|Z|`` in MOhm, phase in degrees).
     """
     r = _scan_on(
         soma_impedance,
@@ -827,9 +869,10 @@ def spike_resonance_scan(
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
         freqs, thresholds): the frequency of the lowest threshold (a
-        parabola's vertex), that threshold [pA], the threshold at the
-        lowest frequency over it (the dip), whether the minimum is
-        interior with a finite dip above MIN_RATIO, and the curve.
+        parabola's vertex), the lowest threshold of the runs [pA], the
+        threshold at the lowest frequency over it (the dip), whether the
+        minimum is interior with a finite dip above MIN_RATIO, and the
+        curve.
     """
     return _dip(
         _scan_on(
@@ -874,9 +917,10 @@ def epsg_resonance_scan(
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
         freqs, thresholds): the rate of the lowest threshold (a
-        parabola's vertex), that threshold [nS per event], the threshold
-        at the lowest rate over it (the dip), whether the minimum is
-        interior with a finite dip above MIN_RATIO, and the curve.
+        parabola's vertex), the lowest threshold of the runs [nS per
+        event], the threshold at the lowest rate over it (the dip),
+        whether the minimum is interior with a finite dip above
+        MIN_RATIO, and the curve.
     """
     return _dip(
         _scan_on(

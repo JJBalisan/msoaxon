@@ -123,11 +123,13 @@ with their literal reference input and `TwoCpt.m`'s cell.
 - the cell is the one above: `TwoCpt.m` at −68 mV, node 3's area ratio and
   channel fractions; only `couple12`, `couple21` and `gNa2` change;
 - g_Na^ref is the `gNa2` at which a coincident pair of those EPSGs (delay 0)
-  just reaches the 10 mV criterion (`coincidence.calibrated_gna2(26.70,
-  Two(params=...))`, searched from 1 to 1e4 nS to 1e-4), so every point's
+  just reaches the 10 mV criterion (`coincidence.calibrated_gna2(
+  Two(params=...), 26.70)`, searched from 1 to 1e4 nS to 1e-4), so every point's
   pair threshold is the reference input; the row reports g_Na^ref and the 3%
   window at it, with the 30 mV spike-height check above;
-- the 45-compartment model is placed by its window alone (201.1 µs).
+- the 45-compartment model is placed by its window alone: 201.1 µs, searched
+  to 1e-6 (the tables elsewhere print 201.2 µs, searched to 1e-4; the last
+  digit of a window depends on the search tolerance).
 
 Grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
 (provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
@@ -200,8 +202,12 @@ How the widths are computed:
 
 - `coincidence.coincidence_window()` does what the experiment does: it fixes the input at
   (1 + margin) × the coincident threshold (resolved to 1e-4) and searches over
-  delay, to 0.1 µs, for where that input stops spiking. Probability is 50%
-  there. About 20 simulations per window, within 0.5 µs of the same search at
+  delay, to 0.1 µs, for where that input stops spiking. It runs no trials and
+  measures no probability: the deterministic edge is the 50% point only if
+  trial-to-trial noise moves the threshold symmetrically, and the width is the
+  width at half maximum only if the probability peaks near 100% (with the
+  default trial noise below it peaks at 80%). So it estimates Myoga's
+  quantity. About 20 simulations per window, within 0.5 µs of the same search at
   1e-7.
 - Both searches predict rather than halve. At the 10 mV criterion the peak of
   axon − soma rises smoothly through 10 mV (7.8, 9.7, 10.0, 10.4, 17.7 mV at
@@ -230,16 +236,19 @@ Findings:
   measured a different quantity.
 - Inhibition is modelled as an event (see "Inhibition: the IPSG and `dt_inh`"
   in [Events, inhibition and deprivation](events.md)); the published `dt_inh` table is there (#77). The targets:
-  Myoga et al. 2014 found an AP half-width of 208 µs with inhibition 0.2 ms
-  before the pair, and the optimum moved by −73 µs with inhibition leading by
-  0.1 ms and by +41 µs with it lagging by 0.6 ms. Roberts et al. 2013
+  Myoga et al. 2014 found an AP-probability half-width (the width of the
+  spike-probability curve over the delay) of 208 µs, against 221 µs without
+  inhibition, with inhibition 0.2 ms before the pair, and the optimum moved by −73 µs with inhibition lagging by
+  0.1 ms and by +41 µs with it leading by 0.6 ms (their Fig. 1e: negative
+  `dt_inh` is inhibition leading, as here). Roberts et al. 2013
   ([doi](https://doi.org/10.1016/j.neuron.2013.04.022), dynamic clamp),
   Franken et al. 2015 ([doi](https://doi.org/10.1038/nn.3948), in vivo
   strychnine) and Casarez et al. 2026
   ([doi](https://doi.org/10.7554/eLife.111364), reviewed preprint) instead
   find that inhibition narrows the ITD function without shifting it. Myoga's
-  model had no Kv1 history effect; both models here have KLT, so they can test
-  which outcome follows.
+  shifts are measurements in slices under conductance clamp; their model has
+  the low-threshold K current, and making it passive barely reduced the shift
+  there. Both models here have KLT, so they can test which outcome follows.
 
 #### Spike criterion
 
@@ -256,7 +265,10 @@ means different things in different models:
   for that preset the criterion *defines* the threshold rather than locating
   it. A 5 or 15 mV criterion moves its coincident threshold by −13% or +8%. Its
   windows are robust, though: they move by at most 4%.
-- A fixed 20 or 30 mV criterion is out of reach for `GOLDWYN_2019` altogether.
+- A fixed 30 mV criterion is out of reach for `GOLDWYN_2019` altogether: the
+  search finds no threshold. 20 mV is only just reached, since its spike tops
+  out a little above 20 mV (the table below); there the criterion sits at the
+  top of the spike, not on its rise.
 
 The margin is the node's potential minus the soma's at the same instant
 (`_dispatch._run`, `_solve`'s spike event), not each compartment's rise
@@ -358,9 +370,9 @@ Values are for the Python port.
 
 | | Model | Literature |
 |---|---|---|
-| EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
+| EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms (source not traced; Scott et al. 2005 report 0.55 ms at 3 weeks, Mathews et al. 2010 0.62 ms at P28–34) |
 | Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
-| Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_response`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Input resistance, active, at rest | 2.4 MΩ at the end of a 40 ms step ("steady"; held for 3 s the h current lowers it to 2.1 MΩ), ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_response`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
 | Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |

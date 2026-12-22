@@ -3,7 +3,8 @@
 numpy takes the binding's vectors over, so a result needs no copy on its way
 to Python. One copy only trims spare capacity, and is skipped when it does not
 fit. The copy that is needed (the quiet prefix: its cache keeps the original)
-raises MemoryError when it does not fit; it used to panic.
+raises MemoryError when it does not fit; it used to panic. So does a run whose
+own steps do not fit; that used to end the process.
 """
 
 import ctypes
@@ -12,7 +13,17 @@ import sys
 import numpy as np
 import pytest
 
-from msoaxon import _common, _fast, _parallel, multi, synaptic, two
+from msoaxon import (
+    Event,
+    Multi,
+    _common,
+    _fast,
+    _parallel,
+    coincidence,
+    multi,
+    synaptic,
+    two,
+)
 
 pytestmark = [pytest.mark.usefixtures("fresh_quiet_cache")]
 
@@ -176,3 +187,30 @@ def test_short_memory_is_a_memory_error_also_from_a_pool():
         with pytest.raises(MemoryError, match="MiB for an array of") as e:
             future.result(timeout=120)
     assert e.value.__notes__ == ["after 1"]
+
+
+def _a_trial_under_a_cap():
+    """Asks for one yes or no whose run holds about 100 MB, with room for 48."""
+
+    def decide(max_step):
+        trials = [(Event(0.0, g=0.0),)]
+        return coincidence.spiking_trials(
+            Multi(), trials, workers=1, max_step=max_step
+        )
+
+    want = decide(0.01)  # and what is allocated once is there
+    _cap_own_memory(48 * 2**20)
+    try:
+        decide(5e-4)  # at least 40,000 steps
+    except MemoryError as e:
+        e.add_note(f"the next one is right: {(decide(0.01) == want).all()}")
+        raise
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
+def test_a_run_that_does_not_fit_is_a_memory_error():
+    with _parallel.process_pool(1) as pool:
+        future = pool.submit(_a_trial_under_a_cap)
+        with pytest.raises(MemoryError, match="MiB for an array of") as e:
+            future.result(timeout=120)
+    assert e.value.__notes__ == ["the next one is right: True"]

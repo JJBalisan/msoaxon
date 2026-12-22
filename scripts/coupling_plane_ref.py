@@ -114,8 +114,8 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
     }
     try:
         cal = coincidence.calibrated_gna2(
-            target,
             plane.make_cell(c12, c21),
+            target,
             bracket=bracket,
             rel_tol=rel_tol,
         )

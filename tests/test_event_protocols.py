@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import (
     Event,
     Two,
@@ -56,6 +57,8 @@ def test_fibre_events_poisson_counts_and_window():
     t = np.array([e.t for e in ev])
     assert abs(len(ev) / 2000 - 3.0) < 0.15  # 300 Hz over 10 ms
     assert t.min() >= 5.0 and t.max() < 15.0
+    # uniform over the window: half in each half, to 5 standard deviations
+    assert abs(np.sum(t < 10.0) / len(ev) - 0.5) < 2.5 / len(ev) ** 0.5
 
 
 def test_fibre_events_clip_onsets_at_zero_and_peaks_at_zero():
@@ -143,6 +146,8 @@ def test_pair_source_builds_the_pair_and_its_pre_pulses():
         (5.25, 4, 50.0),
     ]
     assert src(-0.25, 50.0)[-1].t == 4.75  # a negative delay puts it first
+    slow = synaptic.PairSource(tau=(0.1, 0.3), pre=((-1.0, 30.0),))
+    assert [e.tau for e in slow(0.25, 50.0)] == [(0.1, 0.3)] * 3
 
 
 def test_event_syn_runs_the_source():
@@ -286,6 +291,12 @@ def test_window_edges_follow_an_asymmetric_source():
     )
     assert edges.lo < edges.best < edges.hi
     assert edges.width > 0.05 and abs(edges.centre) > 5e-3
+
+
+def test_the_centre_of_a_window_is_the_middle_of_its_edges():
+    edges = coincidence.WindowEdges(-0.1, 0.3, 0.0, 1.0)
+    assert edges.centre == pytest.approx(0.1)
+    assert edges.width == pytest.approx(0.4)
 
 
 def test_window_edges_with_a_reference_too_low_to_spike_are_nan():
@@ -520,6 +531,44 @@ def test_train_resistance_rest_is_the_passive_value():
     assert r.change == pytest.approx(0.0, abs=1e-3)
     assert r.depolarisation == pytest.approx(0.0, abs=1e-3)
     assert 2.3 < r.rin_rest < 3.2  # MOhm, the lumped soma
+
+
+def test_train_resistance_is_what_four_runs_give():
+    """Each field, from runs of its own: rest, probe, train, and both."""
+    rate, n, amp, probe, tau = 300.0, 10, 3000.0, -100.0, (2.0, 4.0)
+    period = 1000.0 / rate
+    peak = np.log(tau[1] / tau[0]) * tau[0] * tau[1] / (tau[1] - tau[0])
+    middle = synaptic.T0 + (n - 1) * period / 2
+    train = synaptic.epsc_train(n, rate, amp, synaptic.T0)
+    pulse = synaptic.current_event(middle - peak, probe, tau=tau)
+    at = np.linspace(middle - period / 2, middle + period / 2, 4001)
+
+    def soma(*events):  # its mean over the period around the probe's peak
+        t, x = msoaxon.run(
+            Two(),
+            "Events",
+            0.0,
+            0.0,
+            1.0,
+            synaptic.T0 + n * period + 10.0,
+            syn=msoaxon.SynParams(events=events),
+            max_step=0.01,
+        )
+        return np.interp(at, t, x[:, 0]).mean()
+
+    wave = np.exp(-(at - middle + peak) / tau[1])
+    wave -= np.exp(-(at - middle + peak) / tau[0])
+    current = probe * (wave / wave.max()).mean()
+    rest = soma(synaptic.current_event(synaptic.T0, 0.0))
+    in_train = soma(*train)
+    r = measure.train_resistance(Two(), rate=rate, n=n, amp=amp)
+    want_rest = 1e3 * (soma(pulse) - rest) / current
+    want_train = 1e3 * (soma(*train, pulse) - in_train) / current
+    assert r.rin_rest == pytest.approx(want_rest, rel=1e-3)
+    assert r.rin_train == pytest.approx(want_train, rel=1e-3)
+    assert abs(want_train / want_rest - 1) > 1e-2  # so they are told apart
+    assert r.change == r.rin_train / r.rin_rest - 1
+    assert r.depolarisation == pytest.approx(in_train - rest, rel=1e-2)
 
 
 def test_train_resistance_falls_as_the_train_depolarises():

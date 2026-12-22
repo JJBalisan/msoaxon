@@ -237,13 +237,13 @@ TABLE = {
     ),
     "coincidence.spike_criterion": Row(
         "coincidence._resolve_criterion",
-        "criterion cell * epsg_tau input_node input_node2 max_step",
+        "cell criterion * epsg_tau input_node input_node2 max_step",
         cell_kw="max_step",
         derived=PAIR,
     ),
     "coincidence.calibrated_gna2": Row(
         "coincidence._calibrate_gna2",
-        "target cell * delay bracket rel_tol ceiling samples max_step",
+        "cell target * delay bracket rel_tol ceiling samples max_step",
         cell_kw="max_step",
         cells="two",
     ),
@@ -589,6 +589,28 @@ def test_signature(name):
             assert p.default == row.defaults.get(k, old.get(row.to.get(k, k)))
 
 
+EXPORTED = {
+    *("Event", "Fractions", "Multi", "Spike", "SynParams", "Two"),
+    *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
+    *("UnstableRestWarning", "__version__"),
+    *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
+}
+
+
+def test_the_exported_names():
+    """A class left out of __all__ is missing after a star import only."""
+    assert set(msoaxon.__all__) == EXPORTED
+    assert len(msoaxon.__all__) == len(EXPORTED)
+    got = {}
+    exec("from msoaxon import *", got)  # noqa: S102
+    assert got.keys() - {"__builtins__"} == EXPORTED
+
+
+def test_the_package_help_has_no_removed_switch():
+    assert "model=" not in msoaxon.__doc__
+    assert "passive_response(Two(v0=-60.0))" in msoaxon.__doc__
+
+
 def test_every_new_name_has_a_row():
     public = {
         f"{m.__name__.removeprefix('msoaxon.')}.{k}"
@@ -678,7 +700,7 @@ def test_refusals():
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
     with pytest.raises(TypeError, match="needs a Two"):
-        co.calibrated_gna2(45.0, Multi())
+        co.calibrated_gna2(Multi(), 45.0)
 
 
 # cheap arguments for each new name that takes a **

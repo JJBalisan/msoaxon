@@ -58,6 +58,7 @@ from types import ModuleType
 from typing import Any
 
 import msoaxon
+from msoaxon import _watch
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # the cells of the published tables
@@ -111,11 +112,14 @@ def p1() -> dict[str, Any]:
 def solver_tol(model: ModuleType, tol: float) -> Iterator[None]:
     """Runs a model module at rtol = atol tol, restoring its own after."""
     saved = model.RTOL, model.ATOL
-    model.RTOL = model.ATOL = tol
-    try:
-        yield
-    finally:
-        model.RTOL, model.ATOL = saved
+    # direct calls of mso_axon and two_cpt read them; a cell's tol is its own,
+    # so msoaxon refuses the rebinding of a user's script (_watch.REFUSED)
+    with _watch.unlocked():
+        model.RTOL = model.ATOL = tol
+        try:
+            yield
+        finally:
+            model.RTOL, model.ATOL = saved
 
 
 def p2() -> dict[str, Any]:

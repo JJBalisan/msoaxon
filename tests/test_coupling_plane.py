@@ -1,8 +1,9 @@
 """scripts/coupling_plane.py: the grid, the locating and the point statuses.
 
-None of these runs a simulation: the grid and the locating are arithmetic, and
-the statuses are checked with the searches replaced (the real ones run in
-test_scripts.py's --quick test and in test_two_knobs.py).
+Only the test of the reference constants runs a simulation (about 1 s): the grid
+and the locating are arithmetic, and the statuses are checked with the
+searches replaced (the real ones run in test_scripts.py's --quick test and in
+test_two_knobs.py).
 """
 
 import importlib.util
@@ -190,6 +191,20 @@ def test_locate_defaults_to_the_published_45_compartment_row():
     assert d == 0.0
     assert script.MULTI_WINDOW_US == 201.1
     assert script.MULTI_THRESHOLD_NS == 48.01
+
+
+def test_reference_constants_are_the_45_compartment_models_values():
+    # The window and threshold the plane is measured against, searched to
+    # 1e-6: 201.105 us and 48.006 nS. At the default tolerances (1e-4) the
+    # window is 201.196 us, which the tables print as 201.2; the constant keeps
+    # 201.1, which the coupling-plane page prints.
+    cell = models.Multi()
+    th = coincidence.coincident_threshold(cell, 0.0, rel_tol=1e-6)
+    width, _ = coincidence.coincidence_window(
+        cell, script.MARGIN, rel_tol=1e-6, delay_tol=1e-6, threshold0=th
+    )
+    assert round(1000 * width, 1) == script.MULTI_WINDOW_US
+    assert round(th, 2) == script.MULTI_THRESHOLD_NS
 
 
 def test_extremes_ignore_points_without_a_value():

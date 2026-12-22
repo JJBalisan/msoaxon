@@ -46,7 +46,7 @@ def _model_kw(cell):
 def _fake(monkeypatch, cal, height=90.0, window=0.2):
     seen = []
 
-    def fake_cal(target, cell, **kw):
+    def fake_cal(cell, target, **kw):
         kw = {**kw, "model_kw": _model_kw(cell)}
         seen.append(("cal", target, cell.node, cell.v0, kw))
         if isinstance(cal, Exception):

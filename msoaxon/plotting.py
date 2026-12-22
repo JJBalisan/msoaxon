@@ -94,16 +94,28 @@ def figure(
     return plt.figure(figsize=(w, 0.75 * w if height is None else height), **kw)
 
 
+def _is_checkout(folder: pathlib.Path) -> bool:
+    """Whether a folder is the top of a git checkout of msoaxon itself."""
+    if not (folder / ".git").exists():  # a file, in a worktree
+        return False
+    try:
+        text = (folder / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return 'name = "msoaxon"' in text.splitlines()
+
+
 @functools.lru_cache(maxsize=1)
 def version() -> str:
     """Returns `git describe` of the checkout, else the package version.
 
     The scripts run from a checkout; an installed package, a missing git
     (the tests run scripts with PATH="") or a failing git falls back to
-    this source's version.
+    this source's version. A repository above an installed package is
+    somebody else's project, whose tag says nothing about msoaxon.
     """
     git = shutil.which("git")
-    if git is not None:
+    if git is not None and _is_checkout(pathlib.Path(__file__).parents[1]):
         try:
             r = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
                 [git, "describe", "--tags", "--always", "--dirty"],
@@ -563,8 +575,8 @@ def input_trace(
 
     Graphing.m recomputes this with its own copy of the stimulus code
     (and indexes the 2-CPT voltage with the multi-compartment time
-    index); here it reuses the model's own stimulus function evaluated
-    on the 2-CPT run instead.
+    index); here it is two.applied_current, a Python copy of the stimulus
+    that the solver applies, evaluated on the 2-CPT run instead.
 
     Args:
         graph: The graph settings (see the module docstring).
@@ -690,8 +702,8 @@ def _multigraph(
         b0,
         t2,
         x[:, :2],
-        two_title.format(3),
-        ["Soma", "Node 3"],
+        two_title.format(graph["node"]),
+        ["Soma", f"Node {graph['node']}"],
         window,
         colours=(SOMA, COLOURS["two"]),
     )
@@ -741,7 +753,9 @@ def graphing(
         Multigraph                       all six
 
     Panels that compare voltages share their y axis. Contour is a
-    compartment-by-time heat map.
+    compartment-by-time heat map. y must be a run of the default morphology
+    with its 45 compartments: the titles and node numbers are for that one,
+    and are wrong for a cell with a hillock or dendrites.
 
     Args:
         graph: The graph settings (see the module docstring).
@@ -749,8 +763,8 @@ def graphing(
         y: The multi-compartment run's state.
         t2: Times of the two-compartment run at graph["node"].
         x: That run's state.
-        t3: Times of a second two-compartment run (node 5 in
-            Combine_all.m).
+        t3: Times of a second two-compartment run, at node 5 (as
+            Combine_all.m), which its panels name.
         z: That run's state.
         window: The time axis: "event" (default) for event_window()
             around the first trace to rise, None for the whole run, or
@@ -800,8 +814,8 @@ def graphing(
             a1,
             t2,
             x[:, :2],
-            two_title.format(3),
-            ["Soma", "Node 3"],
+            two_title.format(node),
+            ["Soma", f"Node {node}"],
             window,
             colours=(SOMA, COLOURS["two"]),
         )
@@ -814,7 +828,7 @@ def graphing(
             window,
             colours=(SOMA, COLOURS["two"]),
         )
-        fig.suptitle("2-compartment model at node 3 and node 5")
+        fig.suptitle(f"2-compartment model at node {node} and node 5")
 
     elif kind == "NodeComparison":
         a1, a2 = fig.subplots(2, 1, sharex=True, sharey=True)
@@ -968,8 +982,16 @@ def threshold_residual(
 
     Returns:
         (two - multi) / multi in percent, per point.
+
+    Raises:
+        ValueError: If the two do not have one shape (NumPy would repeat a
+            single value across the longer one).
     """
     m, t = np.asarray(multi, dtype=float), np.asarray(two, dtype=float)
+    if m.shape != t.shape:
+        raise ValueError(
+            f"multi and two must have one shape, got {m.shape} and {t.shape}"
+        )
     r = (t - m) / m * 100
     if ceiling is not None:
         r[ceiling_mask(m, ceiling) | ceiling_mask(t, ceiling)] = np.nan

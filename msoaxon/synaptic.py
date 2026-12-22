@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks
+from msoaxon import _checks, _watch
 
 EPSG_TAU = (
     0.1,
@@ -22,9 +22,19 @@ EPSG_TAU = (
 # The unitary EPSG's peak for EPSG_TAU, from the MATLAB code. Kept as the
 # literal (_fast._epsg and rust/src/lib.rs hold their own copies).
 EPSG_NORM = 0.21317
-# epsg_unitary clamps t to at least this [ms] inside its exponentials (see
-# there); below onset the waveform is masked to zero whatever they hold.
+# epsg_unitary clamps t to at least this [ms] inside its exponentials, or to
+# minus the shorter time constant if that is higher (see epsg_floor); below
+# onset the waveform is masked to zero whatever they hold.
 EPSG_T_FLOOR = -1.0
+# synaptic()'s table keeps a grid point this share of a step (relative to the
+# step count) after t_end, which is t_end itself but for rounding
+GRID_ALLOWANCE = 1e-9
+# Time constants closer than this share of the shorter one are "near"
+# (epsg_near): there the two exponentials of the waveform agree in their
+# leading bits, and their difference is taken with expm1 instead (with
+# log1p for the peak time), which keeps its digits up to the alpha-function
+# limit. Every other pair keeps the plain difference, bit for bit.
+EPSG_NEAR = 0.25
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,9 +74,10 @@ class Event:
 
 
 # The unitary inhibitory waveform of the in vitro MSO papers: rise 0.28 ms
-# (Roberts et al 2013) and decay 1.5 ms (Myoga et al 2014 report 1.5 to 1.85
-# ms), glycinergic, reversing below rest. In vivo IPSG kinetics are not in the
-# literature: these are slice values, and the dt_inh results inherit that.
+# (Roberts et al 2013) and decay 1.5 ms (Myoga et al 2014; Roberts et al 2013
+# used 1.85 ms), glycinergic, reversing below rest. In vivo IPSG kinetics are
+# not in the literature: these are slice values, and the dt_inh results
+# inherit that.
 IPSG_TAU = (0.28, 1.5)
 IPSG_E_REV = -80.0  # [mV]
 IPSG_G = 40.0  # [nS]; the papers span 30 to 60
@@ -332,6 +343,7 @@ def fibre_events(
             f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
             f"{n}, {release_p}"
         )
+    _checks.check_seed("rng", rng)
     rng = np.random.default_rng(rng)
     if rate is None:
         times = (
@@ -391,6 +403,7 @@ def bilateral_events(
     if np.shape(nodes) != (2,):
         raise ValueError(f"nodes must be two compartments, got {nodes!r}")
     nodes = [_checks.whole("nodes", node) for node in nodes]
+    _checks.check_seed("rng", rng)
     rng = np.random.default_rng(rng)
     first = fibre_events(n, rng, t0, node=nodes[0], **kw)
     second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
@@ -471,7 +484,7 @@ def event_currents(
 
     scale * g * (e_rev - v) * waveform per event, the waveform being
     epsg_unitary's expression with the same float order (the mask
-    (t > 0) and the clamp at EPSG_T_FLOOR included).
+    (t > 0), the clamp at epsg_floor and near pairs' _near_diff included).
 
     Args:
         t: Time [ms].
@@ -481,15 +494,60 @@ def event_currents(
 
     Returns:
         The currents, one per event.
+
+    Raises:
+        ValueError: If v is not one voltage for each event: NumPy would
+            repeat a short one and make a table of a column.
     """
+    if np.shape(v) != np.shape(ev["t"]):
+        raise ValueError(
+            "v must be one voltage for each event, got shapes "
+            f"{np.shape(v)} and {np.shape(ev['t'])}"
+        )
     te = t - ev["t"]
-    tc = np.maximum(te, EPSG_T_FLOOR)
-    wave = (
-        ev["inv_peak"]
-        * (te > 0)
-        * (np.exp(-tc / ev["decay"]) - np.exp(-tc / ev["rise"]))
-    )
+    rise, decay = ev["rise"], ev["decay"]
+    tc = np.maximum(te, epsg_floor(rise, decay))
+    diff = np.exp(-tc / decay) - np.exp(-tc / rise)
+    near = epsg_near(rise, decay)
+    if near.any():
+        diff = np.where(near, _near_diff(tc, rise, decay), diff)
+    wave = ev["inv_peak"] * (te > 0) * diff
     return scale * ev["g"] * (ev["e_rev"] - v) * wave
+
+
+def epsg_near(rise: Any, decay: Any) -> Any:
+    """Returns whether (rise, decay) are near: |decay - rise| < EPSG_NEAR * min.
+
+    Such pairs take the waveform from _near_diff and the peak time from
+    log1p; elementwise for arrays.
+    """
+    return np.abs(decay - rise) < EPSG_NEAR * np.minimum(rise, decay)
+
+
+def epsg_floor(rise: Any, decay: Any) -> Any:
+    """Returns the lowest t [ms] the waveform's exponentials are taken at.
+
+    EPSG_T_FLOOR, or minus the shorter time constant if that is higher, so
+    that no exponential exceeds e before onset: exp(1 / 0.001) overflowed,
+    and 0 * inf gave NaN, for a rise of 0.001 ms (A5). The masked value
+    before onset is still -0.0, as it was.
+    """
+    return np.maximum(EPSG_T_FLOOR, -np.minimum(rise, decay))
+
+
+def _near_diff(t: Any, rise: Any, decay: Any) -> Any:
+    """Returns exp(-t / decay) - exp(-t / rise) without the cancellation.
+
+    -exp(-t / decay) * expm1(-t (decay - rise) / (rise decay)) for rise <
+    decay: the slower exponential factored out, the remainder from expm1,
+    whose argument is then never above 0 after onset. With decay the shorter,
+    the same with the two exchanged and the sign turned. decay - rise is
+    exact for near pairs (they are within a factor of 2).
+    """
+    slow = np.maximum(rise, decay)
+    rate = np.abs(decay - rise) / rise / decay  # rise * decay can underflow
+    sign = np.sign(decay - rise)
+    return -np.exp(-t / slow) * np.expm1(-t * rate) * sign
 
 
 def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
@@ -507,7 +565,11 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     """
     if tau == EPSG_TAU:
         return 1 / EPSG_NORM
-    rise, decay = tau
+    rise, decay = map(float, tau)
+    if epsg_near(rise, decay):
+        d = decay - rise
+        t_peak = np.log1p(d / rise) * (rise / d) * decay
+        return float(1 / _near_diff(t_peak, rise, decay))
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     peak = np.exp(-t_peak / decay) - np.exp(-t_peak / rise)
     return float(1 / peak)
@@ -536,11 +598,16 @@ def epsg_unitary(
     if inv_peak is None:
         inv_peak = epsg_inv_peak(tau)
     rise, decay = tau
-    # The exponentials are evaluated at t clamped to >= EPSG_T_FLOOR: for t
-    # below about -71 ms exp(-t / rise) overflows and 0 * inf is nan. The mask
-    # zeroes those values anyway, and the clamped difference is still negative,
+    # The exponentials are evaluated at t clamped to >= epsg_floor: far enough
+    # before onset exp(-t / rise) overflows and 0 * inf is nan. The mask
+    # zeroes those values anyway, and the clamped difference keeps its sign,
     # so negative t keeps its -0.0.
-    tc = np.maximum(t, EPSG_T_FLOOR)
+    # Python floats: NumPy's unsigned types wrap at a minus, and a float64
+    # floor would widen a float32 t.
+    pair = float(rise), float(decay)
+    tc = np.maximum(t, float(epsg_floor(*pair)))
+    if epsg_near(*pair):
+        return inv_peak * (t > 0) * _near_diff(tc, *pair)
     return inv_peak * (t > 0) * (np.exp(-tc / decay) - np.exp(-tc / rise))
 
 
@@ -644,8 +711,22 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Returns:
         (tSyn, gSyn): the time grid [ms] and the conductance on it, both
         read-only.
+
+    Raises:
+        ValueError: If t_end, freq or gE is not a number, t_end is not finite
+            and >= 0, or random_in not a whole number >= 0.
     """
-    return _table(syn.t_end, syn.freq, syn.gE, syn.random_in)
+    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    _checks.check_number(**given)
+    t_end = float(given["syn.t_end"])
+    if not 0 <= t_end < float("inf"):
+        raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
+    # Python's floats: a float32 equals its double, so it finds the same entry,
+    # but the table computed from it differs
+    return _table(
+        *map(float, given.values()),
+        _checks.count("syn.random_in", syn.random_in, 0),
+    )
 
 
 @functools.lru_cache(maxsize=16)
@@ -654,8 +735,14 @@ def _table(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Computes synaptic()'s tables, cached on the fields that fix them."""
     dt = 0.01
-    t = np.arange(0, t_end + dt / 2, dt)
-    nt = len(t)
+    # MATLAB's 0:dt:t_end: the grid points up to t_end, and none after it.
+    # A t_end on the grid but for rounding (0.3 / dt is 29.999999999999996)
+    # keeps its point. The arange is the one an end on the grid always had,
+    # so such ends keep their bits; one off the grid used to round to the
+    # nearest point, up to half a step after t_end (A13).
+    steps = t_end / dt
+    nt = int(np.floor(steps + GRID_ALLOWANCE * max(1.0, steps))) + 1
+    t = np.arange(0, t_end + dt / 2, dt)[:nt]
     n = np.random.default_rng(random_in).standard_normal(nt)
 
     wc = freq * 2 * np.pi / 1000  # center frequency
@@ -691,5 +778,22 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
 
     Returns:
         The conductance at t as a float.
+
+    Raises:
+        ValueError: If t_syn is not finite and increasing, or g_syn is not
+            one value for each of its times (np.interp does not look).
+    """
+    _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
+    return _interp_g(t_syn, g_syn, t)
+
+
+def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
+    """interp_g without its checks, for the tables this module built.
+
+    A stimulus asks for it at every time step, and its tables are made
+    here, in order.
     """
     return float(np.interp(t, t_syn, g_syn, left=0.0, right=0.0))
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

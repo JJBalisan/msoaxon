@@ -23,14 +23,23 @@ MODULES = (
     "threshold",
 )
 
+# What a cell's or a search's settings are made with, in modules that are not
+# for users otherwise (INTERNAL_MODULES): the reference lists these names only.
+BUILDERS = {
+    "multi": ("membrane", "with_axon", "with_dendrites"),
+    "two": ("get_params",),
+    "synaptic": ("PairSource", "Inhibition"),
+}
+
 # defined in a module above, public in spelling, and not for users
 NOT_PUBLIC = {
     "threshold.sweep_setting": "settings of one BinarySearch.m sweep point",
     "threshold.sweep_x": "the x axis of one sweep point, for the scripts",
 }
 
-# the modules of the package that are not in the reference, each with its
-# reason; a new module has to be listed here or in MODULES (tests/test_docs.py)
+# the modules of the package that are not in the reference (but for their
+# BUILDERS), each with its reason; a new module has to be listed here or in
+# MODULES (tests/test_docs.py)
 INTERNAL_MODULES = {
     "constants": "the channels' gate functions, as MATLAB's Constants.m",
     "multi": "the 45-compartment model's own functions; Multi is the cell",
@@ -73,6 +82,8 @@ def names(path):
     msoaxon's own section lists what it exports and the analysis modules do
     not define; the others (a result type, say) stand under their module.
     """
+    if (module := path.removeprefix("msoaxon.")) in BUILDERS:
+        return list(BUILDERS[module])
     if path != "msoaxon":
         return defined_in(path.removeprefix("msoaxon."))
     here = {name for module in MODULES for name in defined_in(module)}
@@ -90,7 +101,7 @@ def names(path):
 
 def sections():
     """The module paths of docs/api.md, in its order."""
-    return ["msoaxon"] + [f"msoaxon.{module}" for module in MODULES]
+    return ["msoaxon"] + [f"msoaxon.{m}" for m in (*MODULES, *BUILDERS)]
 
 
 def kind(path, name):

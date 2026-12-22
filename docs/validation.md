@@ -67,6 +67,14 @@ reference these are history; they are not reverted.
   instead of a hand-copied version that indexed 2-CPT voltages with
   multi-compartment time steps. The `z1`/`a` line fits (broken:
   `graph.graph.tEnd`, length mismatch) were not ported.
+- **A negative `ramp2`** falls to its target `I` and holds there. Both
+  `msoAxon.m` and `TwoCptODE.m` take `min(ramp, I)`, which for a negative `I`
+  is the whole of `I` before the ramp starts and, after it, a ramp that never
+  stops falling: from 5 to 6 ms to −100 pA, −500 pA at 10 ms and −1000 pA at
+  15 ms. The port takes `max(ramp, I)` for a negative `I`, so the current is 0
+  before the ramp, −50 pA half way and −100 pA from then on. A positive ramp
+  is computed as before, to the bit, and each model keeps its own onset (see
+  the quirks below).
 - **EPSGpair threshold x-axis** shows the delay between the two EPSGs, like the
   jpgs do, rather than the second EPSG's absolute time (`5 + (i-1)/25`) that
   `Making_Threshold_graphs.m` plots.
@@ -88,6 +96,13 @@ reference these are history; they are not reverted.
   threshold came out 4% too high, another six times too high. Other rules on
   the voltages and the gates still failed in 675 or more; rules that wait
   longer failed in 22 to 643, the best of them at almost the cost of no stop.
+  These counts are a one-off study for #363 (its pull request has the table
+  of every rule). The generator of the 2,128 cases and the code of the other
+  rules were scratch scripts and are not in this repository, so the counts
+  cannot be reproduced from it. What it keeps is the behaviour:
+  `scripts/benchmark_search.py` (20 searches, with and without the stop; see
+  below), `tests/test_late_spike.py` and the #363 case of
+  `tests/test_random_searches.py`.
   Now every run that does not spike goes on to its end. For
   `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
   that takes 0 to 2% more solver steps for a train or sine threshold, 3 to 4%
@@ -136,6 +151,17 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   input compartment's area while the other stimuli use the soma's.
 - `TwoCptODE.m` starts `ramp2` at t = 5 whatever `start` is; `msoAxon.m` starts
   it at `start`.
+- `msoAxon.m` cuts an `EPSG` off at `stop` (`TwoCpt.m` ignores `stop`), so
+  `stop <= start` gives no input in the 45-compartment model, and a stop soon
+  after the onset only part of the EPSG.
+- A `sine` of frequency 0 is 0 throughout, in both models.
+
+The runs that meet one of these stimulus quirks issue `msoaxon.StimulusWarning`
+(a 45-compartment ramp that starts before 5 ms, a 2-CPT `ramp2` whose start is
+not 5, an EPSG cut off by a stop that removes more than 1% of its conductance,
+which with the default kinetics is any stop less than 0.97 ms after the onset,
+and a sine of `f = 0`). Its text depends on the arguments only, so a search or
+a sweep shows it once. The results stay as above.
 - `TwoCpt.m` has calibrated axonal Na (`gNa2`) only for nodes 3 (119) and 5
   (25.5). Every other node gets the placeholder 140, so 2-CPT runs at those
   nodes use an uncalibrated value. `two_cpt(..., gNa2=...)`
@@ -156,7 +182,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
   See the note beside `GOLDWYN_2019` under "Lineage".
 
-  The helper is `coincidence.calibrated_gna2(target, Two(v0, node))`. It
+  The helper is `coincidence.calibrated_gna2(Two(v0, node), target)`. It
   finds the `gNa2` at which the two-compartment pair threshold at delay 0
   (`coincidence.coincident_threshold(Two(v0, node), 0.0)`) equals `target`. The
   threshold need not fall monotonically as `gNa2` grows (at weak coupling it
@@ -190,7 +216,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
 
   cell = Multi(v0=-58.0, membrane={"rebalance_rest": True})
   target = coincidence.coincident_threshold(cell, 0.0)
-  coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
+  coincidence.calibrated_gna2(Two(v0=-58.0), target).gNa2  # 62.76
   ```
 
   The table is the Rust integrator's (targets and
@@ -225,4 +251,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   spiking gets easier as input grows. That fails for `EPSG` with factor 30: a
   very large conductance holds the soma near 0 mV, so the axon never gets 30 mV
   above it. The `ramp` sweep's first point (stop = 5.1) returns the ceiling in
-  both models for the same reason.
+  both models for another reason: that ramp is a current, 0.1 ms long, and too
+  brief to reach the criterion within the range. At 15000 pA the soma stays
+  near −58 mV and the axon rises less than 1 mV above it; twice the current
+  fires both models.

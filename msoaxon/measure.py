@@ -3,6 +3,7 @@
 Shared by the scripts and the tests.
 """
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -48,8 +49,10 @@ def soma_voltage(
 
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
-            is before t0, t is empty or falls anywhere, or x is not one
-            row per time.
+            is before t0, t is empty or falls anywhere, x is not one
+            row per time, or the grid has a time before the run's first
+            or after its last (a run that stopped on a spike ends there:
+            np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
@@ -57,14 +60,36 @@ def soma_voltage(
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     _checks.check_run(t, x)
-    g = np.arange(t0, t1, dt)
+    # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
+    # up along the grid, or make one more step of it
+    t0, t1, dt = (
+        float(str(v) if isinstance(v, np.float32 | np.float16) else v)
+        for v in (np.asarray(v)[()] for v in (t0, t1, dt))
+    )
+    # np.arange's length is rounded up where (t1 - t0) / dt is a whole number
+    # plus a rounding error, so it can hold t1; the count is of the steps
+    # that are short of t1 by more than that
+    steps = (t1 - t0) / dt
+    g = np.arange(t0, t1, dt)[: math.ceil(steps - 1e-9 * max(1.0, steps))]
+    slack = 1e-9 * max(1.0, abs(t[0]), abs(t[-1]))  # the grid's own rounding
+    if len(g) and (g[0] < t[0] - slack or g[-1] > t[-1] + slack):
+        raise ValueError(
+            f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
+            f"has {t[0]!r} to {t[-1]!r} ms"
+        )
     return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
+
+
+# The smallest response [mV] that passive_response divides by its step: the
+# difference of two runs is exact to the solver's step, so at 1e-9 mV (some
+# 1e5 ulp of -68 mV) a resistance is right to 0.05%, and at 1e-12 mV it is not.
+PASSIVE_RESOLUTION = 1e-9
 
 
 class Passive(NamedTuple):
     """passive_response's result."""
 
-    rin_steady: float  # [MOhm]
+    rin_steady: float  # at the end of the 40 ms step, not steady [MOhm]
     rin_peak: float  # [MOhm]
     tau: float  # time to 63% of the steady response [ms]
 
@@ -89,13 +114,20 @@ def passive_response(
     step that ends exactly at switch-off is evaluated with the current
     already off, so that one point has decayed a little.
 
-    Assumes the step is small enough to stay in the linear range, and
-    that the response is a monotone relaxation to a steady state: the
-    last grid point is taken as steady, and tau is the first crossing of
-    63% of it. Either sign of I gives positive resistances; the peak is
-    the largest deflection in the direction of the step. Resistances
-    depend on the operating point, so the default membrane (resting a
-    little below v0) reads about 2% above the rest-balanced one.
+    Assumes the step is small enough to stay in the linear range.
+    rin_steady is the response at the last grid point, 39.9 ms into the
+    step, and tau the first crossing of 63% of it. That is not the steady
+    state: the h current takes about a second to settle, so the response
+    goes on sagging (in the 45-compartment model after rising until about
+    100 ms), and the true steady resistance is lower. With the default
+    -2 pA held for 3 s it is 2.009 MOhm for Two() (rin_steady 2.418),
+    2.144 for Multi() (2.483) and 2.332 for Multi(morph=with_dendrites())
+    (2.672): rin_steady is 15% to 20% above it. A cell without h current
+    (Two(model_type="active-KLT")) is steady by then. Either sign of I
+    gives positive resistances; the peak is the largest deflection in the
+    direction of the step. Resistances depend on the operating point, so
+    the default membrane (resting a little below v0) reads about 2% above
+    the rest-balanced one.
 
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
@@ -105,11 +137,15 @@ def passive_response(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
-        to 63% of the steady response.
+        Passive(rin_steady, rin_peak [MOhm], tau [ms]); rin_steady is the
+        resistance at the end of the 40 ms step, tau the time to 63% of
+        the response there.
 
     Raises:
-        ValueError: If amp is zero, or n_grid is not a whole number >= 2.
+        ValueError: If amp is zero, or n_grid is not a whole number >= 2,
+            or the response to it is smaller than PASSIVE_RESOLUTION (1e-9
+            mV: the step is then rounding, and its ratio to amp no
+            resistance); the message gives the amp to use.
     """
     cell = models._enter(
         cell,
@@ -130,6 +166,9 @@ def passive_response(
 
     g = np.linspace(start, 44.9, n_grid)
     dv = soma(amp) - soma(0.0)
+    _checks.check_resolved(
+        "passive_response", amp, float(np.max(np.abs(dv))), PASSIVE_RESOLUTION
+    )
     w = dv * np.sign(amp)  # the response in the direction of the step
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
     return Passive(
@@ -173,11 +212,15 @@ def tuning_summary(
         if the curve is zero throughout.
 
     Raises:
-        ValueError: If x is empty or falls anywhere, or p is not one
-            value for each of x.
+        ValueError: If x is empty or falls anywhere, p is not one
+            value for each of x, or a probability is not finite and in
+            [0, 1] (a negative weight puts the centroid outside x).
     """
     _checks.check_environment()
     _checks.check_curve("x", x, "p", p)
+    _checks.check_all_finite("p", p)
+    if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
+        raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])
@@ -214,7 +257,7 @@ class TrainResistance(NamedTuple):
     rin_rest: float  # [MOhm]
     rin_train: float  # [MOhm]
     change: float  # rin_train / rin_rest - 1
-    depolarisation: float  # the train's own, at the probe's peak [mV]
+    depolarisation: float  # the train's own, mean over the period [mV]
 
 
 @_keywords.checked
@@ -230,16 +273,16 @@ def train_resistance(
 ) -> TrainResistance:
     """Measures the soma input resistance during an EPSC train.
 
-    Khurana et al 2011 saw it rise by up to 60% during trains while the
-    summed Ih and KLT conductance stayed nearly constant. The train is n
-    EPSC-shaped currents (synaptic.epsc_train: current events, not
-    conductances, so it adds no shunt). The probe is a slow hyperpolarising
-    current event, slow against the membrane (probe_tau against a time
-    constant under a millisecond) and timed so that its peak falls in the
-    middle of the train. The input resistance there is the probe's response
-    in the train, the difference of the voltage with and without the probe,
-    over its current, both averaged over one train period. Rest is the same
-    without the train.
+    Khurana et al 2011 saw it rise by up to 60% over trains of up to 2 s,
+    while in their model the summed Ih and KLT current stayed nearly
+    constant. The train is n EPSC-shaped currents (synaptic.epsc_train:
+    current events, whose conductance is a negligible shunt). The probe is a
+    slow hyperpolarising current event, slow against the membrane (probe_tau
+    against a time constant under a millisecond) and timed so that its peak
+    falls in the middle of the train. The input resistance there is the
+    probe's response in the train, the difference of the voltage with and
+    without the probe, over its current, both averaged over one train
+    period. Rest is the same without the train.
 
     The response is not quite steady, so rin_rest is above the steady
     input resistance and depends on the rate (Two(): 2.50 MOhm at 20 Hz,
@@ -264,7 +307,8 @@ def train_resistance(
     Returns:
         TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
         rin_rest - 1, depolarisation [mV], the train's own soma
-        depolarisation at the probe's peak).
+        depolarisation averaged over the train period at the probe's
+        peak; within the period it swings by several mV either way).
 
     Raises:
         ValueError: If probe is zero, the train is too short to hold

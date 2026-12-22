@@ -60,6 +60,9 @@ from msoaxon import (
     synaptic,
 )
 
+# REACH, LAG, PEAK_FRAC, PAD, STAND_OUT and SPACING are copies, to read here:
+# the detector is in Rust and uses the same numbers of its own (consts.rs), so
+# setting one of these changes nothing.
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # A spike's wide window reaches this far [ms] either side of the reference's
@@ -177,9 +180,10 @@ def spike_sites(
 
     Raises:
         ValueError: If no compartment has a label in `labels`, or
-            `reference` is out of range or not a whole number, rise or
-            lead is nan, t is empty or falls anywhere, or x is not one
-            row per time with a column for each compartment of morph. Also
+            `reference` is out of range or not a whole number, rise is
+            nan, lead is nan or negative, t is empty or falls anywhere, or
+            x is not one row per time with a column for each compartment
+            of morph. Also
             if a voltage that a slope is read from is not finite. The rest
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
@@ -189,6 +193,7 @@ def spike_sites(
     n = morph.n
     _checks.check_run(t, x, n)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
+    _checks.check_not_negative(lead=lead)  # else a window may be backwards
     if reference is not None:
         reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)
@@ -199,8 +204,9 @@ def spike_sites(
         raise ValueError(f"reference must be 1..{n}, got {reference}")
     soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
     sites, times, every = _fast._ext.find_spikes(
-        np.asarray(t, float),
-        np.asarray(x, float),
+        # Rust copies the columns it reads, and a packed array whole
+        np.asarray(t, np.float64),
+        np.asarray(x, np.float64),
         n,
         [int(c) for c in eligible],
         ref,
@@ -220,7 +226,7 @@ def site_fractions(
     """Sorts spikes into AIS / node 1 / node 2 / other, by label.
 
     Node 1 is the first compartment labelled "node" along the axon, node 2
-    the second.
+    the second; the share of one that morph does not have is 0.
 
     Args:
         spikes: spike_sites' result.
@@ -233,7 +239,8 @@ def site_fractions(
     morph = morph or multi.LUMPED
     ais = set(_sites(morph, ("AIS",)) + 1)
     nodes = _sites(morph, ("node",)) + 1
-    where = {int(nodes[0]): "node 1", int(nodes[1]): "node 2"}
+    # a morphology may have one compartment of that label, or none
+    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
     where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
     counts = dict.fromkeys(GROUPS, 0)
     for s in spikes:

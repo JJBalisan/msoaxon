@@ -96,6 +96,18 @@ def test_the_reference_page_has_a_section_for_each_module(api):
     )
 
 
+def test_the_reference_lists_the_builders(api):
+    assert {
+        ("msoaxon.multi", "membrane"),
+        ("msoaxon.multi", "with_axon"),
+        ("msoaxon.multi", "with_dendrites"),
+        ("msoaxon.two", "get_params"),
+        ("msoaxon.synaptic", "PairSource"),
+        ("msoaxon.synaptic", "Inhibition"),
+    } <= listed(api)
+    assert set(api.BUILDERS) <= set(api.INTERNAL_MODULES)
+
+
 def test_every_listed_name_has_a_docstring(api):
     for path, name in listed(api):
         obj = getattr(importlib.import_module(path), name)

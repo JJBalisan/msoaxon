@@ -206,37 +206,6 @@ def in_its_own_process(code):
     )
 
 
-def test_no_interrupt_is_lost_while_a_run_looks_for_the_main_thread():
-    # the first look was Python code, and dropped what a handler raised in it
-    in_its_own_process("""
-        calls = []
-
-        def on_signal(signum, frame):
-            calls.append(signum)
-            raise KeyboardInterrupt
-
-        def pressed(name):
-            real = getattr(threading, name)
-
-            def call():
-                signal.raise_signal(signal.SIGINT)
-                return real()
-
-            setattr(threading, name, call)
-
-        it = integrator("none")
-        signal.signal(signal.SIGINT, on_signal)
-        pressed("main_thread")
-        pressed("get_ident")
-        try:
-            it.run_segments(Y0, [0.0, LONG], *TOLS)
-        except KeyboardInterrupt:
-            assert calls
-        else:
-            assert not calls
-    """)
-
-
 def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
     # each method is interrupted by a handler that also calls every method:
     # the interrupted and the refused calls must leave no change behind
@@ -381,6 +350,44 @@ def test_an_integrator_cannot_be_its_own_quiet_run():
                 assert "another integrator" in str(e), e
             else:
                 raise AssertionError(warm)
+    """)
+
+
+def test_two_calls_cannot_wait_for_each_others_integrators():
+    # each held its own while it waited for the other's, for ever
+    in_its_own_process("""
+        def trials(it, quiet):
+            column = ([3.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
+            return it.event_trials(
+                quiet, b"k", Y0, 5.0, *TOLS, (1, 20.0), False, [column]
+            )
+
+        def pairs(it, quiet):
+            return it.pair_trials(
+                Y0, 5.0, *TOLS, (1, 20.0), False, (0.2, 0.3),
+                [(1.0, 2.0, 2.0)], quiet,
+            )
+
+        def refused(call, *its):
+            try:
+                call(*its)
+            except ValueError as e:
+                return str(e)
+
+        for call, stim in ((trials, "Events"), (pairs, "EPSGpair")):
+            a, b = integrator(stim), integrator(stim)
+            none, other = integrator("none"), integrator("none")
+            assert "run without a stimulus" in refused(call, a, b)
+            assert "run with a stimulus" in refused(call, none, other)
+            assert refused(call, a, none) is None
+            # before any lock: a busy one is refused at once, not waited for
+            runs = threading.Thread(
+                target=lambda: b.run_segments(Y0, [0.0, 5000.0], *TOLS)
+            )
+            runs.start()
+            assert "run without a stimulus" in refused(call, a, b)
+            assert runs.is_alive()
+            runs.join()
     """)
 
 

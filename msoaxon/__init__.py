@@ -1,12 +1,15 @@
 """Python port of the 2-compartment vs 45-compartment MSO axon comparison.
 
-The models live in msoaxon.multi and msoaxon.two (named after the
-model="multi" / "two" switch the analysis functions use); the package
-re-exports their entry points, mso_axon and two_cpt,
+The models live in msoaxon.multi and msoaxon.two. The analysis functions take
+one as a cell, Multi() (45 compartments) or Two(), as their first argument:
+measure.passive_response(Two(v0=-60.0)), after "from msoaxon import Two,
+measure". The package re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
-synaptic input cut short by a left-out SynParams.t_end (silence any with
-warnings.simplefilter("ignore", msoaxon.<name>)).
+synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
+for a 45-compartment cell started away from its rest, and StimulusWarning, for
+a stimulus that gives no input or another than its arguments say (silence any
+with warnings.simplefilter("ignore", msoaxon.<name>)).
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
@@ -15,13 +18,17 @@ objects, Multi and Two (msoaxon.models), run, one model run
 cells.
 """
 
-from typing import NoReturn
+from typing import NoReturn as _NoReturn
 
-from msoaxon import _removed
+from msoaxon import _removed, _watch
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
-from msoaxon._common import ShortInputWarning
+from msoaxon._common import (
+    NotAtRestWarning,
+    ShortInputWarning,
+    StimulusWarning,
+)
 from msoaxon._dispatch import run
 from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._version import __version__
@@ -31,12 +38,16 @@ from msoaxon.multi import UnstableRestWarning, mso_axon
 from msoaxon.synaptic import Event, SynParams
 from msoaxon.two import two_cpt
 
+_watch.seal()  # what is set on a watched module from here is a change
+
 __all__ = [
     "Event",
     "Fractions",
     "Multi",
+    "NotAtRestWarning",
     "ShortInputWarning",
     "Spike",
+    "StimulusWarning",
     "SynParams",
     "Two",
     "UnstableRestWarning",
@@ -50,15 +61,10 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> NoReturn:
+def __getattr__(name: str) -> _NoReturn:
     """Says what became of a name 1.x had here.
 
     DriftWarning, whose filter 1.x told users to add, and the initiation
     names it exported (msoaxon._removed).
     """
-    if name == "DriftWarning":
-        raise AttributeError(
-            "msoaxon.DriftWarning is gone: msoaxon 2.0.0 never issues it. "
-            "Remove the warnings filter that names it"
-        )
     _removed.attribute(__name__, name)

@@ -171,3 +171,36 @@ jobs:
         env:
           MPLBACKEND: Agg
           MSOAXON_RANDOM_SEED: ${{ github.run_id }}
+
+  # The two sections of the text numbers that take minutes (train_length,
+  # random_sweep): tests/test_text_numbers.py computes them again only with
+  # MSOAXON_TEXT_NUMBERS_FULL=1, and compares them with the stored file and
+  # the pages. Each section runs on one core: train_length took 77 min on a
+  # busy desktop (Ryzen 9 7950X, 22 Dec 2026), random_sweep 5 min.
+  text-numbers-full:
+    if: github.ref_type != 'tag'
+    runs-on: >-
+      ${{ vars.CI_RUNNER_NATIVE == 'ubuntu-latest' &&
+      'ubuntu-latest' || 'ubuntu-24.04' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
+        with:
+          toolchain: 1.99.1  # see rust/rust-toolchain.toml
+      # setup-uv is pinned by commit: setup-uv publishes no moving
+      # major tag, so `@v10` (or the old `@v6`) does not resolve.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: false  # the key is the test jobs'
+          python-version: "3.13"
+      - run: uv sync --locked --extra fast
+      - run: >-
+          uv run --locked --extra fast pytest -q -n 2 -rs
+          tests/test_text_numbers.py -k "train_length or random_sweep"
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: 1
+          MSOAXON_TEXT_NUMBERS_FULL: "1"

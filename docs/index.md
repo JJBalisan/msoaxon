@@ -33,6 +33,7 @@ Which page answers your question?
 | vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
 | move code from msoaxon 1.x to 2.0 | [Migration guide](migration-2.0.md) |
 | see what changed between versions | [Changelog](changelog.md) |
+| cite msoaxon | [How to cite](https://github.com/JJBalisan/msoaxon#how-to-cite) |
 | report a problem or change the code | [Contributing](contributing.md) |
 
 The source is on [GitHub](https://github.com/JJBalisan/msoaxon). The pages are

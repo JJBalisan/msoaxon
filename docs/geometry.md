@@ -445,19 +445,26 @@ How to use it:
 - `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
 - `uv run scripts/dendrites.py` runs every check below.
 
-Two things the paper doesn't state:
+One thing the paper doesn't state, and one it states that neither variant
+does:
 
 - **Axial resistivity.** The model's 100 Ω·cm is kept by default; Mathews
   used 200. `with_dendrites(dendrite_ra=200)` (script: `--dendrite-ra 200`)
   changes it for the dendrites only, and the results are in the section after
   this one.
-- **Whether total KLT and h were conserved.** `conserve_totals=True` (default)
-  keeps soma + dendrite totals equal to the lumped model's. `False` starts the
-  gradient at the soma's Table 2 density, halving total KLT.
+- **KLT and h.** Lehnert et al. kept the soma's KLT ("The peak conductance at
+  the somatic compartment was thereby identical to that of the simpler
+  model"), gave h the same gradient, and then matched the input resistance and
+  rest to the simpler model "by adjusting the peak conductances of the h
+  current and the passive leak current". `conserve_totals=True` (default)
+  keeps soma + dendrite totals equal to the lumped model's instead, which
+  raises the soma's KLT. `False` starts the gradient at the soma's Table 2
+  density, as the paper does, but halves total KLT and fits nothing to the
+  input resistance (twice the lumped one, below).
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
-| Soma input resistance, steady / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.6 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.6 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
 | Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
 | Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |
@@ -467,10 +474,18 @@ Two things the paper doesn't state:
 | EPSG-pair threshold curve at the soma vs lumped (max difference) | — | 12% | 50% | "almost identical" (Lehnert) |
 | Somatic spike at 1.5 / 2 / 3× rheobase | 7.4 / 13.3 / 18.0 mV | 16.7 / 20.8 / 25.9 mV | 21.0 / 25.9 / 30.9 mV | 17 ± 2 mV mature |
 
-Conserving the totals is the default because it reproduces what Lehnert et al.
-reported for their own dendritic variant: tuning almost identical to the lumped
-model. It also fixes the EPSP width and keeps the somatic spike near mature
-size.
+The input resistance is `measure.passive_response`'s `rin_steady`: the value
+at the end of a 40 ms step of −2 pA, which is not yet steady. The h current
+takes about a second to settle: with the step held for 3 s the three cells
+read 2.13, 2.33 and 4.28 MΩ, 12% lower. Experiments also read the end of a
+short step.
+
+Conserving the totals is this package's default, not the paper's
+construction. With it the somatic EPSG-pair threshold curve stays within 12% of
+the lumped model's, a comparison within this package: Lehnert et al. found
+their variant's tuning curves and distal AP fractions "almost identical" to the
+simpler model's, which this table does not measure. It also fixes the EPSP width
+and keeps the somatic spike near mature size.
 
 Neither variant matches everything:
 
@@ -498,7 +513,7 @@ Values below are for Ra = 100 → 200.
 
 | | Totals conserved, 100 → 200 | KLT from soma density, 100 → 200 |
 |---|---|---|
-| Soma input resistance, steady / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.6 → 5.0 / 7.8 MΩ |
+| Soma input resistance, end of a 40 ms step / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.6 → 5.0 / 7.8 MΩ |
 | Unitary EPSG at soma: size, half-width | 5.1 mV, 527 µs → 5.8 mV, 476 µs | 6.2 mV, 691 µs → 7.0 mV, 624 µs |
 | Same EPSG at mid-dendrite: size, half-width | 4.1 mV, 536 µs → 3.5 mV, 529 µs | 5.3 mV, 697 µs → 4.7 mV, 687 µs |
 | Mid / soma EPSP size | 0.79 → 0.60 | 0.84 → 0.67 |

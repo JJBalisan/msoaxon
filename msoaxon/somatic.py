@@ -38,10 +38,11 @@ FACTOR = _common.FACTOR  # spike = axon rises this far above soma
 CHARGING = 0.15  # ms after step onset excluded from the inflection search
 LOOKBACK = 0.5  # ms before the spike-detection time searched for the takeoff
 # Smallest d2V/dt2 at the inflection [mV/ms^2] that counts as a distinct one.
-# Set from the multi and two models' scan of step size (issue #38): the peak is
-# 0-11 up to 1.25x rheobase (concave throughout, the smooth hump), 60-66 at
-# 1.3x, 105-129 at 1.35x, 240-327 at 1.5x and 1600-1950 at 3x. 100 sits between
-# 1.3x and 1.35x, 2.4x below the weakest published point (two, 1.5x).
+# Set from the multi and two models' scan of step size (issue #38). The peak
+# (multi, two) is below 10 up to 1.25x rheobase (concave throughout, the smooth
+# hump), then 60 and 45 at 1.3x, 120 and 84 at 1.35x, 180 and 122 at 1.4x, 305
+# and 199 at 1.5x, 1902 and 1421 at 3x. 100 is passed near 1.35x, 2x below the
+# weakest published point (two, 1.5x).
 D2_MIN = 100.0
 # _sharpest() fits seven samples only if no two are closer than this times the
 # widest gap between neighbours: a closer pair turns the solver's error into a
@@ -216,7 +217,10 @@ def rheobase_current(
         cell: The model (models.Multi or models.Two).
         criterion: The spike criterion (see step_fires()).
         rel_tol: The relative tolerance.
-        guess: The first amplitude tried [pA].
+        guess: The first amplitude tried [pA]; one above the ceiling
+            starts the search there. Where no step from it up to the
+            ceiling fires (from about 1e5 pA a step no longer spikes by
+            the criterion), the search halves down from it too.
         events: An event list (see step_fires()): the search then finds
             the smallest scale of its peaks that fires, an EPSG train's
             rheobase in the sense of "how much synaptic drive". `guess`
@@ -225,8 +229,10 @@ def rheobase_current(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        The rheobase [pA], or inf if nothing up to 1e6 pA fires; with
-        events, the scale of the list (inf above 1e6).
+        The rheobase [pA], or inf if none is found: the search steps up
+        from `guess` to 1e6 pA, then halves down from it
+        (_bisect.BELOW_STEPS times); with events, the scale of the list
+        (inf above 1e6).
 
     Raises:
         ValueError: If the cell fires with no input.
@@ -242,6 +248,7 @@ def rheobase_current(
     coincidence._check_source(coincidence._source(events), T_END)
     factor = _factor(criterion, cell)
     ceiling = 1e6
+    guess = _bisect.start(guess, ceiling)
     try:
         # the step search whole in Rust, its runs set up once
         search = None
