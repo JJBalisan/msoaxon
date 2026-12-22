@@ -394,14 +394,17 @@ ODD_STIMS = ["step", "ramp", "sine", "Synaptic", "Events", "EPSG", "no such"]
 @pytest.mark.parametrize("stim", ODD_STIMS)
 @CELLS
 def test_a_search_over_a_pair_of_epsgs_needs_one(no_solver, cell, stim):
-    """ "step" found a current, and "EPSG" ended at its own onset ("multi")."""
-    kw = {"stim": stim}
+    """ "step" found a current, and "EPSG" ended at its own onset ("multi").
+
+    The bodies: since 2.0.0 the new names take no stim (#323 PR 5).
+    """
+    kw, cell = {"stim": stim}, models._resolve(cell)
     for call in (
-        lambda: coincidence.coincident_threshold(cell, **kw),
-        lambda: coincidence.coincident_threshold_curve(cell, [0.0], **kw),
-        lambda: coincidence.coincidence_window(cell, 0.1, **kw),
-        lambda: coincidence.axon_spike_height(cell, **kw),
-        lambda: coincidence.spike_probability(cell, [0.0], 60.0, **ONE, **kw),
+        lambda: coincidence._threshold(cell, 0.0, **kw),
+        lambda: coincidence._threshold_curve(cell, [0.0], **kw),
+        lambda: coincidence._window(cell, 0.1, **kw),
+        lambda: coincidence._spike_height(cell, **kw),
+        lambda: coincidence._probability_trials(cell, [0.0], 60.0, **ONE, **kw),
     ):
         with pytest.raises(ValueError, match='^stim must be "EPSGpair" or '):
             call()

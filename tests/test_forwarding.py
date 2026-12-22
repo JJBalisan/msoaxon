@@ -17,6 +17,7 @@ import inspect
 import itertools
 import types
 import typing
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import sentinel
 
@@ -151,31 +152,54 @@ class Row:
     cell_kw: str = ""
     """New parameters that a body gets among the resolved cell's keywords,
     when not None, as the old name got them in model_kw (#323)."""
+    derived: dict[str, Callable[[dict], Any]] = dataclasses.field(
+        default_factory=dict
+    )
+    """Old parameter -> its value from the new arguments given (#323)."""
+
+
+def pair_stim(given, *inhibition):
+    """The body's stim: a second site makes the pair bilateral (#323 PR 5).
+
+    Not with dt_inh / inh, which build their own pair.
+    """
+    if given.get("input_node2") is None or any(
+        given.get(k) is not None for k in inhibition
+    ):
+        return "EPSGpair"
+    return "EPSGbilateral"
+
+
+PAIR = {"stim": pair_stim}
+PAIR_INH = {"stim": lambda given: pair_stim(given, "dt_inh", "inh")}
 
 
 # msoaxon.run has no old function: test_run_* below
 TABLE = {
     "coincidence.coincident_threshold": Row(
         "coincidence._threshold",
-        "cell delay * epsg_tau rel_tol guess ceiling stim input_node "
+        "cell delay * epsg_tau rel_tol guess ceiling input_node "
         "input_node2 criterion events max_step",
         cell_kw="max_step",
+        derived=PAIR,
         defaults={"delay": 0.0},
     ),
     "coincidence.coincident_threshold_curve": Row(
         "coincidence._threshold_curve",
-        "cell delays * epsg_tau rel_tol workers executor stim input_node "
+        "cell delays * epsg_tau rel_tol workers executor input_node "
         "input_node2 criterion events max_step",
         cell_kw="max_step",
+        derived=PAIR,
     ),
     "coincidence.threshold_curve_width": Row(
         "coincidence._half_width", "delays thresholds margin"
     ),
     "coincidence.coincidence_window": Row(
         "coincidence._window",
-        "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 stim "
+        "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 "
         "input_node input_node2 criterion events dt_inh inh max_step",
         cell_kw="max_step",
+        derived=PAIR_INH,
         result=co.Window,
         fields="width th0",
     ),
@@ -194,13 +218,15 @@ TABLE = {
     ),
     "coincidence.axon_spike_height": Row(
         "coincidence._spike_height",
-        "cell * epsg_tau stim input_node input_node2 max_step",
+        "cell * epsg_tau input_node input_node2 max_step",
         cell_kw="max_step",
+        derived=PAIR,
     ),
     "coincidence.spike_criterion": Row(
         "coincidence._resolve_criterion",
-        "criterion cell * epsg_tau stim input_node input_node2 max_step",
+        "criterion cell * epsg_tau input_node input_node2 max_step",
         cell_kw="max_step",
+        derived=PAIR,
     ),
     "coincidence.calibrated_gna2": Row(
         "coincidence._calibrate_gna2",
@@ -211,9 +237,10 @@ TABLE = {
     "coincidence.spike_probability": Row(
         "coincidence._probability_trials",
         "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed "
-        "workers executor stim input_node input_node2 criterion events "
+        "workers executor input_node input_node2 criterion events "
         "dt_inh inh inh_jitter max_step",
         cell_kw="max_step",
+        derived=PAIR_INH,
     ),
     "coincidence.spiking_trials": Row(
         "coincidence._trial_spikes",
@@ -422,6 +449,8 @@ def expected(row, cell, given):
             continue  # as if left out
         if row.to.get(k, k) is not None:
             want[row.to.get(k, k)] = value
+    for k, f in row.derived.items():
+        want[k] = f(given)
     return want
 
 

@@ -1442,6 +1442,24 @@ _PARTS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _pair_stim(
+    input_node2: int | None,
+    dt_inh: float | None = None,
+    inh: synaptic.Inhibition | None = None,
+) -> str:
+    """The stimulus a public call's plain pair runs, from its sites (#323).
+
+    The public names take no stim since 2.0.0: a second site makes the
+    pair bilateral, as stim="EPSGbilateral" with input_node2 did, and
+    every other call runs "EPSGpair", the old default. dt_inh and inh
+    build their own pair (input_node2 puts its second EPSG elsewhere), so
+    their stim is "EPSGpair", as before.
+    """
+    if input_node2 is None or dt_inh is not None or inh is not None:
+        return "EPSGpair"
+    return "EPSGbilateral"
+
+
 def coincident_threshold(
     cell: models.Cell,
     delay: float = 0.0,
@@ -1450,7 +1468,6 @@ def coincident_threshold(
     rel_tol: float = 1e-4,
     guess: float = 50.0,
     ceiling: float = 2000.0,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
@@ -1470,12 +1487,10 @@ def coincident_threshold(
         rel_tol: The relative tolerance of the threshold.
         guess: The first amplitude tried.
         ceiling: The largest amplitude worth trying.
-        stim: "EPSGpair" (both EPSGs at input_node) or, for the
-            multi-compartment model, "EPSGbilateral" (the second at
-            input_node2).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral";
-            an error with "EPSGpair", which would ignore it.
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion: axon - soma [mV], or a
             Relative fraction of axon_spike_height().
         events: Drive with the "Events" stimulus instead of a pair: an
@@ -1483,8 +1498,8 @@ def coincident_threshold(
             synaptic.Event) or an event tuple whose peaks are scaled by
             the amplitude. The search then finds the smallest amp that
             spikes; `delay` goes to the source (a plain tuple has none:
-            pass 0.0), and stim, input_node, input_node2 and epsg_tau do
-            not apply to it. A Relative criterion's spike height is still
+            pass 0.0), and input_node, input_node2 and epsg_tau do not
+            apply to it. A Relative criterion's spike height is still
             measured with the EPSG pair they name; without one,
             input_node2 is an error.
         max_step: The solver's largest step [ms]; None: the function's default.
@@ -1496,10 +1511,9 @@ def coincident_threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             and finite (checked before any run, a Relative criterion's
-            included), delay is not finite, ceiling is nan, stim is not
-            a pair of EPSGs, input_node2
-            is given without stim "EPSGbilateral" or where events replace
-            it, or events is a plain tuple and delay is not 0.
+            included), delay is not finite, ceiling is nan, input_node2
+            is given where events replace the pair, or events is a plain
+            tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     return _threshold(
@@ -1511,7 +1525,7 @@ def coincident_threshold(
         rel_tol,
         guess,
         ceiling,
-        stim=stim,
+        stim=_pair_stim(input_node2),
         input_node=input_node,
         input_node2=input_node2,
         criterion=criterion,
@@ -1527,7 +1541,6 @@ def coincident_threshold_curve(
     rel_tol: float = 1e-4,
     workers: int | None = None,
     executor: futures.Executor | None = None,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
@@ -1545,11 +1558,10 @@ def coincident_threshold_curve(
         rel_tol: The relative tolerance of each threshold.
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
-        stim: "EPSGpair" (both EPSGs at input_node) or, for the
-            multi-compartment model, "EPSGbilateral" (the second at
-            input_node2).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker.
         events: An event source or tuple (see coincident_threshold()); the
@@ -1560,9 +1572,9 @@ def coincident_threshold_curve(
         An array of thresholds, one per delay.
 
     Raises:
-        ValueError: If rel_tol is not > 0, input_node2 is given without
-            stim "EPSGbilateral" or where events replace it, or events is
-            a plain tuple and a delay is not 0.
+        ValueError: If rel_tol is not > 0, input_node2 is given where
+            events replace the pair, or events is a plain tuple and a delay
+            is not 0.
     """
     return _threshold_curve(
         models._enter(
@@ -1573,7 +1585,7 @@ def coincident_threshold_curve(
         rel_tol,
         workers,
         executor,
-        stim=stim,
+        stim=_pair_stim(input_node2),
         input_node=input_node,
         input_node2=input_node2,
         criterion=criterion,
@@ -1635,7 +1647,6 @@ def coincidence_window(
     delay_tol: float = 1e-4,
     max_delay: float = 1.0,
     threshold0: float | None = None,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
@@ -1670,11 +1681,10 @@ def coincidence_window(
         delay_tol: The tolerance of the boundary delay [ms].
         max_delay: The largest delay tried [ms].
         threshold0: th0 if already known, to skip its search.
-        stim: "EPSGpair" (both EPSGs at input_node) or, for the
-            multi-compartment model, "EPSGbilateral" (the second at
-            input_node2).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()). A given
             threshold0 must have been found with the same one.
         events: An event source (see coincident_threshold()) to measure instead
@@ -1685,7 +1695,7 @@ def coincidence_window(
         dt_inh: The onset of an IPSG relative to the pair's first EPSG
             [ms]; negative leads. Builds a synaptic.PairSource from
             epsg_tau, input_node and input_node2 with the IPSG of `inh`,
-            in place of stim.
+            in place of the plain pair.
         inh: The IPSG's settings (synaptic.Inhibition: peak, kinetics,
             reversal, compartment); by default a 40 nS glycinergic one.
             Without dt_inh its own dt is used.
@@ -1703,11 +1713,8 @@ def coincidence_window(
             > 0 when th0 is searched for, or max_delay is not finite
             and >= 0 (checked before any run), if threshold0 is not > 0
             (inf and nan give a nan width) or is given
-            with events, dt_inh or inh, if stim is not a pair of EPSGs,
-            or if an argument would be
-            ignored: a stim other than "EPSGpair" with dt_inh or inh, or
-            input_node2 with neither them nor "EPSGbilateral", or with
-            events.
+            with events, dt_inh or inh, or if input_node2 is given with
+            events, which it would not apply to.
     """
     return Window(
         *_window(
@@ -1720,7 +1727,7 @@ def coincidence_window(
             delay_tol,
             max_delay,
             threshold0,
-            stim=stim,
+            stim=_pair_stim(input_node2, dt_inh, inh),
             input_node=input_node,
             input_node2=input_node2,
             criterion=criterion,
@@ -1871,7 +1878,6 @@ def axon_spike_height(
     cell: models.Cell,
     *,
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     max_step: float | None = None,
@@ -1892,9 +1898,10 @@ def axon_spike_height(
     Args:
         cell: The model: a models.Multi or models.Two.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
-        stim: "EPSGpair" or "EPSGbilateral" (see coincident_threshold()).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -1903,14 +1910,13 @@ def axon_spike_height(
     Raises:
         _bisect.FiresWithoutInputError: If the cell fires with no input.
         ValueError: If no EPSG pair up to coincident_threshold()'s ceiling
-            spikes, so there is no spike to measure, or if input_node2 is given
-            without stim "EPSGbilateral".
+            spikes, so there is no spike to measure.
         TypeError: If a model keyword can't be part of the cache key.
     """
     return _spike_height(
         models._enter(cell, fn="axon_spike_height", run={"max_step": max_step}),
         epsg_tau,
-        stim=stim,
+        stim=_pair_stim(input_node2),
         input_node=input_node,
         input_node2=input_node2,
     )
@@ -1921,7 +1927,6 @@ def spike_criterion(
     cell: models.Cell,
     *,
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     max_step: float | None = None,
@@ -1933,9 +1938,10 @@ def spike_criterion(
             axon_spike_height().
         cell: The model: a models.Multi or models.Two.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
-        stim: "EPSGpair" or "EPSGbilateral" (see coincident_threshold()).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -1945,14 +1951,14 @@ def spike_criterion(
     Raises:
         _bisect.FiresWithoutInputError: See axon_spike_height().
         ValueError: If a float criterion is not > 0 (the searches
-            predict from log(peak / criterion)), or input_node2 is given
-            without stim "EPSGbilateral"; see also axon_spike_height().
+            predict from log(peak / criterion)); see also
+            axon_spike_height().
     """
     return _resolve_criterion(
         criterion,
         models._enter(cell, fn="spike_criterion", run={"max_step": max_step}),
         epsg_tau,
-        stim=stim,
+        stim=_pair_stim(input_node2),
         input_node=input_node,
         input_node2=input_node2,
     )
@@ -2070,7 +2076,6 @@ def spike_probability(
     seed: int = 0,
     workers: int | None = None,
     executor: futures.Executor | None = None,
-    stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
@@ -2104,11 +2109,10 @@ def spike_probability(
         seed: Seed of the noise generator.
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
-        stim: "EPSGpair" (both EPSGs at input_node) or, for the
-            multi-compartment model, "EPSGbilateral" (the second at
-            input_node2).
         input_node: Where the (first) EPSG enters, 1-indexed.
-        input_node2: Where the second EPSG enters, for "EPSGbilateral".
+        input_node2: Where the second EPSG enters, 1-indexed, for the
+            multi-compartment model; given, the pair is bilateral
+            (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker.
         events: An event source or tuple (see coincident_threshold()), or None.
@@ -2127,9 +2131,8 @@ def spike_probability(
         ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
             is not finite, one of the last three is negative, or
             n_trials is not a whole number >= 1 (checked before any
-            run), if stim is not a pair of EPSGs, a stim other than
-            "EPSGpair" is given with dt_inh or inh, or input_node2 with
-            neither them nor "EPSGbilateral", or with events.
+            run), or if input_node2 is given with events, which it would
+            not apply to.
     """
     return _probability_trials(
         models._enter(cell, fn="spike_probability", run={"max_step": max_step}),
@@ -2142,7 +2145,7 @@ def spike_probability(
         seed,
         workers,
         executor,
-        stim=stim,
+        stim=_pair_stim(input_node2, dt_inh, inh),
         input_node=input_node,
         input_node2=input_node2,
         criterion=criterion,

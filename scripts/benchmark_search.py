@@ -83,7 +83,6 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
                     cell("multi", morph=D),
                     d,
                     rel_tol=tol,
-                    stim="EPSGbilateral",
                     input_node=MID_L,
                     input_node2=MID_M,
                 ),

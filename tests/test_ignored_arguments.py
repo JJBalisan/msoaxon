@@ -63,9 +63,40 @@ def no_runs(monkeypatch):
 
 
 @pytest.mark.parametrize("name", SITED)
-def test_input_node2_needs_a_bilateral_stimulus(name, no_runs):
-    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
-        SITED[name](MULTI, input_node2=20)
+def test_the_new_names_take_no_stim(name, no_runs):
+    # since 2.0.0 a second site makes the pair bilateral (#323)
+    for stim in ("EPSGpair", "EPSGbilateral"):
+        with pytest.raises(TypeError, match="unexpected keyword.*'stim'"):
+            SITED[name](MULTI, stim=stim)
+
+
+@pytest.mark.parametrize("name", SITED)
+def test_a_second_site_makes_the_pair_bilateral(name, monkeypatch):
+    seen = []
+
+    def run(cell, stim, *_a, input_node=1, **kw):
+        site = kw.get("input_node2", cell.kw.get("input_node2"))
+        seen.append((stim, input_node, site))
+        raise ReachedError
+
+    for fn in ("_run", "response", "search", "spikes"):
+        monkeypatch.setattr(co._dispatch, fn, run)
+    call = SITED[name]
+    if name == "spike_criterion":  # a float one needs no run
+        call = lambda c, **kw: co.spike_criterion(co.Relative(0.5), c, **kw)  # noqa: E731
+    for sites, want in (
+        ({}, ("EPSGpair", 1, None)),
+        ({"input_node": 2}, ("EPSGpair", 2, None)),
+        ({"input_node": 2, "input_node2": 20}, ("EPSGbilateral", 2, 20)),
+    ):
+        seen.clear()
+        with pytest.raises(ReachedError):
+            call(MULTI, **sites)
+        assert seen[0] == want
+
+
+class ReachedError(Exception):
+    """A stand-in run's stop, once it has seen the stimulus."""
 
 
 @pytest.mark.parametrize("name", BODIES)
@@ -82,18 +113,17 @@ EVENTS = (
 )
 
 
-@pytest.mark.parametrize("stim", [{}, {"stim": "EPSGbilateral"}])
 @pytest.mark.parametrize("name", EVENTS)
-def test_events_do_not_use_input_node2(name, stim, no_runs):
-    """They bring their own compartments, whatever stim says."""
+def test_events_do_not_use_input_node2(name, no_runs):
+    """They bring their own compartments."""
     with pytest.raises(ValueError, match="input_node2.*events"):
-        SITED[name](MULTI, input_node2=999, events=PAIR, **stim)
+        SITED[name](MULTI, input_node2=999, events=PAIR)
 
 
 @pytest.mark.parametrize("name", EVENTS[2:])
 def test_window_and_probability_measure_no_reference_at_the_site(name, no_runs):
     """With events their Relative criterion uses the one-site pair."""
-    site = {"stim": "EPSGbilateral", "input_node2": 20}
+    site = {"input_node2": 20}
     with pytest.raises(ValueError, match="input_node2.*events"):
         SITED[name](MULTI, events=PAIR, criterion=co.Relative(0.5), **site)
 
@@ -108,13 +138,11 @@ def test_a_relative_criterion_still_takes_the_bilateral_site(name, monkeypatch):
         return 20.0
 
     monkeypatch.setattr(co, "_spike_height", height)
-    site = {"stim": "EPSGbilateral", "input_node": 2, "input_node2": 20}
+    site = {"input_node": 2, "input_node2": 20}
     half = co.Relative(0.5)
     got = SITED[name](MULTI, events=PAIR, criterion=half, **site)
     assert asked == [("EPSGbilateral", 2, 20)]
     assert got == SITED[name](MULTI, events=PAIR, criterion=10.0)
-    with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
-        SITED[name](MULTI, events=PAIR, criterion=half, input_node2=20)
 
 
 @pytest.mark.parametrize("stim", ["step", "EPSGpair", "Synaptic"])
@@ -127,12 +155,11 @@ def test_one_run_rejects_input_node2_too(stim):
         )
 
 
-@pytest.mark.parametrize("stim", ["nonsense", "EPSGbilateral", "step"])
 @pytest.mark.parametrize("inh", INH)
 @pytest.mark.parametrize("name", ["coincidence_window", "spike_probability"])
-def test_stim_with_inhibition_raises(name, inh, stim, no_runs):
-    with pytest.raises(ValueError, match="stim.*dt_inh"):
-        SITED[name](TWO, stim=stim, **INH[inh])
+def test_inhibition_takes_no_stim_either(name, inh, no_runs):
+    with pytest.raises(TypeError, match="unexpected keyword.*'stim'"):
+        SITED[name](TWO, stim="EPSGpair", **INH[inh])
 
 
 def test_the_bodies_check_stim_too(no_runs):
@@ -143,17 +170,13 @@ def test_the_bodies_check_stim_too(no_runs):
 
 def test_batch_reports_the_error_per_row():
     (row,) = msoaxon.batch(
-        co.coincident_threshold, [MULTI], workers=1, input_node2=20
+        co.coincident_threshold, [MULTI], workers=1, input_node2=999
     )
     assert "input_node2" in row["error"]
 
 
-@pytest.mark.parametrize("stim", [{}, {"stim": "EPSGpair"}])
-def test_two_sites_with_inhibition_stay_allowed(stim, monkeypatch):
-    """dt_inh's pair enters at input_node2 too, with no stim needed.
-
-    "EPSGpair" is let through: it cannot be told from the default.
-    """
+def test_two_sites_with_inhibition_stay_allowed(monkeypatch):
+    """dt_inh's pair enters at input_node2 too."""
     ran = []
 
     def edges(*_a, events, **_kw):
@@ -162,6 +185,6 @@ def test_two_sites_with_inhibition_stay_allowed(stim, monkeypatch):
 
     monkeypatch.setattr(co, "_window_edges", edges)
     sites = {"input_node": 2, "input_node2": 20}
-    co.coincidence_window(MULTI, 0.1, dt_inh=-0.2, **sites, **stim)
+    co.coincidence_window(MULTI, 0.1, dt_inh=-0.2, **sites)
     inh = synaptic.Inhibition(-0.2)
     assert ran == [synaptic.PairSource(node=2, node2=20, inh=inh)]

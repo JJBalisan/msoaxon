@@ -91,14 +91,16 @@ def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     # #219: the second EPSG's site, which only "EPSGbilateral" reads
     morph = multi.with_dendrites()
     k, k2 = int(morph.lateral[2]), int(morph.medial[2])
-    sites = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
+    sites = {"input_node": k, "input_node2": k2}  # bilateral (#323 PR 5)
     cell = Multi(morph=morph)
     co._HEIGHTS.clear()
     height = co.axon_spike_height(cell, **sites)
     half = co.spike_criterion(co.Relative(0.5), cell, **sites)
     co._HEIGHTS.clear()  # the body measures it again
     old = co._spike_height(
-        models._Resolved("multi", -68.0, 3, {"morph": morph}), **sites
+        models._Resolved("multi", -68.0, 3, {"morph": morph}),
+        stim="EPSGbilateral",
+        **sites,
     )
     assert height == old and half == old / 2
     assert co.axon_spike_height(cell, **{**sites, "input_node2": k}) != old
@@ -108,20 +110,22 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
     # #240: as above for the other names that forward input_node2
     morph = multi.with_dendrites()
     k, k2 = int(morph.lateral[2]), int(morph.medial[2])
-    site = {"stim": "EPSGbilateral", "input_node": k, "input_node2": k2}
+    # the new names: a second site makes the pair bilateral (#323 PR 5)
+    site = {"input_node": k, "input_node2": k2}
+    body = {"stim": "EPSGbilateral", **site}  # what the bodies take
     cell = Multi(morph=morph)
     old = models._Resolved("multi", -68.0, 3, {"morph": morph})
-    th = co._threshold(old, 0.1, **site, **FAST)
+    th = co._threshold(old, 0.1, **body, **FAST)
     assert co.coincident_threshold(cell, 0.1, **site, **FAST) == th
     moved = {**site, "input_node2": k}
     assert co.coincident_threshold(cell, 0.1, **moved, **FAST) != th
     new = co.coincident_threshold_curve(cell, [0.1], workers=1, **site, **FAST)
     assert np.array_equal(new, [th])
     kw = {"delay_tol": 1e-2, "threshold0": th}
-    w = co._window(old, 0.1, **site, **kw)
+    w = co._window(old, 0.1, **body, **kw)
     assert co.coincidence_window(cell, 0.1, **site, **kw) == w
     kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
-    p = co._probability_trials(old, [0.1], th, **site, **kw)
+    p = co._probability_trials(old, [0.1], th, **body, **kw)
     assert np.array_equal(
         co.spike_probability(cell, [0.1], th, **site, **kw), p
     )
@@ -134,7 +138,7 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
         )
         return np.max(x[:, cell.node - 1] - x[:, 0]) >= co.FACTOR
 
-    stim, nodes = site["stim"], {"input_node": k, "input_node2": k2}
+    stim, nodes = body["stim"], {"input_node": k, "input_node2": k2}
     assert fires(0.1, 1.02 * th) and not fires(0.1, 0.98 * th)
     amp, edge = 1.1 * th, w[0] / 2
     delays = [edge - 0.02, edge + 0.02]

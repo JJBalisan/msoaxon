@@ -370,9 +370,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         return np.array([j.result() for j in jobs])
 
     dend = {"cell": models.Multi(V0, morph=D)}
-    bil = dict(
-        stim="EPSGbilateral", input_node=mid_l, input_node2=mid_m, **dend
-    )
+    bil = dict(input_node=mid_l, input_node2=mid_m, **dend)
     cell_d = models.Multi(V0, morph=D, membrane={})  # the membrane at V0
     rb_job = pool.submit(
         somatic.rheobase_current, cell_d, rel_tol=tol
@@ -388,7 +386,6 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         "bilateral (one EPSG per dendrite)": th0_E[kinetics[0][0]],
         "unilateral (both on the lateral dendrite)": th_job(
             0.0,
-            stim="EPSGbilateral",
             input_node=mid_l,
             input_node2=mid_l,
             **dend,
