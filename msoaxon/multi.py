@@ -31,6 +31,7 @@ import functools
 import inspect
 import math
 import numbers
+import sys
 import types
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
@@ -65,6 +66,10 @@ MSO_STIM_TYPES = _common.STIM_TYPES + ("EPSGbilateral",)
 # msoAxon.m's resting potential [mV]: where membrane(rebalance_rest=True)
 # holds the axon (internodes and nodes) unless axon_rest says otherwise
 AXON_REST = -68.0
+
+# msoAxon.m's v0 [mV]: membrane(v0) without rebalance_rest rests near it
+# whatever v0 is, as its gates start at the steady state there (_GATE0)
+_V0 = -68.0
 
 # The Scott et al 2010 Na inactivation setting (#79): their somatic midpoint,
 # -77 mV, at the soma only, with the rest rebalanced so the soma still rests
@@ -1901,6 +1906,46 @@ def _instability(mem: Membrane, axon_rest: float) -> str | None:
     )
 
 
+def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
+    """Returns whether a run of mem from v0 starts at the cell's rest.
+
+    It does if mem is rebalanced (rebalance_rest) and starts at its own
+    rest, or if v0 and the potential mem was built at are -68 mV, where
+    msoAxon.m starts. Otherwise the cell drifts first (NotAtRestWarning).
+
+    Args:
+        v0: The run's v0 [mV].
+        mem: The run's membrane; None is membrane(v0).
+    """
+    if mem is not None and mem.y0_gates is not None:
+        return mem.v_rest is not None or float(v0) == float(mem.v0)
+    built = float(v0) if mem is None else float(mem.v0)
+    return float(v0) == _V0 and built == _V0
+
+
+def _warn_not_at_rest(
+    v0: float, mem: Membrane | None, morph: Morphology
+) -> None:
+    """Issues NotAtRestWarning for mso_axon called from outside msoaxon.
+
+    A call from msoaxon itself has warned already, once for its cell
+    (models._resolve). The text names the membrane to pass instead.
+    """
+    from msoaxon import models  # noqa: PLC0415  (imports multi)
+
+    kw = {} if mem is None else dict(mem.settings)
+    kw.pop("v0", None)
+    kw["rebalance_rest"] = True
+    args = [models._code(float(v0))]
+    args += [f"{name}={models._code(value)}" for name, value in kw.items()]
+    if morph is not LUMPED and _contents(morph) != _contents(LUMPED):
+        args.append("morph=<your morphology>")
+    paste = f"mem=multi.membrane({', '.join(args)})"
+    _common.warn_deferred(
+        _common.not_at_rest(float(v0), paste), _common.NotAtRestWarning
+    )
+
+
 def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     """Returns mso_axon's initial state: V, then the six gates.
 
@@ -2038,6 +2083,9 @@ def mso_axon(
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
+            other than -68 mV and a mem that is not rebalanced
+            (starts_at_rest): the cell is then not at rest at v0.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     node, input_node = _common.check_args(
@@ -2077,6 +2125,10 @@ def mso_axon(
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
     _common.warn_short_input(stim_type, stop, t_end, syn)
+    # frame 1 is no_mode's wrapper, 2 the caller
+    caller = sys._getframe(2).f_globals.get("__name__", "")
+    if not _checks.internal(caller) and not starts_at_rest(v0, mem):
+        _warn_not_at_rest(v0, mem, morph)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

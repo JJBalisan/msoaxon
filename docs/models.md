@@ -43,7 +43,7 @@ KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
 | KLT | g_KLT w⁴ z (V - E_K) | E_K = -90 mV (code) |
 | h | g_h a (V - E_h) | E_h = -35 mV (code) |
 | M-type K (off by default) | g_M u (V - E_K), without `km.mod`'s temperature factor on g_M | E_K = -90 mV (code) |
-| Leak | g_lk (V - E_lk) | E_lk = v0 (the resting potential; code) |
+| Leak | g_lk (V - E_lk) | E_lk = v0 (code); in `mso_axon` without `rebalance_rest` this is not the rest, as the leak is too small to hold the cell at v0 (see "Initial state" below) |
 
 The 0.007 is the non-inactivating Na fraction (code). The h current is linear
 in the activation gate, as in Rothman & Manis 2003, since neither Lehnert et
@@ -61,7 +61,7 @@ channel has conductance 0 (`two.get_params`).
 | Type | Conductance-based, unbranched cable, Hodgkin-Huxley-style channels | Lehnert et al. 2014 (equations, unless the code notes otherwise) |
 | Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
 | State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
-| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV) | `msoAxon.m` (`_GATE0`) |
+| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
 | Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
 | Default analysis v0 | -68 mV | code |
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |

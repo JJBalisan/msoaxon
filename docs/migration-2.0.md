@@ -70,6 +70,7 @@ two-compartment one. `node` is where the spike is detected.
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
 | `"two"` | `Two()` |
+| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0, goes back to about −68 mV within 5 ms, and from about −62 mV up fires a spike in its far axon at the start, in 1.x too. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
@@ -196,7 +197,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `somatic.rheobase("two", model_kw={"max_step": 0.01})` | `somatic.rheobase_current(Two(), max_step=0.01)` |
 | `somatic.spike_amplitude("two", I)`, a dict with `trace` | `somatic.ap_amplitude(Two(), I, with_trace=True)`: `r["amplitude"]` is `r.amplitude`; `trace` is None without `with_trace=True` |
 | `measure.passive_step("two")`, a dict | `measure.passive_response(Two())`, a `Passive(rin_steady, rin_peak, tau)` |
-| `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)` |
+| `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)`, the same numbers (rin_steady 2.438 MΩ); it now warns (`msoaxon.NotAtRestWarning`), as this cell only starts at −60 mV and rests near −68 mV. A cell at rest at −60 mV is `Multi(v0=-60.0, membrane={"rebalance_rest": True})`: 0.731 MΩ |
 | `measure.passive_step("multi", max_step=0.01)` | `measure.passive_response(Multi(), max_step=0.01)` |
 | `measure.soma_on_grid(t, x, v0, t0, t1)` | `measure.soma_voltage(t, x, v0, t0, t1)`, a `SomaGrid(t, v)` |
 | `measure.curve_summary(x, p)`, a dict | `measure.tuning_summary(x, p)`, a `Tuning` |

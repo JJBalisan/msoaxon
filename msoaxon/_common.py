@@ -29,6 +29,19 @@ class UnstableRestWarning(UserWarning):
     """
 
 
+class NotAtRestWarning(UserWarning):
+    """A 45-compartment cell starts away from its rest, so it drifts first.
+
+    Without rebalance_rest, multi.membrane(v0) makes only the leak reversal
+    v0, and the leak is too small to hold the cell there: started at a v0
+    other than -68 mV, it goes back to about -68 mV within a few ms, and
+    from a v0 of about -62 mV up that start fires a spike in the far axon.
+    The results are those of that start, as in msoAxon.m. Every function
+    that takes a models.Multi issues this once a call, and multi.mso_axon,
+    called directly, once a run.
+    """
+
+
 class ShortInputWarning(UserWarning):
     """A synaptic input ends early because SynParams' t_end was left out.
 
@@ -249,8 +262,79 @@ def check_times(
             raise ValueError(f"tol must be finite, got {tol!r}")
 
 
-# set in a pool task (_parallel._Deferred): a list that notes it, or "raise"
+# set in a pool task (_parallel._Deferred): its Noted
 _deferred = threading.local()
+
+
+@dataclasses.dataclass
+class Noted:
+    """The warnings a pool task was due, for the parent to issue once each.
+
+    A worker would issue them once per process, at a line of the pool's own
+    code and out of reach of the parent's filters. One that the parent's
+    filters make an error is raised in the task instead, as it would be
+    in-process.
+
+    Attributes:
+        filters: The parent's filters for msoaxon's warnings
+            (_parallel.warning_filters()), the first match deciding.
+        module: The module of the parent's first caller outside msoaxon.
+        lineno: Its line.
+        due: (message, category) of each warning due, once each, in order.
+    """
+
+    filters: tuple[tuple[Any, ...], ...] = ()
+    module: str = ""
+    lineno: int = 0
+    due: list[tuple[str, type[Warning]]] = dataclasses.field(
+        default_factory=list
+    )
+
+    def note(self, message: str, category: type[Warning]) -> None:
+        """Notes the warning, or raises it if the filters make it an error."""
+        if _is_error(message, category, self.filters, self.module, self.lineno):
+            raise category(message)
+        if (message, category) not in self.due:
+            self.due.append((message, category))
+
+
+def _is_error(
+    message: str,
+    category: type[Warning],
+    filters: Any,
+    module: str,
+    lineno: int,
+) -> bool:
+    """Returns whether filters make the warning an error at module:lineno.
+
+    It reads them as warnings.warn does, the first match deciding. Nothing
+    is issued: that would mark the line as warned.
+    """
+    for action, text, cat, where, line in filters:
+        if (
+            issubclass(category, cat)
+            and (text is None or text.match(message))
+            and (where is None or where.match(module))
+            and line in (0, lineno)
+        ):
+            return action == "error"
+    return False
+
+
+def warn_deferred(message: str, category: type[Warning]) -> None:
+    """Issues a warning at the first caller outside msoaxon, or notes it.
+
+    In a pool worker's task it is only noted (Noted): _parallel.map_tasks
+    issues it in the parent, once however many tasks were due it, or has it
+    raised in the task if the parent's filters make it an error. Its text
+    should not hold a value that changes from run to run, so that Python's
+    default filter shows it once per call site in-process too.
+    """
+    noted = getattr(_deferred, "noted", None)
+    if noted is None:
+        warn_outside(message, category)
+    else:
+        noted.note(message, category)
 
 
 # set in rest_warnings(): this thread's registry there, or None
@@ -297,6 +381,25 @@ def warn_rest(message: str, level: int) -> None:
         )
 
 
+def not_at_rest(v0: float, paste: str) -> str:
+    """Returns NotAtRestWarning's text for a start at v0 [mV].
+
+    Args:
+        v0: The starting potential.
+        paste: Code to paste that starts at rest at v0 instead.
+    """
+    return (
+        f"the 45-compartment cell starts at {v0:g} mV, but without "
+        "rebalance_rest only its leak reversal is v0, and the leak is too "
+        "small to hold the cell there: it goes back toward about -68 mV, "
+        "where its gates start, within a few ms, and from a v0 of about "
+        "-62 mV up that start fires a spike in the far axon. To start at "
+        f"rest at {v0:g} mV, use {paste} (or "
+        'silence this with warnings.simplefilter("ignore", '
+        "msoaxon.NotAtRestWarning))."
+    )
+
+
 def warn_short_input(
     stim_type: str, stop: float, t_end: float, syn: synaptic.SynParams
 ) -> None:
@@ -321,13 +424,7 @@ def warn_short_input(
         or not syn.t_end < min(stop, t_end)
     ):
         return
-    noted = getattr(_deferred, "noted", None)
-    if noted is None:
-        issue_short_input()
-    elif noted == "raise":
-        raise ShortInputWarning(_SHORT_INPUT)
-    else:
-        noted.append(True)
+    warn_deferred(_SHORT_INPUT, ShortInputWarning)
 
 
 _SHORT_INPUT = (
@@ -388,15 +485,13 @@ def short_input_is_error() -> bool:
     """
     _, frame = _outside()
     module = frame.f_globals.get("__name__", "<string>")
-    for action, message, category, where, lineno in active_filters():
-        if (
-            issubclass(ShortInputWarning, category)
-            and (message is None or message.match(_SHORT_INPUT))
-            and (where is None or where.match(module))
-            and lineno in (0, frame.f_lineno)
-        ):
-            return action == "error"
-    return False
+    return _is_error(
+        _SHORT_INPUT,
+        ShortInputWarning,
+        active_filters(),
+        module,
+        frame.f_lineno,
+    )
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
