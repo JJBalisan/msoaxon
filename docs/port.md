@@ -157,6 +157,19 @@ if __name__ == "__main__":
 In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
 
+**Ctrl-C** in a terminal raises `KeyboardInterrupt` in the script within
+about 0.1 s in-process. With `workers` above 1, on the pool that `batch` or
+`map_tasks` makes itself, it reaches the worker processes too: each stops its
+run, the tasks still queued end without running, and the script gets
+`KeyboardInterrupt` once the workers have ended, well within 1 s (0.1 to
+0.3 s measured). Two cases are not covered. An interrupt that reaches the
+script alone (Jupyter's interrupt button, a signal sent to its process only)
+cancels the tasks not yet handed out, but those the workers hold (the
+running ones, and up to one more than there are workers) still run to their
+end before it is raised. On a pool of your own (`executor=`), processes or
+threads, Ctrl-C does what `concurrent.futures` does: the call's tasks not yet
+handed out are cancelled, and the others run to their end.
+
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any

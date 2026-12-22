@@ -27,6 +27,10 @@ _PRELOAD = [
     "msoaxon.measure",
 ]
 
+# whether a task of a pool that map_tasks made has seen KeyboardInterrupt in
+# this process: its later tasks then raise it at once (#349)
+_interrupted = False
+
 # whether this code runs under a map_tasks call with workers=1
 _one_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "one_worker", default=False
@@ -183,18 +187,29 @@ class _Deferred:
         fn: The function to apply.
         error: Raise it inside fn instead, as it is in-process where the
             filters make it an error.
+        own: A task of a pool that map_tasks made. Once one has seen
+            KeyboardInterrupt in a worker, every later one there raises it
+            without running: a console's Ctrl-C reaches every worker, so
+            the tasks queued for them end at once too (#349).
     """
 
     fn: Callable[[Any], Any]
     error: bool = False
+    own: bool = False
 
     def __call__(self, task: Any) -> tuple[Any, bool]:
         """Returns (fn(task), whether a ShortInputWarning was due)."""
+        global _interrupted  # noqa: PLW0603  (one flag per worker process)
+        if self.own and _interrupted:
+            raise KeyboardInterrupt
         outer = getattr(_common._deferred, "noted", None)
         noted: list[bool] = []
         _common._deferred.noted = "raise" if self.error else noted
         try:
             return self.fn(task), bool(noted)
+        except KeyboardInterrupt:
+            _interrupted = _interrupted or self.own
+            raise
         finally:
             _common._deferred.noted = outer
 
@@ -204,6 +219,7 @@ def _map(
     fn: Callable[[Any], Any],
     tasks: Sequence[Any],
     chunksize: int,
+    own: bool = False,
 ) -> list[Any]:
     """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
 
@@ -215,7 +231,7 @@ def _map(
     things in-process runs follow are not known here: a filter for the
     module or line of fn's own code, and one that fn sets itself.
     """
-    call = _Deferred(fn, error=_common.short_input_is_error())
+    call = _Deferred(fn, error=_common.short_input_is_error(), own=own)
     done = list(pool.map(call, tasks, chunksize=chunksize))
     if any(due for _, due in done):
         _common.issue_short_input()
@@ -257,6 +273,12 @@ def map_tasks(
     Raises:
         ValueError: If MSOAXON_MODE asks for a mode that is gone: here, once,
             and not in each task or in a worker of the caller's own pool.
+        KeyboardInterrupt: On Ctrl-C. On a pool made here, a terminal's
+            Ctrl-C reaches the workers too: their later tasks raise it
+            without running, and the pool has ended when it is raised. On
+            any error the tasks not yet handed out are cancelled first. An
+            interrupt of this process alone, or on `executor`, lets the
+            tasks already handed out finish (docs/port.md).
     """
     _checks.check_environment()
     if executor is not None:
@@ -279,5 +301,13 @@ def map_tasks(
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject
         return [fn(t) for t in tasks]
-    with process_pool(workers) as pool:
-        return _map(pool, fn, tasks, chunksize)
+    pool = process_pool(workers)
+    try:
+        done = _map(pool, fn, tasks, chunksize, own=True)
+    except BaseException:
+        # Ctrl-C or a task's error: what is still queued does not start,
+        # and the workers have ended when it is raised again (#349)
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+    return done
