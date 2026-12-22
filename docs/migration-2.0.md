@@ -291,11 +291,10 @@ number:
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
-- The sine and EPSG-train thresholds: their search changed after 1.14.0, so
-  that it finds the lowest amplitude that fires (#305), and the thresholds
-  moved with it; the change of name did not move them. These searches now also
-  find the threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3
-  too, acts as 1e-4. So calls that give no `rel_tol` change a little as well.
+- The sine and EPSG-train thresholds: since #305 these searches find the
+  threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
+  as 1e-4. That finer tolerance is what moves them; the change of name did
+  not. So calls that give no `rel_tol` change a little as well.
   With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
   to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
   84.140 nS.
