@@ -304,6 +304,14 @@ CALLS_WITH_OPTION = {
 }
 TWO_CELL = CELLS["step_fires"]
 MULTI_CELL = CELLS["initiation_fractions"]
+# the run an option acts in, when not the first: ap_amplitude's first run
+# stops at the criterion's height, as 1.x's spike_amplitude did, so a
+# stop_on_spike given acts in its second, sampled run
+OPTION_RUN = {("ap_amplitude", "stop_on_spike"): 1}
+# what that run gets with the option None: the function's own default,
+# else nothing, so the run's own default holds
+ABSENT = object()
+DEFAULTS = {("train_resistance", "max_step"): 0.01}
 
 
 @pytest.mark.parametrize(
@@ -311,12 +319,17 @@ MULTI_CELL = CELLS["initiation_fractions"]
     [(n, o) for n, os_ in OPTIONS.items() for o in os_],
 )
 def test_each_option_reaches_the_run(name, option, monkeypatch):
-    seen = []
+    at = OPTION_RUN.get((name, option), 0)
+    runs, criteria = [], []  # the runs up to the one checked; each criterion
 
     def spy_cell(fn):
+        real = getattr(_dispatch, fn)
+
         def spy(cell, *args, **kwargs):
-            seen.append(dict(cell.kw))
-            raise ReachedError(fn)
+            runs.append(dict(cell.kw))
+            if len(runs) > at:
+                raise ReachedError(fn)
+            return real(cell, *args, **kwargs)
 
         return spy
 
@@ -324,23 +337,32 @@ def test_each_option_reaches_the_run(name, option, monkeypatch):
         monkeypatch.setattr(_dispatch, fn, spy_cell(fn))
 
     def mso_axon(*args, **kwargs):
-        seen.append(kwargs)
+        runs.append(kwargs)
         raise ReachedError("mso_axon")
 
     monkeypatch.setattr(multi, "mso_axon", mso_axon)
-    resolve = coincidence.resolve_criterion
+    resolve = coincidence._resolve_criterion
 
-    def resolve_criterion(*args, **kwargs):
-        seen.append(dict(kwargs.get("model_kw") or {}))
-        return resolve(*args, **kwargs)
+    def resolve_criterion(criterion, cell, *args, **kwargs):
+        criteria.append(dict(cell.kw))
+        return resolve(criterion, cell, *args, **kwargs)
 
-    monkeypatch.setattr(coincidence, "resolve_criterion", resolve_criterion)
+    monkeypatch.setattr(coincidence, "_resolve_criterion", resolve_criterion)
+
+    def seen(**options):
+        runs.clear()
+        criteria.clear()
+        with pytest.raises(ReachedError):
+            CALLS_WITH_OPTION[name](**options)
+        assert len(runs) == at + 1  # the spy stops the call at that run
+        return repr(runs), repr(criteria)
+
     value = VALUES[option]
-    with pytest.raises(ReachedError):
-        CALLS_WITH_OPTION[name](**{option: value})
-    assert any(kw.get(option) == value for kw in seen)
-    # and None leaves the run as it was without the keyword
-    seen.clear()
-    with pytest.raises(ReachedError):
-        CALLS_WITH_OPTION[name](**{option: None})
-    assert not any(kw.get(option) == value for kw in seen)
+    seen(**{option: value})
+    # the run itself has it, and so has each criterion resolved before it
+    assert runs[at].get(option) == value
+    assert all(kw.get(option) == value for kw in criteria)
+    # and None hands on exactly what a call without the keyword does: the
+    # function's own default, if any, else nothing
+    assert seen(**{option: None}) == seen()
+    assert runs[at].get(option, ABSENT) == DEFAULTS.get((name, option), ABSENT)
