@@ -16,6 +16,10 @@ uv sync                        # fetches Python and all packages, compiles
 uv run docs/quickstart.py      # runs all the code on this page
 ```
 
+On Windows, Rust also needs Microsoft's C++ build tools (several GB); its
+installer offers them. To install without Rust, use a release and its prebuilt
+wheel: [The Rust engine](rust.md), "Without cargo".
+
 The third line compiles for a few minutes, once. The last line takes a few
 seconds.
 

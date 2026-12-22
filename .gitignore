@@ -6,3 +6,5 @@ figures/
 rust/target/
 *~
 first_spike.png
+# the prebuilt wheels of docs/rust.md, "Without cargo"
+/wheels/
