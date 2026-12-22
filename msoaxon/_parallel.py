@@ -4,6 +4,7 @@ import contextvars
 import dataclasses
 import multiprocessing
 import os
+import signal
 import sys
 import warnings
 from collections.abc import Callable, Sequence
@@ -29,9 +30,20 @@ _PRELOAD = [
     "msoaxon.measure",
 ]
 
-# whether a task of a pool that map_tasks made has seen KeyboardInterrupt in
-# this process: its later tasks then raise it at once (#349)
+# whether this process, a worker of a pool that map_tasks made, has seen
+# KeyboardInterrupt: its later tasks then raise it at once (#349)
 _interrupted = False
+
+
+def _note_interrupt(signum: int, frame: Any) -> None:
+    """Python's own SIGINT handler, which also sets _interrupted.
+
+    So an interrupt between two tasks counts too, or while a result is sent.
+    """
+    global _interrupted  # noqa: PLW0603  (one flag per worker process)
+    _interrupted = True
+    signal.default_int_handler(signum, frame)
+
 
 # whether this code runs under a map_tasks call with workers=1
 _one_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -208,8 +220,11 @@ class _Deferred:
     def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
         """Returns (fn(task), the warnings it was due)."""
         global _interrupted  # noqa: PLW0603  (one flag per worker process)
-        if self.own and _interrupted:
-            raise KeyboardInterrupt
+        if self.own:
+            if _interrupted:
+                raise KeyboardInterrupt
+            if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+                signal.signal(signal.SIGINT, _note_interrupt)
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
         _common._deferred.noted = noted

@@ -6,8 +6,9 @@ HOW is how the interrupt comes: "main" (_thread.interrupt_main: the script
 alone, its workers see nothing), "console" (Windows: a real Ctrl-C to this
 process's console, which reaches the workers too) or "group" (POSIX: SIGINT
 to the process group, as a terminal sends it). KIND is the call: map_tasks
-or batch, on a pool they make. METHOD is a multiprocessing start method or
-"default". Each task notes its start and its end as files in DIR. Prints one
+or batch, on a pool they make, or slow_result: map_tasks whose tasks end at
+once and whose results take TASK seconds to send. METHOD is a multiprocessing
+start method or "default". Each task notes its start and its end as files in DIR. Prints one
 JSON line.
 """
 
@@ -36,6 +37,22 @@ def task(i: int) -> int:
         time.sleep(0.01)
     Path(os.environ["CTRL_C_DIR"], f"end-{i}").touch()
     return i
+
+
+class SlowResult:
+    """A result that takes TASK seconds to pickle, outside the task."""
+
+    def __reduce__(self) -> tuple:
+        end = time.monotonic() + TASK
+        while time.monotonic() < end:
+            time.sleep(0.01)
+        return int, ()
+
+
+def slow_result(i: int) -> SlowResult:
+    """Notes its start and returns a result that is slow to send."""
+    Path(os.environ["CTRL_C_DIR"], f"start-{i}").touch()
+    return SlowResult()
 
 
 def quantity(cell: msoaxon.Two) -> float:
@@ -72,6 +89,9 @@ def main(how: str, kind: str, method: str) -> dict:
         ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
     calls = {
         "map_tasks": lambda: msoaxon.map_tasks(task, range(N), workers=2),
+        "slow_result": lambda: msoaxon.map_tasks(
+            slow_result, range(N), workers=2
+        ),
         "batch": lambda: msoaxon.batch(
             quantity,
             [msoaxon.Two(v0=-68.0 - 0.01 * i) for i in range(N)],

@@ -56,7 +56,7 @@ def interrupted(how: str, kind: str, method: str, tmp_path: Path) -> dict:
 
 
 @pytest.mark.parametrize("method", METHODS)
-@pytest.mark.parametrize("kind", ["map_tasks", "batch"])
+@pytest.mark.parametrize("kind", ["map_tasks", "batch", "slow_result"])
 def test_a_terminals_ctrl_c_ends_the_call_at_once(kind, method, tmp_path):
     report = interrupted(TERMINAL, kind, method, tmp_path)
     assert report["latency"] < 1.0  # s

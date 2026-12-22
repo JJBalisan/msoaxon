@@ -165,10 +165,12 @@ run, the tasks still queued end without running, and the script gets
 0.3 s measured). Two cases are not covered. An interrupt that reaches the
 script alone (Jupyter's interrupt button, a signal sent to its process only)
 cancels the tasks not yet handed out, but those the workers hold (the
-running ones, and up to one more than there are workers) still run to their
-end before it is raised. On a pool of your own (`executor=`), processes or
-threads, Ctrl-C does what `concurrent.futures` does: the call's tasks not yet
-handed out are cancelled, and the others run to their end.
+running ones, and up to one more than there are workers; with `chunksize`,
+that many chunks of tasks) still run to their end before it is raised. On a
+pool of your own (`executor=`) Ctrl-C does what `concurrent.futures` does:
+the call's tasks not yet handed out are cancelled, and the others still run.
+A terminal's Ctrl-C also reaches your worker processes, and interrupts the
+task each is running.
 
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time
