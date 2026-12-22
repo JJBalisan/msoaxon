@@ -17,6 +17,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
 
+import datetime
 import json
 import math
 import pathlib
@@ -242,11 +243,127 @@ def chk(x: Any, s: Any, path: str, gaps: list[str]) -> Any:
     return x
 
 
-def mismatch(data: dict) -> list[tuple[list[str], str]]:
+# What a file says about the machine and the code that made it. Every file of
+# a side must say the same (they are one run); the MATLAB side and the Python
+# side must name one CPU (one GitHub machine). Cores are the side's own.
+IDENTITY = {
+    "matlab": ("matlab", "computer", "cpu", "cores"),
+    "python": ("msoaxon", "python", "numpy", "platform", "cpu", "cores"),
+}
+DAYS = 1  # the files of one run may be dated this many days apart
+
+
+def provenance(data: dict) -> list[tuple[list[str], str]]:
+    """Returns where the files are not of one run, CPU and version."""
+    out = []
+    for side, keys in IDENTITY.items():
+        files = {n: x for n, x in data.items() if n.startswith(side) and x}
+        for key in keys:
+            seen: dict[Any, list[str]] = {}
+            for n, x in files.items():
+                seen.setdefault(x[key], []).append(n)
+            if len(seen) > 1:
+                what = ", ".join(
+                    f"{v!r} in {', '.join(n)}" for v, n in seen.items()
+                )
+                out.append((sorted(files), f"{key} differs: {what}"))
+        dates = sorted({x["date"] for x in files.values()})
+        if len(dates) > 1 and _days(dates[0], dates[-1]) > DAYS:
+            out.append((sorted(files), f"dated {dates[0]} to {dates[-1]}"))
+    both = {
+        side: {x["cpu"] for n, x in data.items() if n.startswith(side) and x}
+        for side in IDENTITY
+    }
+    dates = sorted({x["date"] for x in data.values() if x})
+    if len(dates) > 1 and _days(dates[0], dates[-1]) > DAYS and not out:
+        out.append(
+            (
+                ["matlab_results.json", "python_results.json"],
+                f"the two sides are not of one run: dated {dates[0]} to "
+                f"{dates[-1]}",
+            )
+        )
+    if len(both["matlab"] | both["python"]) > 1 and all(both.values()):
+        out.append(
+            (
+                ["matlab_results.json", "python_results.json"],
+                f"MATLAB ran on {sorted(both['matlab'])}, msoaxon on "
+                f"{sorted(both['python'])}: not one machine",
+            )
+        )
+    return out
+
+
+def _days(first: str, last: str) -> int:
+    """Returns the days from one ISO date to another (a large number if bad)."""
+    try:
+        return (
+            datetime.date.fromisoformat(last)
+            - datetime.date.fromisoformat(first)
+        ).days
+    except ValueError:
+        return 10**6
+
+
+def undefined_widths(data: dict, cj: dict) -> list[tuple[list[str], str]]:
+    """Returns the threshold curves whose coincidence window is undefined."""
+    out = []
+    curves: list[tuple[str, str, Any]] = []
+    for n in speed_names(cj, ("matlab",)):
+        if x := data.get(n):
+            curves += [(n, k, x["sweep25"][k]) for k in BOTH]
+    if p := data.get("python_results.json"):
+        for part in ("own", "tight"):
+            curves += [
+                ("python_results.json", f"{part} {k}", p[part]["search"][k])
+                for k in TRIO
+            ]
+    for name, k, th in curves:
+        t = arr(th)
+        if (t < 0).any() or not (t > 0).any() or not np.isfinite(width(th)):
+            out.append(
+                (
+                    [name],
+                    f"the window of {k} is undefined: the curve is {_why(th)}",
+                )
+            )
+    return out
+
+
+def _why(th: Any) -> str:
+    """Returns what is wrong with a curve whose window is undefined."""
+    t = arr(th)
+    if not np.all(np.isfinite(t)):
+        return "not finite"
+    if (t < 0).any():
+        return "below zero"
+    return "all zero" if not (t > 0).any() else "never crossing its level"
+
+
+def mismatch(data: dict, cj: dict) -> list[tuple[list[str], str]]:
     """Returns what the two sides' files do not agree on: (files, what)."""
     ma, pa = data["matlab_accuracy.json"], data["python_accuracy.json"]
     mr, pr = data["matlab_results.json"], data["python_results.json"]
-    out = []
+    out = provenance(data) + undefined_widths(data, cj)
+    wanted = [k for k, c in enumerate(cj["runs"], 1) if c["accuracy"]]
+    for name, a in (
+        ("matlab_accuracy.json", ma),
+        ("python_accuracy.json", pa),
+    ):
+        if a and sorted(c["case"] for c in a["cases"]) != wanted:
+            out.append(([name], f"the cases are not {wanted}"))
+        if a and a["tight_tol"] != cj["tight_tol"]:
+            out.append(
+                ([name], f"tight_tol is not cases.json's {cj['tight_tol']:g}")
+            )
+    if mr and pr and pr["gkht_from_matlab"] and pr["gkht"] != mr["gkht_two"]:
+        out.append(
+            (
+                ["matlab_results.json", "python_results.json"],
+                f"the page's gKHT {pr['gkht']:.6g} is not the one saved from "
+                f"Area.mat, {mr['gkht_two']:.6g}",
+            )
+        )
     if ma and pa:
         acc = ["matlab_accuracy.json", "python_accuracy.json"]
         if ma["tight_tol"] != pa["tight_tol"]:
@@ -274,14 +391,18 @@ def mismatch(data: dict) -> list[tuple[list[str], str]]:
                 "MATLAB's noise trace was not used for Synaptic",
             )
         )
-    if mr and len(mr["synaptic"]["noise_t"]) != len(mr["synaptic"]["noise_g"]):
-        out.append(
-            (
-                ["matlab_results.json"],
-                "the noise trace's t and g differ in length",
-            )
-        )
+    if mr and (bad := noise_gap(mr["synaptic"], cj["t_end"])):
+        out.append((["matlab_results.json"], f"the noise trace: {bad}"))
     return out
+
+
+def noise_gap(syn: dict, end: float) -> str | None:
+    """Returns what is wrong with MATLAB's saved noise conductance."""
+    t, g = syn["noise_t"], syn["noise_g"]
+    as_trace = {"t": t, "soma": g, "axon": g}
+    if bad := trace_gap(as_trace, end, 0, False):
+        return bad.replace("t, soma and axon differ", "t and g differ")
+    return None if any(g) else "g is 0 throughout"
 
 
 def validate(d: pathlib.Path, cj: dict) -> tuple[dict, list[str]]:
@@ -310,7 +431,7 @@ def validate(d: pathlib.Path, cj: dict) -> tuple[dict, list[str]]:
             data[name] = x
         gaps += here[:5]
         gaps += [f"{name}: and {len(here) - 5} more"] * (len(here) > 5)
-    for files, what in mismatch(data):
+    for files, what in mismatch(data, cj):
         gaps.append(f"{' and '.join(files)}: {what}")
         for n in files:
             data[n] = None
@@ -326,8 +447,8 @@ def arr(x: Any) -> np.ndarray:
 
 
 def fmt(*xs: float) -> list[str]:
-    """Returns numbers for a table."""
-    return [f"{x:.4g}" for x in xs]
+    """Returns numbers for a table; a number that is not one is "undefined"."""
+    return [f"{x:.4g}" if np.isfinite(x) else "undefined" for x in xs]
 
 
 def med(v: Any, scale: float = 1.0, unit: str = "") -> str:
@@ -476,6 +597,9 @@ def threshold_section(D: dict, cj: dict) -> str:
             ("two, msoaxon with TwoCpt.m's gKHT", "two_compat", "two"),
         )
     ]
+    stop = float(cj["sweep_max"])
+    while stop > 1:  # the bisection halves its step from the ceiling
+        stop /= 2
     spread = max(
         float(np.ptp([arr(s[k]) for s in sweeps], axis=0).max()) for k in BOTH
     )
@@ -485,14 +609,18 @@ def threshold_section(D: dict, cj: dict) -> str:
         f"MATLAB's column is its sweep in round 1 of {len(sweeps)}; the "
         "largest spread between MATLAB's rounds (maximum minus minimum, over "
         f"all delays and both models) is {spread:.3g} nS. 'Same search' is "
-        "`halving_threshold`, the port of BinarySearch.m's bisection on the "
-        "same grid (1 nS); 'own search' is the package's, to a relative "
-        "1e-4. 'Change at tight tolerance' is the difference between "
-        "msoaxon's same-search value and its tight-tolerance one.\n\n"
+        "`halving_threshold`, the port of BinarySearch.m's bisection: it "
+        f"stops once its step is at most 1 nS ({stop:.2g} nS here) and then "
+        "rounds the result to a whole nS, so the values are whole nS and "
+        "are not on a 1 nS grid of tested points; 'own search' is the "
+        "package's, to a relative 1e-4. 'Change at tight tolerance' is the "
+        "difference between msoaxon's same-search value and its "
+        "tight-tolerance one.\n\n"
         + table(THRESH, rows)
         + f"Coincidence window at {MARGIN:.0%} [ms], read off MATLAB's "
-        "curve and msoaxon's own-search curves the same way (MATLAB's grid "
-        "is 1 nS):\n\n"
+        "curve and msoaxon's own-search curves the same way (MATLAB's "
+        "thresholds are whole nS; the delays are 0.04 ms apart). A window "
+        "that cannot be read is 'undefined' and a gap at the top:\n\n"
         + table(
             [
                 "model",
