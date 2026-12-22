@@ -81,7 +81,9 @@ cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 and runs msoaxon's tests from its unpacked package on 3.14.
 msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
 read) and `scripts/`, not the prototypes or the workflows. Tests marked `repository` need such files, or the
-git history, and skip there. The same job builds msoaxon's own wheel from its
+git history, and skip there. Two of the scripts, `text_numbers.py` and
+`check_published.py`, compare results with the pages of `docs/`, which it does
+not hold either: they need a checkout and say so. The same job builds msoaxon's own wheel from its
 source package. A `v*` tag attaches all eight files (the five wheels, the two
 source packages and that wheel) to the draft release of the tag
 (`.github/release_files.py` first checks that they are whole, are the tag's and
