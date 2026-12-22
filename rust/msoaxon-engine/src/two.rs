@@ -297,11 +297,19 @@ impl Stim {
             } => on(start <= t && t <= t_top) * amp * (t - start) * slope,
             Stim::Ramp2 { rise, amp, slope } => {
                 let b = on(t >= rise) * amp * (t - rise) * slope;
-                if b < amp {
+                // Python's min(amp, b), or max(amp, b) for a negative ramp,
+                // which falls to its target and holds there (deep review A3)
+                if amp < 0.0 {
+                    if b > amp {
+                        b
+                    } else {
+                        amp
+                    }
+                } else if b < amp {
                     b
                 } else {
                     amp
-                } // Python's min(amp, b)
+                }
             }
             Stim::Sine {
                 start,

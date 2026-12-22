@@ -71,16 +71,27 @@ def _import_ext(
         raise _import_error(
             f"cannot load the installed msoaxon-core ({e})"
         ) from e
-    # Ours is the version of the source that runs. Theirs can only come from
-    # the metadata: the released extensions don't tell the version they were
-    # built as. They are installed as a whole, so theirs is not out of date.
-    theirs = _installed("msoaxon-core", version) or "of unknown version"
-    if theirs != _version.__version__:
+    # Ours is the version of the source that runs, theirs the one the loaded
+    # module was built as. The metadata only tells what is installed now: a
+    # Python that stays open keeps the module it loaded before an update.
+    ours = _version.__version__
+    theirs = getattr(ext, "__version__", None)
+    installed = _installed("msoaxon-core", version)
+    if theirs == ours and installed in (ours, None):
+        return ext
+    if installed != ours:
         raise _import_error(
-            f"cannot use the installed msoaxon-core {theirs}: "
+            "cannot use the installed msoaxon-core "
+            f"{installed or theirs or 'of unknown version'}: "
             "their versions must be equal"
         )
-    return ext
+    built = theirs or "a version it does not tell, so an older one"
+    raise _import_error(
+        f"cannot use the msoaxon-core that is loaded, built as {built}, "
+        f"although {ours} is installed. Restart Python: it keeps what it "
+        "loaded before an update. If the error stays, the installed files are "
+        "not of one version"
+    )
 
 
 def _installed(package: str, version: Callable[[str], str]) -> str | None:
@@ -133,9 +144,7 @@ def _epsg(tau: tuple[float, float]) -> tuple[float, float, float]:
     if tau == synaptic.EPSG_TAU:
         return 1 / 0.21317, 0.18, 0.1
     rise, decay = tau
-    t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
-    peak = np.exp(-t_peak / decay) - np.exp(-t_peak / rise)
-    return float(1 / peak), float(decay), float(rise)
+    return synaptic.epsg_inv_peak(tau), float(decay), float(rise)
 
 
 def _f64(a: np.ndarray) -> np.ndarray:

@@ -141,7 +141,8 @@ for _kind, _names in {
         "multi._AXON_LABELS multi._CHILD multi._INDICES multi._PARENT "
         "multi._REST_RESIDUAL two.C two._IH_TAU_FIELDS two._REST_KW "
         "two._UNSTABLE_ABOVE _fast.RELEASES _fast.TYPE_CHECKING "
-        "synaptic.CURRENT_E_REV multi._STABILITY_SIZE two._STABILITY_SIZE"
+        "synaptic.CURRENT_E_REV multi._STABILITY_SIZE two._STABILITY_SIZE "
+        "synaptic.GRID_ALLOWANCE multi._V0"
     ),
 }.items():
     REFUSED.update(dict.fromkeys(_names.split(), _kind))

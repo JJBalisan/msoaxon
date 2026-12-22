@@ -679,7 +679,7 @@ FAULTS = [
     ("inputs", "on = start < t <= stop", "on = start <= t <= stop"),
     ("inputs", "on = start < t <= stop", "on = start < t < stop"),
     ("inputs", "if not RAMP < t <= stop + RAMP", "if not start < t <= stop"),
-    ("inputs", "-min(up, I / 1000)", "-up"),
+    ("inputs", "-(max if I < 0 else min)(up, I / 1000)", "-(up)"),
     ("inputs", "-(I * max(wave, 0.0)) / soma", "-(I * wave) / soma"),
     (
         "inputs",

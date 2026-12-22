@@ -5,7 +5,9 @@ import dataclasses
 import multiprocessing
 import os
 import pickle
+import signal
 import sys
+import threading
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -18,6 +20,8 @@ from msoaxon import _checks, _common, _watch
 _OURS = (
     _common.UnstableRestWarning,
     _common.ShortInputWarning,
+    _common.NotAtRestWarning,
+    _common.StimulusWarning,
 )
 
 # every module whose functions run in pool workers
@@ -27,6 +31,21 @@ _PRELOAD = [
     "msoaxon.threshold",
     "msoaxon.measure",
 ]
+
+# whether this process, a worker of a pool that map_tasks made, has seen
+# KeyboardInterrupt: its later tasks then raise it at once (#349)
+_interrupted = False
+
+
+def _note_interrupt(signum: int, frame: Any) -> None:
+    """Python's own SIGINT handler, which also sets _interrupted.
+
+    So an interrupt between two tasks counts too, or while a result is sent.
+    """
+    global _interrupted  # noqa: PLW0603  (one flag per worker process)
+    _interrupted = True
+    signal.default_int_handler(signum, frame)
+
 
 # whether this code runs under a map_tasks call with workers=1
 _one_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -217,34 +236,61 @@ class _Pool(futures.ProcessPoolExecutor):
 
 @dataclasses.dataclass(frozen=True)
 class _Deferred:
-    """A pool task's function that notes a ShortInputWarning, not issues it.
+    """A pool task's function that notes msoaxon's warnings, not issues them.
 
-    A worker would issue it once per process, at a line of the pool's own
-    code and out of reach of the parent's filters.
+    Those that _common.warn_deferred issues (ShortInputWarning,
+    NotAtRestWarning, StimulusWarning): a worker would issue them once per
+    process, at a line of the pool's own code and out of reach of the
+    parent's filters.
 
     Attributes:
         fn: The function to apply.
-        error: Raise it inside fn instead, as it is in-process where the
-            filters make it an error.
+        filters: The parent's warning_filters(), read once, to raise in fn
+            a warning they make an error, as it is in-process.
+        module: The module of the parent's first caller outside msoaxon.
+        lineno: Its line.
+        own: A task of a pool that map_tasks made. Once one has seen
+            KeyboardInterrupt in a worker, every later one there raises it
+            without running: a console's Ctrl-C reaches every worker, so
+            the tasks queued for them end at once too (#349).
+        constants: _watch.delta() of the process that sent the task.
     """
 
     fn: Callable[[Any], Any]
-    error: bool = False
+    filters: tuple[tuple[Any, ...], ...] = ()
+    module: str = ""
+    lineno: int = 0
+    own: bool = False
     constants: tuple[tuple[str, str, Any], ...] = ()
 
-    def __call__(self, task: Any) -> tuple[Any, bool]:
-        """Returns (fn(task), whether a ShortInputWarning was due).
+    def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
+        """Returns (fn(task), the warnings it was due).
 
         The worker first takes the constants of the process that sent the
         task (_watch.adopt), whatever it ran before: a worker imports the
-        defaults, and a reused pool outlives a rebinding (#A2).
+        defaults, and a reused pool outlives a rebinding (#A2). It puts them
+        back whichever way the task ends, one that was interrupted or never
+        ran included.
         """
+        global _interrupted  # noqa: PLW0603  (one flag per worker process)
         _watch.adopt(self.constants)
         outer = getattr(_common._deferred, "noted", None)
-        noted: list[bool] = []
-        _common._deferred.noted = "raise" if self.error else noted
+        noted = _common.Noted(self.filters, self.module, self.lineno)
         try:
-            return self.fn(task), bool(noted)
+            if self.own:
+                if _interrupted:
+                    raise KeyboardInterrupt
+                if (  # a handler can only be set in a process's main thread
+                    threading.current_thread() is threading.main_thread()
+                    and signal.getsignal(signal.SIGINT)
+                    is signal.default_int_handler
+                ):
+                    signal.signal(signal.SIGINT, _note_interrupt)
+            _common._deferred.noted = noted
+            return self.fn(task), noted.due
+        except KeyboardInterrupt:
+            _interrupted = _interrupted or self.own
+            raise
         finally:
             _common._deferred.noted = outer
             _watch.adopt(())  # what the next task starts from: the import's
@@ -273,23 +319,33 @@ def _map(
     fn: Callable[[Any], Any],
     tasks: Sequence[Any],
     chunksize: int,
+    own: bool = False,
 ) -> list[Any]:
-    """Runs map_tasks on a pool, issuing the workers' ShortInputWarning.
+    """Runs map_tasks on a pool, issuing the workers' warnings once each.
 
-    Where the caller's filters make it an error, it is raised in the task
-    instead, so that fn can handle it: batch then loses those rows only,
-    as it does in-process.
+    Those of _common.warn_deferred. Where the caller's filters make one an
+    error, it is raised in the task instead, so that fn can handle it:
+    batch then loses those rows only, as it does in-process.
 
     The filters are read here, once, for the line that calls msoaxon. Two
     things in-process runs follow are not known here: a filter for the
     module or line of fn's own code, and one that fn sets itself.
     """
+    _, frame = _common._outside()
     call = _Deferred(
-        fn, error=_common.short_input_is_error(), constants=_sendable()
+        fn,
+        tuple(warning_filters()),
+        frame.f_globals.get("__name__", "<string>"),
+        frame.f_lineno,
+        own,
+        _sendable(),
     )
     done = list(pool.map(call, tasks, chunksize=chunksize))
-    if any(due for _, due in done):
-        _common.issue_short_input()
+    due: list[tuple[str, Any]] = []
+    for _, noted in done:
+        due += [w for w in noted if w not in due]
+    for message, category in due:
+        _common.warn_outside(message, category)
     return [result for result, _ in done]
 
 
@@ -328,6 +384,12 @@ def map_tasks(
     Raises:
         ValueError: If MSOAXON_MODE asks for a mode that is gone: here, once,
             and not in each task or in a worker of the caller's own pool.
+        KeyboardInterrupt: On Ctrl-C. On a pool made here, a terminal's
+            Ctrl-C reaches the workers too: their later tasks raise it
+            without running, and the pool has ended when it is raised. On
+            any error the tasks not yet handed out are cancelled first. An
+            interrupt of this process alone, or on `executor`, lets the
+            tasks already handed out finish (docs/port.md).
     """
     _checks.check_environment()
     if executor is not None:
@@ -350,5 +412,13 @@ def map_tasks(
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject
         return [fn(t) for t in tasks]
-    with process_pool(workers) as pool:
-        return _map(pool, fn, tasks, chunksize)
+    pool = process_pool(workers)
+    try:
+        done = _map(pool, fn, tasks, chunksize, own=True)
+    except BaseException:
+        # Ctrl-C or a task's error: what is still queued does not start,
+        # and the workers have ended when it is raised again (#349)
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+    return done

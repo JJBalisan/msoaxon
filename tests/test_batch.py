@@ -452,3 +452,37 @@ def test_a_quantity_that_asks_for_workers_gets_them(monkeypatch):
     monkeypatch.setattr(_parallel, "process_pool", pool)
     rows = msoaxon.batch(two_workers, [Two()], workers=1)
     assert rows[0]["value"] == 3 and made == [2]
+
+
+class Estimate(NamedTuple):
+    """A result with three of a row's own names."""
+
+    node: int
+    seed: int
+    error: float
+    mean: float
+
+
+def estimate(cell, *, seed):
+    mean = np.random.default_rng(seed).random()
+    return Estimate(cell.node + 1, seed + 1, 0.03, mean)
+
+
+class Params(NamedTuple):
+    """A field that a Two has and a Multi has not."""
+
+    params: int
+
+
+def test_a_result_cannot_replace_the_rows_own_names():
+    """It did: the cell's node, the seed that reruns it, and its own error."""
+    rows = msoaxon.batch(estimate, [Two(), Two(node=5)], workers=1)
+    for row, node in zip(rows, (3, 5), strict=True):
+        assert row["node"] == node and row["error"] is None
+        assert "mean" not in row
+        assert row["value"] == estimate(Two(node=node), seed=row["seed"])
+    multi_row, two_row = msoaxon.batch(
+        lambda cell: Params(1), [Multi(), Two()], workers=1
+    )
+    assert multi_row["params"] == 1 and "value" not in multi_row
+    assert two_row["params"] is None and two_row["value"] == Params(1)

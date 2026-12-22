@@ -633,9 +633,24 @@ def test_a_subclass_still_runs(fresh_quiet_cache):
             np.testing.assert_array_equal(got, expected)
     # the pattern of a run with the M current is cached: no hash is needed
     with_m = multi.membrane(-68.0, morph=mem.morph, ais_m_density=0.01)
-    assert multi.jac_sparsity(mem.morph, with_m) is multi.jac_sparsity(
-        multi.LUMPED, with_m
-    )
+    multi._M_JAC.clear()
+    multi.jac_sparsity(mem.morph, with_m)
+    (kept,) = multi._M_JAC.values()
+    multi.jac_sparsity(multi.LUMPED, with_m)
+    assert list(multi._M_JAC.values()) == [kept]
+
+
+@pytest.mark.parametrize("knobs", [{}, {"soma_m_density": 0.05}])
+def test_a_changed_sparsity_pattern_changes_no_other(knobs):
+    """It was the cached one: later Jacobians lost their diagonal."""
+    mem = multi.membrane(-68.0, rebalance_rest=True, **knobs)
+    want = multi.rest_jacobian(mem)[0]
+    pattern = multi.jac_sparsity(mem.morph, mem)
+    pattern.setdiag(0)
+    pattern.eliminate_zeros()
+    pattern.data[:] = 7.0
+    assert pattern.nnz < multi.jac_sparsity(mem.morph, mem).nnz
+    np.testing.assert_array_equal(multi.rest_jacobian(mem)[0], want)
 
 
 @pytest.mark.parametrize("form", ["coo", "csr", "lil"])

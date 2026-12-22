@@ -22,7 +22,7 @@
 //! `constants.py` reaches it. What stays here is structure: the exponents
 //! (`m**4`), the `1.0`s and the unit conversions.
 
-use crate::consts::RAMP_RISE;
+use crate::consts::{EPSG_NEAR, EPSG_T_FLOOR, RAMP_RISE};
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -309,11 +309,25 @@ impl Epsg {
     #[inline]
     pub(crate) fn unitary(&self, t: f64) -> f64 {
         let pos = on(t > 0.0);
+        let (rise, decay) = (self.rise, self.decay);
         // Far before onset the exponentials overflow and 0 * inf is NaN;
-        // like the Python, they see t no lower than -1 (the product is
-        // already 0 there, and t > -1 keeps its bits). NaN passes through.
-        let te = if t < -1.0 { -1.0 } else { t };
-        (self.inv_peak * pos) * ((-te / self.decay).exp() - (-te / self.rise).exp())
+        // like the Python (synaptic.epsg_floor), they see t no lower than
+        // -1, or than minus the shorter time constant if that is higher (the
+        // product is already 0 there, and its sign is kept). NaN passes
+        // through.
+        let floor = EPSG_T_FLOOR.max(-rise.min(decay));
+        let te = if t < floor { floor } else { t };
+        // near pairs (synaptic.epsg_near) factor out the slower exponential:
+        // their plain difference loses its digits to cancellation, and
+        // factoring out the faster one would overflow exp_m1
+        let diff = if (decay - rise).abs() < EPSG_NEAR * rise.min(decay) {
+            let d = decay - rise;
+            let rate = d.abs() / rise / decay;
+            -(-te / rise.max(decay)).exp() * (-te * rate).exp_m1() * d.signum()
+        } else {
+            (-te / decay).exp() - (-te / rise).exp()
+        };
+        (self.inv_peak * pos) * diff
     }
 
     /// The EPSG pair's waveform `te` after the first onset: one EPSG from
@@ -651,7 +665,19 @@ impl Stim {
             } => {
                 let a = on(t >= start) * amp * (t - start) * slope / 1000.0;
                 let b = amp / 1000.0;
-                let i0 = if b < a { b } else { a }; // Python's min(a, b)
+                // Python's min(a, b), or max(a, b) for a negative ramp, which
+                // falls to its target and holds there (deep review A3)
+                let i0 = if amp < 0.0 {
+                    if b > a {
+                        b
+                    } else {
+                        a
+                    }
+                } else if b < a {
+                    b
+                } else {
+                    a
+                };
                 (k, -i0 * 1e3 / sa[0])
             }
             Stim::Step { start, stop, amp } => {

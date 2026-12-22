@@ -263,6 +263,27 @@ pub type RunError = (f64, f64, CoreError);
 /// The error of a run that its caller stopped ([`Integrator::with_stop`]).
 pub const STOPPED: &str = "stopped by the caller";
 
+/// How the error of a run whose trajectory does not fit in memory begins
+/// ([`no_memory`]).
+pub const NO_MEMORY: &str = "Unable to allocate";
+
+/// The error for an array of `n` floats that does not fit, as numpy words it.
+pub fn no_memory(n: usize) -> CoreError {
+    let mib = n as f64 * 8.0 / f64::from(1 << 20);
+    CoreError(format!(
+        "{NO_MEMORY} {mib:.3} MiB for an array of {n} floats"
+    ))
+}
+
+/// Appends `more` to `v`, which grows as `extend_from_slice` lets it, but with
+/// an error where that would abort the process.
+fn append(v: &mut Vec<f64>, more: &[f64]) -> Result<(), CoreError> {
+    v.try_reserve(more.len())
+        .map_err(|_| no_memory(v.len().saturating_add(more.len())))?;
+    v.extend_from_slice(more);
+    Ok(())
+}
+
 fn err(e: impl Into<DiffsolError>) -> CoreError {
     CoreError(format!("diffsol: {}", e.into()))
 }
@@ -358,7 +379,7 @@ impl<R: Model> Eqn<R> {
     /// A rising crossing inside the step stops the run, as in
     /// [`Integrator::run`]: the spike's at its root, which is exact since
     /// the step is linear, the settled one's at t1.
-    fn short_step(&self, out: &mut Run, t1: f64) {
+    fn short_step(&self, out: &mut Run, t1: f64) -> Result<(), CoreError> {
         let t0 = out.t[out.t.len() - 1];
         let y0 = out.y[out.y.len() - self.nstates..].to_vec();
         let mut dy = vec![0.0; self.nstates];
@@ -367,7 +388,7 @@ impl<R: Model> Eqn<R> {
         let (mut t, mut y) = (t1, at(t1 - t0).collect::<Vec<_>>());
         if self.starts_on_spike(&y0, &y) {
             out.stopped = true;
-            return;
+            return Ok(());
         }
         let (mut g0, mut g1) = ([0.0; 2], [0.0; 2]);
         self.roots(&y0, t0, &mut g0);
@@ -380,8 +401,8 @@ impl<R: Model> Eqn<R> {
             y = at(dt).collect();
         }
         out.stopped = rises(0) || rises(1);
-        out.t.push(t);
-        out.y.extend(y);
+        append(&mut out.t, &[t])?;
+        append(&mut out.y, &y)
     }
 
     /// Whether a step from x0 to x1 starts exactly on the spike criterion
@@ -1042,8 +1063,13 @@ impl<R: Model> Integrator<R> {
         // lend their slice only to a closure on a mutable operand)
         let mut row = V::zeros(n, ctx);
         let push = |out: &mut Run, row: &mut V, t: f64, y: &V| {
-            out.t.push(t);
-            row.for_each_batch_host([y], |_, [y], _| out.y.extend_from_slice(y));
+            let mut fits = append(&mut out.t, &[t]);
+            row.for_each_batch_host([y], |_, [y], _| {
+                if fits.is_ok() {
+                    fits = append(&mut out.y, y);
+                }
+            });
+            fits
         };
         let mut g_prev = [0.0; 2];
         // whether the last step had a root that did not end the run
@@ -1105,7 +1131,7 @@ impl<R: Model> Integrator<R> {
                     // before the crossing, which the next segment then finds
                     let t = t_root.min(t1);
                     let y = solver.interpolate(t).map_err(err)?;
-                    push(&mut out, &mut row, t, &y);
+                    push(&mut out, &mut row, t, &y)?;
                     out.stopped = t_root <= t1 || {
                         let end = &out.y[out.y.len() - n..];
                         problem.eqn.roots(end, t1, &mut g_prev);
@@ -1118,10 +1144,10 @@ impl<R: Model> Integrator<R> {
             // diffsol may pass a hop's stop by the distance it cannot step,
             // past t1 too where that is more than 1e-9 (t > 4.5e4)
             if at_stop && (stop >= t1 - 1e-9 || tt >= t1) {
-                push(&mut out, &mut row, t1, solver.state().y);
+                push(&mut out, &mut row, t1, solver.state().y)?;
                 return Ok(out);
             }
-            push(&mut out, &mut row, tt, solver.state().y);
+            push(&mut out, &mut row, tt, solver.state().y)?;
             skipped = root;
             // a RootFound step returns before diffsol checks the stop time,
             // so the next step could pass it (StopTimeBeforeCurrentTime, a
@@ -1142,7 +1168,7 @@ impl<R: Model> Integrator<R> {
             let t = out.t[out.t.len() - 1];
             return Err(CoreError(format!("max_step is too short to step at {t}")));
         }
-        self.problem.eqn.short_step(&mut out, t1);
+        self.problem.eqn.short_step(&mut out, t1)?;
         Ok(out)
     }
 
@@ -1175,12 +1201,16 @@ impl<R: Model> Integrator<R> {
         };
         let mut y = y0.to_vec();
         for (i, w) in edges.windows(2).enumerate() {
+            let fail = |e| (w[0], w[1], e);
             let seg = self
                 .run(&y, w[0], w[1], rtol, atol, max_step, h0, events)
-                .map_err(|e| (w[0], w[1], e))?;
+                .map_err(fail)?;
+            if i == 0 && (seg.stopped || edges.len() == 2) {
+                return Ok(seg); // whole: a copy would need its memory twice
+            }
             let skip = usize::from(i > 0);
-            out.t.extend_from_slice(&seg.t[skip..]);
-            out.y.extend_from_slice(&seg.y[skip * n..]);
+            append(&mut out.t, &seg.t[skip..]).map_err(fail)?;
+            append(&mut out.y, &seg.y[skip * n..]).map_err(fail)?;
             y.copy_from_slice(&seg.y[seg.y.len() - n..]);
             if seg.stopped {
                 out.stopped = true;
@@ -1479,6 +1509,19 @@ mod tests {
 
     fn row(r: &Run, i: usize) -> &[f64] {
         &r.y[i * N..(i + 1) * N]
+    }
+
+    #[test]
+    fn what_does_not_fit_is_an_error() {
+        let mut v = vec![1.0];
+        append(&mut v, &[2.0, 3.0]).unwrap();
+        assert_eq!(v, [1.0, 2.0, 3.0]);
+        let e = no_memory(1 << 20).0;
+        assert_eq!(
+            e,
+            "Unable to allocate 8.000 MiB for an array of 1048576 floats"
+        );
+        assert!(e.starts_with(NO_MEMORY));
     }
 
     /// x[col] - x[0] at every output row.

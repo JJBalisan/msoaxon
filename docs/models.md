@@ -66,7 +66,7 @@ KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
 | KLT | g_KLT w⁴ z (V - E_K) | E_K = -90 mV (code) |
 | h | g_h a (V - E_h) | E_h = -35 mV (code) |
 | M-type K (off by default) | g_M u (V - E_K), without `km.mod`'s temperature factor on g_M | E_K = -90 mV (code) |
-| Leak | g_lk (V - E_lk) | E_lk = v0 (the resting potential; code) |
+| Leak | g_lk (V - E_lk) | E_lk = v0 (code); in `mso_axon` without `rebalance_rest` this is not the rest, as the leak is too small to hold the cell at v0 (see "Initial state" below) |
 
 The 0.007 is the non-inactivating Na fraction (code). The h current is linear
 in the activation gate, as in Rothman & Manis 2003, since neither Lehnert et
@@ -84,7 +84,7 @@ channel has conductance 0 (`two.get_params`).
 | Type | Conductance-based, unbranched cable, Hodgkin-Huxley-style channels | Lehnert et al. 2014 (equations, unless the code notes otherwise) |
 | Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
 | State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
-| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV) | `msoAxon.m` (`_GATE0`) |
+| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
 | Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
 | Default analysis v0 | -68 mV | code |
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
@@ -443,13 +443,16 @@ package's own start differs from it by up to 0.3 mV while it settles.
 
 | Stimulus | Parameters | Source |
 |---|---|---|
-| `EPSG`, `EPSGpair`, `EPSGbilateral`, `Events` | Unitary conductance g (e^(-t/τdecay) - e^(-t/τrise)) / peak, peak normalised to 1; `epsg_tau` = (0.1, 0.18) ms; reversal 0 mV; amplitude `I` in nS | Franken et al. 2015 waveform, as used in the MATLAB; Myoga et al. 2014 used a decay of 0.3 ms |
+| `EPSG`, `EPSGpair`, `EPSGbilateral`, `Events` | Unitary conductance g (e^(-t/τdecay) - e^(-t/τrise)) / peak, peak normalised to 1 (time constants less than 25% apart take the difference as −e^(-t/τdecay) expm1(−t (τdecay − τrise) / (τrise τdecay)), the same function without the loss of digits, up to the alpha function of equal ones); `epsg_tau` = (0.1, 0.18) ms; reversal 0 mV; amplitude `I` in nS | Franken et al. 2015 waveform, as used in the MATLAB; Myoga et al. 2014 used a decay of 0.3 ms |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
 | `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
-`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+`SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
+points up to `t_end`, as MATLAB's `0:dt:t_end` does, so an end between two
+points ends the input at the one before (until 2.0.0 it ended at the nearest,
+up to 5 µs after `t_end`). Left out, that is 20 ms, whatever the
 run's length: if it then ends before both the stimulus and the run, the run
 issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
 for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one

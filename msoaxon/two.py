@@ -36,6 +36,7 @@ from msoaxon import (
     _solve,
     _watch,
     constants as C,
+    multi,
     synaptic,
 )
 
@@ -837,6 +838,7 @@ def _klt_and_m(
     return out
 
 
+@multi._plain_numbers  # equal numbers share a cache entry, whatever their type
 def get_params(
     v0: float,
     node: int,
@@ -1000,7 +1002,9 @@ def get_params(
         A TwoCptParams with TwoCpt.m's field names.
 
     Raises:
-        ValueError: For a value outside its range (see two_cpt), for
+        ValueError: For a model_type two_cpt does not know, a node not
+            2..45 or an input_node not 1..45 (as two_cpt), for a value
+            outside its range (see two_cpt), for
             fractions that leave a compartment no leak conductance,
             for a v0 that is not finite, an r1 or tau_est that is not
             finite and > 0, for gC together with a non-default r1, for
@@ -1016,6 +1020,11 @@ def get_params(
             rejects, an ih_axon_curve that is not two finite numbers with
             the second > 0, or an ih_reversal not between E_K and E_Na.
     """
+    # as two_cpt checks them: numpy's negative indexing gave node 1 node
+    # 45's coupling, and an unknown model type no channels at all
+    node, input_node = _common.check_cell(
+        model_type, node, input_node, min_node=2
+    )
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1035,10 +1044,6 @@ def get_params(
             klt_to_leak,
         ),
         h=(gh, h1, h2, model_type),
-    )
-    node, input_node = (
-        _checks.whole("node", node),
-        _checks.whole("input_node", input_node),
     )
     # every conductance and capacitance below is a multiple of 1 / r1 and
     # tau_est, so a zero or an infinity in either leaves nothing to run
@@ -1219,7 +1224,8 @@ def applied_current(  # noqa: PLR0911
     if stim_type == "ramp":
         return float(s.start <= t <= s.t_top) * s.I * (t - s.start) * s.slope
     if stim_type == "ramp2":
-        return min(
+        # a negative ramp falls to I and holds there (deep review A3)
+        return (max if s.I < 0 else min)(
             s.I,
             float(t >= _solve.RAMP_RISE)
             * s.I
@@ -1596,6 +1602,9 @@ def two_cpt(
             results can differ by tens of mV between computers.
         ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        StimulusWarning: If the stimulus gives no input or another one
+            than its arguments say: a ramp2 whose start is not 5 ms, as it
+            rises from 5 ms whatever start is, or a sine of f = 0.
     """
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
@@ -1652,6 +1661,7 @@ def two_cpt(
         ih_axon_curve=ih_axon_curve,
     )
     _common.warn_short_input(stim_type, stop, t_end, syn)
+    _common.warn_stimulus("two", stim_type, start, stop, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

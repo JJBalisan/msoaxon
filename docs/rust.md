@@ -32,7 +32,9 @@ msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
 (rustup.rs). If it is missing, does not load or has another version, `import
 msoaxon` raises an `ImportError` that names the problem and the command that
-repairs it. The extra `fast`, which installed the extension up to 1.14.0, is
+repairs it. The version compared is the one the loaded module was built as
+(`msoaxon_core.__version__`) as well as the installed package's: a Python session
+that stays open during an update keeps the old module. The extra `fast`, which installed the extension up to 1.14.0, is
 empty: `uv sync --extra fast` and `msoaxon[fast]` still work and add nothing.
 
 **Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux

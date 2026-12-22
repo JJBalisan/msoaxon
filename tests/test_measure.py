@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Multi, measure, models, multi
 
 N_GRID = 20001  # coarser than the default; plenty for these tolerances
@@ -121,3 +122,23 @@ def test_response_does_not_depend_on_the_initial_potential():
 def test_zero_current_is_rejected():
     with pytest.raises(ValueError, match="nonzero"):
         measure.passive_response(Multi(), amp=0.0)
+
+
+def test_rin_steady_is_the_end_of_the_40_ms_step_not_steady():
+    """The docstring called it a monotone relaxation's steady value (B4)."""
+    doc = measure.passive_response.__doc__
+    assert "monotone" not in doc
+    assert "39.9 ms into the" in doc and "not the steady" in doc
+    cell = models.Two()
+    rin = measure.passive_response(cell).rin_steady
+
+    def soma(amp):
+        t, x = msoaxon.run(
+            cell, "step", 5.0, 3005.0, amp, 3005.0, input_node=1, max_step=1.0
+        )
+        return np.interp(3004.0, t, x[:, 0])
+
+    held = (soma(-2.0) - soma(0.0)) / -2.0 * 1e3
+    # as the docstring prints them: the h current sags it for seconds
+    assert round(rin, 3) == 2.418 and round(held, 3) == 2.009
+    assert 0.15 < rin / held - 1 < 0.25

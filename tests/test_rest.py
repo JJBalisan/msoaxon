@@ -383,7 +383,7 @@ def test_a_cached_verdict_still_warns_every_time():
         with pytest.warns(multi.UnstableRestWarning, match="node"):
             multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
     mem = multi.membrane(-58.0, rebalance_rest=True)
-    key = multi.AXON_REST, multi._contents(mem), _watch.key()
+    key = multi.AXON_REST, multi._contents(mem), multi.ALL_GATES, _watch.key()
     assert multi._STABILITY[key] == (None,)
 
 
@@ -583,7 +583,7 @@ def test_a_search_on_an_unstable_multi_warns_once(monkeypatch):
 @pytest.mark.parametrize(
     ("fn", "kw"),
     [
-        (resonance.soma_impedance, {"cycles": 1, "settle": 1.0}),
+        (resonance.soma_impedance, {"cycles": 2, "settle": 1.0}),
         # six searches with a scan each
         pytest.param(
             resonance.sine_threshold_current,

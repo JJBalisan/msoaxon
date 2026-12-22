@@ -64,7 +64,7 @@ def soma_voltage(
 class Passive(NamedTuple):
     """passive_response's result."""
 
-    rin_steady: float  # [MOhm]
+    rin_steady: float  # at the end of the 40 ms step, not steady [MOhm]
     rin_peak: float  # [MOhm]
     tau: float  # time to 63% of the steady response [ms]
 
@@ -89,13 +89,20 @@ def passive_response(
     step that ends exactly at switch-off is evaluated with the current
     already off, so that one point has decayed a little.
 
-    Assumes the step is small enough to stay in the linear range, and
-    that the response is a monotone relaxation to a steady state: the
-    last grid point is taken as steady, and tau is the first crossing of
-    63% of it. Either sign of I gives positive resistances; the peak is
-    the largest deflection in the direction of the step. Resistances
-    depend on the operating point, so the default membrane (resting a
-    little below v0) reads about 2% above the rest-balanced one.
+    Assumes the step is small enough to stay in the linear range.
+    rin_steady is the response at the last grid point, 39.9 ms into the
+    step, and tau the first crossing of 63% of it. That is not the steady
+    state: the h current takes about a second to settle, so the response
+    goes on sagging (in the 45-compartment model after rising until about
+    100 ms), and the true steady resistance is lower. With the default
+    -2 pA held for 3 s it is 2.009 MOhm for Two() (rin_steady 2.418),
+    2.144 for Multi() (2.483) and 2.332 for Multi(morph=with_dendrites())
+    (2.672): rin_steady is 15% to 20% above it. A cell without h current
+    (Two(model_type="active-KLT")) is steady by then. Either sign of I
+    gives positive resistances; the peak is the largest deflection in the
+    direction of the step. Resistances depend on the operating point, so
+    the default membrane (resting a little below v0) reads about 2% above
+    the rest-balanced one.
 
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
@@ -105,8 +112,9 @@ def passive_response(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
-        to 63% of the steady response.
+        Passive(rin_steady, rin_peak [MOhm], tau [ms]); rin_steady is the
+        resistance at the end of the 40 ms step, tau the time to 63% of
+        the response there.
 
     Raises:
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
