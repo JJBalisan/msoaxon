@@ -128,12 +128,36 @@ same text. The tables below give every old name with its new call.
 
 ## Events and input sites
 
-<!-- Part 5 of #323 (stim=, input_node=, input_node2=, source= and the events
-code) waits for a decision by JJ; its table goes here. -->
+<!-- Part 5 of #323, option (A) of briefs/decision-events-sites.md: it waits
+for JJ's answer, and this section with it. -->
 
-**Not final yet.** How a run's inputs and their sites are given (`stim=`,
-`input_node=`, `input_node2=`, `source=`) may still change before 2.0.0. This
-section will say how.
+The coincidence functions that took `stim=` (`coincident_threshold`,
+`coincident_threshold_curve`, `coincidence_window`, `axon_spike_height`,
+`spike_criterion` and `spike_probability`) take none now: the input sites say
+which pair runs. `input_node=` and `input_node2=` stay, for calls without
+`events=`. No function took `source=`. The results are the same, to the last
+digit.
+
+| 1.x | 2.0 |
+|---|---|
+| `coincidence.threshold("multi", d, stim="EPSGbilateral", input_node=a, input_node2=b)` | `coincidence.coincident_threshold(Multi(), d, input_node=a, input_node2=b)`: a second site makes the pair bilateral |
+| `stim="EPSGpair"`, with or without `input_node=a` | leave `stim` out: without `input_node2` both EPSGs enter at `input_node` |
+| `dt_inh=` or `inh=` with `input_node=a, input_node2=b` | the same call: the inhibition's pair is split over the two sites, as before |
+| any other `stim=` | none: `stim=` is a `TypeError` that names this page and the keywords the function takes |
+| `events=e, input_node=a`, `a` other than 1: `input_node` was ignored | `events=e`: the events bring their own compartments, and an `input_node` other than 1 is a `ValueError` now. `input_node=1`, the default, is still taken |
+| `events=e, input_node2=b` | the same `ValueError` as in 1.x |
+| `coincidence.threshold(..., events=e, criterion=Relative(f), input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there |
+
+`coincidence_window` measures its window about one of two delays, as in 1.x:
+
+- with a plain pair, with or without a second site, about delay 0. It takes a
+  `threshold0`;
+- with `events=`, `dt_inh=` or `inh=`, about the delay with the lowest threshold
+  (as `coincidence_window_edges` does). It refuses `threshold0`.
+
+So a pair given as `events=synaptic.PairSource(node=a, node2=b)` can give a
+slightly different window from the same pair given as `input_node=a,
+input_node2=b`.
 
 ## Coincidence
 

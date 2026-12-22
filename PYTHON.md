@@ -2061,9 +2061,12 @@ EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
 entering compartment `node` with reversal `e_rev` and its own `(rise, decay)`.
 Events add, never end, and may share a compartment or an onset. The run's `I`
 scales every peak, so `I=1.0` uses them as given; `start`, `stop` and
-`input_node` are ignored. Pass them in `SynParams(events=(...))`:
+`input_node` are ignored. Pass them in `SynParams(events=(...))`, and run them
+with `msoaxon.run`:
 
 ```python
+from msoaxon import Two
+
 syn = msoaxon.SynParams(
     t_end=20.0,
     events=(
@@ -2072,7 +2075,7 @@ syn = msoaxon.SynParams(
         msoaxon.Event(5.2, 1, 50.0),
     ),
 )
-t, x = msoaxon.two_cpt("Events", 0, 0, 1.0, 3, "active-full", 20, -68, 1, syn)
+t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
 ```
 
 What it shares with the other stimuli: every onset is a breakpoint, the
