@@ -96,7 +96,7 @@ def test_multi_without_m_keeps_seven_blocks():
     mem = multi.membrane(-68.0)
     assert mem.g_m is None
     assert mem.blocks == 7
-    assert multi.jac_sparsity(multi.LUMPED, mem) is multi.LUMPED.jac
+    assert (multi.jac_sparsity(multi.LUMPED, mem) != multi.LUMPED.jac).nnz == 0
     assert multi.initial_state(multi.LUMPED, mem, -68.0).size == 7 * multi.N
     same = multi.membrane(-68.0, ais_m_density=0.0)
     assert multi._contents(same) == multi._contents(mem)

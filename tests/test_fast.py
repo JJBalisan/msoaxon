@@ -59,6 +59,13 @@ EVENTS = (
     synaptic.Event(5.2, 3, 40.0, MYOGA),
     synaptic.Event(4.8, 1, 30.0, IPSG, -80.0),
 )
+NEAR = (0.1, 0.1000000000000001)
+FAST_RISE = (0.001, 0.2)
+EVENTS_NEAR = (
+    synaptic.Event(5.0, 1, 30.0, NEAR),
+    synaptic.Event(5.2, 2, 20.0, FAST_RISE),
+    synaptic.Event(5.4, 1, 10.0, (1.0, 1.2)),
+)
 EVENTS_SHARED = (
     synaptic.Event(5.0, 1, 30.0),
     synaptic.Event(5.0, 1, 20.0, MYOGA, -20.0),
@@ -75,6 +82,7 @@ STIMULI = {
     "ramp": ("ramp", 5, 5.5, 8500, 1, None, {}),
     "ramp-long": ("ramp", 5.0, 5.3, 12000.0, 3, None, {}),
     "ramp2": ("ramp2", 5, 5.5, 8500, 1, None, {}),
+    "ramp2-down": ("ramp2", 5, 5.5, -3000, 1, None, {}),  # holds at -3000
     "sine": ("sine", 5, 7.5, 8500, 1, None, {}),
     "sine-int-f": ("sine", 5.0, 6.25, 9000.0, 3, None, {"f": 400}),
     "Synaptic": ("Synaptic", 5, 15, 0, 1, None, {"random_in": 1396}),
@@ -106,6 +114,20 @@ STIMULI = {
         None,
         {"events": EVENTS_SHARED},
     ),
+    # A5: time constants 1 ulp apart (the plain difference of exponentials
+    # cancels to nothing), and a rise of 1 us (exp(-t / rise) overflowed 1 ms
+    # before onset, and 0 * inf gave NaN)
+    "EPSGpair-near": ("EPSGpair", 5.0, 5.3, 60.0, 1, None, {"epsg_tau": NEAR}),
+    "EPSG-fast-rise": (
+        "EPSG",
+        5.0,
+        10.0,
+        60.0,
+        3,
+        None,
+        {"epsg_tau": FAST_RISE},
+    ),
+    "Events-near": ("Events", 0.0, 0.0, 1.0, 1, None, {"events": EVENTS_NEAR}),
 }
 
 
@@ -234,8 +256,8 @@ def states(n, rng, count):
     return out
 
 
-def assert_same(got, want, n):
-    if BITWISE:
+def assert_same(got, want, n, bitwise=BITWISE):
+    if bitwise:
         np.testing.assert_array_equal(got, want)
         return
     for block in range(7):
@@ -257,7 +279,9 @@ def test_multis_rates_are_the_references(name):
     for t in times:
         for x in states(morph.n, rng, 3):
             want = reference(float(t), x)
-            assert_same(fast(float(t), x), want, morph.n)
+            # near pairs take expm1, whose last digit differs on macOS
+            bitwise = BITWISE and not name.endswith("-near")
+            assert_same(fast(float(t), x), want, morph.n, bitwise)
 
 
 def test_rust_rhs_reads_strided_states():
@@ -621,6 +645,7 @@ def test_rust_consts_equal_python():
         "_solve": _solve,
         "_bisect": _bisect,
         "initiation": initiation,
+        "synaptic": synaptic,
     }
     got = _fast._ext.consts()
     want = {
@@ -628,7 +653,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 31
+    assert len(got) == 33
 
 
 @pytest.mark.repository("rust/")
@@ -987,6 +1012,7 @@ TWO_STIMULI = {
     "step": ("step", 5, 10, 3000, {}),
     "ramp": ("ramp", 5, 5.5, 3000, {}),
     "ramp2": ("ramp2", 4, 5.5, 3000, {}),  # starts at 5 whatever start is
+    "ramp2-down": ("ramp2", 4, 5.5, -3000, {}),
     "sine": ("sine", 5, 7.5, 3000, {}),
     "Synaptic": ("Synaptic", 5, 15, 0, {"random_in": 1396}),
     "SynapticPair": ("SynapticPair", 5, 15, 0, {"diff": 1.0}),

@@ -703,8 +703,8 @@ def _half_width(
     _checks.check_all_finite("delays", delays)
     _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
-        np.asarray(delays, float),
-        np.asarray(thresholds, float),
+        _checks.whole_array(delays),
+        _checks.whole_array(thresholds),
     )
     # In Rust (the same arithmetic, so the same width to the bit), but for
     # what it does not take: arrays of more dimensions, and a float32 margin,
@@ -813,7 +813,11 @@ def _window(
         return np.nan, th0  # no threshold, so no window
     amp = (1 + margin) * th0
 
-    def respond(delay: float, search: bool = False) -> Any:
+    def respond(
+        delay: float,
+        search: bool = False,
+        at: tuple[str, int, int | None] = site,
+    ) -> Any:
         return _respond(
             model,
             amp,
@@ -821,36 +825,57 @@ def _window(
             node,
             v0,
             epsg_tau,
-            site,
+            at,
             model_kw,
             factor=factor,
             search=search,
-            check_quiet=max_delay < 0,  # else the first onset stays at START
+            check_quiet=False,  # the earlier EPSG stays at START
         )
 
-    # the whole delay search below in Rust, set up at delay 0
-    search = respond(0.0, search=True) if max_delay >= 0 else None
-    if callable(search):
-        found = search.delay(START, epsg_tau, max_delay, delay_tol)
-        if found is None:
-            return np.nan, th0
-        far, near = found
-        return far + near, th0
-    spiked, peak = respond(max_delay)
-    if spiked:
+    # the searches take it that delay 0 spikes. A computed th0 makes it so;
+    # a given one may be below the real threshold, where they would close
+    # on any delay that happens to spike (a firing range need not hold 0)
+    if threshold0 is not None and not respond(0.0)[0]:
         return np.nan, th0
-    # amp > th0, so it spikes at delay 0; the peak falls smoothly through the
-    # criterion as the delay grows, so the same interpolation as in
-    # coincident_threshold() applies
-    far, near = _bisect.crossing(
-        respond,
-        max_delay,
-        0.0,
-        lambda _no, _yes: delay_tol,
-        factor,
-        [(max_delay, peak)],
-    )
-    return far + near, th0  # twice the midpoint of the final bracket
+
+    def twice_edge(at: tuple[str, int, int | None]) -> float:
+        """Twice the delay after which the pair at `at` stops spiking."""
+        # the whole delay search below in Rust, set up at delay 0
+        search = respond(0.0, search=True, at=at)
+        if callable(search):
+            found = search.delay(START, epsg_tau, max_delay, delay_tol)
+            if found is None:
+                return np.nan
+            far, near = found
+        else:
+
+            def away(delay: float) -> tuple[bool, float]:
+                return respond(delay, at=at)
+
+            spiked, peak = away(max_delay)
+            if spiked:
+                return np.nan
+            # the peak falls smoothly through the criterion as the delay
+            # grows, so the same interpolation as in coincident_threshold()
+            # applies
+            far, near = _bisect.crossing(
+                away,
+                max_delay,
+                0.0,
+                lambda _no, _yes: delay_tol,
+                factor,
+                [(max_delay, peak)],
+            )
+        return far + near  # twice the midpoint of the final bracket
+
+    if stim == "EPSGbilateral" and input_node2 != input_node:
+        # two sites: the window need not be symmetric about delay 0, so
+        # both edges, each with the earlier EPSG at START as a plain pair
+        # has it: input_node first, then input_node2 first. The width does
+        # not depend on the order of the sites
+        swapped = (stim, input_node2, input_node)
+        return (twice_edge(site) + twice_edge(swapped)) / 2, th0
+    return twice_edge(site), th0
 
 
 class WindowEdges(NamedTuple):
@@ -1344,7 +1369,9 @@ def _spike_height(
     _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
-    # whole before they enter the key
+    # whole, or Python's floats, before they enter the key: a float32 has the
+    # key of its double, and in float32 the runs give another height
+    v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
     node = _checks.whole("node", node)
     site |= {
         name: _checks.whole(name, value)
@@ -1686,7 +1713,9 @@ def coincident_threshold(
         delay: Time from the first EPSG onset to the second [ms].
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
-        guess: The first amplitude tried.
+        guess: The first amplitude tried; one above `ceiling` starts the
+            search there. Where nothing spikes from it up to `ceiling`,
+            the search looks below it too (see Returns).
         ceiling: The largest amplitude worth trying.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -1812,7 +1841,8 @@ def threshold_curve_width(
     EPSGs are identical and either share one input site or sit at
     mirror-image sites (EPSGbilateral on the two identical dendrites),
     so the curve is symmetric in the delay and the width is twice the
-    crossing delay.
+    crossing delay. For two sites that are not mirror images it is not:
+    use coincidence_window(), which measures both edges.
 
     Args:
         delays: The delays of the threshold curve, from 0 [ms].
@@ -1869,9 +1899,22 @@ def coincidence_window(
     does the same: find the coincident threshold th0 (one bisection,
     skipped if threshold0 is given), fix the amplitude at
     (1 + margin) * th0, and bisect over delay, to delay_tol, for where
-    that input stops spiking. The width is twice that delay.
+    that input stops spiking. The width is twice that delay. With
+    input_node2 at another site than input_node, the window need not be
+    symmetric about delay 0, so both edges are searched and the width is
+    their sum, each edge to delay_tol and within max_delay. For each, the
+    earlier EPSG stands at the fixed onset, as in a plain pair: input_node
+    leads for one edge and input_node2 for the other, so the width does
+    not depend on the order of the sites. A synaptic.PairSource with a
+    negative delay (coincidence_window_edges) moves the first onset
+    instead, so for a cell that is not at rest at its start the two can
+    differ slightly (Multi() with sites 1 and 2: 0.77071 ms here, 0.77043
+    from the edges of PairSource(node=2, node2=1)); for a rebalanced cell
+    they agree. th0 stays the threshold at delay 0, which need not be the
+    lowest then (see coincidence_window_edges). A given threshold0 is
+    first checked to spike at delay 0.
 
-    It measures the same thing as
+    For one site or mirror-image sites it measures the same thing as
     threshold_curve_width(delays, coincident_threshold_curve(...), margin), but
     needs one threshold search and one delay search (about 20 runs in all at the
     default tolerances, PYTHON.md) instead of a threshold search per
@@ -1916,7 +1959,9 @@ def coincidence_window(
 
     Returns:
         (width, th0): the width [ms], nan if the input still spikes at
-        max_delay or if th0 is not finite (nothing fires up to the
+        max_delay, if it does not spike at delay 0 (a threshold0 below
+        the real threshold, as coincidence_window_edges gives nan edges
+        then) or if th0 is not finite (nothing fires up to the
         ceiling, or a given threshold0 is inf or nan), and the
         coincident threshold (with events: the lowest threshold over
         delay).

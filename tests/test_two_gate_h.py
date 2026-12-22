@@ -52,7 +52,7 @@ def test_off_adds_nothing():
     mem = multi.membrane(-68.0, ih_two_gate=None)
     assert multi._contents(mem) == multi._contents(multi.membrane(-68.0))
     assert (mem.blocks, mem.fits) == (7, C.GATE_FITS)
-    assert multi.jac_sparsity(mem.morph, mem) is mem.morph.jac
+    assert (multi.jac_sparsity(mem.morph, mem) != mem.morph.jac).nnz == 0
     P = two.get_params(-68.0, 3, 1, "active-full", ih_two_gate=None)
     assert type(P) is two.TwoCptParams
     assert two.initial_state(P).size == 11

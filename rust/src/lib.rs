@@ -14,10 +14,10 @@ pub use msoaxon_engine::{
     two_gate_h,
 };
 
-use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{ndarray::Dimension, Element, Ix1, Ix2, PyArray1, PyArray2, PyArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyFloat;
+use pyo3::types::{IntoPyDict, PyFloat};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, TryReserveError};
 use std::ffi::c_ulong;
@@ -30,6 +30,40 @@ use std::time::{Duration, Instant};
 /// types live in other crates).
 fn py_err(e: core::CoreError) -> PyErr {
     PyValueError::new_err(e.0)
+}
+
+/// An array argument whose elements lie where ndarray's views and slices look:
+/// aligned, and whole elements apart. numpy's crate checks neither, and reads
+/// one field of a packed record array at the wrong places, so any other array
+/// is copied first. Every array argument here is one of these.
+struct Whole<'py, T: Element, D: Dimension>(numpy::PyReadonlyArray<'py, T, D>);
+type PyReadonlyArray1<'py, T> = Whole<'py, T, Ix1>;
+type PyReadonlyArray2<'py, T> = Whole<'py, T, Ix2>;
+
+impl<'py, T: Element, D: Dimension> FromPyObject<'py> for Whole<'py, T, D> {
+    fn extract_bound(ob: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let a: numpy::PyReadonlyArray<'py, T, D> = ob.extract()?;
+        let size = std::mem::size_of::<T>() as isize;
+        let strides = numpy::PyUntypedArrayMethods::strides(&*a);
+        if a.data().is_aligned() && strides.iter().all(|s| s % size == 0) {
+            return Ok(Self(a));
+        }
+        // np.array, not the array's own copy(): a subclass may return any
+        // layout there. This is a plain new array, aligned and contiguous.
+        let numpy = ob.py().import("numpy")?;
+        let order = [("order", "C")].into_py_dict(ob.py())?;
+        numpy
+            .call_method("array", (ob,), Some(&order))?
+            .extract()
+            .map(Self)
+    }
+}
+
+impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
+    type Target = numpy::PyReadonlyArray<'py, T, D>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {
@@ -47,10 +81,7 @@ fn try_copy(x: &[f64]) -> Result<Vec<f64>, TryReserveError> {
 
 /// Python's `MemoryError` for an array of `n` floats, as numpy words it.
 fn no_memory(n: usize) -> PyErr {
-    let mib = n as f64 * 8.0 / f64::from(1 << 20);
-    PyMemoryError::new_err(format!(
-        "Unable to allocate {mib:.3} MiB for an array of {n} floats"
-    ))
+    PyMemoryError::new_err(integrate::no_memory(n).0)
 }
 
 /// How often a run asks Python for signals such as Ctrl-C (#349): asking
@@ -263,6 +294,8 @@ fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::
 #[pyclass(frozen, module = "msoaxon_core")]
 struct MultiRhs {
     inner: core::MultiRhs,
+    /// Whether it has no stimulus (`Integrator::quiet`).
+    quiet: bool,
 }
 
 #[pymethods]
@@ -365,6 +398,7 @@ impl MultiRhs {
             events,
         };
         Ok(MultiRhs {
+            quiet: stim_type == "none",
             inner: core::MultiRhs::new(params, &spec)
                 .map_err(py_err)?
                 .with_two_gate_h(two_gate_h.map(two_gate))
@@ -397,6 +431,7 @@ impl MultiRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
+            quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Multi(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
@@ -410,6 +445,8 @@ impl MultiRhs {
 #[pyclass(frozen, module = "msoaxon_core")]
 struct TwoCptRhs {
     inner: two::TwoCptRhs,
+    /// Whether it has no stimulus (`Integrator::quiet`).
+    quiet: bool,
 }
 
 #[pymethods]
@@ -474,6 +511,7 @@ impl TwoCptRhs {
             events,
         };
         Ok(TwoCptRhs {
+            quiet: stim_type == "none",
             inner: two::TwoCptRhs::new(
                 two::TwoParams::from_map(&params).map_err(py_err)?,
                 core::Gating::from_map(&gating).map_err(py_err)?,
@@ -499,6 +537,7 @@ impl TwoCptRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
+            quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Two(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
@@ -669,7 +708,8 @@ fn quiet_cache_clear() -> PyResult<()> {
 /// A diffsol failure on [a, b]:
 /// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
 /// Python's float repr; any other error stays ValueError. A run that a
-/// signal stopped raises what the signal's handler raised.
+/// signal stopped raises what the signal's handler raised, and one whose
+/// trajectory does not fit in memory a MemoryError.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
     if e.0 == integrate::STOPPED {
         if let Some(raised) = RAISED.take() {
@@ -678,6 +718,9 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
     }
     if e.0 == BUSY {
         return Busy.into();
+    }
+    if e.0.starts_with(integrate::NO_MEMORY) {
+        return PyMemoryError::new_err(e.0);
     }
     if !e.0.starts_with("diffsol:") {
         return py_err(e);
@@ -732,6 +775,8 @@ struct Integrator {
     /// The number of voltages, the first states: the events' columns are
     /// among them. Held here so that checking them waits for no run.
     nv: usize,
+    /// Whether its run has no stimulus (stim_type "none"), for `check_quiet`.
+    quiet: bool,
 }
 
 #[pymethods]
@@ -922,9 +967,7 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
-        if std::ptr::eq(quiet, self) {
-            return Err(PyValueError::new_err("quiet must be another integrator"));
-        }
+        self.check_quiet(quiet)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let mut q = quiet.held()?;
@@ -995,9 +1038,7 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
-        if std::ptr::eq(quiet.get(), self) {
-            return Err(PyValueError::new_err("quiet must be another integrator"));
-        }
+        self.check_quiet(quiet.get())?;
         let hits = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let prefix = |b| {
@@ -1039,6 +1080,23 @@ impl Integrator {
 }
 
 impl Integrator {
+    /// Refuses trials whose prefixes `quiet` cannot run, before either is
+    /// locked. The trials hold `self` while they wait for `quiet`, so two
+    /// calls with the roles swapped would wait for each other for ever: only
+    /// a run without a stimulus is ever waited for so, and it has no trials.
+    fn check_quiet(&self, quiet: &Integrator) -> PyResult<()> {
+        let problem = if std::ptr::eq(quiet, self) {
+            "quiet must be another integrator"
+        } else if !quiet.quiet {
+            "quiet must be the integrator of a run without a stimulus (\"none\")"
+        } else if self.quiet {
+            "trials need the integrator of a run with a stimulus, not of \"none\""
+        } else {
+            return Ok(());
+        };
+        Err(PyValueError::new_err(problem))
+    }
+
     /// The integrator, once no other thread is using it. A handler does not
     /// wait: that thread may itself be waiting for the interrupted run's.
     fn held(&self) -> Result<Held<'_, AnyIntegrator>, Busy> {
@@ -1064,10 +1122,11 @@ impl Integrator {
             return Ok(run);
         }
         let events = integrate::Events::default();
-        let run = {
+        let mut run = {
             let mut it = self.held().map_err(busy)?;
             it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
         };
+        (run.t, run.y) = (fitted(run.t), fitted(run.y)); // kept, so no spare
         Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
@@ -1395,9 +1454,23 @@ fn lowest_crossing(
         .map_err(|e| search_err(py, e))
 }
 
+/// This crate's version as Python's tools write it: Cargo's 2.0.0-rc.1 is
+/// 2.0.0rc1 and 2.0.0-dev.0 is 2.0.0.dev0 (tests/test_version.py).
+fn python_version(cargo: &str) -> String {
+    let (base, pre) = cargo.split_once('-').unwrap_or((cargo, ""));
+    let tail = pre.split('.').map(|part| match part {
+        "alpha" => "a",
+        "beta" => "b",
+        "dev" => ".dev",
+        other => other,
+    });
+    base.to_string() + &tail.collect::<String>()
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
     m.add_class::<MultiRhs>()?;
@@ -1419,4 +1492,22 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
     m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::python_version;
+
+    #[test]
+    fn the_version_is_spelt_as_python_spells_it() {
+        for (cargo, python) in [
+            ("2.0.0", "2.0.0"),
+            ("2.0.0-dev.0", "2.0.0.dev0"),
+            ("2.0.0-rc.1", "2.0.0rc1"),
+            ("2.0.0-rc.2.dev.0", "2.0.0rc2.dev0"),
+            ("2.1.0-beta.3", "2.1.0b3"),
+        ] {
+            assert_eq!(python_version(cargo), python);
+        }
+    }
 }

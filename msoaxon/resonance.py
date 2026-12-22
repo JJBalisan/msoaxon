@@ -65,6 +65,9 @@ FACTOR = _common.FACTOR  # spike = NODE rises this far above the soma [mV]
 AMP = 20.0  # sine amplitude [pA]; the response is linear to ~1% up to 80 pA
 SETTLE = 30.0  # discarded after onset [ms]
 CYCLES = 10  # whole cycles analysed
+# fewer: over one cycle the detrend in _fundamental takes up part of the
+# sine, and |Z| was 27% to 48% off (deep review B6)
+MIN_CYCLES = 2
 STEPS_PER_CYCLE = 64  # solver max_step = period / this
 # coarse frequencies [Hz]; 20 is the reference for Q (the lowest frequency)
 IMPEDANCE_FREQS = (20.0, 50.0, *np.arange(100.0, 801.0, 50.0))
@@ -152,7 +155,7 @@ def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     _checks.check_finite(f=f, settle=settle)
     _bisect.check_positive("f", f)
     _checks.check_not_negative(settle=settle)
-    cycles = _checks.count("cycles", cycles)
+    cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     step = 1000.0 / f / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
@@ -176,7 +179,7 @@ def impedance_times(
 
     Raises:
         ValueError: If f is not > 0 or settle not >= 0, one of them is
-            not finite, or cycles is not a whole number >= 1; or if
+            not finite, or cycles is not a whole number >= 2; or if
             MSOAXON_MODE asks for a mode 2.0.0 removed.
     """
     _checks.check_environment()  # as every name of the package does (#321)
@@ -216,7 +219,8 @@ def soma_impedance(
 
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
-            cycles is not a whole number >= 1.
+            cycles is not a whole number >= 2 (over one cycle the fit
+            that removes the drift takes up part of the response).
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -225,7 +229,7 @@ def soma_impedance(
     )
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
-    cycles = _checks.count("cycles", cycles)
+    cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     if not settle > 0:  # an infinite one is an infinite t_end to the model
         raise ValueError(f"settle must be > 0, got {settle!r}")
     period = 1000.0 / f
@@ -281,7 +285,8 @@ def sine_threshold_current(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first amplitude tried [pA].
+        guess: The first amplitude tried [pA]; one above `ceiling` starts
+            the search there.
         ceiling: The largest amplitude worth trying [pA].
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -428,7 +433,8 @@ def epsg_train_threshold_conductance(
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
             0.1% wide counts, and so which range is found.
-        guess: The first peak conductance tried [nS].
+        guess: The first peak conductance tried [nS]; one above
+            `ceiling` starts the search there.
         ceiling: The largest peak conductance worth trying [nS].
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -580,6 +586,9 @@ def best_frequency(
                 raise TypeError(
                     f"{fn.__name__}() got multiple values for argument {k!r}"
                 )
+        if fn is soma_impedance and "cycles" in kw:
+            # each run would refuse it, but only once the pool is up
+            _checks.count("cycles", kw["cycles"], MIN_CYCLES)
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, on, float(f), kw) for f in fs]

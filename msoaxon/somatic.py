@@ -216,7 +216,10 @@ def rheobase_current(
         cell: The model (models.Multi or models.Two).
         criterion: The spike criterion (see step_fires()).
         rel_tol: The relative tolerance.
-        guess: The first amplitude tried [pA].
+        guess: The first amplitude tried [pA]; one above the ceiling
+            starts the search there. Where no step from it up to the
+            ceiling fires (from about 1e5 pA a step no longer spikes by
+            the criterion), the search halves down from it too.
         events: An event list (see step_fires()): the search then finds
             the smallest scale of its peaks that fires, an EPSG train's
             rheobase in the sense of "how much synaptic drive". `guess`
@@ -225,8 +228,10 @@ def rheobase_current(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        The rheobase [pA], or inf if nothing up to 1e6 pA fires; with
-        events, the scale of the list (inf above 1e6).
+        The rheobase [pA], or inf if none is found: the search steps up
+        from `guess` to 1e6 pA, then halves down from it
+        (_bisect.BELOW_STEPS times); with events, the scale of the list
+        (inf above 1e6).
 
     Raises:
         ValueError: If the cell fires with no input.

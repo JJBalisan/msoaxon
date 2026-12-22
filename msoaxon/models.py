@@ -9,11 +9,13 @@ so each new entry point computes what the old function does.
 """
 
 import dataclasses
+import decimal
+import fractions
 import functools
 import inspect
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -28,13 +30,65 @@ from msoaxon import (
     two,
 )
 
+# what a cell keeps as given: nothing can change it
+_FIXED = (
+    int,
+    float,
+    str,
+    bytes,
+    fractions.Fraction,
+    decimal.Decimal,
+    type(None),
+)
+
+
+def _kept(name: str, value: Any) -> Any:
+    """Returns a cell's setting as a value nothing outside can change.
+
+    A sequence, an array or an iterator is a tuple of its items, at any
+    depth, and a 0-d array what it holds. NumPy's other numbers are Python's,
+    so that equal cells hold the same digits. Python's numbers (np.float64 is
+    one), text and tuples of them (constants.TwoGateH) are returned as they
+    are.
+
+    Raises:
+        ValueError: For anything else, which could change (a dict, a set, an
+            object of a class of your own), and for a masked value.
+    """
+    if np.ma.is_masked(value):
+        raise ValueError(f"{name} has a masked value: {value!r}")
+    if hasattr(value, "__array__") and not isinstance(value, np.generic):
+        value = np.asarray(value).tolist()
+    if isinstance(value, tuple):
+        items = [_kept(name, item) for item in value]
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        return value._make(items) if hasattr(value, "_make") else tuple(items)
+    if isinstance(value, Iterator | Sequence) and not isinstance(
+        value, str | bytes
+    ):
+        return tuple(_kept(name, item) for item in value)
+    if isinstance(value, np.generic) and not isinstance(value, _FIXED):
+        value = value.item()
+        if isinstance(value, np.longdouble):  # is its own item
+            value = float(value)
+    if not isinstance(value, _FIXED):
+        raise ValueError(
+            f"{name} must be a number, a string or a sequence of them, which "
+            f"a cell can keep unchanged, got {value!r}"
+        )
+    return value
+
 
 def _frozen(
     knobs: Mapping[str, Any] | Iterable[tuple[str, Any]] | None,
     allowed: frozenset[str],
     what: str,
 ) -> tuple[tuple[str, Any], ...] | None:
-    """Returns knobs as sorted (name, value) pairs, checked against allowed."""
+    """Returns knobs as sorted (name, value) pairs, checked against allowed.
+
+    Each value is the cell's own (_kept).
+    """
     if knobs is None:
         return None
     pairs = tuple(sorted(dict(knobs).items()))
@@ -45,7 +99,7 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
-    return pairs
+    return tuple((k, _kept(k, v)) for k, v in pairs)
 
 
 def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:
@@ -63,14 +117,19 @@ class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
     Attributes:
-        v0: Rest and initial potential [mV]; the membrane is built at it.
+        v0: Initial potential [mV], and the rest only with
+            membrane={"rebalance_rest": True}: without it the membrane's
+            leak reversal is v0 but the cell rests near -68 mV whatever v0
+            is, so another v0 drifts first, and warns
+            (msoaxon.NotAtRestWarning).
         node: The readout compartment, 1-indexed.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
             is LUMPED. Two with the same contents are equal, so the
             cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
-            (name, value) pairs; None is the default membrane.
+            (name, value) pairs, a list or array in them as a tuple; None
+            is the default membrane.
         tol: The BDF's rtol = atol (multi.RTOL).
     """
 
@@ -84,6 +143,8 @@ class Multi:
     def __post_init__(self) -> None:
         mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
         object.__setattr__(self, "membrane", mem)
+        object.__setattr__(self, "v0", _checks.scalar(self.v0))
+        object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
@@ -97,7 +158,8 @@ class Two:
             fractions set the second compartment (see two.two_cpt).
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
-            gNa2, ...), stored as sorted (name, value) pairs.
+            gNa2, ...), stored as sorted (name, value) pairs, a list or
+            array in them as a tuple.
         tol: The BDF's rtol = atol (two.RTOL).
     """
 
@@ -110,6 +172,8 @@ class Two:
     def __post_init__(self) -> None:
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
+        object.__setattr__(self, "v0", _checks.scalar(self.v0))
+        object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
@@ -173,25 +237,24 @@ def _membrane(
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],
     constants: tuple[Any, ...],
-) -> tuple[multi.Membrane, str | None]:
-    """Returns the membrane and, if its rest is unstable, the warning due.
+) -> multi.Membrane:
+    """Returns the membrane, built silently.
 
-    The build itself is silent: _resolve warns on every use of the cell, also
-    when the membrane comes from the cache (#317). `_contents` is morph's
-    (multi._contents): a subclass's own == may go by less (#322).
-    `constants` is _watch.key(), read once by the caller, so that a
-    membrane is never reused under other constants (#321): an entry under
-    constants since changed is right should they come back.
+    _resolve judges its rest, with the run's channels, and warns on every
+    use of the cell, also when the membrane comes from the cache (#317).
+    `_contents` is morph's (multi._contents): a subclass's own == may go by
+    less (#322). `constants` is _watch.key(), read once by the caller, so
+    that a membrane is never reused under other constants (#321): an entry
+    under constants since changed is right should they come back.
 
     Raises:
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
             no result then.
     """
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
-    unstable = multi._unstable_rest(mem)
     if _watch.key() != constants:
         raise _ConstantChangedError
-    return mem, unstable
+    return mem
 
 
 def _resolve(cell: AnyCell) -> _Resolved:
@@ -205,8 +268,12 @@ def _resolve(cell: AnyCell) -> _Resolved:
         TypeError: If cell is neither a Multi, a Two nor a _Resolved.
 
     Warns:
-        UnstableRestWarning: If a Multi's rebalanced rest is unstable, at
-            the first caller outside msoaxon. A Two's runs warn themselves.
+        UnstableRestWarning: If a Multi's rebalanced rest is unstable with
+            its model_type's channels, at the first caller outside
+            msoaxon. A Two's runs warn themselves.
+        NotAtRestWarning: If a Multi's v0 is not -68 mV and its membrane
+            has no rebalance_rest, likewise (from a pool worker's task, once
+            in the parent).
     """
     if isinstance(cell, _Resolved):
         return cell
@@ -220,20 +287,45 @@ def _resolve(cell: AnyCell) -> _Resolved:
             given = cell.v0, cell.morph, cell.membrane
             contents = multi._contents(cell.morph or multi.LUMPED)
             try:
-                kw["mem"], unstable = _membrane(*given, contents, _watch.key())
+                kw["mem"] = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
                 )
-                unstable = multi._unstable_rest(kw["mem"])
+            # the run's channels: the others' gates stay at rest (A23)
+            gates = multi.ACTIVE_GATES.get(cell.model_type, multi.ALL_GATES)
+            unstable = multi._unstable_rest(
+                kw["mem"], tuple(bool(g) for g in gates)
+            )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for
                 kw["morph"] = kw["mem"].morph
+        if not multi.starts_at_rest(cell.v0, kw.get("mem")):
+            _common.warn_deferred(
+                _common.not_at_rest(float(cell.v0), _rebalanced(cell)),
+                _common.NotAtRestWarning,
+            )
         return _Resolved("multi", cell.v0, cell.node, kw)
     return _Resolved(
         "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
     )
+
+
+def _rebalanced(cell: Multi) -> str:
+    """Returns cell with rebalance_rest added, as code to paste.
+
+    Fields at their default are left out, but v0, which is never at it here.
+    """
+    parts = []
+    for field in dataclasses.fields(Multi):
+        value = getattr(cell, field.name)
+        if field.name == "membrane":
+            value = {**dict(value or ()), "rebalance_rest": True}
+        elif field.name != "v0" and value == field.default:
+            continue
+        parts.append(f"{field.name}={_code(value)}")
+    return f"Multi({', '.join(parts)})"
 
 
 def _kind(cell: AnyCell) -> str:
