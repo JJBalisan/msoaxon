@@ -1,10 +1,9 @@
 """Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
 
-Runs the Python reference (mode="exact") on a golden case and compares it
-with the port at the golden-trace tolerance (decision A4). The port is the
-crate driving a whole run, reached through the PyO3 binding (msoaxon_core,
-Q6): since PR 5, native mode's _solve.integrate makes one call to the
-crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
+Compares the port with a golden trace at that trace's tolerance (decision A4).
+The port is the crate driving a whole run, reached through the PyO3 binding
+(msoaxon_core, Q6): since PR 5, native mode's _solve.integrate makes one call
+to the crate's whole-run driver, msoaxon_core.Integrator.run_segments, per run.
 
 PR 2 (Q2) adds checks P1-P4 against the reference fixtures that
 scripts/parity.py writes (tests/parity_fixtures.json, generated only by the
@@ -66,13 +65,14 @@ def tolerance(check, key):
     return TOLERANCES[key.split("/")[0] if check == "P3" else check]
 
 
-def check_provenance(prov):
+def check_provenance(prov, modes=("exact",)):
     """Assert that one check's fixtures come from the parity-fixtures job.
 
     A pull_request run checks out a merge ref, so the event must be
     workflow_dispatch and the ref main's, recorded in the `github` key.
     """
-    assert prov["mode"] == "exact"
+    # P1 came from exact mode and comes from tests/reference from now on
+    assert prov["mode"] in modes
     assert prov["tree_clean"]
     assert prov["runner_image"]["ImageOS"] == "ubuntu24"
     assert prov["python"].startswith("3.13.")
@@ -156,15 +156,15 @@ def test_compare_rejects_a_perturbed_trace(golden):
 @pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
-def test_port_matches_python_reference(golden, monkeypatch):
-    want = test_golden.sample(CASE, mode="exact")
-    # the reference still matches the committed golden trace; a failure
-    # here is a real one, not the expected PortMismatch
+def test_port_matches_the_reference(golden, monkeypatch):
+    want = test_golden.sample(CASE, mode="reference")
     try:
         compare(want, golden[CASE])
     except PortMismatchError as e:
         pytest.fail(f"reference drifted from the golden trace: {e}")
-    compare(port_trace(CASE, monkeypatch), want)
+    got = port_trace(CASE, monkeypatch)
+    compare(got, want)
+    compare(got, golden[CASE])
 
 
 def test_tolerance_table_covers_p1_to_p4():
@@ -231,6 +231,8 @@ def test_only_keeps_the_provenance_of_the_checks_it_keeps(
     for name in ("P1", "P3", "P4"):
         assert data[name] == {name: "first"}
         assert prov[name]["github_run"] == "first"
+        mode = "reference" if name == "P1" else "exact"
+        assert prov[name]["mode"] == mode
         assert "--only" not in prov[name]["command"]
     assert data["P2"] == {"P2": "second"}
     assert prov["P2"]["github_run"] == "second"
@@ -319,7 +321,6 @@ def test_fixtures_without_the_github_fields_are_refused():
 def test_p3f_runs_at_the_tighter_solver_tolerance(monkeypatch):
     # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
     # and native both give 4.7633 MOhm (4.7621 and 4.7567 at the default 1e-8)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
     got = runpy.run_path(str(PARITY))["p3f"]()
     assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
@@ -368,7 +369,8 @@ def test_fixtures_name_their_runner(fixtures):
     assert checks == ["P1", "P2", "P3", "P4"]
     assert sorted(fixtures["provenance"]) == checks
     for check in checks:
-        check_provenance(fixtures["provenance"][check])
+        modes = ("exact", "reference") if check == "P1" else ("exact",)
+        check_provenance(fixtures["provenance"][check], modes)
     assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
     assert len(fixtures["P4"]) == 28
 
@@ -382,7 +384,10 @@ def test_fixtures_name_their_runner(fixtures):
 def test_native_matches_fixtures(fixtures, check, monkeypatch):
     # the port: native mode, each run one call to the Rust driver (PR 5)
     monkeypatch.setenv(_fast.MODE_ENV, "native")
-    got = runpy.run_path(str(PARITY))["CHECKS"][check]()
+    if check == "P1":  # parity.py takes these from the reference
+        got = {n: test_golden.sample(n, "native") for n in test_golden.CASES}
+    else:
+        got = runpy.run_path(str(PARITY))["CHECKS"][check]()
     compare_check(check, got, fixtures[check])
     if check == "P3":
         assert all(math.isfinite(v) for v in got.values() if v is not None)

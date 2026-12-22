@@ -7,7 +7,7 @@ reads it. Other scripts load this file; it does nothing by itself.
 
 The package's own measurements (measure, resonance) read runs that don't pass
 here. tests/test_whole_runs.py checks in the package's tests that each of those
-runs is whole, in every mode, and that a solver that fails raises.
+runs is whole, and that a solver that fails raises.
 """
 
 from typing import Any

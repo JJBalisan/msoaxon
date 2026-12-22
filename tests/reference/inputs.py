@@ -73,13 +73,29 @@ class Input:
 
     def density(self, t, V, sa):
         """msoAxon.m's input [pA/um^2] per compartment; < 0 depolarises."""
+        return sum(self.densities(t, V, sa))
+
+    def densities(self, t, V, sa):
+        """density's terms, in the order the package and the crate add them.
+
+        The two inputs of EPSGbilateral each on their own: where both enter
+        one compartment, (total + a) + b is not total + (a + b) in the last
+        bit, and tests/test_fast.py compares bit for bit on darwin-arm64.
+        """
+        if self.stim != "EPSGbilateral":
+            return [self._density(t, V, sa)]
+        out = []
+        for k, at in ((self.k, self.start), (self.k2, self.stop)):
+            late = t - self.start - (at - self.start)
+            one = np.zeros(len(V))
+            one[k] = self.I * (0 - V[k]) * self.unit(late) / -sa[k]
+            out.append(one)
+        return out
+
+    def _density(self, t, V, sa):
         out = np.zeros(len(V))
         if self.stim == "Events":
             np.add.at(out, self.at, -self.events(t, V[self.at]) / sa[self.at])
-        elif self.stim == "EPSGbilateral":
-            for k, at in ((self.k, self.start), (self.k2, self.stop)):
-                late = t - self.start - (at - self.start)
-                out[k] += self.I * (0 - V[k]) * self.unit(late) / -sa[k]
         elif self.stim != "none":
             # a step always enters the soma
             k = 0 if self.stim == "step" else self.k

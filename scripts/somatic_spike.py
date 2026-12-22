@@ -8,6 +8,7 @@ rebalanced so the cell doesn't fire spontaneously.
 """
 
 import argparse
+import os
 import pathlib
 import textwrap
 from typing import Any
@@ -192,4 +193,6 @@ def draw(results: dict[str, Any]) -> Any:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

@@ -68,7 +68,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import _dispatch, _fast, constants, multi, somatic, spiking, two
+from msoaxon import _dispatch, constants, multi, somatic, spiking, two
 
 MULTS = (1.2, 2.0, 3.0)
 NODE = 3
@@ -296,15 +296,7 @@ def main() -> None:
         action="store_true",
         help="1%% threshold tolerance and a 2 x 2 sweep (smoke tests)",
     )
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        default=None,
-        help="the right-hand side (default: MSOAXON_MODE, else native)",
-    )
     a = ap.parse_args()
-    if a.mode is not None:  # the new API takes no mode: MSOAXON_MODE does
-        os.environ[_fast.MODE_ENV] = a.mode
     rel_tol = 1e-2 if a.quick else 1e-4
     print(
         f"spike counts at {', '.join(f'{k:g}' for k in MULTS)} x threshold, "
@@ -324,8 +316,10 @@ def main() -> None:
         "rows": rows,
     }
     (out / "kv7_deprivation.json").write_text(json.dumps(result, indent=1))
-    print(f"\nsaved {out}/kv7_deprivation.json (mode={a.mode or 'default'})")
+    print(f"\nsaved {out}/kv7_deprivation.json")
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

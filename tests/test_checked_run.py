@@ -204,7 +204,7 @@ def test_a_nan_in_jing_s_axon_is_not_one_spike_less(load_script, monkeypatch):
 
     _damaged(monkeypatch, two, "two_cpt", damage)
     with pytest.raises(RuntimeError, match="missing"):
-        script.spikes(kw, 4000.0, None)
+        script.spikes(kw, 4000.0)
 
 
 def test_a_spike_s_first_sample_cannot_go_missing(load_script, monkeypatch):

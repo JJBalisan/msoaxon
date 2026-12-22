@@ -2858,6 +2858,43 @@ mod tests {
     }
 
     #[test]
+    fn a_state_on_a_settled_boundary_is_not_settled() {
+        let (falls, half, cut) = ([-1.0, -2.0], 5.0, SETTLED_BELOW);
+        let (gap, high): (f64, f64) = (-60.0 + half, cut - 10.0);
+        // (dV/dt, soma, axon, settled)
+        let table = [
+            // axon - soma at half the criterion, just below and just above
+            (falls, -60.0, gap, false),
+            (falls, -60.0, gap.next_down(), true),
+            (falls, -60.0, gap.next_up(), false),
+            // the soma at the cutoff, just below and just above
+            (falls, cut, high, false),
+            (falls, cut.next_down(), high, true),
+            (falls, cut.next_up(), high, false),
+            // the axon at the cutoff, 4 mV above the soma
+            (falls, cut - 4.0, cut, false),
+            (falls, cut - 4.0, cut.next_down(), true),
+            (falls, cut - 4.0, cut.next_up(), false),
+            // a level voltage does not fall, though the gap does not grow
+            ([0.0, -1.0], -60.0, -60.0, false),
+            ([0.0, 0.0], -60.0, -60.0, false),
+            ([-1.0, -1.0], -60.0, -60.0, true),
+        ];
+        for (dv, soma, axon, settled) in table {
+            let mut it = Integrator::new(Line(dv, dv)).unwrap();
+            it.problem.eqn.events.settled = Some(Settled::new(1.0, 1, half));
+            let root = |t: f64| {
+                let mut g = [0.0; 2];
+                it.problem.eqn.roots(&[soma, axon], t, &mut g);
+                g[1]
+            };
+            let want = if settled { 1.0 } else { -1.0 };
+            assert_eq!(root(1.0), want, "{dv:?} {soma} {axon}"); // t_off counts
+            assert_eq!(root(1.0_f64.next_down()), -1.0);
+        }
+    }
+
+    #[test]
     fn an_event_on_a_column_that_is_no_voltage_is_an_error() {
         // the two-compartment model has 2 voltages among its 11 states
         let mut it = Integrator::new(two(1.0, &TwoStimSpec::default())).unwrap();

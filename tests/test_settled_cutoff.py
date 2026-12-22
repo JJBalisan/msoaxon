@@ -7,23 +7,9 @@ a second peak milliseconds later. The stop missed it, and the search gave inf.
 
 import pytest
 
-from msoaxon import _dispatch, _fast, models, somatic
-
-MODES = [
-    "exact",
-    *(
-        pytest.param(
-            mode,
-            marks=pytest.mark.skipif(
-                not _fast.available(), reason="needs the fast extra"
-            ),
-        )
-        for mode in ("fast", "native")
-    ),
-]
+from msoaxon import _dispatch, models, somatic
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize(
     ("node", "guess", "criterion", "rheobase"),
     [
@@ -33,10 +19,9 @@ MODES = [
     ],
 )
 def test_a_late_rebound_is_a_spike(
-    node, guess, criterion, rheobase, mode, monkeypatch
+    node, guess, criterion, rheobase, monkeypatch
 ):
     cell = models.Multi(v0=-68.0, model_type="active-sodium", node=node)
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     found = []
     for settled in (True, False):
         monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)

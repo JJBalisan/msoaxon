@@ -13,6 +13,7 @@ criterion.
 import argparse
 import itertools
 import json
+import os
 from typing import Any
 
 import msoaxon
@@ -142,4 +143,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

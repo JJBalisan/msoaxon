@@ -16,7 +16,6 @@ from msoaxon import (
     SynParams,
     Two,
     _dispatch,
-    _fast,
     coincidence,
     resonance,
     run,
@@ -25,18 +24,6 @@ from msoaxon import (
 )
 
 OFF = 3e-4  # how far either side of a threshold, found to 1e-4
-MODES = [
-    "exact",
-    *(
-        pytest.param(
-            mode,
-            marks=pytest.mark.skipif(
-                not _fast.available(), reason="needs the fast extra"
-            ),
-        )
-        for mode in ("fast", "native")
-    ),
-]
 WEAK = Two(params={"couple12": 0.1, "couple21": 0.1, "gNa2": 2e4})
 LOW_KLT = {
     "rebalance_rest": True,
@@ -77,10 +64,8 @@ def crosses(cell, stimulus):
     return t[above.argmax()] if above.any() else None
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("name", CASES)
-def test_a_threshold_counts_a_late_spike(name, mode, monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_a_threshold_counts_a_late_spike(name):
     search, cell, at = CASES[name]
     found = search(cell, rel_tol=1e-4)
     late = crosses(cell, at(found * (1 + OFF)))
@@ -89,9 +74,7 @@ def test_a_threshold_counts_a_late_spike(name, mode, monkeypatch):
     assert crosses(cell, at(found * (1 - OFF))) is None
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_window_counts_a_late_spike(mode, monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_a_window_counts_a_late_spike():
     found = coincidence.coincidence_window(WEAK, 0.03)
     amp, edge = 1.03 * found.th0, found.width / 2
     late = crosses(WEAK, pair(amp, edge - OFF))
@@ -100,9 +83,7 @@ def test_a_window_counts_a_late_spike(mode, monkeypatch):
     assert crosses(WEAK, pair(amp, edge + OFF)) is None
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_the_halving_search_counts_a_late_spike(mode, monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_the_halving_search_counts_a_late_spike():
     zoom = 0.01  # [nS]; the last amplitude it tries is this near the threshold
     point = "two", "EPSGpair", 1, WEAK.node, 10.0, 20.0, zoom, 0.04
     found = threshold._point((*point, dict(WEAK.params)))
@@ -112,10 +93,8 @@ def test_the_halving_search_counts_a_late_spike(mode, monkeypatch):
     assert crosses(WEAK, pair(found - 2 * zoom)) is None
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_spike_height_is_kept_for_its_stop_only(mode, monkeypatch):
+def test_a_spike_height_is_kept_for_its_stop_only(monkeypatch):
     """The height is of a run at twice the threshold, which the stop moves."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     monkeypatch.setattr(coincidence, "_HEIGHTS", {})
     with monkeypatch.context() as patch:
         patch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
@@ -125,9 +104,7 @@ def test_a_spike_height_is_kept_for_its_stop_only(mode, monkeypatch):
     assert found == coincidence.axon_spike_height(WEAK) != stopped
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_a_trial_counts_a_late_spike(mode, monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", mode)
+def test_a_trial_counts_a_late_spike():
     amps = (9.0, 9.2, 9.4, 9.7)  # it fires from 9.155 nS
     trials = [(Event(5.0, 1, a), Event(5.0, 1, a)) for a in amps]
     found = coincidence.spiking_trials(WEAK, trials, workers=1)

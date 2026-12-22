@@ -1,9 +1,8 @@
 """Phase 0 measurement harness for the Rust integrator (issue #28).
 
-    uv run scripts/phase0_harness.py                      # every mode
-    uv run scripts/phase0_harness.py --mode fast --json out.json
+    uv run scripts/phase0_harness.py --json out.json
 
-Per mode it reports three things, as a markdown table and optionally JSON:
+It reports three things, as a markdown table and optionally JSON:
 
 1. Margin consumed: for each lumped active-full case of tests/test_golden.py,
    max over the golden samples (soma and axon, at the golden sample grid) of
@@ -14,14 +13,13 @@ Per mode it reports three things, as a markdown table and optionally JSON:
    coincidence.threshold at delay 0.1 ms and coincidence.window at margin
    0.03. The quiet-prefix cache is emptied before every timed call, so each
    call pays for its own quiet prefix and none is served from an earlier
-   call, case or mode.
+   call or case.
 3. Solver step count of one 20 ms EPSGpair run and one 110 ms somatic step
    run: a different BDF that takes more steps gives back part of the gain
    per step.
 """
 
 import argparse
-import contextlib
 import importlib
 import json
 import os
@@ -31,13 +29,13 @@ import sys
 import time
 import types
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 
 import msoaxon
-from msoaxon import _fast, _solve, coincidence, somatic
+from msoaxon import _solve, coincidence, somatic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
@@ -83,7 +81,7 @@ def golden_cases() -> tuple[list[str], Callable[..., dict], dict]:
             for n, (model, kw, _) in sorted(mod.CASES.items())
             if model == "multi" and _is_lumped_active_full(kw)
         ]
-        return names, mod.sample, golden
+        return names, lambda name: mod.sample(name, mode=None), golden
 
     stimuli = {  # copy of test_golden.STIMULI; keep in step with it
         "step": ("step", 5, 10, 8500, 20, {}),
@@ -100,13 +98,12 @@ def golden_cases() -> tuple[list[str], Callable[..., dict], dict]:
     }
     times = (1.0, 5.1, 5.3, 5.6, 6.0, 7.0, 9.0, 12.0)
 
-    def sample(name: str, mode: str = "exact") -> dict[str, Any]:
+    def sample(name: str) -> dict[str, Any]:
         stim, start, stop, amp, t_end, syn_kw = stimuli[name.split("/")[1]]
         syn = msoaxon.SynParams(t_end=t_end, **syn_kw)
         t, x = msoaxon.mso_axon(
-            stim, start, stop, amp, 3, "active-full", t_end, -68.0, 1, syn,
-            mode=mode,
-        )  # fmt: skip
+            stim, start, stop, amp, 3, "active-full", t_end, -68.0, 1, syn
+        )
         ts = [s for s in times if s <= t[-1]]
         return {
             "t_last": float(t[-1]),
@@ -124,13 +121,13 @@ def margin_consumed(got: Sequence[float], want: Sequence[float]) -> float:
 
 
 def margins(
-    mode: str, names: list[str], sample: Callable[..., dict], golden: dict
+    names: list[str], sample: Callable[..., dict], golden: dict
 ) -> dict[str, dict[str, Any]]:
-    """Returns {case: {"margin": float, "t_last_equal": bool}} for a mode."""
+    """Returns {case: {"margin": float, "t_last_equal": bool}}."""
     out = {}
     for name in names:
         _solve.clear_quiet_cache()
-        got, want = sample(name, mode), golden[name]
+        got, want = sample(name), golden[name]
         out[name] = {
             "margin": max(
                 margin_consumed(got[k], want[k]) for k in ("soma", "axon")
@@ -153,113 +150,77 @@ def best_of(fn: Callable[[], object], repeats: int = REPEATS) -> float:
     return best
 
 
-@contextlib.contextmanager
-def solver_mode(mode: str) -> Iterator[None]:
-    """Runs the new API's searches in mode (MSOAXON_MODE), restoring it."""
-    saved = os.environ.get(_fast.MODE_ENV)
-    os.environ[_fast.MODE_ENV] = mode
-    try:
-        yield
-    finally:
-        if saved is None:
-            del os.environ[_fast.MODE_ENV]
-        else:
-            os.environ[_fast.MODE_ENV] = saved
-
-
-def timings(mode: str) -> dict[str, float]:
+def timings() -> dict[str, float]:
     """Returns the best-of-3 seconds of one threshold and one window search."""
     cell = msoaxon.Multi()
-    with solver_mode(mode):
-        return {
-            "threshold_s": best_of(
-                lambda: coincidence.coincident_threshold(cell, 0.1)
-            ),
-            "window_s": best_of(
-                lambda: coincidence.coincidence_window(cell, 0.03)
-            ),
-        }
+    return {
+        "threshold_s": best_of(
+            lambda: coincidence.coincident_threshold(cell, 0.1)
+        ),
+        "window_s": best_of(lambda: coincidence.coincidence_window(cell, 0.03)),
+    }
 
 
-def step_counts(mode: str) -> dict[str, int]:
+def step_counts() -> dict[str, int]:
     """Returns len(t) of the full EPSGpair run and the somatic step run."""
     stim, start, stop, amp, t_end = EPSG_PAIR
     _solve.clear_quiet_cache()
     t_epsg, _ = msoaxon.mso_axon(
         stim, start, stop, amp, 3, "active-full", t_end, -68.0, 1,
-        msoaxon.SynParams(t_end=t_end), mode=mode,
+        msoaxon.SynParams(t_end=t_end),
     )  # fmt: skip
     _solve.clear_quiet_cache()
     t_som, _ = msoaxon.mso_axon(
         "step", somatic.START, somatic.STOP, SOMATIC_STEP_PA, 3,
         "active-full", somatic.T_END, -68.0, 1,
-        msoaxon.SynParams(t_end=somatic.T_END), mode=mode,
+        msoaxon.SynParams(t_end=somatic.T_END),
     )  # fmt: skip
     return {"steps_epsgpair_20ms": len(t_epsg), "steps_step_110ms": len(t_som)}
 
 
 def measure(
-    mode: str, names: list[str], sample: Callable[..., dict], golden: dict
+    names: list[str], sample: Callable[..., dict], golden: dict
 ) -> dict[str, Any]:
-    """Returns every number for one mode."""
-    m = margins(mode, names, sample, golden)
+    """Returns every number."""
+    m = margins(names, sample, golden)
     return {
         "margins": m,
         "max_margin": max(v["margin"] for v in m.values()),
         "t_last_all_equal": all(v["t_last_equal"] for v in m.values()),
-        **timings(mode),
-        **step_counts(mode),
+        **timings(),
+        **step_counts(),
     }
 
 
-def table(results: dict[str, dict[str, Any]]) -> str:
+def table(r: dict[str, Any]) -> str:
     """Returns the markdown summary and per-case margin tables."""
-    modes = list(results)
     lines = [
-        "| mode | max margin | t_last equal | threshold 0.1 ms [s] "
+        "| max margin | t_last equal | threshold 0.1 ms [s] "
         "| window 0.03 [s] | steps EPSGpair 20 ms | steps step 110 ms |",
-        "|---|---|---|---|---|---|---|",
-    ]
-    for mode, r in results.items():
-        lines.append(
-            f"| {mode} | {r['max_margin']:.3g} | {r['t_last_all_equal']} "
-            f"| {r['threshold_s']:.3f} | {r['window_s']:.3f} "
-            f"| {r['steps_epsgpair_20ms']} | {r['steps_step_110ms']} |"
-        )
-    lines += [
+        "|---|---|---|---|---|---|",
+        f"| {r['max_margin']:.3g} | {r['t_last_all_equal']} "
+        f"| {r['threshold_s']:.3f} | {r['window_s']:.3f} "
+        f"| {r['steps_epsgpair_20ms']} | {r['steps_step_110ms']} |",
         "",
         "Margin consumed per case (1.0 = tolerance edge):",
         "",
-        "| case | " + " | ".join(modes) + " |",
-        "|---|" + "---|" * len(modes),
+        "| case | margin |",
+        "|---|---|",
     ]
-    for case in results[modes[0]]["margins"]:
-        cells = (f"{results[m]['margins'][case]['margin']:.3g}" for m in modes)
-        lines.append(f"| {case} | " + " | ".join(cells) + " |")
+    lines += [f"| {k} | {v['margin']:.3g} |" for k, v in r["margins"].items()]
     return "\n".join(lines)
 
 
 def main() -> None:
-    """Measures the requested modes and prints (and saves) the results."""
+    """Measures and prints (and saves) the results."""
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument(
-        "--mode",
-        action="append",
-        choices=_fast.MODES,
-        help="mode to measure (repeatable; default: every mode)",
-    )
     ap.add_argument("--json", metavar="PATH", help="also write the numbers")
     a = ap.parse_args()
     warnings.filterwarnings("ignore", category=msoaxon.DriftWarning)
-    modes = a.mode or list(_fast.MODES)
-    if "fast" in modes and not _fast.available():
-        ap.error('mode "fast" needs the fast extra (uv sync --extra fast)')
-
-    names, sample, golden = golden_cases()
-    results = {m: measure(m, names, sample, golden) for m in modes}
+    results = measure(*golden_cases())
     print(table(results))
     if a.json:
         meta = {
@@ -270,9 +231,11 @@ def main() -> None:
             "tolerance": {"rtol": RTOL, "atol": ATOL},
         }
         pathlib.Path(a.json).write_text(
-            json.dumps({"meta": meta, "modes": results}, indent=1) + "\n"
+            json.dumps({"meta": meta, "results": results}, indent=1) + "\n"
         )
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

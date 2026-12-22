@@ -2,8 +2,12 @@
 
     uv run scripts/parity.py --out tests/parity_fixtures.json
 
-The reference is the Python package in mode="exact" (docs/design/rust-port.md,
-section 3), and the fixtures are generated only by the "parity fixtures"
+P1's reference is the model in tests/reference with scipy's solver (#321). P2
+to P4 are searches of the package, so they come from its mode="exact"
+(docs/design/rust-port.md, section 3). They stay as committed: once exact mode
+is gone nothing can make them again. The P1 now committed came from exact mode
+as well; tests/test_golden.py holds the reference to it. The fixtures are
+generated only by the "parity fixtures"
 workflow_dispatch job (.github/workflows/parity-fixtures.yml) on ubuntu-24.04
 with Python 3.13 and the uv.lock set, then committed from its artifact (Q4).
 Never commit a file this wrote on a laptop: the provenance says where it ran.
@@ -94,10 +98,11 @@ def _tests_module(name: str) -> dict[str, Any]:
 
 
 def p1() -> dict[str, Any]:
-    """P1: the golden cases."""
+    """P1: the golden cases, by the reference in tests/reference."""
     golden = _tests_module("test_golden")
-    # mode None: MSOAXON_MODE, which main sets (and the parity tests too)
-    return {n: golden["sample"](n, mode=None) for n in sorted(golden["CASES"])}
+    return {
+        n: golden["sample"](n, "reference") for n in sorted(golden["CASES"])
+    }
 
 
 @contextlib.contextmanager
@@ -200,7 +205,6 @@ def provenance(argv: list[str]) -> dict[str, Any]:
         "tree": git("rev-parse", "HEAD^{tree}"),
         "tree_clean": git("status", "--porcelain") == "",
         "command": " ".join(["uv run scripts/parity.py", *argv]),
-        "mode": MODE,
         "runner_image": {
             k: os.environ.get(k)
             for k in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")
@@ -252,7 +256,8 @@ def main(argv: list[str] | None = None) -> None:
         t0 = time.perf_counter()
         fixtures[name] = CHECKS[name]()
         wall = round(time.perf_counter() - t0, 1)
-        provs[name] = {**prov, "wall_time_s": wall}
+        mode = "reference" if name == "P1" else MODE
+        provs[name] = {**prov, "mode": mode, "wall_time_s": wall}
         print(f"{name}: {wall} s", flush=True)
         out.write_text(json.dumps(fixtures, indent=1) + "\n")
     print(f"saved {out}")

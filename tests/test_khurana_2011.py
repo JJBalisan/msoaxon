@@ -3,32 +3,30 @@
 The equations below are typed from Khurana et al 2011 (J Neurosci 31:8936),
 Methods, "Computational modeling", as printed, and share nothing with
 msoaxon's. KHURANA_2012_H has the same time constants on its own curve. The
-clamp is a real run of each model and solver: the capacitance is so large that
+clamp is a real run of each model: the capacitance is so large that
 V stays at the test potential while the gates move.
 """
 
 import dataclasses
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import assert_same_run, multi_rates, two_rates
 
-from msoaxon import _common, _fast, constants as C, multi, synaptic, two
-
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
+from msoaxon import (
+    Multi,
+    Two,
+    _common,
+    _fast,
+    constants as C,
+    multi,
+    run,
+    synaptic,
+    two,
+)
 
 HOLD, STEP, T_END = -62.0, -100.0, 1000.0
-MODES = [
-    pytest.param(
-        mode,
-        marks=pytest.mark.skipif(
-            mode != "exact" and not _fast.available(),
-            reason="needs the msoaxon-core extension",
-        ),
-    )
-    for mode in ("exact", "fast", "native")
-]
-
-
 # midpoint and slope [mV]: 2011, Methods; 2012, Fig 5B
 CURVES = {"KHURANA_2011_H": (-60.3, 7.3), "KHURANA_2012_H": (-60.0, 7.5)}
 NAMES = sorted(CURVES)
@@ -57,7 +55,7 @@ def paper(t, name, step):
     return end + (r_inf(HOLD, name) - end) * left
 
 
-def clamp_multi(mode, preset, step):
+def clamp_multi(preset, step):
     mem = multi.membrane(HOLD, **preset)
     n = mem.morph.n
     held = multi._gates_at(
@@ -71,48 +69,47 @@ def clamp_multi(mode, preset, step):
     )
     t, y = multi.mso_axon(
         "step", 0, 1, 0.0, 3, "active-full", T_END, step, 1,
-        mem=mem, mode=mode, max_step=20.0,
+        mem=mem, max_step=20.0,
     )  # fmt: skip
     return t, y[:, 0], y[:, 6 * n], y[:, -n]
 
 
-def clamp_two(mode, preset, step, monkeypatch):
+def clamp_two(preset, step, monkeypatch):
     P = two.get_params(HOLD, 3, 1, "active-full", **preset)
     P = dataclasses.replace(P, cap1=1e15, cap2=1e15)
     x0 = two.initial_state(P)
     x0[:2] = step
-    for first in ("warned", "warned_native"):  # its self-check builds cells
-        monkeypatch.setitem(_fast._STATE, first, True)
+    # the self-check of the first run builds cells
+    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     monkeypatch.setattr(two, "get_params", lambda *a, **k: P)
     monkeypatch.setattr(two, "initial_state", lambda _: x0)
     monkeypatch.setattr(two, "_warn_if_unstable", lambda *a: None)
     t, y = two.two_cpt(
         "step", 0, 1, 0.0, 3, "active-full", T_END, HOLD, 1,
-        mode=mode, max_step=20.0,
+        max_step=20.0,
     )  # fmt: skip
     return t, y[:, 0], y[:, 9], y[:, -2]
 
 
-def clamp(model, mode, monkeypatch, step=STEP, name="KHURANA_2011_H"):
+def clamp(model, monkeypatch, step=STEP, name="KHURANA_2011_H"):
     if model == "multi":
-        out = clamp_multi(mode, getattr(multi, name), step)
+        out = clamp_multi(getattr(multi, name), step)
     else:
-        out = clamp_two(mode, getattr(two, name), step, monkeypatch)
+        out = clamp_two(getattr(two, name), step, monkeypatch)
     t, v, a, b = out
     assert np.abs(v - step).max() < 1e-6  # it is a clamp
     return t, 0.65 * a + 0.35 * b
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", ["multi", "two"])
 @pytest.mark.parametrize("name", NAMES)
 def test_the_voltage_clamp_is_the_papers_equations(
-    name, model, mode, monkeypatch, fresh_quiet_cache
+    name, model, monkeypatch, fresh_quiet_cache
 ):
     # on (-100) and off (-40) steps
     for step in (STEP, -40.0):
         with monkeypatch.context() as m:
-            t, got = clamp(model, mode, m, step, name)
+            t, got = clamp(model, m, step, name)
         assert t[-1] == T_END and t.size > 20
         np.testing.assert_allclose(got, paper(t, name, step), atol=1e-6)
 
@@ -127,7 +124,7 @@ def test_it_activates_as_the_2012_cells_did_and_the_single_gate_does_not(
     gate, which KO_2016_H keeps, is up to 31% away. Their own 74% share with
     the 2011 time constants, both shorter than theirs, would be 6% away.
     """
-    t, got = clamp("multi", "exact", monkeypatch)
+    t, got = clamp("multi", monkeypatch)
     cells = 1 - 0.74 * np.exp(-t / 26.3) - 0.26 * np.exp(-t / 190)
 
     def gap(open_fraction):
@@ -185,35 +182,34 @@ def test_both_models_rest_at_v0():
     for v0 in (-68.0, -60.0, -59.0, -58.0):
         mem = multi.membrane(v0, **multi.KHURANA_2011_H)
         x = multi.initial_state(mem.morph, mem, v0)
-        d = multi._rhs(0, x, "none", none, 1, (True,) * 6, mem, mem.morph)
+        d = multi_rates(0, x, "none", none, 1, (True,) * 6, mem, mem.morph)
         assert x[0] == v0 and np.abs(d).max() < 1e-9
         P = two.get_params(v0, 3, 1, "active-full", **two.KHURANA_2011_H)
         x = two.initial_state(P)
-        assert np.abs(two._rhs(0, x, P, "none", none)).max() < 1e-12
+        assert np.abs(two_rates(0, x, P, "none", none)).max() < 1e-12
 
 
-@pytest.mark.parametrize("mode", MODES[1:])
 @pytest.mark.parametrize("model", ["multi", "two"])
 @pytest.mark.parametrize("name", NAMES)
-def test_with_nabels_kht_gate_the_three_modes_agree(name, model, mode):
+def test_with_nabels_kht_gate_a_run_matches_the_reference(name, model):
     """Both presets in one cell, at rest and through an EPSG pair."""
     module, v0 = {"multi": multi, "two": two}[model], -60.0
     knobs = {**getattr(module, name), **module.NABEL_2019_KHT}
-    args = ("EPSGpair", 5, 5.2, 120.0, 3, "active-full", 15, v0, 1)
     if model == "multi":
         mem = multi.membrane(v0, **knobs)
         assert mem.fits.two_gate == C.IH_TWO_GATE_KHURANA_2011
         assert (mem.fits.kht_power, mem.fits.kht_tau) == (2.0, 0.8)
-        run, kw = multi.mso_axon, {"mem": mem}
+        cell = Multi(v0, membrane=knobs)
     else:
         P = two.get_params(v0, 3, 1, "active-full", **knobs)
         assert P.ih_two_gate == C.IH_TWO_GATE_KHURANA_2011
         assert (P.kht_power, P.kht_tau) == (2.0, 0.8)
-        run, kw = two.two_cpt, knobs
-    grid, out = np.linspace(0, 15, 301), []
-    for m in ("exact", mode):
-        t, y = run(*args, mode=m, **kw)
-        out.append(np.interp(grid, t, y[:, 0]))
-    np.testing.assert_allclose(out[0][grid < 5], v0, atol=1e-6)
-    assert out[0].max() > v0 + 10
-    np.testing.assert_allclose(out[1], out[0], rtol=1e-4, atol=5e-3)
+        cell = Two(v0, params=knobs)
+    pair = ("EPSGpair", 5, 5.2, 120.0, 15)
+    got, want = run(cell, *pair), against_reference.run(cell, *pair)
+    grid = np.linspace(0, 15, 301)
+    for t, y in (got, want):
+        soma = np.interp(grid, t, y[:, 0])
+        np.testing.assert_allclose(soma[grid < 5], v0, atol=1e-6)
+        assert soma.max() > v0 + 10
+    assert_same_run(got, want, [0], grid)

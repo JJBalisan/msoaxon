@@ -6,12 +6,15 @@ exactly the leading entries of the full right-hand side, bit for bit (same
 code, same float order), so the event and the stop time do not move.
 """
 
+import against_reference
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 
 from msoaxon import (
     Multi,
+    SynParams,
+    Two,
     _common,
     _dispatch,
     _fast,
@@ -123,6 +126,7 @@ def _same_bits(got, want):
     assert got.tobytes() == want.tobytes(), np.max(np.abs(got - want))
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("name", sorted(MULTI))
 def test_multi_dv_is_the_voltage_block_of_rhs_bit_for_bit(name):
     (stim, start, stop, amp, k, k2, syn_kw), mem, morph = MULTI[name]
@@ -148,6 +152,7 @@ def test_multi_dv_is_the_voltage_block_of_rhs_bit_for_bit(name):
 TWO_STIMULI = [s for s in STIMULI if s[0] != "EPSGbilateral"]
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("node", [3, 5, 7])
 @pytest.mark.parametrize("input_node", [1, 3])
 @pytest.mark.parametrize(
@@ -264,6 +269,7 @@ CASES = [(name, "exact") for name in sorted(RUNS)] + [
 ]
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize(("name", "mode"), CASES)
 def test_settled_stop_is_unchanged_by_the_voltage_only_check(
     name, mode, monkeypatch
@@ -289,6 +295,66 @@ def test_settled_stop_is_unchanged_by_the_voltage_only_check(
     assert y.tobytes() == y_full.tobytes()
 
 
+# of these only the last is held back by the half margin: the axon is driven
+# and still 5 mV above the soma when the input ends
+SETTLES = {name: (*run, 0.01) for name, run in RUNS.items()} | {
+    "two ramp into the axon": (
+        ("two", "ramp", 5, 8, 200.0, 3, 9, -58.0, 3),
+        7,
+        {},
+        0.001,
+    )
+}
+
+
+@pytest.mark.parametrize("name", sorted(SETTLES))
+def test_a_run_settles_when_the_reference_does(name):
+    """The end of a native run is where the reference's condition first holds.
+
+    That is: the input is over, axon - soma is below factor / 2 and does not
+    grow, and every voltage is below -50 mV and falls. The reference is read
+    at its own steps, at most `step` ms apart.
+    """
+    args, factor, kw, step = SETTLES[name]
+    model, stim, start, stop, amp, node, t_end, v0, input_node = args
+    t, y = _dispatch.run_model(
+        *args, stop_on_spike=factor, stop_when_settled=True, mode="native", **kw
+    )
+    axon = node - 1 if model == "multi" else 1
+    assert t[-1] < t_end
+    assert y[-1, axon] - y[-1, 0] <= factor / 2
+
+    syn, given = SynParams(t_end=t_end), (stim, start, stop, amp, t_end)
+    node2 = kw.get("input_node2")
+    if model == "multi":
+        morph = kw.get("morph", multi.LUMPED)
+        mem = multi.membrane(v0, morph=morph)
+        rhs = against_reference.multi_reference(
+            (*given, syn), mem, input_node=input_node, input_node2=node2
+        )
+        n_v, cell = morph.n, Multi(v0, node, morph=morph)
+    else:
+        P = two.get_params(v0, node, input_node, "active-full")
+        rhs = against_reference.two_reference((*given, syn), P)
+        n_v, cell = 2, Two(v0, node)
+    t_off = _solve.input_end(stim, start, stop, t_end, syn.epsg_tau)
+    at, x = against_reference.run(
+        cell, *given, input_node=input_node, input_node2=node2, max_step=step
+    )
+    after = at >= t_off
+    at, x = at[after], x[after]
+    V = x[:, :n_v]
+    d = np.array([rhs.voltage(*p)[:n_v] for p in zip(at, x, strict=True)])
+    settled = (
+        (V[:, axon] - V[:, 0] < factor / 2)
+        & (d[:, axon] <= d[:, 0])
+        & (V < -50.0).all(axis=1)
+        & (d < 0).all(axis=1)
+    )
+    assert settled.any()
+    assert t[-1] == pytest.approx(at[settled.argmax()], abs=1.1 * step)
+
+
 # exact and fast runs whose settled stop scipy could not locate (#275): the
 # event's sign at the step's ends differs between the steps and the dense
 # output. Which runs these are depends on the last digits, so each model type
@@ -300,18 +366,23 @@ UNLOCATED = [
 ]
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param("exact", marks=pytest.mark.old_modes),
+        pytest.param("fast", marks=pytest.mark.old_modes),
+        "native",
+    ],
+)
 @pytest.mark.parametrize(("model_type", "amps"), UNLOCATED)
 def test_a_settled_stop_scipy_cannot_locate_ends_the_run(
     model_type, amps, mode, monkeypatch
 ):
-    if mode == "fast" and not _fast.available():
-        pytest.skip("needs the fast extra")
     cell = Multi(model_type=model_type)
     for amp in amps:
         monkeypatch.setenv(_fast.MODE_ENV, mode)
         got = somatic.step_response(cell, amp)
-        # the same run without the settled stop: the reference's own answer
+        # the same run without the settled stop: the answer
         t, y = run(cell, "step", 5.0, 105.0, amp, 110.0)
         gap = y[:, cell.node - 1] - y[:, 0]
         assert got.spiked == bool(gap.max() >= _common.FACTOR)
@@ -329,6 +400,7 @@ def _ends(g_steps, g_dense):
     return event
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("sign", [-1.0, 1.0])
 def test_one_sign_at_both_ends_puts_the_root_at_the_steps_end(sign):
     event = _solve._locatable(_ends([-1.0, 1.0], [sign, sign]))
@@ -337,6 +409,7 @@ def test_one_sign_at_both_ends_puts_the_root_at_the_steps_end(sign):
     assert brentq(lambda t: event(t, None), 1.0, 2.0) == 2.0
 
 
+@pytest.mark.old_modes
 @pytest.mark.parametrize("ends", [(-1.0, 1.0), (1.0, -1.0)])
 def test_different_signs_at_the_ends_pass_through(ends):
     event = _solve._locatable(_ends([-1.0, -1.0, 1.0], [*ends, ends[0]]))
@@ -346,6 +419,7 @@ def test_different_signs_at_the_ends_pass_through(ends):
     assert event(1.5, None) == ends[0]
 
 
+@pytest.mark.old_modes
 def test_a_spike_scipy_cannot_locate_still_raises():
     # an event whose sign flips between the steps and the dense output, as a
     # spike event: not wrapped, so the root finder's error comes through

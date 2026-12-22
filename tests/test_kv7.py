@@ -1,11 +1,10 @@
 """The M-type (Kv7) K current of both models (#85).
 
 Off by default: without it neither model's state, keys or right-hand side
-changes (the golden traces and the bitwise Rust tests pin the bits; here the
-shapes and keys). On: the numpy and Rust right-hand sides agree to rtol
-1e-12 (bit for bit on darwin-arm64, as tests/test_fast.py's), the analytic
-Jacobian pattern holds every entry the right-hand side has, and native runs
-agree with exact ones.
+changes (the golden traces pin them; here the shapes and keys). On: the
+right-hand sides are the reference's (tests/reference) to rtol 1e-12 (bit for
+bit on darwin-arm64, as tests/test_fast.py's), the analytic Jacobian pattern
+holds every entry the right-hand side has, and runs agree with the reference's.
 """
 
 import math
@@ -13,15 +12,26 @@ import platform
 import sys
 import warnings
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import (
+    assert_same_run,
+    multi_rates,
+    multi_reference,
+    two_rates,
+    two_reference,
+)
 from scipy import sparse
 
 from msoaxon import (
+    Multi,
+    Two,
     _common,
     _fast,
     constants as C,
     multi,
+    run,
     spiking,
     synaptic,
     two,
@@ -101,7 +111,7 @@ def test_two_without_m_keeps_eleven_states():
     P = two.get_params(-68.0, 3, 1, "active-full")
     assert (P.gM1, P.gM2, P.IM0_1, P.IM0_2, P.has_m) == (0, 0, 0, 0, False)
     assert two.initial_state(P).size == 11
-    assert len(two._rhs(0.0, two.initial_state(P), P, "none", None)) == 11
+    assert len(two_rates(0.0, two.initial_state(P), P, "none", None)) == 11
 
 
 def test_two_unit_scales_change_no_parameter():
@@ -160,7 +170,7 @@ def test_multi_with_m_has_an_eighth_block_and_its_own_keys():
 def test_multi_m_rebalanced_rest_is_a_steady_state():
     mem = m_membrane(rebalance_rest=True)
     x0 = multi.initial_state(mem.morph, mem, -68.0)
-    dx = multi._rhs(0.0, x0, "none", None, 1, (True,) * 6, mem, mem.morph)
+    dx = multi_rates(0.0, x0, "none", None, 1, (True,) * 6, mem, mem.morph)
     assert np.abs(dx).max() < 1e-9
     np.testing.assert_array_equal(x0[7 * multi.N :], C.uinf(-68.0))
 
@@ -170,10 +180,11 @@ def test_multi_m_rebalanced_rest_with_a_separate_axon_rest():
     mem = m_membrane(rebalance_rest=True, axon_rest=-70.0)
     assert mem.v_rest is not None
     x0 = multi.initial_state(mem.morph, mem, -68.0)
-    dx = multi._rhs(0.0, x0, "none", None, 1, (True,) * 6, mem, mem.morph)
+    dx = multi_rates(0.0, x0, "none", None, 1, (True,) * 6, mem, mem.morph)
     assert np.abs(dx).max() < 1e-9
 
 
+@pytest.mark.old_modes
 def test_multi_m_dv_is_rhs_voltage_block():
     mem = m_membrane(rebalance_rest=True)
     syn = synaptic.SynParams(t_end=20.0)
@@ -189,18 +200,18 @@ def test_multi_u_moves_with_w_only():
     mem = m_membrane()
     x = states(mem.morph.n, 8, np.random.default_rng(2), 1)[1]
     n = multi.N
-    frozen = multi._rhs(
+    frozen = multi_rates(
         1.0, x, "none", None, 1, multi.ACTIVE_GATES["active-H"], mem, mem.morph
     )
     assert np.all(frozen[7 * n :] == 0.0)
-    moving = multi._rhs(1.0, x, "none", None, 1, (True,) * 6, mem, mem.morph)
-    np.testing.assert_array_equal(
-        moving[7 * n :], (C.uinf(x[:n]) - x[7 * n :]) / C.tauu(x[:n])
-    )
+    moving = multi_rates(1.0, x, "none", None, 1, (True,) * 6, mem, mem.morph)
+    # the crate's exp against numpy's: a last bit apart off darwin-arm64
+    want = (C.uinf(x[:n]) - x[7 * n :]) / C.tauu(x[:n])
+    assert_same(moving[7 * n :], want, [slice(None)])
 
 
 def test_multi_jacobian_pattern_holds_every_m_entry():
-    # central differences of _rhs: every entry that moves is in the pattern
+    # central differences of the rates: every entry that moves is in the pattern
     mem = m_membrane(rebalance_rest=True)
     morph = mem.morph
     n = morph.n
@@ -211,8 +222,8 @@ def test_multi_jacobian_pattern_holds_every_m_entry():
         up, down = x.copy(), x.copy()
         up[j] += 1e-6
         down[j] -= 1e-6
-        diff = multi._rhs(0.0, up, "none", None, 1, active, mem, morph) - (
-            multi._rhs(0.0, down, "none", None, 1, active, mem, morph)
+        diff = multi_rates(0.0, up, "none", None, 1, active, mem, morph) - (
+            multi_rates(0.0, down, "none", None, 1, active, mem, morph)
         )
         moved = np.flatnonzero(diff != 0)
         assert pattern[moved, j].all(), (j, moved[~pattern[moved, j]])
@@ -266,13 +277,22 @@ def test_two_m_needs_a_model_type_with_klt():
         assert two.get_params(-68.0, 3, 1, mt, gM2=5.0).has_m, mt
 
 
-def test_two_m_rest_is_a_steady_state_and_dv_matches():
+def two_with_both_ms():
     P = two.get_params(
         -58.0, 3, 1, "active-full", gM1=20.0, **GOLDWYN, **DEPRIVED
     )
-    x0 = two.initial_state(P)
+    return P, two.initial_state(P)
+
+
+def test_two_m_rest_is_a_steady_state():
+    P, x0 = two_with_both_ms()
     assert x0.size == 13
-    assert np.abs(two._rhs(0.0, x0, P, "none", None)).max() < 1e-12
+    assert np.abs(two_rates(0.0, x0, P, "none", None)).max() < 1e-12
+
+
+@pytest.mark.old_modes
+def test_two_m_dv_is_rhs_voltage_block():
+    P, x0 = two_with_both_ms()
     syn = synaptic.SynParams(t_end=20.0)
     s = _common.stimulus("EPSGpair", 5.0, 5.2, 40.0, 20.0, syn)
     x = x0 + np.linspace(-0.05, 0.05, 13)
@@ -294,7 +314,7 @@ def test_two_m_rejects_bad_settings():
             two.get_params(-68.0, 3, 1, "active-full", **kw)
 
 
-# --- on: numpy against Rust --------------------------------------------------
+# --- on: Rust against the reference ------------------------------------------
 
 
 def states(n: int, blocks: int, rng, count: int) -> list[np.ndarray]:
@@ -317,7 +337,7 @@ def assert_same(got, want, blocks):
 
     Each block (`blocks`, a list of slices) gets an absolute tolerance
     from its own scale, as in tests/test_fast.py, and at least 1e-15 /ms:
-    at an exact rest a gate's derivative is 0 in numpy and a last bit of
+    exactly at rest a gate's derivative is 0 in numpy and a last bit of
     exp (1e-16 for KLT's w at -58 mV on x86-64 Linux) in Rust.
     """
     if BITWISE:
@@ -340,7 +360,7 @@ MULTI_M = {
 @needs_ext
 @pytest.mark.parametrize("name", sorted(MULTI_M))
 @pytest.mark.parametrize("model_type", ["active-full", "active-H"])
-def test_rust_multi_rhs_matches_numpy_with_m(name, model_type):
+def test_multi_rates_with_m_are_the_references(name, model_type):
     kw, stim, start, stop, amp, k = MULTI_M[name]
     mem = m_membrane(**kw)
     morph = mem.morph
@@ -349,10 +369,12 @@ def test_rust_multi_rhs_matches_numpy_with_m(name, model_type):
     active = tuple(bool(g) for g in multi.ACTIVE_GATES[model_type])
     args = (stim, s, k, active, mem, morph, None)
     fast = _fast._build(*args)
+    given = (stim, start, stop, amp, 20.0, syn)
+    reference = multi_reference(given, mem, model_type, k)
     rng = np.random.default_rng(21)
     for t in (1.0, 5.1, 5.3, 12.0):
         for x in states(morph.n, 8, rng, 3):
-            want = multi._rhs(t, x, *args)
+            want = reference(t, x)
             got = fast(t, x)
             assert got.shape == want.shape == (8 * morph.n,)
             n = morph.n
@@ -386,13 +408,14 @@ TWO_M = {
 
 @needs_ext
 @pytest.mark.parametrize("name", sorted(TWO_M))
-def test_rust_two_rhs_matches_numpy_with_m(name):
+def test_two_rates_with_m_are_the_references(name):
     kw, stim, start, stop, amp, k = TWO_M[name]
     P = two.get_params(-58.0, 3, k, "active-full", **GOLDWYN, **kw)
     assert P.has_m
     syn = synaptic.SynParams(t_end=60.0)
     s = _common.stimulus(stim, start, stop, amp, 60.0, syn)
     fast = _fast._build_two(stim, s, P)
+    reference = two_reference((stim, start, stop, amp, 60.0, syn), P)
     rng = np.random.default_rng(22)
     for t in (1.0, 5.1, 5.3, 30.0):
         xs = [two.initial_state(P)]
@@ -401,58 +424,29 @@ def test_rust_two_rhs_matches_numpy_with_m(name):
             x[1] = -30.0 if len(xs) == 1 else x[1]
             xs.append(x)
         for x in xs:
-            want = np.array(two._rhs(t, x, P, stim, s))
+            want = reference(t, x)
             got = fast(t, x)
             assert got.shape == want.shape == (13,)
             assert_same(got, want, [slice(0, 2), slice(2, 11), slice(11, 13)])
 
 
-@needs_ext
-@pytest.mark.filterwarnings("ignore::msoaxon.DriftWarning")
-def test_native_matches_exact_with_m_in_both_models():
+def test_runs_with_m_match_the_reference_in_both_models():
     # the golden traces' tolerance, on the soma and the compared node
     mem = m_membrane(rebalance_rest=True)
-    runs = {}
-    for mode in ("exact", "native"):
-        t, y = multi.mso_axon(
-            "EPSGpair", 5, 5.2, 70.0, 3, "active-full", 12, -68.0, 1,
-            mem=mem, mode=mode,
-        )  # fmt: skip
-        runs[mode] = (t, y)
-        assert y.shape[1] == 8 * multi.N
-    for mode in ("exact", "native"):
-        assert runs[mode][0][-1] == 12
-    grid = np.linspace(0, 12, 400)
-    for col in (0, 2):
-        a = np.interp(grid, runs["exact"][0], runs["exact"][1][:, col])
-        b = np.interp(grid, runs["native"][0], runs["native"][1][:, col])
-        np.testing.assert_allclose(b, a, rtol=1e-4, atol=5e-3)
-    two_runs = {
-        mode: two.two_cpt(
-            "step",
-            5,
-            40,
-            400.0,
-            3,
-            "active-full",
-            50,
-            -58.0,
-            1,
-            mode=mode,
-            **GOLDWYN,
-            **DEPRIVED,
-        )  # fmt: skip
-        for mode in ("exact", "native")
-    }
-    grid = np.linspace(0, 50, 1000)
-    for col in (0, 1):
-        a = np.interp(grid, two_runs["exact"][0], two_runs["exact"][1][:, col])
-        b = np.interp(
-            grid, two_runs["native"][0], two_runs["native"][1][:, col]
-        )
-        np.testing.assert_allclose(b, a, rtol=1e-4, atol=5e-3)
+    got = multi.mso_axon(
+        "EPSGpair", 5, 5.2, 70.0, 3, "active-full", 12, -68.0, 1, mem=mem
+    )
+    assert got[1].shape[1] == 8 * multi.N
+    assert got[0][-1] == 12
+    want = against_reference.run(Multi(), "EPSGpair", 5, 5.2, 70.0, 12, mem=mem)
+    assert_same_run(got, want, (0, 2), np.linspace(0, 12, 400))
+    cell = Two(-58.0, params={**GOLDWYN, **DEPRIVED})
+    step = ("step", 5, 40, 400.0, 50)
+    want = against_reference.run(cell, *step)
+    assert_same_run(run(cell, *step), want, (0, 1), np.linspace(0, 50, 1000))
 
 
+@pytest.mark.old_modes
 @needs_ext
 def test_self_check_is_untouched_by_the_m_gating_names():
     # the new gating names reach both Rust constructors

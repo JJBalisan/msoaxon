@@ -129,17 +129,13 @@ def test_a_quote_has_the_page_s_words_beside_its_numbers(tn, quote):
 @pytest.fixture
 def run(tn, tmp_path, monkeypatch, capsys):
     """Runs main() on a page with one number; (exit status, printed)."""
-    # main() sets the mode in the environment; leave none of it behind
-    monkeypatch.setenv(tn._fast.MODE_ENV, "")
-    monkeypatch.delenv(tn._fast.MODE_ENV)
 
-    def go(old, new, kind="nS", known=None, args=(), native=(), sections=None):
+    def go(old, new, kind="nS", known=None, args=(), sections=None):
         (tmp_path / "PYTHON.md").write_text(f"It is {old} nS.", "utf-8")
         monkeypatch.setattr(tn, "REPO", tmp_path)
         section = {"one": (lambda: [new], (f"is {{{kind}}} nS",))}
         monkeypatch.setattr(tn, "SECTIONS", sections or section)
         monkeypatch.setattr(tn, "KNOWN", known or {})
-        monkeypatch.setattr(tn, "NATIVE_ONLY", set(native))
         status = 0
         try:
             tn.main(["--workers", "1", "--out-dir", str(tmp_path), *args])
@@ -165,8 +161,7 @@ def test_a_known_number_passes_with_its_own_values_only(tn, run):
     known = {("one", 1): tn.Known("78.91", 78.932, 0.016, "waits")}
     assert run("78.91", 78.94, known=known) == (
         0,
-        "one 1 [nS]: 78.91 -> 78.94: waits\n"
-        f"1 numbers, 0 outside (mode={tn._fast.effective(None)})\n",
+        "one 1 [nS]: 78.91 -> 78.94: waits\n1 numbers, 0 outside\n",
     )
     for old, new in (
         ("78.91", 99999.0),
@@ -209,35 +204,6 @@ def test_every_known_entry_is_needed_and_names_the_page(tn):
         kind, old = numbers[i - 1]
         assert old == known.printed
         assert not tn.compare(kind, old, known.computed)[1]
-
-
-def test_native_only_sections_are_skipped_by_name_in_exact_mode(
-    run, monkeypatch
-):
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
-    quote = ("is {nS} nS",)
-    both = {"one": (lambda: [99.0], quote), "two": (lambda: [48.01], quote)}
-    exact = ["--mode", "exact"]
-    status, out = run("48.01", None, args=exact, native=["one"], sections=both)
-    assert status == 0
-    assert "skipped, about native mode only: one" in out
-    assert "1 numbers, 0 outside" in out
-    assert run("48.01", 99.0, args=exact)[0] == 1
-    # a run that skips all it has compared nothing
-    status, out = run("48.01", 48.01, args=exact, native=["one"])
-    assert status == 1
-    assert "nothing was compared" in out
-
-
-@pytest.mark.parametrize("mode", ["exact", "fast"])
-def test_a_section_the_mode_cannot_run_is_refused_by_name(tn, mode, capsys):
-    """It was skipped, and the run ended with 0 numbers and exit 0."""
-    if mode == "fast" and not tn._fast.available():
-        pytest.skip("no native extension")  # it is refused for that instead
-    for names in (["native_digits"], ["cell_values", "unstable_rests"]):
-        with pytest.raises(SystemExit, match="2"):
-            tn.main(["--mode", mode, "--only", *names])
-        assert "native mode only" in capsys.readouterr().err
 
 
 def test_a_section_compares_its_count(tn, run, monkeypatch):
@@ -404,7 +370,6 @@ def test_a_second_train_that_falls_fails_the_run(
     quotes = tn.SECTIONS["train_length"][1]
     monkeypatch.setitem(tn.SECTIONS, "train_length", (section, quotes))
     monkeypatch.setitem(tn.COUNTS, "train_length", 25)
-    monkeypatch.setattr(tn, "NATIVE_ONLY", set())
     args = ["--only", "train_length", "--workers", "1"]
     if expected:
         with pytest.raises(SystemExit, match="1"):
@@ -590,20 +555,6 @@ def test_a_reading_that_moves_one_share_fails_the_run(tn, run):
     assert "one 2 b [=]: 0 -> 1: OUTSIDE" in out
 
 
-def test_an_asked_for_mode_that_cannot_run_fails_the_run(tn, run, monkeypatch):
-    """--mode native without the extension used to run exact mode, exit 0."""
-    monkeypatch.setenv(tn._fast.MODE_ENV, "")
-    monkeypatch.setattr(tn._fast, "_ext", None)
-    for mode in ("native", "fast"):
-        status, out = run("48.01", 48.01, args=("--mode", mode))
-        assert status == 2
-        assert "numbers," not in out
-    # no mode asked for: the native-only sections are skipped, as before
-    monkeypatch.setenv(tn._fast.MODE_ENV, "")
-    assert run("48.01", 48.01, native=("one",))[0] == 1  # nothing compared
-    assert run("48.01", 48.01, args=("--mode", "exact"))[0] == 0
-
-
 def test_the_soma_voltage_is_read_where_the_step_starts(tn, monkeypatch):
     """The default membrane is at -68.13 mV at 5 ms, -68.08 at 200, -68.04."""
     asked = []
@@ -688,9 +639,9 @@ STORE = (
 # the cheap sections (about 12 s together) are computed again in every run;
 # these take longer (4 s to 3 minutes each) and are slow tests
 SLOW_TO_COMPUTE = {
-    "deprived_ais",  # 14 s in exact mode
-    "rest_at_58",  # 60 s in exact mode
-    "hillock",  # 34 s in exact mode
+    "deprived_ais",
+    "rest_at_58",
+    "hillock",
     "initiation_sites",
     "somatic_range",
     "resonance_text",
@@ -798,31 +749,6 @@ def test_the_stored_values_are_those_of_the_sections(tn):
             assert {r["kind"] for r in row.values()} == {kind}, (name, STORE)
 
 
-# sections that exact mode cannot check here, and why
-# (run without the extension, against the stored native values, on 21 Dec 2026)
-NOT_IN_EXACT_MODE: dict[str, str] = {
-    "axonal_na": "number 10 is the residual of a search, 8.8e-5 % in native "
-    "mode and 7.5e-5 % in exact mode: no tolerance fits a residual",
-    "coupling": "the page's 238 is native mode's; exact mode gives 237.25",
-    "spike_criterion": "number 14 is 3.364 in native mode and 3.465 in exact "
-    "mode, 0.101 points apart (the allowance is 0.1)",
-    "relative_criteria": "numbers 8 and 23 print native mode's 0.8 and 16.9; "
-    "exact mode gives 0.732 and 16.81 (and takes 150 s)",
-    "resonance_text": "nine train searches of over 4 minutes each in exact "
-    "mode, since the search checks every step (#305)",
-}
-
-
-def _needs_native(tn, name):
-    """Skips a section that only native mode can compute, in another mode."""
-    if tn._fast.effective(None) == "native":
-        return
-    if name in tn.NATIVE_ONLY:
-        pytest.skip("native mode only")
-    if name in NOT_IN_EXACT_MODE:
-        pytest.skip(NOT_IN_EXACT_MODE[name])
-
-
 def _recompute(tn, name):
     """Compares a section, computed now, with the stored values."""
     stored = _stored(tn)[name]
@@ -896,16 +822,8 @@ LIVE = (
         for n in LIVE
     ],
 )
-def test_the_stored_values_are_what_the_code_computes(tn, monkeypatch, name):
-    """So that a change to a section cannot leave the file behind.
-
-    A section runs in native mode where the extension is there, and in exact
-    mode where it is not, unless it is about native mode alone or is listed in
-    NOT_IN_EXACT_MODE, with its reason.
-    """
-    _needs_native(tn, name)
-    if tn._fast.available():
-        monkeypatch.setenv("MSOAXON_MODE", "native")
+def test_the_stored_values_are_what_the_code_computes(tn, native, name):
+    """So that a change to a section cannot leave the file behind."""
     _recompute(tn, name)
 
 
@@ -1089,13 +1007,10 @@ def test_a_number_that_is_no_difference_has_no_allowance(tn):
 
 
 def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
-    tn, monkeypatch
+    tn, native, monkeypatch
 ):
     """The allowance on a difference is 0.1 points; 1% of what it is made of
     moves the difference by about a point, and the stored values catch it."""
-    if not tn._fast.available():
-        pytest.skip("no native extension: a section twice takes minutes")
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     real = tn.percent
     monkeypatch.setattr(tn, "percent", lambda new, old: real(new * 1.01, old))
     with pytest.raises(AssertionError, match="stale|outside"):
@@ -1103,10 +1018,7 @@ def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
 
 
 @pytest.mark.slow
-def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, monkeypatch):
+def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, native):
     """With tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
-    if not tn._fast.available():
-        pytest.skip("no native extension: a section twice takes minutes")
-    monkeypatch.setenv("MSOAXON_MODE", "native")
     with tn.doubled_tauw(1.05), pytest.raises(AssertionError, match="stale"):
         _recompute(tn, "resonance_text")

@@ -745,8 +745,8 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `"native"` | the Rust port under a Rust BDF integrator (see below) |
 | `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` |
 
-`MSOAXON_MODE=exact uv run scripts/...` runs a whole script on the reference,
-worker processes included (pools hand their workers the parent's setting).
+The scripts in `scripts/` run in native mode, worker processes included: each
+clears `MSOAXON_MODE` when it starts (only `parity.py` sets it, to `exact`).
 
 **Drift.** The port keeps numpy's floating-point evaluation order expression for
 expression (`m**4` is `powf(4.0)`, not `powi`; `np.interp`'s fused multiply-add
@@ -1015,8 +1015,10 @@ Python callable (row 10b, skipped).
 P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
-the committed `tests/parity_fixtures.json` (Q4), and `tests/test_parity.py`
-checks native against them (`uv run pytest
+the committed `tests/parity_fixtures.json` (Q4). They were made by exact mode;
+from now on P1 comes from the model in `tests/reference`, which gives the same
+traces (`tests/test_golden.py`), and P2 to P4 stay as they are.
+`tests/test_parity.py` checks native against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
 the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
 for the two-compartment model only (the 45-compartment one stays at 1e-8),
@@ -1821,7 +1823,7 @@ than the spike.
 
   **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
   both models, V½ at the soma only, native mode: `uv run
-  scripts/na_availability.py --mode native`, 3.5 s wall on 4 vCPUs (commit,
+  scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
   tree and every run's command under "Provenance of the #77, #78 and #79
   tables" below). It matches the earlier exact-mode run on 1.12.1 to the
   printed digit in every cell except the 2-compartment −58 mV, −77 mV
@@ -1964,8 +1966,7 @@ The defaults are `msoAxon.m`'s membrane, unchanged.
 ### Resonance
 
 `uv run scripts/resonance.py` reproduces this; `figures/resonance/` gets the
-curves and a JSON. `--quick` is a smoke test, `--mode native` is about 8× faster
-and agrees to the cross-platform contract (`rtol=1e-4`, `atol=5e-3` mV).
+curves and a JSON. `--quick` is a smoke test.
 
 Mikiel-Hunter, Kotak & Rinzel 2016
 ([doi](https://doi.org/10.1371/journal.pcbi.1005166)) give three frequencies for
@@ -2190,8 +2191,8 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 `scripts/event_protocols.py` runs all four and prints the tables.
 
 **Published tables (#78, decided 30 Nov 2026).** Both models, one solver
-restart per onset, native mode: `uv run scripts/event_protocols.py --mode
-native` at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
+restart per onset, native mode: `uv run scripts/event_protocols.py`
+at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
 below, after #77's table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
@@ -2309,7 +2310,7 @@ excitation 3% above the lowest threshold over delay with the IPSG present,
 search tolerances 1e-4. Width and centre of the window on the signed delay
 (the second EPSG's onset after the first) in µs; the centre is given as its
 shift from the same configuration without inhibition (`none`, whose centre is
-0). Native mode: `uv run scripts/inhibition_window.py --mode native`, 18.8 s
+0). Native mode: `uv run scripts/inhibition_window.py`, 18.8 s
 wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
 below (provenance after this section).
 
@@ -2411,17 +2412,17 @@ Native mode, 0.9 s wall on 4 vCPUs (provenance below):
 ### Provenance of the #77, #78 and #79 tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
-in native mode. It refuses to start when native would not run (exit 2), fails
-any table whose run falls back to `mode="exact"`, and writes
+in native mode, whatever `MSOAXON_MODE` says, and writes
 `figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
-record is copied here). All three ran on 30 Nov 2026, from a clean tree, on 4
-vCPUs, with mode asked and mode ran both `native`:
+record is copied here). It exits with 1 if a script fails. All three ran on 30
+Nov 2026, from a clean tree, on 4 vCPUs, in native mode (the version of that
+day recorded the mode asked for and the mode that ran):
 
 | Table | Script | Wall time |
 |---|---|---|
-| #79 2 × 2 | `scripts/na_availability.py --mode native` | 3.5 s |
-| #77 `dt_inh` | `scripts/inhibition_window.py --mode native` | 18.8 s |
-| #78 four protocols | `scripts/event_protocols.py --mode native` | 37.9 s |
+| #79 2 × 2 | `scripts/na_availability.py` | 3.5 s |
+| #77 `dt_inh` | `scripts/inhibition_window.py` | 18.8 s |
+| #78 four protocols | `scripts/event_protocols.py` | 37.9 s |
 
 Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
 `758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus the

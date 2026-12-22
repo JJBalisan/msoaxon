@@ -7,22 +7,16 @@ margin stayed above the criterion. Exact mode repeats the start's row there
 (its root is the step's start); native does not.
 """
 
+import against_reference
 import numpy as np
 import pytest
+from scipy import interpolate
 
-from msoaxon import _fast, multi, synaptic, two
+from msoaxon import Multi, _fast, multi, synaptic, two
 
 T_END = 8.0
 AXON = {multi.mso_axon: 2, two.two_cpt: 1}  # node 3's column
-MODES = [
-    "exact",
-    pytest.param(
-        "native",
-        marks=pytest.mark.skipif(
-            not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-        ),
-    ),
-]
+MODES = [pytest.param("exact", marks=pytest.mark.old_modes), "native"]
 
 
 def run(model, start, input_node, mode, **stop):
@@ -78,22 +72,19 @@ NEAR_ZERO = {
 }
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 @pytest.mark.parametrize("case", NEAR_ZERO)
 def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
     """diffsol names a step's first root only: here the one that falls."""
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
     v0, node, start = NEAR_ZERO[case]
 
-    def go(mode, **stop):
+    def go(**stop):
         return multi.mso_axon(
             "step", start, start, 0.0, node, "active-full", start + 1.0, v0,
-            1, mode=mode, **stop,
+            1, **stop,
         )  # fmt: skip
 
-    t, x = go("native")
+    t, x = go()
     margin = x[:, node - 1] - x[:, 0]
     i = int(np.flatnonzero(t == start)[0])
     rises = case.startswith("rises")
@@ -105,19 +96,24 @@ def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
     assert sign * margin[k - 1] < 0 < sign * margin[k]
     stop = {"stop_on_spike": factor, "stop_when_settled": True}
 
-    native = go("native", **stop, _decide=True)
-    exact = go("exact", **stop, _decide=True)
-    assert native.spiked == exact.spiked == rises
+    native = go(**stop, _decide=True)
+    assert native.spiked == rises
     assert t[k - 1] < native.t_last <= t[k]
-    assert native.t_last == pytest.approx(exact.t_last, abs=1e-6)
+    # the reference's margin passes the criterion there, going up, or half of
+    # it, going down: the settled stop
+    end, fine = float(t[k]) + 0.01, 2e-4
+    s, y = against_reference.run(
+        Multi(v0, node), "step", start, start, 0.0, end, max_step=fine
+    )
+    gap = y[:, node - 1] - y[:, 0] - (factor if rises else factor / 2)
+    passes = interpolate.CubicSpline(s, gap).roots(extrapolate=False)
+    (at,) = passes[(passes > t[k - 1]) & (passes <= t[k])]
+    assert native.t_last == pytest.approx(at, abs=1e-6)
     # the steps before the stop are the event-free run's
-    got, _ = go("native", **stop)
+    got, _ = go(**stop)
     np.testing.assert_array_equal(got[:-1], t[:k])
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
     """diffsol 0.18 searches on from before the skipped root's step.
 
@@ -126,26 +122,25 @@ def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
     """
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
-    def go(mode, **stop):
+    def go(**stop):
         return multi.mso_axon(
             "step", 0.0003, 0.0003, 0.0, 5, "active-full", 1.0003, -60.0,
-            1, mode=mode, **stop,
+            1, **stop,
         )  # fmt: skip
 
     stop = {"stop_on_spike": 0.0005, "stop_when_settled": True}
-    native, exact = (go(m, **stop, _decide=True) for m in ("native", "exact"))
-    assert native.spiked and exact.spiked
-    assert native.t_last == pytest.approx(exact.t_last, abs=1e-6)
-    (t, x), (free, _) = go("native", **stop), go("native")
+    native = go(**stop, _decide=True)
+    step = ("step", 0.0003, 0.0003, 0.0, 1.0003)
+    s, _ = against_reference.run(Multi(-60.0, 5), *step, above=0.0005)
+    assert native.spiked and s[-1] < 1.0
+    assert native.t_last == pytest.approx(s[-1], abs=1e-6)
+    (t, x), (free, _) = go(**stop), go()
     assert (np.diff(t) > 0).all()
     np.testing.assert_array_equal(t[:-1], free[: len(t) - 1])
     assert t[-2] < t[-1] <= free[len(t) - 1]
     assert x[-1, 4] - x[-1, 0] == pytest.approx(0.0005, abs=1e-12)
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 @pytest.mark.parametrize("model", AXON)
 def test_native_times_increase_whatever_the_criterion(model, monkeypatch):
     """Tiny criteria, so that the two events fall and rise steps apart."""
@@ -162,7 +157,7 @@ def test_native_times_increase_whatever_the_criterion(model, monkeypatch):
         criterion = float(10 ** rng.uniform(-4.5, -3 if early else -0.5))
         t, x = model(
             "step", start, stop, amp, node, "active-full", start + 3.0, v0,
-            1, mode="native", tol=float(rng.choice([1e-8, 1e-6, 1e-4])),
+            1, tol=float(rng.choice([1e-8, 1e-6, 1e-4])),
             stop_on_spike=criterion, stop_when_settled=True,
         )  # fmt: skip
         case = (v0, start, stop, amp, node, criterion)

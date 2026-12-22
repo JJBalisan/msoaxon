@@ -1,5 +1,6 @@
 """Resonance protocol (#83) and the KLT-to-leak substitution of membrane()."""
 
+import against_reference
 import numpy as np
 import pytest
 
@@ -123,7 +124,7 @@ def test_epsg_train_lasts_up_to_dur_whatever_the_rate():
     assert len(R.epsg_train(450.0)) == 23  # 22.5 events: not rounded down
 
 
-@pytest.mark.slow  # over 30 s in exact mode (#305)
+@pytest.mark.slow  # it was over 30 s (#305)
 def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
     kw = {"rel_tol": 1e-2, "dur": 40.0}
     th = [R.sine_threshold("two", f, **kw) for f in (100.0, 350.0, 800.0)]
@@ -132,7 +133,7 @@ def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
     assert th[1] < th[2]
 
 
-@pytest.mark.slow  # over 30 s in exact mode (#305)
+@pytest.mark.slow  # it was over 30 s (#305)
 def test_epsg_train_threshold_dips_where_the_period_matches_the_ring():
     kw = {"rel_tol": 1e-2}
     one = R.epsg_train_threshold("two", 400.0, dur=1.0, **kw)  # one event
@@ -164,7 +165,7 @@ def test_a_curve_that_never_fires_is_not_resonant():
     assert not R._dip(r)["resonant"]
 
 
-@pytest.mark.slow  # over 30 s in exact mode (#305)
+@pytest.mark.slow  # it was over 30 s (#305)
 def test_scan_reports_an_extremum_at_the_edge():
     r = R.spike_resonance(
         "two",
@@ -180,7 +181,7 @@ def test_scan_reports_an_extremum_at_the_edge():
     assert r["dip"] == 1.0  # the lowest frequency is the minimum
 
 
-@pytest.mark.slow  # over 30 s in exact mode (#305)
+@pytest.mark.slow  # it was over 30 s (#305)
 @pytest.mark.parametrize(
     ("scan", "freqs", "highest"),
     [
@@ -341,10 +342,15 @@ def test_the_script_has_both_substitutions_for_both_models_not_in_quick(
     }
 
 
-def test_the_scripts_searches_run_in_exact_mode(monkeypatch, load_script):
-    """One arm with trains of 1 ms: the script's own test is native (#305)."""
+@pytest.mark.parametrize(
+    "mode", ["native", pytest.param("exact", marks=pytest.mark.old_modes)]
+)
+def test_the_scripts_searches_find_finite_thresholds(
+    mode, monkeypatch, load_script
+):
+    """One arm with trains of 1 ms: both of its train searches."""
     script = load_script("resonance")
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    monkeypatch.setenv("MSOAXON_MODE", mode)
     short = {"freqs": (300.0, 500.0), "n_fine": 1}
     monkeypatch.setattr(
         script,
@@ -479,6 +485,27 @@ def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
     assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(6))
 
 
+@pytest.mark.slow
+def test_the_reference_has_the_same_ranges_of_a_train():
+    """Scipy's solver over numpy's equations, around the edges at 425 Hz."""
+    mem = _rebalanced()["mem"]
+    ev = R.epsg_train(425.0)
+    t_end = ev[-1].t + R.TAIL
+    syn = synaptic.SynParams(t_end=t_end, events=ev)
+
+    def fires(g):
+        run = (models.Multi(), "Events", R.START, t_end, g, t_end)
+        kw = {"syn": syn, "mem": mem, "above": R.FACTOR}
+        return bool(against_reference.run(*run, **kw)[0][-1] < t_end)
+
+    th, narrow, silent = TRAINS[425.0]
+    assert not fires(th * (1 - 2e-4))
+    width = th * _bisect.MIN_WIDTH
+    assert all(fires(th + j / 5 * width) for j in range(1, 6))
+    assert fires(narrow) and not fires(silent)
+
+
+@pytest.mark.old_modes
 @pytest.mark.slow
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_fast_has_the_same_range_of_a_train(monkeypatch):

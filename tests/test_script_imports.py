@@ -6,7 +6,9 @@ where they draw, in the main process. somatic_spike.py opens no pool but
 follows the same rule.
 """
 
+import os
 import pathlib
+import runpy
 import subprocess
 import sys
 
@@ -51,6 +53,26 @@ def test_analysis_scripts_import_without_matplotlib(script):
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "False"
+
+
+# parity.py sets the variable itself, checked_run.py is only imported, and
+# publish_tables.py runs its scripts without it (test_publish_tables.py)
+KEEP_THE_MODE = {"parity.py", "checked_run.py", "publish_tables.py"}
+
+
+@pytest.mark.parametrize(
+    "script",
+    sorted({p.name for p in (REPO / "scripts").glob("*.py")} - KEEP_THE_MODE),
+)
+def test_a_script_ignores_an_inherited_mode(script, monkeypatch, capsys):
+    """Else random_sweep.py would compare numpy with numpy (#321)."""
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    monkeypatch.setattr(sys, "argv", [script, "--help"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(str(REPO / "scripts" / script), run_name="__main__")
+    assert end.value.code == 0 and "usage" in capsys.readouterr().out
+    assert "MSOAXON_MODE" not in os.environ
 
 
 def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):

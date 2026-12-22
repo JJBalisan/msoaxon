@@ -7,7 +7,6 @@ grid run for real.
 import importlib.util
 import json
 import math
-import os
 import pathlib
 import subprocess
 import sys
@@ -17,7 +16,7 @@ import pytest
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq, minimize_scalar
 
-from msoaxon import _fast, coincidence, models, synaptic
+from msoaxon import coincidence, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "coupling_plane_ref.py"
@@ -32,7 +31,7 @@ def _script():
 
 script = _script()
 TARGET = script.GOLDWYN_EPSG_PEAK_NS
-TASK = (0.8, 0.2, "native", TARGET, script.BRACKET, 1e-3, 1e-3)
+TASK = (0.8, 0.2, TARGET, script.BRACKET, 1e-3, 1e-3)
 
 
 def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
@@ -43,8 +42,8 @@ def test_the_reference_input_is_goldwyns_unitary_epsg_peak():
 
 
 def _model_kw(cell):
-    """The cell's two_cpt keywords and the mode in force (MSOAXON_MODE)."""
-    return {**dict(cell.params), "mode": os.environ.get(_fast.MODE_ENV)}
+    """The cell's two_cpt keywords."""
+    return dict(cell.params)
 
 
 def _fake(monkeypatch, cal, height=90.0, window=0.2):
@@ -83,13 +82,12 @@ def test_a_point_that_fires_reports_gna_ref_and_the_window(monkeypatch):
     assert p["gna_ref"] == 596.0 and p["threshold"] == TARGET
     assert p["window_us"] == pytest.approx(195.7)
     (_, target, node, v0, ckw), (_, hkw, hth), (_, m, margin, wkw) = seen
-    # the cell is TwoCpt.m's node 3 at -68 mV, the coupling and the mode go
+    # the cell is TwoCpt.m's node 3 at -68 mV, the coupling goes
     # in through model_kw, and the height and window run at g_Na^ref
     assert (target, node, v0) == (TARGET, 3, -68.0)
     assert ckw["model_kw"] == {
         "couple12": 0.8,
         "couple21": 0.2,
-        "mode": "native",
     }
     assert ckw["bracket"] == script.BRACKET and ckw["rel_tol"] == 1e-3
     assert hkw == wkw["model_kw"] == {**ckw["model_kw"], "gNa2": 596.0}
@@ -142,7 +140,7 @@ def test_an_integration_failure_anywhere_in_the_point_is_failed(
 
 def _scipy_value_error():
     # the ValueError scipy's root finding raises when solve_ivp locates an
-    # event (as mode="exact" did at 8 of 46 points before #275); from scipy
+    # event (as scipy's did at 8 of 46 points before #275); from scipy
     try:
         brentq(lambda x: x, 1.0, 2.0)
     except ValueError as e:
@@ -295,9 +293,7 @@ def test_markdown_has_one_row_per_point():
 def test_one_point_for_real_reaches_the_reference():
     # Goldwyn's forward configuration needs less axonal Na than node 3's
     # lookup point: 596.06 nS and 195.9 us
-    p = script.measure_point(
-        (0.8, 0.2, "native", TARGET, script.BRACKET, 1e-3, 1e-3)
-    )
+    p = script.measure_point((0.8, 0.2, TARGET, script.BRACKET, 1e-3, 1e-3))
     assert p["status"] == "fires"
     assert p["gna_ref"] == pytest.approx(596.06, rel=2e-3)
     assert p["threshold"] == pytest.approx(TARGET, rel=1e-3)

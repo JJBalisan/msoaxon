@@ -2,8 +2,6 @@
 
 docs/design/rust-port.md, section 6. Only mode="exact" and "fast" need
 scipy's solver, and _solve._segment imports it when one of them first runs.
-Without the extension the default is "exact", so there only the import of
-msoaxon can be checked.
 
 Each check is a process of its own in which importing scipy.integrate fails,
 so an import that comes back is named in the traceback.
@@ -14,8 +12,6 @@ import sys
 
 import pytest
 import script_env
-
-from msoaxon import _fast
 
 IMPORTS = """
 import importlib, pkgutil, sys
@@ -75,15 +71,19 @@ def test_importing_msoaxon_does_not_import_scipy_integrate():
     assert r.returncode == 0, r.stderr
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason='without the extension the default is "exact"'
-)
 def test_no_default_path_imports_scipy_integrate():
     r = run(IMPORTS + DEFAULT_PATHS)
     assert r.returncode == 0, r.stderr
 
 
 def test_the_check_sees_the_import():
+    r = run(IMPORTS + "from scipy.integrate import solve_ivp")
+    assert r.returncode != 0
+    assert "scipy.integrate" in r.stderr
+
+
+@pytest.mark.old_modes
+def test_the_check_sees_the_import_of_exact_mode():
     """The same process fails in exact mode, at the solver's import."""
     args = '"step", 5, 10, 100, 3, "active-full", 12, -68, 1, mode="exact"'
     r = run(IMPORTS + f"msoaxon.two_cpt({args})")

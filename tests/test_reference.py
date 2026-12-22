@@ -2,9 +2,9 @@
 
 The rates of change, the rests with their leaks, and the eigenvalues have to
 be identical (JJ, 17 Dec 2026); a trace, a threshold and a spike's time have
-the approved tolerances of docs/design/rust-port.md. The reference itself has
-to be mode="exact" to the last bit for as long as that exists; on macOS its
-runs have those tolerances too, see REPEATS.
+the approved tolerances of docs/design/rust-port.md. For as long as
+mode="exact" exists, tests marked old_modes hold the reference to it to the
+last bit; on macOS its runs have those tolerances too, see REPEATS.
 
 On Linux x86_64 numpy's AVX-512 functions round differently from the C
 library that the crate uses. There the "identical" tests need them off, for
@@ -52,7 +52,7 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore::msoaxon.multi.UnstableRestWarning"
 )
 HERE = pathlib.Path(__file__).parent / "reference"
-# One number per case, taken from mode="exact" on 17 Dec 2026. Again, in tests/:
+# One number per case, taken on 17 Dec 2026. Again, in tests/:
 #   python -c "import test_reference as t; t.pin()"
 PINNED = json.loads((HERE / "pinned.json").read_text(encoding="utf-8"))
 TRACE = test_parity.TOLERANCES["P1"]  # mV
@@ -66,9 +66,6 @@ REPEATS = sys.platform != "darwin"
 
 NEEDS_EXT = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-NEEDS_EXACT = pytest.mark.skipif(
-    "exact" not in _fast.MODES, reason='mode="exact" is gone'
 )
 SAME_LIBM = pytest.mark.skipif(
     sys.platform == "linux"
@@ -152,7 +149,7 @@ def apart(got, want):
     "kind",
     [
         pytest.param("native", marks=[NEEDS_EXT, SAME_LIBM]),
-        pytest.param("exact", marks=NEEDS_EXACT),
+        pytest.param("exact", marks=pytest.mark.old_modes),
     ],
 )
 def test_rates_are_identical(kind):
@@ -253,7 +250,7 @@ QUICK = ("default", "step", "noise, twice", "kinetics, reversal, axon")
 QUICK += ("stops on the spike", "solver", "active-KHT", "everything")
 
 
-@NEEDS_EXACT
+@pytest.mark.old_modes
 @pytest.mark.parametrize(
     "name",
     [
@@ -375,42 +372,38 @@ def test_the_references_solver_gets_both_tolerances(monkeypatch):
     assert set(given) == {(1e-10, 1e-10, 0.05), (1e-8, 1e-8, 0.1)}
 
 
-def same_sites(t, x, morph, monkeypatch):
+def same_sites(t, x, morph):
     """Holds the sites to the package's and returns how many there are.
 
-    Its Python and Rust detectors give the reference's times to the bit where
-    scipy's spline is the crate's (test_initiation.SAME_BITS).
+    The crate's detector gives the reference's times to the bit where scipy's
+    spline is the crate's (test_initiation.SAME_BITS).
     """
     sites = spike_sites(t, x, morph.labels)
-    for mode in ["exact"] + ["native"] * _fast.available():
-        monkeypatch.setenv(_fast.MODE_ENV, mode)
-        found = initiation.spike_sites(t, x, morph)
-        assert [f.compartment for f in found] == [c for c, _ in sites]
-        np.testing.assert_allclose(
-            [f.time for f in found],
-            [at for _, at in sites],
-            rtol=0,
-            atol=0 if SAME_BITS else 1e-9,
-        )
+    found = initiation.spike_sites(t, x, morph)
+    assert [f.compartment for f in found] == [c for c, _ in sites]
+    np.testing.assert_allclose(
+        [f.time for f in found],
+        [at for _, at in sites],
+        rtol=0,
+        atol=0 if SAME_BITS else 1e-9,
+    )
     return len(sites)
 
 
 @NEEDS_EXT
-def test_spike_sites_are_identical_on_one_trace(monkeypatch):
+def test_spike_sites_are_identical_on_one_trace():
     count = 0
     for case in CASES.values():
         if case.model == "two":
             continue
         t, x = package_run(case, "native")
-        count += same_sites(t, x, case.built[1].morph, monkeypatch)
+        count += same_sites(t, x, case.built[1].morph)
     assert count > 30
 
 
 @pytest.mark.parametrize("gap", [None, 1e-12, 1e-9, 9e-6, 2e-5])
 @pytest.mark.parametrize("slope", [0, 16, 100])
-def test_spike_sites_are_identical_past_a_straight_rise(
-    gap, slope, monkeypatch
-):
+def test_spike_sites_are_identical_past_a_straight_rise(gap, slope):
     # rounding gives the AIS's rise a peak that must not count (#314), above
     # all where two samples are close
     t = np.arange(18) / 32
@@ -420,19 +413,19 @@ def test_spike_sites_are_identical_past_a_straight_rise(
     x[:, 2] += slope * t
     for c, t0 in ((4, 0.4375), (-1, 0.5)):
         x[:, c] += 100 / (1 + np.exp(-100 * (t - t0)))
-    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    assert same_sites(t, x, multi.LUMPED) == 1
     assert spike_sites(t, x, multi.LUMPED.labels)[0][0] == 5
 
 
-def test_spike_sites_need_a_compartment_that_fires(monkeypatch):
+def test_spike_sites_need_a_compartment_that_fires():
     # the last node reaches the level while its slope still grows
     t = np.arange(11) / 10
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     x[:, -1] += 100 * t * t
-    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 0
+    assert same_sites(t, x, multi.LUMPED) == 0
 
 
-def test_spike_sites_count_a_close_last_sample(monkeypatch):
+def test_spike_sites_count_a_close_last_sample():
     # it is the one above the level, and too close for the splines (#314)
     t = np.r_[np.arange(0, 0.5, 0.002), 0.498 + 5e-6]
     x = np.full((len(t), multi.LUMPED.n), -68.0)
@@ -440,24 +433,24 @@ def test_spike_sites_count_a_close_last_sample(monkeypatch):
         x[:, c] += 100 / (1 + np.exp(-100 * (t - t0)))
     x[-1, -1] = -7.9
     assert x[-2, -1] < -8
-    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    assert same_sites(t, x, multi.LUMPED) == 1
 
 
-def test_spike_sites_count_a_close_sample_in_a_window(monkeypatch):
+def test_spike_sites_count_a_close_sample_in_a_window():
     # with the close one the window has three samples, and the spline two (#314)
     t = np.array([0.0, 0.7, 0.75, 0.750005, 0.95, 1.1])
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     x[:, -1] = [-68.0, 22.0, -68.0, -68.0, -8.0, 22.0]
-    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    assert same_sites(t, x, multi.LUMPED) == 1
 
 
 @pytest.mark.parametrize("share, at", [(0.4, 0.3), (0.6, 0.42), (1.2, 0.42)])
-def test_the_last_rise_half_as_steep_is_the_upstroke(share, at, monkeypatch):
+def test_the_last_rise_half_as_steep_is_the_upstroke(share, at):
     t = np.arange(0, 1, 0.002)
     x = np.full((len(t), multi.LUMPED.n), -68.0)
     for c, t0, height in ((2, 0.3, 50), (2, 0.42, 50 * share), (-1, 0.5, 100)):
         x[:, c] += height / (1 + np.exp(-100 * (t - t0)))
-    assert same_sites(t, x, multi.LUMPED, monkeypatch) == 1
+    assert same_sites(t, x, multi.LUMPED) == 1
     ((site, time),) = spike_sites(t, x, multi.LUMPED.labels)
     assert (site, time) == (3, pytest.approx(at, abs=1e-3))
 
@@ -639,9 +632,9 @@ def test_the_reference_takes_only_the_noise_table_from_msoaxon():
 
 
 def pin():
-    """Writes pinned.json: exact mode's numbers, which the tests hold equal."""
+    """Writes pinned.json: the reference's numbers, whose rates native has."""
     for case in CASES.values():
-        got = rates(package_rhs(case, "exact"), case)
+        got = rates(package_rhs(case, "native"), case)
         assert np.array_equal(got, rates(case.rhs(), case))
     text = json.dumps({k: number(c) for k, c in CASES.items()}, indent=1)
     (HERE / "pinned.json").write_text(text + "\n", encoding="utf-8")
@@ -670,7 +663,7 @@ def far(got, want):
 
 
 def other():
-    return package_rates("native" if _fast.available() else "exact")
+    return package_rates("native")
 
 
 # (file, what is there, what a slip would have made of it)

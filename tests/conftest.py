@@ -130,60 +130,21 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
-# TODO(#321): the files whose tests still use exact or fast mode; the next
-# pull request empties this
-STILL_USE_OLD_MODES = {
-    "test_checked_run",  # by scripts/random_sweep.py
-    "test_fast",
-    "test_initiation",
-    "test_input_validation",
-    "test_jing_deprivation",
-    "test_kht2",
-    "test_khurana_2011",
-    "test_kv7",
-    "test_late_spike",
-    "test_measure",
-    "test_model_kw",
-    "test_no_scipy_integrate",
-    "test_parity",
-    "test_publish_tables",
-    "test_random_sweep",
-    "test_reference",
-    "test_resonance",
-    "test_rest",
-    "test_scott_na",
-    "test_scripts",
-    "test_search_validation",
-    "test_settled",
-    "test_settled_cutoff",
-    "test_settled_low_criterion",
-    "test_solve",
-    "test_somatic",
-    "test_spike_edges",
-    "test_spline",
-    "test_stimulus",
-    "test_text_numbers",
-    "test_two_fixed_h",
-    "test_two_gate_h",
-    "test_two_knobs",
-    "test_whole_cell_presets",
-    "test_whole_runs",
-}
-
-
 @pytest.fixture(autouse=True)
 def _only_native_mode(request, monkeypatch):
     """Fails a test that uses exact or fast mode without saying so (#321).
 
     The marker old_modes, or exact_equivalence, says so. Such tests are
-    deleted with the two modes; every other test has to work without them. Not
-    seen: what a module does when it is imported, and other processes.
+    deleted with the two modes; every other test has to work without them. It
+    sees a run asked for in one of the modes, their equations, and scipy's
+    solver in _solve, which integrates any right-hand side but the crate's.
+    Not seen: what a module does when it is imported, and other processes.
+    Off where the environment sets one of the modes, as some CI jobs do.
     """
     if (
         os.environ.get(_fast.MODE_ENV) in ("exact", "fast")  # some CI jobs
         or request.node.get_closest_marker("old_modes")
         or request.node.get_closest_marker("exact_equivalence")
-        or request.module.__name__ in STILL_USE_OLD_MODES
     ):
         return
     real = _fast.requested
@@ -197,7 +158,11 @@ def _only_native_mode(request, monkeypatch):
     def equations(*args, **kw):
         pytest.fail("uses exact mode's equations without old_modes (#321)")
 
+    def scipys():
+        pytest.fail("uses _solve's scipy solver without old_modes (#321)")
+
     monkeypatch.setattr(_fast, "requested", requested)
+    monkeypatch.setattr(_solve, "_bdf", scipys)
     # its self-check compares with exact mode's equations
     monkeypatch.setitem(_fast._STATE, "warned_native", True)
     for model in (multi, two):

@@ -16,19 +16,16 @@ proposal for the PYTHON.md "Somatic spike" section.
 """
 
 import argparse
-import contextlib
 import json
 import math
 import os
 import pathlib
-from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
 
 import msoaxon
 from msoaxon import (
-    _fast,
     coincidence,
     constants,
     measure,
@@ -82,46 +79,21 @@ def cell(model: str, rest: float, vhalf: float) -> msoaxon.Multi | msoaxon.Two:
     return msoaxon.Multi(v0=rest, membrane=knobs)
 
 
-@contextlib.contextmanager
-def solver_mode(mode: str | None) -> Iterator[None]:
-    """Sets MSOAXON_MODE to mode inside the block; None leaves it as it is.
-
-    Args:
-        mode: The solver mode, or None.
-
-    Yields:
-        Nothing.
-    """
-    old = os.environ.get(_fast.MODE_ENV)
-    if mode is not None:
-        os.environ[_fast.MODE_ENV] = mode
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop(_fast.MODE_ENV, None)
-        else:
-            os.environ[_fast.MODE_ENV] = old
-
-
-def model_kw(
-    model: str, rest: float, vhalf: float, mode: str | None
-) -> dict[str, Any]:
+def model_kw(model: str, rest: float, vhalf: float) -> dict[str, Any]:
     """Returns the model keywords of one cell of the table.
 
     Args:
         model: "multi" or "two".
         rest: The resting potential [mV].
         vhalf: The somatic Na inactivation midpoint [mV].
-        mode: The solver mode; None for MSOAXON_MODE or the default.
 
     Returns:
         The keywords for multi.mso_axon or two.two_cpt.
     """
     if model == "two":
-        return {"soma_na_vhalf": vhalf, "mode": mode}
+        return {"soma_na_vhalf": vhalf}
     mem = multi.membrane(rest, soma_na_vhalf=vhalf, rebalance_rest=True)
-    return {"mem": mem, "mode": mode}
+    return {"mem": mem}
 
 
 def ripple(model: str, rest: float, kw: dict[str, Any]) -> float:
@@ -202,7 +174,7 @@ def epsp(
 
 
 def measure_cell(
-    task: tuple[str, float, float, str | None, bool],
+    task: tuple[str, float, float, bool],
 ) -> dict[str, Any]:
     """Runs the measurements of one cell of the table.
 
@@ -212,31 +184,18 @@ def measure_cell(
     without a steady rest.
 
     Args:
-        task: (model, rest, vhalf, mode, quick): "multi" or "two"; the
+        task: (model, rest, vhalf, quick): "multi" or "two"; the
             resting potential and the somatic Na inactivation midpoint
-            [mV]; the 45-compartment model's solver mode (None:
-            MSOAXON_MODE or the default); and whether to use coarse
-            tolerances and two multiples (a smoke test). One tuple so a
-            process pool can map it.
+            [mV]; and whether to use coarse tolerances and two
+            multiples (a smoke test). One tuple so a process pool can
+            map it.
 
     Returns:
         A dict of the cell's numbers.
     """
-    model, rest, vhalf, mode, quick = task
-    kw = model_kw(model, rest, vhalf, mode)
-    with solver_mode(mode):
-        return _measure(cell(model, rest, vhalf), kw, vhalf, quick)
-
-
-def _measure(
-    c: msoaxon.Multi | msoaxon.Two,
-    kw: dict[str, Any],
-    vhalf: float,
-    quick: bool,
-) -> dict[str, Any]:
-    """measure_cell's runs, for cell c with model keywords kw."""
-    model = "multi" if isinstance(c, msoaxon.Multi) else "two"
-    rest = c.v0
+    model, rest, vhalf, quick = task
+    kw = model_kw(model, rest, vhalf)
+    c = cell(model, rest, vhalf)
     rip = ripple(model, rest, kw)
     if quick and rip >= RIPPLE_MAX:
         return {
@@ -341,13 +300,6 @@ def main() -> None:
     )
     ap.add_argument("--out-dir", default="figures/na_availability")
     ap.add_argument(
-        "--mode",
-        default=None,
-        choices=("exact", "fast", "native"),
-        help="the solver mode (default: MSOAXON_MODE, else native when the "
-        "extension is built)",
-    )
-    ap.add_argument(
         "--quick",
         action="store_true",
         help="1%% tolerances, two multiples of rheobase, and no searches "
@@ -361,11 +313,9 @@ def main() -> None:
     a = ap.parse_args()
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    if a.mode is not None:  # the new names read it; pool workers inherit it
-        os.environ[_fast.MODE_ENV] = a.mode
 
     tasks = [
-        (model, rest, vhalf, a.mode, a.quick)
+        (model, rest, vhalf, a.quick)
         for model in MODELS.values()
         for rest in RESTS
         for vhalf in VHALFS
@@ -384,8 +334,10 @@ def main() -> None:
     print()
     print(table(results))
     (out / "na_availability.json").write_text(json.dumps(results, indent=1))
-    print(f"\nsaved {out}/na_availability.json (mode={a.mode or 'default'})")
+    print(f"\nsaved {out}/na_availability.json")
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()

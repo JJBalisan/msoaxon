@@ -4,9 +4,18 @@ import dataclasses
 import decimal
 import math
 
+import against_reference
 import numpy as np
 import pytest
+from against_reference import (
+    assert_same_run,
+    multi_rates,
+    multi_reference,
+    two_rates,
+    two_reference,
+)
 
+import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
@@ -23,14 +32,13 @@ from msoaxon.models import Multi, Two
 needs_ext = pytest.mark.skipif(
     not _fast.available(), reason="needs the msoaxon-core extension"
 )
-pytestmark = pytest.mark.filterwarnings("ignore::msoaxon._fast.DriftWarning")
-
 FAST = C.HTau(5e3, 3.0, -60.0, 1.5, 40.0, -50.0, 20.0)
 SLOW = C.HTau(4e5, 20.0, -59.0, 2.0, 0.5, 40.0, 15.0)
 PAIR = C.TwoGateH(0.7, FAST, SLOW)
 H = {"ih_vhalf": -62.0, "ih_slope": 7.0, "ih_two_gate": PAIR}
 M = {"ais_m_density": 1.5, "node_m_density": 0.3}
 ALL = (True,) * 6
+GIVEN = ("EPSGpair", 5.0, 5.2, 60.0, 20.0, synaptic.SynParams(t_end=20.0))
 
 
 def stimulus(name, start=5.0, stop=5.2, amp=60.0):
@@ -94,16 +102,13 @@ def test_multis_slow_gate_is_the_last_block(extra):
     np.testing.assert_array_equal(x[-n:], x[6 * n : 7 * n])
     np.testing.assert_array_equal(x[-n:], C.ainf(x[:n], 62.0, 1 / 7.0))
     args = ("none", None, 1, ALL, mem, mem.morph)
-    assert np.abs(multi._rhs(0.0, x, *args)).max() < 1e-9
+    assert np.abs(multi_rates(0.0, x, *args)).max() < 1e-9
     assert multi.jac_sparsity(mem.morph, mem).shape == (x.size, x.size)
     # away from it: the mixed open fraction, and each gate's own rate
     rng = np.random.default_rng(1)
     x = np.r_[rng.uniform(-90, 0, n), rng.random((blocks - 1) * n)]
     a, b = x[6 * n : 7 * n], x[-n:]
-    d = multi._rhs(0.0, x, *args)
-    np.testing.assert_array_equal(
-        multi._dv(0.0, x, "none", None, 1, mem, mem.morph), d[:n]
-    )
+    d = multi_rates(0.0, x, *args)
     q, inf = mem.ih_rate, C.ainf(x[:n], 62.0, 1 / 7.0)
     for rate, gate, tau in (
         (d[6 * n : 7 * n], a, FAST),
@@ -117,10 +122,10 @@ def test_multis_slow_gate_is_the_last_block(extra):
     one = dataclasses.replace(one, vlk=mem.vlk)
     mixed = x[:-n].copy()
     mixed[6 * n : 7 * n] = 0.7 * a + 0.3 * b
-    want = multi._dv(0.0, mixed, "none", None, 1, one, one.morph)
+    want = multi_rates(0.0, mixed, "none", None, 1, ALL, one)[:n]
     np.testing.assert_allclose(d[:n], want, rtol=1e-9, atol=1e-9)
     # without h in the model both gates are frozen
-    frozen = multi._rhs(0.0, x, "none", None, 1, (1, 1, 1, 1, 1, 0), mem)
+    frozen = multi_rates(0.0, x, "none", None, 1, (1, 1, 1, 1, 1, 0), mem)
     assert not frozen[-n:].any() and not frozen[6 * n : 7 * n].any()
 
 
@@ -139,7 +144,7 @@ def test_rest_is_one_gates():
             assert getattr(P, f.name) == getattr(Q, f.name), f.name
         x = two.initial_state(P)
         assert x.size == 13 and x[-1] == x[-2] == x[9] == x[10]
-        assert np.abs(two._rhs(0.0, x, P, "none", None)).max() < 1e-12
+        assert np.abs(two_rates(0.0, x, P, "none", None)).max() < 1e-12
 
 
 def test_equal_gates_are_open_as_one_to_the_last_bit():
@@ -153,6 +158,22 @@ def test_not_rebalanced_both_gates_start_at_msoaxon_ms_literal():
     mem = multi.membrane(-68.0, ih_two_gate=PAIR)
     x = multi.initial_state(mem.morph, mem, -68.0)
     assert set(x[-45:]) == set(x[6 * 45 : 7 * 45]) == {0.22}
+
+
+@pytest.mark.old_modes
+def test_dv_is_rhs_voltage_block_with_the_slow_gate():
+    rng, s = np.random.default_rng(1), stimulus("EPSGpair")
+    for mem in (membrane(), membrane(**M)):
+        n = mem.morph.n
+        x = np.r_[rng.uniform(-90, 0, n), rng.random((mem.blocks - 1) * n)]
+        d = multi._rhs(0.0, x, "none", None, 1, ALL, mem, mem.morph)
+        dv = multi._dv(0.0, x, "none", None, 1, mem, mem.morph)
+        np.testing.assert_array_equal(dv, d[:n])
+    for extra in TWO.values():
+        P = two.get_params(-68.0, 3, 1, "active-full", **H, **extra)
+        x = np.r_[-60.0, -59.0, rng.random(two.initial_state(P).size - 2)]
+        d = two._rhs(5.1, x, P, "EPSGpair", s)
+        assert two._dv(5.1, x, P, "EPSGpair", s) == list(d[:2])
 
 
 TWO = {"": {}, "M": {"gM1": 20.0}, "KHT2": {"gKHT2": 50.0}}
@@ -176,11 +197,10 @@ def test_twos_slow_gates_come_last(extra):
     rng, s = np.random.default_rng(2), stimulus("EPSGpair")
     for v1, v2 in ((-60.0, -59.0), (-90.0, -20.0)):
         x = np.r_[v1, v2, rng.random(n)]
-        d = np.array(two._rhs(5.1, x, P, "EPSGpair", s))
-        assert two._dv(5.1, x, P, "EPSGpair", s) == list(d[:2])
+        d = two_rates(5.1, x, P, "EPSGpair", s)
         mixed = x[:n].copy()
         mixed[9:11] = 0.7 * x[9:11] + 0.3 * x[-2:]
-        want = np.array(two._rhs(5.1, mixed, Q, "EPSGpair", s))
+        want = two_rates(5.1, mixed, Q, "EPSGpair", s)
         keep = np.r_[0:9, 11:n]
         np.testing.assert_allclose(d[keep], want[keep], rtol=1e-11)
         V = x[:2]
@@ -195,7 +215,7 @@ def test_twos_slow_gates_come_last(extra):
 @needs_ext
 @pytest.mark.parametrize("model_type", ["active-full", "active-KLT"])
 @pytest.mark.parametrize("extra", ["", "M", "dendrites", "30 C, slowed"])
-def test_rust_multi_matches_numpy(extra, model_type):
+def test_multis_rates_are_the_references(extra, model_type):
     kw = {
         "": {},
         "M": M,
@@ -207,25 +227,27 @@ def test_rust_multi_matches_numpy(extra, model_type):
     active = tuple(bool(g) for g in multi.ACTIVE_GATES[model_type])
     args = ("EPSGpair", stimulus("EPSGpair"), 1, active, mem, mem.morph)
     rust = _fast._build(*args)
+    reference = multi_reference(GIVEN, mem, model_type)
     rng = np.random.default_rng(3)
     for t in (1.0, 5.1):
         V = rng.uniform(-110, 30, n)
         V[:2] = -60.0, -59.0
         x = np.r_[V, rng.random((mem.blocks - 1) * n)]
-        want = multi._rhs(t, x, *args)
+        want = reference(t, x)
         np.testing.assert_allclose(rust(t, x), want, rtol=1e-11, atol=1e-13)
 
 
 @needs_ext
 @pytest.mark.parametrize("extra", sorted(TWO))
-def test_rust_two_matches_numpy(extra):
+def test_twos_rates_are_the_references(extra):
     P = two.get_params(-58.0, 3, 1, "active-full", **H, **TWO[extra])
     s = stimulus("EPSGpair")
     rust = _fast._build_two("EPSGpair", s, P)
+    reference = two_reference(GIVEN, P)
     rng, n = np.random.default_rng(4), two.initial_state(P).size
     for v1, v2 in ((-60.0, -59.0), (-59.0, -60.0), (-90.0, 10.0)):
         x = np.r_[v1, v2, rng.random(n - 2)]
-        want = two._rhs(5.1, x, P, "EPSGpair", s)
+        want = reference(5.1, x)
         np.testing.assert_allclose(rust(5.1, x), want, rtol=1e-11, atol=1e-13)
 
 
@@ -238,9 +260,6 @@ RUNS = {
 }
 
 
-MODES = ("exact", "fast", "native") if _fast.available() else ("exact",)
-
-
 COLUMNS = {
     "multi": 8 * 45,
     "multi, M": 9 * 45,
@@ -250,42 +269,33 @@ COLUMNS = {
 }
 
 
-def run(name, stim, mode, **kw):
-    """A run of RUNS[name] from -60 mV, a removable point, and its V."""
+def run(name, stim, *, by_reference=False, **kw):
+    """A run of RUNS[name] from -60 mV, a removable point.
+
+    by_reference: by tests/reference, else by msoaxon.
+    """
     model, settings = RUNS[name]
     ev = (synaptic.Event(5.0, 1, 60.0), synaptic.Event(5.2, 3, 20.0))
     syn = synaptic.SynParams(t_end=12.0, events=ev)
     amp = {"EPSGpair": 70.0, "Events": 1.0, "step": -2000.0}[stim]
-    args = (stim, 5.0, 5.2 if stim == "EPSGpair" else 11.0, amp, 3)
+    args = (stim, 5.0, 5.2 if stim == "EPSGpair" else 11.0, amp, 12.0)
+    go = against_reference.run if by_reference else msoaxon.run
     if model == "two":
-        kw = {**H, **settings, **kw}
-        return two.two_cpt(*args, "active-full", 12.0, -60.0, 1, syn=syn,
-                           mode=mode, **kw)  # fmt: skip
+        return go(Two(-60.0, params={**H, **settings, **kw}), *args, syn=syn)
     knobs = {**settings["mem"], **kw}
-    if "morph" in knobs:
-        knobs["morph"] = multi.with_dendrites()
-    mem = membrane(-60.0, **knobs)
-    return multi.mso_axon(*args, "active-full", 12.0, -60.0, 1, syn=syn,
-                          mem=mem, mode=mode)  # fmt: skip
+    morph = multi.with_dendrites() if knobs.pop("morph", None) else None
+    knobs = {**H, "rebalance_rest": True, **knobs}
+    return go(Multi(-60.0, morph=morph, membrane=knobs), *args, syn=syn)
 
 
 @needs_ext
 @pytest.mark.parametrize("stim", ["EPSGpair", "Events", "step"])
 @pytest.mark.parametrize("name", sorted(RUNS))
-def test_the_three_modes_agree(name, stim):
-    out = {m: run(name, stim, m) for m in ("exact", "fast", "native")}
-    assert {y.shape[1] for _, y in out.values()} == {COLUMNS[name]}
-    grid, (t, y) = np.linspace(0, 12, 400), out["exact"]
+def test_a_run_matches_the_reference(name, stim):
+    got, want = run(name, stim), run(name, stim, by_reference=True)
+    assert got[1].shape[1] == want[1].shape[1] == COLUMNS[name]
     k = 1 if name.startswith("two") else 2
-    for mode in ("fast", "native"):
-        for col in (0, k):
-            # the golden traces' tolerance
-            np.testing.assert_allclose(
-                np.interp(grid, out[mode][0], out[mode][1][:, col]),
-                np.interp(grid, t, y[:, col]),
-                rtol=1e-4,
-                atol=5e-3,
-            )
+    assert_same_run(got, want, (0, k), np.linspace(0, 12, 400))
 
 
 @pytest.mark.parametrize("name", ["multi", "two"])
@@ -296,7 +306,7 @@ def test_two_equal_gates_are_one_gate(name):
     soma = []
     for share in (0.2, 0.9):
         pair = C.TwoGateH(share, FAST, FAST)
-        t, y = run(name, "step", "exact", ih_two_gate=pair)
+        t, y = run(name, "step", ih_two_gate=pair)
         np.testing.assert_allclose(y[:, a], y[:, -n:], atol=1e-7)
         soma.append(np.interp(grid, t, y[:, 0]))
     np.testing.assert_allclose(*soma, atol=1e-4)
@@ -309,18 +319,13 @@ def test_cells_that_differ_in_one_number_share_no_cache(fresh_quiet_cache):
     text = _dispatch.describe("multi", 3, -68.0, mem=membrane())
     assert "TwoGateH(fast_share=0.7" in text
     for name in ("multi", "two"):
-        for mode in MODES:
-            _solve.clear_quiet_cache()
-            want = run(name, "EPSGpair", mode, ih_two_gate=other)
-            _solve.clear_quiet_cache()
-            run(name, "EPSGpair", mode)
-            got = run(name, "EPSGpair", mode, ih_two_gate=other)
-            assert _solve.quiet_cache_len() == 2
-            # scipy's solver does not repeat itself to the bit on an Intel Mac:
-            # in Apple's Accelerate the norm of a vector depends in its last
-            # digit on where the vector lies in memory. The Rust solver does
-            if mode == "native":
-                np.testing.assert_array_equal(got[1], want[1])
+        _solve.clear_quiet_cache()
+        want = run(name, "EPSGpair", ih_two_gate=other)
+        _solve.clear_quiet_cache()
+        run(name, "EPSGpair")
+        got = run(name, "EPSGpair", ih_two_gate=other)
+        assert _solve.quiet_cache_len() == 2
+        np.testing.assert_array_equal(got[1], want[1])
 
 
 @needs_ext
@@ -430,26 +435,17 @@ def test_tau_keeps_its_digits_in_the_whole_accepted_range():
     assert taken > 100
 
 
-@pytest.mark.parametrize("mode", ["exact", "fast", "native"])
-def test_a_term_that_is_off_stays_off_outside_the_checked_range(mode):
+def test_a_term_that_is_off_stays_off_outside_the_checked_range():
     """b = 0 times exp(712) at -256 mV was nan, and stopped such a run."""
-    if mode != "exact" and not _fast.available():
-        pytest.skip("needs the msoaxon-core extension")
     tau = C.HTau(1e4, 1.0, -200.0, 20.0, 0.0, 100.0, 0.5)
     assert C.tau_ih(-256.0, 1.0, tau) == pytest.approx(2757.97, abs=0.01)
-    times, v = [], []
+    v = []
     for t in (tau, tau._replace(v_b=0.0)):
         args = ("step", 1.0, 3.0, -17000.0, 3, "active-full", 4.0, -68.0, 1)
-        out = two.two_cpt(*args, ih_two_gate=C.TwoGateH(0.5, t, t), mode=mode)
-        times.append(out[0])
+        out = two.two_cpt(*args, ih_two_gate=C.TwoGateH(0.5, t, t))
         v.append(out[1][:, 0])
     assert v[0].min() < -256.0
-    if mode == "native":
-        np.testing.assert_allclose(v[0], v[1], rtol=1e-9)
-    else:  # equal runs can take other steps on an Intel Mac (5e-4 mV apart)
-        grid = np.linspace(0.0, 4.0, 401)
-        on_grid = [np.interp(grid, *x) for x in zip(times, v, strict=True)]
-        np.testing.assert_allclose(*on_grid, atol=0.005, rtol=0)
+    np.testing.assert_allclose(v[0], v[1], rtol=1e-9)
 
 
 @pytest.mark.filterwarnings("error")

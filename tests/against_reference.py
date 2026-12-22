@@ -41,22 +41,28 @@ def run(
     syn=None,
     input_node2=None,
     max_step=None,
+    above=None,
+    mem=None,
 ):
-    """As msoaxon.run, by the reference and scipy's solver: (t, x)."""
+    """As msoaxon.run, by the reference and scipy's solver: (t, x).
+
+    above is stop_on_spike [mV], at the cell's node; mem is mso_axon's.
+    """
     syn = syn or SynParams(t_end=t_end)
     model, v0, node, kw = models._args(cell)
     given = (stim, start, stop, amp, t_end, syn)
     if model == "two":
         knobs = dict(cell.params or ())
         P = two.get_params(v0, node, input_node, cell.model_type, **knobs)
-        rhs = Two(P, Input(*given))
-        x0, step = rhs.start(), 0.1
+        rhs = two_reference(given, P)
+        x0, step, axon = rhs.start(), 0.1, 1
     else:
-        mem = kw.get("mem") or multi.membrane(v0, morph=cell.morph)
-        sites = input_node - 1, (input_node2 or 1) - 1
-        rhs = Multi(mem, Input(*given, *sites), cell.model_type)
-        x0, step = rhs.start(v0), 0.1 * t_end
-    return solve.run(rhs, x0, max_step or step, cell.tol)
+        mem = mem or kw.get("mem") or multi.membrane(v0, morph=cell.morph)
+        sites = input_node, input_node2
+        rhs = multi_reference(given, mem, cell.model_type, *sites)
+        x0, step, axon = rhs.start(v0), 0.1 * t_end, node - 1
+    at = None if above is None else (axon, above)
+    return solve.run(rhs, x0, max_step or step, cell.tol, at)
 
 
 def _quiet(stim_type, s):
@@ -78,3 +84,10 @@ def two_rates(t, x, params, stim_type, s):
     """The crate's dx/dt of the two-compartment model at one state."""
     rhs = _fast._build_two(stim_type, _quiet(stim_type, s), params)
     return rhs(t, np.asarray(x, float))
+
+
+def assert_same_run(got, want, columns, times):
+    """Two runs (t, x) agree at the golden traces' tolerance (test_golden)."""
+    for c in columns:
+        a, b = (np.interp(times, t, x[:, c]) for t, x in (got, want))
+        np.testing.assert_allclose(a, b, rtol=1e-4, atol=5e-3)

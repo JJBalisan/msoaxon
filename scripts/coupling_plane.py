@@ -26,16 +26,14 @@ lie closest to the 45-compartment values (relative distance).
 """
 
 import argparse
-import contextlib
 import json
 import math
 import os
 import pathlib
-from collections.abc import Iterator
 from typing import Any
 
 import msoaxon
-from msoaxon import _bisect, _dispatch, _fast, coincidence, constants, synaptic
+from msoaxon import _bisect, _dispatch, coincidence, constants, synaptic
 
 MARGIN = 0.03  # inputs this far above the coincident threshold (Myoga: ~3%)
 # the 45-compartment model, 10 mV criterion, model EPSG (PYTHON.md, "Comparison
@@ -199,31 +197,6 @@ def locate(
     return best, best_d
 
 
-@contextlib.contextmanager
-def solver_mode(mode: str | None) -> Iterator[None]:
-    """Sets MSOAXON_MODE to mode inside the block; None leaves it as it is.
-
-    The new API takes no mode, so a task carries its own and runs its
-    searches under it.
-
-    Args:
-        mode: The solver mode, or None.
-
-    Yields:
-        Nothing.
-    """
-    old = os.environ.get(_fast.MODE_ENV)
-    if mode is not None:
-        os.environ[_fast.MODE_ENV] = mode
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop(_fast.MODE_ENV, None)
-        else:
-            os.environ[_fast.MODE_ENV] = old
-
-
 def make_cell(c12: float, c21: float, **params: Any) -> msoaxon.Two:
     """Returns the TwoCpt.m cell (node NODE, -68 mV) at one coupling.
 
@@ -274,7 +247,7 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
     """Measures the threshold and the window of one coupling configuration.
 
     Args:
-        task: (couple12, couple21, mode, ceiling, rel_tol, delay_tol).
+        task: (couple12, couple21, ceiling, rel_tol, delay_tol).
 
     Returns:
         dict(couple12, couple21, status, threshold, window_us,
@@ -287,15 +260,7 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         input still spikes at the search's largest delay, so no window).
         Values that were not found are nan (threshold: inf for "silent").
     """
-    c12, c21, mode, ceiling, rel_tol, delay_tol = task
-    with solver_mode(mode):
-        return _measure(c12, c21, ceiling, rel_tol, delay_tol)
-
-
-def _measure(
-    c12: float, c21: float, ceiling: float, rel_tol: float, delay_tol: float
-) -> dict[str, Any]:
-    """measure_point's searches, in the mode already set."""
+    c12, c21, ceiling, rel_tol, delay_tol = task
     cell = make_cell(c12, c21)
     out = {
         "couple12": c12,
@@ -332,7 +297,6 @@ def _measure(
 
 def sweep(
     points: list[tuple[float, float]],
-    mode: str | None,
     ceiling: float,
     rel_tol: float,
     delay_tol: float,
@@ -342,7 +306,6 @@ def sweep(
 
     Args:
         points: The (couple12, couple21) points.
-        mode: The model mode for the searches, or None.
         ceiling: The largest EPSG amplitude tried [nS].
         rel_tol: The relative tolerance of the thresholds.
         delay_tol: The tolerance of the window's edge [ms].
@@ -351,9 +314,7 @@ def sweep(
     Returns:
         measure_point()'s dict for each point.
     """
-    tasks = [
-        (c12, c21, mode, ceiling, rel_tol, delay_tol) for c12, c21 in points
-    ]
+    tasks = [(c12, c21, ceiling, rel_tol, delay_tol) for c12, c21 in points]
     return msoaxon.map_tasks(measure_point, tasks, executor=pool)
 
 
@@ -590,12 +551,6 @@ def main() -> None:
         f"it is silent (default {DEFAULT_CEILING:.0f}; --quick "
         f"{QUICK_CEILING:.0f})",
     )
-    ap.add_argument(
-        "--mode",
-        choices=("exact", "fast", "native"),
-        help="model mode, as in the other scripts (default: MSOAXON_MODE, "
-        "else the library's)",
-    )
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument(
         "--quick",
@@ -627,7 +582,7 @@ def main() -> None:
     points = grid(step)
     points += [c for c in names.values() if c not in points]
     with msoaxon.process_pool(a.workers) as pool:
-        results = sweep(points, a.mode, ceiling, rel_tol, delay_tol, pool)
+        results = sweep(points, ceiling, rel_tol, delay_tol, pool)
     by_coords = {v: k for k, v in names.items()}
     for p in results:
         p["label"] = by_coords.get((p["couple12"], p["couple21"]), "")
@@ -672,7 +627,6 @@ def main() -> None:
         out / "coupling_plane.png",
         data=_clean(
             {
-                "mode_requested": _fast.requested(a.mode),
                 "quick": a.quick,
                 "margin": MARGIN,
                 "step": step,
@@ -695,4 +649,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # native mode, whatever the shell has set; the worker processes inherit it
+    os.environ.pop("MSOAXON_MODE", None)
     main()
