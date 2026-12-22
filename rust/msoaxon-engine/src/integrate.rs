@@ -40,7 +40,7 @@ use diffsol::{
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
 use crate::consts::{SETTLED_BELOW, SETTLED_FRACTION, SPIKE_TEST_FRACTION};
-use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs};
+use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs, StepBound};
 use crate::searches::{self, SearchError};
 use crate::segments;
 use crate::two::TwoCptRhs;
@@ -77,6 +77,11 @@ pub trait Model: Clone + Send + 'static {
     fn hold_events(&mut self, n: usize) -> Result<(), CoreError>;
     /// Sets an "Events" run's event table.
     fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError>;
+    /// The bounds the stimulus puts on the steps of the segment [t0, t1]
+    /// (deep review B1); none by default.
+    fn step_bound(&self, _t0: f64, _t1: f64) -> StepBound {
+        StepBound::NONE
+    }
 }
 
 impl Model for MultiRhs {
@@ -111,6 +116,9 @@ impl Model for MultiRhs {
     }
     fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
         MultiRhs::set_events(self, table)
+    }
+    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        MultiRhs::step_bound(self, t0, t1)
     }
 }
 
@@ -148,6 +156,9 @@ impl Model for TwoCptRhs {
     }
     fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
         TwoCptRhs::set_events(self, table)
+    }
+    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        TwoCptRhs::step_bound(self, t0, t1)
     }
 }
 
@@ -962,6 +973,12 @@ impl<R: Model> Integrator<R> {
     /// still be longer the stop time is moved to one `max_step` ahead; the
     /// tolerances are never touched.
     ///
+    /// The stimulus bounds the steps too ([`Model::step_bound`], deep review
+    /// B1): while a sine is on, `max_step` is at most a quarter of its period,
+    /// and where an EPSG or an event starts at t0 the first step ends at most
+    /// half way to its peak. From rest at the onset, the step diffsol chose
+    /// could otherwise pass the whole input unseen at a tight tolerance.
+    ///
     /// Where t1 is too close for diffsol to step to (two breakpoints that
     /// nearly coincide, or the rest after a hop), one Euler step ends the
     /// run (`Eqn::short_step`). A `max_step` that short is an error. So
@@ -996,7 +1013,13 @@ impl<R: Model> Integrator<R> {
         self.problem.t0 = t0;
         self.problem.eqn.events = *events;
         let problem = &self.problem;
-        let cap = (max_step.is_finite() && max_step > 0.0).then_some(max_step);
+        // the stimulus's own bounds (deep review B1): a sine's on every step,
+        // an onset's on the first
+        let bound = problem.eqn.rhs.step_bound(t0, t1);
+        let cap = [max_step, bound.within]
+            .into_iter()
+            .filter(|c| c.is_finite() && *c > 0.0)
+            .reduce(f64::min);
 
         let mut out = Run {
             t: vec![t0],
@@ -1035,7 +1058,14 @@ impl<R: Model> Integrator<R> {
         // can return a step longer than a small cap, so the first stop
         // follows the step it chose
         let mut stop = next_stop(solver.state().h, t0);
-        if !arm(&mut solver, stop)? {
+        // from rest at an onset, that step can pass a whole short input
+        // unseen (deep review B1); where diffsol cannot step that short,
+        // the bound is left out
+        let first = t0 + bound.first;
+        let early = solver.state().h > bound.first && first < stop && arm(&mut solver, first)?;
+        if early {
+            stop = first;
+        } else if !arm(&mut solver, stop)? {
             return self.end_short(out, stop, t1);
         }
         // the vector the output rows are copied out of (diffsol's vectors
