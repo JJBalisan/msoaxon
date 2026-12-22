@@ -247,8 +247,11 @@ def soma_impedance(
     t0 = START + settle
     t_end = t0 + cycles * period
     run_kw: dict[str, Any] = {"max_step": period / STEPS_PER_CYCLE, **kw}
-    g = _times(f, settle, cycles)
-    phase = 2 * np.pi * f * (g - START) / 1000.0
+
+    def grid() -> tuple[np.ndarray, np.ndarray]:
+        """Returns the analysis times and the sine's phase at them."""
+        g = _times(f, settle, cycles)
+        return g, 2 * np.pi * f * (g - START) / 1000.0
 
     def fitted(current_amp: float) -> complex:
         """Returns the response's fundamental to a sine of this amp."""
@@ -262,10 +265,12 @@ def soma_impedance(
             input_node=1,
             syn=synaptic.SynParams(t_end=t_end, f=f),
         )
+        g, phase = grid()
         return _fundamental(phase, np.interp(g, t, x[:, 0]))
 
-    current = amp * np.maximum(np.sin(phase), 0.0)
     response = fitted(amp)
+    phase = grid()[1]
+    current = amp * np.maximum(np.sin(phase), 0.0)
     if amp < IMPEDANCE_TRUSTED_AMP:
         # the default membrane drifts, and the fit takes some of that for
         # the sine's: judge the response by what the sine adds to it
