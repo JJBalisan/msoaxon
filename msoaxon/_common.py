@@ -42,6 +42,18 @@ class NotAtRestWarning(UserWarning):
     """
 
 
+class StimulusWarning(UserWarning):
+    """A stimulus gives no input, or another input than its arguments say.
+
+    MATLAB's quirks, kept for the published results (docs/validation.md,
+    "Quirks kept on purpose"): the 45-compartment model cuts an EPSG off at
+    stop and applies a ramp only after 5 ms, two_cpt's ramp2 rises from
+    5 ms whatever start is, and a sine of f = 0 is 0 throughout. Each run
+    that meets one issues this, its text fixed by the arguments (not the
+    amplitude), so a search or sweep shows it once.
+    """
+
+
 class ShortInputWarning(UserWarning):
     """A synaptic input ends early because SynParams' t_end was left out.
 
@@ -398,6 +410,120 @@ def not_at_rest(v0: float, paste: str) -> str:
         'silence this with warnings.simplefilter("ignore", '
         "msoaxon.NotAtRestWarning))."
     )
+
+
+# the share of an EPSG's conductance that a cut may remove before it warns
+EPSG_CUT = 0.01
+
+
+def epsg_after(t: float, tau: tuple[float, float]) -> float:
+    """Returns the share of a unitary EPSG's conductance after time t.
+
+    Its time integral from t on, over the whole: (decay e^(-t/decay) -
+    rise e^(-t/rise)) / (decay - rise) for the difference of exponentials
+    (synaptic.epsg_unitary).
+
+    Args:
+        t: Time since onset [ms], >= 0.
+        tau: The (rise, decay) time constants [ms].
+    """
+    rise, decay = tau
+    return float(
+        (decay * np.exp(-t / decay) - rise * np.exp(-t / rise)) / (decay - rise)
+    )
+
+
+def _epsg_keeps(tau: tuple[float, float]) -> float:
+    """Returns the time [ms] after which an EPSG has EPSG_CUT of it left."""
+    lo, hi = 0.0, 1.0
+    while epsg_after(hi, tau) > EPSG_CUT:
+        lo, hi = hi, 2 * hi
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if epsg_after(mid, tau) > EPSG_CUT else (lo, mid)
+    return hi
+
+
+def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
+    model: str,
+    stim_type: str,
+    start: float,
+    stop: float,
+    syn: synaptic.SynParams,
+) -> str | None:
+    """Returns StimulusWarning's text for a run, or None if none is due.
+
+    Args:
+        model: "multi" or "two".
+        stim_type: The stimulus name.
+        start: Stimulus start [ms].
+        stop: Stimulus stop [ms].
+        syn: The run's SynParams (f, epsg_tau).
+    """
+    rise = _solve.RAMP_RISE
+    if stim_type == "sine" and syn.f == 0:
+        return (
+            "a sine of f = 0 gives no input: its wave, sin(2 pi f (t - "
+            "start)), is 0 throughout. Give SynParams(f=...) in Hz."
+        )
+    if model == "multi" and stim_type == "EPSG":
+        if stop <= start:
+            return (
+                f"the EPSG gives no input: the 45-compartment model (as "
+                f"msoAxon.m) cuts it off at stop, and stop={stop:g} is not "
+                f"after start={start:g} ms. For one whole EPSG pass a stop "
+                f"at least {_epsg_keeps(syn.epsg_tau):.2g} ms after start "
+                f"(two_cpt ignores stop)."
+            )
+        cut = epsg_after(stop - start, syn.epsg_tau)
+        if cut > EPSG_CUT:
+            return (
+                f"the EPSG is cut off {stop - start:g} ms after its onset: "
+                f"the 45-compartment model (as msoAxon.m) ends it at stop, "
+                f"which removes {cut:.1%} of its conductance. A stop at "
+                f"least {_epsg_keeps(syn.epsg_tau):.2g} ms after start "
+                f"keeps 99% (two_cpt ignores stop)."
+            )
+    if model == "multi" and stim_type == "ramp" and start < rise:
+        if stop <= rise:
+            return (
+                f"the ramp gives no input: the 45-compartment model (as "
+                f"msoAxon.m) applies a ramp only after t = {rise:g} ms, and "
+                f"this one ends at stop={stop:g} ms. Start it at {rise:g} ms "
+                f"or later."
+            )
+        return (
+            f"the ramp from start={start:g} ms is off until t = {rise:g} ms "
+            f"in the 45-compartment model (as msoAxon.m), and there jumps "
+            f"on to {(rise - start) / (stop - start):.0%} of I. Start it at "
+            f"{rise:g} ms or later for a ramp from 0."
+        )
+    if model == "two" and stim_type == "ramp2" and start != rise:
+        return (
+            f"two_cpt's ramp2 rises from t = {rise:g} ms whatever start is "
+            f"(as TwoCptODE.m), at I/(stop - start): this one, given "
+            f"start={start:g} ms, reaches I at {rise + stop - start:g} ms. "
+            f"Pass start={rise:g} for the ramp it gives."
+        )
+    return None
+
+
+def warn_stimulus(
+    model: str,
+    stim_type: str,
+    start: float,
+    stop: float,
+    syn: synaptic.SynParams,
+) -> None:
+    """Issues StimulusWarning if the run's input is not what it says.
+
+    See stimulus_quirk. Like warn_short_input: at the first caller outside
+    msoaxon, its text fixed by the arguments, and from a pool task once in
+    the parent (warn_deferred).
+    """
+    message = stimulus_quirk(model, stim_type, start, stop, syn)
+    if message is not None:
+        warn_deferred(message, StimulusWarning)
 
 
 def warn_short_input(

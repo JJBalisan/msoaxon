@@ -6,8 +6,9 @@ re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
-for a 45-compartment cell started away from its rest (silence any with
-warnings.simplefilter("ignore", msoaxon.<name>)).
+for a 45-compartment cell started away from its rest, and StimulusWarning, for
+a stimulus that gives no input or another than its arguments say (silence any
+with warnings.simplefilter("ignore", msoaxon.<name>)).
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
@@ -22,7 +23,11 @@ from msoaxon import _removed
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
-from msoaxon._common import NotAtRestWarning, ShortInputWarning
+from msoaxon._common import (
+    NotAtRestWarning,
+    ShortInputWarning,
+    StimulusWarning,
+)
 from msoaxon._dispatch import run
 from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._version import __version__
@@ -39,6 +44,7 @@ __all__ = [
     "NotAtRestWarning",
     "ShortInputWarning",
     "Spike",
+    "StimulusWarning",
     "SynParams",
     "Two",
     "UnstableRestWarning",

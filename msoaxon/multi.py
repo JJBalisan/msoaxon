@@ -2010,7 +2010,10 @@ def mso_axon(
 
             - step, sine: current [pA] on from start to stop (step always
               into the soma);
-            - ramp: rises from 0 at start to I [pA] at stop, then off;
+            - ramp: rises from 0 at start to I [pA] at stop, then off,
+              and only after t = 5 ms (msoAxon.m's hardcoded 5): one that
+              starts earlier is off until 5 ms and then jumps on, and one
+              that ends by 5 ms gives no input (StimulusWarning);
             - ramp2: rises with slope I/(stop - start) from start, then
               holds at I [pA] (a negative I falls to I and holds there);
             - EPSG: peak conductance [nS] of the unitary EPSG waveform,
@@ -2083,6 +2086,10 @@ def mso_axon(
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        msoaxon.StimulusWarning: If the stimulus gives no input or another
+            one than its arguments say: an EPSG cut off by a stop that
+            removes more than 1% of it, a ramp that starts before 5 ms, a
+            sine of f = 0.
         msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
             other than -68 mV and a mem that is not rebalanced
             (starts_at_rest): the cell is then not at rest at v0.
@@ -2125,6 +2132,7 @@ def mso_axon(
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
     _common.warn_short_input(stim_type, stop, t_end, syn)
+    _common.warn_stimulus("multi", stim_type, start, stop, syn)
     # frame 1 is no_mode's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):

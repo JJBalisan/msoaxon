@@ -18,6 +18,7 @@ _OURS = (
     _common.UnstableRestWarning,
     _common.ShortInputWarning,
     _common.NotAtRestWarning,
+    _common.StimulusWarning,
 )
 
 # every module whose functions run in pool workers
@@ -178,8 +179,9 @@ class _Deferred:
     """A pool task's function that notes msoaxon's warnings, not issues them.
 
     Those that _common.warn_deferred issues (ShortInputWarning,
-    NotAtRestWarning): a worker would issue them once per process, at a
-    line of the pool's own code and out of reach of the parent's filters.
+    NotAtRestWarning, StimulusWarning): a worker would issue them once per
+    process, at a line of the pool's own code and out of reach of the
+    parent's filters.
 
     Attributes:
         fn: The function to apply.

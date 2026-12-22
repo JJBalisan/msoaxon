@@ -1598,6 +1598,9 @@ def two_cpt(
             results can differ by tens of mV between computers.
         ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        StimulusWarning: If the stimulus gives no input or another one
+            than its arguments say: a ramp2 whose start is not 5 ms, as it
+            rises from 5 ms whatever start is, or a sine of f = 0.
     """
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
@@ -1654,6 +1657,7 @@ def two_cpt(
         ih_axon_curve=ih_axon_curve,
     )
     _common.warn_short_input(stim_type, stop, t_end, syn)
+    _common.warn_stimulus("two", stim_type, start, stop, syn)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

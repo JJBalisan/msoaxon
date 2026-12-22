@@ -144,6 +144,17 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   input compartment's area while the other stimuli use the soma's.
 - `TwoCptODE.m` starts `ramp2` at t = 5 whatever `start` is; `msoAxon.m` starts
   it at `start`.
+- `msoAxon.m` cuts an `EPSG` off at `stop` (`TwoCpt.m` ignores `stop`), so
+  `stop <= start` gives no input in the 45-compartment model, and a stop soon
+  after the onset only part of the EPSG.
+- A `sine` of frequency 0 is 0 throughout, in both models.
+
+The runs that meet one of these stimulus quirks issue `msoaxon.StimulusWarning`
+(a 45-compartment ramp that starts before 5 ms, a 2-CPT `ramp2` whose start is
+not 5, an EPSG cut off by a stop that removes more than 1% of its conductance,
+which with the default kinetics is any stop less than 0.97 ms after the onset,
+and a sine of `f = 0`). Its text depends on the arguments only, so a search or
+a sweep shows it once. The results stay as above.
 - `TwoCpt.m` has calibrated axonal Na (`gNa2`) only for nodes 3 (119) and 5
   (25.5). Every other node gets the placeholder 140, so 2-CPT runs at those
   nodes use an uncalibrated value. `two_cpt(..., gNa2=...)`
