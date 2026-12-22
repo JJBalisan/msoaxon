@@ -120,6 +120,16 @@ def test_events_do_not_use_input_node2(name, no_runs):
         SITED[name](MULTI, input_node2=999, events=PAIR)
 
 
+@pytest.mark.parametrize("name", EVENTS)
+def test_events_do_not_use_input_node_either(name, no_runs):
+    """Option (A) of #323 part 5: the sites are for calls without events.
+
+    But for a Relative criterion's spike: see the next tests.
+    """
+    with pytest.raises(ValueError, match="input_node=2.*events"):
+        SITED[name](MULTI, input_node=2, events=PAIR)
+
+
 @pytest.mark.parametrize("name", EVENTS[2:])
 def test_window_and_probability_measure_no_reference_at_the_site(name, no_runs):
     """With events their Relative criterion uses the one-site pair."""

@@ -274,6 +274,7 @@ def _check_site(
     *,
     events: synaptic.EventsLike | None = None,
     criterion: Criterion = FACTOR,
+    input_node: int = 1,
 ) -> None:
     """Rejects a stimulus no delay applies to, or a site it ignores (#281).
 
@@ -291,6 +292,9 @@ def _check_site(
         events: The call's.
         criterion: The call's, if it measures a Relative one's spike at
             this site.
+        input_node: The call's. With events it is refused as input_node2
+            is, but for the default 1, which cannot be told from it
+            (#323).
 
     Raises:
         ValueError: If stim is given with dt_inh or inh, is not a pair
@@ -308,6 +312,11 @@ def _check_site(
         if input_node2 is not None:
             raise ValueError(
                 f"input_node2={input_node2} does not apply with events, which "
+                "bring their own compartments"
+            )
+        if input_node != 1:
+            raise ValueError(
+                f"input_node={input_node} does not apply with events, which "
                 "bring their own compartments"
             )
     elif stim not in ("EPSGpair", "EPSGbilateral"):
@@ -350,7 +359,13 @@ def _threshold(
     _bisect.check_positive("guess", guess)
     _checks.check_finite(delay=delay)
     _checks.check_finite_or_inf(ceiling=ceiling)
-    _check_site(stim, input_node2, events=events, criterion=criterion)
+    _check_site(
+        stim,
+        input_node2,
+        events=events,
+        criterion=criterion,
+        input_node=input_node,
+    )
     source = _source(events)
     _check_source(source)
     _check_delay(source, delay)
@@ -576,7 +591,13 @@ def _threshold_curve(
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("delays", delays)
-    _check_site(stim, input_node2, events=events, criterion=criterion)
+    _check_site(
+        stim,
+        input_node2,
+        events=events,
+        criterion=criterion,
+        input_node=input_node,
+    )
     source = _source(events)
     _check_source(source)
     for d in delays:
@@ -663,7 +684,9 @@ def _window(
     _bisect.check_positive("margin", margin)
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
-    _check_site(stim, input_node2, dt_inh, inh, events=events)
+    _check_site(
+        stim, input_node2, dt_inh, inh, events=events, input_node=input_node
+    )
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -1037,7 +1060,9 @@ def _probability_trials(
         amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
     )
     n_trials = _checks.count("n_trials", n_trials)
-    _check_site(stim, input_node2, dt_inh, inh, events=events)
+    _check_site(
+        stim, input_node2, dt_inh, inh, events=events, input_node=input_node
+    )
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
@@ -1500,8 +1525,8 @@ def coincident_threshold(
             spikes; `delay` goes to the source (a plain tuple has none:
             pass 0.0), and input_node, input_node2 and epsg_tau do not
             apply to it. A Relative criterion's spike height is still
-            measured with the EPSG pair they name; without one,
-            input_node2 is an error.
+            measured with the EPSG pair they name; without one, an
+            input_node other than 1 or an input_node2 is an error.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -1511,9 +1536,9 @@ def coincident_threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             and finite (checked before any run, a Relative criterion's
-            included), delay is not finite, ceiling is nan, input_node2
-            is given where events replace the pair, or events is a plain
-            tuple and delay is not 0.
+            included), delay is not finite, ceiling is nan, input_node
+            (other than 1) or input_node2 is given where events replace
+            the pair, or events is a plain tuple and delay is not 0.
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     return _threshold(
@@ -1572,9 +1597,9 @@ def coincident_threshold_curve(
         An array of thresholds, one per delay.
 
     Raises:
-        ValueError: If rel_tol is not > 0, input_node2 is given where
-            events replace the pair, or events is a plain tuple and a delay
-            is not 0.
+        ValueError: If rel_tol is not > 0, input_node (other than 1) or
+            input_node2 is given where events replace the pair, or events is
+            a plain tuple and a delay is not 0.
     """
     return _threshold_curve(
         models._enter(
@@ -1713,8 +1738,9 @@ def coincidence_window(
             > 0 when th0 is searched for, or max_delay is not finite
             and >= 0 (checked before any run), if threshold0 is not > 0
             (inf and nan give a nan width) or is given
-            with events, dt_inh or inh, or if input_node2 is given with
-            events, which it would not apply to.
+            with events, dt_inh or inh, or if input_node (other than 1)
+            or input_node2 is given with events, which they would not
+            apply to.
     """
     return Window(
         *_window(
@@ -2131,8 +2157,8 @@ def spike_probability(
         ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
             is not finite, one of the last three is negative, or
             n_trials is not a whole number >= 1 (checked before any
-            run), or if input_node2 is given with events, which it would
-            not apply to.
+            run), or if input_node (other than 1) or input_node2 is given
+            with events, which they would not apply to.
     """
     return _probability_trials(
         models._enter(cell, fn="spike_probability", run={"max_step": max_step}),

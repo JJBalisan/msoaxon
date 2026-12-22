@@ -624,9 +624,10 @@ functions take no `stim` since 2.0.0 (#323): `input_node2` puts the second EPSG
 of the pair at another site, as `stim="EPSGbilateral"` did, and without it both
 enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
 `coincidence_window` and `spike_probability` it splits their pair over two
-sites. With `events=`, which bring their own compartments, it raises, unless
+sites. The sites are for calls without `events=`: with them, which bring their
+own compartments, `input_node2` and an `input_node` other than 1 raise, unless
 the criterion of `coincident_threshold` or its curve is a `Relative` one, whose
-reference spike is measured with the pair.
+reference spike is measured with the pair at those sites.
 
 ## Fast mode: the 45-compartment right-hand side in Rust
 
