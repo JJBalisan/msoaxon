@@ -288,6 +288,8 @@ number:
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.913 µs, 3.4096 nS |
 | the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 78.478 µs, 2.1001 nS |
 | `coincidence.spike_probability(Multi(), [0, 0.2], 40, events=PairSource(tau=(0.2, 0.6)), epsg_tau=(0.2, 0.6), criterion=Relative(0.5), n_trials=20, amp_cv=0.1, seed=1)` | 0.75, 0.8 | 0.8, 0.8 |
+| `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
+| the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
@@ -305,6 +307,13 @@ number:
   time constants. The spike of `Multi()` with `epsg_tau=(0.2, 0.6)` is
   38.001 mV in place of 38.425 mV, so the criterion is 19.00 mV, not 19.21.
   With the default `epsg_tau`, or another criterion, nothing changes.
+- The `coincidence_window` rows with two sites: with `input_node2` at another
+  site than `input_node`, the window need not be symmetric about delay 0, and
+  1.x returned twice the edge on the side of positive delay. It now also
+  finds the other edge, with the sites swapped, and returns the sum (0.6618 +
+  0.1089 ms above). Where the two edges agree to `delay_tol`, as at the
+  mirror-image sites of `with_dendrites()`, the width stays twice the first,
+  to the bit; so do calls with one site.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
