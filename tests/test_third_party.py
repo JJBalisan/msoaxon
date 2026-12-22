@@ -7,6 +7,7 @@ is what can be checked without them.
 import base64
 import hashlib
 import importlib.util
+import json
 import pathlib
 import re
 import tomllib
@@ -18,6 +19,7 @@ pytestmark = pytest.mark.repository(".github")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUST = ROOT / "rust"
 DIST = "msoaxon_core-2.0.0.dist-info"
+SBOM = f"{DIST}/sboms/msoaxon-core.cyclonedx.json"
 
 
 def load(name):
@@ -99,6 +101,28 @@ def record(files):
     return "\n".join([*lines, f"{DIST}/RECORD,,", ""]).encode()
 
 
+def sbom(folder):
+    """A bill of materials as maturin writes it, for a build in `folder`."""
+    core = f"path+file://{folder}/rust#msoaxon-core@2.0.0"
+    engine = f"path+file://{folder}/rust/msoaxon-engine#0.0.0"
+    numpy = "registry+https://github.com/rust-lang/crates.io-index#numpy@0.25.0"
+    parts = [{"bom-ref": f"{core} bin-target-0"}]
+    return json.dumps(
+        {
+            "metadata": {"component": {"bom-ref": core, "components": parts}},
+            "components": [
+                {"bom-ref": engine},
+                {"bom-ref": numpy, "author": "Toshiki <t@example.org>"},
+            ],
+            "dependencies": [
+                {"ref": core, "dependsOn": [engine, numpy]},
+                {"ref": engine},
+            ],
+        },
+        indent=2,
+    ).encode()
+
+
 def files():
     """The files of a good wheel, but for RECORD."""
     return {
@@ -107,6 +131,7 @@ def files():
         f"{DIST}/licenses/THIRD-PARTY-LICENSES.txt": (
             RUST / "THIRD-PARTY-LICENSES.txt"
         ).read_bytes(),
+        SBOM: sbom("/msoaxon"),
     }
 
 
@@ -139,3 +164,54 @@ def test_a_record_that_does_not_fit_fails(tmp_path):
     listed = {**inside, "msoaxon_core/msoaxon_core.pyd": b"another"}
     with pytest.raises(ValueError, match="RECORD is wrong on"):
         wheel_contents.check(wheel(tmp_path, inside, listed))
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "/D:/a/msoaxon/msoaxon",
+        "/home/runner/work/msoaxon/msoaxon",
+        "/Users/runner/work/msoaxon/msoaxon",
+    ],
+)
+def test_neutral_changes_the_bill_of_materials_only(tmp_path, folder):
+    inside = {**files(), SBOM: sbom(folder)}
+    path = wheel(tmp_path, inside)
+    with zipfile.ZipFile(path) as z:
+        before = [
+            (i.filename, i.date_time, i.external_attr) for i in z.filelist
+        ]
+    with pytest.raises(ValueError, match="our crates are called"):
+        wheel_contents.check(path)
+    wheel_contents.neutral(path)
+    wheel_contents.check(path)
+    with zipfile.ZipFile(path) as z:
+        after = [(i.filename, i.date_time, i.external_attr) for i in z.filelist]
+        now = {n: z.read(n) for n in inside}
+    assert after == before
+    assert now == {**inside, SBOM: sbom("/msoaxon")}  # the author stays
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        rb"C:\Users\runneradmin\.cargo\registry\src\faer",
+        rb"D:\dev\cargo\registry\src\faer",
+        b"/Users/runner/.cargo/registry/src/faer",
+        b"/root/.cargo/registry/src/faer",
+        b"/home/runner/work/msoaxon/msoaxon/rust/src/lib.rs",
+        b"D:/a/msoaxon/msoaxon/rust/src/lib.rs",
+    ],
+)
+def test_a_path_of_the_build_fails(tmp_path, path):
+    inside = files()
+    inside["msoaxon_core/msoaxon_core.pyd"] += path
+    with pytest.raises(ValueError, match="holds a path of the build"):
+        wheel_contents.check(wheel(tmp_path, inside))
+
+
+def test_a_link_to_nothing_in_the_bill_of_materials_fails(tmp_path):
+    inside = files()
+    inside[SBOM] = inside[SBOM].replace(b'"ref": "path', b'"ref": "other')
+    with pytest.raises(ValueError, match="nothing is called other"):
+        wheel_contents.check(wheel(tmp_path, inside))

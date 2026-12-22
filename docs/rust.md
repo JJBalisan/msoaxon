@@ -67,6 +67,12 @@ missing from a wheel. After a change of `Cargo.lock` or of the compiler, run
 changed: a licence that does not fit the GPL, or a crate without a text, stops
 the script.
 
+**No paths of the build.** The compiler writes `/cargo` and `/msoaxon` in
+place of the builder's folders (`--remap-path-prefix` in `wheel-build.yml`),
+and `.github/wheel_contents.py` does the same in the wheel's bill of materials
+(SBOM). Only a wheel from `wheel-build.yml` is made like that: one that you
+build yourself has your folders in it.
+
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
 --sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
 Installing both compiles the crate, for a platform without a wheel; it needs
