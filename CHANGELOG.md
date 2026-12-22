@@ -71,8 +71,8 @@ instead:
     to 1, and `soma_voltage` for times beyond the run;
   - `interp_g`, `event_currents` and `threshold_residual` with arrays that do not
     match, or times that are not in increasing order;
-  - `lowest_threshold` with a `delay_tol` above its `span`, a `SynParams.t_end`
-    below 0 or not finite, and a negative seed or `random_in`;
+  - `lowest_threshold` with a `delay_tol` above its `span` (unless that is 0), a
+    `SynParams.t_end` below 0 or not finite, and a negative seed or `random_in`;
   - `passive_response` and `soma_impedance` with a current too small to
     measure with; the message gives one that works;
   - `soma_impedance` and its scans with `cycles` below 2, where the impedance
