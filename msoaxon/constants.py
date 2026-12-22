@@ -242,24 +242,29 @@ def _floats(values: Iterable[Any]) -> tuple[float, ...]:
     return tuple(map(float, values))
 
 
-def h_reversal(ih_reversal: float) -> float | None:
+def h_reversal(
+    ih_reversal: float, e_k: float = -90.0, e_na: float = 69.0
+) -> float | None:
     """Checks ih_reversal of membrane() and get_params (#248).
 
     Args:
         ih_reversal: The h reversal potential [mV].
+        e_k: The K reversal potential it must be above [mV]: membrane() gives
+            the multi module's V_K of now.
+        e_na: The Na reversal potential it must be below [mV]: V_NA of now.
 
     Returns:
         It as a float, or None if it is the default, E_H.
 
     Raises:
-        ValueError: If it is not a number between E_K (-90 mV) and E_Na
-            (69 mV): h is a mixed Na and K current.
+        ValueError: If it is not a number between E_K and E_Na (-90 and 69
+            mV unless given others): h is a mixed Na and K current.
     """
     _checks.check_number(ih_reversal=ih_reversal)
-    if not -90.0 < ih_reversal < 69.0:
+    if not e_k < ih_reversal < e_na:
         raise ValueError(
-            "ih_reversal must be between E_K (-90 mV) and E_Na (69 mV), got "
-            f"{ih_reversal}"
+            f"ih_reversal must be between E_K ({e_k:g} mV) and E_Na "
+            f"({e_na:g} mV), got {ih_reversal}"
         )
     return None if ih_reversal == E_H else float(ih_reversal)
 

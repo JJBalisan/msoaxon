@@ -1,5 +1,6 @@
 """Running independent simulations across worker processes."""
 
+import contextlib
 import contextvars
 import dataclasses
 import multiprocessing
@@ -9,7 +10,7 @@ import signal
 import sys
 import threading
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent import futures
 from typing import Any
 
@@ -192,6 +193,28 @@ def process_pool(
     )
 
 
+@contextlib.contextmanager
+def _under(
+    constants: tuple[tuple[str, str, Any], ...], sender: int
+) -> Iterator[None]:
+    """Runs a task under its sender's constants, in a process of its own.
+
+    A worker process takes them first and puts the import's back after,
+    whichever way the task ends. A task that runs in the sender's own process
+    (a thread pool, an executor that calls in place) is under them already:
+    it touches nothing, neither sets nor puts back, so that a thread or a
+    nested call cannot undo what its caller set.
+    """
+    if os.getpid() == sender:
+        yield
+        return
+    _watch.adopt(constants)
+    try:
+        yield
+    finally:
+        _watch.adopt(())  # what the next task starts from: the import's
+
+
 @dataclasses.dataclass(frozen=True)
 class _Carry:
     """A call that a worker makes under its sender's constants.
@@ -206,14 +229,12 @@ class _Carry:
 
     fn: Callable[..., Any]
     constants: tuple[tuple[str, str, Any], ...] = ()
+    sender: int = -1
 
     def __call__(self, *args: Any, **kw: Any) -> Any:
         """Returns fn(*args, **kw) under the sender's constants."""
-        _watch.adopt(self.constants)
-        try:
+        with _under(self.constants, self.sender):
             return self.fn(*args, **kw)
-        finally:
-            _watch.adopt(())
 
 
 class _Pool(futures.ProcessPoolExecutor):
@@ -231,7 +252,7 @@ class _Pool(futures.ProcessPoolExecutor):
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
     ) -> futures.Future[Any]:
         """Returns the future of fn(*args, **kw), run under the constants."""
-        return super().submit(_Carry(fn, _sendable()), *args, **kw)
+        return super().submit(_Carry(fn, _sendable(), os.getpid()), *args, **kw)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -254,6 +275,8 @@ class _Deferred:
             without running: a console's Ctrl-C reaches every worker, so
             the tasks queued for them end at once too (#349).
         constants: _watch.delta() of the process that sent the task.
+        sender: The sender's process id: a task that runs there changes
+            no constant.
     """
 
     fn: Callable[[Any], Any]
@@ -262,6 +285,7 @@ class _Deferred:
     lineno: int = 0
     own: bool = False
     constants: tuple[tuple[str, str, Any], ...] = ()
+    sender: int = -1
 
     def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
         """Returns (fn(task), the warnings it was due).
@@ -272,10 +296,16 @@ class _Deferred:
         back whichever way the task ends, one that was interrupted or never
         ran included.
         """
-        global _interrupted  # noqa: PLW0603  (one flag per worker process)
-        _watch.adopt(self.constants)
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
+        with _under(self.constants, self.sender):
+            return self._run(task, noted, outer)
+
+    def _run(
+        self, task: Any, noted: Any, outer: Any
+    ) -> tuple[Any, list[tuple[str, Any]]]:
+        """Returns __call__'s result, once the constants are in place."""
+        global _interrupted  # noqa: PLW0603
         try:
             if self.own:
                 if _interrupted:
@@ -293,7 +323,6 @@ class _Deferred:
             raise
         finally:
             _common._deferred.noted = outer
-            _watch.adopt(())  # what the next task starts from: the import's
 
 
 def _sendable() -> tuple[tuple[str, str, Any], ...]:
@@ -339,6 +368,7 @@ def _map(
         frame.f_lineno,
         own,
         _sendable(),
+        os.getpid(),
     )
     done = list(pool.map(call, tasks, chunksize=chunksize))
     due: list[tuple[str, Any]] = []
