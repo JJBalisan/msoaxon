@@ -505,7 +505,7 @@ def best_frequency(
     key: Callable[[Any], float] = float,
     n_fine: int = N_FINE,
 ) -> Scan:
-    """Finds the frequency that extremises fn(cell, f, **kw), in two passes.
+    """Finds the frequency that extremises ``fn(cell, f, **kw)``, in two passes.
 
     A coarse pass over `freqs`, then `n_fine` points between the
     extremum's two neighbours, and the vertex of a parabola over the five
@@ -514,7 +514,7 @@ def best_frequency(
     Args:
         fn: soma_impedance, sine_threshold_current or
             epsg_train_threshold_conductance, or a function of one's own
-            that takes (cell, f, **kw).
+            that takes ``(cell, f, **kw)``.
         cell: A models.Multi or models.Two.
         freqs: The coarse frequencies, increasing [Hz].
         maximum: True to find the largest key(fn(...)), False the
@@ -711,12 +711,12 @@ def subthreshold_resonance_scan(
     stop_on_spike: float | None = None,
     **kw: Any,
 ) -> SubthresholdResonance:
-    """Measures the soma's resonance: where `|Z|` peaks, and how sharply.
+    """Measures the soma's resonance: where ``|Z|`` peaks, and how sharply.
 
-    Scans (many runs, in parallel). Q is the peak |Z| over |Z| at the
+    Scans (many runs, in parallel). Q is the peak ``|Z|`` over ``|Z|`` at the
     lowest frequency of `freqs` (20 Hz by default, so it is not over the
     DC input resistance the paper uses; the slow gates, Ih and KLT
-    inactivation, lower |Z| there a little below it). Resonance needs an
+    inactivation, lower ``|Z|`` there a little below it). Resonance needs an
     interior peak with Q > MIN_RATIO; a passive low-pass membrane peaks
     at the lowest frequency, and one that is flat has a Q of 1.
 
@@ -734,7 +734,7 @@ def subthreshold_resonance_scan(
     Returns:
         SubthresholdResonance(f_res, z_peak, q, z_low, f_low, resonant,
         freqs, z, phase): f_res and z_peak [MOhm] (nan unless resonant),
-        Q, |Z| at f_low, and the curve (|Z| in MOhm, phase in degrees).
+        Q, ``|Z|`` at f_low, and the curve (``|Z|`` in MOhm, phase in degrees).
     """
     r = _scan_on(
         soma_impedance,
