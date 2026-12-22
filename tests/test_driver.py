@@ -282,7 +282,9 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
         m.setattr(_fast.NativeSearch, "delay", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
         got = coincidence._window(cell, margin, threshold0=th0, **kw)
-    assert len(delays) == 1
+    # two different sites: the other edge with the sites swapped too (B1)
+    two_sites = kw.get("input_node2") not in (None, kw.get("input_node"))
+    assert len(delays) == (2 if two_sites else 1)
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         want = coincidence._window(cell, margin, threshold0=th0, **kw)
