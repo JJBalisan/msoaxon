@@ -182,10 +182,11 @@ def test_tiny_near_constants_stay_finite():
 
 
 def test_the_types_of_the_numbers_do_not_matter():
-    pair = np.uint64(1), np.uint64(2)
-    assert synaptic.epsg_unitary(0.1, pair) == synaptic.epsg_unitary(
-        0.1, (1.0, 2.0)
-    )
+    for pair in [(1, 2), (2, 1), (4, 5), (5, 4)]:
+        unsigned = tuple(map(np.uint64, pair))
+        assert synaptic.epsg_unitary(0.1, unsigned) == synaptic.epsg_unitary(
+            0.1, tuple(map(float, pair))
+        )
     t = np.linspace(-2, 5, 50, dtype=np.float32)
     c = np.maximum(t, -1.0)  # in float32, as before the floor by tau
     plain = np.exp(-c / 0.18) - np.exp(-c / 0.1)

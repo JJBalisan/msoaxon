@@ -558,7 +558,6 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
         d = decay - rise
         t_peak = np.log1p(d / rise) * (rise / d) * decay
         return float(1 / _near_diff(t_peak, rise, decay))
-    rise, decay = tau
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     peak = np.exp(-t_peak / decay) - np.exp(-t_peak / rise)
     return float(1 / peak)
