@@ -237,13 +237,13 @@ TABLE = {
     ),
     "coincidence.spike_criterion": Row(
         "coincidence._resolve_criterion",
-        "criterion cell * epsg_tau input_node input_node2 max_step",
+        "cell criterion * epsg_tau input_node input_node2 max_step",
         cell_kw="max_step",
         derived=PAIR,
     ),
     "coincidence.calibrated_gna2": Row(
         "coincidence._calibrate_gna2",
-        "target cell * delay bracket rel_tol ceiling samples max_step",
+        "cell target * delay bracket rel_tol ceiling samples max_step",
         cell_kw="max_step",
         cells="two",
     ),

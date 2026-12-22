@@ -708,6 +708,21 @@ def test_a_tasks_own_connection_error_stays():
         _parallel.map_tasks(_lose_connection, [1, 2], workers=2)
 
 
+class _CannotBeSent:
+    def __call__(self, task):
+        return task
+
+    def __reduce__(self):
+        raise EOFError("the function's own")
+
+
+def test_a_function_that_cannot_be_sent_is_not_blamed_on_the_script():
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(EOFError, match="the function's own"):
+            _parallel.map_tasks(_CannotBeSent(), [1, 2], executor=pool)
+        assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
+
+
 @pytest.mark.parametrize(
     "cause", [BrokenProcessPool, ConnectionResetError, EOFError]
 )

@@ -397,6 +397,8 @@ def _map(
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
+        if not isinstance(e, BrokenProcessPool) and e.__cause__ is not None:
+            raise  # from a task that could not be sent, not from the start
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
     for _, noted in done:

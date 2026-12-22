@@ -129,8 +129,9 @@ def check_resolved(
     drift_factor times that drift, which a run without the sine measures.
     The message gives the amp that the response seen would take to reach
     that, with a fifth over for what is not linear, or, where there is no
-    response to scale from, the amp that does so at 0.1 MOhm, a smaller input
-    resistance than any cell here has at any frequency.
+    response to scale from, the amp that does so at 0.1 MOhm: less than the
+    input resistance of any cell here, more than an impedance at some 10 kHz.
+    Twice that, as a half-wave sine has half its peak at its frequency.
 
     Args:
         what: The measurement, for the message.
@@ -152,7 +153,7 @@ def check_resolved(
         else None
     )
     least = (
-        f"about {seen:.3g} pA" if seen is not None else f"{need * 1e4:.3g} pA"
+        f"about {seen:.3g} pA" if seen is not None else f"{need * 2e4:.3g} pA"
     )
     why = (
         f"below the {floor:g} mV the solver resolves"
@@ -166,7 +167,8 @@ def check_resolved(
         + (
             ""
             if seen is not None
-            else " (for 0.1 MOhm; a larger cell needs less)"
+            else " (for 0.1 MOhm; a larger impedance needs less, a smaller "
+            "one more)"
         )
     )
 

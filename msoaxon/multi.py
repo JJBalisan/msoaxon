@@ -1524,7 +1524,8 @@ def membrane(
             KHURANA_2011_H set it.
         ih_reversal: The h reversal potential [mV], in every compartment
             (#248; default -35), between E_K and E_Na. A rebalanced
-            rest's leak balances the h current it gives.
+            rest's leak balances the h current it gives. -35 is always
+            the module's V_H, also where a script has changed that.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         ih_axon_curve: The h activation midpoint and slope factor [mV] of
             the axon, compartments 2 to 45, in place of ih_vhalf and

@@ -234,3 +234,20 @@ def test_soma_voltage_counts_its_grid_by_whole_steps():
 def test_a_negative_random_in_names_its_argument():
     with pytest.raises(ValueError, match=r"syn.random_in must be >= 0"):
         synaptic.synaptic(synaptic.SynParams(t_end=10.0, random_in=-1))
+
+
+def test_the_amp_that_a_silent_response_asks_for_is_enough_at_12_khz():
+    # a half-wave sine has half its peak at its frequency
+    with pytest.raises(ValueError, match="Use an amp of at least") as e:
+        resonance.soma_impedance(Multi(), 12000.0, amp=1e-20)
+    amp = float(str(e.value).split("at least ")[1].split()[0])
+    assert abs(resonance.soma_impedance(Multi(), 12000.0, amp=amp)) > 0.1
+
+
+def test_a_float32_grid_does_not_run_past_the_run():
+    t = np.linspace(0.0, 5.19, 100)
+    x = np.zeros((100, 1))
+    grid = measure.soma_voltage(t, x, 0.0, *np.float32([5.0, 5.2, 0.01]))
+    assert len(grid.t) == 20
+    assert grid.t.dtype == np.float64
+    assert abs(grid.t[-1] - 5.19) < 1e-5
