@@ -68,6 +68,9 @@ Code that isn't a port of a MATLAB file:
 
 ## The new API
 
+For code written for 1.x, [the migration guide](docs/migration-2.0.md) gives
+each old call with its new one.
+
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.

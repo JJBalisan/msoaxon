@@ -21,6 +21,7 @@ from msoaxon import (
     Multi,
     Two,
     _dispatch,
+    _removed,
     coincidence as co,
     initiation,
     multi,
@@ -141,6 +142,26 @@ def test_the_removed_names_are_all_listed():
     assert len(GONE) == 37
 
 
+GUIDE = pathlib.Path(__file__).parents[1] / "docs" / "migration-2.0.md"
+
+
+def guide_rows() -> list[str]:
+    """The table rows of the migration guide, the one the error names."""
+    assert "docs/migration-2.0.md" in _removed.GUIDE
+    text = GUIDE.read_text(encoding="utf-8")
+    return [line for line in text.splitlines() if line.startswith("| `")]
+
+
+@pytest.mark.parametrize("old_name", GONE)
+def test_the_migration_guide_has_a_row_for_each_removed_name(old_name):
+    # its 1.x column, as code: `module.name(...)` or `module.name`
+    found = re.compile(rf"^\| `{re.escape(old_name)}[(`]")
+    rows = [row for row in guide_rows() if found.search(row)]
+    assert rows, old_name
+    new = GONE[old_name].rsplit(".", 1)[1]
+    assert any(new in row.split(" | ", 1)[1] for row in rows), old_name
+
+
 def test_every_removed_name_has_a_replacement_call():
     assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
 
@@ -158,7 +179,7 @@ def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
     mod = __import__(f"msoaxon.{module}", fromlist=[name])
     text = (
         f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
-        "(see PYTHON.md, 'The new API')"
+        "(see the migration guide, docs/migration-2.0.md)"
     )
     with pytest.raises(AttributeError) as error:
         getattr(mod, name)

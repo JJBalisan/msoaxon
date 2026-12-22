@@ -14,7 +14,7 @@ import sys
 from typing import NoReturn
 
 # where the old names and their new calls are listed
-GUIDE = "PYTHON.md, 'The new API'"
+GUIDE = "the migration guide, docs/migration-2.0.md"
 
 # old name, as "module.name" -> its new name, as a user calls it
 REMOVED: dict[str, str] = {

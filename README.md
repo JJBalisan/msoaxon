@@ -52,6 +52,9 @@ The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.
 and a changed cell step by step; you need no Python experience.
 [PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust port, calibration
 presets, the somatic spike, the coincidence window and benchmarks.
+Code written for msoaxon 1.x needs some changes for 2.0: the
+[migration guide](https://github.com/JJBalisan/msoaxon/blob/main/docs/migration-2.0.md)
+lists each one.
 
 ## Installing and testing
 
