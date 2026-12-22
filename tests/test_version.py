@@ -128,6 +128,9 @@ def test_the_crate_carries_the_repositorys_licence():
         tomllib.loads(path.read_text(encoding="utf-8"))["project"]
         for path in (ROOT / "pyproject.toml", ROOT / "rust" / "pyproject.toml")
     ]
+    assert projects[0]["license-files"] == ["LICENSE"]
+    # and the licences of the crates compiled into it (test_third_party.py)
+    notice = "THIRD-PARTY-LICENSES.txt"
+    assert projects[1]["license-files"] == ["LICENSE", notice]
     for project in projects:
-        assert project["license-files"] == ["LICENSE"]
         assert project["classifiers"] == projects[0]["classifiers"]
