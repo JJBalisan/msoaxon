@@ -60,16 +60,19 @@ instead:
   refused (#410).
 - `coincidence.spike_criterion(criterion, cell)` and
   `calibrated_gna2(target, cell)`, the order of the names that 1.x had: the
-  cell now comes first, as in every other function (#422).
+  cell now comes first, as in the other quantities (#422).
 - Input that gave a wrong number without an error (`ValueError`, #409, #422):
   - `itd_tuning` with `repeats` other than 1; it kept the first repeat only;
   - `klt_to_m` or `soma_klt_to_m` that is not `True` or `False`;
   - spike counters with traces of two lengths, too few columns, or a criterion
     that is not finite; `spike_sites` with a negative `lead`;
   - `threshold_curve_width` for a curve that does not start at delay 0,
-    `tuning_summary` with a probability outside 0 to 1, `soma_voltage` for times
-    beyond the run, and `interp_g`, `event_currents` and `threshold_residual`
-    with arrays that do not match;
+    or has a negative threshold, `tuning_summary` with a probability outside 0
+    to 1, and `soma_voltage` for times beyond the run;
+  - `interp_g`, `event_currents` and `threshold_residual` with arrays that do not
+    match, or times that are not in increasing order;
+  - `lowest_threshold` with a `delay_tol` above its `span`, a `SynParams.t_end`
+    below 0 or not finite, and a negative seed or `random_in`;
   - `passive_response` and `soma_impedance` with a current too small to
     measure with; the message gives one that works;
   - `soma_impedance` and its scans with `cycles` below 2, where the impedance
@@ -90,7 +93,8 @@ is -68.12 mV instead of -66.83 mV.
 **Results that can differ from 1.14.0's:**
 
 - **Everything that ran in exact or fast mode** now runs in native mode. Native
-  mode's results are 1.14.0's to the bit; exact mode's differ from them within
+  mode's results are 1.14.0's to the bit, but for the changes listed below;
+  exact mode's differ from them within
   the limits of the agreement contract ([the Rust engine](docs/rust.md)). For
   example, the rheobase of `Two()` with `rel_tol=1e-3` is 3851.50 pA, not
   exact mode's 3851.49 pA (#321).
@@ -98,7 +102,8 @@ is -68.12 mV instead of -66.83 mV.
   lowest firing range at least 0.1% wide (#305). Where a model fires in
   several ranges they can be lower or higher than before.
 - **In these searches a `rel_tol` above 1e-4 now acts as 1e-4** (#305), so a
-  threshold lies within 1e-4 of the firing edge even at the default 1e-2. This
+  threshold lies within 1e-4 of the firing edge whatever you ask for. The
+  default was 1e-3 and is now shown as the 1e-4 that it acts as (#422). This
   moves the thresholds of `Two()` (20 ms, `rel_tol=1e-2`): the 300 Hz sine from
   4518.60 to 4484.92 pA, the 400 Hz EPSG train from 84.67 to 84.14 nS, the
   spike-resonance minimum from 3498.06 to 3488.15 pA and the EPSG-resonance
@@ -152,6 +157,8 @@ is -68.12 mV instead of -66.83 mV.
   later. An end on the 0.01 ms grid gives the same input as before (#414).
 - **`coincidence_window` with a `threshold0` that does not fire** at delay 0
   gives nan, not a tiny width (#409).
+- **`measure.soma_voltage`** leaves `t1` out of its grid, as documented: from 5
+  to 5.2 ms at 0.01 ms it gives 20 samples, not 21 (#422).
 - **Settings given as `np.float32`** are computed in double, so a call no longer
   depends on the precision of the one before; the last digits can change (#417).
 
@@ -225,11 +232,12 @@ tables; the nightly check accepts either set as a whole (#318).
   install the `msoaxon_core` wheel of the same release (#321).
 - The functions take a cell: `Multi(...)` or `Two(...)` in place of `model`,
   `v0`, `node`, `mem` and `model_kw`. Their new names give the old names'
-  numbers to the bit (#323). The run options that went in `model_kw` are
+  numbers to the bit, but for the changes listed above (#323). The run options that went in `model_kw` are
   keyword `max_step=`, on every function that takes a cell (in `coincidence`,
   `somatic`, `measure`, `initiation` and `resonance`, scans included). `None`
   is the function's own default; a value that the cell's own keywords hold
-  too is refused. None of them takes `stop_on_spike=` (see above); `msoaxon.run`
+  too is refused. `resonance.best_frequency(fn, cell, ...)` is the exception: it
+  hands `kw={"max_step": ...}` on to the function it is given. None of them takes `stop_on_spike=` (see above); `msoaxon.run`
   and the models still do.
   `initiation_fractions` takes a `Multi` only.
 - Error messages name the new functions, for example
@@ -363,8 +371,8 @@ tables; the nightly check accepts either set as a whole (#318).
 - `stim=` of `coincident_threshold`, `coincident_threshold_curve`,
   `coincidence_window`, `axon_spike_height`, `spike_criterion` and
   `spike_probability`: a `TypeError` that says to use `input_node2` (see
-  above). The same calls run the same code, so every result is the same, to
-  the bit (#323).
+  above). This alone changes no result, to the bit; the window's own
+  changes are listed above (#323).
 
 ### Known faults, not fixed yet
 
