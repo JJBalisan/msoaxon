@@ -4,6 +4,7 @@ Most tests run on synthetic traces whose answer is known; two run the model
 (an EPSG pair, and a short run of sustained Synaptic input).
 """
 
+import dataclasses
 import math
 import platform
 import sys
@@ -186,6 +187,25 @@ def test_fractions_are_by_label():
     assert (f.ais, f.node1, f.node2, f.other) == (3 / 8, 2 / 8, 1 / 8, 2 / 8)
     assert f.ais + f.node1 + f.node2 + f.other == pytest.approx(1.0)
     assert f.distal == f.node1 + f.node2
+
+
+@pytest.mark.parametrize("nodes", [0, 1, 2])
+def test_fractions_with_fewer_nodes(nodes):
+    """A morphology names its own compartments: fewer than two gave an error."""
+    labels = list(multi.LUMPED.labels)
+    every = [i for i, name in enumerate(labels) if name == "node"]
+    for i in every[nodes:]:
+        labels[i] = "distal node"
+    morph = dataclasses.replace(multi.LUMPED, labels=tuple(labels))
+    none = initiation.site_fractions([], morph)
+    assert none.n_spikes == 0 and math.isnan(none.node1 + none.other)
+    found = [
+        initiation.Spike(c, 0.0, np.zeros(morph.n))
+        for c in (3, every[0] + 1, every[1] + 1, every[2] + 1)
+    ]
+    f = initiation.site_fractions(found, morph)
+    want = (1 / 4, (nodes > 0) / 4, (nodes > 1) / 4, (3 - nodes) / 4)
+    assert (f.ais, f.node1, f.node2, f.other) == want
 
 
 def test_initiation_fractions_fractions_sum_to_one():
