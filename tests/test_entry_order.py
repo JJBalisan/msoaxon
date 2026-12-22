@@ -209,12 +209,13 @@ def test_the_helpers_refuse_the_mode_before_their_arguments(name, monkeypatch):
 
 # max_step and stop_on_spike (#323): the new names whose old ones took them
 # through model_kw (step_fires, step_response and rheobase_current refused a
-# stop_on_spike there: the run sets its own)
+# stop_on_spike there: the run sets its own). spike_amplitude took one, but it
+# only cut the sampled run short, so ap_amplitude does not
 OPTIONS = {
     "step_fires": ("max_step",),
     "step_response": ("max_step",),
     "rheobase_current": ("max_step",),
-    "ap_amplitude": ("max_step", "stop_on_spike"),
+    "ap_amplitude": ("max_step",),
     "passive_response": ("max_step", "stop_on_spike"),
     "train_resistance": ("max_step", "stop_on_spike"),
     "initiation_fractions": ("max_step", "stop_on_spike"),
@@ -304,11 +305,7 @@ CALLS_WITH_OPTION = {
 }
 TWO_CELL = CELLS["step_fires"]
 MULTI_CELL = CELLS["initiation_fractions"]
-# the run an option acts in, when not the first: ap_amplitude's first run
-# stops at the criterion's height, as 1.x's spike_amplitude did, so a
-# stop_on_spike given acts in its second, sampled run
-OPTION_RUN = {("ap_amplitude", "stop_on_spike"): 1}
-# what that run gets with the option None: the function's own default,
+# what the run gets with the option None: the function's own default,
 # else nothing, so the run's own default holds
 ABSENT = object()
 DEFAULTS = {("train_resistance", "max_step"): 0.01}
@@ -319,17 +316,12 @@ DEFAULTS = {("train_resistance", "max_step"): 0.01}
     [(n, o) for n, os_ in OPTIONS.items() for o in os_],
 )
 def test_each_option_reaches_the_run(name, option, monkeypatch):
-    at = OPTION_RUN.get((name, option), 0)
-    runs, criteria = [], []  # the runs up to the one checked; each criterion
+    runs, criteria = [], []  # the run it stops at; each criterion before it
 
     def spy_cell(fn):
-        real = getattr(_dispatch, fn)
-
         def spy(cell, *args, **kwargs):
             runs.append(dict(cell.kw))
-            if len(runs) > at:
-                raise ReachedError(fn)
-            return real(cell, *args, **kwargs)
+            raise ReachedError(fn)
 
         return spy
 
@@ -354,15 +346,15 @@ def test_each_option_reaches_the_run(name, option, monkeypatch):
         criteria.clear()
         with pytest.raises(ReachedError):
             CALLS_WITH_OPTION[name](**options)
-        assert len(runs) == at + 1  # the spy stops the call at that run
+        assert len(runs) == 1  # the spy stops the call at its first run
         return repr(runs), repr(criteria)
 
     value = VALUES[option]
     seen(**{option: value})
     # the run itself has it, and so has each criterion resolved before it
-    assert runs[at].get(option) == value
+    assert runs[0].get(option) == value
     assert all(kw.get(option) == value for kw in criteria)
     # and None hands on exactly what a call without the keyword does: the
     # function's own default, if any, else nothing
     assert seen(**{option: None}) == seen()
-    assert runs[at].get(option, ABSENT) == DEFAULTS.get((name, option), ABSENT)
+    assert runs[0].get(option, ABSENT) == DEFAULTS.get((name, option), ABSENT)

@@ -361,7 +361,6 @@ def ap_amplitude(
     criterion: coincidence.Criterion = FACTOR,
     with_trace: bool = False,
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
 ) -> SpikeAmplitude | None:
     """Measures the somatic spike amplitude from the inflection point.
 
@@ -403,7 +402,6 @@ def ap_amplitude(
             t_spike, which anchors the inflection search.
         with_trace: Keep the finely sampled run (t, x) in `trace`.
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
 
     Returns:
         SpikeAmplitude(amplitude, distinct, peak_above_rest, t_spike,
@@ -417,11 +415,9 @@ def ap_amplitude(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(
-        cell,
-        fn="ap_amplitude",
-        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
-    )
+    # no stop_on_spike: the runs set their own stops, and one below the peak
+    # would cut the sampled run short and give a wrong amplitude
+    cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)
     factor = _factor(criterion, cell)
