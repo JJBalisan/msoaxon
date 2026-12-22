@@ -83,7 +83,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          enable-cache: false  # a release's files: see wheel-build.yml
       # local files, as a developer's checkout has: they must stay out
       - run: touch tests/local.env scripts/local.csv msoaxon/local.json
       - run: uv build --sdist --out-dir dist
@@ -252,7 +252,7 @@ jobs:
           if-no-files-found: error
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          save-cache: false
+          enable-cache: false
       # the metadata and the README, as PyPI reads them
       - run: uvx twine@7.0.0 check --strict checked/core/* checked/msoaxon/*
       - name: Nothing changed the files meanwhile

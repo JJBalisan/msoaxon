@@ -89,3 +89,47 @@ def test_no_other_program_runs_in_an_upload_job():
         assert not [s for s in found if re.search(r"setup-uv|uvx|pip ", s)]
         check = place(found, "sha256sum -c", "needs.preflight.outputs.sums")
         assert check < place(found, "gh-action-pypi-publish")
+
+
+NO_TAG = "${{ !startsWith(github.ref, 'refs/tags/') }}"
+
+
+def on_a_tag() -> set[str]:
+    """The workflows a tag starts, and those that they call."""
+    texts = {p.name: p.read_text("utf-8") for p in WORKFLOWS.glob("*.yml")}
+    found = {n for n, t in texts.items() if re.search("^    tags:", t, re.M)}
+    todo = list(found)
+    while todo:
+        called = re.findall(
+            r"^ *uses: \./\.github/workflows/(\S+)", texts[todo.pop()], re.M
+        )
+        todo += set(called) - found
+        found |= set(called)
+    return found
+
+
+def test_the_workflows_a_tag_starts():
+    assert on_a_tag() == {
+        "docs.yml",
+        "wheel-build.yml",
+        "wheels-macos.yml",
+        "wheels.yml",
+    }
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    ["docs.yml", "wheel-build.yml", "wheels-macos.yml", "wheels.yml"],
+)
+def test_a_run_on_a_tag_restores_no_cache(workflow):
+    # every step that may restore one says so itself
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    found = re.split(r"^ *- (?=uses:|if:|id:|name:|run:)", text, flags=re.M)
+    for step in found:
+        assert "actions/cache" not in step
+        if "uses: Swatinem/rust-cache" in step:
+            assert f"if: {NO_TAG}" in step
+        if "uses: astral-sh/setup-uv" in step:
+            assert re.search(
+                rf"(enable|restore)-cache: ({re.escape(NO_TAG)}|false)", step
+            )

@@ -49,6 +49,7 @@ jobs:
       # setup-uv is pinned by commit: see test.yml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          restore-cache: ${{ !startsWith(github.ref, 'refs/tags/') }}  # see wheel-build.yml
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: uv sync --locked --group docs
       # -W: a dead link, an unknown cross reference or a docstring that does

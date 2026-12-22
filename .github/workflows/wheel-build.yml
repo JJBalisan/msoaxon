@@ -35,7 +35,9 @@ jobs:
     needs: plan
     name: wheel (${{ matrix.name }})
     runs-on: ${{ github.event_name == 'pull_request' && matrix.os || fromJSON(matrix.runner) }}
-    timeout-minutes: 25  # room for a build from scratch
+    # room for a build from scratch, as a tag's always is: 3 to 5 minutes on
+    # Linux and Windows and 9 on the Intel Mac, the tests included (12/2026)
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +51,10 @@ jobs:
       # the five targets apart.
       # On Linux maturin builds in a manylinux container: only rust/target
       # (mounted from the checkout) is reused there.
+      # Not on a tag: any job that runs on main can write to its cache, and a
+      # release must not link compiled code that another job left there.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           workspaces: rust
           # `-remap`: with the RUSTFLAGS below cargo builds all anew
@@ -88,6 +93,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          enable-cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       # maturin's bill of materials has this machine's folders too. Then: the
       # licences of the crates that are compiled in, no path of the build, and
