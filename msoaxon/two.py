@@ -8,6 +8,9 @@ follow: 14 (the M gates are then there whatever gM1 and gM2 are).
 With the two-gate h current (ih_two_gate, #248) a1 and a2 are the fast gates,
 and the slow ones, b1 and b2, come last: 2 more.
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import dataclasses

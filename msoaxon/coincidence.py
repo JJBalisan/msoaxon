@@ -32,6 +32,9 @@ and the `dt_inh` axis of issue #77) are built on it. `events` is an event
 tuple, which scales with the searched amplitude; the search runs it with
 I = 1 and varies amp, so a source can hold some events fixed (a pre-pulse, an
 IPSG) while it scales the rest. Calls without `events` are untouched.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import dataclasses

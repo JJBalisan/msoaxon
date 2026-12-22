@@ -1,6 +1,9 @@
 """Spike detection.
 
 Ports Spiking.m and the inline counters in BinarySearch.m.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m
+(the other MATLAB files: the same address with their name)
 """
 
 import math

@@ -7,6 +7,9 @@ recalibrated to Goldwyn et al 2019's passive targets) with the model's EPSG
 (decay 0.18 ms) and Myoga's (0.3 ms), finds each spike-probability half-width
 directly (coincidence.window: fixed input, bisection over delay), and checks it
 against noisy trials. Threshold curves are drawn on a 50 us grid.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse

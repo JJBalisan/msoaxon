@@ -1,6 +1,9 @@
 """Run both models on one stimulus and plot them (port of Combine_all.m).
 
     uv run scripts/combine_all.py --stim EPSGpair --node 3 --out comparison.png
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m
+(the other MATLAB files: the same address with their name)
 """  # noqa: D208, E501  # fmt: skip
 # (the docstring is argparse's --help text, so the formatter leaves it as is)
 
