@@ -276,8 +276,8 @@ def smallest_crossing(
     ceiling itself, and only if that does not spike gives up with inf
     (#299); a `guess` above the ceiling starts at the ceiling. Where
     nothing fires from the guess up to the ceiling, it halves the guess
-    (BELOW_STEPS times at most) and, at the first value that fires, comes
-    down to one that does not, then closes that bracket (deep review B3):
+    BELOW_STEPS times and, from the lowest value that fires, comes down
+    to one that does not, then closes that bracket (deep review B3):
     a cell whose steps stop firing above some amplitude, or an EPSG pair
     whose spike shrinks again, can fire only below the guess. Only a
     search that gave inf before runs more. The search assumes otherwise
@@ -356,29 +356,34 @@ def _below(
 ) -> float:
     """smallest_crossing below a guess that fires nowhere up to the ceiling.
 
-    Halves from the guess, but not below LEAST, until a value spikes (inf
-    after BELOW_STEPS), then halves on from there until one does not, and
-    closes that bracket.
+    Halves from the guess BELOW_STEPS times, but not below LEAST (inf where
+    none spikes), and closes the bracket under the lowest value that spikes:
+    another range may fire above it. Where the last value still spikes, it
+    halves on until one does not.
     """
-    x, hi = guess, None
+    x, hi, under = guess, None, None
     for _ in range(BELOW_STEPS):
         if x / 2 < LEAST:
             break
         x /= 2
-        if respond(x)[0]:
-            hi = x
-            break
+        spiked, peak = respond(x)
+        if spiked:
+            hi, under = x, None
+        elif hi is not None and under is None:
+            under = x, peak
     if hi is None:
         return math.inf
-    while True:
+    while under is None:
         x = hi / 2
         _check_quiet(x < LEAST)
         spiked, peak = respond(x)
-        if not spiked:
-            break
-        hi = x
+        if spiked:
+            hi = x
+        else:
+            under = x, peak
+    lo = under[0]
     _, hi = crossing(
-        respond, x, hi, lambda _, y: rel_tol * y, level, [(x, peak)], log=True
+        respond, lo, hi, lambda _, y: rel_tol * y, level, [under], log=True
     )
     return hi
 

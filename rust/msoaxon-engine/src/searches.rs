@@ -311,40 +311,46 @@ fn search_crossing<E>(
 }
 
 /// `_bisect._below`: [`smallest_crossing`] below a guess that fires nowhere
-/// up to the ceiling. Halves from the guess until a value spikes (inf after
-/// `BELOW_STEPS`), then on from there until one does not, and closes that
-/// bracket with [`crossing`].
+/// up to the ceiling. Halves from the guess `BELOW_STEPS` times (inf where
+/// none spikes), then on from the last value while it spikes, and closes the
+/// bracket under the lowest value that spikes with [`crossing`].
 fn below<E>(
     mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
     guess: f64,
     rel_tol: f64,
     level: f64,
 ) -> Result<f64, SearchError<E>> {
-    let (mut x, mut hi) = (guess, None);
+    let (mut x, mut hi, mut under) = (guess, None, None);
     for _ in 0..BELOW_STEPS {
         if x / 2.0 < LEAST {
             break;
         }
         x /= 2.0;
-        if respond(x)?.0 {
-            hi = Some(x);
-            break;
+        let (spiked, peak) = respond(x)?;
+        if spiked {
+            (hi, under) = (Some(x), None);
+        } else if hi.is_some() && under.is_none() {
+            under = Some((x, peak));
         }
     }
     let Some(mut hi) = hi else {
         return Ok(f64::INFINITY);
     };
-    let peak = loop {
+    let under = loop {
+        if let Some(found) = under {
+            break found;
+        }
         x = hi / 2.0;
         check_quiet(x < LEAST)?;
         let (spiked, peak) = respond(x)?;
-        if !spiked {
-            break peak;
+        if spiked {
+            hi = x;
+        } else {
+            under = Some((x, peak));
         }
-        hi = x;
     };
     let tol = |_: f64, y: f64| Ok(rel_tol * y);
-    Ok(crossing(respond, x, hi, tol, level, &[(x, peak)], true)?.1)
+    Ok(crossing(respond, under.0, hi, tol, level, &[under], true)?.1)
 }
 
 /// `lowest_crossing`'s probes: the response, and every answer so far.
