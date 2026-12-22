@@ -111,6 +111,11 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+In `msoaxon.batch`, a function of your own may return a named tuple with a field
+of one of the row's own names, such as `node`, `seed` or `error`. That field
+replaced the cell's `node` or the row's `seed`, or was lost. Now the row holds
+the whole tuple as `row["value"]`; rename the field to get a column for each.
+
 ## Names that are gone
 
 Each old function name is gone in 2.0. Using one raises an error that names

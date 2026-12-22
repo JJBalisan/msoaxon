@@ -135,7 +135,9 @@ takes nothing else.
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,
 the cell's fields, `seed`, the result's fields (or `value` for a float) and
-`error`, None unless that cell's run raised. Row i's seed is
+`error`, None unless that cell's run raised. A result with a field of one of
+the row's own names, such as `node` or `seed`, is whole under `value`, so that
+neither replaces the other. Row i's seed is
 `np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
 the quantity's `seed=` when it takes one (None in the row otherwise), so
 the rows do not depend on `workers` and `quantity(cells[i],
