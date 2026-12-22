@@ -62,7 +62,12 @@ class Passive(NamedTuple):
 
 
 def passive_response(
-    cell: models.Cell, *, amp: float = -2.0, n_grid: int = 200001
+    cell: models.Cell,
+    *,
+    amp: float = -2.0,
+    n_grid: int = 200001,
+    max_step: float | None = None,
+    stop_on_spike: float | None = None,
 ) -> Passive:
     """Measures soma input resistance and time constant from a current step.
 
@@ -89,6 +94,8 @@ def passive_response(
             is the compartment it stands for.
         amp: The step's amplitude [pA], nonzero.
         n_grid: Points of the analysis grid.
+        max_step: The solver's largest step [ms]; None: the function's default.
+        stop_on_spike: As msoaxon.run's; None: the function's default.
 
     Returns:
         Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
@@ -97,7 +104,11 @@ def passive_response(
     Raises:
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
     """
-    cell = models._enter(cell)
+    cell = models._enter(
+        models._with_run_options(
+            cell, "passive_response", max_step, stop_on_spike
+        )
+    )
     _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
@@ -207,6 +218,8 @@ def train_resistance(
     amp: float = 30.0,
     probe: float = -100.0,
     probe_tau: tuple[float, float] = (2.0, 4.0),
+    max_step: float | None = None,
+    stop_on_spike: float | None = None,
 ) -> TrainResistance:
     """Measures the soma input resistance during an EPSC train.
 
@@ -239,6 +252,8 @@ def train_resistance(
         amp: Each pulse's peak current [pA].
         probe: The probe's peak current [pA], nonzero.
         probe_tau: The probe's (rise, decay) time constants [ms].
+        max_step: The solver's largest step [ms]; None: the function's default.
+        stop_on_spike: As msoaxon.run's; None: the function's default.
 
     Returns:
         TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
@@ -251,7 +266,11 @@ def train_resistance(
             finite, rate is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
     """
-    cell = models._enter(cell)
+    cell = models._enter(
+        models._with_run_options(
+            cell, "train_resistance", max_step, stop_on_spike
+        )
+    )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)

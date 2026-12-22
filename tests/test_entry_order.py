@@ -9,6 +9,8 @@ MSOAXON_MODE=exact: no call differed). Here only what is cheap is kept: the
 errors, which come before any run.
 """
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -187,3 +189,81 @@ def test_the_helpers_refuse_the_mode_before_their_arguments(name, monkeypatch):
     monkeypatch.setenv("MSOAXON_MODE", "exact")
     with pytest.raises(ValueError, match=EXACT):
         PURE[name]()
+
+
+# max_step and stop_on_spike (#323): the new names whose old ones took them
+# through model_kw (step_fires, step_response and rheobase_current refused a
+# stop_on_spike there: the run sets its own)
+OPTIONS = {
+    "step_fires": ("max_step",),
+    "step_response": ("max_step",),
+    "rheobase_current": ("max_step",),
+    "ap_amplitude": ("max_step", "stop_on_spike"),
+    "passive_response": ("max_step", "stop_on_spike"),
+    "train_resistance": ("max_step", "stop_on_spike"),
+    "initiation_fractions": ("max_step", "stop_on_spike"),
+}
+VALUES = {"max_step": 0.05, "stop_on_spike": 10.0}
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_the_options_are_the_names_that_took_them(name):
+    fn = {
+        **vars(somatic),
+        **vars(measure),
+        **vars(initiation),
+    }[name]
+    params = inspect.signature(fn).parameters
+    for option in VALUES:
+        assert (option in params) == (option in OPTIONS[name])
+        if option in params:
+            assert params[option].default is None
+            assert params[option].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+@pytest.mark.parametrize(
+    ("name", "option"),
+    [(n, o) for n, os_ in OPTIONS.items() for o in os_],
+)
+def test_an_option_given_twice_is_a_type_error(name, option, monkeypatch):
+    monkeypatch.delenv("MSOAXON_MODE", raising=False)
+    c = cell(name, **{option: VALUES[option]})
+    with pytest.raises(TypeError, match=f"multiple values.*{option}"):
+        {
+            "step_fires": lambda: somatic.step_fires(c, 3000.0, **{option: 1}),
+            "step_response": lambda: somatic.step_response(
+                c, 3000.0, **{option: 1}
+            ),
+            "rheobase_current": lambda: somatic.rheobase_current(
+                c, **{option: 1}
+            ),
+            "ap_amplitude": lambda: somatic.ap_amplitude(
+                c, 6000.0, **{option: 1}
+            ),
+            "passive_response": lambda: measure.passive_response(
+                c, **{option: 1}
+            ),
+            "train_resistance": lambda: measure.train_resistance(
+                c, **{option: 1}
+            ),
+            "initiation_fractions": lambda: initiation.initiation_fractions(
+                c, **{option: 1}
+            ),
+        }[name]()
+
+
+def test_an_option_is_the_cells_run_keyword_to_the_bit():
+    two = CELLS["step_fires"]
+    for step in (0.05, 0.02):
+        by_cell = measure.passive_response(
+            cell("passive_response", max_step=step), n_grid=2001
+        )
+        by_keyword = measure.passive_response(
+            two._replace(kw={"model_type": "active-full"}),
+            n_grid=2001,
+            max_step=step,
+        )
+        assert by_keyword == by_cell
+    default = measure.passive_response(two, n_grid=2001)
+    assert measure.passive_response(two, n_grid=2001, max_step=None) == default
+    assert measure.passive_response(two, n_grid=2001, max_step=0.05) != default

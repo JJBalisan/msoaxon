@@ -90,6 +90,7 @@ def step_fires(
     *,
     criterion: coincidence.Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> bool:
     """Returns whether a 100 ms somatic step makes the cell's node spike.
 
@@ -106,6 +107,7 @@ def step_fires(
             coincidence.coincident_threshold()), its peaks scaled by
             `amp`: a train of EPSGs over the run's 110 ms, say. amp is
             then a scale, not a current.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         True if it spikes.
@@ -113,7 +115,7 @@ def step_fires(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(cell)
+    cell = models._enter(models._with_run_options(cell, "step_fires", max_step))
     _checks.refuse_mode(cell.kw)
     (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
@@ -161,6 +163,7 @@ def step_response(
     *,
     criterion: coincidence.Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> Response:
     """Runs a 100 ms somatic step like step_fires(), and says how close it came.
 
@@ -170,6 +173,7 @@ def step_response(
         criterion: The spike criterion (see step_fires()).
         events: An event list to run instead of the step (see
             step_fires()).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         Response(spiked, peak): step_fires()'s answer, and the largest
@@ -180,7 +184,9 @@ def step_response(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(cell)
+    cell = models._enter(
+        models._with_run_options(cell, "step_response", max_step)
+    )
     _checks.refuse_mode(cell.kw)
     return Response(*_response(cell, amp, criterion, events, False))
 
@@ -192,6 +198,7 @@ def rheobase_current(
     rel_tol: float = 1e-4,
     guess: float = 2000.0,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> float:
     """Finds the smallest 100 ms somatic step that fires [pA].
 
@@ -214,6 +221,7 @@ def rheobase_current(
             rheobase in the sense of "how much synaptic drive". `guess`
             and the ceiling (1e6) are then in that scale's units: pass a
             guess near the answer (the default 2000 suits pA).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The rheobase [pA], or inf if nothing up to 1e6 pA fires; with
@@ -223,7 +231,9 @@ def rheobase_current(
         _bisect.FiresWithoutInputError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
-    cell = models._enter(cell)
+    cell = models._enter(
+        models._with_run_options(cell, "rheobase_current", max_step)
+    )
     _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
@@ -354,6 +364,8 @@ def ap_amplitude(
     *,
     criterion: coincidence.Criterion = FACTOR,
     with_trace: bool = False,
+    max_step: float | None = None,
+    stop_on_spike: float | None = None,
 ) -> SpikeAmplitude | None:
     """Measures the somatic spike amplitude from the inflection point.
 
@@ -394,6 +406,8 @@ def ap_amplitude(
         criterion: The spike criterion (see step_fires()); it also sets
             t_spike, which anchors the inflection search.
         with_trace: Keep the finely sampled run (t, x) in `trace`.
+        max_step: The solver's largest step [ms]; None: the function's default.
+        stop_on_spike: As msoaxon.run's; None: the function's default.
 
     Returns:
         SpikeAmplitude(amplitude, distinct, peak_above_rest, t_spike,
@@ -407,7 +421,9 @@ def ap_amplitude(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(cell)
+    cell = models._enter(
+        models._with_run_options(cell, "ap_amplitude", max_step, stop_on_spike)
+    )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)
     factor = _factor(criterion, cell)
