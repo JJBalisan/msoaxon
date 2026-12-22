@@ -97,7 +97,10 @@ def linked() -> dict[tuple[str, str], list[str]]:
             # ours have a folder after the version
             if not (rest and name.startswith("msoaxon-")):
                 key = (name, version.removeprefix("v"))
-                found.setdefault(key, []).append(wheel)
+                wheels = found.setdefault(key, [])
+                # cargo can print a crate's line in two forms
+                if wheel not in wheels:
+                    wheels.append(wheel)
     return found
 
 

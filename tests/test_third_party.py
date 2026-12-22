@@ -109,6 +109,14 @@ def test_a_licence_file_nobody_accounts_for_is_found(tmp_path):
     assert left == ["COPYING.LAPACK.BSD"]
 
 
+def test_a_crate_that_cargo_prints_twice_is_in_a_wheel_once(monkeypatch):
+    tree = "sysctl v0.6.0\nsysctl v0.6.0 (again)\nmsoaxon-core v2 (rust)\n"
+    monkeypatch.setattr(third_party, "cargo", lambda *args: tree)
+    assert third_party.linked() == {
+        ("sysctl", "0.6.0"): list(third_party.TARGETS)
+    }
+
+
 def record(files):
     lines = []
     for name, data in files.items():
