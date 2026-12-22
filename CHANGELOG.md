@@ -49,6 +49,35 @@ instead:
   `subthreshold_resonance_scan`, `measure.passive_response`,
   `train_resistance` and `initiation.initiation_fractions` (`TypeError`). They
   read their runs whole, so a run it cut short could only be an error (#323).
+- Setting a module constant, such as `constants.G_NA`, `multi.R_AXIAL`,
+  `multi.RTOL` or `synaptic.EPSG_TAU` (`AttributeError`). In 1.x such a change
+  reached the model in part only: 107 of the 110 constants tested left a copy,
+  a cache or the worker processes at the old value. The message names the
+  argument to use instead; the migration guide has the whole table. Six can
+  still be set, and now work completely, in worker processes too: `multi.V_NA`,
+  `V_K` and `V_H`, and the Q10 factors `constants._P_TEMP`, `_A_TEMP` and
+  `_U_TEMP`. A membrane built before a change of `V_NA`, `V_K` or `V_H` is
+  refused (#410).
+- `coincidence.spike_criterion(criterion, cell)` and
+  `calibrated_gna2(target, cell)`, the order of the names that 1.x had: the
+  cell now comes first, as in every other function (#422).
+- Input that gave a wrong number without an error (`ValueError`, #409, #422):
+  - `itd_tuning` with `repeats` other than 1; it kept the first repeat only;
+  - `klt_to_m` or `soma_klt_to_m` that is not `True` or `False`;
+  - spike counters with traces of two lengths, too few columns, or a criterion
+    that is not finite; `spike_sites` with a negative `lead`;
+  - `threshold_curve_width` for a curve that does not start at delay 0,
+    `tuning_summary` with a probability outside 0 to 1, `soma_voltage` for times
+    beyond the run, and `interp_g`, `event_currents` and `threshold_residual`
+    with arrays that do not match;
+  - `passive_response` and `soma_impedance` with a current too small to
+    measure with; the message gives one that works;
+  - `soma_impedance` and its scans with `cycles` below 2, where the impedance
+    was 27% to 48% off;
+  - `two.get_params` with a node other than 2 to 45, an input node other than 1
+    to 45 or an unknown model type, which gave another cell;
+  - a dict, a set or another value that can change among the settings of a
+    `Multi` or `Two` (#417).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
@@ -102,6 +131,31 @@ is -68.12 mV instead of -66.83 mV.
   constants (#323). Only calls with a `Relative` criterion and a non-default
   `epsg_tau` change: on `Multi()` with `epsg_tau=(0.2, 0.6)` the reference
   spike is 38.001 mV, not 38.425 mV. No published number moves.
+- **`coincidence.coincidence_window` with an `input_node2` at another site than
+  `input_node`** adds the edges of both sides; it doubled one of them. On
+  `Multi()`, sites 1 and 2 gave 1.3236 ms and sites 2 and 1 gave 0.2178 ms; now
+  both give 0.7707 ms (#409).
+- **Searches that answered `inf` or missed the lowest firing range** (#418):
+  - one whose guess does not fire, with nothing firing above it, now looks below
+    the guess too (`rheobase_current(Two(), guess=300000)`: 3850.7 pA);
+  - a `guess` above the `ceiling` starts at the ceiling;
+  - `lowest_threshold` and `coincidence_window_edges` with a prepulse search all
+    delays: 17.388 nS at -0.5 ms, not 111.6 nS at 0.008 ms, in one example.
+- **Very short inputs at a tight tolerance** are no longer stepped over: with
+  `tol=1e-11` a pair with a rise of 0.01 ms left a cell at rest, and the search
+  said `inf`. At the default tolerance no run changes, to the bit (#418).
+- **A negative `ramp2`** falls to its target and holds there. It jumped to the
+  whole current at the onset and then fell without end (#409).
+- **An EPSG whose two time constants nearly agree** has the right size; it could
+  be twice too large. A rise of 0.001 ms no longer ends in a solver error (#414).
+- **The noise input** ends at `SynParams.t_end`, not up to half a grid step
+  later. An end on the 0.01 ms grid gives the same input as before (#414).
+- **`coincidence_window` with a `threshold0` that does not fire** at delay 0
+  gives nan, not a tiny width (#409).
+- **Settings given as `np.float32`** are computed in double, so a call no longer
+  depends on the precision of the one before; the last digits can change (#417).
+
+These move no published number.
 
 Published numbers that move, none of them by a change to the model: the
 resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
@@ -143,6 +197,20 @@ tables; the nightly check accepts either set as a whole (#318).
   variable `PUBLISH_PYPI` is `true` (#320).
 - `scripts/check_published.py`, run nightly, checks the published tables against
   a native run of the scripts behind them (#318, #28).
+
+- `msoaxon.NotAtRestWarning`: a `Multi` whose v0 is not -68 mV and whose
+  membrane has no `rebalance_rest` does not start at rest. It goes back to about
+  -68 mV within 5 ms, and from about -62 mV up it fires a spike in the far axon
+  with no input. The warning gives the cell to paste; the results do not change
+  (#412).
+- `msoaxon.StimulusWarning`: a run whose stimulus gives no input, or another
+  one than its arguments say, warns with the call to make instead: an EPSG that
+  stops before or soon after it starts, a `Multi` ramp that starts before 5 ms, a
+  `Two` `ramp2` that starts at another time than 5 ms, and a sine of `f = 0`.
+  These are the MATLAB code's quirks, kept: the results do not change (#412).
+- The `msoaxon-core` packages carry the copyright and licence texts of the Rust
+  code compiled into them (`THIRD-PARTY-LICENSES.txt`), and no longer hold
+  folder names of the computer that built them (#421).
 
 ### Changed
 
@@ -206,6 +274,23 @@ tables; the nightly check accepts either set as a whole (#318).
 - The lowest versions msoaxon installs with are now numpy 2.0.0, scipy 1.13.0,
   matplotlib 3.9.0 and threadpoolctl 3.1.0; `pyproject.toml` named none before.
   A weekly CI run tests the newest and the lowest versions (#341).
+- The API reference says which names and arguments keep their form until the next
+  major version, and lists the builders `multi.membrane`, `multi.with_axon`,
+  `multi.with_dendrites`, `two.get_params`, `synaptic.PairSource` and
+  `synaptic.Inhibition` (#419).
+- `measure.passive_response` says what `rin_steady` is: the resistance at the
+  end of the 40 ms step, 15% to 20% above the steady value, since the h current
+  takes about a second to settle. The name and the value stay (#412).
+- `UnstableRestWarning` of a `Multi` judges only the channels that the run uses
+  and names them, so a passive cell no longer warns of the full model's rest and
+  a sodium-only one can (#414).
+- The account of the literature was checked against the papers (#420). Two
+  comparisons change: the model shows Myoga et al. 2014's shifts with their sign,
+  at 60% to 70% of the size (the page had their lead and lag swapped), and the
+  pre-pulse table cannot be compared with Franken et al. 2015. No result of the
+  model changes.
+- A release tag must be on `main`. Its files are built without a cache by tools
+  of fixed versions, and hashed before any other program runs (#422).
 
 ### Fixed
 
@@ -213,7 +298,11 @@ tables; the nightly check accepts either set as a whole (#318).
   `rel_tol=1e-20`, ends with the closest value there is; it ran for ever. No
   result of a search that ended moves (#337).
 - Ctrl-C stops a call within about 0.1 s and raises `KeyboardInterrupt`; it
-  waited until the call had ended. Results are unchanged to the bit (#349).
+  waited until the call had ended. In a terminal this also holds for calls with
+  `workers` above 1 (well within 1 s): the tasks still queued end without
+  running. An interrupt of the script alone, such as Jupyter's button, lets the
+  tasks that the workers already have finish. Results are unchanged to the bit
+  (#349).
 - Native mode no longer stops with "Step size is too small" when a voltage far
   outside anything physiological (about +4.9 V or -5.7 V) meets an overflow in
   the Jacobian. Runs that finished before are unchanged to the bit (#339).
@@ -221,18 +310,34 @@ tables; the nightly check accepts either set as a whole (#318).
   near an unstable rest (#363, see above). A pair threshold or window of two
   compartments takes about a quarter more solver steps, a rheobase of 45
   compartments 13 to 14% more.
-- A `Multi` cell's membrane, the stability verdicts of `mso_axon` and
-  `two_cpt`, and the stored start of a run are no longer reused after a module
-  constant changed (`multi.V_NA`, `AXON_REST`, the Q10 factors, ...);
-  `coincidence.axon_spike_height` measures the spike again after such a change.
-  Change constants between runs, not while a run goes on in another thread
-  (#321).
 - Calculations in several threads (`executor=ThreadPoolExecutor(...)`): a full
   cache no longer raises `KeyError`, and `calibrated_gna2` no longer hides other
   threads' `UnstableRestWarning` or leaves a warning filter behind (#373).
 - The default number of worker processes: on Windows with more than 61 logical
   CPUs a call with more than 61 tasks no longer fails, and on Linux a cluster
   job uses only the CPUs it was given (#371).
+- A script without `if __name__ == "__main__":` that uses worker processes ends
+  in one error that names this as the usual cause. The quickstart explains it
+  (#422).
+- `threshold_curve_width` and `spike_sites` read a field of a packed NumPy record
+  array right. They gave a width of -3e231 ms for 3 ms, or missed a spike (#417).
+- A run that does not fit in memory raises `MemoryError`; it ended the Python
+  process (#417).
+- `multi.jac_sparsity` returns a copy: changing it changed later cells (#417).
+- `batch` keeps a result whole under `value` when one of its fields has a name
+  of the row's own, such as `seed`; and editing a list of settings no longer
+  rewrites finished rows (#417).
+- `import msoaxon` also checks the version that the loaded `msoaxon-core` was
+  built as, and says to restart Python after an update (#417).
+- Runs shorter than 1e-9 ms are stepped to their end (#418).
+- `site_fractions` and `initiation_fractions` work for a morphology with fewer
+  than two compartments labelled "node" (#419).
+- `scripts/combine_all.py`: `ModelComparison2` and `Multigraph` name the node
+  that was run (they always said node 3), `TwoCompartment` draws the
+  two-compartment run (it drew the other model), and `--replot` keeps a short
+  pulse. `--replot` puts figures right whose JSON was saved before (#419).
+- A figure's JSON no longer gives the git tag of your own project as msoaxon's
+  version (#422).
 
 ### Removed
 
