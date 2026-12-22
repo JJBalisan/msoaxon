@@ -26,6 +26,7 @@ from msoaxon import (
     coincidence as co,
     initiation,
     multi,
+    somatic,
     synaptic,
 )
 from msoaxon._removed import REMOVED as GONE
@@ -363,13 +364,15 @@ def test_the_proximal_ais_warning_names_the_callers_line():
         msoaxon.run(cell, "step", 2.0, 4.0, 0.0, 3.0)
     assert {w.filename for w in record} == {__file__}
     with pytest.warns(UserWarning, match="proximal AIS") as record:
-        msoaxon.somatic.step_fires(cell, 100.0)
+        somatic.step_fires(cell, 100.0)
     assert {w.filename for w in record} == {__file__}
 
 
-@pytest.mark.repository("PYTHON.md")
-def test_python_md_does_not_say_an_old_name_still_works():
-    page = (SCRIPTS.parent / "PYTHON.md").read_text(encoding="utf-8")
+@pytest.mark.repository("docs/")
+def test_the_pages_do_not_say_an_old_name_still_works():
+    # PYTHON.md's old text, in the pages of docs/ since #324
+    manual = runpy.run_path(str(SCRIPTS / "manual.py"))
+    page = manual["text"](SCRIPTS.parent)
     text = " ".join(page.split())
     for claim in (
         "sit beside the old ones",

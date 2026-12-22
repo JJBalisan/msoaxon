@@ -191,3 +191,58 @@ def test_the_reference_lists_no_removed_name_and_no_hook(api):
         module = path.removeprefix("msoaxon").removeprefix(".")
         assert f"{module}.{name}" not in GONE, (path, name)
         assert name != "__getattr__"
+
+
+# --- PYTHON.md, split into pages of docs/ (#324) ------------------------------
+
+
+def manual():
+    spec = importlib.util.spec_from_file_location(
+        "manual", ROOT / "scripts" / "manual.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def anchors(page: pathlib.Path) -> set[str]:
+    """The anchors of a page's headings, as GitHub and MyST make them."""
+    text, code, out = page.read_text(encoding="utf-8"), False, set()
+    for line in text.splitlines():
+        if line.startswith("```"):
+            code = not code
+        elif not code and (m := re.match(r"#{1,6} (.*)", line)):
+            slug = re.sub(r"[^\w\- ]", "", m[1].strip().lower())
+            out.add(slug.replace(" ", "-"))
+    return out
+
+
+def test_the_pages_of_python_md_are_on_the_site_in_its_order():
+    toctree = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
+    listed = re.search(r"```\{toctree\}\n(.*?)```", toctree, re.S)[1]
+    names = [x for x in listed.splitlines() if x and not x.startswith(":")]
+    pages = list(manual().PAGES)
+    assert [n for n in names if n in pages] == [
+        "port",
+        "models",
+        "rust",
+        "validation",
+        "literature",
+        "spike-and-resonance",
+        "events",
+        "geometry",
+    ]
+    assert sorted(pages) == sorted(n for n in names if n in pages)
+    assert not (ROOT / "docs" / "python.md").exists()
+
+
+def test_python_md_points_at_sections_that_exist():
+    # the 1.x releases and papers link to PYTHON.md: each of its old ##
+    # headings stays there, with links to where its text went
+    text = (ROOT / "PYTHON.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\(docs/([\w.-]+\.md)#([\w-]+)\)", text)
+    assert len(links) > 30
+    for page, anchor in links:
+        assert anchor in anchors(ROOT / "docs" / page), (page, anchor)
+    for page in manual().paths(ROOT):
+        assert f"docs/{page.name}" in text, page.name

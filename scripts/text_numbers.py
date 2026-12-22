@@ -1,4 +1,4 @@
-"""Recomputes the numbers in PYTHON.md's running text that no table has (#28).
+"""Recomputes the numbers in the pages' running text that no table has (#28).
 
     uv run scripts/text_numbers.py --out-dir figures/text_numbers
     uv run scripts/text_numbers.py --only unstable_rests coupling
@@ -10,7 +10,8 @@ The last writes the computed values that tests/test_text_numbers.py checks
 
 Each section below quotes the page with a kind in braces where a number
 stands, and computes those numbers in the same order. The numbers compared
-are read from PYTHON.md; only KNOWN, and the fixed numbers inside the quotes,
+are read from the pages that held PYTHON.md's text (scripts/manual.py,
+docs/); only KNOWN, and the fixed numbers inside the quotes,
 repeat any. It prints every number that the models now print differently. A
 number may differ from the computed one by its kind's tolerance (KINDS) plus
 half a unit of its last digit; a bound is taken literally. The exit status is
@@ -228,6 +229,15 @@ def crossing(
     if not (x[0] <= at <= x[-1] and (np.diff(x) > 0).all()):
         raise ValueError(f"no single crossing of {at} in {x}")
     return [float(np.interp(at, x, y)) for y in curves]
+
+
+def pages() -> str:
+    """The pages that hold PYTHON.md's old text, as one (scripts/manual.py)."""
+    path = REPO / "scripts" / "manual.py"
+    spec = importlib.util.spec_from_file_location("manual", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.text(REPO)
 
 
 def script(name: str) -> Any:
@@ -1332,7 +1342,7 @@ def pattern(quote: str) -> str:
 
 
 def printed(page: str, quote: str) -> list[tuple[str, str]]:
-    """The (kind, number) pairs of a quote, as PYTHON.md prints them.
+    """The (kind, number) pairs of a quote, as the pages print them.
 
     A quote without a slot has none; it only has to be on the page.
 
@@ -1553,8 +1563,8 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     default = [name for name in SECTIONS if name not in SLOW]
     names = a.only or (["two_parameters"] if a.quick else default)
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
-    shown = {n: shown_numbers(page, n) for n in names}
+    text = pages()
+    shown = {n: shown_numbers(text, n) for n in names}
     results = msoaxon.map_tasks(compute, names, a.workers)
     record, bad = judge(shown, dict(zip(names, results, strict=True)))
     print(f"{record_total(record)} numbers, {bad} outside")

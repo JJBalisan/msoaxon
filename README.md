@@ -50,8 +50,10 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 
 The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.md) goes through a first spike, the thresholds
 and a changed cell step by step; you need no Python experience.
-[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust port, calibration
-presets, the somatic spike, the coincidence window and benchmarks.
+The pages in [docs/](https://github.com/JJBalisan/msoaxon/tree/main/docs) have the details:
+the [models](https://github.com/JJBalisan/msoaxon/blob/main/docs/models.md), the [Rust engine](https://github.com/JJBalisan/msoaxon/blob/main/docs/rust.md),
+[validation](https://github.com/JJBalisan/msoaxon/blob/main/docs/validation.md), calibration presets, the somatic spike, the
+coincidence window and benchmarks ([literature](https://github.com/JJBalisan/msoaxon/blob/main/docs/literature.md)).
 Code written for msoaxon 1.x needs some changes for 2.0: the
 [migration guide](https://github.com/JJBalisan/msoaxon/blob/main/docs/migration-2.0.md)
 lists each one.
@@ -71,11 +73,11 @@ wheel or source package of the same release:
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
 `import msoaxon` fails and says how to repair that. The whole integration is in
 Rust. The threshold searches of `scripts/benchmark_search.py` took 1.5 s with
-it in 1.x, against 46 s in the numpy and scipy code (PYTHON.md has the
-table). The
-two agree closely, but not digit for digit: PYTHON.md gives the limits, the
-measured differences and the exceptions under "The BDF integrator in Rust".
-Under "The Rust right-hand sides" there is how to install without cargo: check
+it in 1.x, against 46 s in the numpy and scipy code ([the Rust engine](https://github.com/JJBalisan/msoaxon/blob/main/docs/rust.md)
+has the table). The two agree closely, but not digit for digit: that page gives
+the limits, the measured differences and the exceptions under "The BDF
+integrator in Rust", and under "The Rust right-hand sides" how to install
+without cargo: check
 out a release's tag and install the prebuilt wheel of the same release.
 
 | Script | Produces |
@@ -108,7 +110,7 @@ named below links to it.
 | [`Spiking.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m) | Spike counting | `msoaxon/spiking.py` |
 | [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | Binary search for the spiking current threshold | `msoaxon/threshold.py` |
 | [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | Threshold graphs, via [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `scripts/making_threshold_graphs.py` |
-| [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see PYTHON.md) |
+| [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see [Validation](https://github.com/JJBalisan/msoaxon/blob/main/docs/validation.md)) |
 
 ## Contributing
 

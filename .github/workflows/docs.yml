@@ -15,7 +15,6 @@ on:
     paths:
       - "docs/**"
       - "msoaxon/**"
-      - "PYTHON.md"
       - "CHANGELOG.md"
       - "CONTRIBUTING.md"
       - "pyproject.toml"

@@ -1,5 +1,5 @@
 /* Wide tables scroll inside their own box, so that the page itself does not
-   (PYTHON.md's tables have up to nine columns); the first column stays
+   (the tables of the pages have up to nine columns); the first column stays
    readable on a phone. */
 .table-wrapper,
 article table.docutils,
