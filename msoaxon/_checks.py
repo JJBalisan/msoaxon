@@ -11,8 +11,14 @@ import numpy as np
 
 
 def scalar(value: Any) -> Any:
-    """Returns what a 0-d array holds, and anything else as it is."""
+    """Returns what a 0-d array holds, and anything else as it is.
+
+    Raises:
+        ValueError: For a masked one: item() gives the number it hides.
+    """
     if isinstance(value, np.ndarray) and value.ndim == 0:
+        if np.ma.is_masked(value):
+            raise ValueError("a masked value is not a number")
         return value.item()
     return value
 

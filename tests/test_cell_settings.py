@@ -123,6 +123,13 @@ def test_a_masked_value_is_refused(given):
     assert whole == Two(params={"ih_tau_fit": FIT})
 
 
+@pytest.mark.parametrize("cls", [Two, Multi])
+@pytest.mark.parametrize("field", ["v0", "tol", "node"])
+def test_a_masked_field_is_refused(cls, field):
+    with pytest.raises(ValueError, match="masked|must be"):
+        cls(**{field: np.ma.array(3.0, mask=True)})
+
+
 def test_numpys_numbers_are_pythons():
     """np.float32(79.1) equals 79.1, but is another number with its digits."""
     items = [np.float32(79.1), np.int16(417), np.longdouble(-61.5), 800.0]
