@@ -130,7 +130,11 @@ Before the first upload, once (no job of the repository can do this):
    Settings > Secrets and variables > Actions > Variables). Delete it to stop
    uploads again.
 4. The next `v*` tag builds, attaches to the draft release, and asks for the
-   approval of `pypi-core`, then of `pypi`.
+   approval of `pypi-core`, then of `pypi`. Make the first one a release
+   candidate: PyPI tries msoaxon's pending publisher only when the crate is
+   already public. If it refuses msoaxon and the cause cannot be repaired, that
+   version of the crate stays without its msoaxon, and the next version starts
+   anew.
 
 A file on PyPI is final: PyPI never accepts the same file name twice. If an
 upload stops half way (say after the crate's wheels, before its source package),
@@ -139,7 +143,10 @@ job first asks PyPI which of its files exist: it leaves out a file whose
 SHA-256 is the same, uploads the rest, and fails if a file on PyPI differs
 (that is a different build under the same name; it cannot be replaced: yank the
 version on PyPI and release the next one). If `pypi-core` is done and `pypi`
-failed, re-running the failed jobs runs only `pypi`. PyPI's list of files can
+failed, re-running the failed jobs runs only `pypi`. **Never use "Re-run all
+jobs" after an upload has begun:** it builds the wheels again with other
+hashes, PyPI refuses those, and the files of the GitHub release are replaced
+with ones that differ from PyPI's. PyPI's list of files can
 lag behind an upload for some minutes. A retry in that time may offer a file
 that is there already; PyPI refuses it, the job fails and nothing is harmed:
 wait 15 minutes and re-run the failed jobs again.

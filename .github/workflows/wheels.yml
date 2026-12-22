@@ -223,7 +223,8 @@ jobs:
   #     jobs are skipped, so GitHub does not even create their environments:
   #     one that does not exist yet is made WITHOUT protection on first use;
   #  2. `preflight` checks BOTH packages whole before either is uploaded, so
-  #     a final crate release cannot be left without its msoaxon;
+  #     a crate without its msoaxon is unlikely (not impossible: PyPI can
+  #     still refuse msoaxon after the crate is out; docs/rust.md);
   #  3. each upload job's environment requires a reviewer: it waits for the
   #     maintainer's approval before its first step;
   #  4. its first step reads the environment's rules and fails unless the one
