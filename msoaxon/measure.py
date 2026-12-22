@@ -104,7 +104,9 @@ def passive_response(
     start = 5
 
     def soma(current: float) -> np.ndarray:
-        t, x = _dispatch._run(cell, "step", start, 45, current, 50)
+        t, x = _dispatch._run(
+            cell, "step", start, 45, current, 50, input_node=1
+        )
         return np.interp(g, t, x[:, 0])
 
     g = np.linspace(start, 44.9, n_grid)
@@ -287,6 +289,7 @@ def train_resistance(
             0.0,
             1.0,
             t_end,
+            input_node=1,
             syn=synaptic.SynParams(t_end=t_end, events=events),
         )
         return np.interp(grid, t, x[:, 0])
