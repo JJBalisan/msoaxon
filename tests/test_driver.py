@@ -316,14 +316,20 @@ def test_the_rust_delay_search_counts_the_quiet_prefixs_peak(monkeypatch):
         prefix_peaks.append(self._prefix_peak)
         return real(self, *args)
 
-    def no_decision(*args):
-        raise AssertionError("a probe crossed the binding")
+    decided = []
+    decide = _fast.Native.decide_segments
+
+    def counted(*args, **kwargs):
+        decided.append(args)
+        return decide(*args, **kwargs)
 
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
-        m.setattr(_fast.Native, "decide_segments", no_decision)
+        m.setattr(_fast.Native, "decide_segments", counted)
         got = coincidence._window(cell, 0.03, threshold0=th0)
     assert len(prefix_peaks) == 1 and prefix_peaks[0] > 5.0  # mV
+    # the given threshold0's one run at delay 0 (B7); no probe crosses
+    assert len(decided) == 1
     with monkeypatch.context() as m:  # every probe from Python
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         want = coincidence._window(cell, 0.03, threshold0=th0)
