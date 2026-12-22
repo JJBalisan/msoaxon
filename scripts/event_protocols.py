@@ -141,7 +141,8 @@ def trains(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
         "during the train (Khurana 2011: up to +60%)"
     )
     print(
-        "model | rate [Hz] | Rin rest [MOhm] | Rin train | change | depol [mV]"
+        "model | rate [Hz] | Rin rest [MOhm] | Rin train | change | "
+        "mean depol [mV]"
     )
     out: dict[str, Any] = {}
     jobs = {

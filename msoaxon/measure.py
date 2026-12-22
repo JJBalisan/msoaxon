@@ -222,7 +222,7 @@ class TrainResistance(NamedTuple):
     rin_rest: float  # [MOhm]
     rin_train: float  # [MOhm]
     change: float  # rin_train / rin_rest - 1
-    depolarisation: float  # the train's own, at the probe's peak [mV]
+    depolarisation: float  # the train's own, mean over the period [mV]
 
 
 @_keywords.checked
@@ -238,16 +238,16 @@ def train_resistance(
 ) -> TrainResistance:
     """Measures the soma input resistance during an EPSC train.
 
-    Khurana et al 2011 saw it rise by up to 60% during trains while the
-    summed Ih and KLT conductance stayed nearly constant. The train is n
-    EPSC-shaped currents (synaptic.epsc_train: current events, not
-    conductances, so it adds no shunt). The probe is a slow hyperpolarising
-    current event, slow against the membrane (probe_tau against a time
-    constant under a millisecond) and timed so that its peak falls in the
-    middle of the train. The input resistance there is the probe's response
-    in the train, the difference of the voltage with and without the probe,
-    over its current, both averaged over one train period. Rest is the same
-    without the train.
+    Khurana et al 2011 saw it rise by up to 60% over trains of up to 2 s,
+    while in their model the summed Ih and KLT current stayed nearly
+    constant. The train is n EPSC-shaped currents (synaptic.epsc_train:
+    current events, whose conductance is a negligible shunt). The probe is a
+    slow hyperpolarising current event, slow against the membrane (probe_tau
+    against a time constant under a millisecond) and timed so that its peak
+    falls in the middle of the train. The input resistance there is the
+    probe's response in the train, the difference of the voltage with and
+    without the probe, over its current, both averaged over one train
+    period. Rest is the same without the train.
 
     The response is not quite steady, so rin_rest is above the steady
     input resistance and depends on the rate (Two(): 2.50 MOhm at 20 Hz,
@@ -272,7 +272,8 @@ def train_resistance(
     Returns:
         TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
         rin_rest - 1, depolarisation [mV], the train's own soma
-        depolarisation at the probe's peak).
+        depolarisation averaged over the train period at the probe's
+        peak; within the period it swings by several mV either way).
 
     Raises:
         ValueError: If probe is zero, the train is too short to hold

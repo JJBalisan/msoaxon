@@ -176,7 +176,7 @@ the sweep is tuned; Casarez's own value is not in those notes).
 3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
    the train (Khurana 2011: a rise of up to 60%).
 
-   | model | rate [Hz] | Rin rest [MΩ] | Rin train [MΩ] | change | depolarisation [mV] |
+   | model | rate [Hz] | Rin rest [MΩ] | Rin train [MΩ] | change | mean depolarisation [mV] |
    |---|---|---|---|---|---|
    | 45-compartment | 100 | 2.62 | 2.62 | +0% | +0.21 |
    | 45-compartment | 200 | 2.81 | 2.73 | −3% | +0.41 |
@@ -187,10 +187,15 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 300 | 2.95 | 2.78 | −6% | +0.53 |
    | 2-compartment | 400 | 2.89 | 2.41 | −17% | +0.71 |
 
-   **Neither model reproduces Khurana's rise:** the input resistance falls by
-   up to 17% during a train, where the slices rose by up to 60%, while the
-   trains depolarise the soma by under 1 mV. Which current causes the fall is
-   not measured here. "Rin rest" is the same probe without the train, timed
+   **Neither model reproduces Khurana's rise in these trains:** the input
+   resistance falls by up to 17% during a train, where the slices rose by up
+   to 60%, while the trains depolarise the soma by under 1 mV on average over
+   one period (within the period it swings by several mV either way). Which
+   current causes the fall is not measured here. Khurana's rise built up
+   gradually over trains of 10 to 2000 ms, measured after the train; these 20
+   pulses last under 200 ms and are probed during the train, so a slower rise
+   is not tested. Khurana's model kept the sum of the Ih and KLT *currents*
+   nearly constant, which does not require either conductance to stay put. "Rin rest" is the same probe without the train, timed
    to the middle of that rate's train and averaged over one of its periods, so
    it differs by rate.
 
