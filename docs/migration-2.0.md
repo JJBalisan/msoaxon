@@ -93,9 +93,6 @@ does.
 | `measure.passive_response`, `train_resistance` (default 0.01), `initiation.initiation_fractions` | yes |
 | `resonance.soma_impedance`, `subthreshold_resonance_scan`, `sine_threshold_current`, `epsg_train_threshold_conductance`, `spike_resonance_scan`, `epsg_resonance_scan` | yes |
 
-<!-- #323: the measurements' stop_on_spike= going is a proposal that waits
-for JJ (feat/issue-323-no-early-stop). -->
-
 - `ap_amplitude` takes no `stop_on_spike`: it needs the whole spike.
 - **The measurements that read their runs whole take no `stop_on_spike`:**
   `soma_impedance` and its scans, `passive_response`, `train_resistance` and
