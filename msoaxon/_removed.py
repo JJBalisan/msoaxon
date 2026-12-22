@@ -11,10 +11,11 @@ the reference lists none of these (docs/_ext/public_api.py).
 
 import dis
 import sys
+from collections.abc import Callable
 from typing import NoReturn
 
 # where the old names and their new calls are listed
-GUIDE = "PYTHON.md, 'The new API'"
+GUIDE = "the migration guide, docs/migration-2.0.md"
 
 # old name, as "module.name" -> its new name, as a user calls it
 REMOVED: dict[str, str] = {
@@ -103,3 +104,17 @@ def attribute(module: str, name: str) -> NoReturn:
     if caller.f_code.co_code[caller.f_lasti] == _IMPORT_FROM:
         raise ImportError(text, name=module)
     raise AttributeError(text)
+
+
+def hook(module: str) -> Callable[[str], NoReturn]:
+    """Returns the __getattr__ of `module` (msoaxon.x), which calls attribute.
+
+    Made here, so that the module needs no import of its own for it, and
+    `from msoaxon.x import *` gives the names it gave before.
+    """
+
+    def getattr_hook(name: str) -> NoReturn:
+        """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+        attribute(module, name)
+
+    return getattr_hook

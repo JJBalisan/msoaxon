@@ -52,6 +52,9 @@ The [quickstart](https://github.com/JJBalisan/msoaxon/blob/main/docs/quickstart.
 and a changed cell step by step; you need no Python experience.
 [PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the details: validation, the Rust port, calibration
 presets, the somatic spike, the coincidence window and benchmarks.
+Code written for msoaxon 1.x needs some changes for 2.0: the
+[migration guide](https://github.com/JJBalisan/msoaxon/blob/main/docs/migration-2.0.md)
+lists each one.
 
 ## Installing and testing
 
@@ -67,8 +70,9 @@ wheel or source package of the same release:
 
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
 `import msoaxon` fails and says how to repair that. The whole integration is in
-Rust. The threshold searches of `scripts/benchmark_search.py` take 1.5 s,
-against 46 s in the numpy and scipy code of 1.x (PYTHON.md has the table). The
+Rust. The threshold searches of `scripts/benchmark_search.py` took 1.5 s with
+it in 1.x, against 46 s in the numpy and scipy code (PYTHON.md has the
+table). The
 two agree closely, but not digit for digit: PYTHON.md gives the limits, the
 measured differences and the exceptions under "The BDF integrator in Rust".
 Under "The Rust right-hand sides" there is how to install without cargo: check

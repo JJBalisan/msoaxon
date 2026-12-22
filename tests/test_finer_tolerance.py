@@ -18,7 +18,6 @@ from msoaxon import (
     synaptic,
 )
 
-pytest.importorskip("msoaxon_core")
 CELLS = {
     "multi": lambda **kw: Multi(membrane={"rebalance_rest": True}, **kw),
     "two": Two,

@@ -9,7 +9,7 @@ stand-in in its place).
 import contextvars
 import dataclasses
 from collections.abc import Callable, Sequence
-from typing import Any, NoReturn
+from typing import Any
 
 import numpy as np
 
@@ -791,6 +791,4 @@ def named(
     return f"{function}({config}){note}: {error}"
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)

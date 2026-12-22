@@ -68,6 +68,9 @@ Code that isn't a port of a MATLAB file:
 
 ## The new API
 
+For code written for 1.x, [the migration guide](docs/migration-2.0.md) gives
+each old call with its new one.
+
 Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 `model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
@@ -737,8 +740,8 @@ wait 15 minutes and re-run the failed jobs again.
 equations under scipy's BDF; `"fast"`, the Rust port under scipy's BDF; and
 `"native"`, the default, the Rust equations under the Rust integrator below.
 2.0.0 kept only the last, which is how every run is made now (#321). Passing
-`mode=` to `mso_axon`, `two_cpt` or an old name (also in `model_kw`) raises a
-`TypeError`, and a run with `MSOAXON_MODE` set to anything but `native` or
+`mode=` to `mso_axon`, `two_cpt` or `msoaxon.run`, or in `halving_threshold`'s
+`model_kw`, raises a `TypeError`, and a run with `MSOAXON_MODE` set to anything but `native` or
 nothing raises a `ValueError`; both say to leave it out. For results of the
 other modes use msoaxon 1.x. The model with numpy's equations and scipy's
 solver that the tests compare with is in `tests/reference/` ("Port contract").
@@ -949,11 +952,11 @@ running at a load average of 20 to 46, so compare within the table):
 
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
 |---|---|---|---|
-| 2.0.0 | 0.09 s | 1.38 s | 1.47 s |
+| native mode of 1.x, the Rust integrator | 0.09 s | 1.38 s | 1.47 s |
 | fast mode of 1.x | 3.57 s | 15.67 s | 19.24 s |
 | exact mode of 1.x | 5.80 s | 40.29 s | 46.09 s |
 
-Rust's integrator takes the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
+Rust's integrator took the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
 search decision that the settled stop changes.
 
 ## Port contract

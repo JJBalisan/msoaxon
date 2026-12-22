@@ -40,7 +40,7 @@ import inspect
 import math
 from collections.abc import Callable
 from concurrent import futures
-from typing import Any, NamedTuple, NoReturn
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -683,16 +683,45 @@ def _scan_on(
     if freqs is None:
         freqs = kw.pop(grid, _GRIDS[fn])
     workers, executor, n_fine = options
-    return best_frequency(
-        fn,
-        on,
-        freqs,
-        maximum=maximum,
-        kw=kw,
-        workers=workers,
-        executor=executor,
-        key=key,
-        n_fine=n_fine,
+    try:
+        return best_frequency(
+            fn,
+            on,
+            freqs,
+            maximum=maximum,
+            kw=kw,
+            workers=workers,
+            executor=executor,
+            key=key,
+            n_fine=n_fine,
+        )
+    except TypeError as error:
+        better = _scan_refusal(error, fn, name, kw)
+        if better is None:
+            raise
+        raise better from None
+
+
+def _scan_refusal(
+    error: TypeError, fn: Callable[..., Any], name: str, kw: dict[str, Any]
+) -> TypeError | None:
+    """The scan's own message for a keyword of its ** that fn refused.
+
+    Only fn's refusal of a keyword that the scan was given, as fn's
+    _keywords.checked words it (a refusal by fn's own call, in a worker
+    too): the scan's keywords then come first, and those it hands on after.
+    None for any other error, which stays as it was.
+    """
+    found = _keywords.refused_by(error, fn)
+    if found is None or found not in kw:
+        return None
+    own = _keywords.keywords(globals()[name])
+    # not fn's cell and frequency or rate, which the scan sets
+    skip = {*own, "f", "rate"}
+    handed = [k for k in _keywords.keywords(fn) if k not in skip]
+    valid = _keywords.describe(found, [*own, *handed])
+    return TypeError(
+        f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
 
 
@@ -867,6 +896,4 @@ def epsg_resonance_scan(
     )
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)

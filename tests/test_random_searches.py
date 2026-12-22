@@ -38,7 +38,6 @@ from msoaxon import (
 )
 from msoaxon._bisect import FiresWithoutInputError
 
-pytest.importorskip("msoaxon_core")
 # 346: every kind of question has a finite answer at least three times
 SEED = int(os.environ.get("MSOAXON_RANDOM_SEED") or 346)
 NIGHT = bool(os.environ.get("MSOAXON_RANDOM_SEED"))

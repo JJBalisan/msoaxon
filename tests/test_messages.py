@@ -427,21 +427,46 @@ def test_best_frequency_lists_its_keywords():
     ],
 )
 @pytest.mark.parametrize("workers", [1, 2])
-def test_a_scan_hands_a_wrong_keyword_to_what_it_runs(
+def test_a_scan_names_a_wrong_keyword_with_its_own_and_those_it_hands_on(
     scan, typo, runs, workers
 ):
-    # the scan's ** goes to the function it runs, whose own call refuses it,
-    # in a worker too: that function's keywords, closest first
+    # the scan's ** goes to the function it runs, whose own call refuses a
+    # wrong one, in a worker too; the scan says so in its own name, with its
+    # keywords first and then those it hands on (not the cell, f or rate)
     fn = getattr(resonance, scan)
     e = refused(
         lambda: fn(Two(), freqs=(100, 200), workers=workers, **{typo: 1})
     )
     assert type(e) is TypeError
-    assert f"{runs}() got an unexpected keyword argument {typo!r}" in str(e)
+    assert str(e).startswith(
+        f"{scan}() got an unexpected keyword argument {typo!r}. "
+    )
     names = listed(str(e))
     assert names[0] == typo[:-1]
-    inner = getattr(resonance, runs).__wrapped__
-    assert sorted(names) == sorted(inspect.signature(inner).parameters)
+    own = [p for p in inspect.signature(fn).parameters if p != "kw"]
+    inner = inspect.signature(getattr(resonance, runs)).parameters
+    handed = [p for p in inner if p not in {*own, "f", "rate"}]
+    assert sorted(names) == sorted([*own, *handed])
+    assert len(names) == len(set(names))
+
+
+def test_only_a_refusal_by_the_run_function_itself_is_the_scans():
+    # Python's own words, or another function's, are not checked()'s
+    plain = TypeError("soma_impedance() got an unexpected keyword argument 'x'")
+    assert _keywords.refused_by(plain, resonance.soma_impedance) is None
+    worded = TypeError(
+        "soma_impedance() got an unexpected keyword argument 'x'. "
+        "The keywords are: amp."
+    )
+    assert _keywords.refused_by(worded, resonance.soma_impedance) == "x"
+    assert (
+        _keywords.refused_by(worded, resonance.sine_threshold_current) is None
+    )
+    # a keyword the scan was not given stays fn's error
+    error = resonance._scan_refusal(
+        worded, resonance.soma_impedance, "subthreshold_resonance_scan", {}
+    )
+    assert error is None
 
 
 def test_the_errors_keep_their_order(monkeypatch):

@@ -16,7 +16,7 @@ default, or coincidence.Relative(f), a fraction f of the model's spike height
 membrane).
 """
 
-from typing import Any, NamedTuple, NoReturn
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -501,6 +501,4 @@ def ap_amplitude(
     return done(result)
 
 
-def __getattr__(name: str) -> NoReturn:
-    """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
-    _removed.attribute(__name__, name)
+__getattr__ = _removed.hook(__name__)
