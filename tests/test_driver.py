@@ -275,16 +275,23 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
         delays.append(real(self, *args))
         return delays[-1]
 
-    def no_decision(*args):
-        raise AssertionError("a probe crossed the binding")
+    decided = []
+    decide = _fast.Native.decide_segments
+
+    def counted(*args, **kwargs):
+        decided.append(args)
+        return decide(*args, **kwargs)
 
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
-        m.setattr(_fast.Native, "decide_segments", no_decision)
+        m.setattr(_fast.Native, "decide_segments", counted)
         got = coincidence._window(cell, margin, threshold0=th0, **kw)
-    # two different sites: the other edge with the sites swapped too (B1)
+    # two different sites: the other edge with the other site first (B1)
     two_sites = kw.get("input_node2") not in (None, kw.get("input_node"))
     assert len(delays) == (2 if two_sites else 1)
+    # the given threshold0's one run at delay 0 (B7); no probe crosses the
+    # binding
+    assert len(decided) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         want = coincidence._window(cell, margin, threshold0=th0, **kw)

@@ -129,7 +129,7 @@ same text. The tables below give every old name with its new call.
 |---|---|
 | `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
 | `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
-| `two.get_params(v0, 1, ...)` (or node 0 or −1): node 45's coupling with the soma's area; `two.get_params(v0, 3, 1, "active-ful")`: no channels at all | a `ValueError`, as `two_cpt` gives: `node` must be 2..45, `input_node` 1..45 and `model_type` one of the model types. Valid calls give the same parameters, to the bit |
+| `two.get_params(v0, 1, ...)`, node 0 or −1: the coupling of node 45, 44 or 43, with the soma's area for node 1; `two.get_params(v0, 3, 1, "active-ful")`: no channels at all | a `ValueError`, as `two_cpt` gives: `node` must be 2..45, `input_node` 1..45 and `model_type` one of the model types. Valid calls give the same parameters, to the bit |
 
 ## Events and input sites
 
@@ -214,7 +214,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
 | `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
 | `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j |
-| `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on the impedance is within 2% of the 10-cycle value |
+| `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on, `abs(Z)` of `Two()` is within 3% of the 10-cycle value from 50 to 1000 Hz (2.97% at 200 Hz) |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
 | `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), rate)` |
@@ -293,6 +293,7 @@ number:
 | `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
 | the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
 | `coincidence.coincidence_window(Two(), 0.1, threshold0=40.0)`: a threshold0 below the real one (47.757 nS) | width 0.0000976 ms | nan |
+| the same with `threshold0=47.7558 / 1.1, max_delay=0.001`: delay 0 does not spike, 0.001 ms does | width 0.0010625 ms | nan |
 | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
@@ -314,18 +315,23 @@ number:
   With the default `epsg_tau`, or another criterion, nothing changes.
 - The `coincidence_window` rows with two sites: with `input_node2` at another
   site than `input_node`, the window need not be symmetric about delay 0, and
-  1.x returned twice the edge on the side of positive delay. It now also
-  finds the other edge, with the sites swapped, and returns the sum (0.6618 +
-  0.1089 ms above). Where the two edges agree to `delay_tol`, as at the
-  mirror-image sites of `with_dendrites()`, the width stays twice the first,
-  to the bit; so do calls with one site.
+  1.x returned twice the edge on the side of positive delay. It now adds the
+  two edges, each with the earlier EPSG at the fixed onset as in a plain
+  pair: `input_node` first for one, `input_node2` first for the other (0.6618
+  + 0.1089 ms above). So the width does not depend on the order of the sites.
+  At the mirror-image sites of `with_dendrites()` the two edges agree to about
+  1e-11 ms, and calls with one site are unchanged, to the bit.
 - The `ramp2` rows: a negative `ramp2` now falls to its target and holds
   there. 1.x, as both MATLAB files, took `min(ramp, I)`, which for a negative
   `I` gave the whole current before the onset and a ramp that never stopped
   falling after it. Positive ramps are unchanged, to the bit.
 - The `threshold0` row: an input that does not spike at delay 0 has no
   window, but 1.x bisected down to delay 0 and returned its last bracket.
-  The width is now nan, as `coincidence_window_edges` gives nan edges.
+  The width is now nan, as `coincidence_window_edges` gives nan edges. A
+  given `threshold0` is checked with one run at delay 0 first, as the
+  firing need not stop at one delay: `Two()` at margin 0.1 with
+  `threshold0=47.7558 / 1.1` and `max_delay=0.001` gave 0.0010625 ms (row
+  above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
