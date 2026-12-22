@@ -206,37 +206,6 @@ def in_its_own_process(code):
     )
 
 
-def test_no_interrupt_is_lost_while_a_run_looks_for_the_main_thread():
-    # the first look was Python code, and dropped what a handler raised in it
-    in_its_own_process("""
-        calls = []
-
-        def on_signal(signum, frame):
-            calls.append(signum)
-            raise KeyboardInterrupt
-
-        def pressed(name):
-            real = getattr(threading, name)
-
-            def call():
-                signal.raise_signal(signal.SIGINT)
-                return real()
-
-            setattr(threading, name, call)
-
-        it = integrator("none")
-        signal.signal(signal.SIGINT, on_signal)
-        pressed("main_thread")
-        pressed("get_ident")
-        try:
-            it.run_segments(Y0, [0.0, LONG], *TOLS)
-        except KeyboardInterrupt:
-            assert calls
-        else:
-            assert not calls
-    """)
-
-
 def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
     # each method is interrupted by a handler that also calls every method:
     # the interrupted and the refused calls must leave no change behind

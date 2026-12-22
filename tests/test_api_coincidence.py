@@ -80,8 +80,8 @@ def test_spike_height_and_criterion(name, fresh_quiet_cache):
     height = co._spike_height(old)
     assert co.axon_spike_height(cell) == height
     half = co._resolve_criterion(co.Relative(0.5), old)
-    assert co.spike_criterion(co.Relative(0.5), cell) == half == height / 2
-    assert co.spike_criterion(7.0, cell) == 7.0
+    assert co.spike_criterion(cell, co.Relative(0.5)) == half == height / 2
+    assert co.spike_criterion(cell, 7.0) == 7.0
     th = co._threshold(old, 0.0, criterion=co.Relative(0.5), **FAST)
     new = co.coincident_threshold(cell, criterion=co.Relative(0.5), **FAST)
     assert new == th
@@ -95,7 +95,7 @@ def test_bilateral_spike_height(monkeypatch, fresh_quiet_cache):
     cell = Multi(morph=morph)
     co._HEIGHTS.clear()
     height = co.axon_spike_height(cell, **sites)
-    half = co.spike_criterion(co.Relative(0.5), cell, **sites)
+    half = co.spike_criterion(cell, co.Relative(0.5), **sites)
     co._HEIGHTS.clear()  # the body measures it again
     old = co._spike_height(
         models._Resolved("multi", -68.0, 3, {"morph": morph}),
@@ -151,12 +151,12 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
 def test_calibrated_gna2():
     kw = {"rel_tol": 1e-2, "samples": 3, "bracket": (20.0, 400.0)}
     old = co._calibrate_gna2(45.0, models._Resolved("two", -68.0, 5, {}), **kw)
-    new = co.calibrated_gna2(45.0, Two(node=5), **kw)
+    new = co.calibrated_gna2(Two(node=5), 45.0, **kw)
     assert isinstance(new, co.GNa2Calibration) and new == old
     with pytest.raises(TypeError, match="needs a Two"):
-        co.calibrated_gna2(45.0, Multi())
+        co.calibrated_gna2(Multi(), 45.0)
     with pytest.raises(ValueError, match="cannot set gNa2"):
-        co.calibrated_gna2(45.0, Two(params={"gNa2": 50.0}))
+        co.calibrated_gna2(Two(params={"gNa2": 50.0}), 45.0)
 
 
 # trials and sweeps (15b, second part)

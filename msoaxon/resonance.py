@@ -72,6 +72,14 @@ STEPS_PER_CYCLE = 64  # solver max_step = period / this
 # coarse frequencies [Hz]; 20 is the reference for Q (the lowest frequency)
 IMPEDANCE_FREQS = (20.0, 50.0, *np.arange(100.0, 801.0, 50.0))
 
+# The smallest response amplitude [mV] soma_impedance divides by the current's:
+# its fit is of a few mV-scale terms (the drift polynomial) and a sine, and
+# below this the sine's share is lost in the others' rounding.
+IMPEDANCE_RESOLUTION = 1e-6
+# From this amp [pA] on, soma_impedance does not run the drift without the sine
+# to compare the response with: 1 pA gives some 1e-3 mV, far above the 1e-6.
+IMPEDANCE_TRUSTED_AMP = 1.0
+
 # thresholds
 DUR = 50.0  # train length [ms]; thresholds fall 0-12% by 500 ms
 TAIL = 5.0  # run time after the last input [ms]
@@ -82,7 +90,7 @@ SINE_GUESS = 2000.0  # first sine amplitude tried [pA]
 SINE_CEILING = 2e4
 EPSG_GUESS = 50.0  # first EPSG peak conductance tried [nS]
 EPSG_CEILING = 2000.0
-REL_TOL = 1e-3
+REL_TOL = 1e-4  # the largest that _bisect.lowest_crossing uses
 N_FINE = 9  # points of the second, local pass
 # A peak of |Z| (or dip of a threshold) is resonance only if it differs from
 # the lowest frequency's value by more than this ratio: a membrane that is flat
@@ -221,7 +229,9 @@ def soma_impedance(
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 2 (over one cycle the fit
-            that removes the drift takes up part of the response).
+            that removes the drift takes up part of the response), or the
+            response is smaller than IMPEDANCE_RESOLUTION (1e-6 mV:
+            rounding, not a response); the message gives the amp to use.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -237,25 +247,43 @@ def soma_impedance(
     t0 = START + settle
     t_end = t0 + cycles * period
     run_kw: dict[str, Any] = {"max_step": period / STEPS_PER_CYCLE, **kw}
-    t, x = _dispatch._run(
-        models._Resolved(model, v0, node, run_kw),
-        "sine",
-        START,
-        t_end,
-        amp,
-        t_end,
-        input_node=1,
-        syn=synaptic.SynParams(t_end=t_end, f=f),
-    )
-    g = _times(f, settle, cycles)
-    phase = 2 * np.pi * f * (g - START) / 1000.0
+
+    def grid() -> tuple[np.ndarray, np.ndarray]:
+        """Returns the analysis times and the sine's phase at them."""
+        g = _times(f, settle, cycles)
+        return g, 2 * np.pi * f * (g - START) / 1000.0
+
+    def fitted(current_amp: float) -> complex:
+        """Returns the response's fundamental to a sine of this amp."""
+        t, x = _dispatch._run(
+            models._Resolved(model, v0, node, run_kw),
+            "sine",
+            START,
+            t_end,
+            current_amp,
+            t_end,
+            input_node=1,
+            syn=synaptic.SynParams(t_end=t_end, f=f),
+        )
+        g, phase = grid()
+        return _fundamental(phase, np.interp(g, t, x[:, 0]))
+
+    response = fitted(amp)
+    phase = grid()[1]
     current = amp * np.maximum(np.sin(phase), 0.0)
+    if amp < IMPEDANCE_TRUSTED_AMP:
+        # the default membrane drifts, and the fit takes some of that for
+        # the sine's: judge the response by what the sine adds to it
+        drift = fitted(0.0)
+        _checks.check_resolved(
+            "soma_impedance",
+            amp,
+            abs(response - drift),
+            IMPEDANCE_RESOLUTION,
+            abs(drift),
+        )
     # mV / pA = GOhm
-    return (
-        _fundamental(phase, np.interp(g, t, x[:, 0]))
-        / _fundamental(phase, current)
-        * 1e3
-    )
+    return response / _fundamental(phase, current) * 1e3
 
 
 @_keywords.checked

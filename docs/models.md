@@ -11,12 +11,35 @@ differ the code is described. Source "code" means the value is in the code with
 no citation; "derived" means the code computes it from the rows above it.
 Units are mV, ms, nS, pF, µm, µF/cm² and Ω·cm unless a row says otherwise.
 Compartments are 1-indexed, as in the MATLAB.
-The values are module constants of `constants`, `multi` and `two`. A script
-may rebind one between runs (`multi.V_NA = 74.0`), and the cached membranes,
-stability verdicts, pre-stimulus runs and spike heights follow (#321); not while
-a run is going on in another thread. A container in one, such as a dict, must
-not be changed in place, and `importlib.reload` of an msoaxon module is
-unsupported.
+The values are module constants of `constants`, `multi`, `two` and `synaptic`.
+Six of them may be rebound between runs (`multi.V_NA = 74.0`), but not while a
+run is going on in another thread:
+
+- the reversal potentials `multi.V_NA`, `multi.V_K` and `multi.V_H`;
+- the Q10 factors of the time constants of the p, a and u gates,
+  `constants._P_TEMP`, `constants._A_TEMP` and `constants._U_TEMP`.
+
+A constant is on this list only if nothing else was computed from it at the
+import, in Python or in Rust, no argument sets the same thing, and its effect
+is one step. For these six the cached membranes, stability verdicts,
+pre-stimulus runs and spike heights follow (#321), and so does every run: in
+this process, in the workers of `batch` and `map_tasks`, and in a pool from
+`process_pool` that you use with `submit` or `map` (each task carries the
+constants that differ from the import, and the worker puts them back after it,
+also when the task fails). A membrane that you built with `multi.membrane()`
+before a change of `V_NA`, `V_K` or `V_H` has its leak and its rest for the old
+potentials: `multi.mso_axon(mem=...)` refuses it with an error. Build it again,
+or give the cell `membrane=` settings, which it builds for the run.
+
+Any other constant is refused with an error that says why and what to use
+instead, or that no argument replaces it. The import has put its value into a
+function's default, a preset, a derived array or the Rust side (for example
+`constants.G_NA` into the default morphology `multi.LUMPED` and into `Two`'s
+fractions, and `multi.R_AXIAL` into `with_dendrites`'s default), and a new
+value would change one part of the model only. `docs/migration-2.0.md` has the
+replacements, each run in 1.14.0 and in 2.0. A container in a constant, such as
+a dict, must not be changed in place, and `importlib.reload` of an msoaxon
+module is unsupported.
 
 ### Shared channels and gates
 

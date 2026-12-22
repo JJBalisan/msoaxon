@@ -3,6 +3,7 @@
 Shared by the scripts and the tests.
 """
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -48,8 +49,10 @@ def soma_voltage(
 
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
-            is before t0, t is empty or falls anywhere, or x is not one
-            row per time.
+            is before t0, t is empty or falls anywhere, x is not one
+            row per time, or the grid has a time before the run's first
+            or after its last (a run that stopped on a spike ends there:
+            np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
@@ -57,8 +60,30 @@ def soma_voltage(
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     _checks.check_run(t, x)
-    g = np.arange(t0, t1, dt)
+    # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
+    # up along the grid, or make one more step of it
+    t0, t1, dt = (
+        float(str(v) if isinstance(v, np.float32 | np.float16) else v)
+        for v in (np.asarray(v)[()] for v in (t0, t1, dt))
+    )
+    # np.arange's length is rounded up where (t1 - t0) / dt is a whole number
+    # plus a rounding error, so it can hold t1; the count is of the steps
+    # that are short of t1 by more than that
+    steps = (t1 - t0) / dt
+    g = np.arange(t0, t1, dt)[: math.ceil(steps - 1e-9 * max(1.0, steps))]
+    slack = 1e-9 * max(1.0, abs(t[0]), abs(t[-1]))  # the grid's own rounding
+    if len(g) and (g[0] < t[0] - slack or g[-1] > t[-1] + slack):
+        raise ValueError(
+            f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
+            f"has {t[0]!r} to {t[-1]!r} ms"
+        )
     return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
+
+
+# The smallest response [mV] that passive_response divides by its step: the
+# difference of two runs is exact to the solver's step, so at 1e-9 mV (some
+# 1e5 ulp of -68 mV) a resistance is right to 0.05%, and at 1e-12 mV it is not.
+PASSIVE_RESOLUTION = 1e-9
 
 
 class Passive(NamedTuple):
@@ -117,7 +142,10 @@ def passive_response(
         the response there.
 
     Raises:
-        ValueError: If amp is zero, or n_grid is not a whole number >= 2.
+        ValueError: If amp is zero, or n_grid is not a whole number >= 2,
+            or the response to it is smaller than PASSIVE_RESOLUTION (1e-9
+            mV: the step is then rounding, and its ratio to amp no
+            resistance); the message gives the amp to use.
     """
     cell = models._enter(
         cell,
@@ -138,6 +166,9 @@ def passive_response(
 
     g = np.linspace(start, 44.9, n_grid)
     dv = soma(amp) - soma(0.0)
+    _checks.check_resolved(
+        "passive_response", amp, float(np.max(np.abs(dv))), PASSIVE_RESOLUTION
+    )
     w = dv * np.sign(amp)  # the response in the direction of the step
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
     return Passive(
@@ -181,11 +212,15 @@ def tuning_summary(
         if the curve is zero throughout.
 
     Raises:
-        ValueError: If x is empty or falls anywhere, or p is not one
-            value for each of x.
+        ValueError: If x is empty or falls anywhere, p is not one
+            value for each of x, or a probability is not finite and in
+            [0, 1] (a negative weight puts the centroid outside x).
     """
     _checks.check_environment()
     _checks.check_curve("x", x, "p", p)
+    _checks.check_all_finite("p", p)
+    if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
+        raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])

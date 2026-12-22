@@ -9,9 +9,11 @@ With the two-gate h current (ih_two_gate, #248) a1 and a2 are the fast gates,
 and the slow ones, b1 and b2, come last: 2 more.
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 
-Its constants (the names in capitals) may be rebound between runs, as in
-`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
-on in another thread. A container in one must not be changed in place, and
+Some of its constants (the names in capitals) may be rebound between runs, as
+in `multi.V_NA = 74.0`, and the runs, the workers and the caches follow (#321);
+not while a run is going on in another thread. The others are refused with an
+error that says why. docs/models.md lists both (_watch.SUPPORTED and
+_watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
@@ -1035,6 +1037,7 @@ def get_params(
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
+    _checks.check_flags(klt_to_m=klt_to_m, soma_klt_to_m=soma_klt_to_m)
     _check_knobs(
         gC,
         couple12,
@@ -1242,12 +1245,12 @@ def applied_current(  # noqa: PLR0911
         wave = np.sin(s.two_pi_f * (t - s.start) / 1000)
         return float(s.start <= t <= s.stop) * s.I * wave * (wave > 0)
     if stim_type == "Synaptic":
-        g = synaptic.interp_g(s.t_syn, s.g_syn, t)
+        g = synaptic._interp_g(s.t_syn, s.g_syn, t)
         return -float(s.start <= t <= s.stop) * g * (V1 - s.VsynE)
     if stim_type == "SynapticPair":
-        g1 = synaptic.interp_g(s.t_syn, s.g_syn, t)
+        g1 = synaptic._interp_g(s.t_syn, s.g_syn, t)
         g2 = (
-            synaptic.interp_g(s.t_syn, s.g_syn, t + s.diff)
+            synaptic._interp_g(s.t_syn, s.g_syn, t + s.diff)
             if t + s.diff < s.t_end
             else 0.0
         )

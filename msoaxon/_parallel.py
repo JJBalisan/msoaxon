@@ -1,19 +1,21 @@
 """Running independent simulations across worker processes."""
 
+import contextlib
 import contextvars
 import dataclasses
 import multiprocessing
 import os
+import pickle
 import signal
 import sys
 import threading
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-from msoaxon import _checks, _common
+from msoaxon import _checks, _common, _watch
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -196,7 +198,7 @@ def process_pool(
         max_workers = min(max_workers, _MOST_ON_WINDOWS)
     context = pool_context()
     started = context.RawValue("b", 0)  # stays 1 once a worker was ready
-    pool = futures.ProcessPoolExecutor(
+    pool = _Pool(
         max_workers=max_workers,
         mp_context=context,
         initializer=worker_init,
@@ -208,6 +210,68 @@ def process_pool(
     )
     pool._msoaxon_started = started  # type: ignore[attr-defined]  # for _map
     return pool
+
+
+@contextlib.contextmanager
+def _under(
+    constants: tuple[tuple[str, str, Any], ...], sender: int
+) -> Iterator[None]:
+    """Runs a task under its sender's constants, in a process of its own.
+
+    A worker process takes them first and puts the import's back after,
+    whichever way the task ends. A task that runs in the sender's own process
+    (a thread pool, an executor that calls in place) is under them already:
+    it touches nothing, neither sets nor puts back, so that a thread or a
+    nested call cannot undo what its caller set.
+    """
+    if os.getpid() == sender:
+        yield
+        return
+    _watch.adopt(constants)
+    try:
+        yield
+    finally:
+        _watch.adopt(())  # what the next task starts from: the import's
+
+
+@dataclasses.dataclass(frozen=True)
+class _Carry:
+    """A call that a worker makes under its sender's constants.
+
+    The worker takes them first and puts the import's back after, also when
+    the call raises, so that nothing a task needed stays for the next one.
+
+    Attributes:
+        fn: The function to call.
+        constants: _watch.delta() of the sender.
+    """
+
+    fn: Callable[..., Any]
+    constants: tuple[tuple[str, str, Any], ...] = ()
+    sender: int = -1
+
+    def __call__(self, *args: Any, **kw: Any) -> Any:
+        """Returns fn(*args, **kw) under the sender's constants."""
+        with _under(self.constants, self.sender):
+            return self.fn(*args, **kw)
+
+
+class _Pool(futures.ProcessPoolExecutor):
+    """A process pool whose every task carries the constants it was sent with.
+
+    submit() and map() (which goes through submit) send _watch.delta() with
+    each task and restore the import's in the worker after it (#A2): a script
+    that opens one pool with process_pool() and calls submit() itself gets
+    the model it has now, not the defaults a worker imported, nor what an
+    earlier task left. A pool of another kind is served through map_tasks,
+    as before.
+    """
+
+    def submit(  # type: ignore[override]
+        self, fn: Callable[..., Any], /, *args: Any, **kw: Any
+    ) -> futures.Future[Any]:
+        """Returns the future of fn(*args, **kw), run under the constants."""
+        return super().submit(_Carry(fn, _sendable(), os.getpid()), *args, **kw)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -229,6 +293,9 @@ class _Deferred:
             KeyboardInterrupt in a worker, every later one there raises it
             without running: a console's Ctrl-C reaches every worker, so
             the tasks queued for them end at once too (#349).
+        constants: _watch.delta() of the process that sent the task.
+        sender: The sender's process id: a task that runs there changes
+            no constant.
     """
 
     fn: Callable[[Any], Any]
@@ -236,29 +303,63 @@ class _Deferred:
     module: str = ""
     lineno: int = 0
     own: bool = False
+    constants: tuple[tuple[str, str, Any], ...] = ()
+    sender: int = -1
 
     def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
-        """Returns (fn(task), the warnings it was due)."""
-        global _interrupted  # noqa: PLW0603  (one flag per worker process)
-        if self.own:
-            if _interrupted:
-                raise KeyboardInterrupt
-            if (  # a handler can only be set in a process's main thread
-                threading.current_thread() is threading.main_thread()
-                and signal.getsignal(signal.SIGINT)
-                is signal.default_int_handler
-            ):
-                signal.signal(signal.SIGINT, _note_interrupt)
+        """Returns (fn(task), the warnings it was due).
+
+        The worker first takes the constants of the process that sent the
+        task (_watch.adopt), whatever it ran before: a worker imports the
+        defaults, and a reused pool outlives a rebinding (#A2). It puts them
+        back whichever way the task ends, one that was interrupted or never
+        ran included.
+        """
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
-        _common._deferred.noted = noted
+        with _under(self.constants, self.sender):
+            return self._run(task, noted, outer)
+
+    def _run(
+        self, task: Any, noted: Any, outer: Any
+    ) -> tuple[Any, list[tuple[str, Any]]]:
+        """Returns __call__'s result, once the constants are in place."""
+        global _interrupted  # noqa: PLW0603
         try:
+            if self.own:
+                if _interrupted:
+                    raise KeyboardInterrupt
+                if (  # a handler can only be set in a process's main thread
+                    threading.current_thread() is threading.main_thread()
+                    and signal.getsignal(signal.SIGINT)
+                    is signal.default_int_handler
+                ):
+                    signal.signal(signal.SIGINT, _note_interrupt)
+            _common._deferred.noted = noted
             return self.fn(task), noted.due
         except KeyboardInterrupt:
             _interrupted = _interrupted or self.own
             raise
         finally:
             _common._deferred.noted = outer
+
+
+def _sendable() -> tuple[tuple[str, str, Any], ...]:
+    """Returns _watch.delta(), checked to go to a worker.
+
+    Raises:
+        TypeError: If a rebound constant cannot be pickled, with its name.
+    """
+    wanted = _watch.delta()
+    for module, name, value in wanted:
+        try:
+            pickle.dumps(value)
+        except Exception as e:
+            raise TypeError(
+                f"{module}.{name} was rebound to a value that cannot go to "
+                f"a worker process: {e}"
+            ) from e
+    return wanted
 
 
 def _map(
@@ -285,6 +386,8 @@ def _map(
         frame.f_globals.get("__name__", "<string>"),
         frame.f_lineno,
         own,
+        _sendable(),
+        os.getpid(),
     )
     try:
         done = list(pool.map(call, tasks, chunksize=chunksize))
@@ -294,6 +397,8 @@ def _map(
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
+        if not isinstance(e, BrokenProcessPool) and e.__cause__ is not None:
+            raise  # from a task that could not be sent, not from the start
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
     for _, noted in done:

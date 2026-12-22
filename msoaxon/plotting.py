@@ -575,8 +575,8 @@ def input_trace(
 
     Graphing.m recomputes this with its own copy of the stimulus code
     (and indexes the 2-CPT voltage with the multi-compartment time
-    index); here it reuses the model's own stimulus function evaluated
-    on the 2-CPT run instead.
+    index); here it is two.applied_current, a Python copy of the stimulus
+    that the solver applies, evaluated on the 2-CPT run instead.
 
     Args:
         graph: The graph settings (see the module docstring).
@@ -753,7 +753,9 @@ def graphing(
         Multigraph                       all six
 
     Panels that compare voltages share their y axis. Contour is a
-    compartment-by-time heat map.
+    compartment-by-time heat map. y must be a run of the default morphology
+    with its 45 compartments: the titles and node numbers are for that one,
+    and are wrong for a cell with a hillock or dendrites.
 
     Args:
         graph: The graph settings (see the module docstring).
@@ -980,8 +982,16 @@ def threshold_residual(
 
     Returns:
         (two - multi) / multi in percent, per point.
+
+    Raises:
+        ValueError: If the two do not have one shape (NumPy would repeat a
+            single value across the longer one).
     """
     m, t = np.asarray(multi, dtype=float), np.asarray(two, dtype=float)
+    if m.shape != t.shape:
+        raise ValueError(
+            f"multi and two must have one shape, got {m.shape} and {t.shape}"
+        )
     r = (t - m) / m * 100
     if ceiling is not None:
         r[ceiling_mask(m, ceiling) | ceiling_mask(t, ceiling)] = np.nan

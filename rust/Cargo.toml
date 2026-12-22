@@ -1,6 +1,6 @@
 [package]
 name = "msoaxon-core"
-version = "2.0.0-dev.0"  # pyproject.toml's 2.0.0.dev0, as Cargo spells it
+version = "2.0.0-rc.1"  # pyproject.toml's 2.0.0rc1, as Cargo spells it
 edition = "2021"
 rust-version = "1.99"  # see rust-toolchain.toml
 description = "Rust right-hand sides for msoaxon's two models"

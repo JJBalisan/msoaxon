@@ -69,9 +69,9 @@ REPLACED = {
         GC, 0.1, events=synaptic.PairSource(), **LOOSE
     ),
     "coincidence.axon_spike_height": lambda f: f(TWO),
-    "coincidence.spike_criterion": lambda f: f(co.Relative(0.5), TWO),
+    "coincidence.spike_criterion": lambda f: f(TWO, co.Relative(0.5)),
     "coincidence.calibrated_gna2": lambda f: f(
-        45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
+        Two(node=5), 45.0, samples=3, bracket=(20.0, 400.0), **LOOSE
     ),
     "coincidence.spike_probability": lambda f: f(
         TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS

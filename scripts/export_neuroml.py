@@ -111,7 +111,7 @@ IRRELEVANT = {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
     },
     # what the membrane was built from, for messages
-    "Membrane": {"settings"},
+    "Membrane": {"settings", "reversals"},
     "GateFits": set(),
     "Morphology": {
         # what membrane() starts from: the model runs on the membrane's
