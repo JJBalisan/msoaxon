@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import _checks, _common, multi, two
+from msoaxon import _checks, _common, _watch, multi, two
 
 
 def _frozen(
@@ -99,21 +99,36 @@ class Two:
 Cell = Multi | Two
 
 
+class _ConstantChangedError(Exception):
+    """A module constant changed while _membrane built: keep nothing."""
+
+
 @functools.lru_cache(maxsize=32)
 def _membrane(
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],
+    constants: tuple[Any, ...],
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
     The build itself is silent: _args warns on every use of the cell, also
     when the membrane comes from the cache (#317). `_contents` is morph's
     (multi._contents): a subclass's own == may go by less (#322).
+    `constants` is _watch.key(), read once by the caller, so that a
+    membrane is never reused under other constants (#321): an entry under
+    constants since changed is right should they come back.
+
+    Raises:
+        _ConstantChangedError: If they are no longer those, as lru_cache keeps
+            no result then.
     """
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
-    return mem, multi._unstable_rest(mem)
+    unstable = multi._unstable_rest(mem)
+    if _watch.key() != constants:
+        raise _ConstantChangedError
+    return mem, unstable
 
 
 def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
@@ -136,10 +151,15 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
+            given = cell.v0, cell.morph, cell.membrane
             contents = multi._contents(cell.morph or multi.LUMPED)
-            kw["mem"], unstable = _membrane(
-                cell.v0, cell.morph, cell.membrane, contents
-            )
+            try:
+                kw["mem"], unstable = _membrane(*given, contents, _watch.key())
+            except _ConstantChangedError:  # built again, and not kept
+                kw["mem"] = multi._silent_membrane(
+                    given[0], morph=given[1], **dict(given[2])
+                )
+                unstable = multi._unstable_rest(kw["mem"])
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for

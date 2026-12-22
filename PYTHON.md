@@ -196,6 +196,12 @@ differ the code is described. Source "code" means the value is in the code with
 no citation; "derived" means the code computes it from the rows above it.
 Units are mV, ms, nS, pF, µm, µF/cm² and Ω·cm unless a row says otherwise.
 Compartments are 1-indexed, as in the MATLAB.
+The values are module constants of `constants`, `multi` and `two`. A script
+may rebind one between runs (`multi.V_NA = 74.0`), and the cached membranes,
+stability verdicts, pre-stimulus runs and spike heights follow (#321); not while
+a run is going on in another thread. A container in one, such as a dict, must
+not be changed in place, and `importlib.reload` of an msoaxon module is
+unsupported.
 
 ### Shared channels and gates
 

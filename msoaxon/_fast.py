@@ -25,7 +25,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _checks, _common, _solve, _version, constants, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _solve,
+    _version,
+    _watch,
+    constants,
+    synaptic,
+)
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -994,3 +1002,6 @@ def _build_two(
         **_two_gate(params.ih_two_gate),
         **stim,
     )
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

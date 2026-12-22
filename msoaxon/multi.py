@@ -17,6 +17,11 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
 gate, and the slow gate b is one more block, the last.
 
+Its constants (the names in capitals) may be rebound between runs, as in
+`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
+on in another thread. A container in one must not be changed in place, and
+importlib.reload of an msoaxon module is unsupported.
+
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 (the other MATLAB files: the same address with their name)
 """
@@ -33,12 +38,22 @@ from typing import Any, NamedTuple
 import numpy as np
 from scipy import optimize, sparse
 
-from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _solve,
+    _watch,
+    constants as C,
+    synaptic,
+)
 
 N = C.N_CPT
 
 # specific capacitance, uF/cm^2 converted to ms*nS/um^2
 CAP = np.concatenate([[0.8, 0.8, 0.8], np.tile([0.01, 0.8], 21)]) * 1e6 * 1e-8
+# These, and every other constant of this module, constants and two, may be
+# changed between runs, not while a run is going on in another thread (_watch).
 V_NA, V_K, V_H = 69.0, -90.0, C.E_H
 R_AXIAL = 100.0  # specific axial resistivity [Ohm cm]
 
@@ -128,7 +143,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts, (None or the warning's message,), by the axon's
-# rest and the membrane's _contents, oldest dropped first
+# rest, the membrane's _contents and the module constants (_watch.key()),
+# oldest dropped first
 _STABILITY: dict[tuple[Any, ...], tuple[str | None]] = {}
 _STABILITY_SIZE = 64
 
@@ -1840,18 +1856,20 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
 def _unstable_rest(mem: Membrane) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
-    The verdict is cached by the membrane's contents, so rebuilding a
-    membrane skips the eigenvalue problem; an unstable rest still warns
-    every time.
+    The verdict is cached by the membrane's contents and the module
+    constants (_watch.key()), so rebuilding a membrane skips the eigenvalue
+    problem; an unstable rest still warns every time.
+    A verdict reached while a constant changed is not stored (#321).
     """
     if mem.y0_gates is None:  # not rebalanced
         return None
     axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
-    key = axon_rest, _contents(mem)
+    key = axon_rest, _contents(mem), _watch.key()
     hit = _STABILITY.get(key)
     if hit is None:
         hit = (_instability(mem, axon_rest),)
-        _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
+        if key[2] == _watch.key():
+            _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
     return hit[0]
 
 
@@ -2104,3 +2122,6 @@ def mso_axon(
         ),
         decide=_decide,
     )
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

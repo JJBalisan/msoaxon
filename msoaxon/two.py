@@ -9,6 +9,11 @@ With the two-gate h current (ih_two_gate, #248) a1 and a2 are the fast gates,
 and the slow ones, b1 and b2, come last: 2 more.
 Currents are in pA, conductances in nS, capacitances in pF, time in ms.
 
+Its constants (the names in capitals) may be rebound between runs, as in
+`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
+on in another thread. A container in one must not be changed in place, and
+importlib.reload of an msoaxon module is unsupported.
+
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
@@ -22,7 +27,15 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, _solve, constants as C, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _solve,
+    _watch,
+    constants as C,
+    synaptic,
+)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -1321,7 +1334,8 @@ def _warn_if_unstable(
 ) -> None:
     """Issues UnstableRestWarning if two_cpt's starting state is unstable.
 
-    The verdict is cached by the parameters' values, so a search's runs skip
+    The verdict is cached by the parameters' values and the module
+    constants (#321), so a search's runs skip
     the eigenvalue problem; an unstable rest still warns every time, but see
     _common.rest_warnings().
 
@@ -1332,11 +1346,13 @@ def _warn_if_unstable(
         level: The frame to warn at, as _common.warn_rest counts: 3 is the
             caller of what calls this.
     """
-    key = tuple(vars(P).values())
+    # with the module constants; not stored if one changed (_watch)
+    key = (*vars(P).values(), _watch.key())
     lead = _STABILITY.get(key)
     if lead is None:
         lead = _leading_eigenvalue(P)
-        _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
+        if key[-1] == _watch.key():
+            _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
     if lead > _UNSTABLE_ABOVE:
         _common.warn_rest(
             f"two_cpt's rest at {v0} mV, node {node}, is unstable: the "
@@ -1683,3 +1699,6 @@ def two_cpt(
         ),
         decide=_decide,
     )
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

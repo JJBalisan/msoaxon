@@ -7,6 +7,11 @@ from data/coupling.json (extracted from Coupling.mat).
 All arrays are 0-indexed numpy arrays of length N_CPT. Compartment k in the
 MATLAB code (1-indexed) is index k-1 here.
 
+Its constants (the names in capitals) may be rebound between runs, as in
+`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
+on in another thread. A container in one must not be changed in place, and
+importlib.reload of an msoaxon module is unsupported.
+
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m
 (the other MATLAB files: the same address with their name)
 """
@@ -18,7 +23,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _checks
+from msoaxon import _checks, _watch
 
 N_CPT = 45  # 1 soma, 2 AIS, 21 internodes, 21 nodes
 V_REST_REF = -68.0  # resting potential used to compute the fractions [mV]
@@ -785,3 +790,5 @@ COUPLING2 = np.array(_coupling["coupling2"])  # backward
 # pre-stimulus cache keys stay the same. Make them read-only.
 for _a in [v for v in list(globals().values()) if isinstance(v, np.ndarray)]:
     _a.flags.writeable = False
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
