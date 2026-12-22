@@ -15,6 +15,7 @@ import zipfile
 
 import pytest
 
+pytestmark = pytest.mark.repository(".github")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if (ROOT / "PKG-INFO").exists():  # the scripts are loaded below, before marks
     pytest.skip("needs the repository: .github", allow_module_level=True)
