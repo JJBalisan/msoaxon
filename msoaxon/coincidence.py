@@ -1349,12 +1349,14 @@ def _bilateral_probability(
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     rng = np.random.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
-    trials = [
-        synaptic.bilateral_events(float(d), rng, **drive) or silent
-        for _ in range(repeats)
-        for d in delays
-        for _ in range(n_trials)
-    ]
+    trials = []
+    # loops: on Python 3.11 a comprehension is a function of its own, and
+    # _drive_refusal looks for this one
+    for _ in range(repeats):
+        for d in delays:
+            for _ in range(n_trials):
+                events = synaptic.bilateral_events(float(d), rng, **drive)
+                trials.append(events or silent)
     hits = _trial_spikes(
         models._Resolved(model, v0, node, model_kw),
         trials,
