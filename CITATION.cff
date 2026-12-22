@@ -13,7 +13,6 @@ repository-code: https://github.com/JJBalisan/msoaxon
 license: GPL-3.0
 version: 1.14.0
 date-released: 2026-12-21
-# TODO (owner): the origin of msoAxon.m, Constants.m and Synaptic.m
 references:
   - type: article
     title: Soma-axon coupling configurations that enhance neuronal coincidence detection

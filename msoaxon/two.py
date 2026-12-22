@@ -21,8 +21,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 
 That MATLAB code started from the code of Joshua H. Goldwyn, Michiel W. H.
 Remme and John Rinzel for their paper of 2019 (PLoS Comput Biol 15:e1006476):
-https://github.com/jhgoldwyn/TwoCompartmentModel, GPL-3.0. JJ
-Balisanyuka-Smith changed it from 2019 on and ported it to Python in 2026.
+https://github.com/jhgoldwyn/TwoCompartmentModel, GPL-3.0.
 """
 
 import dataclasses
