@@ -79,9 +79,11 @@ fn limits<E>(guess: f64, ceiling: f64, rel_tol: f64) -> Result<(f64, f64), Searc
     if ceiling.is_nan() || ceiling == f64::NEG_INFINITY {
         return Err(SearchError::Invalid("ceiling", ceiling));
     }
-    // a guess above the ceiling stays above it, also where both are cut
-    let most = if guess > ceiling { MOST / 2.0 } else { MOST };
-    Ok((guess.clamp(LEAST, MOST), ceiling.min(most)))
+    let (guess, ceiling) = (guess.clamp(LEAST, MOST), ceiling.min(MOST));
+    // a guess above the ceiling starts at it (deep review B4); a ceiling
+    // below LEAST, which no search reaches, still gives inf with no run
+    let guess = if ceiling >= LEAST { py_min(guess, ceiling) } else { guess };
+    Ok((guess, ceiling))
 }
 
 fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
@@ -227,7 +229,7 @@ pub fn crossing<E>(
 /// replaced by prediction. Steps down from `guess` (`descent` first, then
 /// halving) while everything spikes, up (to the prediction, between
 /// `MIN_STEP_UP` and 2x) while nothing does, trying `ceiling` itself before
-/// giving up with inf (#299; a `guess` above it gives inf at once), then
+/// giving up with inf (#299; a `guess` above it starts at it), then
 /// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
 /// spikes.
 pub fn smallest_crossing<E>(

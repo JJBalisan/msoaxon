@@ -269,7 +269,7 @@ def smallest_crossing(
     guess, then 2x per step), while nothing does it steps up (to the
     prediction, at most 2x per step). A step past `ceiling` tries the
     ceiling itself, and only if that does not spike gives up with inf
-    (#299); a `guess` above the ceiling gives inf with no run. The search
+    (#299); a `guess` above the ceiling starts at the ceiling. The search
     assumes that more input keeps firing: where only a range between two
     values tried fires, it gives inf or another range's edge. It keeps
     the same guarantee as smallest_firing; the value differs from
@@ -361,6 +361,18 @@ def check_positive(name: str, value: float) -> None:
         raise ValueError(f"{name} must be finite, got {value!r}")
 
 
+def start(guess: float, ceiling: float) -> float:
+    """The first value a search tries: the guess, or the ceiling below it.
+
+    As _limits does, for the callers that set a run up at the first value
+    before the search. A ceiling below LEAST leaves the guess above it, so
+    that the search gives inf with no run.
+    """
+    if math.isfinite(ceiling) and LEAST <= ceiling < guess:
+        return float(ceiling)
+    return guess
+
+
 def _limits(
     guess: float, ceiling: float, rel_tol: float
 ) -> tuple[float, float, float]:
@@ -368,8 +380,10 @@ def _limits(
 
     In floats, as an array or a narrow NumPy scalar computes otherwise. A
     guess or ceiling outside LEAST to MOST is cut to it, not refused: a guess
-    under the range still finds the threshold, and one above the ceiling
-    still gives inf with no run. An infinite ceiling is cut too.
+    under the range still finds the threshold. A guess above the ceiling
+    starts at the ceiling (deep review B4); only a ceiling below LEAST, which
+    no search can reach, still gives inf with no run. An infinite ceiling is
+    cut too.
 
     Raises:
         ValueError: If guess or rel_tol is not > 0 and finite, or ceiling is
@@ -380,9 +394,10 @@ def _limits(
     check_positive("guess", guess)
     check_positive("rel_tol", rel_tol)
     _checks.check_finite_or_inf(ceiling=ceiling)
-    # a guess above the ceiling stays above it, also where both are cut
-    most = MOST / 2 if guess > ceiling else MOST
-    return min(max(guess, LEAST), MOST), min(ceiling, most), rel_tol
+    guess, ceiling = min(max(guess, LEAST), MOST), min(ceiling, MOST)
+    if ceiling >= LEAST:  # a guess above the ceiling starts at it
+        guess = min(guess, ceiling)
+    return guess, ceiling, rel_tol
 
 
 # --- a cell that fires with no input ------------------------------------------

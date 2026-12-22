@@ -762,13 +762,13 @@ def test_searches_stay_in_their_range(search, guess, rust):
     fires = Flat((5e-324, math.inf))
     with pytest.raises(_bisect.FiresWithoutInputError):
         probes(fires)
-    # a guess outside is no error: it finds the threshold, or is above
-    # the ceiling
+    # a guess outside is no error: it finds the threshold, and one above
+    # the ceiling starts there (deep review B4)
     fake = Flat((48.1, math.inf))
     assert probes(fake) == 48.1
     if search == "smallest_firing":  # tries any guess, but not the ceiling
         return
-    assert probes(fake, 2000.0) == (48.1 if guess < 2000.0 else math.inf)
+    assert probes(fake, 2000.0) == 48.1
     assert probes(Flat((0.9 * most, math.inf))) == pytest.approx(0.9 * most)
 
 
@@ -826,8 +826,13 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
             got = search(fake, guess, ceiling, rel_tol, LEVEL)
             case = ranges, guess, ceiling, rel_tol, got
             assert len(fake.calls) < 500, case
-            if guess > ceiling:
-                assert got == math.inf, case
+            if guess > ceiling:  # starts at the ceiling (deep review B4)
+                calls = list(fake.calls)
+                fake.calls.clear()
+                assert got == search(fake, ceiling, ceiling, rel_tol, LEVEL), (
+                    case
+                )
+                assert fake.calls == calls, case
                 continue
             if got < math.inf:
                 assert got <= ceiling and six_points_fire(fake, got), case

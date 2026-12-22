@@ -338,6 +338,7 @@ def _threshold(
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
     cell, stim, start, stop, t_end, syn = run
+    guess = _bisect.start(guess, ceiling)
     if not guess > ceiling:
         search = _dispatch.search(
             *(cell, stim, start, stop, guess, t_end),

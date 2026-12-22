@@ -242,6 +242,7 @@ def rheobase_current(
     coincidence._check_source(coincidence._source(events), T_END)
     factor = _factor(criterion, cell)
     ceiling = 1e6
+    guess = _bisect.start(guess, ceiling)
     try:
         # the step search whole in Rust, its runs set up once
         search = None

@@ -371,6 +371,7 @@ def _threshold(
     source = _source(events)
     _check_source(source)
     _check_delay(source, delay)
+    guess = _bisect.start(guess, ceiling)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
