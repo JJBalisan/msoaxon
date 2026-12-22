@@ -127,6 +127,20 @@ def explain(
     )
 
 
+def refused_by(error: Exception, fn: Callable[..., Any]) -> str | None:
+    """Returns the keyword fn's own call refused, as checked() words it.
+
+    The text says it: it survives a worker process, as a traceback does
+    not. None for any other error.
+    """
+    found = _UNEXPECTED.match(str(error).split(". ", 1)[0])
+    if found is None or found["fn"].split(".")[-1] != fn.__name__:
+        return None
+    if " The keywords are: " not in str(error):
+        return None
+    return found["name"]
+
+
 def checked(fn: F) -> F:
     """Makes fn say which keywords it takes when it is given another.
 
