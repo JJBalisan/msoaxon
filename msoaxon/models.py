@@ -9,6 +9,8 @@ so each new entry point computes what the old function does.
 """
 
 import dataclasses
+import decimal
+import fractions
 import functools
 import inspect
 import math
@@ -28,18 +30,35 @@ from msoaxon import (
     two,
 )
 
+# what a cell keeps as given: nothing can change it
+_FIXED = (
+    bool,
+    int,
+    float,
+    np.float64,
+    str,
+    bytes,
+    fractions.Fraction,
+    decimal.Decimal,
+    type(None),
+)
+
 
 def _kept(name: str, value: Any) -> Any:
     """Returns a cell's setting as a value nothing outside can change.
 
     A sequence, an array or an iterator is a tuple of its items, at any
-    depth, and a 0-d array what it holds. Numbers, text and tuples of them
-    (constants.TwoGateH) are returned as they are.
+    depth, and a 0-d array what it holds. NumPy's other numbers are Python's,
+    so that equal cells hold the same digits. Python's numbers (np.float64 is
+    one), text and tuples of them (constants.TwoGateH) are returned as they
+    are.
 
     Raises:
-        ValueError: For anything else that can change: what has no hash (a
-            dict, a set), or only object's, which goes by identity.
+        ValueError: For anything else, which could change (a dict, a set, an
+            object of a class of your own), and for a masked value.
     """
+    if np.ma.is_masked(value):
+        raise ValueError(f"{name} has a masked value: {value!r}")
     if hasattr(value, "__array__") and not isinstance(value, np.generic):
         value = np.asarray(value).tolist()
     if isinstance(value, tuple):
@@ -51,12 +70,16 @@ def _kept(name: str, value: Any) -> Any:
         value, str | bytes
     ):
         return tuple(_kept(name, item) for item in value)
-    try:
-        hash(value)
-        fixed = type(value).__hash__ is not object.__hash__
-    except TypeError:
-        fixed = False
-    if not fixed:
+    if type(value) in _FIXED:
+        return value
+    if isinstance(value, np.generic):
+        value = value.item()
+        if isinstance(value, np.longdouble):  # is its own item
+            value = float(value)
+    for plain in (int, float, str):  # an enum, or a class that can change
+        if isinstance(value, plain) and type(value) is not bool:
+            value = plain(value)
+    if type(value) not in _FIXED:
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
             f"a cell can keep unchanged, got {value!r}"

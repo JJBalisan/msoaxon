@@ -129,9 +129,11 @@ def test_smallest_crossing_tries_the_ceiling_before_giving_up(threshold):
 
 
 def test_smallest_crossing_tries_a_silent_ceiling_once():
+    # then halves from the guess, BELOW_STEPS times (deep review B3)
     fake = Fake(np.inf, peak=lambda x: 1.0)
     got = _bisect.smallest_crossing(fake.respond, 1500.0, 2000.0, 1e-4, LEVEL)
-    assert got == np.inf and fake.calls == [1500.0, 2000.0]
+    below = [1500.0 / 2**k for k in range(1, _bisect.BELOW_STEPS + 1)]
+    assert got == np.inf and fake.calls == [1500.0, 2000.0, *below]
 
 
 def test_smallest_crossing_does_not_test_zero_when_the_guess_is_quiet():
@@ -680,7 +682,9 @@ def test_a_silent_cell_costs_one_scan(rust, peak, extra):
         return False, peak(x)
 
     assert search.smallest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
-    before = len(runs)
+    # less the halvings below the guess, which lowest_crossing leaves to its
+    # scan (deep review B3)
+    before = len(runs) - _bisect.BELOW_STEPS
     runs.clear()
     assert search.lowest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     assert before < len(runs) <= before + extra
@@ -725,7 +729,9 @@ def test_searches_compute_in_floats(which, args, search, rust):
     """Each argument alone; an array has no hash, too."""
     fake = Flat((100.0, 100.115), (101.0, 500.0), (2000.2, 3e3), (1e8, 2e9))
     want = run_search(rust, search, fake, *args)
-    assert want[0] == math.inf if which == 1 else want[0] < math.inf
+    # smallest_crossing finds (101, 500) below the guess (deep review B3)
+    silent = which == 1 and search != "smallest_crossing"
+    assert want[0] == math.inf if silent else want[0] < math.inf
     for kind in (np.float16, np.array):
         if kind is np.float16 and args[which] > 65504:
             continue
@@ -762,13 +768,13 @@ def test_searches_stay_in_their_range(search, guess, rust):
     fires = Flat((5e-324, math.inf))
     with pytest.raises(_bisect.FiresWithoutInputError):
         probes(fires)
-    # a guess outside is no error: it finds the threshold, or is above
-    # the ceiling
+    # a guess outside is no error: it finds the threshold, and one above
+    # the ceiling starts there (deep review B4)
     fake = Flat((48.1, math.inf))
     assert probes(fake) == 48.1
     if search == "smallest_firing":  # tries any guess, but not the ceiling
         return
-    assert probes(fake, 2000.0) == (48.1 if guess < 2000.0 else math.inf)
+    assert probes(fake, 2000.0) == 48.1
     assert probes(Flat((0.9 * most, math.inf))) == pytest.approx(0.9 * most)
 
 
@@ -826,8 +832,13 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
             got = search(fake, guess, ceiling, rel_tol, LEVEL)
             case = ranges, guess, ceiling, rel_tol, got
             assert len(fake.calls) < 500, case
-            if guess > ceiling:
-                assert got == math.inf, case
+            if guess > ceiling:  # starts at the ceiling (deep review B4)
+                calls = list(fake.calls)
+                fake.calls.clear()
+                assert got == search(fake, ceiling, ceiling, rel_tol, LEVEL), (
+                    case
+                )
+                assert fake.calls == calls, case
                 continue
             if got < math.inf:
                 assert got <= ceiling and six_points_fire(fake, got), case
@@ -847,3 +858,26 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
             for edge in edges:
                 if reach < edge <= ceiling:
                     assert got <= edge * (1 + 1e-9), case
+
+
+@pytest.mark.parametrize(
+    ("ranges", "lo"),
+    [
+        (((100.0, 500.0),), 100.0),
+        (((2.9, 3.1),), 2.9),  # 3000 / 2**10 = 2.93, the last step
+        (((1.0, 2.0),), math.inf),  # under the last step
+        (((1e-299, 500.0),), 1e-299),  # halves on down to it
+        (((3500.0, math.inf),), 3500.0),  # above the guess, as before
+    ],
+)
+def test_a_range_below_a_silent_guess_is_found(ranges, lo):
+    """Python and Rust halve from the guess alike (deep review B3)."""
+    fake = Flat(*ranges)
+    got, calls = run_search(
+        False, "smallest_crossing", fake, 3000.0, 4000.0, 1e-6
+    )
+    assert lo <= got <= lo * (1 + 1e-6)
+    assert (got, calls) == run_search(
+        True, "smallest_crossing", fake, 3000.0, 4000.0, 1e-6
+    )
+    assert all(x >= _bisect.LEAST for x in calls)

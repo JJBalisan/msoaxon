@@ -114,6 +114,64 @@ def test_what_can_change_is_refused(cls, field, value):
         cls(**{field: {"ih_two_gate": value}})
 
 
+@pytest.mark.parametrize("given", [56.4, [79.0, 417.0, -61.5, 800.0]])
+def test_a_masked_value_is_refused(given):
+    mask = np.ones(np.shape(given), bool)
+    with pytest.raises(ValueError, match="gC has a masked value"):
+        Two(params={"gC": np.ma.array(given, mask=mask)})
+    whole = Two(params={"ih_tau_fit": np.ma.array(FIT, mask=[False] * 4)})
+    assert whole == Two(params={"ih_tau_fit": FIT})
+
+
+@pytest.mark.parametrize("cls", [Two, Multi])
+@pytest.mark.parametrize("field", ["v0", "tol", "node"])
+def test_a_masked_field_is_refused(cls, field):
+    with pytest.raises(ValueError, match="masked|must be"):
+        cls(**{field: np.ma.array(3.0, mask=True)})
+
+
+def test_numpys_numbers_are_pythons():
+    """np.float32(79.1) equals 79.1, but is another number with its digits."""
+    items = [np.float32(79.1), np.int16(417), np.longdouble(-61.5), 800.0]
+    kept = dict(Two(params={"ih_tau_fit": items}).params)["ih_tau_fit"]
+    assert [type(k) for k in kept] == [float, int, float, float]
+    assert kept[0] == float(np.float32(79.1)) != 79.1
+    single = dict(Two(params={"gC": np.float32(56.4)}).params)["gC"]
+    assert type(single) is float
+
+
+def test_an_object_that_can_change_is_refused_with_a_hash_too():
+    @dataclasses.dataclass(unsafe_hash=True)
+    class Number:
+        x: float
+
+        def __float__(self) -> float:
+            return self.x
+
+    with pytest.raises(ValueError, match="ih_tau_fit must be a number"):
+        Two(params={"ih_tau_fit": [Number(79.0), 417.0, -61.5, 800.0]})
+
+
+def test_a_number_of_a_class_that_can_change_is_kept_as_its_value():
+    class Number(float):
+        def __init__(self, x: float) -> None:
+            self.x = x
+
+        def __float__(self) -> float:
+            return self.x
+
+        def __hash__(self) -> int:
+            return hash(self.x)
+
+    fit = Number(79.0)
+    cell = Two(params={"ih_tau_fit": [fit, 417.0, -61.5, 800.0]})
+    before = hash(cell)
+    fit.x = 300.0
+    assert hash(cell) == before
+    assert cell == Two(params={"ih_tau_fit": FIT})
+    assert type(dict(cell.params)["ih_tau_fit"][0]) is float
+
+
 def test_settings_that_cannot_change_are_kept_as_given():
     params = {"gC": np.float64(56.4), "ih_two_gate": GATE, "ih_tau_fit": FIT}
     kept = dict(Two(params=params).params)

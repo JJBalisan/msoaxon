@@ -17,7 +17,7 @@ pub use msoaxon_engine::{
 use numpy::{ndarray::Dimension, Element, Ix1, Ix2, PyArray1, PyArray2, PyArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyFloat;
+use pyo3::types::{IntoPyDict, PyFloat};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, TryReserveError};
 use std::ffi::c_ulong;
@@ -48,7 +48,14 @@ impl<'py, T: Element, D: Dimension> FromPyObject<'py> for Whole<'py, T, D> {
         if a.data().is_aligned() && strides.iter().all(|s| s % size == 0) {
             return Ok(Self(a));
         }
-        ob.call_method1("copy", ("C",))?.extract().map(Self)
+        // np.array, not the array's own copy(): a subclass may return any
+        // layout there. This is a plain new array, aligned and contiguous.
+        let numpy = ob.py().import("numpy")?;
+        let order = [("order", "C")].into_py_dict(ob.py())?;
+        numpy
+            .call_method("array", (ob,), Some(&order))?
+            .extract()
+            .map(Self)
     }
 }
 

@@ -205,11 +205,18 @@ def test_the_halving_search_rejects_a_zoom_that_is_not_positive(bad):
 # --- what did not need a guard ---
 
 
-def test_a_ceiling_below_the_guess_ends_the_search_at_once():
-    """Checked while writing this: `ceiling` cannot make a search hang."""
+def test_a_ceiling_no_search_reaches_ends_the_search_at_once():
+    """Checked while writing this: `ceiling` cannot make a search hang.
+
+    A guess above a usable ceiling starts there (deep review B4,
+    test_empty_searches.py); one under LEAST gives inf with no run.
+    """
     assert (
         coincidence._threshold(
-            models._Resolved("two", -68.0, 3, {}), 0.0, guess=50.0, ceiling=1.0
+            models._Resolved("two", -68.0, 3, {}),
+            0.0,
+            guess=50.0,
+            ceiling=1e-301,
         )
         == np.inf
     )

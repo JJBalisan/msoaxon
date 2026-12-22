@@ -23,6 +23,13 @@ pub const EPSG_NEAR: f64 = 0.25;
 /// `_solve.RAMP_RISE`: the 5 ms msoAxon.m and TwoCptODE.m hardcode in the
 /// ramp stimuli [ms].
 pub const RAMP_RISE: f64 = 5.0;
+/// The first step after an EPSG's or an event's onset ends at most this
+/// fraction of the way to its peak: from rest at the onset, the step diffsol
+/// chose could pass a whole short input unseen (deep review B1).
+pub const ONSET_STEP: f64 = 0.5;
+/// Every step while a sine is on is at most its period over this, so that
+/// no lobe can be stepped over (deep review B1).
+pub const SINE_STEPS: f64 = 4.0;
 /// `_solve.EPSG_TAIL`: `input_end` ends an EPSG this many decay constants
 /// after its last onset.
 pub const EPSG_TAIL: f64 = 20.0;
@@ -74,6 +81,9 @@ pub const LOG_SLOPE: f64 = 6.0;
 /// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
 pub const MIN_STEP_UP: f64 = 1.01;
+/// `_bisect.BELOW_STEPS`: where nothing spikes from its guess up to the
+/// ceiling, `smallest_crossing` halves the guess at most this many times.
+pub const BELOW_STEPS: usize = 10;
 /// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
 /// prefixes, the oldest dropped first.
 pub const QUIET_CACHE_SIZE: usize = 64;

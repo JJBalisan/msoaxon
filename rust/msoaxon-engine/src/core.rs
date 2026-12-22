@@ -22,7 +22,7 @@
 //! `constants.py` reaches it. What stays here is structure: the exponents
 //! (`m**4`), the `1.0`s and the unit conversions.
 
-use crate::consts::{EPSG_NEAR, EPSG_T_FLOOR, RAMP_RISE};
+use crate::consts::{EPSG_NEAR, EPSG_T_FLOOR, ONSET_STEP, RAMP_RISE, SINE_STEPS};
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -338,6 +338,60 @@ impl Epsg {
     }
 }
 
+/// What a stimulus bounds in the steps of a segment (deep review B1).
+///
+/// `first`: the first step's longest length; `within`: every step's.
+/// Infinite where the stimulus bounds nothing. At the default tolerance the
+/// steps taken stay far inside both, so the bounds change no run there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepBound {
+    pub first: f64,
+    pub within: f64,
+}
+
+impl StepBound {
+    /// No bound.
+    pub const NONE: StepBound = StepBound {
+        first: f64::INFINITY,
+        within: f64::INFINITY,
+    };
+
+    /// With an EPSG waveform `w` starting at `onset`: where that is the
+    /// segment's start `t0` (to rounding) or inside it, the first step ends
+    /// at most ONSET_STEP of the way from the onset to the peak.
+    pub fn onset(self, onset: f64, w: &Epsg, t0: f64, t1: f64) -> Self {
+        let near = 8.0 * f64::EPSILON * (t0.abs() + 1.0);
+        if !(t0 - near <= onset && onset < t1) {
+            return self;
+        }
+        let (r, d) = (w.rise, w.decay);
+        let peak = if (d - r).abs() <= f64::EPSILON * d.abs() {
+            r // the limit of the formula at r = d
+        } else {
+            r * d / (d - r) * (d / r).ln()
+        };
+        let first = (onset - t0).max(0.0) + ONSET_STEP * peak;
+        if first > 0.0 && first < self.first {
+            StepBound { first, ..self }
+        } else {
+            self
+        }
+    }
+
+    /// With a sine `sin(two_pi_f (t - start) / 1000)`, on in (start, stop]:
+    /// where that overlaps the segment, every step is at most its period
+    /// over SINE_STEPS.
+    pub fn sine(self, start: f64, stop: f64, two_pi_f: f64, t0: f64, t1: f64) -> Self {
+        let period = (2.0 * std::f64::consts::PI * 1000.0 / two_pi_f).abs();
+        let within = period / SINE_STEPS;
+        if start < t1 && t0 < stop && within > 0.0 && within < self.within {
+            StepBound { within, ..self }
+        } else {
+            self
+        }
+    }
+}
+
 /// A conductance table, interpolated like `np.interp(t, x, y, 0.0, 0.0)`.
 #[derive(Clone, Debug)]
 pub struct Table {
@@ -625,6 +679,29 @@ impl Stim {
     /// stimulus with them would (`td = stop - start`); for a delay search or
     /// trials, whose runs differ in nothing else. Any other stimulus is an
     /// error.
+    /// The bounds this stimulus puts on the steps of the segment [t0, t1].
+    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        let b = StepBound::NONE;
+        match self {
+            Stim::Sine {
+                start,
+                stop,
+                two_pi_f,
+                ..
+            } => b.sine(*start, *stop, *two_pi_f, t0, t1),
+            Stim::Epsg { start, w, .. } => b.onset(*start, w, t0, t1),
+            Stim::EpsgPair { start, td, w, .. } | Stim::Bilateral { start, td, w, .. } => {
+                b.onset(*start, w, t0, t1).onset(*start + *td, w, t0, t1)
+            }
+            Stim::Events(e) => e
+                .onset
+                .iter()
+                .zip(&e.w)
+                .fold(b, |b, (o, w)| b.onset(*o, w, t0, t1)),
+            _ => b,
+        }
+    }
+
     fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } | Stim::Bilateral { start, td, .. } => {
@@ -1229,6 +1306,11 @@ impl MultiRhs {
         self.stim.set_pair(start, stop)
     }
 
+    /// The bounds the stimulus puts on the steps of [t0, t1] (deep review B1).
+    pub fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        self.stim.step_bound(t0, t1)
+    }
+
     /// The event table of an "Events" run's next trial
     /// (`EventInputs::set_table`); any other stimulus is an error.
     pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
@@ -1586,6 +1668,36 @@ pub(crate) fn relax(inf: f64, d_inf: f64, x: f64, tau: f64, d_tau: f64) -> (f64,
 pub(crate) mod tests {
     use super::*;
     use crate::two_gate_h::{jac_b, rate_b, HTau};
+
+    #[test]
+    fn a_step_bound_holds_onsets_and_sines_in_their_segment() {
+        let w = Epsg::from((1.0, 0.018, 0.01));
+        let peak = 0.01 * 0.018 / 0.008 * (1.8f64).ln(); // 0.0132 ms
+        let at = StepBound::NONE.onset(5.0, &w, 5.0, 6.0);
+        assert!((at.first - ONSET_STEP * peak).abs() < 1e-15);
+        assert_eq!(at.within, f64::INFINITY);
+        // inside the segment: the bound counts from its start
+        let inside = StepBound::NONE.onset(5.2, &w, 5.0, 6.0);
+        assert!((inside.first - (0.2 + ONSET_STEP * peak)).abs() < 1e-12);
+        // an onset at the segment's end, or before it, bounds nothing
+        assert_eq!(StepBound::NONE.onset(6.0, &w, 5.0, 6.0), StepBound::NONE);
+        assert_eq!(StepBound::NONE.onset(4.0, &w, 5.0, 6.0), StepBound::NONE);
+        // equal time constants: the peak is at tau
+        let same = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 0.3, 0.3)), 5.0, 6.0);
+        assert!((same.first - ONSET_STEP * 0.3).abs() < 1e-15);
+        // 800 Hz: 1.25 ms over SINE_STEPS while on, nothing off
+        let tpf = 2.0 * std::f64::consts::PI * 800.0;
+        let on = StepBound::NONE.sine(5.0, 7.0, tpf, 6.0, 8.0);
+        assert!((on.within - 1.25 / SINE_STEPS).abs() < 1e-12);
+        assert_eq!(
+            StepBound::NONE.sine(5.0, 7.0, tpf, 7.0, 8.0),
+            StepBound::NONE
+        );
+        assert_eq!(
+            StepBound::NONE.sine(5.0, 7.0, 0.0, 5.0, 8.0),
+            StepBound::NONE
+        );
+    }
 
     /// Numpy and Rust call the same libm on the machine the port was written
     /// on (darwin-arm64): bit-identical there, close elsewhere.

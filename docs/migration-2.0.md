@@ -66,7 +66,8 @@ A cell is `msoaxon.Multi(v0, node, model_type, morph, membrane, tol)`, the
 45-compartment model, or `msoaxon.Two(v0, node, model_type, params, tol)`, the
 two-compartment one. `node` is where the spike is detected. A cell keeps its
 own copy of its settings: a list or array among `params` or `membrane` (such as
-`ih_tau_fit`) becomes a tuple, and a dict or set there is a `ValueError`.
+`ih_tau_fit`) becomes a tuple, and a dict, a set, a
+masked value or an object of your own class there is a `ValueError`.
 
 | 1.x | 2.0 |
 |---|---|

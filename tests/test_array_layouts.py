@@ -131,3 +131,24 @@ def test_a_cell_and_its_events_in_any_layout(layout, monkeypatch, spike):
         strict=True,
     ):
         np.testing.assert_array_equal(a, b)
+
+
+class _PackedCopy(np.ndarray):
+    """Its copy() is packed again, 9 bytes from one number to the next."""
+
+    def copy(self, order="C"):  # noqa: ARG002
+        rec = np.zeros(self.size, dtype=[("pad", "i1"), ("v", "f8")])
+        rec["v"] = np.array(self)
+        return rec["v"].view(_PackedCopy)
+
+
+def test_a_subclass_whose_copy_is_packed_is_read_right():
+    d = np.array([0.0, 1.0, 2.0]).view(_PackedCopy).copy()
+    th = np.array([10.0, 12.0, 18.0]).view(_PackedCopy).copy()
+    plain = _fast._ext.half_width(np.array(d), np.array(th), 0.5)
+    assert _fast._ext.half_width(d, th, 0.5) == plain
+
+
+def test_spike_sites_reads_strided_states_without_a_copy():
+    x = np.broadcast_to(-68.0, (2, 2**55))  # 512 PiB as an array of its own
+    assert initiation.spike_sites([0.0, 1.0], x) == []
