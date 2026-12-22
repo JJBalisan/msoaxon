@@ -1,11 +1,12 @@
-"""Checks PYTHON.md's tables against a fresh run of the crate.
+"""Checks the published tables against a fresh run of the crate.
 
     uv run scripts/check_published.py                       # run, then compare
     uv run scripts/check_published.py --reuse --out-dir DIR  # compare only
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
-behind the tables and reads the numbers PYTHON.md prints. It fails if
+behind the tables and reads the numbers the pages print (the pages of
+docs/ that hold PYTHON.md's old text, scripts/manual.py). It fails if
 - a number differs from the value just computed by more than the tolerance
   approved for that quantity (TOLERANCES) plus half a unit of the last digit
   printed, where a quantity without a tolerance has none but that half;
@@ -34,6 +35,7 @@ timings.
 import argparse
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import math
 import pathlib
@@ -48,6 +50,16 @@ from typing import Any, NamedTuple
 from msoaxon import Multi, Two, _checks, coincidence, models, somatic, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+
+
+def pages() -> str:
+    """The pages that hold PYTHON.md's old text, as one (scripts/manual.py)."""
+    path = REPO / "scripts" / "manual.py"
+    spec = importlib.util.spec_from_file_location("manual", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.text(REPO)
+
 
 # (relative, absolute) tolerance by quantity, today's value against the
 # published value: P3 (rust-port.md, section 3) and P9
@@ -70,7 +82,7 @@ TOLERANCES = {
 class Known(NamedTuple):
     """A number outside its tolerance that is understood."""
 
-    printed: float  # what PYTHON.md prints, exactly
+    printed: float  # what the pages print, exactly
     low: float  # what the crate may give: a narrow band around its value
     high: float
     why: str
@@ -388,7 +400,7 @@ def changed_counts(now: dict[str, Any], exact: dict[str, Any]) -> list[str]:
     ]
 
 
-# --- the rows of each table, in the order PYTHON.md prints them ------------
+# --- the rows of each table, in the order the pages print them -------------
 
 
 def coupling(r: Results) -> Iterator[Row]:
@@ -819,7 +831,7 @@ def failure_edge(r: Results) -> Iterator[Row]:
 
 
 class Table(NamedTuple):
-    """One of PYTHON.md's tables."""
+    """One of the published tables."""
 
     name: str
     header: str  # how its header row starts
@@ -896,7 +908,7 @@ NUMBER = re.compile(r"(?<![\w.])[-+\N{MINUS SIGN}]?\d+(?:\.\d+)?")
 
 
 class Printed(NamedTuple):
-    """A number as PYTHON.md prints it."""
+    """A number as the pages print it."""
 
     value: float
     digits: int  # after the decimal point
@@ -929,7 +941,7 @@ def table_rows(
     lines = [line.strip() for line in page.splitlines()]
     at = [i for i, line in enumerate(lines) if line.startswith(header)]
     if len(at) != (1 if nth is None else 2):
-        raise ValueError(f"{len(at)} tables in PYTHON.md start {header!r}")
+        raise ValueError(f"{len(at)} tables in the pages start {header!r}")
     rows = []
     for line in lines[at[nth or 0] + 2 :]:
         if not line.startswith("|"):
@@ -1138,7 +1150,7 @@ def main(argv: list[str] | None = None) -> None:
     results = load(out)
     if wrong := unvouched(out, SCRIPTS):
         sys.exit(f"not the runs their provenance describes: {', '.join(wrong)}")
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = pages()
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
     now = counts(results)

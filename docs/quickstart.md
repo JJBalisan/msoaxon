@@ -129,7 +129,8 @@ once.
 
 - `help(coincidence.coincident_threshold)` in Python explains a function; it works
   for every function. `uv run python` starts Python.
-- [PYTHON.md](../PYTHON.md) describes the model, every setting, and how the
+- [The models](models.md) describes the model and every setting, and
+  [Comparison with the literature](literature.md) how the
   results compare with experiments.
 - The table in the [README](../README.md) lists ready-made scripts that draw whole
   figures.
