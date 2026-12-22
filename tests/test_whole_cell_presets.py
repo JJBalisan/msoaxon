@@ -166,7 +166,7 @@ def test_the_dendrites_kht_ignores_the_somas_density():
         dendrite_kht_scale=0.05449,
         **multi.NABEL_2019_KHT,
     )
-    np.testing.assert_allclose(mem.morph.g_kht[multi.N :], 0.005449)
+    np.testing.assert_allclose(mem.g_kht[multi.N :], 0.005449)
     vlk = mem.vlk[multi.N :]
     assert (vlk.min(), vlk.max()) == pytest.approx((-42.27, -29.11), abs=0.005)
 
@@ -181,10 +181,10 @@ def test_kht_tau_follows_the_temperature():
 
 def test_nabel_sets_the_somas_density():
     mem = multi.membrane(REST, **multi.NABEL_2019_KHT)
-    assert mem.morph.g_kht[0] == C.G_KHT_NABEL_2019
+    assert mem.g_kht[0] == C.G_KHT_NABEL_2019
     for field in ("g_na", "g_klt", "g_h", "g_lk"):
         np.testing.assert_array_equal(
-            getattr(mem.morph, field), getattr(multi.LUMPED, field)
+            getattr(mem, field), getattr(multi.LUMPED, field)
         )
 
 
@@ -195,29 +195,27 @@ def test_soma_kht_density_sets_the_soma_only():
     mem = multi.membrane(
         REST, morph=D, soma_kht_density=g, dendrite_kht_scale=g / 0.1
     )
-    assert mem.morph.g_kht[0] == g
-    assert not mem.morph.g_kht[1 : multi.N].any()
-    np.testing.assert_allclose(mem.morph.g_kht[multi.N :], g, rtol=1e-12)
-    np.testing.assert_array_equal(mem.morph.g_h, D.g_h)
+    assert mem.g_kht[0] == g
+    assert not mem.g_kht[1 : multi.N].any()
+    np.testing.assert_allclose(mem.g_kht[multi.N :], g, rtol=1e-12)
+    np.testing.assert_array_equal(mem.g_h, D.g_h)
     a, b, c = (multi.membrane(REST, soma_kht_density=x) for x in (None, 0.0, g))
-    assert a.morph is multi.LUMPED and b.morph.g_kht[0] == 0.0
-    assert len({m.key for m in (a, b, c)}) == 3
-    assert len({m.morph_key for m in (a, b, c)}) == 3
-    assert ", soma_kht_density=(0.0,)" in _dispatch.describe(
-        "multi", 3, REST, b
-    )
+    assert a.morph is multi.LUMPED and b.g_kht[0] == 0.0
+    assert len({multi._contents(m) for m in (a, b, c)}) == 3
+    assert ", soma_kht_density=0.0" in _dispatch.describe("multi", 3, REST, b)
     for bad in (-0.1, math.nan):
         with pytest.raises(ValueError, match="soma_kht_density"):
             multi.membrane(REST, soma_kht_density=bad)
 
 
-def test_the_defaults_are_the_dorsal_fit_and_add_nothing_to_a_key():
+def test_the_defaults_are_the_dorsal_fit_and_change_nothing():
     mem = multi.membrane(-68.0)
     same = multi.membrane(
         -68.0, ih_slope=10.0, ih_tau_fit=C.IH_TAU_DORSAL_BAUMANN_2013
     )
     assert mem.fits == same.fits == C.GATE_FITS == C.GateFits()
-    assert mem.key == same.key and len(mem.key) == len(_dispatch._MEMBRANE_KEY)
+    assert mem.settings == same.settings == (("v0", -68.0),)
+    assert multi._contents(mem) == multi._contents(same)
     P = two.get_params(-68.0, 3, 1, "active-full")
     assert (P.ih_vhalf, P.fits) == (mem.ih_vhalf, C.GATE_FITS)
 
@@ -240,19 +238,19 @@ def test_multi_preset_holds_the_rest_it_is_rebalanced_to(name, v0):
 
 def test_only_khurana_and_ko_set_a_conductance():
     """70 nS of h over the soma, or over the soma and the dendrites."""
-    assert (
-        multi.membrane(REST, **multi.BAUMANN_2013_VENTRAL_H).morph
-        is multi.LUMPED
+    np.testing.assert_array_equal(
+        multi.membrane(REST, **multi.BAUMANN_2013_VENTRAL_H).g_h,
+        multi.LUMPED.g_h,
     )
     for name in ("KHURANA_2012_H", "KO_2016_H"):
         for morph in (multi.LUMPED, multi.with_dendrites()):
             mem = multi.membrane(REST, morph=morph, **getattr(multi, name))
-            g = mem.morph.g_h * mem.morph.sa
+            g = mem.g_h * mem.morph.sa
             whole = g[0] + g[multi.N :].sum()
             assert whole == pytest.approx(70.0, rel=1e-12)
             for field in ("g_na", "g_kht", "g_klt", "g_lk"):
                 np.testing.assert_array_equal(
-                    getattr(mem.morph, field), getattr(morph, field)
+                    getattr(mem, field), getattr(morph, field)
                 )
 
 
@@ -276,19 +274,7 @@ def test_the_documented_leak_reversals(name):
 
 def test_the_ais_adds_to_the_70_ns():
     mem = multi.membrane(REST, **multi.KHURANA_2012_H)
-    assert (mem.morph.g_h * mem.morph.sa).sum() == pytest.approx(
-        70.455, abs=5e-4
-    )
-
-
-def test_membrane_still_takes_g_m_by_position():
-    """`fits` is the last field: g_m keeps the place it had before #246."""
-    mem = multi.membrane(REST, soma_m_density=0.01)
-    names = [f.name for f in dataclasses.fields(mem)]
-    assert names[-2:] == ["g_m", "fits"]
-    old = multi.Membrane(*(getattr(mem, n) for n in names[:-1]))
-    np.testing.assert_array_equal(old.g_m, mem.g_m)
-    assert old.fits == C.GATE_FITS and old.blocks == 8
+    assert (mem.g_h * mem.morph.sa).sum() == pytest.approx(70.455, abs=5e-4)
 
 
 @pytest.mark.parametrize("name", H)
@@ -386,13 +372,11 @@ KNOBS = {
 
 @pytest.mark.parametrize("knob", KNOBS)
 @pytest.mark.parametrize("klt_to_leak", [None, "slope"])
-def test_each_knob_is_in_the_cache_keys(knob, klt_to_leak):
+def test_each_knob_counts_in_the_caches(knob, klt_to_leak):
     kw = {"rebalance_rest": True, "klt_to_leak": klt_to_leak}
     a = multi.membrane(REST, **kw)
     b = multi.membrane(REST, **kw, **{knob: KNOBS[knob]})
-    assert a.key != b.key
-    # a KLT leak is built from the rest these gates give
-    assert (a.morph_key != b.morph_key) == (klt_to_leak is not None)
+    assert multi._contents(a) != multi._contents(b)
     P, Q = (
         two.get_params(REST, 3, 1, "active-full", **k)
         for k in ({}, {knob: KNOBS[knob]})
@@ -469,7 +453,7 @@ def test_two_takes_an_h_gate_nearly_shut_at_rest():
 def test_describe_names_a_changed_fit():
     mem = multi.membrane(REST, **multi.KHURANA_2012_H)
     text = _dispatch.describe("multi", 3, REST, mem)
-    assert "ih_vhalf=-60.0" in text and f", fits=({1 / 7.5}, " in text
+    assert "ih_vhalf=-60.0" in text and ", ih_slope=7.5, " in text
 
 
 @pytest.mark.parametrize("name", PRESETS)

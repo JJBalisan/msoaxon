@@ -324,7 +324,6 @@ def rheobase(
             node,
             v0,
             kw.get("mem"),
-            kw.get("morph"),
             **({"model_kw": extra} if extra else {}),
             **({} if events is None else {"events": True}),
         )

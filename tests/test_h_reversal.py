@@ -74,9 +74,8 @@ def test_multis_rebalanced_leak_balances_it(v0, kind):
     x = multi.initial_state(mem.morph, mem, v0)
     quiet = multi_rates(0.0, x, "none", None, 1, ALL, mem)
     assert x[0] == v0 and np.abs(quiet).max() < multi._REST_RESIDUAL
-    assert mem.morph_key != old.morph_key or kind is None
     if v0 == multi.AXON_REST:  # in closed form, compartment by compartment
-        shift = mem.morph.g_h * C.ainf(v0) * (-35.0 - E) / mem.morph.g_lk
+        shift = mem.g_h * C.ainf(v0) * (-35.0 - E) / mem.g_lk
         np.testing.assert_allclose(mem.vlk - old.vlk, shift, atol=1e-9)
 
 
@@ -85,7 +84,7 @@ def test_its_key_names_it_beside_the_other_fits():
     entry = ("ih_reversal", E)
     mem = multi.membrane(-68.0, ih_reversal=E)
     assert mem.key == (*base, entry)
-    assert f", ih_reversal=({E},)" in _dispatch.describe("multi", 3, -68.0, mem)
+    assert f", ih_reversal={E}" in _dispatch.describe("multi", 3, -68.0, mem)
     slope = multi.membrane(-68.0, ih_slope=8.0).key
     assert multi.membrane(-68.0, ih_slope=8.0, ih_reversal=E).key == (
         *slope,

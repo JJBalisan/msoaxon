@@ -62,7 +62,7 @@ def clamp_multi(preset, step):
     )
     mem = dataclasses.replace(
         mem,
-        morph=dataclasses.replace(mem.morph, cap=np.full(n, 1e15)),
+        cap=np.full(n, 1e15),
         y0_gates=tuple(np.array(g) for g in held),
         v_rest=np.full(n, step),
     )
@@ -154,7 +154,7 @@ def test_the_numbers_and_the_conductance():
     for v0 in (-68.0, -58.0):
         for morph in (multi.LUMPED, multi.with_dendrites()):
             mem = multi.membrane(v0, morph=morph, **multi.KHURANA_2011_H)
-            g = mem.morph.g_h * mem.morph.sa
+            g = mem.g_h * mem.morph.sa
             assert g[0] + g[multi.N :].sum() == pytest.approx(70.0, rel=1e-12)
         P = two.get_params(v0, 3, 1, "active-full", **two.KHURANA_2011_H)
         assert P.gh1 + P.gh2 == pytest.approx(70.0, rel=1e-12)

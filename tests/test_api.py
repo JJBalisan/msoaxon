@@ -115,13 +115,12 @@ def test_model_objects_are_frozen_values():
 @pytest.mark.parametrize(
     "knob", [{"ih_density_scale": 0.4}, {"klt_to_leak": "chord"}]
 )
-def test_multi_takes_a_morph_with_a_knob_that_copies_it(knob):
-    """It used to raise: the run got the original beside the copy's mem."""
+def test_multi_takes_a_morph_with_a_knob_on_its_densities(knob):
     D = multi.with_dendrites()
     cell = Multi(morph=D, membrane=knob)
     t, y = run(cell, "EPSG", 1, 2, 10.0, 3)
     mem = multi.membrane(-68.0, morph=D, **knob)
-    assert mem.morph is not D
+    assert mem.morph is D
     t2, y2 = multi.mso_axon(
         "EPSG", 1, 2, 10.0, 3, "active-full", 3, -68.0, 1, mem=mem
     )

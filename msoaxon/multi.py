@@ -23,9 +23,11 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 
 import dataclasses
 import functools
+import inspect
 import math
+import numbers
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -228,57 +230,78 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     return hit[1]
 
 
-class Applied(NamedTuple):
-    """The membrane() settings a morphology's arrays already hold.
+class _Densities(NamedTuple):
+    """What membrane() sets per compartment, under Membrane's names."""
 
-    A membrane with one of these settings brings its own copy of the
-    morphology; Morphology.applied records it there, so that membrane() can
-    refuse to apply it twice (#304).
+    cap: np.ndarray
+    g_na: np.ndarray
+    g_kht: np.ndarray
+    g_klt: np.ndarray
+    g_h: np.ndarray
+    g_lk: np.ndarray
+    g_m: np.ndarray | None
 
-    After dataclasses.replace with arrays that no longer hold a setting,
-    take that setting out of the record, and only that one:
 
-        dataclasses.replace(m, key="mine", cap=new,
-                            applied=m.applied._replace(ais_cap_scale=1.0))
+class _Bundle:
+    """What a Morphology and a Membrane share: arrays nobody can change.
 
-    Pass a whole new Applied() only if every array below is new, or
-    membrane() would apply the others twice. Where each setting lives: g_h
-    has ih_density_scale, g_kht dendrite_kht_scale and soma_kht_density,
-    cap ais_cap_scale, g_lk ais_leak_scale and klt_to_leak, and g_na,
-    g_kht, g_klt and g_h all have q10_factor.
+    Each has copies of its own, also after copying and pickling, so a cell
+    can be shared between runs and threads.
     """
 
-    ih_density_scale: float = 1.0
-    dendrite_kht_scale: float = 0.0
-    soma_kht_density: float | None = None
-    q10_factor: float = 1.0  # of the conductances, from the temperature
-    ais_cap_scale: float = 1.0
-    ais_leak_scale: float = 1.0
-    klt_to_leak: str | None = None
+    def __post_init__(self) -> None:
+        """Takes read-only copies of the arrays."""
+        _freeze(self)
 
-    def changed(self) -> tuple[tuple[str, Any], ...]:
-        """Returns (name, value) of each setting not at its default."""
-        return tuple(
-            (name, value)
-            for name, value in self._asdict().items()
-            if value != self._field_defaults[name]
+    def __getstate__(self) -> Any:
+        """Returns what a copy or a pickle keeps: not _contents' result."""
+        state = super().__getstate__()
+        # a subclass with slots has its state in two parts
+        parts = state if isinstance(state, tuple) else (state,)
+        return (
+            {k: v for k, v in parts[0].items() if k != "_known_contents"},
+            *parts[1:],
         )
+
+    def __setstate__(self, state: Any) -> None:
+        """Restores a copy or a pickle.
+
+        Raises:
+            ValueError: If it was pickled by msoaxon 1.x, whose membranes
+                lack densities, and whose morphologies may hold a
+                membrane's settings.
+        """
+        fields = {}
+        for part in state if isinstance(state, tuple) else (state,):
+            fields |= part or {}
+        if isinstance(fields.get("labels"), list) or "g_h" not in fields:
+            raise ValueError(
+                f"this {type(self).__name__} was saved by msoaxon 1.x, which "
+                "stored the densities in another way; build it again"
+            )
+        for name, value in fields.items():
+            object.__setattr__(self, name, value)
+        _freeze(self)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Morphology:
+class Morphology(_Bundle):
     """A multi-compartment morphology (LUMPED, with_dendrites(), with_axon()).
+
+    The geometry, and the densities a membrane starts from. membrane() never
+    changes it: the densities a run uses are the Membrane's.
 
     Two built with the same settings are equal and hash alike (#282), also
     after pickling: the same `key` and the same contents. eq=False keeps
     the ndarray fields from a generated __eq__.
-    The arrays are read-only once built
-    (_freeze), since every run that uses a Morphology shares it. The
-    caches go by its contents as well as by `key` (_contents), so a copy
-    made with dataclasses.replace under the old key gets results of its
-    own, and so does one whose arrays or `labels` changed later (#294).
-    Only `jac`, and `parent` and `child` that it comes from, must not be
-    changed in place.
+    The arrays are read-only copies of those given, and `labels` is a
+    tuple, since every run that uses a Morphology shares it. The caches go
+    by its contents as well as by `key` (_contents), so a copy made with
+    dataclasses.replace under the old key gets results of its own (#294).
+    Treat it as frozen: changing it in place by any means numpy still
+    allows (__setstate__, strides, the buffer behind an np.frombuffer
+    input, resizing jac) is unsupported. Build a new one, with
+    dataclasses.replace or with_axon(), with_dendrites().
 
     Attributes:
         key: Hashable summary of every setting, part of the pre-stimulus
@@ -286,15 +309,11 @@ class Morphology:
         n: Number of compartments (45 for LUMPED).
         sa: Membrane area per compartment [um^2].
         cap: Capacitance per compartment [ms nS/um^2].
-        g_na: Na density per compartment [nS/um^2]; membrane() copies
-            it into Membrane.g_na unchanged.
+        g_na: Na density per compartment [nS/um^2].
         g_kht: KHT density per compartment [nS/um^2].
-        g_klt: KLT density per compartment [nS/um^2]; membrane() may
-            override it.
+        g_klt: KLT density per compartment [nS/um^2].
         g_h: h density per compartment [nS/um^2].
-        g_lk: Leak density per compartment [nS/um^2]; membrane() may
-            override the leak reversal, and with klt_to_leak builds a
-            copy of the morphology with a larger leak.
+        g_lk: Leak density per compartment [nS/um^2].
         parent: The axial edges, 0-based: current flows along
             parent[k] -> child[k].
         child: See parent.
@@ -308,11 +327,6 @@ class Morphology:
         lateral: 1-indexed compartment numbers of the lateral dendrite,
             proximal to distal; with_dendrites() only.
         medial: As lateral, for the medial dendrite.
-        applied: The membrane() settings the arrays already hold, whatever
-            the key: a copy keeps them. For a copy given new arrays, see
-            Applied. None: not known, in a pickle from a version without
-            this record. membrane() warns, as the arrays may hold another
-            temperature's densities, and applies no further setting.
     """
 
     key: str | tuple[Any, ...]
@@ -329,29 +343,9 @@ class Morphology:
     g_ax: np.ndarray
     chain: bool
     jac: sparse.csc_matrix
-    labels: list[str]
-
-    def __post_init__(self) -> None:
-        """Freezes the arrays: a bundle is shared and keyed by its settings."""
-        _freeze(self)
-
+    labels: tuple[str, ...]
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
-    applied: Applied | None = Applied()
-
-    def __setstate__(self, state: Any) -> None:
-        """Restores a copy or a pickle.
-
-        One from before `applied` gets None there: the key looks as if it
-        said what the arrays hold, but a copy may have any key.
-        """
-        # a subclass with slots has its state in two parts
-        parts = state if isinstance(state, tuple) else (state,)
-        fields = {"applied": None}
-        for part in parts:
-            fields |= part or {}
-        for name, value in fields.items():
-            object.__setattr__(self, name, value)
 
     def __eq__(self, other: object) -> bool:
         """Whether the two were built from the same settings (`key`).
@@ -374,20 +368,26 @@ class Morphology:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Membrane:
-    """Per-compartment channel overrides for one morphology (membrane()).
+class Membrane(_Bundle):
+    """Every density of one cell, per compartment, and its gates (membrane()).
 
-    eq=False keeps identity equality and hashing.
+    The densities are final: a run takes them as they are, and from `morph`
+    only the geometry. The arrays are read-only copies of those given.
+    eq=False keeps identity equality and hashing. Treat it as frozen, as a
+    Morphology: build a new one with membrane() or dataclasses.replace.
 
     Attributes:
-        key: Every setting membrane() was built from, part of the
-            pre-stimulus cache key. Not klt_to_leak: that replaces the
-            morphology (morph.key, which morph_key also carries and every
-            cache that holds `key` holds too), so the keys stay distinct.
+        key: The settings membrane() was built from, part of the
+            pre-stimulus cache key; the caches add the contents.
         morph_key: The morphology's key.
-        morph: The morphology these arrays are for.
+        morph: The morphology these arrays are for: the very object
+            membrane() was given, unchanged.
+        cap: Capacitance per compartment [ms nS/um^2].
         g_na: Na density per compartment [nS/um^2].
+        g_kht: KHT density per compartment [nS/um^2].
         g_klt: KLT density per compartment [nS/um^2].
+        g_h: h density per compartment [nS/um^2].
+        g_lk: Leak density per compartment [nS/um^2].
         na_vhalf: Negated Na inactivation midpoint per compartment
             [mV], as C.hinf's vhalf expects.
         vlk: Leak reversal per compartment [mV].
@@ -417,13 +417,19 @@ class Membrane:
             gate b as the last block of the state and of y0_gates (#248).
             Its e_h is the h reversal potential, and its ih_axon the
             axon's own h curve.
+        settings: (name, value) of v0 and of each keyword of membrane()
+            not at its default, for messages only.
     """
 
     key: tuple[float | bool, ...]
     morph_key: str | tuple[Any, ...]
     morph: Morphology
+    cap: np.ndarray
     g_na: np.ndarray
+    g_kht: np.ndarray
     g_klt: np.ndarray
+    g_h: np.ndarray
+    g_lk: np.ndarray
     na_vhalf: np.ndarray
     vlk: np.ndarray
     y0_gates: tuple[np.ndarray, ...] | None
@@ -435,10 +441,7 @@ class Membrane:
     ih_rate: float = 1.0
     g_m: np.ndarray | None = None
     fits: C.GateFits = C.GATE_FITS
-
-    def __post_init__(self) -> None:
-        """Freezes the arrays (see Morphology)."""
-        _freeze(self)
+    settings: tuple[tuple[str, Any], ...] = ()
 
     @property
     def blocks(self) -> int:
@@ -467,66 +470,154 @@ def _plain_label(label: object) -> str:
     return str.__str__(label) if isinstance(label, str) else repr(label)
 
 
-def _contents(
-    bundle: "Morphology | Membrane", *, jac: bool = False
-) -> tuple[Any, ...]:
+def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     """Returns the contents of a bundle, hashable, as part of a cache key.
 
-    Every field of Morphology and Membrane but the keys, a membrane's
-    morphology included; not the fields a subclass adds. Built anew
-    for each key and not kept on the bundle: the arrays can change under
-    it (through a view taken before it was built, in an unpickled copy),
-    and no flag shows it.
-
-    Args:
-        bundle: The Morphology or Membrane.
-        jac: Include Morphology.jac, which rest_jacobian reads and
-            runs don't.
+    Every field of Morphology and Membrane but the keys and `settings`, a
+    membrane's morphology included; not the fields a subclass adds. Worked
+    out once for each bundle, as no value in it can change, and again if
+    an array's shape, strides or dtype has (numpy still lets them be set).
 
     Returns:
-        The other values and the arrays' types and shapes, then all the
-        arrays' bytes joined: under 10 us for LUMPED.
+        The other values, the arrays' shapes and dtypes, as one repr, so that
+        equal contents pickle alike; then all the arrays' bytes joined.
     """
-    values, arrays = [], []
+    known = vars(bundle).get("_known_contents")
+    if known is not None and _layout(known[0]) == known[1]:
+        return known[2]
+    _freeze(bundle)  # again: a slotted subclass is unpickled its own way
+    values, data, held = [], [], []
 
     def add(value: object) -> None:
         if isinstance(value, np.ndarray):
-            values.append((value.dtype.str, value.shape))
-            arrays.append(value.tobytes())
-        elif isinstance(value, tuple | list):
+            values.append((value.shape, value.dtype.str))
+            data.append(value.tobytes())
+            held.append(value)
+        elif isinstance(value, tuple):
             values.append(len(value))
             for item in value:
                 add(item)
         elif isinstance(value, Morphology):
-            fields(value, Morphology)
-        elif not sparse.issparse(value):
+            inner = _contents(value)
+            values.append(inner[0])
+            data.append(inner[1])
+            held.extend(vars(value)["_known_contents"][0])
+        elif sparse.issparse(value):
+            add((value.shape, value.indptr, value.indices, value.data))
+        elif isinstance(value, bool | np.bool_):
+            values.append(bool(value))
+        elif isinstance(value, numbers.Integral):
+            values.append(int(value))
+        elif isinstance(value, numbers.Real):
+            values.append(float(value))
+        else:
             values.append(value)
-        elif jac:
-            csc = value if value.format == "csc" else value.tocsc()
-            add((csc.shape, csc.indptr, csc.indices, csc.data))
 
-    def fields(value: object, base: type) -> None:
-        for name in base.__dataclass_fields__:
-            if name == "labels":
-                values.append(tuple(map(_plain_label, value.labels)))
-            elif name not in ("key", "morph_key"):
-                add(getattr(value, name))
-
-    fields(bundle, Morphology if isinstance(bundle, Morphology) else Membrane)
-    return (*values, b"".join(arrays))
+    own = Morphology if isinstance(bundle, Morphology) else Membrane
+    for name in own.__dataclass_fields__:
+        if name == "labels":  # as they are: a cell has many
+            values.append(tuple(map(_plain_label, bundle.labels)))
+        elif name not in ("key", "morph_key", "settings"):
+            add(getattr(bundle, name))
+    known = repr(tuple(values)), b"".join(data)
+    held = tuple(held)
+    object.__setattr__(bundle, "_known_contents", (held, _layout(held), known))
+    return known
 
 
-def _freeze(bundle: object) -> None:
-    """Sets every ndarray field of a dataclass bundle read-only.
+def _layout(arrays: tuple[np.ndarray, ...]) -> tuple[Any, ...]:
+    """Returns what numpy lets change in a read-only array in place."""
+    return tuple((a.shape, a.strides, a.dtype) for a in arrays)
 
-    Tuples of arrays (Membrane.y0_gates) are frozen element by element.
+
+# the fields that number compartments; the other arrays are floats
+_INDICES = ("parent", "child", "lateral", "medial")
+
+
+def _is_fixed(a: np.ndarray) -> bool:
+    """Whether nobody can make a writable: its memory is a bytes object."""
+    # an unpickled array may be writable all the same
+    return type(a.base) is bytes and not a.flags.writeable
+
+
+def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
+    """Returns a copy of a that is _is_fixed; or a, if it is already."""
+    dtype = np.dtype(dtype or a.dtype)
+    if type(a) is np.ndarray and a.dtype == dtype and _is_fixed(a):
+        return a
+    a = np.asarray(a, dtype)
+    return np.ndarray(a.shape, a.dtype, a.tobytes())
+
+
+def _fixed_pattern(jac: Any) -> sparse.csc_matrix:
+    """Returns a sparsity pattern in one form, CSC, with _fixed arrays."""
+    names = ("data", "indices", "indptr")
+    if isinstance(jac, sparse.csc_matrix) and all(
+        _is_fixed(getattr(jac, name)) for name in names
+    ):
+        return jac
+    jac = sparse.csc_matrix(jac, copy=True)
+    jac.sum_duplicates()  # and sorts
+    for name in names:
+        setattr(jac, name, _fixed(getattr(jac, name)))
+    return jac
+
+
+def _own_array(name: str, value: Any) -> np.ndarray:
+    """Returns a _fixed copy of one of the arrays of Morphology or Membrane.
+
+    A sequence is taken as numpy takes it.
+
+    Raises:
+        TypeError: If an index array does not hold integers, or another one
+            does not hold float64: 1.x computed with float32 or integer
+            densities in their own type, and 2.0 would in double (#322).
     """
+    a = value if isinstance(value, np.ndarray) else np.asarray(value)
+    if name in _INDICES:
+        if a.dtype.kind not in "iu":
+            raise TypeError(f"{name} must hold integers, got {a.dtype}")
+        return _fixed(a, np.int64)
+    if a.dtype != np.float64:
+        raise TypeError(
+            f"{name} must hold float64 values, got {a.dtype}: msoaxon 1.x "
+            "computed with these in their own type, 2.0 would in double. "
+            f"Pass np.asarray({name}, dtype=float)"
+        )
+    return _fixed(a)
+
+
+def _freeze(bundle: "Morphology | Membrane") -> None:
+    """Gives a bundle's arrays, and those in a tuple, _fixed copies.
+
+    A subclass may keep any array of its own: the type of those is kept.
+
+    Raises:
+        TypeError: As _own_array, for an array of Morphology or Membrane.
+    """
+    own = Morphology if isinstance(bundle, Morphology) else Membrane
     for field in dataclasses.fields(bundle):
-        value = getattr(bundle, field.name)
-        arrays = value if isinstance(value, tuple) else (value,)
-        for a in arrays:
-            if isinstance(a, np.ndarray):
-                a.flags.writeable = False
+        name, value = field.name, getattr(bundle, field.name)
+        if name not in own.__dataclass_fields__:  # a subclass's
+            if not isinstance(value, np.ndarray):
+                continue
+            fixed = _fixed(value)
+        elif name == "labels":
+            if isinstance(value, np.ndarray):
+                value = value.tolist()
+            fixed = tuple(map(_plain_label, value))
+        elif value is None:
+            continue
+        elif name == "jac":
+            fixed = _fixed_pattern(value)
+        elif name == "y0_gates":
+            fixed = tuple(_own_array(name, a) for a in value)
+        elif "ndarray" in str(field.type):
+            fixed = _own_array(name, value)
+        else:
+            continue
+        if fixed is not value:
+            object.__setattr__(bundle, name, fixed)
 
 
 # The unbranched 45-compartment chain of msoAxon.m (soma, 2 AIS, 21
@@ -554,12 +645,19 @@ LUMPED = Morphology(
     g_ax=_G_AX,
     chain=True,
     jac=_chain_jac_sparsity(),
-    labels=["soma", "AIS", "AIS"] + ["internode", "node"] * 21,
+    labels=("soma", "AIS", "AIS") + ("internode", "node") * 21,
 )
 
 
 def _plain(value: Any) -> Any:
-    """Returns a numpy number as a Python one, and anything else as it is."""
+    """Returns a numpy number as a Python one, an iterator as a tuple.
+
+    An iterator is read once, and a cell keeps its settings: one in a list
+    or a tuple, at any depth, is a tuple too. Anything else is returned as
+    it is.
+    """
+    if isinstance(value, Iterator | list | tuple) or _is_objects(value):
+        return _no_iterators(value)
     if isinstance(value, np.floating):  # longdouble's item() is itself
         return float(value)
     if isinstance(value, np.generic) or (
@@ -569,10 +667,45 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
-    """Makes membrane() warn of what it built, at the caller's line.
+def _is_objects(value: Any) -> bool:
+    """Whether value is a numpy array of Python objects, not a 0-d one.
 
-    That is an unstable rest, or a morphology whose settings are not known.
+    A 0-d array is one value, which _plain and _owned take as such.
+    """
+    return (
+        isinstance(value, np.ndarray)
+        and value.dtype.hasobject
+        and value.ndim > 0
+    )
+
+
+def _no_iterators(value: Any) -> Any:
+    """Returns value with every iterator in it, at any depth, as a tuple.
+
+    An array of objects is a tuple too, of its items (as lists: tolist()).
+
+    A list or tuple keeps its type, and is value itself if nothing in it
+    changes.
+    """
+    if _is_objects(value):  # numpy's container of anything: as a tuple
+        value = iter(value.tolist())
+    if isinstance(value, Iterator):
+        return tuple(map(_no_iterators, value))
+    if not isinstance(value, list | tuple):
+        return value
+    items = [_no_iterators(item) for item in value]
+    if all(a is b for a, b in zip(items, value, strict=True)):
+        return value
+    if isinstance(value, list):
+        return items
+    if hasattr(value, "_make"):  # a NamedTuple
+        return value._make(items)
+    return type(value)(items)
+
+
+def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
+    """Makes membrane() warn of an unstable rest, at the caller's line.
+
     Apart from membrane() itself, so that models can build a cell's
     membrane once and warn each time the cell is used (#317).
     """
@@ -580,31 +713,12 @@ def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> "Membrane":
         mem = build(*args, **kw)
-        warn_if_unknown(mem.morph)
         message = _unstable_rest(mem)
         if message is not None:
             _common.warn_outside(message, UnstableRestWarning)
         return mem
 
     return wrapper
-
-
-def warn_if_unknown(morph: "Morphology") -> None:
-    """Warns, at the caller's line, if morph's settings are not known.
-
-    Up to 1.13.0 a membrane() of its own refused a morphology with another
-    temperature's densities, by its key. A key says nothing sure.
-    """
-    if morph.applied is None:
-        _common.warn_outside(
-            "morph was saved by an older msoaxon, which did not record the "
-            "settings that its arrays already hold. If they are the "
-            "densities of another temperature, the gates do not match them "
-            "and the results are wrong. Build it again with this version; "
-            "or, if you know that its arrays hold no setting, say so with "
-            "dataclasses.replace(morph, applied=multi.Applied())",
-            UserWarning,
-        )
 
 
 def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
@@ -747,8 +861,8 @@ def with_dendrites(
         )
     labels = (
         LUMPED.labels
-        + ["lateral dendrite"] * n_seg
-        + ["medial dendrite"] * n_seg
+        + ("lateral dendrite",) * n_seg
+        + ("medial dendrite",) * n_seg
     )
     return Morphology(
         key=(
@@ -936,7 +1050,7 @@ def with_axon(
         g_lk = np.insert(g_lk, 1, C.G_LK[1])
         n = N + 1
         parent, child = np.arange(n - 1), np.arange(1, n)
-        labels = ["soma", "hillock", *labels[1:]]
+        labels = ("soma", "hillock", *labels[1:])
     l_cm = length * 1e-4
     xa_cm = np.pi * (sa / (2 * np.pi * length)) ** 2 * 1e-8
     g_ax = (2 / R_AXIAL) / (
@@ -976,71 +1090,33 @@ def with_axon(
     )
 
 
-def _held(morph: Morphology, setting: str) -> Applied:
-    """Returns morph.applied, for a membrane() that applies a setting.
-
-    Raises:
-        ValueError: If it is not known (Morphology.applied).
-    """
-    if morph.applied is None:
-        raise ValueError(
-            f"{setting} cannot be applied: morph was saved by an older "
-            "msoaxon, which did not record the settings that its arrays "
-            "already hold. Build it again; or, if you know that they hold "
-            "none, give it applied=multi.Applied() with dataclasses.replace"
-        )
-    return morph.applied
-
-
-def _if_new(arrays: str, setting: str) -> str:
-    """Ends a refusal: what to do if morph's arrays don't hold setting."""
-    default = Applied._field_defaults[setting]
-    return (
-        f". If you gave morph a new {arrays} without it, also give it "
-        f"applied=morph.applied._replace({setting}={default!r}); a whole "
-        "new Applied() only if all its arrays are new"
-    )
-
-
 def _klt_to_leak(
     kind: str,
-    g_klt: np.ndarray,
-    morph: Morphology,
+    d: _Densities,
     vlk: np.ndarray,
     v0: float,
-    key: tuple[float | bool, ...],
     v_rest: np.ndarray | None = None,
-) -> tuple[np.ndarray, Morphology, np.ndarray]:
+) -> tuple[_Densities, np.ndarray]:
     """Moves KLT into the leak (membrane's klt_to_leak).
 
     Args:
         kind: "chord" or "slope".
-        g_klt: gKLT per compartment, scale factors applied [nS/um^2].
-        morph: The morphology whose leak grows.
+        d: The densities, scale factors applied.
         vlk: The leak reversal before the substitution [mV].
         v0: The resting potential [mV].
-        key: Every setting g_klt and v_rest were built with, for the new
-            morphology's key (the leak depends on all of them).
         v_rest: Each compartment's own rest (Membrane.v_rest), where the
             substitution is made instead of v0; None: v0 everywhere.
 
     Returns:
-        (zero gKLT, a copy of morph with the larger leak and its own key,
-        the new leak reversal).
+        (the densities with no KLT and the larger leak, the new leak
+        reversal).
 
     Raises:
         ValueError: For "slope", if the slope conductance of KLT at v0
-            (at v_rest, if given) is not positive (well below E_K), or
-            if morph's leak already holds KLT or may hold it (#304).
+            (at v_rest, if given) is not positive (well below E_K).
     """
-    held = _held(morph, "klt_to_leak")
-    if held.klt_to_leak:
-        raise ValueError(
-            "morph already holds klt_to_leak's leak; build from the "
-            "original morphology, or pass the first membrane as mem="
-            + _if_new("g_lk", "klt_to_leak")
-        )
-    V = np.full(morph.n, v0) if v_rest is None else v_rest
+    g_klt = d.g_klt
+    V = np.full(len(g_klt), v0) if v_rest is None else v_rest
 
     def current(v: np.ndarray) -> np.ndarray:
         """Steady-state KLT current density at v [pA/um^2]."""
@@ -1063,21 +1139,10 @@ def _klt_to_leak(
             )
         # compartments without KLT have nothing to move (g_eff == 0)
         e = V - current(V) / np.where(g_eff > 0, g_eff, 1.0)
-    g_lk = morph.g_lk + g_eff
+    g_lk = d.g_lk + g_eff
     # one linear leak standing for the old leak plus g_eff * (V - e)
-    vlk = (morph.g_lk * vlk + g_eff * e) / g_lk
-    morph = dataclasses.replace(
-        morph,
-        key=("klt_to_leak", kind, morph.key, v0, *key),
-        g_lk=g_lk,
-        applied=held._replace(klt_to_leak=kind),
-    )
-    return np.zeros(morph.n), morph, vlk
-
-
-def _given(morph: Morphology) -> tuple[tuple[str, Any], ...]:
-    """Returns the settings that morph is known to hold already."""
-    return () if morph.applied is None else morph.applied.changed()
+    vlk = (d.g_lk * vlk + g_eff * e) / g_lk
+    return d._replace(g_klt=np.zeros_like(g_klt), g_lk=g_lk), vlk
 
 
 def _axon_rest(axon_rest: float | None, rebalance_rest: bool) -> float:
@@ -1123,86 +1188,110 @@ def _kht_key(density: float | None) -> tuple[tuple[str, float], ...]:
     return () if density is None else (("soma_kht_density", float(density)),)
 
 
-def _scale_channels(
+def _densities(
     morph: Morphology,
+    conductance: float,
+    klt_scales: tuple[float, float, float],
     ih_density_scale: float,
     dendrite_kht_scale: float,
-    conductance: float = 1.0,
-    soma_kht_density: float | None = None,
-) -> Morphology:
-    """Returns morph with gh scaled, and KHT set at the soma and dendrites.
-
-    The densities live in the morphology, as klt_to_leak's leak does: a
-    copy with its own key, so every path that reads morph.g_h or
-    morph.g_kht (the numpy and Rust right-hand sides, the rest) sees
-    them. At the defaults it is morph itself.
+    soma_kht_density: float | None,
+    m_density: tuple[float, float, float],
+    ais_scales: tuple[float, float],
+) -> _Densities:
+    """Returns membrane()'s densities, before any klt_to_leak.
 
     Args:
-        morph: The morphology.
-        ih_density_scale: Multiplies gh everywhere.
-        dendrite_kht_scale: The dendrites' gKHT as a multiple of 0.1
-            nS/um^2, the default soma's.
+        morph: The morphology, whose densities they start from.
         conductance: Multiplies every voltage-gated density (the Q10
             factor of membrane()'s temperature); the leak keeps its own.
+        klt_scales: Multiply gKLT at the soma, the AIS and the dendrites.
+        ih_density_scale: Multiplies gh everywhere.
+        dendrite_kht_scale: The dendrites' gKHT as a multiple of 0.1
+            nS/um^2, the default soma's; 0: morph's.
         soma_kht_density: The soma's gKHT [nS/um^2]; None: morph's.
-
-    Returns:
-        morph, or the copy.
+        m_density: The soma's, the AIS's and the nodes' M density
+            [nS/um^2]; g_m is None if every one is 0.
+        ais_scales: Multiply the AIS's capacitance and leak.
 
     Raises:
-        ValueError: If morph already holds a temperature's densities, or
-            already holds an h scale and another is asked for: the new
-            membrane's gates or densities would not match it. Also if
-            what it holds is not known and anything is asked for.
+        ValueError: For an M density that is negative or not finite, or an
+            AIS scale that is not finite and > 0.
     """
-    unchanged = (
-        ih_density_scale == 1.0
-        and dendrite_kht_scale == 0.0
-        and conductance == 1.0
-        and soma_kht_density is None
-    )
-    if unchanged and morph.applied is None:
-        return morph
-    held = _held(morph, "an h or KHT setting or a temperature other than 35 C")
-    if held.q10_factor != 1.0:
-        raise ValueError(
-            "morph already holds a temperature's densities; build from the "
-            "original morphology, or pass the first membrane as mem="
-            + _if_new("g_na, g_kht, g_klt and g_h", "q10_factor")
-        )
-    if held.ih_density_scale != 1.0 and ih_density_scale != 1.0:
-        raise ValueError(
-            "morph already holds an ih_density_scale; build from the "
-            "original morphology" + _if_new("g_h", "ih_density_scale")
-        )
-    if unchanged:
-        return morph
-    g_h, g_kht = morph.g_h * ih_density_scale, morph.g_kht.copy()
-    held = held._replace(
-        ih_density_scale=held.ih_density_scale * float(ih_density_scale),
-        q10_factor=float(conductance),
-    )
-    if dendrite_kht_scale != 0.0:  # else keep any KHT morph already has
+    names = ("soma_m_density", "ais_m_density", "node_m_density")
+    _checks.check_number(**dict(zip(names, m_density, strict=True)))
+    for name, value in zip(names, m_density, strict=True):
+        if not (math.isfinite(value) and value >= 0):
+            raise ValueError(f"{name} must be finite and >= 0, got {value}")
+    names = ("ais_cap_scale", "ais_leak_scale")
+    _checks.check_number(**dict(zip(names, ais_scales, strict=True)))
+    for name, value in zip(names, ais_scales, strict=True):
+        if not (math.isfinite(value) and value > 0):
+            raise ValueError(f"{name} must be finite and > 0, got {value}")
+    labels = np.asarray(morph.labels)
+    ais = labels == "AIS"
+    # the order of the multiplications is part of the published numbers
+    g_klt = morph.g_klt * conductance
+    g_klt[0] *= klt_scales[0]
+    g_klt[ais] *= klt_scales[1]
+    g_klt[N:] *= klt_scales[2]
+    g_kht = morph.g_kht.copy()
+    if dendrite_kht_scale != 0.0:  # else any that morph has
         g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
-        held = held._replace(dendrite_kht_scale=float(dendrite_kht_scale))
     if soma_kht_density is not None:
         g_kht[0] = soma_kht_density
-        held = held._replace(soma_kht_density=float(soma_kht_density))
-    return dataclasses.replace(
-        morph,
-        key=(
-            "channels",
-            morph.key,
-            float(ih_density_scale),
-            float(dendrite_kht_scale),
-            float(conductance),
-            *_kht_key(soma_kht_density),
-        ),
+    g_m = None
+    if any(m_density):
+        g_m = np.zeros(morph.n)
+        g_m[0] = m_density[0]
+        g_m[ais] = m_density[1]
+        g_m[labels == "node"] = m_density[2]
+        g_m = g_m * conductance
+    cap, leak = map(float, ais_scales)
+    return _Densities(
+        cap=np.where(ais, morph.cap * cap, morph.cap),
         g_na=morph.g_na * conductance,
-        g_klt=morph.g_klt * conductance,
-        g_h=g_h * conductance,
         g_kht=g_kht * conductance,
-        applied=held,
+        g_klt=g_klt,
+        g_h=morph.g_h * ih_density_scale * conductance,
+        g_lk=np.where(ais, morph.g_lk * leak, morph.g_lk),
+        g_m=g_m,
+    )
+
+
+@functools.cache
+def _defaults() -> dict[str, Any]:
+    """Returns membrane()'s keywords and their defaults."""
+    parameters = dict(inspect.signature(membrane).parameters)
+    del parameters["v0"], parameters["morph"]
+    return {name: p.default for name, p in parameters.items()}
+
+
+def _owned(value: Any) -> Any:
+    """Returns a setting as a value of its own, at any depth.
+
+    A list as a tuple, an array as a read-only copy of its own, so that a
+    change to what was given changes neither.
+    """
+    if _is_objects(value):
+        return tuple(map(_owned, value.tolist()))
+    if isinstance(value, np.ndarray):
+        return np.ndarray(value.shape, value.dtype, value.tobytes())
+    if type(value) in (list, tuple):
+        return tuple(map(_owned, value))
+    if isinstance(value, tuple) and hasattr(value, "_make"):  # NamedTuple
+        return value._make(map(_owned, value))
+    return value
+
+
+def _settings(given: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
+    """Returns Membrane.settings for membrane()'s arguments."""
+    return (
+        ("v0", float(given["v0"])),
+        *(
+            (name, _owned(given[name]))
+            for name, default in _defaults().items()
+            if given[name] is not default and not _same(given[name], default)
+        ),
     )
 
 
@@ -1243,7 +1332,7 @@ def membrane(
     ih_reversal: float = C.E_H,
     ih_axon_curve: tuple[float, float] | None = None,
 ) -> Membrane:
-    """Builds per-compartment channel overrides for the multi model.
+    """Builds the densities, gates and rest of one cell of the multi model.
 
     Defaults reproduce msoAxon.m exactly. The knobs are the ones the
     mature-MSO literature points to.
@@ -1292,11 +1381,9 @@ def membrane(
             steep growth with depolarisation is lost, so the steady
             input resistance rises (2.4 to 9.1 MOhm). "slope": the
             slope of the steady-state KLT current at v0 (the tangent),
-            which keeps the steady input resistance. The leak lives in
-            the morphology, so the returned Membrane carries a copy
-            of it with its own key (pass mem alone, or
-            morph=mem.morph). With a rebalanced rest that is not uniform,
-            each compartment's KLT is replaced at its own rest.
+            which keeps the steady input resistance. With a rebalanced
+            rest that is not uniform, each compartment's KLT is replaced
+            at its own rest.
         axon_rest: With rebalance_rest, the potential the axon's
             internodes and nodes are rebalanced to [mV]. None (default)
             is msoAxon.m's AXON_REST, -68 mV, so at v0 = -68 the whole
@@ -1377,9 +1464,7 @@ def membrane(
             compartments: Jing et al 2025's deprivation scenario takes
             1.5 (their AIS capacitance and leak +50%).
         ais_leak_scale: Multiplies the leak conductance of the AIS
-            compartments (1.5 in that scenario). Both live in the
-            morphology, so a scale other than 1 makes morph a copy with
-            its own key (as klt_to_leak does); with rebalance_rest the
+            compartments (1.5 in that scenario); with rebalance_rest the
             leak reversals are built after the scaling.
         ih_slope: The h activation slope factor [mV], > 0 (default 10,
             Baumann et al 2013's dorsal fit; #246).
@@ -1416,14 +1501,11 @@ def membrane(
             everywhere. KO_2016_H sets it.
 
     Returns:
-        A Membrane with key, morph_key, morph, g_na, g_klt, na_vhalf,
-        vlk, y0_gates (None unless rebalance_rest), v_rest (None
-        unless the rebalanced rest is not uniform) and the Na
-        activation, h and rate settings. With ih_density_scale,
-        dendrite_kht_scale or a temperature other than 35 set, morph is
-        a copy with its own key (as for klt_to_leak): pass mem alone to
-        mso_axon, or mem with morph=mem.morph. Do not build another
-        membrane from that copy with the same scaling.
+        A Membrane: every density per compartment, final, with the leak
+        reversals, the gates and the starting state (y0_gates is None
+        unless rebalance_rest, v_rest unless the rebalanced rest is not
+        uniform). Its morph is the morphology given, unchanged, so another
+        membrane built from mem.morph starts from the original densities.
 
     Raises:
         ValueError: If dendrite_klt_scale or dendrite_kht_scale is set
@@ -1441,19 +1523,15 @@ def membrane(
             (C.gate_fits), ih_two_gate is (C.two_gate_h) or comes with
             ih_tau_fit, soma_kht_density is negative or not finite,
             ih_axon_curve is not two finite numbers with the second > 0,
-            ih_reversal is not between E_K and E_Na, or morph already
-            holds a temperature's densities, or a klt_to_leak,
-            ih_density_scale, ais_cap_scale or ais_leak_scale that is
-            asked for again and would apply twice.
+            or ih_reversal is not between E_K and E_Na.
         RuntimeError: If the steady state of a rebalanced rest cannot
             be found.
 
     Warns:
         UnstableRestWarning: If a rebalanced rest is unstable.
-        UserWarning: If morph comes from an older msoaxon's pickle, so that
-            the settings its arrays hold are not known.
     """
-    given = _given(morph := morph or LUMPED)
+    given = dict(locals())  # first, so that it is the arguments alone
+    morph = morph or LUMPED
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1496,16 +1574,14 @@ def membrane(
             f"{q10_conductance} gives a factor {conductance} that is not "
             "finite and positive"
         )
-    morph, g_m = _kv7(
-        _scale_channels(
-            morph,
-            ih_density_scale,
-            dendrite_kht_scale,
-            conductance,
-            soma_kht_density,
-        ),
-        (soma_m_density, ais_m_density, node_m_density),
+    d = _densities(
+        morph,
         conductance,
+        (soma_klt_scale, ais_klt_scale, dendrite_klt_scale),
+        ih_density_scale,
+        dendrite_kht_scale,
+        soma_kht_density,
+        (soma_m_density, ais_m_density, node_m_density),
         (ais_cap_scale, ais_leak_scale),
     )
     na_act = (-float(na_act_vhalf), -float(na_act_slope))
@@ -1530,10 +1606,6 @@ def membrane(
             ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
-    g_klt = morph.g_klt.copy()
-    g_klt[0] *= soma_klt_scale
-    g_klt[np.isin(morph.labels, "AIS")] *= ais_klt_scale
-    g_klt[N:] *= dendrite_klt_scale
     # stored negated, as C.hinf's vhalf (exp((V + vhalf) / 7.77)) expects
     na_vhalf = np.full(morph.n, 62.5)
     na_vhalf[0] = -soma_na_vhalf
@@ -1544,58 +1616,20 @@ def membrane(
         V[np.isin(morph.labels, _AXON_LABELS)] = axon_rest
         # each compartment balanced on its own, as if V were uniform: exact
         # when it is (no axial current flows), else the starting guess
-        gates = _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None, fits)
-        vlk = (
-            V
-            + _ionic(V, gates, morph.g_na, g_klt, morph, g_m, fits) / morph.g_lk
-        )
+        gates = _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits)
+        vlk = V + _ionic(V, gates, d, fits) / d.g_lk
         if axon_rest != v0:
             V, vlk = _solve_rest(
-                V,
-                vlk,
-                morph,
-                g_klt,
-                na_vhalf,
-                na_act,
-                ih_vh,
-                rate,
-                ih_rate,
-                g_m,
+                *(V, vlk, morph, d, na_vhalf, na_act, ih_vh, rate, ih_rate),
                 fits,
             )
             gates, v_rest = (
-                _gates_at(V, na_vhalf, na_act, ih_vh, g_m is not None, fits),
+                _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits),
                 V,
             )
         y0_gates = gates
     if klt_to_leak:
-        g_klt, morph, vlk = _klt_to_leak(
-            klt_to_leak,
-            g_klt,
-            morph,
-            vlk,
-            float(v0),
-            key=(
-                float(soma_klt_scale),
-                float(ais_klt_scale),
-                float(dendrite_klt_scale),
-                # what sets v_rest, where the leak is built
-                bool(rebalance_rest),
-                axon_rest,
-                # the gates and M densities the rest is found with
-                float(soma_na_vhalf),
-                float(soma_m_density),
-                float(ais_m_density),
-                float(node_m_density),
-                na_act[0],
-                na_act[1],
-                ih_vh,
-                rate,
-                ih_rate,
-                *_fits_key(fits),
-            ),
-            v_rest=v_rest,
-        )
+        d, vlk = _klt_to_leak(klt_to_leak, d, vlk, float(v0), v_rest)
     return Membrane(
         # v0 is in the key because the leak reversals (vlk) are built from
         # it: without it, membrane(-60) and membrane(-68) would share a
@@ -1619,7 +1653,7 @@ def membrane(
             float(q10_conductance),
         )
         # the M densities only when set, so every key without them is
-        # what it was before #85 (the AIS scales are in morph.key)
+        # what it was before #85
         + (
             (
                 (
@@ -1629,18 +1663,14 @@ def membrane(
                     ),
                 ),
             )
-            if g_m is not None
+            if d.g_m is not None
             else ()
         )
         + _kht_key(soma_kht_density)
-        + _fits_key(fits)
-        # what morph came with, told apart from this call's settings: the
-        # same morph.key has KLT or not, by who asked for klt_to_leak
-        + ((("morph", *given),) if given else ()),
+        + _fits_key(fits),
         morph_key=morph.key,
         morph=morph,
-        g_na=morph.g_na,
-        g_klt=g_klt,
+        **d._asdict(),
         na_vhalf=na_vhalf,
         vlk=vlk,
         y0_gates=y0_gates,
@@ -1651,7 +1681,7 @@ def membrane(
         rate=rate,
         ih_rate=ih_rate,
         fits=fits,
-        g_m=g_m,
+        settings=_settings(given),
     )
 
 
@@ -1679,90 +1709,6 @@ def _fits_key(fits: C.GateFits) -> tuple[tuple[Any, ...], ...]:
             *(() if two_gate is None else (two_gate,)),
         ),
         *last,
-    )
-
-
-def _kv7(
-    morph: Morphology,
-    m_density: tuple[float, float, float],
-    conductance: float,
-    ais_scales: tuple[float, float],
-) -> tuple[Morphology, np.ndarray | None]:
-    """Validates and builds membrane()'s M densities and AIS scales (#85).
-
-    Args:
-        morph: The morphology, after _scale_channels.
-        m_density: The soma's, the AIS's and the nodes' M density
-            [nS/um^2].
-        conductance: The Q10 factor of the voltage-gated densities.
-        ais_scales: The AIS capacitance and leak scales.
-
-    Returns:
-        (morph with the AIS scaled, the M density per compartment or
-        None when every density is 0).
-
-    Raises:
-        ValueError: For a density that is negative or not finite, or a
-            scale that is not finite and > 0.
-    """
-    names = ("soma_m_density", "ais_m_density", "node_m_density")
-    _checks.check_number(**dict(zip(names, m_density, strict=True)))
-    for name, value in zip(names, m_density, strict=True):
-        if not (math.isfinite(value) and value >= 0):
-            raise ValueError(f"{name} must be finite and >= 0, got {value}")
-    names = ("ais_cap_scale", "ais_leak_scale")
-    _checks.check_number(**dict(zip(names, ais_scales, strict=True)))
-    for name, value in zip(names, ais_scales, strict=True):
-        if not (math.isfinite(value) and value > 0):
-            raise ValueError(f"{name} must be finite and > 0, got {value}")
-    morph = _scale_ais(morph, *map(float, ais_scales))
-    if not any(m_density):
-        return morph, None
-    labels = np.asarray(morph.labels)
-    g_m = np.zeros(morph.n)
-    g_m[0] = m_density[0]
-    g_m[labels == "AIS"] = m_density[1]
-    g_m[labels == "node"] = m_density[2]
-    return morph, g_m * conductance
-
-
-def _scale_ais(morph: Morphology, cap: float, leak: float) -> Morphology:
-    """Returns morph with the AIS capacitance and leak scaled (membrane()).
-
-    Args:
-        morph: The morphology.
-        cap: Multiplies the AIS compartments' capacitance.
-        leak: Multiplies their leak conductance.
-
-    Returns:
-        morph itself when both are 1, else a copy with its own key.
-
-    Raises:
-        ValueError: If morph already holds a scale that is asked for, or
-            what it holds is not known.
-    """
-    if cap == 1.0 and leak == 1.0:
-        return morph
-    held = _held(morph, "an AIS scale")
-    for name, array, value in (
-        ("ais_cap_scale", "cap", cap),
-        ("ais_leak_scale", "g_lk", leak),
-    ):
-        if value != 1.0 and getattr(held, name) != 1.0:
-            raise ValueError(
-                f"morph already holds an {name}; build from the original "
-                "morphology" + _if_new(array, name)
-            )
-    ais = np.asarray(morph.labels) == "AIS"
-    return dataclasses.replace(
-        morph,
-        key=("ais", morph.key, cap, leak),
-        cap=np.where(ais, morph.cap * cap, morph.cap),
-        g_lk=np.where(ais, morph.g_lk * leak, morph.g_lk),
-        applied=held._replace(
-            ais_cap_scale=held.ais_cap_scale * cap,
-            ais_leak_scale=held.ais_leak_scale * leak,
-        ),
     )
 
 
@@ -1813,27 +1759,24 @@ def _v_h(fits: C.GateFits) -> float:
 def _ionic(
     V: np.ndarray,
     gates: tuple[np.ndarray, ...],
-    g_na: np.ndarray,
-    g_klt: np.ndarray,
-    morph: Morphology,
-    g_m: np.ndarray | None = None,
+    d: _Densities,
     fits: C.GateFits = C.GATE_FITS,
 ) -> np.ndarray:
     """Returns the ionic current density but the leak, at steady state.
 
     In pA/um^2. A slow h gate equals a there, so it needs no term.
     In membrane()'s original float order, which the rebalanced golden
-    traces depend on; the M current, when g_m is set, comes last.
+    traces depend on; the M current, when d.g_m is set, comes last.
     """
     mi, hi, pi, wi, zi, ai = gates[:6]
     current = (
-        C.na_open(mi, hi, g_na) * (V - V_NA)
-        + morph.g_kht * C.p_open(pi, fits.kht_power) * (V - V_K)
-        + g_klt * wi**4 * zi * (V - V_K)
-        + morph.g_h * ai * (V - _v_h(fits))
+        C.na_open(mi, hi, d.g_na) * (V - V_NA)
+        + d.g_kht * C.p_open(pi, fits.kht_power) * (V - V_K)
+        + d.g_klt * wi**4 * zi * (V - V_K)
+        + d.g_h * ai * (V - _v_h(fits))
     )
-    if g_m is not None:
-        current = current + g_m * gates[6] * (V - V_K)
+    if d.g_m is not None:
+        current = current + d.g_m * gates[6] * (V - V_K)
     return current
 
 
@@ -1841,13 +1784,12 @@ def _solve_rest(
     V: np.ndarray,
     vlk: np.ndarray,
     morph: Morphology,
-    g_klt: np.ndarray,
+    d: _Densities,
     na_vhalf: np.ndarray,
     na_act: tuple[float, float] = (46.0, -11.0),
     ih_vhalf: float = 80.4,
     rate: float = 1.0,
     ih_rate: float = 1.0,
-    g_m: np.ndarray | None = None,
     fits: C.GateFits = C.GATE_FITS,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Root-finds a rebalanced rest that is not uniform.
@@ -1862,13 +1804,12 @@ def _solve_rest(
         vlk: Their leak reversals, balanced compartment by compartment
             (vlk[0] is the starting guess) [mV].
         morph: The morphology.
-        g_klt: gKLT per compartment [nS/um^2].
+        d: The densities.
         na_vhalf: Negated Na inactivation midpoint per compartment [mV].
         na_act: Membrane.na_act_vhalf and na_act_k.
         ih_vhalf: Membrane.ih_vhalf.
         rate: Membrane.rate.
         ih_rate: Membrane.ih_rate.
-        g_m: Membrane.g_m.
         fits: Membrane.fits.
 
     Returns:
@@ -1883,11 +1824,12 @@ def _solve_rest(
         """Returns the state and a stand-in Membrane for unknowns u."""
         v = np.concatenate([[v0], u[1:]])
         lk = np.concatenate([u[:1], vlk[1:]])
-        gates = _gates_at(v, na_vhalf, na_act, ih_vhalf, g_m is not None, fits)
+        gates = _gates_at(
+            v, na_vhalf, na_act, ih_vhalf, d.g_m is not None, fits
+        )
         x = np.concatenate([v, *gates])
         mem = types.SimpleNamespace(
-            g_na=morph.g_na,
-            g_klt=g_klt,
+            **d._asdict(),
             na_vhalf=na_vhalf,
             vlk=lk,
             na_act_vhalf=na_act[0],
@@ -1896,8 +1838,7 @@ def _solve_rest(
             rate=rate,
             ih_rate=ih_rate,
             fits=fits,
-            g_m=g_m,
-            blocks=_blocks(g_m, fits),
+            blocks=_blocks(d.g_m, fits),
         )
         return x, mem
 
@@ -1992,7 +1933,7 @@ def _unstable_rest(mem: Membrane) -> str | None:
     if not rebalanced:
         return None
     key = mem.key, mem.morph_key
-    contents = _contents(mem, jac=True)
+    contents = _contents(mem)
     hit = _STABILITY.get(key)
     if hit is None or hit[0] != contents:
         hit = contents, _instability(mem, v0, axon_rest)
@@ -2217,7 +2158,6 @@ def mso_axon(
             # a subclass may have an equality of its own
             _same(getattr(mem.morph, name), getattr(morph, name))
             for name in Morphology.__dataclass_fields__
-            if name != "applied"  # a record, which an old pickle lacks
         )
     ):
         raise ValueError(
@@ -2246,7 +2186,7 @@ def mso_axon(
         quiet = (
             (
                 *("mso", model_type, float(v0), mem.key, morph.key),
-                _contents(mem, jac=False),
+                _contents(mem),
             ),
             quiet_rhs,
         )

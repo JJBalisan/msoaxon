@@ -391,12 +391,25 @@ def test_every_variant_is_tested(ex):
     assert list(ex.VARIANTS) == list(MODELS)
 
 
-@pytest.mark.parametrize("name", [*MODELS, "two_extra"])
+# with dendrites these were refused: a copy of the morphology hid the lengths
+SCALED = {
+    **{"klt_to_leak": "slope", "ih_density_scale": 2.0},
+    **{"dendrite_kht_scale": 0.05, "soma_kht_density": 0.2},
+    **{"ais_cap_scale": 1.5, "ais_leak_scale": 1.5, "rebalance_rest": True},
+}
+
+
+@pytest.mark.parametrize("name", [*MODELS, "two_extra", "dendrites_extra"])
 def test_the_files_hold_the_right_hand_side(ex, tmp_path, monkeypatch, name):
     """Read back, the files give the model's _rhs at any state."""
     if name == "two_extra":
         monkeypatch.setitem(MODELS, name, lambda: two_model(3, **EXTRA))
         ex.export(tmp_path, ex.Variant("two", (), EXTRA))
+    elif name == "dendrites_extra":
+        monkeypatch.setitem(
+            MODELS, name, lambda: multi_model(DENDRITES, **SCALED)
+        )
+        ex.export(tmp_path, ex.Variant("dendrites", (), SCALED))
     else:
         ex.run(["--out-dir", str(tmp_path), "--variant", name])
         tmp_path /= name
@@ -885,7 +898,7 @@ def test_no_field_of_multi_is_left_out_in_silence(ex, tmp_path):
     }
     # morph's fields are changed one by one; the others are its structure,
     # which test_the_axial_coupling_is_the_models compares
-    assert left == {"morph", "n", "parent", "child", "labels"}
+    assert left == {"morph", "n", "parent", "child"}
 
 
 def test_a_chain_is_exported_only_along_its_edges(ex, tmp_path):
@@ -930,16 +943,12 @@ def test_no_setting_of_multi_is_left_out_in_silence(ex, tmp_path, family):
         mem = multi.membrane(**{"v0": -68.0, "morph": morph} | kw)
         if is_refused(ex, tmp_path, mem):
             refused.add(name)
-    # with dendrites, a copy of the morphology hides their lengths
-    copies = {"klt_to_leak", "ih_density_scale", "dendrite_kht_scale"}
-    copies |= {"soma_kht_density"}
     assert refused == {
         *("soma_na_vhalf", "axon_rest", "ih_vhalf", "ih_tau_scale"),
         *("na_act_vhalf", "na_act_slope", "ih_slope", "ih_tau_fit"),
         *("ih_two_gate", "kht_vhalf", "kht_slope", "kht_power", "kht_tau"),
         "ih_axon_curve",
         *("temperature", "q10", "q10_conductance"),
-        *(copies if dendrites else ()),
     }
 
 

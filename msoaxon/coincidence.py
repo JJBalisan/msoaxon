@@ -468,7 +468,6 @@ def threshold(
             node,
             v0,
             model_kw.get("mem"),
-            model_kw.get("morph"),
             delay=delay,
             stim=stim,
             input_node=input_node,
@@ -1649,7 +1648,7 @@ def _height_key(
     """Names everything that shapes spike_height()'s runs, hashably."""
     # a copy, or a cell changed since, may have kept its key (#294)
     contents = [
-        (k, multi._contents(v, jac=False))
+        (k, multi._contents(v))
         for k, v in model_kw.items()
         if isinstance(v, multi.Morphology | multi.Membrane)
     ]
@@ -1750,7 +1749,6 @@ def spike_height(
             node,
             v0,
             model_kw.get("mem"),
-            model_kw.get("morph"),
             **site,
         )
         raise ValueError(

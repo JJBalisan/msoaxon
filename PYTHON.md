@@ -518,8 +518,8 @@ The exporter raises `ValueError` for any field of `TwoCptParams`, `Membrane`,
 its default, including one it does not know. The exception is a list of fields
 that it ignores, with the reason for each in the script: `couple12`, `couple21`,
 `gTot1`, `gTot2`, `tau1` and `tau2`, which the model's equations do not use,
-`Membrane.morph_key`, and `Morphology`'s `g_na`, `g_klt`, `jac`, `lateral`,
-`medial` and its record of the settings that its arrays hold. It also raises
+`Membrane.morph_key` and `settings`, and `Morphology`'s densities, which the
+membrane's replace, `jac`, `lateral` and `medial`. It also raises
 where a compartment's leak cannot carry its resting currents, as when it has
 none. A test fails when the models gain a field or a setting until the exporter
 is told about it.
@@ -1898,18 +1898,15 @@ than the spike.
     `initiation.py`'s `LEAD`, tuned to the default 0.35-0.4 ms: below about 30 °C
     the reported sites are wrong unless `lead` is raised to match.
 
-  The densities live in the morphology (as `klt_to_leak`'s leak does), so a
-  `mem` built with `ih_density_scale`, `dendrite_kht_scale` or a temperature
-  other than 35 °C carries its own morphology copy: pass `mem` alone, or `mem`
-  with `morph=mem.morph`. `membrane()` refuses a copy that already holds a
-  temperature's densities, and a second `ih_density_scale`, `klt_to_leak`,
-  `ais_cap_scale` or `ais_leak_scale`, also for one copied with
-  `dataclasses.replace`, `copy` or `pickle` under a key of its own. All three
-  modes honour every knob: the numbers the Rust right-hand side already takes from
-  Python (`_fast._gating(mem)`) carry them, so `rust/` is unchanged, and
-  `tests/test_fast.py` checks the Rust right-hand side against the reference with
-  every knob off its default, each config using its own `mem.morph`.
-  `describe()` names them.
+  The `Membrane` holds every density a run uses, and the capacitance, per
+  compartment: `mem.g_na`, `g_kht`, `g_klt`, `g_h`, `g_lk`, `g_m` and `cap`. The
+  morphology holds the ones they start from, and `membrane()` never changes it:
+  `mem.morph` is the very object it was given (#322). So a membrane built from
+  `mem.morph` has only the settings asked for in that call. The numbers the Rust
+  right-hand side already takes from Python (`_fast._gating(mem)`) carry the
+  knobs, so `rust/` is unchanged, and `tests/test_fast.py` checks the Rust
+  right-hand side against the reference with every knob off its default.
+  `describe()` names the settings given.
 
   The curve and density knobs (`na_act_*`, `ih_*`, `dendrite_kht_scale`)
   move the model's rest. Without `rebalance_rest=True` the gates start at
@@ -2039,9 +2036,8 @@ What it shows:
   value). `scripts/resonance.py` has an arm for each, outside `--quick` (they
   take minutes there), but their results are not in the table above.
 
-With `klt_to_leak` the leak lives in the morphology, so the `Membrane` carries
-its own copy of it: pass `mem` alone to `mso_axon`, or `morph=mem.morph` with
-it. That morphology without its `mem` has the leak and KLT both.
+With `klt_to_leak` the leak is in the `Membrane` (`mem.g_lk`): pass `mem` to
+`mso_axon`. Its morphology alone has the original leak, and KLT.
 
 ## Event-list input
 

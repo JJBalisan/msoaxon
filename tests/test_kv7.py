@@ -155,11 +155,11 @@ def test_multi_with_m_has_an_eighth_block_and_its_own_keys():
     assert mem.g_m[0] == 0.01
     np.testing.assert_array_equal(mem.g_m[labels == "internode"], 0.0)
     assert mem.key[-1] == ("kv7", 0.01, 1.55, 0.3)
-    assert mem.morph.key == ("ais", "lumped", 1.5, 1.5)
+    assert mem.morph is multi.LUMPED
     ais = labels == "AIS"
-    np.testing.assert_array_equal(mem.morph.cap[ais], multi.CAP[ais] * 1.5)
-    np.testing.assert_array_equal(mem.morph.cap[~ais], multi.CAP[~ais])
-    np.testing.assert_array_equal(mem.morph.g_lk[ais], C.G_LK[ais] * 1.5)
+    np.testing.assert_array_equal(mem.cap[ais], multi.CAP[ais] * 1.5)
+    np.testing.assert_array_equal(mem.cap[~ais], multi.CAP[~ais])
+    np.testing.assert_array_equal(mem.g_lk[ais], C.G_LK[ais] * 1.5)
     x0 = multi.initial_state(mem.morph, mem, -68.0)
     assert x0.size == 8 * n
     np.testing.assert_array_equal(x0[7 * n :], C.uinf(-68.0))

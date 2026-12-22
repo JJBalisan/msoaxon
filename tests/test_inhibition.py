@@ -215,10 +215,10 @@ def test_the_equal_leak_columns_come_from_the_klt_to_leak_knobs(load_script):
     model, v0, kw = cfgs["45-compartment, KLT replaced by equal leak"]
     mem, base = kw["mem"], multi.LUMPED
     assert (model, v0, set(kw)) == ("multi", -68.0, {"mem"})
-    assert not mem.g_klt.any() and mem.morph.key != base.key
+    assert not mem.g_klt.any() and mem.morph is base
     v = np.full(base.n, -68.0)
     chord = base.g_klt * constants.winf(v) ** 4 * constants.zinf(v)
-    np.testing.assert_allclose(mem.morph.g_lk, base.g_lk + chord, rtol=1e-12)
+    np.testing.assert_allclose(mem.g_lk, base.g_lk + chord, rtol=1e-12)
     assert mem.y0_gates is not None  # rest rebalanced, as the control's
     assert cfgs["2-cpt, KLT replaced by equal leak"] == (
         "two",

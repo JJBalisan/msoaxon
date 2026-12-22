@@ -92,15 +92,15 @@ EXPORTED = {
         "IappLoc",  # only checked: every exported input enters the soma
     },
     "Membrane": {
-        *("morph", "g_na", "g_klt", "g_m", "na_vhalf", "vlk"),
+        *("morph", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk", "g_m"),
+        *("na_vhalf", "vlk"),
         "key",  # its first entry is the resting potential, the files' start
         "y0_gates",  # only checked: NeuroML starts gates at steady state
         "fits",  # its own fields are checked, as GateFits's
     },
     "GateFits": {"e_h"},  # h's reversal; None is multi.V_H
     "Morphology": {
-        *("key", "n", "sa", "cap", "g_kht", "g_h", "g_lk"),
-        *("parent", "child", "g_ax", "labels"),
+        *("key", "n", "sa", "parent", "child", "g_ax", "labels"),
         "chain",  # only checked: axial_current then ignores the edges
     },
 }
@@ -110,19 +110,17 @@ IRRELEVANT = {
     "TwoCptParams": {
         *("couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"),
     },
-    # mso_axon compares it with morph.key, and caches use it
-    "Membrane": {"morph_key"},
+    # what the membrane was built from, for the caches and messages
+    "Membrane": {"morph_key", "settings"},
     "GateFits": set(),
     "Morphology": {
-        # membrane() copies them into its own, which the model runs on
-        *("g_na", "g_klt"),
+        # what membrane() starts from: the model runs on the membrane's
+        *("cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk"),
         # the sparsity that the implicit solver takes its Jacobian to have
         "jac",
         # compartment numbers for callers; membrane() asks only whether there
         # are any, and protocols() takes its sites from DENDRITES
         *("lateral", "medial"),
-        # which settings the arrays were built with, for membrane()
-        "applied",
     },
 }
 # #246's and #248's gates are refused, and so are the presets that set them:
@@ -558,7 +556,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
         # rebalance_rest has already moved the resting currents into it
         raise ValueError(
             f"the leak of compartment {k + 1} ({morph.labels[k]}), "
-            f"{morph.g_lk[k]} nS/um2, reverses at {mem.vlk[k]} mV, which "
+            f"{mem.g_lk[k]} nS/um2, reverses at {mem.vlk[k]} mV, which "
             "cannot be written"
         )
     if morph.chain and not (
@@ -568,8 +566,6 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
         raise ValueError("the morphology is a chain, but its edges are not")
     n_d = morph.n - constants.N_CPT
     key = morph.key
-    while key[0] == "ais":  # scaled AIS: the key holds the morphology's own
-        key = key[1]
     if n_d and key[0] != "dendrites":
         raise ValueError(f"no dendrite lengths in the morphology's key {key}")
     length = np.r_[
@@ -598,13 +594,13 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
     cells = []
     for k, region in enumerate(morph.labels):
         channels = {
-            "leak": (morph.g_lk[k], mem.vlk[k]),
+            "leak": (mem.g_lk[k], mem.vlk[k]),
             _na_channel(mem.na_vhalf[k]): (mem.g_na[k] * NA_REST, multi.V_NA),
             "na_persistent": (mem.g_na[k] * NA_FLOOR, multi.V_NA),
             "klt": (mem.g_klt[k] * Z_FLOOR, multi.V_K),
             "klt_inactivating": (mem.g_klt[k] * (1 - Z_FLOOR), multi.V_K),
-            "kht": (morph.g_kht[k], multi.V_K),
-            "ih": (morph.g_h[k], e_h),
+            "kht": (mem.g_kht[k], multi.V_K),
+            "ih": (mem.g_h[k], e_h),
             "kv7": (g_m[k], multi.V_K),
         }
         cells.append(
@@ -614,7 +610,7 @@ def multi_cell(mem: multi.Membrane) -> list[Compartment]:
                 0.0 if region == "lateral dendrite" and parent[k] == 0 else 1.0,
                 length[k],
                 diameter[k],
-                morph.cap[k],
+                mem.cap[k],
                 float(ra[k]),
                 channels,
             )

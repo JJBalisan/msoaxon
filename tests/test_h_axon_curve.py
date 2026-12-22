@@ -138,8 +138,6 @@ def test_multis_rebalanced_rest_holds(v0, morph, more, kind):
     V = x[: morph.n]
     open_ais = 1 / (1 + np.exp((V[ais] - AXON[0]) / AXON[1]))
     np.testing.assert_allclose(x[6 * morph.n :][ais], open_ais, rtol=1e-12)
-    # klt_to_leak's cache key, which holds the gates its leak is built from
-    assert (mem.morph_key != soma.morph_key) == (kind is not None)
 
 
 @gates

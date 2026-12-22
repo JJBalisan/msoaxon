@@ -188,9 +188,9 @@ def test_klt_to_leak_is_identical(name, kind):
     assert np.array_equal(x0[: V.size], V)
     assert (np.ptp(V) > 1) == (name == "multi/-60 mV")
     more, e = solve.klt_as_leak(kind, had.g_klt, V)
-    total = had.morph.g_lk + more
-    assert np.array_equal(has.morph.g_lk, total)
-    assert np.array_equal(has.vlk, (had.morph.g_lk * leak + more * e) / total)
+    total = had.g_lk + more
+    assert np.array_equal(has.g_lk, total)
+    assert np.array_equal(has.vlk, (had.g_lk * leak + more * e) / total)
     assert not has.g_klt.any()
 
 
@@ -518,12 +518,12 @@ def test_every_stimulus_and_model_type_has_a_case():
 
 
 # Fields that only describe what others hold, or that the package alone needs;
-# the Na and KLT densities are the membrane's
+# the densities are the membrane's
 DERIVED = {
-    "Membrane": {"key", "morph_key"},
+    "Membrane": {"key", "morph_key", "settings"},
     "Morphology": {
-        *("key", "chain", "jac", "lateral", "medial", "g_na", "g_klt"),
-        "applied",  # the record of which settings the arrays hold (#304)
+        *("key", "chain", "jac", "lateral", "medial"),
+        *("cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk"),
     },
     "TwoCptParams": {"couple12", "couple21", "gTot1", "gTot2", "tau1", "tau2"},
     "GateFits": set(),
@@ -621,8 +621,8 @@ def other():
 # (file, what is there, what a slip would have made of it)
 FAULTS = [
     ("models", "-axial * 1e9", "axial * 1e9"),
-    ("models", "+ morph.g_lk * (V - mem.vlk)", "- morph.g_lk * (V - mem.vlk)"),
-    ("models", "+ morph.g_lk * (V - mem.vlk)", ""),
+    ("models", "+ mem.g_lk * (V - mem.vlk)", "- mem.g_lk * (V - mem.vlk)"),
+    ("models", "+ mem.g_lk * (V - mem.vlk)", ""),
     ("models", " + m_type", ""),
     ("models", "(V - E_NA)", "(V - E_NA + 1)"),
     (
@@ -632,8 +632,8 @@ FAULTS = [
     ),
     ("models", "mem.g_klt * w**4 * z * (V - E_K)", "mem.g_klt * w**4 * z * V"),
     ("models", "mem.g_klt * w**4 * z", "mem.g_klt * z**4 * w"),
-    ("models", "+ morph.g_h * a * (V - self.e_h)", ""),
-    ("models", "morph.g_h * a * (V - self.e_h)", "morph.g_h * a * (V - E_K)"),
+    ("models", "+ mem.g_h * a * (V - self.e_h)", ""),
+    ("models", "mem.g_h * a * (V - self.e_h)", "mem.g_h * a * (V - E_K)"),
     (
         "models",
         "mem.g_m * more[0] * (V - E_K)",
