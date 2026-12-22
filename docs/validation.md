@@ -244,4 +244,7 @@ a sweep shows it once. The results stay as above.
   spiking gets easier as input grows. That fails for `EPSG` with factor 30: a
   very large conductance holds the soma near 0 mV, so the axon never gets 30 mV
   above it. The `ramp` sweep's first point (stop = 5.1) returns the ceiling in
-  both models for the same reason.
+  both models for another reason: that ramp is a current, 0.1 ms long, and too
+  brief to reach the criterion within the range. At 15000 pA the soma stays
+  near −58 mV and the axon rises less than 1 mV above it; twice the current
+  fires both models.
