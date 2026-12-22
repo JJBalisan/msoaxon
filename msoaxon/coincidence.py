@@ -1365,6 +1365,51 @@ def _bilateral_probability(
     return hits.reshape(repeats, len(delays), n_trials).mean(axis=2)
 
 
+def _drive_refusal(
+    error: TypeError, name: str, given: dict[str, Any], sets: tuple[str, ...]
+) -> TypeError | None:
+    """The message of a public name whose ** ends in the fibres' drive.
+
+    bilateral_spike_probability, fibre_window and itd_tuning hand their ** to
+    _bilateral_probability, and from there to synaptic.bilateral_events and
+    synaptic.fibre_events, whose call refuses a wrong keyword in its own name
+    (#345). For that refusal of a keyword the public name was given, the
+    name says it, listing its own keywords and then those it hands on, but
+    not `sets`, which it gives itself. None for any other error, which
+    stays as it was.
+    """
+    found = _keywords.unexpected(error)
+    if found is None or found[0] != "fibre_events" or found[1] not in given:
+        return None
+    frame = error.__traceback__
+    while frame is not None and frame.tb_next is not None:
+        frame = frame.tb_next
+    # a refused keyword is raised in the frame that calls fibre_events
+    if frame is None or frame.tb_frame.f_code is not _BILATERAL_CODE:
+        return None
+    own = _keywords.keywords(globals()[name])
+    # what _bilateral_probability takes beyond the cell, the delays and
+    # the trials, then what the drive takes but its delay, rng and node
+    sides = _keywords.keywords(synaptic.bilateral_events, ("delay", "rng"))
+    handed = [
+        *_keywords.keywords(
+            _bilateral_probability, ("cell", "delays", "n_trials")
+        ),
+        *sides,
+        *_keywords.keywords(
+            synaptic.fibre_events, ("n", "rng", "node", *sides)
+        ),
+    ]
+    valid = [*own, *(k for k in handed if k not in {*own, *sets})]
+    return TypeError(
+        f"{name}() got an unexpected keyword argument {found[1]!r}. "
+        f"{_keywords.describe(found[1], valid)}"
+    )
+
+
+_BILATERAL_CODE = synaptic.bilateral_events.__code__
+
+
 def _fibre_window_trials(
     cell: models._Resolved,
     delays: Sequence[float] | np.ndarray,
@@ -1963,6 +2008,7 @@ def axon_spike_height(
     )
 
 
+@_keywords.checked
 def spike_criterion(
     criterion: Criterion,
     cell: models.Cell,
@@ -2291,23 +2337,30 @@ def bilateral_spike_probability(
             n_trials or repeats is not a whole number >= 1 (checked
             before any run; see synaptic.fibre_events).
     """
-    return _bilateral_probability(
-        models._enter(
-            cell,
-            drive,
-            fn="bilateral_spike_probability",
-            late=("model", "node", "v0", "model_kw"),
-            run={"max_step": max_step},
-        ),
-        delays,
-        n_trials,
-        repeats,
-        seed,
-        workers,
-        executor,
-        criterion=criterion,
-        **drive,
+    resolved = models._enter(
+        cell,
+        drive,
+        fn="bilateral_spike_probability",
+        late=("model", "node", "v0", "model_kw"),
+        run={"max_step": max_step},
     )
+    try:
+        return _bilateral_probability(
+            resolved,
+            delays,
+            n_trials,
+            repeats,
+            seed,
+            workers,
+            executor,
+            criterion=criterion,
+            **drive,
+        )
+    except TypeError as error:
+        better = _drive_refusal(error, "bilateral_spike_probability", drive, ())
+        if better is None:
+            raise
+        raise better from None
 
 
 class FibreWindow(NamedTuple):
@@ -2361,24 +2414,27 @@ def fibre_window(
         ValueError: If delays is empty or falls anywhere; see also
             bilateral_spike_probability().
     """
-    return FibreWindow(
-        *_fibre_window_trials(
-            models._enter(
-                cell,
-                kw,
-                fn="fibre_window",
-                run={"max_step": max_step},
-                **_PARTS,
-            ),
-            delays,
-            n_fibres,
-            jitter,
-            n_trials,
-            repeats,
-            seed=seed,
-            **kw,
-        )
+    resolved = models._enter(
+        cell, kw, fn="fibre_window", run={"max_step": max_step}, **_PARTS
     )
+    try:
+        return FibreWindow(
+            *_fibre_window_trials(
+                resolved,
+                delays,
+                n_fibres,
+                jitter,
+                n_trials,
+                repeats,
+                seed=seed,
+                **kw,
+            )
+        )
+    except TypeError as error:
+        better = _drive_refusal(error, "fibre_window", kw, ("n",))
+        if better is None:
+            raise
+        raise better from None
 
 
 class ItdTuning(NamedTuple):
@@ -2437,21 +2493,28 @@ def itd_tuning(
         ValueError: If itds is empty or falls anywhere; see also
             bilateral_spike_probability().
     """
-    return ItdTuning(
-        *_itd_sweep(
-            models._enter(
-                cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
-            ),
-            itds,
-            n_trials,
-            n_syn,
-            release_p,
-            g,
-            jitter,
-            seed=seed,
-            **kw,
-        )
+    resolved = models._enter(
+        cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
     )
+    try:
+        return ItdTuning(
+            *_itd_sweep(
+                resolved,
+                itds,
+                n_trials,
+                n_syn,
+                release_p,
+                g,
+                jitter,
+                seed=seed,
+                **kw,
+            )
+        )
+    except TypeError as error:
+        better = _drive_refusal(error, "itd_tuning", kw, ("n",))
+        if better is None:
+            raise
+        raise better from None
 
 
 class PrepulseThresholds(NamedTuple):

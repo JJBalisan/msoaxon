@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
+from msoaxon import _removed
+
 F = TypeVar("F", bound=Callable[..., Any])
 
 # CPython's: "f() got an unexpected keyword argument 'x'", and from 3.12
@@ -110,7 +112,8 @@ def explain(
 
     Returns:
         A TypeError that says what the error said and which keywords fn
-        takes, closest first; None if error is not a refusal of a keyword
+        takes, closest first, after what replaces it if 2.0.0 removed it
+        (_removed.KEYWORDS); None if error is not a refusal of a keyword
         by fn's own call (a call of something else of the same name from
         a body or a callback, see _binding), which then stays as it was.
     """
@@ -121,10 +124,24 @@ def explain(
         return None
     given = found["name"]
     valid = describe(given, keywords(fn, skip))
+    removed = _removed.keyword(fn, given)
+    if removed is not None:
+        valid = f"{removed} {valid}"
     where = name or found["fn"].removesuffix(".__init__")
     return TypeError(
         f"{where}() got an unexpected keyword argument {given!r}. {valid}"
     )
+
+
+def unexpected(error: Exception) -> tuple[str, str] | None:
+    """Returns (function, keyword) of Python's refusal of a keyword, or None.
+
+    The function as Python names it, without its class or module.
+    """
+    found = _UNEXPECTED.match(str(error))
+    if found is None:
+        return None
+    return found["fn"].split(".")[-1], found["name"]
 
 
 def refused_by(error: Exception, fn: Callable[..., Any]) -> str | None:

@@ -64,6 +64,22 @@ REMOVED: dict[str, str] = {
     ),
 }
 
+# keywords 2.0.0 removed, by "module.function": what to do instead (#323)
+KEYWORDS: dict[str, dict[str, str]] = {
+    f"coincidence.{fn}": {
+        "stim": "leave it out: a second site, input_node2, makes the pair "
+        "bilateral"
+    }
+    for fn in (
+        "coincident_threshold",
+        "coincident_threshold_curve",
+        "coincidence_window",
+        "axon_spike_height",
+        "spike_criterion",
+        "spike_probability",
+    )
+}
+
 # 1.x exported these from msoaxon itself too
 PACKAGE = {
     "find_spikes": "initiation.find_spikes",
@@ -77,6 +93,18 @@ _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 def message(old: str) -> str:
     """The error's text for an old name of REMOVED."""
     return f"{old} was removed in msoaxon 2.0; use {REMOVED[old]} (see {GUIDE})"
+
+
+def keyword(fn: Callable[..., object], name: str) -> str | None:
+    """The sentence for a keyword of fn that 2.0.0 removed, or None.
+
+    For _keywords.explain, which puts it before the keywords fn takes.
+    """
+    where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+    instead = KEYWORDS.get(where, {}).get(name)
+    if instead is None:
+        return None
+    return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."
 
 
 def attribute(module: str, name: str) -> NoReturn:

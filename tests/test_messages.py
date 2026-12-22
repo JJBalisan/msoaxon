@@ -674,3 +674,115 @@ def test_the_preload_is_msoaxon_modules_that_import_cleanly():
     for name in _parallel._PRELOAD:
         assert name.startswith("msoaxon.")
         assert importlib.util.find_spec(name) is not None, name
+
+
+# --- keywords of the coincidence functions (#323 part 5) ----------------------
+
+STIM_TOOK = {
+    "coincident_threshold": lambda **kw: coincidence.coincident_threshold(
+        Two(), **kw
+    ),
+    "coincident_threshold_curve": lambda **kw: (
+        coincidence.coincident_threshold_curve(Two(), [0.0], **kw)
+    ),
+    "coincidence_window": lambda **kw: coincidence.coincidence_window(
+        Two(), 0.1, **kw
+    ),
+    "axon_spike_height": lambda **kw: coincidence.axon_spike_height(
+        Two(), **kw
+    ),
+    "spike_criterion": lambda **kw: coincidence.spike_criterion(
+        10.0, Two(), **kw
+    ),
+    "spike_probability": lambda **kw: coincidence.spike_probability(
+        Two(), [0.0], 50.0, **kw
+    ),
+}
+
+
+@pytest.mark.parametrize("name", STIM_TOOK)
+def test_stim_says_what_replaces_it(name):
+    e = refused(lambda: STIM_TOOK[name](stim="EPSGbilateral"))
+    assert type(e) is TypeError
+    assert str(e).startswith(
+        f"{name}() got an unexpected keyword argument 'stim'. stim= was "
+        "removed in msoaxon 2.0; leave it out: a second site, input_node2, "
+        "makes the pair bilateral (see the migration guide, "
+        "docs/migration-2.0.md). The keywords are: "
+    )
+    fn = getattr(coincidence, name)
+    assert listed(str(e)) == list(inspect.signature(fn).parameters)
+
+
+def test_only_the_functions_that_took_stim_say_it_was_removed():
+    e = refused(lambda: coincidence.lowest_threshold(Two(), stim="EPSGpair"))
+    assert "removed" not in str(e)
+    assert "The keywords are: " in str(e)
+
+
+# bilateral_spike_probability, fibre_window and itd_tuning hand ** on to
+# the fibres' drive (synaptic.bilateral_events, then fibre_events): what each
+# hands on beyond its own keywords, written out here
+DRIVES = {
+    "bilateral_spike_probability": (
+        lambda **kw: coincidence.bilateral_spike_probability(
+            Two(), [0.0], n_trials=1, **kw
+        ),
+        ("n", "nodes", "t0", "g", "g_sd", "jitter", "tau", "release_p")
+        + ("rate", "duration"),
+    ),
+    "fibre_window": (
+        lambda **kw: coincidence.fibre_window(
+            Two(), [0.0], n_trials=1, repeats=1, **kw
+        ),
+        ("workers", "executor", "criterion", "nodes", "t0", "g", "g_sd")
+        + ("tau", "release_p", "rate", "duration"),
+    ),
+    "itd_tuning": (
+        lambda **kw: coincidence.itd_tuning(Two(), [0.0], n_trials=1, **kw),
+        ("repeats", "workers", "executor", "criterion", "nodes", "t0")
+        + ("g_sd", "tau", "rate", "duration"),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", DRIVES)
+@pytest.mark.parametrize(("typo", "close"), [("jiter", "jitter"), ("stim", "")])
+def test_a_drive_names_a_wrong_keyword_with_its_own_and_those_it_hands_on(
+    name, typo, close, monkeypatch
+):
+    def ran(*_a, **_kw):
+        pytest.fail("a model ran before the keyword was refused")
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", ran)
+    call, handed = DRIVES[name]
+    e = refused(lambda: call(**{typo: 1}))
+    assert type(e) is TypeError
+    guess = f"Did you mean {close!r}? " if close else ""
+    assert str(e).startswith(
+        f"{name}() got an unexpected keyword argument {typo!r}. {guess}"
+        "The keywords are: "
+    )
+    names = listed(str(e))
+    own = [
+        p
+        for p, x in inspect.signature(
+            getattr(coincidence, name)
+        ).parameters.items()
+        if x.kind is not inspect.Parameter.VAR_KEYWORD
+    ]
+    assert sorted(names) == sorted([*own, *handed])
+    assert len(names) == len(set(names))
+    assert "removed" not in str(e)  # no drive took stim
+
+
+def test_a_drive_keeps_any_other_error():
+    worded = TypeError("fibre_events() got an unexpected keyword argument 'x'")
+    # not a keyword the public name was given, or not raised by the drive
+    assert coincidence._drive_refusal(worded, "fibre_window", {}, ()) is None
+    assert (
+        coincidence._drive_refusal(worded, "fibre_window", {"x": 1}, ()) is None
+    )
+    # a keyword the drive takes twice stays Python's
+    e = refused(lambda: coincidence.fibre_window(Two(), [0.0], n_trials=1, n=3))
+    assert "multiple values for keyword argument 'n'" in str(e)
