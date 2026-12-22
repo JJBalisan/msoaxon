@@ -22,6 +22,7 @@ from msoaxon import (
     _fast,
     coincidence,
     constants as C,
+    models,
     run,
     synaptic,
     two,
@@ -115,8 +116,10 @@ def test_the_axonal_kht_makes_the_cell_less_excitable():
     # Goldwyn's passive targets: the pair threshold goes up with gKHT2
     kw = dict(GOLDWYN)
     ths = [
-        coincidence.threshold(
-            "two", 0.0, 3, -58.0, model_kw={**kw, "gKHT2": g}, rel_tol=1e-3
+        coincidence._threshold(
+            models._Resolved("two", -58.0, 3, {**kw, "gKHT2": g}),
+            0.0,
+            rel_tol=1e-3,
         )
         for g in (0.0, 150.0, 600.0)
     ]

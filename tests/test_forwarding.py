@@ -1,7 +1,10 @@
 """The new API's names hand their arguments on to the old functions (#228).
 
 Each new name turns its cell into the old function's model, v0, node and
-model keywords, calls it, and may wrap the result. Here every old function
+model keywords, calls it, and may wrap the result. Where 2.0.0 removed the
+old name (#323), its row names the body the new name calls instead, which
+takes the cell resolved (models._Resolved) and the other arguments as the
+old function did. Here every old function
 is a spy, so no model runs: TABLE has one row per new name, and each row
 fails if an argument is dropped, renamed, reordered, given another default
 or sent to another function, or if the result is wrapped differently.
@@ -30,6 +33,7 @@ from msoaxon import (
     coincidence as co,
     initiation as ini,
     measure,
+    models,
     multi,
     resonance as R,
     somatic,
@@ -46,7 +50,7 @@ TAKES_STAR = (
     multi.mso_axon,
     R.impedance,
     R.epsg_train_threshold,
-    co.bilateral_probability,
+    co._bilateral_probability,
     synaptic.bilateral_events,
     synaptic.fibre_events,
 )
@@ -216,67 +220,67 @@ TABLE = {
         cells="multi",
     ),
     "coincidence.coincident_threshold": Row(
-        "coincidence.threshold",
+        "coincidence._threshold",
         "cell delay * epsg_tau rel_tol guess ceiling stim input_node "
         "input_node2 criterion events",
         defaults={"delay": 0.0},
     ),
     "coincidence.coincident_threshold_curve": Row(
-        "coincidence.threshold_curve",
+        "coincidence._threshold_curve",
         "cell delays * epsg_tau rel_tol workers executor stim input_node "
         "input_node2 criterion events",
     ),
     "coincidence.threshold_curve_width": Row(
-        "coincidence.half_width", "delays thresholds margin"
+        "coincidence._half_width", "delays thresholds margin"
     ),
     "coincidence.coincidence_window": Row(
-        "coincidence.window",
+        "coincidence._window",
         "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 stim "
         "input_node input_node2 criterion events dt_inh inh",
         result=co.Window,
         fields="width th0",
     ),
     "coincidence.lowest_threshold": Row(
-        "coincidence.best_delay",
+        "coincidence._best_delay",
         "cell * events epsg_tau rel_tol span delay_tol criterion",
         result=co.LowestThreshold,
         fields="delay threshold",
     ),
     "coincidence.coincidence_window_edges": Row(
-        "coincidence.window_edges",
+        "coincidence._window_edges",
         "cell margin * events epsg_tau rel_tol delay_tol max_delay reference "
         "criterion",
     ),
     "coincidence.axon_spike_height": Row(
-        "coincidence.spike_height",
+        "coincidence._spike_height",
         "cell * epsg_tau stim input_node input_node2",
     ),
     "coincidence.spike_criterion": Row(
-        "coincidence.resolve_criterion",
+        "coincidence._resolve_criterion",
         "criterion cell * epsg_tau stim input_node input_node2",
     ),
     "coincidence.calibrated_gna2": Row(
-        "coincidence.calibrate_gna2",
+        "coincidence._calibrate_gna2",
         "target cell * delay bracket rel_tol ceiling samples",
         cells="two",
     ),
     "coincidence.spike_probability": Row(
-        "coincidence.probability_trials",
+        "coincidence._probability_trials",
         "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed workers "
         "executor stim input_node input_node2 criterion events dt_inh inh "
         "inh_jitter",
     ),
     "coincidence.spiking_trials": Row(
-        "coincidence.trial_spikes",
+        "coincidence._trial_spikes",
         "cell event_lists * workers executor criterion",
     ),
     "coincidence.bilateral_spike_probability": Row(
-        "coincidence.bilateral_probability",
+        "coincidence._bilateral_probability",
         "cell delays * n_trials repeats seed workers executor criterion ** "
         "n g g_sd jitter release_p nodes tau rate duration t0",
     ),
     "coincidence.fibre_window": Row(
-        "coincidence.fibre_window_trials",
+        "coincidence._fibre_window_trials",
         "cell delays * n_fibres jitter n_trials repeats seed ** workers "
         "executor criterion g g_sd release_p nodes tau rate duration t0",
         defaults={"seed": 0},  # the old one takes it through its **
@@ -285,7 +289,7 @@ TABLE = {
         spread=False,
     ),
     "coincidence.itd_tuning": Row(
-        "coincidence.itd_sweep",
+        "coincidence._itd_sweep",
         "cell itds * n_trials n_syn release_p g jitter seed ** workers "
         "executor criterion g_sd nodes tau rate duration t0",
         defaults={"seed": 0},
@@ -294,7 +298,7 @@ TABLE = {
         spread=False,
     ),
     "coincidence.prepulse_coincident_thresholds": Row(
-        "coincidence.prepulse_thresholds",
+        "coincidence._prepulse_thresholds",
         "cell pre_dts * g_pre delay epsg_tau rel_tol workers executor "
         "criterion",
         result=co.PrepulseThresholds,
@@ -386,7 +390,12 @@ def resolve(name):
     return getattr(*where(name))
 
 
-OLD = {name: resolve(name) for name in _deprecate.RENAMED}  # not the spies
+# not the spies; a removed old name's body under its own name
+OLD = {name: resolve(name) for name in _deprecate.RENAMED} | {
+    row.old: resolve(row.old)
+    for row in TABLE.values()
+    if row.old not in _deprecate.RENAMED
+}
 
 
 def parameters(fn):
@@ -444,6 +453,9 @@ def expected(row, cell, given):
             want[row.to.get(k, k)] = value
     if row.to.get("cell"):
         want[row.to["cell"]] = CELLS[cell][0]
+    elif cell is not None and "cell" in old:  # a body: the cell resolved
+        _, (model, v0, node), kw = CELLS[cell]
+        want["cell"] = models._Resolved(model, v0, node, kw)
     elif cell is not None:
         _, (model, v0, node), kw = CELLS[cell]
         site = {"model": model, "v0": v0, "node": node}
@@ -633,7 +645,8 @@ def test_none_comes_back_as_none(name, spied):
 @pytest.mark.parametrize("name", TABLE)
 def test_signature(name):
     row, new = TABLE[name], resolve(name)
-    assert _deprecate.RENAMED[row.old] == name
+    if row.old in _deprecate.RENAMED:
+        assert _deprecate.RENAMED[row.old] == name
     named, stars, _ = row.params.partition("**")
     assert spelled(new) == named + stars
     old = {k: p.default for k, p in parameters(OLD[row.old]).items()}

@@ -1567,7 +1567,7 @@ def two_cpt(
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
-            coincidence.threshold.
+            coincidence.coincident_threshold.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M

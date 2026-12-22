@@ -10,10 +10,10 @@ It reports three things, as a markdown table and optionally JSON:
    `want` read from tests/golden_traces.json exactly as test_golden does.
    1.0 is the edge of the tolerance; 0.0 is a bit-identical trace.
 2. Wall time (best of 3 after one warm-up) of the multi-compartment
-   coincidence.threshold at delay 0.1 ms and coincidence.window at margin
-   0.03. The quiet-prefix cache is emptied before every timed call, so each
-   call pays for its own quiet prefix and none is served from an earlier
-   call or case.
+   coincidence.coincident_threshold at delay 0.1 ms and
+   coincidence.coincidence_window at margin 0.03. The quiet-prefix cache is
+   emptied before every timed call, so each call pays for its own quiet
+   prefix and none is served from an earlier call or case.
 3. Solver step count of one 20 ms EPSGpair run and one 110 ms somatic step
    run: a different BDF that takes more steps gives back part of the gain
    per step.

@@ -4,10 +4,11 @@
 
 An IPSG (rise 0.28 ms, decay 1.5 ms, reversal -80 mV, 40 nS by default) is
 timed `dt_inh` ms after the first EPSG of a pair; the second EPSG is `delay`
-after it, so the window is measured on a signed delay (coincidence.window_edges)
-with Myoga et al 2014's EPSG (decay 0.3 ms) at 3% above the lowest threshold
-over delay. For each dt_inh the table gives the window's width and centre (the
-optimum Myoga et al found shifting), for
+after it, so the window is measured on a signed delay
+(coincidence.coincidence_window_edges) with Myoga et al 2014's EPSG (decay
+0.3 ms) at 3% above the lowest threshold over delay. For each dt_inh the table
+gives the window's width and centre (the optimum Myoga et al found shifting),
+for
 
 - the 45-compartment model with KLT present (the default membrane);
 - the same with the rest balanced (membrane(rebalance_rest=True)), the

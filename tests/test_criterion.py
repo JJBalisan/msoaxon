@@ -12,6 +12,7 @@ from msoaxon import (
     _dispatch,
     coincidence,
     constants,
+    models,
     multi,
     somatic,
     synaptic,
@@ -58,30 +59,36 @@ def heights(monkeypatch):
     """Fakes spike_height(); returns the configurations it was asked for."""
     asked = []
 
-    def spike_height(
-        model,
-        node=3,
-        v0=-68.0,
-        epsg_tau=synaptic.EPSG_TAU,
-        model_kw=None,
-        **site,
-    ):
+    def spike_height(cell, epsg_tau=synaptic.EPSG_TAU, **site):
+        model, v0, node, model_kw = cell
         asked.append(
             {"model": model, "node": node, "v0": v0, "model_kw": model_kw}
         )
         return HEIGHT
 
-    monkeypatch.setattr(coincidence, "spike_height", spike_height)
+    monkeypatch.setattr(coincidence, "_spike_height", spike_height)
     return asked
 
 
 def _every_search(criterion=None):
     """Runs each search on the fake model, with `criterion` if given."""
     kw = {} if criterion is None else {"criterion": criterion}
-    th = coincidence.threshold("two", 0.0, rel_tol=1e-3, **kw)
-    coincidence.window("two", 0.03, threshold0=TH, delay_tol=0.01, **kw)
-    coincidence.threshold_curve("two", [0.0, 0.1], workers=1, **kw)
-    coincidence.probability_trials("two", [0.0], TH, 3, workers=1, **kw)
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3, **kw
+    )
+    coincidence._window(
+        models._Resolved("two", -68.0, 3, {}),
+        0.03,
+        threshold0=TH,
+        delay_tol=0.01,
+        **kw,
+    )
+    coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.1], workers=1, **kw
+    )
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0], TH, 3, workers=1, **kw
+    )
     somatic.rheobase("two", rel_tol=1e-2, **kw)
     somatic.spike_amplitude("two", 1.0, **kw)
     return th
@@ -110,12 +117,20 @@ def test_relative_resolves_to_its_fraction_of_the_spike_height(
 
 def test_curves_and_trials_resolve_once_not_per_task(factors, heights):
     half = coincidence.Relative(0.5)
-    coincidence.threshold_curve(
-        "two", [0.0, 0.1, 0.2], workers=1, criterion=half
+    coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0, 0.1, 0.2],
+        workers=1,
+        criterion=half,
     )
     assert len(heights) == 1
-    coincidence.probability_trials(
-        "two", [0.0, 0.1], TH, 4, workers=1, criterion=half
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0, 0.1],
+        TH,
+        4,
+        workers=1,
+        criterion=half,
     )
     assert len(heights) == 2
 
@@ -148,12 +163,14 @@ def test_goldwyn_at_half_its_height_is_about_10_mv(monkeypatch):
         return run(*args, **kw)
 
     monkeypatch.setattr(_dispatch, "_run", counted)
-    height = coincidence.spike_height("two", v0=-58.0, model_kw=GOLDWYN_KW)
+    height = coincidence._spike_height(
+        models._Resolved("two", -58.0, 3, GOLDWYN_KW)
+    )
     assert 19.5 < height < 21.0  # report: 20.2 mV
     assert runs
     runs.clear()
-    half = coincidence.resolve_criterion(
-        coincidence.Relative(0.5), "two", v0=-58.0, model_kw=GOLDWYN_KW
+    half = coincidence._resolve_criterion(
+        coincidence.Relative(0.5), models._Resolved("two", -58.0, 3, GOLDWYN_KW)
     )
     assert half == pytest.approx(10.0, abs=0.5)
     assert half == 0.5 * height
@@ -195,19 +212,24 @@ def test_height_key_follows_the_constants_of_the_modules(
 def test_a_height_measured_during_a_change_is_not_stored(monkeypatch):
     # as another thread's change after the key was made
     monkeypatch.setattr(coincidence, "_HEIGHTS", {})
-    want = coincidence.spike_height("two")
+    want = coincidence._spike_height(models._Resolved("two", -68.0, 3, {}))
     coincidence._HEIGHTS.clear()
-    real = coincidence.threshold
+    real = coincidence._threshold
 
     def then_change(*args, **kw):
         m.setattr(constants, "_P_TEMP", constants._P_TEMP * 1.5)
         return real(*args, **kw)
 
     with monkeypatch.context() as m:
-        m.setattr(coincidence, "threshold", then_change)
-        assert coincidence.spike_height("two") != want
+        m.setattr(coincidence, "_threshold", then_change)
+        assert (
+            coincidence._spike_height(models._Resolved("two", -68.0, 3, {}))
+            != want
+        )
     assert not coincidence._HEIGHTS
-    assert coincidence.spike_height("two") == want
+    assert (
+        coincidence._spike_height(models._Resolved("two", -68.0, 3, {})) == want
+    )
 
 
 def test_height_key_rejects_settings_it_cannot_name():
@@ -226,10 +248,13 @@ def test_height_run_is_one_unstopped_pair_at_twice_threshold(monkeypatch):
         x[:, 4] = [0.0, 25.0, 5.0]  # node 5, 1-indexed
         return np.array([0.0, 1.0, 20.0]), x
 
-    monkeypatch.setattr(coincidence, "threshold", lambda *a, **k: TH)
+    monkeypatch.setattr(coincidence, "_threshold", lambda *a, **k: TH)
     monkeypatch.setattr(_dispatch, "_run", run)
-    height = coincidence.spike_height(
-        "multi", 5, stim="EPSGbilateral", input_node=2, input_node2=7
+    height = coincidence._spike_height(
+        models._Resolved("multi", -68.0, 5, {}),
+        stim="EPSGbilateral",
+        input_node=2,
+        input_node2=7,
     )
     assert height == 25.0
     assert seen["stim"] == "EPSGbilateral" and seen["delay"] == 0.0
@@ -239,9 +264,9 @@ def test_height_run_is_one_unstopped_pair_at_twice_threshold(monkeypatch):
 
 
 def test_no_height_when_nothing_spikes(monkeypatch):
-    monkeypatch.setattr(coincidence, "threshold", lambda *a, **k: np.inf)
+    monkeypatch.setattr(coincidence, "_threshold", lambda *a, **k: np.inf)
     with pytest.raises(ValueError, match="no spike height"):
-        coincidence.spike_height("two")
+        coincidence._spike_height(models._Resolved("two", -68.0, 3, {}))
     assert not coincidence._HEIGHTS
 
 
@@ -249,19 +274,26 @@ def test_height_reports_a_cell_that_fires_without_input(monkeypatch):
     def fires_alone(*args, **kw):
         raise _bisect.FiresWithoutInputError("fires alone")
 
-    monkeypatch.setattr(coincidence, "threshold", fires_alone)
+    monkeypatch.setattr(coincidence, "_threshold", fires_alone)
     with pytest.raises(_bisect.FiresWithoutInputError, match="spike_height"):
-        coincidence.resolve_criterion(coincidence.Relative(0.5), "two")
+        coincidence._resolve_criterion(
+            coincidence.Relative(0.5), models._Resolved("two", -68.0, 3, {})
+        )
     assert not coincidence._HEIGHTS
 
 
 @pytest.mark.slow
 def test_relative_criterion_on_the_45_compartment_model():
-    height = coincidence.spike_height("multi")
+    height = coincidence._spike_height(models._Resolved("multi", -68.0, 3, {}))
     assert 37.0 < height < 40.0  # report: 38.4 mV
-    th10 = coincidence.threshold("multi", 0.0, rel_tol=1e-3)
-    th50 = coincidence.threshold(
-        "multi", 0.0, rel_tol=1e-3, criterion=coincidence.Relative(0.5)
+    th10 = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, {}), 0.0, rel_tol=1e-3
+    )
+    th50 = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, {}),
+        0.0,
+        rel_tol=1e-3,
+        criterion=coincidence.Relative(0.5),
     )
     assert 1.005 < th50 / th10 < 1.03  # report: +1.67%
 
@@ -303,25 +335,13 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
         value = fn(*args, **kwargs)
         return value, counts[-1]
 
-    _, n_height = count(coincidence.spike_height, "two", v0=v0, model_kw=kw)
+    cell = models._Resolved("two", v0, 3, kw)
+    _, n_height = count(coincidence._spike_height, cell)
     assert abs(n_height - RUNS[config]["height"]) <= 1
     for level, crit in ((10.0, 10.0), (0.5, coincidence.Relative(0.5))):
-        th, n_th = count(
-            coincidence.threshold,
-            "two",
-            0.0,
-            v0=v0,
-            model_kw=kw,
-            criterion=crit,
-        )
+        th, n_th = count(coincidence._threshold, cell, 0.0, criterion=crit)
         _, n_win = count(
-            coincidence.window,
-            "two",
-            0.03,
-            v0=v0,
-            model_kw=kw,
-            criterion=crit,
-            threshold0=th,
+            coincidence._window, cell, 0.03, criterion=crit, threshold0=th
         )
         _, n_rb = count(
             somatic.rheobase, "two", v0=v0, model_kw=kw, criterion=crit

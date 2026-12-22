@@ -112,10 +112,11 @@ def test_the_calls_input_node2_wins_over_the_model_keywords(fn):
     kw = {"stim": "EPSGbilateral", "input_node2": 2}
     if fn == "threshold":
         kw |= {"delay": 0.1, "rel_tol": 1e-2}
-    f = getattr(coincidence, fn)
-    want = f("multi", **kw)
+    f = getattr(coincidence, f"_{fn}")  # the old names' bodies (#323)
+    want = f(models._Resolved("multi", -68.0, 3, {}), **kw)
     for other in (2, 5):
-        assert f("multi", **kw, model_kw={"input_node2": other}) == want
+        cell = models._Resolved("multi", -68.0, 3, {"input_node2": other})
+        assert f(cell, **kw) == want
 
 
 @pytest.mark.parametrize("syn", [None, SYN])

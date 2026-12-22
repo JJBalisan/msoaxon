@@ -3,7 +3,7 @@
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, coincidence as co, multi, synaptic
+from msoaxon import Multi, Two, coincidence as co, models, multi, synaptic
 
 TWO, MULTI = Two(tol=1e-4), Multi(tol=1e-4)
 INH = {"dt_inh": {"dt_inh": -0.2}, "inh": {"inh": synaptic.Inhibition(-0.2)}}
@@ -22,17 +22,31 @@ SITED = {
         c, [0.0], 50.0, n_trials=1, workers=1, **kw
     ),
 }
-# their deprecated old names
-OLD = {
-    "threshold": lambda **kw: co.threshold("multi", 0.0, **kw),
-    "threshold_curve": lambda **kw: co.threshold_curve(
-        "multi", [0.0], workers=1, **kw
+# their bodies, on a resolved cell: the old names were these, and other
+# modules call them directly (#323)
+BODIES = {
+    "threshold": lambda **kw: co._threshold(
+        models._Resolved("multi", -68.0, 3, {}), 0.0, **kw
     ),
-    "window": lambda **kw: co.window("multi", 0.1, **kw),
-    "spike_height": lambda **kw: co.spike_height("multi", **kw),
-    "resolve_criterion": lambda **kw: co.resolve_criterion(10.0, "multi", **kw),
-    "probability_trials": lambda **kw: co.probability_trials(
-        "multi", [0.0], 50.0, n_trials=1, workers=1, **kw
+    "threshold_curve": lambda **kw: co._threshold_curve(
+        models._Resolved("multi", -68.0, 3, {}), [0.0], workers=1, **kw
+    ),
+    "window": lambda **kw: co._window(
+        models._Resolved("multi", -68.0, 3, {}), 0.1, **kw
+    ),
+    "spike_height": lambda **kw: co._spike_height(
+        models._Resolved("multi", -68.0, 3, {}), **kw
+    ),
+    "resolve_criterion": lambda **kw: co._resolve_criterion(
+        10.0, models._Resolved("multi", -68.0, 3, {}), **kw
+    ),
+    "probability_trials": lambda **kw: co._probability_trials(
+        models._Resolved("multi", -68.0, 3, {}),
+        [0.0],
+        50.0,
+        n_trials=1,
+        workers=1,
+        **kw,
     ),
 }
 
@@ -54,11 +68,10 @@ def test_input_node2_needs_a_bilateral_stimulus(name, no_runs):
         SITED[name](MULTI, input_node2=20)
 
 
-@pytest.mark.parametrize("name", OLD)
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
-def test_the_old_names_follow_the_rule(name, no_runs):
+@pytest.mark.parametrize("name", BODIES)
+def test_the_bodies_follow_the_rule(name, no_runs):
     with pytest.raises(ValueError, match="input_node2.*EPSGbilateral"):
-        OLD[name](input_node2=20)
+        BODIES[name](input_node2=20)
 
 
 EVENTS = (
@@ -94,7 +107,7 @@ def test_a_relative_criterion_still_takes_the_bilateral_site(name, monkeypatch):
         asked.append((kw["stim"], kw["input_node"], kw["input_node2"]))
         return 20.0
 
-    monkeypatch.setattr(co, "spike_height", height)
+    monkeypatch.setattr(co, "_spike_height", height)
     site = {"stim": "EPSGbilateral", "input_node": 2, "input_node2": 20}
     half = co.Relative(0.5)
     got = SITED[name](MULTI, events=PAIR, criterion=half, **site)
@@ -122,11 +135,10 @@ def test_stim_with_inhibition_raises(name, inh, stim, no_runs):
         SITED[name](TWO, stim=stim, **INH[inh])
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
-def test_the_old_names_check_stim_too(no_runs):
+def test_the_bodies_check_stim_too(no_runs):
     for name in ("window", "probability_trials"):
         with pytest.raises(ValueError, match="stim.*dt_inh"):
-            OLD[name](stim="nonsense", dt_inh=-0.2)
+            BODIES[name](stim="nonsense", dt_inh=-0.2)
 
 
 def test_batch_reports_the_error_per_row():
@@ -148,7 +160,7 @@ def test_two_sites_with_inhibition_stay_allowed(stim, monkeypatch):
         ran.append(events)
         return co.WindowEdges(-0.1, 0.1, 0.0, 50.0)
 
-    monkeypatch.setattr(co, "window_edges", edges)
+    monkeypatch.setattr(co, "_window_edges", edges)
     sites = {"input_node": 2, "input_node2": 20}
     co.coincidence_window(MULTI, 0.1, dt_inh=-0.2, **sites, **stim)
     inh = synaptic.Inhibition(-0.2)

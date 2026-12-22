@@ -584,7 +584,9 @@ def test_the_spike_heights_are_bounded(monkeypatch):
     monkeypatch.setattr(coincidence, "_HEIGHTS", {})
     monkeypatch.setattr(coincidence, "_HEIGHTS_SIZE", 2)
     heights = [
-        coincidence.spike_height("two", model_kw={"gNa2": g})
+        coincidence._spike_height(
+            models._Resolved("two", -68.0, 3, {"gNa2": g})
+        )
         for g in (2600.0, 2800.0, 3000.0)
     ]
     assert list(coincidence._HEIGHTS.values()) == heights[1:]
