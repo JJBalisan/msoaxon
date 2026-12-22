@@ -14,6 +14,7 @@ import subprocess
 import sys
 import textwrap
 import traceback
+import typing
 
 import numpy as np
 import pytest
@@ -322,6 +323,19 @@ def test_run_lists_the_keywords_a_run_takes(cell):
     assert not [n for n in names if n.startswith("_")]
 
 
+def takes_cell(fn) -> bool:
+    """Whether fn has a parameter for a cell, under any name or place.
+
+    By its annotation: a Multi, a Two or either (models.Cell).
+    """
+    cells = {models.Multi, models.Two}
+    for p in inspect.signature(inspect.unwrap(fn)).parameters.values():
+        hint = p.annotation
+        if hint in cells or set(typing.get_args(hint)) & cells:
+            return True
+    return False
+
+
 def cell_functions() -> list[tuple[str, object]]:
     found = []
     for module in (somatic, measure, initiation, coincidence, resonance):
@@ -333,7 +347,7 @@ def cell_functions() -> list[tuple[str, object]]:
                 or fn.__module__ != module.__name__
             ):
                 continue
-            if next(iter(inspect.signature(wrapped).parameters)) == "cell":
+            if takes_cell(wrapped):
                 found.append((f"{module.__name__}.{name}", fn))
     return found
 
@@ -376,13 +390,15 @@ def test_every_public_function_that_takes_a_cell_is_checked():
         "msoaxon.resonance.soma_impedance",
         "msoaxon.resonance.sine_threshold_current",
         "msoaxon.resonance.epsg_train_threshold_conductance",
+        # the cell is not their first argument
+        "msoaxon.coincidence.spike_criterion",
+        "msoaxon.coincidence.calibrated_gna2",
     } <= names
     for module in (somatic, measure, initiation, coincidence, resonance):
         for name, fn in vars(module).items():
             if name[0] == "_" or not inspect.isfunction(fn):
                 continue
-            params = list(inspect.signature(fn).parameters)
-            if params[:1] == ["cell"] and fn.__module__ == module.__name__:
+            if takes_cell(fn) and fn.__module__ == module.__name__:
                 assert (f"{module.__name__}.{name}", fn) in ALL_FUNCTIONS, name
 
 
@@ -674,3 +690,144 @@ def test_the_preload_is_msoaxon_modules_that_import_cleanly():
     for name in _parallel._PRELOAD:
         assert name.startswith("msoaxon.")
         assert importlib.util.find_spec(name) is not None, name
+
+
+# --- keywords of the coincidence functions (#323 part 5) ----------------------
+
+STIM_TOOK = {
+    "coincident_threshold": lambda **kw: coincidence.coincident_threshold(
+        Two(), **kw
+    ),
+    "coincident_threshold_curve": lambda **kw: (
+        coincidence.coincident_threshold_curve(Two(), [0.0], **kw)
+    ),
+    "coincidence_window": lambda **kw: coincidence.coincidence_window(
+        Two(), 0.1, **kw
+    ),
+    "axon_spike_height": lambda **kw: coincidence.axon_spike_height(
+        Two(), **kw
+    ),
+    "spike_criterion": lambda **kw: coincidence.spike_criterion(
+        10.0, Two(), **kw
+    ),
+    "spike_probability": lambda **kw: coincidence.spike_probability(
+        Two(), [0.0], 50.0, **kw
+    ),
+}
+
+
+@pytest.mark.parametrize("name", STIM_TOOK)
+def test_stim_says_what_replaces_it(name):
+    e = refused(lambda: STIM_TOOK[name](stim="EPSGbilateral"))
+    assert type(e) is TypeError
+    assert str(e).startswith(
+        f"{name}() got an unexpected keyword argument 'stim'. stim= was "
+        "removed in msoaxon 2.0; leave it out: a second site, input_node2, "
+        "makes the pair bilateral (see the migration guide, "
+        "docs/migration-2.0.md). The keywords are: "
+    )
+    fn = getattr(coincidence, name)
+    assert listed(str(e)) == list(inspect.signature(fn).parameters)
+
+
+def test_only_the_functions_that_took_stim_say_it_was_removed():
+    e = refused(lambda: coincidence.lowest_threshold(Two(), stim="EPSGpair"))
+    assert "removed" not in str(e)
+    assert "The keywords are: " in str(e)
+
+
+# bilateral_spike_probability, fibre_window and itd_tuning hand ** on to
+# the fibres' drive (synaptic.bilateral_events, then fibre_events): what each
+# hands on beyond its own keywords, written out here
+DRIVES = {
+    "bilateral_spike_probability": (
+        lambda **kw: coincidence.bilateral_spike_probability(
+            Two(), [0.0], n_trials=1, **kw
+        ),
+        ("n", "nodes", "t0", "g", "g_sd", "jitter", "tau", "release_p")
+        + ("rate", "duration"),
+    ),
+    "fibre_window": (
+        lambda **kw: coincidence.fibre_window(
+            Two(), [0.0], n_trials=1, repeats=1, **kw
+        ),
+        ("workers", "executor", "criterion", "nodes", "t0", "g", "g_sd")
+        + ("tau", "release_p", "rate", "duration"),
+    ),
+    "itd_tuning": (
+        lambda **kw: coincidence.itd_tuning(Two(), [0.0], n_trials=1, **kw),
+        ("repeats", "workers", "executor", "criterion", "nodes", "t0")
+        + ("g_sd", "tau", "rate", "duration"),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", DRIVES)
+@pytest.mark.parametrize(("typo", "close"), [("jiter", "jitter"), ("stim", "")])
+def test_a_drive_names_a_wrong_keyword_with_its_own_and_those_it_hands_on(
+    name, typo, close, monkeypatch
+):
+    def ran(*_a, **_kw):
+        pytest.fail("a model ran before the keyword was refused")
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", ran)
+    call, handed = DRIVES[name]
+    e = refused(lambda: call(**{typo: 1}))
+    assert type(e) is TypeError
+    guess = f"Did you mean {close!r}? " if close else ""
+    assert str(e).startswith(
+        f"{name}() got an unexpected keyword argument {typo!r}. {guess}"
+        "The keywords are: "
+    )
+    names = listed(str(e))
+    own = [
+        p
+        for p, x in inspect.signature(
+            getattr(coincidence, name)
+        ).parameters.items()
+        if x.kind is not inspect.Parameter.VAR_KEYWORD
+    ]
+    assert sorted(names) == sorted([*own, *handed])
+    assert len(names) == len(set(names))
+    assert "removed" not in str(e)  # no drive took stim
+
+
+def test_a_drive_keeps_any_other_error():
+    worded = TypeError("fibre_events() got an unexpected keyword argument 'x'")
+    # not a keyword the public name was given, or not raised by the drive
+    assert coincidence._drive_refusal(worded, "fibre_window", {}, ()) is None
+    assert (
+        coincidence._drive_refusal(worded, "fibre_window", {"x": 1}, ()) is None
+    )
+    twice = TypeError("bilateral_events() got multiple values for argument 'x'")
+    # not given, or raised by another call than the drive's
+    assert coincidence._drive_refusal(twice, "fibre_window", {}, ()) is None
+    assert (
+        coincidence._drive_refusal(twice, "fibre_window", {"x": 1}, ()) is None
+    )
+
+
+# what each sets itself, in the drive below it: given, it is "got multiple
+# values" in the public name, as for the cell's keywords (models._enter)
+SETS = [
+    (name, key)
+    for name, keys in (
+        ("bilateral_spike_probability", ("delay", "rng")),
+        ("fibre_window", ("n", "delay", "rng")),
+        ("itd_tuning", ("n", "delay", "rng", "delays")),
+    )
+    for key in keys
+]
+
+
+@pytest.mark.parametrize(("name", "key"), SETS)
+def test_a_drive_names_a_keyword_it_sets_itself(name, key, monkeypatch):
+    def ran(*_a, **_kw):
+        pytest.fail("a model ran before the keyword was refused")
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", ran)
+    e = refused(lambda: DRIVES[name][0](**{key: 1}))
+    assert type(e) is TypeError
+    assert str(e) == (
+        f"{name}() got multiple values for keyword argument {key!r}"
+    )

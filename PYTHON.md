@@ -59,7 +59,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_dispatch.py` | `_run` / `spikes`: one entry point for a `Multi` or `Two` cell |
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
 | `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
-| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites; the cell carries the model's options, such as `Multi(morph=...)` |
+| `msoaxon/coincidence.py` | Myoga-style coincidence windows; `input_node=`, `input_node2=` pick the input sites (a second site makes the pair bilateral); the cell carries the model's options, such as `Multi(morph=...)` |
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude, on a cell |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
@@ -166,9 +166,8 @@ stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
 searches, scans and measures check their delays, frequencies, tolerances and
 drive before their first run; there `ceiling` may be `inf` too. A value without
 a meaning is refused as well: a `stop` before `start`, a count below 1, a
-negative scale or spread, delays, frequencies or times that fall where a curve
-is read from them, or a `stim` a coincidence search has no delay for. A scale of
-0 stays allowed (it switches a channel off), and so do signed delays.
+negative scale or spread, or delays, frequencies or times that fall where a
+curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
 
 ## Agreement contract
 
@@ -623,14 +622,15 @@ for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
 you mean, to silence it. A run with no `syn` at all gets a table of its own
 length.
 
-A stimulus site a call would not use is an error (#281). `input_node2` needs
-`EPSGbilateral`, or `dt_inh` / `inh` in `coincidence_window` and
-`spike_probability`, whose pair it splits over two sites. With `events=`, which
-bring their own compartments, it raises too, unless the criterion of
-`coincident_threshold` or its curve is a `Relative` one, whose reference spike
-is measured with the pair. `dt_inh` and `inh` run
-that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
-raises with them.
+A stimulus site a call would not use is an error (#281). The coincidence
+functions take no `stim` since 2.0.0 (#323): `input_node2` puts the second EPSG
+of the pair at another site, as `stim="EPSGbilateral"` did, and without it both
+enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
+`coincidence_window` and `spike_probability` it splits their pair over two
+sites. The sites are for calls without `events=`: with them, which bring their
+own compartments, `input_node2` and an `input_node` other than 1 raise, unless
+the criterion of `coincident_threshold` or its curve is a `Relative` one, whose
+reference spike is measured with the pair at those sites.
 
 ## The Rust right-hand sides
 
@@ -2061,9 +2061,13 @@ EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
 entering compartment `node` with reversal `e_rev` and its own `(rise, decay)`.
 Events add, never end, and may share a compartment or an onset. The run's `I`
 scales every peak, so `I=1.0` uses them as given; `start`, `stop` and
-`input_node` are ignored. Pass them in `SynParams(events=(...))`:
+`input_node` are ignored. Pass them in `SynParams(events=(...))`, and run them
+with `msoaxon.run`:
 
 ```python
+import msoaxon
+from msoaxon import Two
+
 syn = msoaxon.SynParams(
     t_end=20.0,
     events=(
@@ -2072,7 +2076,7 @@ syn = msoaxon.SynParams(
         msoaxon.Event(5.2, 1, 50.0),
     ),
 )
-t, x = msoaxon.two_cpt("Events", 0, 0, 1.0, 3, "active-full", 20, -68, 1, syn)
+t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
 ```
 
 What it shares with the other stimuli: every onset is a breakpoint, the
@@ -2124,6 +2128,9 @@ event pair agrees with the `EPSGpair` threshold within the search tolerance.
 `coincidence_window_edges` returns both edges and the centre: the reference is
 the lowest threshold over delay (`lowest_threshold`), and with a plain identical
 pair it reproduces `coincidence_window`'s width to a few µs.
+A call with `events=`, `dt_inh=` or `inh=` measures the window about the delay
+with the lowest threshold, and one with a plain pair about delay 0, so the two
+can differ slightly.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):

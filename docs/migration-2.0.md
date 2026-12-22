@@ -131,12 +131,33 @@ same text. The tables below give every old name with its new call.
 
 ## Events and input sites
 
-<!-- Part 5 of #323 (stim=, input_node=, input_node2=, source= and the events
-code) waits for a decision by JJ; its table goes here. -->
+The coincidence functions that took `stim=` (`coincident_threshold`,
+`coincident_threshold_curve`, `coincidence_window`, `axon_spike_height`,
+`spike_criterion` and `spike_probability`) take none now: the input sites say
+which pair runs. `input_node=` and `input_node2=` stay, for calls without
+`events=`. No function took `source=`. The results are the same, to the last
+digit.
 
-**Not final yet.** How a run's inputs and their sites are given (`stim=`,
-`input_node=`, `input_node2=`, `source=`) may still change before 2.0.0. This
-section will say how.
+| 1.x | 2.0 |
+|---|---|
+| `coincidence.threshold("multi", d, stim="EPSGbilateral", input_node=a, input_node2=b)` | `coincidence.coincident_threshold(Multi(), d, input_node=a, input_node2=b)`: a second site makes the pair bilateral |
+| `stim="EPSGpair"`, with or without `input_node=a` | leave `stim` out: without `input_node2` both EPSGs enter at `input_node` |
+| `dt_inh=` or `inh=` with `input_node=a, input_node2=b` | the same call: the inhibition's pair is split over the two sites, as before |
+| any other `stim=` | none: `stim=` is a `TypeError` that names this page and the keywords the function takes |
+| `events=e, input_node=a`, `a` other than 1: `input_node` was ignored | `events=e`: the events bring their own compartments, and an `input_node` other than 1 is a `ValueError` now. `input_node=1`, the default, is still taken |
+| `events=e, input_node2=b` | the same `ValueError` as in 1.x |
+| `coincidence.threshold(..., events=e, criterion=Relative(f), stim="EPSGbilateral", input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name, without `stim=`: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there |
+
+`coincidence_window` measures its window about one of two delays, as in 1.x:
+
+- with a plain pair, with or without a second site, about delay 0. It takes a
+  `threshold0`;
+- with `events=`, `dt_inh=` or `inh=`, about the delay with the lowest threshold
+  (as `coincidence_window_edges` does). It refuses `threshold0`.
+
+So a pair given as `events=synaptic.PairSource(node=a, node2=b)` can give a
+slightly different window from the same pair given as `input_node=a,
+input_node2=b`.
 
 ## Coincidence
 
@@ -267,11 +288,15 @@ number:
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
-- The sine and EPSG-train thresholds: their search changed after 1.14.0, so
-  that it finds the lowest amplitude that fires (#305), and the thresholds
-  moved with it; the change of name did not move them. These searches now also
-  find the threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3
-  too, acts as 1e-4. So calls that give no `rel_tol` change a little as well.
+- The sine and EPSG-train thresholds: since #305 these searches find the
+  threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
+  as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
+  change of name did not. So calls that give no `rel_tol` change a little as well.
   With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
   to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
   84.140 nS.
+- Some models fire in more than one range of amplitudes. Since #305 these two
+  searches return the lower edge of the lowest range that is at least 0.1%
+  wide. There the threshold can move by more than the tolerance, and at the
+  same `rel_tol` too: for `Multi()` with a rebalanced membrane, the 420 Hz
+  EPSG-train threshold at `rel_tol=1e-4` goes from 82.99 to 83.43 nS.
