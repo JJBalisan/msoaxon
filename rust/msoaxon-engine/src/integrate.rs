@@ -1114,10 +1114,15 @@ impl<R: Model> Integrator<R> {
                     return Ok(out);
                 }
             }
-            let at_stop = matches!(reason, OdeSolverStopReason::TstopReached) || tt >= stop - 1e-9;
+            // diffsol cannot step within 100 EPSILON (|t| + |h|) of a time
+            // ([`arm`]): a stop that close to t1 is t1, but a cap stop any
+            // further off is not, however short the segment, and its state
+            // is not relabelled t1 (deep review B13)
+            let near = 100.0 * f64::EPSILON * (t1.abs() + solver.state().h.abs());
+            let at_stop = matches!(reason, OdeSolverStopReason::TstopReached) || tt >= stop - near;
             // diffsol may pass a hop's stop by the distance it cannot step,
-            // past t1 too where that is more than 1e-9 (t > 4.5e4)
-            if at_stop && (stop >= t1 - 1e-9 || tt >= t1) {
+            // past t1 too
+            if at_stop && (stop >= t1 - near || tt >= t1) {
                 push(&mut out, &mut row, t1, solver.state().y);
                 return Ok(out);
             }
@@ -2690,6 +2695,23 @@ mod tests {
         let free = Events::default();
         let e = it.run(&state(), t0, t0 + 1.0, TOL, TOL, 1e-9, H0, &free);
         assert!(e.unwrap_err().0.contains("max_step is too short"));
+    }
+
+    #[test]
+    fn a_short_segment_steps_to_its_end_under_the_cap() {
+        // a fixed 1e-9 took the first cap stop of a 1e-9 ms run for its end
+        // and labelled that state t1 (deep review B13)
+        let mut it = Integrator::new(model()).unwrap();
+        for (t1, cap) in [(1e-9, 1e-10), (1.05e-9, 1e-10), (1e-8, 1e-9)] {
+            let free = Events::default();
+            let r = it.run(&state(), 0.0, t1, TOL, TOL, cap, H0, &free).unwrap();
+            assert_eq!(*r.t.last().unwrap(), t1);
+            assert!(r.t.len() >= 11, "{t1}: {:?}", r.t);
+            assert!(r
+                .t
+                .windows(2)
+                .all(|w| 0.0 < w[1] - w[0] && w[1] - w[0] <= cap * (1.0 + 1e-9)));
+        }
     }
 
     // --- a spike at the edge of a step (#242) --------------------------------
