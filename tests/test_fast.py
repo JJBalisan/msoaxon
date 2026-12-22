@@ -256,8 +256,8 @@ def states(n, rng, count):
     return out
 
 
-def assert_same(got, want, n):
-    if BITWISE:
+def assert_same(got, want, n, bitwise=BITWISE):
+    if bitwise:
         np.testing.assert_array_equal(got, want)
         return
     for block in range(7):
@@ -279,7 +279,9 @@ def test_multis_rates_are_the_references(name):
     for t in times:
         for x in states(morph.n, rng, 3):
             want = reference(float(t), x)
-            assert_same(fast(float(t), x), want, morph.n)
+            # near pairs take expm1, whose last digit differs on macOS
+            bitwise = BITWISE and not name.endswith("-near")
+            assert_same(fast(float(t), x), want, morph.n, bitwise)
 
 
 def test_rust_rhs_reads_strided_states():

@@ -62,8 +62,8 @@ def test_near_pairs_keep_their_digits(delta):
 
 def test_no_step_where_the_formula_switches():
     # 1.25 x rise is the plain difference, the float below it the factored
-    # one: they differ by no more than the plain one's own rounding (1.2e-14
-    # in a 60-digit check)
+    # one: they differ by no more than the plain one's own rounding, a few
+    # units in the last place of its exponentials (1e-15 on Linux)
     for rise in (1.0, 0.5, 7.3):
         plain = (rise, 1.25 * rise)
         factored = (rise, math.nextafter(1.25 * rise, 0.0))
@@ -73,7 +73,8 @@ def test_no_step_where_the_formula_switches():
         np.testing.assert_allclose(
             synaptic.epsg_unitary(t, plain),
             synaptic.epsg_unitary(t, factored),
-            rtol=3e-14,
+            rtol=0,
+            atol=1e-14,  # of a peak of 1
         )
         assert synaptic.epsg_inv_peak(plain) == pytest.approx(
             synaptic.epsg_inv_peak(factored), rel=1e-15
