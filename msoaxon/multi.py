@@ -671,6 +671,10 @@ def _is_objects(value: Any) -> bool:
     )
 
 
+# what _plain returns as it is, tested first: each two_cpt run has 40 settings
+_as_they_are = frozenset({float, int, str, bool, type(None)})
+
+
 def _no_iterators(value: Any) -> Any:
     """Returns value with every iterator in it, at any depth, as a tuple.
 
@@ -724,9 +728,11 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
-        return build(
-            *map(_plain, args), **{k: _plain(v) for k, v in kw.items()}
-        )
+        for k, v in kw.items():
+            if type(v) not in _as_they_are:
+                kw[k] = _plain(v)
+        args = (a if type(a) in _as_they_are else _plain(a) for a in args)
+        return build(*args, **kw)
 
     return wrapper
 

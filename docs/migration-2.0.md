@@ -292,6 +292,12 @@ number:
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
+- Settings given as `np.float32`, `np.float16` or a small integer type: a
+  `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
+  computed in double now, as a membrane's were. 1.x computed them in their own
+  type, and could then give a later call with the same numbers in double the
+  cached result. Python's numbers and `np.float64` give what they gave.
+  `random_in` must be a whole number.
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
   default, `coincidence_window` and `spike_probability` measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`

@@ -8,7 +8,15 @@ result of both.
 import numpy as np
 import pytest
 
-from msoaxon import SynParams, synaptic
+from msoaxon import (
+    Multi,
+    SynParams,
+    Two,
+    coincidence,
+    models,
+    synaptic,
+    two,
+)
 
 
 @pytest.mark.parametrize(
@@ -44,3 +52,48 @@ def test_a_seed_is_a_whole_number(seed):
 def test_a_table_needs_numbers():
     with pytest.raises(ValueError, match=r"syn\.gE must be a number, got '1'"):
         synaptic.synaptic(SynParams(gE="1"))
+
+
+F32 = np.float32
+HEIGHTS = {
+    "v0": (Two(v0=F32(-68)), Two(v0=-68.0), {}, {}),
+    "v0, float16": (Two(v0=np.float16(-65)), Two(v0=-65.0), {}, {}),
+    "r1": (Two(params={"r1": F32(7)}), Two(params={"r1": 7.0}), {}, {}),
+    "tau": (
+        Two(),
+        Two(),
+        {"epsg_tau": (F32(0.125), F32(0.25))},
+        {"epsg_tau": (0.125, 0.25)},
+    ),
+    "membrane": (
+        Multi(v0=F32(-68), membrane={"ais_klt_scale": F32(0.7)}),
+        Multi(v0=-68.0, membrane={"ais_klt_scale": float(F32(0.7))}),
+        {},
+        {},
+    ),
+}
+
+
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("name", HEIGHTS)
+def test_a_spike_height_is_the_one_of_python_numbers(name, order):
+    given, plain, kw, plain_kw = HEIGHTS[name]
+
+    def fresh():
+        coincidence._HEIGHTS.clear()
+        models._membrane.cache_clear()
+
+    height = coincidence.axon_spike_height
+    fresh()
+    want = height(plain, **plain_kw)
+    fresh()
+    calls = [(given, kw), (plain, plain_kw)][::order]
+    assert [height(cell, **k) for cell, k in calls] == [want, want]
+
+
+def test_two_cpts_parameters_are_those_of_python_numbers():
+    """So a verdict on their rest is too, cached by their values."""
+    args = (3, 1, "active-full")
+    given = two.get_params(F32(-65.5), *args, tau_est=F32(0.75), gM1=F32(2))
+    plain = two.get_params(-65.5, *args, tau_est=0.75, gM1=2.0)
+    assert vars(given) == vars(plain)
