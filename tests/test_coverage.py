@@ -142,6 +142,13 @@ def test_spiking_reset_carries_across_columns_mult():
     np.testing.assert_array_equal(s[:, 2], [0, 0, 0, 1])
 
 
+def test_spiking_is_above_the_criterion_not_at_it():
+    x = np.array([[0.0, 10.0], [0.0, 10.5], [0.0, 0.0], [0.0, 11.0]])
+    # 0 above the soma resets the marker (spike_indices needs below it)
+    want = [[0, 0], [0, 1], [0, 0], [0, 1]]
+    np.testing.assert_array_equal(spiking.spiking(x, 10, "two"), want)
+
+
 @pytest.mark.parametrize(
     ("model", "ncols"),
     [("two", 2), ("Two", 2), ("multi", 45), ("Mult", 45)],
@@ -415,6 +422,120 @@ def test_combine_all_script(tmp_path):
         mpl.image.imread(p).shape for p in (out, copy.with_suffix(".png"))
     ]
     assert shapes[0] == shapes[1]
+
+
+@pytest.fixture
+def combine_all(load_script, monkeypatch, tmp_path):
+    """Runs combine_all.py here, then its --replot; returns both figures.
+
+    A figure is its title and {panel title: (lines' data, legend, x limits)}.
+    The JSON can be changed in between.
+    """
+    script, seen, real = load_script("combine_all"), [], plotting.save
+
+    def save(fig, *args, **kw):
+        panels = {
+            ax.get_title(): (
+                [line.get_data() for line in ax.lines],
+                [t.get_text() for t in getattr(ax.get_legend(), "texts", ())],
+                ax.get_xlim(),
+            )
+            for ax in fig.axes
+        }
+        title = fig.get_suptitle()
+        seen.append((title, panels))
+        return real(fig, *args, **kw)
+
+    def run(*args, change=lambda data: data):
+        out = tmp_path / "fig.json"
+        for argv in ([*args, "--out", str(out)], ["--replot", str(out)]):
+            monkeypatch.setattr(sys, "argv", ["combine_all.py", *argv])
+            script.main()
+            out.write_text(json.dumps(change(json.loads(out.read_text()))))
+        return seen[-2:]
+
+    monkeypatch.setattr(plotting, "save", save)
+    return run
+
+
+def two_at(node):
+    return msoaxon.two_cpt(
+        "EPSGpair", 5.0, 5.0, 60.0, node, "active-full", 20.0, -68.0, 1
+    )
+
+
+@pytest.mark.parametrize("kind", ["ModelComparison2", "Multigraph"])
+def test_the_two_compartment_panels_name_their_node(combine_all, kind):
+    """The first said node 3 whatever --node was."""
+    for title, panels in combine_all(
+        "--graph", kind, "--node", "7", "--I", "60"
+    ):
+        if kind == "ModelComparison2":
+            assert title == "2-compartment model at node 7 and node 5"
+        for node in (7, 5):
+            lines, legend, _ = panels[f"2-compartment model, node {node}"]
+            assert legend == ["Soma", f"Node {node}"]
+            assert lines[1][1].max() == pytest.approx(
+                two_at(node)[1][:, 1].max(), rel=1e-5
+            )
+
+
+def as_1x_saved(data):
+    """The JSON of a TwoCompartment graph up to 1.14.0."""
+    data["y"] = np.full((len(data["t1"]), 45), -68.0).tolist()
+    data["window"] = [0.0, 1.0]  # around the 45-compartment run's spike
+    return data
+
+
+@pytest.mark.parametrize("change", [lambda data: data, as_1x_saved])
+def test_the_two_compartment_graph_shows_that_model(combine_all, change):
+    """It showed the 45-compartment run under this title."""
+    t, x = two_at(7)
+    args = ("--graph", "TwoCompartment", "--node", "7", "--I", "60")
+    first, again = (p for _, p in combine_all(*args, change=change))
+    lines, _, xlim = first["2-compartment model"]
+    for k in (0, 1):
+        np.testing.assert_array_equal(lines[k], (t, x[:, k]))
+    lines, _, limits = again["2-compartment model"]
+    assert limits == pytest.approx(xlim, abs=1e-4)
+    for k in (0, 1):
+        np.testing.assert_allclose(lines[k], (t, x[:, k]), rtol=1e-5)
+
+
+def as_rounded(data):
+    """The JSON of 1.14.0, which rounded the times to 6 digits."""
+    data["t2"] = plotting.compact(data["t2"])
+    return data
+
+
+@pytest.mark.parametrize("change", [lambda data: data, as_rounded])
+@pytest.mark.parametrize("kind", ["Input", "Multigraph"])
+def test_a_replot_keeps_a_short_pulse(combine_all, kind, change):
+    """Its samples were rounded to before and after the pulse."""
+    start, stop = 101.0001, 101.0004
+    pulse = ("--start", str(start), "--stop", str(stop), "--t-end", "103")
+    args = ("--graph", kind, "--stim", "step", *pulse)
+    for _, panels in combine_all(*args, change=change):
+        t, current = panels["Input current"][0][0]
+        on = t[current != 0]
+        assert current.max() == 8500.0
+        assert on[0] == pytest.approx(start, abs=1e-9)
+        assert on[-1] == pytest.approx(stop, abs=2e-5)
+        assert ((t < start) | (t >= stop))[current == 0].all()
+
+
+def test_a_replot_keeps_a_pulse_that_thinning_skips(load_script):
+    script = load_script("combine_all")
+    t = np.arange(0.0, 20.0, 0.5)
+    x = np.column_stack([t, -t])
+    graph = {"start": 5.1, "stop": 5.2, "stimType": "step", "I": 3.0}
+    graph |= {"tEnd": 20.0, "Syn": synaptic.SynParams(t_end=20.0)}
+    at, states = script.with_switches(graph, t, x)
+    current = plotting.input_trace(graph, at, states)
+    assert np.isin(t, at).all() and current.max() == 3.0
+    np.testing.assert_allclose(states, np.column_stack([at, -at]))
+    on = at[current != 0]
+    assert on[0] == 5.1 and on[-1] == np.nextafter(5.2, 0)
 
 
 @pytest.mark.parametrize("model", [msoaxon.two_cpt, msoaxon.mso_axon])

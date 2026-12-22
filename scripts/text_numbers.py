@@ -6,7 +6,8 @@
     uv run scripts/text_numbers.py --store tests/text_numbers_computed.json
 
 The last writes the computed values that tests/test_text_numbers.py checks
-(run it after any change to a section's code or quotes).
+(run it after any change to a section's code or quotes). It needs a checkout
+of the repository: the source package has no docs/.
 
 Each section below quotes the page with a kind in braces where a number
 stands, and computes those numbers in the same order. The numbers compared
@@ -1432,6 +1433,9 @@ def incomplete(
     for i in gaps:
         print(f"{name} {i}: nothing computed: OUTSIDE")
     values = sum("computed" in x for x in compared)
+    if not values:  # notes are not comparisons: a section of notes failed
+        print(f"{name}: no number was compared: OUTSIDE")
+        return len(gaps) + 1
     if values == COUNTS.get(name, values):
         return len(gaps)
     print(f"{name}: {values} values compared, not {COUNTS[name]}: OUTSIDE")
@@ -1444,8 +1448,13 @@ def shown_numbers(page: str, name: str) -> list[tuple[str, str]]:
 
 
 def record_total(record: dict[str, list[dict[str, Any]]]) -> int:
-    """How many values were compared."""
-    return sum(len(x) for x in record.values())
+    """How many values were compared; the notes are not (see record_notes)."""
+    return sum("computed" in r for rows in record.values() for r in rows)
+
+
+def record_notes(record: dict[str, list[dict[str, Any]]]) -> int:
+    """How many notes the sections have: text, not a comparison."""
+    return sum("note" in r for rows in record.values() for r in rows)
 
 
 def judge(
@@ -1568,7 +1577,10 @@ def main(argv: list[str] | None = None) -> None:
     shown = {n: shown_numbers(text, n) for n in names}
     results = msoaxon.map_tasks(compute, names, a.workers)
     record, bad = judge(shown, dict(zip(names, results, strict=True)))
-    print(f"{record_total(record)} numbers, {bad} outside")
+    print(
+        f"{record_total(record)} numbers, {record_notes(record)} notes, "
+        f"{bad} outside"
+    )
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "text_numbers.json").write_text(json.dumps(record, indent=1))

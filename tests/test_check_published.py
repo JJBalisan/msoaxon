@@ -7,6 +7,7 @@ import json
 import math
 import pathlib
 import re
+import shutil
 
 import pytest
 
@@ -653,3 +654,20 @@ def test_the_same_shift_in_another_row_fails(check, published):
         status, out = published(saved_runs(side), shifted)
         assert status == 1, side
         assert "row 10, number 3" in out
+
+
+def test_without_the_pages_it_stops_before_the_long_runs(
+    check, monkeypatch, tmp_path
+):
+    """The source package has the script, and no docs/."""
+
+    def runs(*_):
+        raise AssertionError("ran the scripts first")
+
+    folder = tmp_path / "scripts"
+    folder.mkdir()
+    shutil.copy(check.REPO / "scripts" / "manual.py", folder)
+    monkeypatch.setattr(check, "REPO", tmp_path)
+    monkeypatch.setattr(check, "run_scripts", runs)
+    with pytest.raises(SystemExit, match="needs a checkout of the repository"):
+        check.main(["--out-dir", str(tmp_path / "out")])

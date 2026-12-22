@@ -26,7 +26,9 @@ The exit status is 1 if any table failed.
 For each table it writes <out-dir>/<name>.txt (the script's output) and an
 entry in <out-dir>/provenance.json: the commit, its tree hash (which a
 squash merge keeps, though it orphans the commit), whether the tree was
-clean, the exact command, the wall time, the CPU count and the exit
+clean, the command as a list (argv, with the interpreter that ran it and the
+working directory) and as a quoted line for the shell named, the versions of
+Python, msoaxon, numpy and scipy, the wall time, the CPU count and the exit
 status. --out-dir resolves against the caller's working directory.
 --only runs a subset; arguments after -- go to every script (for example
 -- --quick for a smoke test).
@@ -34,9 +36,12 @@ status. --out-dir resolves against the caller's working directory.
 
 import argparse
 import datetime
+import importlib.metadata
 import json
 import os
 import pathlib
+import platform
+import shlex
 import subprocess
 import sys
 import time
@@ -65,6 +70,39 @@ def git(*args: str) -> str:
         text=True,
         check=True,
     ).stdout.strip()
+
+
+def quoted(argv: list[str]) -> str:
+    """The command line for argv in this platform's shell, for a person.
+
+    Paths with spaces stay one argument, and so do those with a character
+    cmd gives a meaning (&, |, ^, parentheses ...), but for a %NAME% that is
+    a variable. "argv" in the record is what to replay from a program: a
+    program should not parse this string.
+    """
+    if sys.platform == "win32":
+        return " ".join(map(_cmd_quoted, argv))
+    return shlex.join(argv)
+
+
+def _cmd_quoted(arg: str) -> str:
+    """Returns one argument as cmd and the C runtime both read it."""
+    text = subprocess.list2cmdline([arg])
+    if text.startswith('"') or not set(arg) & set("&|<>^()@!;,=%"):
+        return text
+    ends = len(arg) - len(arg.rstrip("\\"))  # they would escape the quote
+    return '"' + text + "\\" * ends + '"'
+
+
+def versions() -> dict[str, str | None]:
+    """The interpreter and the packages that the numbers depend on."""
+    found: dict[str, str | None] = {"python": platform.python_version()}
+    for name in ("msoaxon", "numpy", "scipy"):
+        try:
+            found[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            found[name] = None
+    return found
 
 
 def run_one(
@@ -98,9 +136,13 @@ def run_one(
         ).returncode
     wall = time.perf_counter() - t0
     print(f"{name}: exit {status}, {wall / 60:.1f} min", flush=True)
-    rel = script.relative_to(REPO) if script.is_relative_to(REPO) else script
     return {
-        "command": " ".join(["uv run", str(rel), *cmd[2:]]),
+        "argv": cmd,
+        "executable": sys.executable,
+        "cwd": str(REPO),
+        "command": quoted(cmd),
+        "shell": "cmd" if sys.platform == "win32" else "posix",
+        "versions": versions(),
         "started_utc": started.isoformat(timespec="seconds"),
         "wall_time_s": round(wall, 1),
         "exit_status": status,

@@ -123,7 +123,11 @@ def na_open(
 def pinf(
     V: np.ndarray | float, vhalf: float = 23.0, k: float = 6.0
 ) -> np.ndarray | float:
-    """KHT activation: Rothman & Manis 2003, without their slow gate.
+    """KHT activation: Rothman & Manis 2003's slow variable p, alone.
+
+    Their KHT is 0.85 n^2 + 0.15 p, n fast and p slow; msoAxon.m keeps p
+    alone with weight 1, though Lehnert et al 2014 describe their model as
+    Rothman & Manis "without a slow activation variable".
 
     Args:
         V: Membrane potential [mV].

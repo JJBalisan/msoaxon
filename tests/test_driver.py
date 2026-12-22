@@ -487,15 +487,15 @@ def test_the_rust_halving_is_pythons_to_the_bit(stim, monkeypatch):
         assert threshold.halving_threshold(*args, **kw) == got
 
 
-def test_a_halving_that_tests_nothing_runs_nothing(monkeypatch):
-    # zoom >= max_I: the loop never runs, so neither does a native setup
+def test_a_halving_that_would_test_nothing_is_refused(monkeypatch):
+    # zoom >= max_I: the loop would never run and give 0 as the threshold
+    # (deep review B4); refused before any run
     monkeypatch.setattr(_dispatch, "search", None)  # calling it would fail
-    assert threshold.halving_threshold(
-        "step", 1, 3, 10.0, 5.0, 5.0, workers=1
-    ) == (
-        [0.0],
-        [0.0],
-    )
+    for zoom in (5.0, 6.0):
+        with pytest.raises(ValueError, match="zoom must be below max_I"):
+            threshold.halving_threshold(
+                "step", 1, 3, 10.0, 5.0, zoom, workers=1
+            )
 
 
 def test_matlab_round_is_pythons_in_rust():

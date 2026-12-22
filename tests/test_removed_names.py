@@ -130,6 +130,20 @@ REPLACED = {
 }
 
 
+# the modules with a hook for the names they had
+STAR = (
+    "_dispatch",
+    "coincidence",
+    "initiation",
+    "measure",
+    "multi",
+    "resonance",
+    "somatic",
+    "threshold",
+    "two",
+)
+
+
 def resolve(name):
     """Returns the function a dotted name ("somatic.rheobase") names."""
     module, attr = name.rsplit(".", 1)
@@ -165,6 +179,11 @@ def test_the_migration_guide_has_a_row_for_each_removed_name(old_name):
     assert any(new in row.split(" | ", 1)[1] for row in rows), old_name
 
 
+def test_each_module_with_a_removed_name_has_a_hook():
+    old = {k.split(".")[0] for k in (*GONE, *_removed.GONE)} - {"msoaxon"}
+    assert old == set(STAR)
+
+
 def test_every_removed_name_has_a_replacement_call():
     assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
 
@@ -197,6 +216,27 @@ def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
     resolve(GONE[old_name])  # what replaces it
 
 
+@pytest.mark.parametrize("old_name", _removed.GONE)
+def test_a_removed_helper_says_what_became_of_it(old_name):
+    module, name = old_name.rsplit(".", 1)
+    path = "msoaxon" if module == "msoaxon" else f"msoaxon.{module}"
+    mod = importlib.import_module(path)
+    text = f"^{re.escape(f'{old_name} {_removed.GONE[old_name]}')}"
+    with pytest.raises(AttributeError, match=text) as error:
+        getattr(mod, name)
+    assert not isinstance(error.value, ImportError)
+    with pytest.raises(ImportError, match=text):
+        exec(f"from {path} import {name}", {})  # noqa: S102
+    assert not hasattr(mod, name)
+    assert name not in dir(mod)
+
+
+@pytest.mark.repository("docs/migration-2.0.md")
+@pytest.mark.parametrize("old_name", _removed.GONE)
+def test_the_migration_guide_names_each_removed_helper(old_name):
+    assert f"`{old_name}" in GUIDE.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     "name", ["find_spikes", "group_fractions", "sustained_input"]
 )
@@ -213,7 +253,7 @@ def test_the_initiation_names_are_gone_from_the_package_too(name):
 
 
 @pytest.mark.parametrize(
-    "module", ["msoaxon", *sorted({f"msoaxon.{k.split('.')[0]}" for k in GONE})]
+    "module", ["msoaxon", *(f"msoaxon.{name}" for name in STAR)]
 )
 def test_any_other_missing_name_gets_pythons_own_message(module):
     mod = __import__(module, fromlist=["x"])
@@ -326,17 +366,6 @@ def test_the_benchmarks_counter_counts_without_a_mismatch(monkeypatch):
         co.coincident_threshold(TWO, 0.1, **LOOSE)
     assert stats["runs"] > 1
     assert stats["mismatches"] == 0
-
-
-STAR = (
-    "_dispatch",
-    "coincidence",
-    "initiation",
-    "measure",
-    "resonance",
-    "somatic",
-    "threshold",
-)
 
 
 @pytest.mark.parametrize("module", STAR)

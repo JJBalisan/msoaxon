@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 from types import SimpleNamespace
 
 import numpy as np
@@ -157,11 +158,35 @@ def test_a_number_outside_its_tolerance_fails_the_run(run, tmp_path):
     assert {x["printed"] for x in record} == {"48.01"}
 
 
+def test_notes_are_not_numbers(tn, run):
+    note = tn.Implied("a sentence without a number")
+    one = ("one", (lambda: [78.91, note]), ("is {nS} nS",))
+    section = {"one": (one[1], one[2])}
+    # a note is counted apart: 1 comparison and 1 note, not 2 numbers
+    assert run("78.91", 78.91, sections=section) == (
+        0,
+        "1 numbers, 1 notes, 0 outside\n",
+    )
+
+
+def test_a_section_of_notes_alone_fails(tn, run):
+    # old code: "1 numbers, 0 outside", exit 0, with nothing compared
+    note = tn.Implied("a sentence without a number")
+    status, out = run("78.91", 0.0, sections={"one": (lambda: [note], ())})
+    assert status == 1
+    assert "one: no number was compared: OUTSIDE" in out
+    assert "nothing was compared" in out  # no section compared one
+    # and an empty section fails as well
+    status, out = run("78.91", 0.0, sections={"one": (lambda: [], ())})
+    assert status == 1
+    assert "one: no number was compared: OUTSIDE" in out
+
+
 def test_a_known_number_passes_with_its_own_values_only(tn, run):
     known = {("one", 1): tn.Known("78.91", 78.932, 0.016, "waits")}
     assert run("78.91", 78.94, known=known) == (
         0,
-        "one 1 [nS]: 78.91 -> 78.94: waits\n1 numbers, 0 outside\n",
+        "one 1 [nS]: 78.91 -> 78.94: waits\n1 numbers, 0 notes, 0 outside\n",
     )
     for old, new in (
         ("78.91", 99999.0),
@@ -651,8 +676,8 @@ SLOW_TO_COMPUTE = {
     "detector_choices",
 }
 # these take minutes (`--only` in the script): their numbers are stored and
-# changed in the page here like the others', but they are computed again only
-# by hand or by a nightly run that sets this variable
+# changed in the page here like the others', but computed again only with this
+# variable set: by hand, or by nightly.yml's text-numbers-full job
 BY_HAND = {"train_length", "random_sweep"}
 FULL = "MSOAXON_TEXT_NUMBERS_FULL"
 
@@ -1022,3 +1047,18 @@ def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn):
     """With tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
     with tn.doubled_tauw(1.05), pytest.raises(AssertionError, match="stale"):
         _recompute(tn, "resonance_text")
+
+
+def test_without_the_pages_it_says_what_it_needs(tn, monkeypatch, tmp_path):
+    """The source package has the script, and no docs/."""
+
+    def runs(*_):
+        raise AssertionError("computed the sections first")
+
+    folder = tmp_path / "scripts"
+    folder.mkdir()
+    shutil.copy(tn.REPO / "scripts" / "manual.py", folder)
+    monkeypatch.setattr(tn, "REPO", tmp_path)
+    monkeypatch.setattr(tn.msoaxon, "map_tasks", runs)
+    with pytest.raises(SystemExit, match="needs a checkout of the repository"):
+        tn.main(["--quick", "--out-dir", str(tmp_path / "out")])

@@ -221,7 +221,7 @@ def site_fractions(
     """Sorts spikes into AIS / node 1 / node 2 / other, by label.
 
     Node 1 is the first compartment labelled "node" along the axon, node 2
-    the second.
+    the second; the share of one that morph does not have is 0.
 
     Args:
         spikes: spike_sites' result.
@@ -234,7 +234,8 @@ def site_fractions(
     morph = morph or multi.LUMPED
     ais = set(_sites(morph, ("AIS",)) + 1)
     nodes = _sites(morph, ("node",)) + 1
-    where = {int(nodes[0]): "node 1", int(nodes[1]): "node 2"}
+    # a morphology may have one compartment of that label, or none
+    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
     where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
     counts = dict.fromkeys(GROUPS, 0)
     for s in spikes:

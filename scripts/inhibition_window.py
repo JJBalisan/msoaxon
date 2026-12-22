@@ -7,8 +7,8 @@ timed `dt_inh` ms after the first EPSG of a pair; the second EPSG is `delay`
 after it, so the window is measured on a signed delay
 (coincidence.coincidence_window_edges) with Myoga et al 2014's EPSG (decay
 0.3 ms) at 3% above the lowest threshold over delay. For each dt_inh the table
-gives the window's width and centre (the optimum Myoga et al found shifting),
-for
+gives the window's width and centre (standing in for the optimum Myoga et al
+found shifting), for
 
 - the 45-compartment model with KLT present (the default membrane);
 - the same with the rest balanced (membrane(rebalance_rest=True)), the
@@ -27,9 +27,10 @@ The second block holds the excitation at 3% above the threshold *without*
 inhibition, as a fixed-size input would be: where the IPSG stops that input
 spiking altogether there is no window.
 
-Targets: Myoga et al 2014 (slice, no KLT history effect in their model): AP
+Targets: Myoga et al 2014 (slice recordings under conductance clamp; their
+model has KLT, and a passive KLT barely changed its shift): AP-probability
 half-width 208 us with inhibition at -0.2 ms against 221 us without; optimum
-shifted -73 us with inhibition leading by 0.1 ms and +41 us lagging by 0.6 ms.
+shifted -73 us with inhibition lagging by 0.1 ms and +41 us leading by 0.6 ms.
 Roberts et al 2013, Franken et al 2015 and Casarez et al 2026: narrowing without
 a shift of the centre. In vivo IPSG kinetics are not in the literature: the
 kinetics here are slice values.

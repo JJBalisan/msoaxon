@@ -38,8 +38,9 @@ import msoaxon
 from msoaxon import _bisect, _dispatch, coincidence, constants, synaptic
 
 MARGIN = 0.03  # inputs this far above the coincident threshold (Myoga: ~3%)
-# the 45-compartment model, 10 mV criterion, model EPSG (PYTHON.md, "Comparison
-# with the literature": 201.1 us and 48.01 nS; the "200 us, about 48 nS")
+# the 45-compartment model, 10 mV criterion, model EPSG, searched to 1e-6
+# (201.105 us and 48.006 nS; tests/test_coupling_plane.py checks them). At the
+# default tolerances the window is 201.196 us, printed as 201.2 elsewhere.
 MULTI_WINDOW_US = 201.1
 MULTI_THRESHOLD_NS = 48.01
 MAX_RATIO = 10.0  # Goldwyn 2019 Methods: couple12 / couple21 does not exceed it

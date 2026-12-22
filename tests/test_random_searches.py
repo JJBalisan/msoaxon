@@ -445,3 +445,31 @@ FIXED = {
 @pytest.mark.parametrize("name", FIXED)
 def test_an_old_fault_stays_fixed(name):
     assert not wrong_claims(*FIXED[name])
+
+
+# Draw 782 of seed 51072790285. Its rebalanced rest is stable with every
+# channel (-0.002/ms) but a saddle with active-sodium's alone (+0.370/ms),
+# so the cell fires from nothing given time: the smallest pair "found" was
+# the one whose runaway reaches the criterion at the end of the run, and
+# neither solver could tell at its tolerance whether 1.0003 times it fires.
+# The rest is judged with the run's own channels (A23), so the draw warns
+# and is skipped.
+SADDLE_KLT = 0.061529317039591414
+DRAW_782 = Multi(
+    -58.0,
+    9,
+    "active-sodium",
+    membrane={
+        "ais_klt_scale": SADDLE_KLT,
+        "rebalance_rest": True,
+        "soma_klt_scale": SADDLE_KLT,
+        "temperature": 31.98592694861022,
+    },
+)
+
+
+def test_a_rest_unstable_with_the_runs_own_channels_is_skipped():
+    with pytest.warns(UnstableRestWarning, match=r"active-sodium: .* \+0\.370"):
+        run(DRAW_782, "step", 5.0, 6.0, 0.0, 6.0)
+    assert not rests(DRAW_782)
+    assert rests(dataclasses.replace(DRAW_782, model_type="active-full"))

@@ -241,6 +241,13 @@ jobs:
       - if: matrix.rust
         run: cargo test
         working-directory: rust
+      # the notice in the wheels lists the crates that Cargo.lock has now
+      # (cargo fetch: those of the other platforms too, for their licences)
+      - name: The third-party licences fit Cargo.lock
+        if: matrix.lint
+        run: |
+          cargo fetch --locked --manifest-path rust/Cargo.toml
+          uv run --no-project python -I .github/third_party.py check
       # msoaxon-engine, the models without pyo3 (#28 D4a), is a workspace
       # member: cargo fmt above covers it, clippy and test above do not
       - if: matrix.lint

@@ -1,7 +1,8 @@
 """Python port of the 2-compartment vs 45-compartment MSO axon comparison.
 
-The models live in msoaxon.multi and msoaxon.two (named after the
-model="multi" / "two" switch the analysis functions use); the package
+The models live in msoaxon.multi and msoaxon.two. The analysis functions take
+one as a cell, Multi() (45 compartments) or Two(), as their first argument:
+msoaxon.measure.passive_response(msoaxon.Two(v0=-60.0)). The package
 re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
@@ -66,9 +67,4 @@ def __getattr__(name: str) -> NoReturn:
     DriftWarning, whose filter 1.x told users to add, and the initiation
     names it exported (msoaxon._removed).
     """
-    if name == "DriftWarning":
-        raise AttributeError(
-            "msoaxon.DriftWarning is gone: msoaxon 2.0.0 never issues it. "
-            "Remove the warnings filter that names it"
-        )
     _removed.attribute(__name__, name)

@@ -23,7 +23,7 @@ use crate::consts::RAMP_RISE;
 
 use crate::core::{
     d_open_p, jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, open_p, rate_h, rate_m, rate_p, rate_u,
-    rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, Table,
+    rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, StepBound, Table,
 };
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 
@@ -264,6 +264,30 @@ impl Stim {
         match self {
             Stim::Events(e) => e.hold(n),
             _ => Err(CoreError("only Events can hold events".into())),
+        }
+    }
+
+    /// The bounds this stimulus puts on the steps of the segment [t0, t1].
+    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        let b = StepBound::NONE;
+        match self {
+            Stim::Sine {
+                start,
+                stop,
+                amp,
+                two_pi_f,
+                ..
+            } if *amp != 0.0 => b.sine(*start, *stop, *two_pi_f, t0, t1),
+            Stim::Epsg { start, w, .. } => b.onset(*start, w, t0, t1),
+            Stim::EpsgPair { start, td, w, .. } => {
+                b.onset(*start, w, t0, t1).onset(*start + *td, w, t0, t1)
+            }
+            Stim::Events(e) => e
+                .onset
+                .iter()
+                .zip(&e.w)
+                .fold(b, |b, (o, w)| b.onset(*o, w, t0, t1)),
+            _ => b,
         }
     }
 
@@ -562,6 +586,11 @@ impl TwoCptRhs {
     /// (`Stim::set_pair`).
     pub fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
         self.stim.set_pair(start, stop)
+    }
+
+    /// The bounds the stimulus puts on the steps of [t0, t1] (deep review B1).
+    pub fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        self.stim.step_bound(t0, t1)
     }
 
     /// The event table of an "Events" run's next trial

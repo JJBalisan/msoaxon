@@ -192,9 +192,12 @@ def test_a_search_that_reaches_the_ceiling_probes_as_python():
     for guess in (1.0, 40.0):
         assert_same("smallest_crossing", flat(10.0), guess, 2e3, 1e-4, 10.0)
         assert_same("smallest_firing", lambda x: False, guess, 2e3, 1e-4)
-    # a ceiling below the guess: inf, with no probe
+    # a ceiling below the guess: the search starts there (deep review B4)
     got = both("smallest_crossing", power(48.0, 10.0), 500.0, 100.0, 1e-4, 10.0)
-    assert got == [(np.inf, []), (np.inf, [])]
+    want = both(
+        "smallest_crossing", power(48.0, 10.0), 100.0, 100.0, 1e-4, 10.0
+    )
+    assert got == want and got[0][1][0] == 100.0 and got[0][0] < 100.0
 
 
 def firing_ranges(*ranges, quiet=False):
@@ -273,7 +276,15 @@ def test_absurd_inputs_end_as_in_python(search, respond):
             out.append((got, runs))
         assert out[0] == out[1], (guess, ceiling, rel_tol)
         if guess == 1e308 and ceiling == 1e305 and search != "smallest_firing":
-            assert out[0] == (INF, [])  # above the ceiling: no run
+            # above the ceiling: as from the ceiling (deep review B4)
+            runs = []
+            try:
+                got = getattr(_bisect, search)(
+                    bounded, ceiling, ceiling, rel_tol, *level
+                )
+            except _bisect.FiresWithoutInputError as e:
+                got = type(e), str(e)
+            assert out[0] == (got, runs)
         scans = search == "lowest_crossing" and guess == ceiling == 1e-300
         if scans and respond(0.99e-300)[0]:  # below the silent ceiling
             assert out[0][0][0] is _bisect.FiresWithoutInputError
