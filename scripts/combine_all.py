@@ -37,6 +37,26 @@ def syn_params(t_end: float) -> msoaxon.SynParams:
     return msoaxon.SynParams(t_end=t_end, random_in=1396, diff=1.0, f=200.0)
 
 
+def with_switches(
+    graph: dict[str, Any], t: np.ndarray, x: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Returns a saved run with samples at the stimulus' start and stop too.
+
+    The input current is recomputed at the samples, which the JSON holds
+    thinned and rounded: a short pulse could fall between two of them. The
+    states between samples are on a line.
+    """
+    ends = np.clip([graph["start"], graph["stop"]], t[0], t[-1])
+    grid = np.r_[
+        t,
+        np.linspace(*ends, 50),
+        np.nextafter(ends, -np.inf),
+        np.nextafter(ends, np.inf),
+    ]
+    grid = np.unique(grid[(grid >= t[0]) & (grid <= t[-1])])
+    return grid, np.column_stack([np.interp(grid, t, v) for v in x.T])
+
+
 def draw(d: dict[str, Any]) -> Any:
     """Draws the figure from its JSON.
 
@@ -59,6 +79,8 @@ def draw(d: dict[str, Any]) -> Any:
         t1, y = t2, x
         args = d.get("meta", {}).get("args", {})
         window = None if args.get("full") else (args.get("window") or "event")
+    if graph["Type"] in ("Input", "Multigraph"):
+        t2, x = with_switches(graph, t2, x)
     return plotting.graphing(graph, t1, y, t2, x, t3, z, window=window)
 
 
@@ -167,7 +189,8 @@ def main() -> None:
         t1, y = t2, x[:, :2]
 
     # what the figure draws, thinned to what a 7 in figure shows and rounded
-    # to 6 significant digits: the 45 compartments' voltages (Contour and Multigraph), and the two-compartment
+    # to 6 significant digits (the times to 12: a window can be short): the 45
+    # compartments' voltages (Contour and Multigraph), and the two-compartment
     # soma and axon
     s1, s2, s3 = (plotting.thin(len(t)) for t in (t1, t2, t3))
     graph = {
@@ -187,11 +210,11 @@ def main() -> None:
     data = {
         "window": list(window),
         "graph": graph,
-        "t1": plotting.compact(t1[s1]),
+        "t1": plotting.compact(t1[s1], 12),
         "y": plotting.compact(y[s1, :45]),
-        "t2": plotting.compact(t2[s2]),
+        "t2": plotting.compact(t2[s2], 12),
         "x": plotting.compact(x[s2, :2]),
-        "t3": plotting.compact(t3[s3]),
+        "t3": plotting.compact(t3[s3], 12),
         "z": plotting.compact(z[s3, :2]),
     }
     fig = plotting.graphing(

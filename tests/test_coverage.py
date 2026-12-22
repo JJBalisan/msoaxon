@@ -495,6 +495,42 @@ def test_the_two_compartment_graph_shows_that_model(combine_all, change):
         np.testing.assert_allclose(lines[k], (t, x[:, k]), rtol=1e-5)
 
 
+def as_rounded(data):
+    """The JSON of 1.14.0, which rounded the times to 6 digits."""
+    data["t2"] = plotting.compact(data["t2"])
+    return data
+
+
+@pytest.mark.parametrize("change", [lambda data: data, as_rounded])
+@pytest.mark.parametrize("kind", ["Input", "Multigraph"])
+def test_a_replot_keeps_a_short_pulse(combine_all, kind, change):
+    """Its samples were rounded to before and after the pulse."""
+    start, stop = 101.0001, 101.0004
+    pulse = ("--start", str(start), "--stop", str(stop), "--t-end", "103")
+    args = ("--graph", kind, "--stim", "step", *pulse)
+    for _, panels in combine_all(*args, change=change):
+        t, current = panels["Input current"][0][0]
+        on = t[current != 0]
+        assert current.max() == 8500.0
+        assert on[0] == pytest.approx(start, abs=1e-9)
+        assert on[-1] == pytest.approx(stop, abs=2e-5)
+        assert ((t < start) | (t >= stop))[current == 0].all()
+
+
+def test_a_replot_keeps_a_pulse_that_thinning_skips(load_script):
+    script = load_script("combine_all")
+    t = np.arange(0.0, 20.0, 0.5)
+    x = np.column_stack([t, -t])
+    graph = {"start": 5.1, "stop": 5.2, "stimType": "step", "I": 3.0}
+    graph |= {"tEnd": 20.0, "Syn": synaptic.SynParams(t_end=20.0)}
+    at, states = script.with_switches(graph, t, x)
+    current = plotting.input_trace(graph, at, states)
+    assert np.isin(t, at).all() and current.max() == 3.0
+    np.testing.assert_allclose(states, np.column_stack([at, -at]))
+    on = at[current != 0]
+    assert on[0] == 5.1 and on[-1] == np.nextafter(5.2, 0)
+
+
 @pytest.mark.parametrize("model", [msoaxon.two_cpt, msoaxon.mso_axon])
 def test_pre_stimulus_cache_does_not_change_results(model, fresh_quiet_cache):
     t1, x1 = model("EPSGpair", 5, 5.3, 70, 3, "active-full", 20, -68, 1)
