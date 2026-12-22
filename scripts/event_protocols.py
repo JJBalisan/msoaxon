@@ -66,10 +66,10 @@ def fibre_window(
     out: dict[str, Any] = {"delays_ms": delays.tolist()}
     print(
         f"\n1. Fibre drive: n fibres x 37 nS per side, Gaussian jitter "
-        f"0.32 ms; {n_trials} trials per delay, {repeats} repeats"
+        f"SD 0.32 ms; {n_trials} trials per delay, {repeats} repeats"
     )
     print(
-        "model | fibres/side | P(ITD 0) | P(|ITD| 0.8 ms, monaural) | "
+        "model | fibres/side | P(ITD 0) | P(|ITD| 0.8 ms) | "
         "half-width [us], mean +- sd (min-max over repeats)"
     )
     for name, model in MODELS.items():

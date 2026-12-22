@@ -74,9 +74,10 @@ class Event:
 
 
 # The unitary inhibitory waveform of the in vitro MSO papers: rise 0.28 ms
-# (Roberts et al 2013) and decay 1.5 ms (Myoga et al 2014 report 1.5 to 1.85
-# ms), glycinergic, reversing below rest. In vivo IPSG kinetics are not in the
-# literature: these are slice values, and the dt_inh results inherit that.
+# (Roberts et al 2013) and decay 1.5 ms (Myoga et al 2014; Roberts et al 2013
+# used 1.85 ms), glycinergic, reversing below rest. In vivo IPSG kinetics are
+# not in the literature: these are slice values, and the dt_inh results
+# inherit that.
 IPSG_TAU = (0.28, 1.5)
 IPSG_E_REV = -80.0  # [mV]
 IPSG_G = 40.0  # [nS]; the papers span 30 to 60

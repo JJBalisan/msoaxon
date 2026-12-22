@@ -131,7 +131,8 @@ notes this was built from, so four sizes are swept) and the ITD sweep's
 unitary conductance, `CASAREZ_G` = 1.1 nS (calibrated to this model so that
 the sweep is tuned; Casarez's own value is not in those notes).
 
-1. Fibre drive: n fibres × 37 nS per side, Gaussian onset jitter 0.32 ms,
+1. Fibre drive: n fibres × 37 nS per side, Gaussian onset jitter of standard
+   deviation 0.32 ms (an assumption, below),
    delays −0.8 to +0.8 ms in 0.1 ms steps, 30 trials per delay, 8 repeats.
 
    | model | fibres/side | P(ITD 0) | P(\|ITD\| 0.8 ms) | half-width [µs], mean ± sd (range) |
@@ -141,11 +142,16 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 2 | 0.37 | 0.07 | 728 ± 136 (464–943) |
    | 2-compartment | 3 | 0.68 | 0.24 | 1008 ± 73 (904–1139) |
 
-   Every repeat falls below half maximum. Two fibres per side (74 nS)
-   fire the cell about a third of the time at ITD 0, three (111 nS) 70%,
-   in line with Couchman 2010's 2–4 fibres (about 90 nS) firing it from
-   rest. The half-widths are 2–5 times the 3% window of a deterministic pair,
-   because the 0.32 ms jitter (Myoga 2014's figure) dominates.
+   Every repeat falls below half maximum. Two fibres per side (74 nS per
+   side, 148 nS from both) fire the cell about a third of the time at ITD 0,
+   three (111 nS per side) 70%. Couchman 2010 estimate that 2–4 synchronous
+   fibres (about 90 nS in all) fire it; the jitter spreads these inputs in
+   time, so that is a comparison, not a calibration. Every trial has both
+   sides, also at ±0.8 ms. The half-widths are 2–5 times the 3% window of a
+   deterministic pair, because the jitter dominates. It is an assumption, and
+   wider than Myoga 2014's: their 320 µs (one of five widths, 80 to 640 µs)
+   is the half-width of a gamma distribution, where a Gaussian of standard
+   deviation 0.32 ms is 0.75 ms wide at half maximum.
 
 2. Pre-pulse: the EPSG-pair threshold rise [nS] after one EPSG of the given
    peak at −1.0 / −0.75 / −0.5 ms (Franken 2015: +7.2 / +6.6 nS at 1.0 /
@@ -204,8 +210,8 @@ the sweep is tuned; Casarez's own value is not in those notes).
 ### Inhibition: the IPSG and `dt_inh` (#77)
 
 `synaptic.ipsg(t, g=40, node=1, tau=(0.28, 1.5), e_rev=-80)` is one glycinergic
-event: rise 0.28 ms (Roberts 2013), decay 1.5 ms (Myoga 2014 report 1.5 to
-1.85), 30 to 60 nS, reversal -80 mV. **These are slice kinetics: in vivo IPSG
+event: rise 0.28 ms (Roberts 2013), decay 1.5 ms (Myoga 2014; Roberts 2013
+used 1.85), 30 to 60 nS, reversal -80 mV. **These are slice kinetics: in vivo IPSG
 kinetics are not in the literature**, so every `dt_inh` result inherits that
 assumption (inhibition in vivo may be faster or slower).
 `synaptic.Inhibition(dt, g, tau, e_rev, node)` times one against the first
@@ -219,8 +225,10 @@ leading) and `inh=` (its other settings) are arguments of
 `PairSource` or your own source as `events=`). Because the IPSG is timed
 against one EPSG the window is no longer symmetric in the delay, so
 `coincidence_window(dt_inh=...)` measures it by `coincidence_window_edges`
-(width `hi - lo`, centre `(hi + lo) / 2`, which is the optimum Myoga et al.
-report shifting), with the excitation 3% above the lowest threshold over delay.
+(width `hi - lo`, centre `(hi + lo) / 2`, which stands in for the optimum
+Myoga et al. report shifting: the peak of the AP-probability curve they fit
+to their recordings, which the midpoint matches only if that curve is
+symmetric), with the excitation 3% above the lowest threshold over delay.
 Inhibition can give that threshold a second minimum, so `lowest_threshold` then
 also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
@@ -268,9 +276,10 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
   width is 217 to 220 µs against 217 to 219 µs without inhibition, where Myoga
   report 208 against 221 µs. Myoga's shifts, −73 µs with inhibition leading by
   0.1 ms and +41 µs lagging by 0.6 ms, are not reproduced: here −19 µs at
-  dt_inh −0.1 ms, and 0 at +0.6 ms. Myoga's shifts are of the AP-probability
-  optimum in their model; this table's centre is the threshold window's, on
-  the signed delay above.
+  dt_inh −0.1 ms, and 0 at +0.6 ms. Myoga's shifts are measured, in slices
+  under conductance clamp with a 60 nS IPSG, as the peak of a curve fitted to
+  the AP probability; this table's centre is the midpoint of a deterministic
+  threshold window, on the signed delay above.
 - **Replacing KLT by an equal leak makes the shift four times larger** (up to
   −213 µs at +0.1 to +0.2 ms) and the window about twice as wide, in both
   models: the Kv1 history effect Roberts et al. invoke is what keeps the
