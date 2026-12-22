@@ -470,8 +470,7 @@ def lowest_crossing(
     if the peak at the ceiling is low (under SCAN_END of `level`) and
     rising, and up to SCAN_STEPS + SCAN_COARSE runs (72) if it is higher or
     does not rise, as in a passive cell: 77 runs there from a train's default
-    guess and ceiling, instead of 5 to 7 (5 s for 45 compartments in native
-    mode).
+    guess and ceiling, instead of 5 to 7 (5 s for 45 compartments).
     No amplitude is run twice.
 
     It can still miss a wide range inside a step the scan passed over, or

@@ -3,11 +3,11 @@
 Each case runs one model once and samples the soma and the compared axon
 compartment at fixed times (linear interpolation between solver steps). The
 values were generated from the code as it stood before the Google-style
-refactor, by exact mode. The reference in tests/reference gives them too, within
-the same tolerance (test_the_reference_reproduces_the_golden_trace), and writes
-them from now on. The MATLAB quirks kept on purpose (multi.py's table above
-external_current) are pinned through these cases rather than tested one by
-one.
+refactor, by msoaxon 1.x's exact mode. The reference in tests/reference gives
+them too, within the same tolerance
+(test_the_reference_reproduces_the_golden_trace), and writes them
+from now on. The MATLAB quirks kept on purpose (multi.py's table) are pinned
+through these cases rather than tested one by one.
 
 One tolerance on every platform: rtol 1e-4, atol 5e-3 mV. Another libm or
 BLAS rounds exp/pow and the linear algebra differently, the adaptive solver
@@ -29,10 +29,6 @@ caught here, by design.
 
 t_end (t_last) is compared exactly: every case runs to t_end (none stops on a
 spike), and the solver lands on it exactly on every platform.
-
-Every case runs in every mode, to the same tolerance: "exact" (the numpy
-equations, which the traces come from) and "native" (their port under the
-Rust BDF integrator). The first goes with its mode (#321).
 
 Regenerate only when a change in results is intended (always from
 tests/reference, never from the package):
@@ -303,17 +299,16 @@ def _reference_run(
     )
 
 
-def sample(name, mode=None):
+def sample(name, reference=False):
     """One case, sampled: {t_last, soma, axon}.
 
-    mode "reference" is the model in tests/reference; any other is the
-    package's, None its default.
+    By the package, or with reference=True by the model in tests/reference.
     """
     model, kw, axon = CASES[name]
-    if mode == "reference":
+    if reference:
         t, x = _reference_run(model, **kw)
     else:
-        t, x = _run(model, **kw, mode=mode)
+        t, x = _run(model, **kw)
     times = [s for s in TIMES if s <= t[-1]]
     return {
         "t_last": float(t[-1]),
@@ -331,32 +326,25 @@ def test_golden_covers_every_case(golden):
     assert sorted(golden) == sorted(CASES)
 
 
-RUNS = [(name, "native") for name in sorted(CASES)] + [
-    pytest.param(name, mode, marks=pytest.mark.old_modes)
-    for mode in ("exact",)
-    for name in sorted(CASES)
-]
-
-
 def _assert_trace(got, want):
     assert got["t_last"] == want["t_last"]
     np.testing.assert_allclose(got["soma"], want["soma"], **TOLERANCE)
     np.testing.assert_allclose(got["axon"], want["axon"], **TOLERANCE)
 
 
-@pytest.mark.parametrize(("name", "mode"), RUNS)
-def test_golden_trace(golden, name, mode):
-    _assert_trace(sample(name, mode), golden[name])
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_golden_trace(golden, name):
+    _assert_trace(sample(name), golden[name])
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_reference_reproduces_the_golden_trace(golden, name):
-    """So the reference can write the traces once exact mode is gone.
+    """So the reference can write the traces.
 
-    parity_fixtures.json's P1 holds the same cases as exact mode gave them on
-    CI's ubuntu-24.04.
+    parity_fixtures.json's P1 holds the same cases as msoaxon 1.x's exact mode
+    gave them on CI's ubuntu-24.04.
     """
-    got = sample(name, "reference")
+    got = sample(name, reference=True)
     _assert_trace(got, golden[name])
     fixtures = json.loads((HERE / "parity_fixtures.json").read_text())
     _assert_trace(got, fixtures["P1"][name])

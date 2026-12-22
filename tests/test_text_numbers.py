@@ -245,13 +245,13 @@ def test_a_rest_that_could_not_be_computed_stops_the_section(tn, monkeypatch):
     monkeypatch.setattr(tn, "params", lambda v0=-68.0, node=3, **_: (v0, node))
     values = {(-62.0, 30): float("nan")}
     monkeypatch.setattr(
-        tn.two, "_leading_eigenvalue", lambda p, _: values.get(p, p[1] - 20.0)
+        tn.two, "_leading_eigenvalue", lambda p: values.get(p, p[1] - 20.0)
     )
     with pytest.raises(ValueError, match="missing"):
         tn.unstable_rests()
 
 
-def test_the_quick_run_agrees_with_the_page(tn, native, tmp_path):
+def test_the_quick_run_agrees_with_the_page(tn, tmp_path):
     tn.main(["--quick", "--workers", "1", "--out-dir", str(tmp_path)])
     record = json.loads((tmp_path / "text_numbers.json").read_text())
     assert all(x["same"] for x in record["two_parameters"])
@@ -351,7 +351,7 @@ def test_train_length_reads_the_100_hz_sine(tn, monkeypatch):
     ],
 )
 def test_a_second_train_that_falls_fails_the_run(
-    tn, native, tmp_path, monkeypatch, moved, expected
+    tn, tmp_path, monkeypatch, moved, expected
 ):
     falls = dict.fromkeys(
         [(0, n, f) for n in ("sine", "EPSG") for f in (150.0, 200.0)], 4.0
@@ -822,7 +822,7 @@ LIVE = (
         for n in LIVE
     ],
 )
-def test_the_stored_values_are_what_the_code_computes(tn, native, name):
+def test_the_stored_values_are_what_the_code_computes(tn, name):
     """So that a change to a section cannot leave the file behind."""
     _recompute(tn, name)
 
@@ -871,7 +871,7 @@ def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
     assert all(EXCEPTIONS[k].startswith(v) for k, v in excused.items())
 
 
-def test_a_doubled_tauw_reaches_the_numpy_and_the_native_gates(tn, native):
+def test_a_doubled_tauw_reaches_the_numpy_and_the_native_gates(tn):
     """The page's 260 Hz: tau_w x2, in exact mode and in the extension."""
     v = np.array([-70.0, -60.0, -40.0])
     plain = tn.constants.tauw(v)
@@ -1007,7 +1007,7 @@ def test_a_number_that_is_no_difference_has_no_allowance(tn):
 
 
 def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
-    tn, native, monkeypatch
+    tn, monkeypatch
 ):
     """The allowance on a difference is 0.1 points; 1% of what it is made of
     moves the difference by about a point, and the stored values catch it."""
@@ -1018,7 +1018,7 @@ def test_a_one_percent_error_in_a_compared_quantity_fails_the_recompute(
 
 
 @pytest.mark.slow
-def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn, native):
+def test_a_tau_w_off_by_5_percent_fails_the_resonance_text(tn):
     """With tau_w 5% off, 250 and 260 Hz (determined to 0.3 Hz) move out."""
     with tn.doubled_tauw(1.05), pytest.raises(AssertionError, match="stale"):
         _recompute(tn, "resonance_text")

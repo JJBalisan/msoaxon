@@ -1,7 +1,7 @@
 //! `initiation.find_spikes`: where each spike of a finished run starts
-//! (#28 port, PR 14a). The criterion is the Python module's docstring; this
-//! repeats its arithmetic operation for operation, so the times are
-//! Python's to the bit.
+//! (#28 port, PR 14a). The criterion is the Python module's docstring; the
+//! arithmetic is that of msoaxon 1.x's Python, operation for operation, as
+//! `tests/reference/sites.py` repeats it, so the times are the same bits.
 
 use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, SPACING, STAND_OUT};
 use crate::spline::Spline;
@@ -23,7 +23,7 @@ pub struct Sites<'a> {
     pub soma: Option<usize>,
 }
 
-/// `_spaced`: the samples for the splines, the first and each `SPACING`
+/// The samples for the splines, the first and each `SPACING`
 /// after the last one kept.
 fn spaced(t: &[f64]) -> Vec<usize> {
     let mut last = f64::NEG_INFINITY;
@@ -56,7 +56,7 @@ fn window(t: &[f64], lo: f64, hi: f64) -> std::ops::Range<usize> {
     a..b.max(a)
 }
 
-/// `_prominence`: how far the slope peak `top` between samples k and k + 1
+/// How far the slope peak `top` between samples k and k + 1
 /// stands out from the slopes around it.
 fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
     let top = top.max(slopes[k]).max(slopes[k + 1]);
@@ -69,7 +69,7 @@ fn prominence(slopes: &[f64], k: usize, top: f64) -> f64 {
     (top - left).min(top - right)
 }
 
-/// `_steepest`: the time and slope of a steep rise of v(t) in [lo, hi], read
+/// The time and slope of a steep rise of v(t) in [lo, hi], read
 /// from the spline through the samples there and `PAD` on each side. `last`
 /// is None for the steepest anywhere, and for the last peak the least a peak
 /// must stand out. `v` gives the voltage of a sample of `t`.
@@ -237,6 +237,48 @@ mod tests {
     fn steepest_last_needs_a_peak() {
         let (time, slope) = whole(&[0.0, 1.0, 3.0, 6.0], Some(0.0)); // climbing
         assert!(time.is_nan() && slope == f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn steepest_reads_a_rise_at_the_first_and_the_last_sample() {
+        // the parabola 2 t - t^2 / 4: slope 2 at the start, and falling
+        let v: Vec<f64> = (0..5)
+            .map(f64::from)
+            .map(|t| 2.0 * t - t * t / 4.0)
+            .collect();
+        let (time, slope) = whole(&v, None);
+        assert!(time.abs() < 1e-12 && (slope - 2.0).abs() < 1e-12);
+        // the parabola 1.5 t^2 - 0.5 t: slope 5.5 at the end
+        let (time, slope) = whole(&[0.0, 1.0, 5.0], None);
+        assert!((time - 2.0).abs() < 1e-12 && (slope - 5.5).abs() < 1e-11);
+    }
+
+    #[test]
+    fn steepest_last_skips_what_is_still_climbing() {
+        // a ramp and a rise at 1 ms
+        let t: Vec<f64> = (0..200).map(|i| 0.01 * f64::from(i)).collect();
+        let v = |i: usize| 100.0 / (1.0 + (-(t[i] - 1.0) / 0.02).exp()) + 300.0 * t[i];
+        let all = (f64::NEG_INFINITY, f64::INFINITY);
+        let (time, _) = steepest(&t, v, all.0, all.1, Some(0.0)).unwrap();
+        assert!((time - 1.0).abs() < 2e-3);
+        // steepening to the end, no peak inside
+        let ramp: Vec<f64> = t
+            .iter()
+            .scan(0.0, |sum, s| {
+                *sum += s;
+                Some(*sum)
+            })
+            .collect();
+        let (time, slope) = steepest(&t, |i| ramp[i], all.0, all.1, Some(0.0)).unwrap();
+        assert!(time.is_nan() && slope == f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn a_wiggle_on_top_of_an_upstroke_does_not_hide_it() {
+        // the slope's peak has two tops: only the higher one stands out
+        let slopes = [0.0, 4.0, 9.0, 10.0, 9.999, 9.9995, 5.0, 0.0];
+        assert_eq!(prominence(&slopes, 2, 10.0), 10.0);
+        assert!((prominence(&slopes, 4, 9.9995) - 5e-4).abs() < 1e-12);
     }
 
     #[test]

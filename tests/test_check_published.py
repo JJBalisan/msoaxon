@@ -152,15 +152,11 @@ def run(check, monkeypatch, tmp_path):
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
         total = {"mismatches": flips, "decisions": decisions}
         saved = saved | {"benchmark_search": {"total": total}}
-        saved_run = {
-            "mode": "native",
-            "effective": "native",
-            "result_sha256": "x",
-        }
-        monkeypatch.setattr(check, "read_provenance", lambda *_: saved_run)
+        monkeypatch.setattr(
+            check, "read_provenance", lambda *_: {"result_sha256": "x"}
+        )
         monkeypatch.setattr(check, "digest", lambda _: "x")
         monkeypatch.setattr(check, "COUNTS", reference)
-        monkeypatch.setattr(check._fast, "effective", lambda _: "native")
         monkeypatch.setattr(check, "load", lambda _: saved)
         monkeypatch.setattr(check, "counts", lambda _: counts or {})
         monkeypatch.setattr(check, "TABLES", tables)
@@ -367,12 +363,6 @@ def test_the_inflection_of_each_stimulus_is_checked(check, run, row, fault):
     assert run(tables, saved) == 1
 
 
-def test_it_refuses_to_run_without_native_mode(check, monkeypatch):
-    monkeypatch.setattr(check._fast, "effective", lambda _: "exact")
-    with pytest.raises(SystemExit, match="2"):
-        check.main([])
-
-
 def test_a_failed_script_fails_the_check(check, monkeypatch, tmp_path):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "bad.py").write_text("raise SystemExit(3)")
@@ -392,8 +382,6 @@ def save_run(check, out, name, **kw):
     result.write_text("{}", encoding="utf-8")
     found = {
         "result_sha256": check.digest(result),
-        "mode": "native",
-        "effective": "native",
         "commit": "c" * 40,
         "main": "d" * 40,
         "dirty": False,
@@ -406,42 +394,38 @@ def save_run(check, out, name, **kw):
     )
 
 
-def test_a_run_of_another_mode_is_refused(check, monkeypatch, tmp_path):
+def test_results_that_are_not_their_runs_are_refused(
+    check, monkeypatch, tmp_path
+):
     for name in check.SCRIPTS:
         save_run(check, tmp_path, name)
-    save_run(check, tmp_path, "resonance", effective="exact")
+    save_run(check, tmp_path, "resonance", result_sha256="0")
     reference = tmp_path / "counts.json"
     reference.write_text(json.dumps({"counts": {}}))
     saved = {"benchmark_search": {"total": {"mismatches": 0, "decisions": 1}}}
     monkeypatch.setattr(check, "COUNTS", reference)
-    monkeypatch.setattr(check._fast, "effective", lambda _: "native")
     monkeypatch.setattr(check, "load", lambda _: saved)
     monkeypatch.setattr(check, "counts", lambda _: {})
     monkeypatch.setattr(check, "TABLES", [])
     monkeypatch.setattr(check, "REPO", tmp_path)
     (tmp_path / "PYTHON.md").write_text("", encoding="utf-8")
     args = ["--reuse", "--out-dir", str(tmp_path)]
-    assert exits(check, args) == "not from native mode: resonance (exact)"
+    assert exits(check, args) == (
+        "not the runs their provenance describes: "
+        "resonance (result changed since its provenance)"
+    )
 
 
-def test_run_scripts_saves_the_mode_each_run_got(check, monkeypatch, tmp_path):
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "good.py").write_text("print('fine')")
-    monkeypatch.setattr(check, "REPO", tmp_path)
-    monkeypatch.setattr(check, "SCRIPTS", {"good": ["good.py"]})
-    monkeypatch.setattr(check._fast, "effective", lambda _: "exact")
-    assert check.run_scripts(tmp_path, ["good"]) == []
-    saved = check.read_provenance(tmp_path, "good")
-    assert (saved["mode"], saved["effective"]) == ("native", "exact")
-    assert check.wrong_modes(tmp_path, ["good"]) == ["good (exact)"]
-    assert check.wrong_modes(tmp_path, ["none"]) == [
-        "none (no provenance.json)"
-    ]
+def test_an_old_mode_in_the_environment_is_an_error(check, monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    with pytest.raises(ValueError, match="native is the only mode"):
+        check.main([])
 
 
 def test_a_run_saved_without_a_digest_is_not_trusted(check, tmp_path):
+    assert check.unvouched(tmp_path, ["none"]) == ["none (no provenance.json)"]
     save_run(check, tmp_path, "event_protocols", result_sha256=None)
-    assert check.wrong_modes(tmp_path, ["event_protocols"]) == [
+    assert check.unvouched(tmp_path, ["event_protocols"]) == [
         "event_protocols (result changed since its provenance)"
     ]
 
@@ -460,11 +444,8 @@ def test_the_counts_are_read_from_what_the_scripts_save(
         for name in check.COUNTED
     }
     monkeypatch.setattr(check, "SCRIPTS", runs)
-    # as check_published.py's __main__: what it records is this process's
-    # mode, and some CI jobs set MSOAXON_MODE=exact
-    monkeypatch.delenv("MSOAXON_MODE", raising=False)
     assert check.run_scripts(tmp_path, runs) == []
-    assert check.wrong_modes(tmp_path, runs) == []
+    assert check.unvouched(tmp_path, runs) == []
     now = check.counts(check.load(tmp_path, runs))
     saved = json.loads(check.COUNTS.read_text(encoding="utf-8"))["counts"]
     assert set(now) <= set(saved)
@@ -500,11 +481,10 @@ def test_run_scripts_saves_the_digest_of_the_result(
     )
     monkeypatch.setattr(check, "REPO", tmp_path)
     monkeypatch.setattr(check, "SCRIPTS", {"good": ["good.py"]})
-    monkeypatch.setattr(check._fast, "effective", lambda _: "native")
     assert check.run_scripts(tmp_path, ["good"]) == []
-    assert check.wrong_modes(tmp_path, ["good"]) == []
+    assert check.unvouched(tmp_path, ["good"]) == []
     (tmp_path / "good" / "good.json").write_text('{"again": 1}')
-    assert check.wrong_modes(tmp_path, ["good"]) == [
+    assert check.unvouched(tmp_path, ["good"]) == [
         "good (result changed since its provenance)"
     ]
 

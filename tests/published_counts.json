@@ -1,7 +1,7 @@
 {
 "provenance": {
  "mode": "exact",
- "origin": "recorded once from exact mode, by scripts/check_published.py --record-counts (#318). That mode goes in msoaxon 2.0.0 (#321), and the option went with it: these counts stay as they are",
+ "origin": "recorded once from exact mode, by scripts/check_published.py --record-counts (#318). msoaxon 2.0.0 has no such mode (#321), and the option went with it: these counts stay as they are",
  "runs": {
   "jing_deprivation": {
    "effective": "exact",

@@ -459,13 +459,8 @@ def test_somatic_step_is_unchanged_without_events():
     assert somatic.fires("two", 4000.0) and not somatic.fires("two", 3000.0)
 
 
-@pytest.mark.parametrize(
-    "mode",
-    ["native", pytest.param("exact", marks=pytest.mark.exact_equivalence)],
-)
-def test_a_trial_without_a_release_does_not_spike(mode, monkeypatch):
+def test_a_trial_without_a_release_does_not_spike():
     """It used to stop the whole run with "at least one Event" (#301)."""
-    monkeypatch.setenv("MSOAXON_MODE", mode)
     kw = {"n": 2, "release_p": 0.45, "n_trials": 50, "workers": 1}
     rng = np.random.default_rng(0)
     trials = [

@@ -10,8 +10,8 @@ import pytest
 from msoaxon import (
     _bisect,
     _dispatch,
-    _fast,
     coincidence,
+    constants,
     multi,
     somatic,
     synaptic,
@@ -176,17 +176,38 @@ def test_height_key_follows_the_configuration_not_the_object():
     assert len({a, *others}) == len(others) + 1
 
 
-@pytest.mark.old_modes
-@pytest.mark.parametrize("model", ["two", "multi"])
-def test_height_key_follows_the_effective_mode(model, monkeypatch):
-    tau = (0.1, 0.18)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    exact = coincidence._height_key(model, 3, -68.0, tau, {})
-    assert exact == coincidence._height_key(
-        model, 3, -68.0, tau, {"mode": "exact"}
-    )
-    monkeypatch.delenv(_fast.MODE_ENV)
-    assert exact != coincidence._height_key(model, 3, -68.0, tau, {})
+@pytest.mark.parametrize(
+    ("module", "name", "value"),
+    [(multi, "V_NA", 74.0), (constants, "_P_TEMP", 0.5)],
+)
+def test_height_key_follows_the_constants_of_the_modules(
+    monkeypatch, module, name, value
+):
+    def key():
+        return coincidence._height_key("multi", 3, -68.0, (0.1, 0.18), {})
+
+    before = key()
+    assert key() == before
+    monkeypatch.setattr(module, name, value)
+    assert key() != before
+
+
+def test_a_height_measured_during_a_change_is_not_stored(monkeypatch):
+    # as another thread's change after the key was made
+    monkeypatch.setattr(coincidence, "_HEIGHTS", {})
+    want = coincidence.spike_height("two")
+    coincidence._HEIGHTS.clear()
+    real = coincidence.threshold
+
+    def then_change(*args, **kw):
+        m.setattr(constants, "_P_TEMP", constants._P_TEMP * 1.5)
+        return real(*args, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(coincidence, "threshold", then_change)
+        assert coincidence.spike_height("two") != want
+    assert not coincidence._HEIGHTS
+    assert coincidence.spike_height("two") == want
 
 
 def test_height_key_rejects_settings_it_cannot_name():
@@ -259,16 +280,18 @@ RUNS = {
 def test_search_run_counts_at_both_criteria(monkeypatch, config):
     v0 = -68.0 if config == "two" else two.GOLDWYN_2019["v0"]
     kw = GOLDWYN_KW if config == "goldwyn" else {}
-    # the same search from Python, where its runs can be counted: the crate
-    # makes the same probes (test_searches.py)
-    monkeypatch.delattr(_fast.Native, "search")
     counts = []
     run_model = _dispatch.run_model
 
     def counted(*args, **kwargs):
-        # the cell's one check before a search (#280) is no run
-        counts[-1] += kwargs.get("_decide") != "search"
-        return run_model(*args, **kwargs)
+        out = run_model(*args, **kwargs)
+        if kwargs.get("_decide") == "search":
+            # The cell's one check before a search (#280) is no run. None:
+            # search from Python, where the runs can be counted (the crate
+            # makes the same probes, test_searches.py).
+            return None
+        counts[-1] += 1
+        return out
 
     monkeypatch.setattr(_dispatch, "run_model", counted)
 

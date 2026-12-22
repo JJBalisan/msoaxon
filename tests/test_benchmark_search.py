@@ -160,20 +160,7 @@ def _source(delay, amp):  # no PairSource: such a search stays in Python
     return synaptic.PairSource()(delay, amp)
 
 
-@pytest.mark.parametrize(
-    ("kw", "checks"),
-    [
-        ({"events": _source}, 0),  # its first run checks the cell
-        # in the old modes a call of its own did, which returned None: no run
-        *(
-            pytest.param(
-                {"model_kw": {"mode": mode}}, 1, marks=pytest.mark.old_modes
-            )
-            for mode in ("exact",)
-        ),
-    ],
-)
-def test_a_search_from_python_is_counted_by_its_probes(kw, checks, monkeypatch):
+def test_a_search_from_python_is_counted_by_its_probes(monkeypatch):
     run_model, calls = inspect.unwrap(_dispatch.run_model), []
 
     def seen(*args, **kw):
@@ -185,7 +172,7 @@ def test_a_search_from_python_is_counted_by_its_probes(kw, checks, monkeypatch):
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     _load_benchmark().instrument(stats, False)
-    coincidence.threshold("two", 0.1, **kw)
-    assert calls.count("search") == checks
-    assert stats["runs"] == len(calls) - checks > 1
+    coincidence.threshold("two", 0.1, events=_source)
+    assert "search" not in calls  # its first run checks the cell
+    assert stats["runs"] == len(calls) > 1
     assert stats["sim_ms"] > 0

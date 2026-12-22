@@ -5,9 +5,9 @@
 //! [`MultiRhs::eval`], asks [`tree_jac_sparsity`] for the Jacobian pattern
 //! and [`MultiRhs::jacobian`] for its values.
 //!
-//! A port of `msoaxon.multi._rhs` (with `external_current`,
-//! `bilateral_current`, `events_current`, `axial_current` and the gating
-//! functions of `msoaxon.constants`). The Python code is the reference. Every expression
+//! A port of the numpy equations of msoaxon 1.x, which `tests/reference`
+//! repeats and the tests hold it to (the gating functions are also in
+//! `msoaxon.constants`). Every expression
 //! keeps numpy's floating-point evaluation order, operation for operation, so
 //! that on a platform where numpy and Rust call the same libm the result is
 //! bit-identical. Two details matter:
@@ -19,9 +19,8 @@
 //! This file has no model number of its own: the reversal potentials and the
 //! gating kinetics' constants come from the caller (see `Gating`; Python
 //! passes them from `_fast._gating()`), so a change to `multi.py` or
-//! `constants.py` reaches both implementations. What stays here is
-//! structure: the exponents (`m**4`), the `1.0`s and the unit conversions of
-//! `_rhs`.
+//! `constants.py` reaches it. What stays here is structure: the exponents
+//! (`m**4`), the `1.0`s and the unit conversions.
 
 use crate::consts::RAMP_RISE;
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
@@ -416,7 +415,7 @@ pub(crate) fn line(slope: f64, dx: f64, y: f64) -> f64 {
 
 /// The "Events" stimulus as both models hold it: one EPSG-shaped
 /// conductance per event, each at its own compartment and voltage
-/// (`multi.events_current`, `synaptic.event_currents`).
+/// (`synaptic.event_currents`).
 #[derive(Clone, Debug)]
 pub(crate) struct EventInputs {
     /// The run's `I`.
@@ -622,7 +621,7 @@ impl Stim {
         Ok(())
     }
 
-    /// Adds the input current density to `total`, as `_rhs` does.
+    /// Adds the input current density to `total`.
     ///
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
     /// the soma.
@@ -1297,14 +1296,14 @@ impl MultiRhs {
             total[i] = ina + ikht + iklt + ih + ilk;
         }
         if let Some(g_m) = &self.g_m {
-            // multi._rhs's total + g_m * u * (V - V_K), after the sum
+            // numpy's total + g_m * u * (V - V_K), after the sum
             for i in 0..n {
                 total[i] += g_m[i] * u[i] * (v[i] - c.v_k);
             }
         }
         self.stim.add_to(t, v, &self.sa, &mut total);
 
-        // axial_current: np.subtract.at, then np.add.at, both in edge order
+        // the axial current: np.subtract.at, then np.add.at, both in edge order
         // (for the chain this is msoAxon.m's I[:-1] -= flow; I[1:] += flow)
         let mut axial = vec![0.0f64; n];
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {

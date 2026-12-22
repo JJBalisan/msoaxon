@@ -21,8 +21,7 @@ Each table is one of the repo's own scripts, run here as a subprocess:
 - random_sweep: scripts/random_sweep.py, 400 random runs against the
   reference in tests/ (#28).
 
-The scripts run without MSOAXON_MODE, so in native mode, whatever the caller
-has set. The exit status is 1 if any table failed.
+The exit status is 1 if any table failed.
 
 For each table it writes <out-dir>/<name>.txt (the script's output) and an
 entry in <out-dir>/provenance.json: the commit, its tree hash (which a
@@ -86,7 +85,6 @@ def run_one(
     log_path = out / f"{name}.txt"
     script = REPO / TABLES[name]  # an absolute entry stays as it is
     cmd = [sys.executable, str(script), "--out-dir", str(sub), *extra]
-    env = {k: v for k, v in os.environ.items() if k != "MSOAXON_MODE"}
     started = datetime.datetime.now(datetime.UTC)
     t0 = time.perf_counter()
     with open(log_path, "w") as log:
@@ -94,7 +92,6 @@ def run_one(
         status = subprocess.run(  # noqa: S603
             cmd,
             cwd=REPO,
-            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
             check=False,

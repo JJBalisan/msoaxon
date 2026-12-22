@@ -10,7 +10,6 @@ against noisy trials. Threshold curves are drawn on a 50 us grid.
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
-import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -410,6 +409,4 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

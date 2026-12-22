@@ -123,8 +123,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts (None or the warning's message), by
-# (Membrane.key, morph_key), oldest dropped first, each after the
-# _fast.backend and the _contents of the membrane it was reached for
+# (Membrane.key, morph_key), oldest dropped first, each after
+# the _contents of the membrane it was reached for
 _STABILITY: dict[tuple[Any, ...], tuple[tuple[Any, ...], str | None]] = {}
 _STABILITY_SIZE = 64
 
@@ -296,8 +296,8 @@ class Morphology:
             parent[k] -> child[k].
         child: See parent.
         g_ax: Conductance of each axial edge [S].
-        chain: True if the edges are exactly 0-1-2-..., so axial_current
-            can use msoAxon.m's own float order.
+        chain: True if the edges are exactly 0-1-2-..., as in
+            msoAxon.m.
         jac: Sparsity pattern of the 7n x 7n Jacobian for the BDF
             solver.
         labels: A name per compartment ("soma", "AIS", "node", "lateral
@@ -477,8 +477,8 @@ def _contents(
 
     Args:
         bundle: The Morphology or Membrane.
-        jac: Include Morphology.jac, which scipy's BDF and rest_jacobian
-            read, and native runs don't.
+        jac: Include Morphology.jac, which rest_jacobian reads and
+            runs don't.
 
     Returns:
         The other values and the arrays' types and shapes, then all the
@@ -971,212 +971,6 @@ def with_axon(
         else _tree_jac_sparsity(n, parent, child),
         labels=labels,
     )
-
-
-def axial_current(V: np.ndarray, morph: Morphology = LUMPED) -> np.ndarray:
-    """Returns the axial current density, sign convention as in msoAxon.m.
-
-    Args:
-        V: Voltage per compartment [mV].
-        morph: The morphology.
-
-    Returns:
-        The axial current density per compartment [pA/um^2].
-    """
-    if morph.chain:  # msoAxon.m's own float order
-        flow = morph.g_ax * (V[:-1] - V[1:])  # from i to i+1 [mA]
-        I = np.zeros_like(V)
-        I[:-1] -= flow
-        I[1:] += flow
-        return -I * 1e9 / morph.sa
-    flow = morph.g_ax * (V[morph.parent] - V[morph.child])
-    I = np.zeros_like(V)
-    np.subtract.at(I, morph.parent, flow)  # the soma is a parent three times
-    np.add.at(I, morph.child, flow)
-    return -I * 1e9 / morph.sa
-
-
-# external_current and two.applied_current look like duplicates but each copies
-# its own MATLAB file (msoAxon.m / TwoCptODE.m), and they differ on purpose.
-# Merging them would change results. The differences:
-#
-#                 multi (this file)              two (applied_current)
-#   units, sign   density [pA/um^2], negative    current [pA], positive
-#                 depolarises (enters dV with    depolarises
-#                 a minus)
-#   where         compartment input_node (but    soma if input_node == 1,
-#                 step always into the soma)     else axon
-#   area          the soma's for every stimulus  -
-#                 but EPSG/EPSGpair, even at
-#                 another node
-#   window        start < t <= stop (step,       start <= t < stop (step);
-#                 sine, Synaptic*, EPSG)         start <= t <= stop (sine,
-#                                                Synaptic*)
-#   ramp          start <= t <= stop, and only   start <= t <= stop
-#                 while 5 < t <= stop + 5
-#                 (hardcoded 5); /1000 then
-#                 *1e3 round trip
-#   ramp2         rises from start               rises from t = 5 (hardcoded)
-#   EPSG          cut off at stop                never cut off
-#   EPSG, pair    driving force at the input     driving force at the soma,
-#                 node                           even with axonal input
-#   Synaptic*     driving force at the input     driving force at the soma
-#                 node (fixed in PR #103; the
-#                 area is still the soma's)
-#   SynapticPair  -                              second input zeroed once
-#                                                t + diff >= t_end
-
-
-# One return per stimulus, in msoAxon.m's if/elseif order, so each branch
-# can be checked against the table above.
-def external_current(  # noqa: PLR0911, PLR0912
-    t: float,
-    V: np.ndarray,
-    stim_type: str,
-    s: _common.Stimulus,
-    input_node: int,
-    sa: np.ndarray = C.SA,
-) -> tuple[int, float]:
-    """Returns the input current density as (0-based compartment, value).
-
-    Only one compartment ever receives input. Negative is depolarising
-    (it enters dV with a minus). "none" means no stimulus. See the table
-    above for how this differs from two.applied_current.
-
-    Args:
-        t: Time [ms].
-        V: Voltage per compartment [mV].
-        stim_type: The stimulus name, or "none".
-        s: The stimulus settings (_common.stimulus).
-        input_node: Where the stimulus enters, 1-indexed (step always
-            enters the soma).
-        sa: Membrane area per compartment [um^2].
-
-    Returns:
-        (k, current density [pA/um^2]); (0, 0.0) when the stimulus is
-        off.
-    """
-    k = input_node - 1
-    if stim_type == "ramp":
-        # slope, t_top and t_end_local are derived once, in _common.stimulus
-        # (msoAxon.m rebinds tEnd to t_end_local here)
-        I0 = (
-            float(s.start <= t <= s.t_top)
-            * s.I
-            * (t - s.start)
-            * s.slope
-            / 1000
-        )
-        if _solve.RAMP_RISE < t <= s.t_end_local:  # hardcoded 5 originally
-            return k, -I0 * 1e3 / sa[0]
-    elif stim_type == "ramp2":
-        I0 = min(
-            float(t >= s.start) * s.I * (t - s.start) * s.slope / 1000,
-            s.I / 1000,
-        )
-        return k, -I0 * 1e3 / sa[0]
-    elif stim_type == "step":
-        if s.start < t <= s.stop:
-            return 0, -s.I / sa[0]  # always the soma, regardless of input_node
-    elif stim_type == "sine":
-        wave = np.sin(s.two_pi_f * (t - s.start) / 1000)
-        if s.start < t <= s.stop:
-            return k, -(s.I * wave * (wave > 0)) / sa[0]
-    elif stim_type == "Synaptic":
-        if s.start < t <= s.stop:
-            g = synaptic.interp_g(s.t_syn, s.g_syn, t)
-            return k, g * (V[k] - s.VsynE) / sa[0]
-    elif stim_type == "SynapticPair":
-        if s.start < t <= s.stop:
-            g = synaptic.interp_g(s.t_syn, s.g_syn, t) + synaptic.interp_g(
-                s.t_syn, s.g_syn, t + s.diff
-            )
-            return k, g * (V[k] - s.VsynE) / sa[0]
-    elif stim_type == "EPSG":
-        te = t - s.start
-        if s.start < t <= s.stop:
-            return k, s.I * (0 - V[k]) * float(te >= 0) * synaptic.epsg_unitary(
-                te, s.epsg_tau
-            ) / -sa[k]
-    elif stim_type == "EPSGpair":
-        te = t - s.start
-        td = s.stop - s.start
-        wave = float(te >= 0) * synaptic.epsg_unitary(
-            te, s.epsg_tau, s.inv_peak
-        ) + float(te >= td) * synaptic.epsg_unitary(
-            te - td, s.epsg_tau, s.inv_peak
-        )
-        return k, s.I * (0 - V[k]) * wave / -sa[k]
-    return 0, 0.0
-
-
-def bilateral_current(
-    t: float,
-    V: np.ndarray,
-    s: _common.Stimulus,
-    a: int,
-    b: int,
-    sa: np.ndarray,
-) -> tuple[tuple[int, float], tuple[int, float]]:
-    """Returns the EPSGbilateral input currents.
-
-    The first EPSG is at compartment a (0-based) at s.start, the second
-    at b at s.stop.
-
-    Args:
-        t: Time [ms].
-        V: Voltage per compartment [mV].
-        s: The stimulus settings (_common.stimulus).
-        a: The first input's compartment, 0-based.
-        b: The second input's compartment, 0-based.
-        sa: Membrane area per compartment [um^2].
-
-    Returns:
-        ((a, density), (b, density)), densities in pA/um^2.
-    """
-    te = t - s.start
-    td = s.stop - s.start
-    ia = (
-        s.I
-        * (0 - V[a])
-        * float(te >= 0)
-        * synaptic.epsg_unitary(te, s.epsg_tau, s.inv_peak)
-        / -sa[a]
-    )
-    ib = (
-        s.I
-        * (0 - V[b])
-        * float(te >= td)
-        * synaptic.epsg_unitary(te - td, s.epsg_tau, s.inv_peak)
-        / -sa[b]
-    )
-    return (a, ia), (b, ib)
-
-
-def events_current(
-    t: float, V: np.ndarray, s: _common.Stimulus, sa: np.ndarray
-) -> np.ndarray:
-    """Returns the "Events" input current density per compartment.
-
-    Each event's current (synaptic.event_currents, with the driving
-    force at its own compartment, as EPSG and EPSGpair have it) divided
-    by its compartment's area, summed per compartment; negative
-    depolarises, as external_current's values do.
-
-    Args:
-        t: Time [ms].
-        V: Voltage per compartment [mV].
-        s: The stimulus settings (_common.stimulus), with s.events.
-        sa: Membrane area per compartment [um^2].
-
-    Returns:
-        The densities [pA/um^2], one per compartment (0.0 where no event
-        enters).
-    """
-    ev = s.events
-    k = ev["k"]
-    i = synaptic.event_currents(t, V[k], ev, s.I)
-    return np.bincount(k, weights=-i / sa[k], minlength=len(sa))
 
 
 def _held(morph: Morphology, setting: str) -> Applied:
@@ -2057,8 +1851,8 @@ def _solve_rest(
 
     The unknowns are the soma's leak reversal and every other
     compartment's V; the soma's V stays at V[0] (v0) and the gates
-    follow V at steady state, so the zero of _dv is a steady state of
-    _rhs with the soma at v0 exactly.
+    follow V at steady state, so the zero of dV/dt is a steady state
+    of the model with the soma at v0 exactly.
 
     Args:
         V: The rest each compartment was balanced to [mV]; V[0] is v0.
@@ -2107,10 +1901,7 @@ def _solve_rest(
     def residual(u: np.ndarray) -> np.ndarray:
         """Returns dV/dt at the state the unknowns u describe."""
         x, mem = unpack(u)
-        rhs = _fast.quiet(mem, morph)
-        if rhs is None:
-            return _dv(0.0, x, "none", None, 1, mem, morph)
-        return rhs(x)[: morph.n]
+        return _fast.quiet(mem, morph)(x)[: morph.n]
 
     sol = optimize.root(
         residual,
@@ -2119,27 +1910,13 @@ def _solve_rest(
         options={"xtol": 1e-14},
     )
     x, mem = unpack(sol.x)
-    worst = np.abs(_quiet_rhs(mem, morph)(x)).max()
+    worst = np.abs(_fast.quiet(mem, morph)(x)).max()
     if not worst <= _REST_RESIDUAL:
         raise RuntimeError(
             f"no steady state for a rebalanced rest at v0={v0} mV "
             f"({sol.message}; largest derivative {worst:.3g})"
         )
     return x[: morph.n], mem.vlk
-
-
-def _quiet_rhs(
-    mem: Membrane | types.SimpleNamespace, morph: Morphology
-) -> Callable[[np.ndarray], np.ndarray]:
-    """Returns f(x) -> dx/dt with no input and every gate evolving.
-
-    The crate's where runs use it, else _rhs.
-    """
-    rhs = _fast.quiet(mem, morph)
-    if rhs is not None:
-        return rhs
-    active = (True,) * 6
-    return lambda x: _rhs(0.0, x, "none", None, 1, active, mem, morph)
 
 
 def _column_groups(pattern: sparse.csc_matrix) -> list[np.ndarray]:
@@ -2183,7 +1960,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     """
     morph = mem.morph
     x = initial_state(morph, mem, mem.key[0])
-    rhs = _quiet_rhs(mem, morph)
+    rhs = _fast.quiet(mem, morph)
     pattern = sparse.csc_matrix(jac_sparsity(morph, mem))
     J = np.zeros((x.size, x.size))
     for cols in _column_groups(pattern):
@@ -2202,9 +1979,8 @@ def _unstable_rest(mem: Membrane) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
     The verdict is cached by the membrane's settings (key and morph_key),
-    for one state of its contents and one right-hand side (the crate's or
-    numpy's, _fast.backend) at a time, so rebuilding a membrane skips the
-    eigenvalue problem; an unstable rest still warns every time.
+    for one state of its contents at a time, so rebuilding a membrane skips
+    the eigenvalue problem; an unstable rest still warns every time.
 
     Args:
         mem: A membrane as membrane() built it, with the key it gave.
@@ -2213,7 +1989,7 @@ def _unstable_rest(mem: Membrane) -> str | None:
     if not rebalanced:
         return None
     key = mem.key, mem.morph_key
-    contents = (_fast.backend(), *_contents(mem, jac=True))
+    contents = _contents(mem, jac=True)
     hit = _STABILITY.get(key)
     if hit is None or hit[0] != contents:
         hit = contents, _instability(mem, v0, axon_rest)
@@ -2250,148 +2026,6 @@ def _instability(mem: Membrane, v0: float, axon_rest: float) -> str | None:
     )
 
 
-def _dv(
-    t: float,
-    x: np.ndarray,
-    stim_type: str,
-    s: _common.Stimulus,
-    input_node: int,
-    mem: Membrane,
-    morph: Morphology = LUMPED,
-    input_node2: int | None = None,
-) -> np.ndarray:
-    """Computes the voltage derivatives alone: _rhs's first n entries.
-
-    For the settled stop, which needs only these: it skips the gates'
-    derivatives, most of _rhs's exp calls. A copy of _rhs's voltage
-    block in the same float order rather than a helper _rhs calls, which
-    would cost every right-hand side call about a microsecond;
-    tests/test_settled.py checks the two agree bit for bit, so keep them
-    in step. Which gates evolve doesn't matter here: the currents use
-    every gate's value.
-
-    Returns:
-        dV/dt per compartment [mV/ms].
-    """
-    blocks = x.reshape(mem.blocks, morph.n)
-    V, m, h, p, w, z, a = blocks[:7]
-    INa = C.na_open(m, h, mem.g_na) * (V - V_NA)
-    IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
-    IKLT = mem.g_klt * w**4 * z * (V - V_K)
-    if mem.fits.two_gate is not None:
-        a = C.h_open(a, blocks[-1], mem.fits.two_gate.fast_share)
-    Ih = morph.g_h * a * (V - _v_h(mem.fits))
-    Ilk = morph.g_lk * (V - mem.vlk)
-    total = INa + IKHT + IKLT + Ih + Ilk
-    if mem.g_m is not None:  # the M current (#85), last
-        total = total + mem.g_m * blocks[7] * (V - V_K)
-    if stim_type == "EPSGbilateral":
-        for k, iext in bilateral_current(
-            t, V, s, input_node - 1, input_node2 - 1, morph.sa
-        ):
-            total[k] += iext
-    elif stim_type == "Events":
-        total += events_current(t, V, s, morph.sa)
-    else:
-        k, iext = external_current(t, V, stim_type, s, input_node, morph.sa)
-        total[k] += iext
-    return -(total + axial_current(V, morph)) / morph.cap
-
-
-def _rhs(
-    t: float,
-    x: np.ndarray,
-    stim_type: str,
-    s: _common.Stimulus,
-    input_node: int,
-    active: tuple[bool, ...],
-    mem: Membrane,
-    morph: Morphology = LUMPED,
-    input_node2: int | None = None,
-) -> np.ndarray:
-    """Computes the right-hand side.
-
-    Arithmetic keeps msoAxon.m's expressions and their order, so the
-    golden traces stay stable; the speed comes from writing into one
-    output array and skipping gates that are switched off.
-    """
-    n = morph.n
-    blocks = x.reshape(mem.blocks, n)
-    V, m, h, p, w, z, a = blocks[:7]
-    out = np.empty_like(x)
-    d = out.reshape(mem.blocks, n)
-
-    INa = C.na_open(m, h, mem.g_na) * (V - V_NA)
-    IKHT = morph.g_kht * C.p_open(p, mem.fits.kht_power) * (V - V_K)
-    IKLT = mem.g_klt * w**4 * z * (V - V_K)
-    # linear in activation, as in RM03 (no power given in Lehnert or Baumann)
-    two_gate = mem.fits.two_gate
-    if two_gate is None:
-        Ih = morph.g_h * a * (V - _v_h(mem.fits))
-    else:  # the slow gate b is the last block (#248)
-        a_open = C.h_open(a, blocks[-1], two_gate.fast_share)
-        Ih = morph.g_h * a_open * (V - _v_h(mem.fits))
-    Ilk = morph.g_lk * (
-        V - mem.vlk
-    )  # leak reversal = resting potential by default
-
-    total = INa + IKHT + IKLT + Ih + Ilk
-    if mem.g_m is not None:
-        # M-type K (#85), linear in u as km.mod; added last, so a membrane
-        # without it keeps every bit
-        total = total + mem.g_m * blocks[7] * (V - V_K)
-    if stim_type == "EPSGbilateral":
-        for k, iext in bilateral_current(
-            t, V, s, input_node - 1, input_node2 - 1, morph.sa
-        ):
-            total[k] += iext
-    elif stim_type == "Events":
-        total += events_current(t, V, s, morph.sa)
-    else:
-        k, iext = external_current(t, V, stim_type, s, input_node, morph.sa)
-        total[k] += iext  # the other compartments would add an exact 0.0
-    d[0] = -(total + axial_current(V, morph)) / morph.cap
-
-    act_m, act_h, act_p, act_w, act_z, act_a = active
-    # sources for each time constant are in constants.py
-    q = mem.rate  # the Q10 factor; 1.0 leaves every bit as it was
-    d[1] = (
-        (C.minf(V, mem.na_act_vhalf, mem.na_act_k) - m) / C.taum(V, q)
-        if act_m
-        else 0.0
-    )
-    d[2] = (
-        (C.hinf(V, mem.na_vhalf) - h) / C.tauh(V, q) if act_h else 0.0
-    )  # per-compartment midpoint
-    fits = mem.fits
-    d[3] = (
-        (C.pinf(V, fits.kht_vhalf, fits.kht_k) - p) / C.taup(V, q, fits.kht_tau)
-        if act_p
-        else 0.0
-    )
-    d[4] = (C.winf(V) - w) / C.tauw(V, q) if act_w else 0.0
-    d[5] = (C.zinf(V) - z) / C.tauz(V, q) if act_z else 0.0
-    if two_gate is not None:
-        if act_a:
-            a_inf = _ainf(V, mem.ih_vhalf, fits)
-            d[6] = (a_inf - a) / C.tau_ih(V, mem.ih_rate, two_gate.fast)
-            d[-1] = (a_inf - blocks[-1]) / C.tau_ih(
-                V, mem.ih_rate, two_gate.slow
-            )
-        else:
-            d[6] = d[-1] = 0.0
-    else:
-        d[6] = (
-            (_ainf(V, mem.ih_vhalf, fits) - a)
-            / C.taua(V, mem.ih_rate, fits.ih_tau)
-            if act_a
-            else 0.0
-        )
-    if mem.g_m is not None:  # u moves with KLT's w
-        d[7] = (C.uinf(V) - blocks[7]) / C.tauu(V, q) if act_w else 0.0
-    return out
-
-
 def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     """Returns mso_axon's initial state: V, then the six gates.
 
@@ -2424,6 +2058,7 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     return np.concatenate([np.full(n, float(v0)), *mem.y0_gates])
 
 
+@_checks.no_mode
 def mso_axon(
     stim_type: str,
     start: float,
@@ -2441,11 +2076,10 @@ def mso_axon(
     morph: Morphology | None = None,
     input_node2: int | None = None,
     stop_when_settled: bool = False,
-    mode: str | None = None,
     *,
     tol: float | None = None,
     _decide: bool | str = False,
-) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
+) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """Runs the multi-compartment model.
 
     Compartments are 1-indexed and times in ms, as in msoAxon.m.
@@ -2502,19 +2136,13 @@ def mso_axon(
         stop_when_settled: With stop_on_spike, also stop once the input
             is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
-        mode: "exact" runs the numpy right-hand side (_rhs, the
-            reference) under scipy's BDF; "native" runs its Rust port
-            and integrates in Rust (msoaxon-core, diffsol's BDF),
-            agreeing with the reference within the solver tolerance.
-            None (default): the MSOAXON_MODE environment variable if
-            set, else "native". See _fast.
         tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
-            computed in Rust in native mode. Needs stop_on_spike.
-            "search": in native mode, a _solve.Search over this run's
-            amplitude, for coincidence.threshold; else None.
+            computed in Rust. Needs stop_on_spike. "search": a
+            _solve.Search over this run's amplitude, for
+            coincidence.threshold.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for
@@ -2525,7 +2153,7 @@ def mso_axon(
         ValueError: For unknown names, out-of-range compartments, a
             ramp with stop <= start, an input_node2 that is missing or
             that the stimulus does not use, a mem built for another
-            morphology, an unknown mode, a t_end, max_step or tol that is
+            morphology, a t_end, max_step or tol that is
             not > 0, an infinite t_end or tol, a compartment that is not
             a whole number, or a value the stimulus uses that is not
             finite (stop may be inf, except for a ramp: the input then
@@ -2593,7 +2221,6 @@ def mso_axon(
             "mem was built for a different morphology; pass morph= to "
             "membrane(), and mem alone or with morph=mem.morph here"
         )
-    n = morph.n
     y0 = initial_state(morph, mem, v0)
     cuts = _solve.breakpoints(
         stim_type,
@@ -2602,29 +2229,13 @@ def mso_axon(
         t_end,
         onsets=() if s.events is None else s.events["t"],
     )
-    mode = _fast.effective(mode)
-    if mode == "native":
-        build = _fast.build_native
-        rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
-        quiet_rhs = build("none", s, input_node, active, mem, morph)
-        # the settled check slices the Rust RHS: at about 3.5 us a call it
-        # costs under 2% of a ramp search, so a dV-only port would not pay
-        dv = lambda t, x: rhs(t, x)[:n]  # noqa: E731
-    else:
-        rhs = lambda t, x: _rhs(  # noqa: E731
-            t, x, stim_type, s, input_node, active, mem, morph, input_node2
-        )
-        quiet_rhs = lambda t, x: _rhs(  # noqa: E731
-            t, x, "none", s, input_node, active, mem, morph
-        )
-        dv = lambda t, x: _dv(  # noqa: E731
-            t, x, stim_type, s, input_node, mem, morph, input_node2
-        )
+    build = _fast.build_native
+    rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
+    quiet_rhs = build("none", s, input_node, active, mem, morph)
     quiet = None
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at
-    # t == start are still stimulus-free. The mode is part of the key: the two
-    # right-hand sides need not agree in the last bits.
+    # t == start are still stimulus-free.
     # The contents tell a copy that kept its key apart (#294), morph's
     # within mem's.
     # (each of _decide="trials"'s runs decides for itself)
@@ -2632,8 +2243,7 @@ def mso_axon(
         quiet = (
             (
                 *("mso", model_type, float(v0), mem.key, morph.key),
-                _contents(mem, jac=mode != "native"),
-                mode,
+                _contents(mem, jac=False),
             ),
             quiet_rhs,
         )
@@ -2645,10 +2255,9 @@ def mso_axon(
         rtol=RTOL if tol is None else tol,
         atol=ATOL if tol is None else tol,
         max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
-        jac_sparsity=jac_sparsity(morph, mem),
         quiet=quiet,
         stop_event=_common._stops(
-            dv, node - 1, stop_on_spike, stop_when_settled, stim_type, s
+            node - 1, stop_on_spike, stop_when_settled, stim_type, s
         ),
         decide=_decide,
     )

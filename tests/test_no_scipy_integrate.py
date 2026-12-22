@@ -1,7 +1,7 @@
-"""No default code path imports scipy.integrate (#28, exit condition 4).
+"""No code path imports scipy.integrate (#28, exit condition 4).
 
-docs/design/rust-port.md, section 6. Only mode="exact" needs
-scipy's solver, and _solve._segment imports it when it first runs.
+docs/design/rust-port.md, section 6. Only the reference in tests/reference
+uses scipy's solver.
 
 Each check is a process of its own in which importing scipy.integrate fails,
 so an import that comes back is named in the traceback.
@@ -10,7 +10,6 @@ so an import that comes back is named in the traceback.
 import subprocess
 import sys
 
-import pytest
 import script_env
 
 IMPORTS = """
@@ -52,7 +51,6 @@ co.spike_probability(Two(), [0.0], 60.0, n_trials=4, workers=1)
 co.calibrated_gna2(60.0, Two())
 initiation.initiation_fractions(Multi(), t_end=30.0)
 threshold.halving_threshold("EPSGpair", 1, 3, 10.0, 300.0, workers=1)
-assert msoaxon._fast.effective(None) == "native"
 """
 
 
@@ -61,7 +59,7 @@ def run(code: str) -> subprocess.CompletedProcess[str]:
         [sys.executable, "-c", code],
         capture_output=True,
         text=True,
-        env=script_env.script_env(),  # no MSOAXON_MODE: the default mode
+        env=script_env.script_env(),
         check=False,
     )
 
@@ -80,12 +78,3 @@ def test_the_check_sees_the_import():
     r = run(IMPORTS + "from scipy.integrate import solve_ivp")
     assert r.returncode != 0
     assert "scipy.integrate" in r.stderr
-
-
-@pytest.mark.old_modes
-def test_the_check_sees_the_import_of_exact_mode():
-    """The same process fails in exact mode, at the solver's import."""
-    args = '"step", 5, 10, 100, 3, "active-full", 12, -68, 1, mode="exact"'
-    r = run(IMPORTS + f"msoaxon.two_cpt({args})")
-    assert r.returncode != 0
-    assert "_segment" in r.stderr and "scipy.integrate" in r.stderr

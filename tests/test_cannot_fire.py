@@ -1,7 +1,7 @@
 """Cells that cannot fire, driven up to the searches' ceiling (#339).
 
 A search on such a cell ends at 1 uA, where the voltage is thousands of mV
-and the exps in the gates' time constants overflow. Native mode's Jacobian
+and the exps in the gates' time constants overflow. The crate's Jacobian
 then held a NaN in a window 8 mV wide, and a run that updated it there failed
 with "Step size is too small".
 """
@@ -16,11 +16,6 @@ from msoaxon import _fast, constants, somatic
 native = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
-
-
-@pytest.fixture(autouse=True)
-def _native(monkeypatch):
-    monkeypatch.setenv("MSOAXON_MODE", "native")
 
 
 def step(cell, amp):

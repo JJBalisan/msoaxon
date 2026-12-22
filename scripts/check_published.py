@@ -5,8 +5,7 @@
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
-behind the tables in native mode and reads the numbers PYTHON.md prints. It
-fails if
+behind the tables and reads the numbers PYTHON.md prints. It fails if
 - a number differs from the value just computed by more than the tolerance
   approved for that quantity (TOLERANCES) plus half a unit of the last digit
   printed, where a quantity without a tolerance has none but that half;
@@ -19,9 +18,9 @@ It lists as well every number within tolerance that would print differently
 now. KNOWN holds the numbers outside their tolerance that are understood, each
 for one printed value and a narrow band of computed ones.
 
-tests/published_counts.json, the counts, came from exact mode, which goes in
-2.0.0 (#321): the scripts run in native mode only, so nothing can record it
-again. Never fill it from native mode: a count that differs is for JJ to decide
+tests/published_counts.json, the counts, came from msoaxon 1.x's exact mode,
+which 2.0.0 removed (#321): nothing can record it again. Never fill it from
+the crate: a count that differs is for JJ to decide
 (rust-port-decisions.md, N3a).
 
 Not checked: the numbers in running text, the row and column labels, other
@@ -34,7 +33,6 @@ import hashlib
 import importlib.metadata
 import json
 import math
-import os
 import pathlib
 import platform
 import re
@@ -44,7 +42,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NamedTuple
 
-from msoaxon import Multi, Two, _fast, coincidence, models, somatic, two
+from msoaxon import Multi, Two, _checks, coincidence, models, somatic, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -150,13 +148,11 @@ def git(*args: str) -> str | None:
 def run_provenance() -> dict[str, Any]:
     """Where a run is from; written beside the results of each run.
 
-    That is the mode, the commit (and the commit of main that it contains), a
-    dirty tree, the platform and the versions.
+    That is the commit (and the commit of main that it contains), a dirty
+    tree, the platform and the versions.
     """
     status = git("status", "--porcelain")
     return {
-        "mode": "native",
-        "effective": _fast.effective(None),  # what a script gets here
         # "unknown" where git fails
         "commit": git("rev-parse", "HEAD") or "unknown",
         "main": git("merge-base", "HEAD", "origin/main") or "unknown",
@@ -195,21 +191,19 @@ def digest(path: pathlib.Path) -> str | None:
         return None
 
 
-def wrong_modes(out: pathlib.Path, names: Iterable[str]) -> list[str]:
+def unvouched(out: pathlib.Path, names: Iterable[str]) -> list[str]:
     """The runs whose own provenance does not vouch for their results.
 
-    It must say that the run got native mode, and the digest in it must be that
-    of the result as it is now: a result that was written again since (by
-    another mode, over the same path) is not the run that it describes. No
-    provenance, or none of the digest, is wrong too: nothing is assumed.
+    The digest in it must be that of the result as it is now: a result that
+    was written again since (by another run, over the same path) is not the run
+    that it describes. No provenance, or none of the digest, is wrong too:
+    nothing is assumed.
     """
     bad = []
     for name in names:
         saved = read_provenance(out, name)
         if saved is None:
             bad.append(f"{name} (no {PROVENANCE})")
-        elif {saved.get("mode"), saved.get("effective")} != {"native"}:
-            bad.append(f"{name} ({saved.get('effective')})")
         elif saved.get("result_sha256") != digest(result_file(out, name)):
             bad.append(f"{name} (result changed since its provenance)")
     return bad
@@ -1023,8 +1017,9 @@ def main(argv: list[str] | None = None) -> None:
     """Parses the command line, runs the scripts and compares the tables.
 
     Raises:
-        SystemExit: 2 if native mode cannot run here; 1 if a script fails, a
-            number is outside its tolerance or a decision changes.
+        SystemExit: 1 if a script fails, a number is outside its tolerance
+            or a decision changes.
+        ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -1035,16 +1030,14 @@ def main(argv: list[str] | None = None) -> None:
         "--reuse", action="store_true", help="compare what --out-dir holds"
     )
     a = ap.parse_args(argv)
-    if _fast.effective("native") != "native":
-        print("native mode cannot run here: uv sync --extra fast")
-        sys.exit(2)
+    _checks.check_environment()  # else every script fails, one by one
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)
-    if wrong := wrong_modes(out, SCRIPTS):
-        sys.exit(f"not from native mode: {', '.join(wrong)}")
+    if wrong := unvouched(out, SCRIPTS):
+        sys.exit(f"not the runs their provenance describes: {', '.join(wrong)}")
     page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
@@ -1068,6 +1061,4 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the scripts inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

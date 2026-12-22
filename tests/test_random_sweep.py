@@ -32,7 +32,6 @@ def _main(rs, out, *args):
     return status, json.loads((out / "random_sweep.json").read_text())
 
 
-@pytest.mark.usefixtures("native")  # exact mode is the reference to the bit
 def test_the_quick_sweep_agrees(rs, tmp_path):
     status, found = _main(rs, tmp_path, "--quick")
     assert status == 0

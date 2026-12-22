@@ -12,7 +12,6 @@ import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
-    _fast,
     _parallel,
     _solve,
     coincidence,
@@ -121,11 +120,7 @@ def test_sine_sweep_point_regression():
         "sine", 1, 3, 30, 15000, workers=1, rounded=False
     )
     assert multi == pytest.approx([11054.0771484375], rel=2e-4)
-    # two steps of that search apart in native and exact, so one pin each
-    want = {"native": 11563.1103515625}.get(
-        _fast.effective(None), 11559.4482421875
-    )
-    assert two == pytest.approx([want], rel=2e-4)
+    assert two == pytest.approx([11563.1103515625], rel=2e-4)
 
 
 # --- coincidence trials (coincidence.py) --------------------------------------
@@ -198,30 +193,6 @@ def test_bilateral_at_one_site_is_an_epsg_pair():
     np.testing.assert_allclose(
         np.interp(g, t2, y2[:, 0]), np.interp(g, t1, y1[:, 0]), atol=1e-6
     )
-
-
-@pytest.mark.old_modes  # native: test_fast's test_a_solver_failure_is_...
-def test_solver_failure_is_reported():
-    with pytest.raises(RuntimeError, match="integration failed"):
-        _solve.integrate(
-            lambda t, y: y**2, [1.0], 2.0, [], 1e-6, 1e-6, 0.1
-        )  # blows up at t = 1
-
-
-@pytest.mark.old_modes
-def test_the_python_quiet_cache_is_bounded(fresh_quiet_cache):
-    rhs = lambda t, y: -y  # noqa: E731
-    n = _solve._QUIET_CACHE_SIZE + 5
-    for i in range(n):
-        _solve.integrate(
-            rhs, [1.0], 2.0, [1.0], 1e-6, 1e-6, 0.5, quiet=(("test", i), rhs)
-        )
-    assert _solve.quiet_cache_len() == _solve._QUIET_CACHE_SIZE
-    keys = [k[0] for k in _solve._QUIET_CACHE]
-    assert ("test", 0) not in keys and (
-        "test",
-        n - 1,
-    ) in keys  # oldest out first
 
 
 def test_the_quiet_cache_is_bounded(fresh_quiet_cache):

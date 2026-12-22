@@ -132,7 +132,7 @@ def test_the_cell_object_and_the_caches_tell_gh_apart():
     # _warn_if_unstable's cache
     two._STABILITY.clear()
     for gh in (None, 70.0, 71.0):
-        two._warn_if_unstable(_params(gh=gh), NONE, 3, -68.0)
+        two._warn_if_unstable(_params(gh=gh), 3, -68.0)
     assert len(two._STABILITY) == 3
 
 

@@ -13,7 +13,7 @@ import inspect
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from msoaxon import _checks, _common, _fast, multi, two
+from msoaxon import _checks, _common, multi, two
 
 
 def _frozen(
@@ -105,7 +105,6 @@ def _membrane(
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],  # morph's, which may have changed (#294)
-    _backend: str,  # whose right-hand side a rebalanced rest is solved on
 ) -> tuple[multi.Membrane, str | None]:
     """Returns the membrane and, if its rest is unstable, the warning due.
 
@@ -120,8 +119,7 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
     """Returns (model, v0, node, model_kw): the old functions' arguments.
 
     model_kw holds model_type and tol, and for Multi morph and mem (the
-    membrane built at v0), for Two the params; no mode, so MSOAXON_MODE
-    selects it.
+    membrane built at v0), for Two the params.
 
     Raises:
         TypeError: If cell is neither a Multi nor a Two.
@@ -145,7 +143,7 @@ def _args(cell: Cell) -> tuple[str, float, int, dict[str, Any]]:
             contents = multi._contents(morph)
             knobs = cell.membrane or ()
             kw["mem"], unstable = _membrane(
-                cell.v0, cell.morph, knobs, contents, _fast.backend()
+                cell.v0, cell.morph, knobs, contents
             )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)

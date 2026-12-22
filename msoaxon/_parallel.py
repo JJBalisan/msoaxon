@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any
 
-from msoaxon import _common, _fast
+from msoaxon import _checks, _common
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -82,31 +82,29 @@ def warning_filters() -> list[tuple[Any, ...]]:
 
 
 def worker_init(
-    env_mode: str | None,
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
 ) -> None:
     """Gives a new pool worker this process's module state.
 
-    MSOAXON_MODE, _dispatch.STOP_WHEN_SETTLED, which
-    scripts/benchmark_search.py toggles, and the warning filters for
-    msoaxon's warnings, so that
+    _dispatch.STOP_WHEN_SETTLED, which scripts/benchmark_search.py toggles,
+    and the warning filters for msoaxon's warnings, so that
     warnings.simplefilter("ignore", msoaxon.UnstableRestWarning) also
     silences runs in workers: a forkserver or spawned worker would
     otherwise keep the import defaults.
 
+    It drops MSOAXON_MODE, which process_pool() has checked: a forkserver
+    worker would otherwise see, and refuse, a value from the server's start
+    that the user has unset since.
+
     Args:
-        env_mode: The parent's MSOAXON_MODE (None if unset).
         stop_when_settled: The parent's _dispatch.STOP_WHEN_SETTLED.
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
-    if env_mode is None:
-        os.environ.pop(_fast.MODE_ENV, None)
-    else:
-        os.environ[_fast.MODE_ENV] = env_mode
+    os.environ.pop(_checks.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
     for action, message, category, module, lineno in reversed(filters):
         warnings.filterwarnings(
@@ -142,10 +140,9 @@ def process_pool(
     """Returns a ProcessPoolExecutor using pool_context().
 
     Use this for every worker pool. Workers adopt this process's
-    MSOAXON_MODE, its STOP_WHEN_SETTLED and its
-    filters for msoaxon's warnings, as they are when the pool is made
-    (worker_init): a forkserver worker would otherwise see the state of
-    the server's start.
+    STOP_WHEN_SETTLED and its filters for msoaxon's warnings, as they are
+    when the pool is made (worker_init): a forkserver worker would otherwise
+    see the state of the server's start.
 
     Args:
         max_workers: The number of processes (default: all CPUs that this
@@ -153,7 +150,11 @@ def process_pool(
 
     Returns:
         A concurrent.futures.ProcessPoolExecutor.
+
+    Raises:
+        ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
+    _checks.check_environment()
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
     if max_workers is None:
@@ -165,7 +166,6 @@ def process_pool(
         mp_context=pool_context(),
         initializer=worker_init,
         initargs=(
-            os.environ.get(_fast.MODE_ENV),
             _dispatch.STOP_WHEN_SETTLED,
             warning_filters(),
         ),
@@ -253,7 +253,12 @@ def map_tasks(
 
     Returns:
         The results, in the order of `tasks`.
+
+    Raises:
+        ValueError: If MSOAXON_MODE asks for a mode that is gone: here, once,
+            and not in each task or in a worker of the caller's own pool.
     """
+    _checks.check_environment()
     if executor is not None:
         return _map(executor, fn, tasks, chunksize)
     if not workers:

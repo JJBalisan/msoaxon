@@ -85,7 +85,7 @@ def test_two_cpt_arrays(monkeypatch):
 
     monkeypatch.setattr(_fast._ext, "TwoCptRhs", keep)
     args = ("step", 1, 3, 100, 3, "active-full", 3, -68.0, 1)
-    _, x = two.two_cpt(*args, mode="native")
+    _, x = two.two_cpt(*args)
     _check(built[0](0.0, x[0]), x[0].shape)
 
 

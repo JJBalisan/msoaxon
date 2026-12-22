@@ -1,7 +1,10 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
+import functools
 import math
 import numbers
+import os
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import numpy as np
@@ -12,6 +15,55 @@ def scalar(value: Any) -> Any:
     if isinstance(value, np.ndarray) and value.ndim == 0:
         return value.item()
     return value
+
+
+MODE_ENV = "MSOAXON_MODE"
+
+
+def check_environment() -> None:
+    """Refuses an MSOAXON_MODE that asks for a mode 2.0.0 removed (#321).
+
+    1.x's scripts and shells may still set it, and ignoring it would give
+    another result than they ask for. "native" is what every run is.
+
+    Raises:
+        ValueError: For any value but "native" and an empty one.
+    """
+    mode = os.environ.get(MODE_ENV)
+    if mode and mode != "native":
+        raise ValueError(
+            f"{MODE_ENV}={mode}: native is the only mode since msoaxon 2.0.0. "
+            f"Unset {MODE_ENV} (msoaxon 1.x has the other modes)"
+        )
+
+
+def refuse_mode(given: Any) -> None:
+    """Refuses 1.x's mode= among given keywords, saying what became of it.
+
+    What is no mapping passes: it is the caller's to check.
+
+    Raises:
+        TypeError: If "mode" is one of them, whatever its value (#321).
+    """
+    if isinstance(given, Mapping) and "mode" in given:
+        raise TypeError(
+            f"mode={given['mode']!r}: native is the only mode since msoaxon "
+            "2.0.0. Leave mode out (msoaxon 1.x has the other modes)"
+        )
+
+
+def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Refuses 1.x's mode= in fn's keywords (refuse_mode).
+
+    fn's own signature has no mode, so it is one of its keywords only here.
+    """
+
+    @functools.wraps(fn)
+    def checked(*args: Any, **kw: Any) -> Any:
+        refuse_mode(kw)
+        return fn(*args, **kw)
+
+    return checked
 
 
 def check_number(**values: Any) -> None:

@@ -36,7 +36,6 @@ import dataclasses
 import importlib.util
 import json
 import math
-import os
 import pathlib
 import re
 import sys
@@ -362,7 +361,7 @@ def native_digits() -> Numbers:
 def unstable_rests() -> Numbers:
     """The two-compartment rests: leading eigenvalues by v0 and node."""
     lead = {
-        (v, node): two._leading_eigenvalue(params(v, node), None)
+        (v, node): two._leading_eigenvalue(params(v, node))
         for v in (-68.0, -65.0, -62.0, -60.0, -58.0, -55.0, -50.0)
         for node in range(2, 46)
     }
@@ -1042,7 +1041,7 @@ def pair_spikes() -> Numbers:
         grid = np.arange(5.001, end, 0.001)
         keep = (t > 5) & np.r_[True, np.diff(t) > 0]
         tk, vk = t[keep], x[keep, 0]
-        v, bend = somatic._spline(tk, vk, np.r_[grid, tk], None)
+        v, bend = somatic._spline(tk, vk, np.r_[grid, tk])
         at_samples = bend[len(grid) :]
         v, bend = v[: len(grid)], bend[: len(grid)]
         peak = np.argmax(np.where(grid > fires - 0.3, v, -np.inf))
@@ -1565,6 +1564,4 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

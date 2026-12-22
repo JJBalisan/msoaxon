@@ -17,7 +17,6 @@ from the ceiling to a step of 1. Points run in parallel across all CPUs unless
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
-import os
 import pathlib
 from concurrent import futures
 from typing import Any, NamedTuple
@@ -303,6 +302,4 @@ def run(
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

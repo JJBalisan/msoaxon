@@ -117,22 +117,6 @@ def test_kht_follows_nabel():
         assert soma == pytest.approx(want, rel=1e-6, abs=1e-6)
 
 
-@pytest.mark.old_modes
-def test_the_settled_stops_copy_of_the_voltage_rows_has_nabels_gate():
-    mem = multi.membrane(REST, **multi.NABEL_2019_KHT)
-    kw = {"gKHT": 20.0, "gKHT2": 7.0}
-    P = two.get_params(REST, 3, 1, "active-full", **kw, **two.NABEL_2019_KHT)
-    none = _common.stimulus("none", 0, 0, 0, 1, synaptic.SynParams())
-    for v in V:
-        x = np.array([v, v, *[0.25] * 12])
-        d = two._rhs(0.0, x, P, "none", none)
-        assert two._dv(0.0, x, P, "none", none) == list(d[:2])
-        x = _state(mem, v, 0.25)
-        dv = multi._dv(0.0, x, "none", None, 1, mem, mem.morph)
-        full = multi._rhs(0.0, x, *_multi_args(mem))
-        np.testing.assert_array_equal(dv, full[: multi.N])
-
-
 def test_two_kht_default_is_still_its_share_of_the_resting_conductance():
     P = two.get_params(REST, 3, 1, "active-full", **two.NABEL_2019_KHT)
     share = P.gKHT * _x_inf(REST) ** 2 / P.gTot1

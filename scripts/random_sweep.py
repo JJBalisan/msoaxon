@@ -27,7 +27,6 @@ import argparse
 import dataclasses
 import importlib.util
 import json
-import os
 import pathlib
 import sys
 import warnings
@@ -39,10 +38,6 @@ import msoaxon
 from msoaxon import Multi, Two, _common, models, synaptic
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-if __name__ == "__main__":
-    # native mode, whatever the shell has set, and before test_golden builds
-    # its cells; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
 sys.path.insert(0, str(REPO / "tests"))  # for the pool's workers too
 import against_reference  # noqa: E402
 import test_golden  # noqa: E402

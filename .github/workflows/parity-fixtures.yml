@@ -1,8 +1,10 @@
 name: parity fixtures
 
 # The #28 port's reference fixtures (docs/design/rust-port.md, section 3;
-# Q4): scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set: P1 from
-# the model in tests/reference, P2 to P4 in mode="exact". This job is the only place they are generated. Its artifact,
+# Q4): scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set. It makes
+# P1 again, from the model in tests/reference, and leaves P2 to P4 as they are
+# committed: they came from the exact mode of msoaxon 1.x (#321). This job is
+# the only place where P1 is generated. Its artifact,
 # parity_fixtures.json, is committed as tests/parity_fixtures.json by hand;
 # the job itself never pushes.
 #
@@ -49,8 +51,6 @@ jobs:
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           python-version: "3.13"
-      # scripts/parity.py takes P1 from the model in tests/reference and
-      # sets exact mode itself for P2 to P4
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
@@ -61,7 +61,7 @@ jobs:
       # OpenBLAS picks its kernels by the CPU too (SkylakeX or Haswell and
       # Zen give other bits in scipy's solver), so it is pinned to the
       # Haswell kernels, which every x86-64 hosted runner can run
-      - run: uv run scripts/parity.py --out parity_fixtures.json
+      - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
           NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parity-fixtures
-          path: parity_fixtures.json
+          path: tests/parity_fixtures.json
           if-no-files-found: error
       # the candidate of a failed comparison, for review only: never
       # promote it (CONTRIBUTING.md, "Parity fixtures"). Only when the
@@ -88,7 +88,7 @@ jobs:
         if: failure() && steps.parity.outcome == 'failure'
         with:
           name: parity-review-only-rejected
-          path: parity_fixtures.json
+          path: tests/parity_fixtures.json
           if-no-files-found: ignore
 
   compare:
@@ -113,8 +113,6 @@ jobs:
         with:
           save-cache: false
           python-version: "3.13"
-      # scripts/parity.py takes P1 from the model in tests/reference and
-      # sets exact mode itself for P2 to P4
       - name: Record the actual image for review
         run: echo "$ImageOS $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - run: uv sync --locked
@@ -125,7 +123,7 @@ jobs:
       # OpenBLAS picks its kernels by the CPU too (SkylakeX or Haswell and
       # Zen give other bits in scipy's solver), so it is pinned to the
       # Haswell kernels, which every x86-64 hosted runner can run
-      - run: uv run scripts/parity.py --out parity_fixtures.json
+      - run: uv run scripts/parity.py --out tests/parity_fixtures.json
         env:
           MPLBACKEND: Agg
           NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR
@@ -134,5 +132,5 @@ jobs:
         if: always()
         with:
           name: parity-review-only
-          path: parity_fixtures.json
+          path: tests/parity_fixtures.json
           if-no-files-found: error

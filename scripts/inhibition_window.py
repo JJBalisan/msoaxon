@@ -36,7 +36,6 @@ kinetics here are slice values.
 
 import argparse
 import json
-import os
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -331,6 +330,4 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

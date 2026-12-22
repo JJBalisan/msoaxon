@@ -24,7 +24,6 @@ from msoaxon import (
     threshold,
 )
 
-pytestmark = pytest.mark.usefixtures("native")  # the crate's searches
 START, T_END = synaptic.T0, coincidence.T_END
 
 

@@ -97,13 +97,6 @@ def p2_state():
     return P, s, x
 
 
-@pytest.mark.old_modes
-def test_dv_is_rhs_voltage_block_with_p2():
-    P, s, x = p2_state()
-    f = two._rhs(5.3, x, P, "EPSGpair", s)
-    np.testing.assert_array_equal(two._dv(5.3, x, P, "EPSGpair", s), f[:2])
-
-
 def test_p2_is_the_soma_s_kht_gate_at_v2():
     P, s, x = p2_state()
     f = two_rates(5.3, x, P, "EPSGpair", s)

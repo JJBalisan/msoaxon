@@ -116,7 +116,7 @@ RTOL = 1e-8
 ATOL = 1e-8
 MAX_STEP = 0.1  # [ms]
 
-# _warn_if_unstable's leading eigenvalues [1/ms], by _fast.backend and the
+# _warn_if_unstable's leading eigenvalues [1/ms], by the
 # parameters' values, oldest dropped first. The warning's text is made per run,
 # since two nodes can share parameter values.
 _STABILITY: dict[tuple[object, ...], float] = {}
@@ -1139,15 +1139,47 @@ def get_params(
     )
 
 
+# The two models' inputs look like duplicates but each copies its own MATLAB
+# file (msoAxon.m / TwoCptODE.m), and they differ on purpose. Both are in the
+# Rust crate (core.rs, two.rs); the second is here too, for the figures.
+# Merging them would change results. The differences:
+#
+#                 multi                          two (applied_current)
+#   units, sign   density [pA/um^2], negative    current [pA], positive
+#                 depolarises (enters dV with    depolarises
+#                 a minus)
+#   where         compartment input_node (but    soma if input_node == 1,
+#                 step always into the soma)     else axon
+#   area          the soma's for every stimulus  -
+#                 but EPSG/EPSGpair, even at
+#                 another node
+#   window        start < t <= stop (step,       start <= t < stop (step);
+#                 sine, Synaptic*, EPSG)         start <= t <= stop (sine,
+#                                                Synaptic*)
+#   ramp          start <= t <= stop, and only   start <= t <= stop
+#                 while 5 < t <= stop + 5
+#                 (hardcoded 5); /1000 then
+#                 *1e3 round trip
+#   ramp2         rises from start               rises from t = 5 (hardcoded)
+#   EPSG          cut off at stop                never cut off
+#   EPSG, pair    driving force at the input     driving force at the soma,
+#                 node                           even with axonal input
+#   Synaptic*     driving force at the input     driving force at the soma
+#                 node (fixed in PR #103; the
+#                 area is still the soma's)
+#   SynapticPair  -                              second input zeroed once
+#                                                t + diff >= t_end
+
+
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
-# can be checked against the table above multi.external_current.
+# can be checked against the table above.
 def applied_current(  # noqa: PLR0911
     t: float, V1: float, stim_type: str, s: _common.Stimulus
 ) -> float:
     """Returns the input current at time t (the Iapp branch of TwoCptODE).
 
-    Deliberately not shared with multi.external_current: see the table
-    above that function for how the two MATLAB files differ.
+    Deliberately not the 45-compartment model's input: see the table above
+    for how the two MATLAB files differ.
 
     Args:
         t: Time [ms].
@@ -1213,191 +1245,6 @@ def applied_current(  # noqa: PLR0911
     raise ValueError(f"unknown stimType {stim_type!r}")
 
 
-def event_currents(
-    t: float, V1: float, V2: float, s: _common.Stimulus
-) -> tuple[float, float]:
-    """Returns the "Events" input currents [pA] into the soma and the axon.
-
-    Each event drives its own compartment (node 1 the soma, any other
-    the axon), with the driving force there; positive depolarises, as
-    applied_current's values do. (EPSG and EPSGpair keep TwoCptODE.m's
-    soma driving force even for axonal input; see the table above
-    multi.external_current.)
-
-    Args:
-        t: Time [ms].
-        V1: Soma voltage [mV].
-        V2: Axon voltage [mV].
-        s: The stimulus settings (_common.stimulus), with s.events.
-
-    Returns:
-        (Iapp1, Iapp2).
-    """
-    ev = s.events
-    soma = ev["k"] == 0
-    i = synaptic.event_currents(t, np.where(soma, V1, V2), ev, s.I)
-    return float(i[soma].sum()), float(i[~soma].sum())
-
-
-def _dv(
-    t: float,
-    x: np.ndarray,
-    P: TwoCptParams,
-    stim_type: str,
-    s: _common.Stimulus,
-) -> list[float]:
-    """Computes the voltage derivatives alone: _rhs's first two entries.
-
-    For the settled stop, which needs only these. A copy of _rhs's
-    current terms in the same float order (see multi._dv for why not a
-    shared helper); tests/test_settled.py checks the two agree bit for
-    bit, so keep them in step.
-
-    Returns:
-        [dV1/dt, dV2/dt] [mV/ms].
-    """
-    V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2 = x[:11]
-    z = P.z_rest
-    IKHT = P.gKHT * C.p_open(p, P.kht_power) * (V1 - P.VK) - P.IKHT0
-    INa1 = C.na_open(m1, h1, P.gNa1) * (V1 - P.ENa) - P.INa0_1
-    Ilk1 = P.glk1 * (V1 - P.Elk)
-    IKLT1 = P.gKLT1 * w1**4 * z * (V1 - P.EK) - P.IKLT0_1
-    two_gate = P.ih_two_gate
-    if two_gate is not None:
-        a1 = C.h_open(a1, x[-2], two_gate.fast_share)
-        a2 = C.h_open(a2, x[-1], two_gate.fast_share)
-    Ih1 = P.gh1 * a1 * (V1 - P.Vh) - P.Ih0_1
-    Ilk2 = P.glk2 * (V2 - P.Elk)
-    INa2 = C.na_open(m2, h2, P.gNa2) * (V2 - P.ENa) - P.INa0_2
-    IKLT2 = P.gKLT2 * w2**4 * z * (V2 - P.EK) - P.IKLT0_2
-    Ih2 = P.gh2 * a2 * (V2 - P.Vh) - P.Ih0_2
-    IC = P.gC * (V1 - V2)
-    if stim_type == "Events":
-        Iapp1, Iapp2 = event_currents(t, V1, V2, s)
-    else:
-        Iapp = applied_current(t, V1, stim_type, s)
-        Iapp1, Iapp2 = (Iapp, 0.0) if P.IappLoc == 1 else (0.0, Iapp)
-    if P.has_u:
-        u1, u2 = x[11], x[12]
-        IM1 = P.gM1 * u1 * (V1 - P.EK) - P.IM0_1
-        IM2 = P.gM2 * u2 * (V2 - P.EK) - P.IM0_2
-        dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT - IM1) / P.cap1
-        if P.has_kht2:
-            p2 = C.p_open(x[13], P.kht_power)
-            IKHT2 = P.gKHT2 * p2 * (V2 - P.VK) - P.IKHT0_2
-            return [
-                dV1,
-                (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2 - IKHT2)
-                / P.cap2,
-            ]
-        return [dV1, (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2]
-    return [
-        (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT) / P.cap1,
-        (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2) / P.cap2,
-    ]
-
-
-def _rhs(
-    t: float,
-    x: np.ndarray,
-    P: TwoCptParams,
-    stim_type: str,
-    s: _common.Stimulus,
-) -> list[float]:
-    """Computes TwoCptODE.m's right-hand side, plus KHT's resting term.
-
-    Compartment 1 is the soma, 2 the axon node; currents in pA.
-    """
-    V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2 = x[:11]
-    z = P.z_rest  # KLT inactivation is frozen at rest in this model
-    two_gate = P.ih_two_gate
-    a1_open, a2_open = a1, a2
-    if two_gate is not None:  # the slow gates come last (#248)
-        a1_open = C.h_open(a1, x[-2], two_gate.fast_share)
-        a2_open = C.h_open(a2, x[-1], two_gate.fast_share)
-
-    # soma: KHT exists only here. Na, KLT, h and KHT have their value at rest
-    # subtracted (the *0 terms from get_params); leak doesn't
-    IKHT = P.gKHT * C.p_open(p, P.kht_power) * (V1 - P.VK) - P.IKHT0
-    INa1 = C.na_open(m1, h1, P.gNa1) * (V1 - P.ENa) - P.INa0_1
-    Ilk1 = P.glk1 * (V1 - P.Elk)
-    IKLT1 = P.gKLT1 * w1**4 * z * (V1 - P.EK) - P.IKLT0_1
-    Ih1 = P.gh1 * a1_open * (V1 - P.Vh) - P.Ih0_1
-
-    # axon compartment: no KHT unless gKHT2 (below)
-    Ilk2 = P.glk2 * (V2 - P.Elk)
-    INa2 = C.na_open(m2, h2, P.gNa2) * (V2 - P.ENa) - P.INa0_2
-    IKLT2 = P.gKLT2 * w2**4 * z * (V2 - P.EK) - P.IKLT0_2
-    Ih2 = P.gh2 * a2_open * (V2 - P.Vh) - P.Ih0_2
-
-    IC = P.gC * (V1 - V2)  # coupling current, soma to axon
-    if stim_type == "Events":
-        Iapp1, Iapp2 = event_currents(t, V1, V2, s)
-    else:
-        Iapp = applied_current(t, V1, stim_type, s)
-        Iapp1, Iapp2 = (Iapp, 0.0) if P.IappLoc == 1 else (0.0, Iapp)
-
-    if P.has_u:
-        # M-type K (#85): subtracted at rest as the others, and last, so a
-        # run without it keeps every bit
-        u1, u2 = x[11], x[12]
-        IM1 = P.gM1 * u1 * (V1 - P.EK) - P.IM0_1
-        IM2 = P.gM2 * u2 * (V2 - P.EK) - P.IM0_2
-        dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT - IM1) / P.cap1
-        tail = [
-            (C.uinf(V1) - u1) / C.tauu(V1),
-            (C.uinf(V2) - u2) / C.tauu(V2),
-        ]
-        if P.has_kht2:
-            # the axon's KHT (#85), after M, so a run with M alone keeps
-            # every bit; its gate p2 is the soma's p at V2
-            p2 = x[13]
-            open2 = C.p_open(p2, P.kht_power)
-            IKHT2 = P.gKHT2 * open2 * (V2 - P.VK) - P.IKHT0_2
-            dV2 = (
-                -Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2 - IKHT2
-            ) / P.cap2
-            tail.append(
-                (C.pinf(V2, P.kht_vhalf, P.kht_k) - p2)
-                / C.taup(V2, 1.0, P.kht_tau)
-            )
-        else:
-            dV2 = (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2 - IM2) / P.cap2
-    else:
-        dV1 = (-Ilk1 - IKLT1 - IC + Iapp1 - INa1 - Ih1 - IKHT) / P.cap1
-        dV2 = (-Ilk2 - IKLT2 + IC + Iapp2 - INa2 - Ih2) / P.cap2
-        tail = []
-
-    fits = P.fits
-    a1_inf = C.ainf(V1, P.ih_vhalf, fits.ih_k)
-    a2_inf = C.ainf(V2, P.ih_vhalf2, P.ih_k2)
-    if two_gate is None:
-        tau1, tau2 = C.taua(V1, 1.0, fits.ih_tau), C.taua(V2, 1.0, fits.ih_tau)
-    else:
-        _, fast, slow = two_gate
-        tau1, tau2 = C.tau_ih(V1, 1.0, fast), C.tau_ih(V2, 1.0, fast)
-        tail += [
-            (a1_inf - x[-2]) / C.tau_ih(V1, 1.0, slow),
-            (a2_inf - x[-1]) / C.tau_ih(V2, 1.0, slow),
-        ]
-    # same order as the state vector; the gates relax to steady state with the
-    # shared time constants in constants.py
-    return [
-        dV1,
-        dV2,
-        (C.winf(V1) - w1) / C.tauw(V1),
-        (C.hinf(V1, P.na_vhalf1) - h1) / C.tauh(V1),
-        (C.winf(V2) - w2) / C.tauw(V2),
-        (C.minf(V1) - m1) / C.taum(V1),
-        (C.minf(V2) - m2) / C.taum(V2),
-        (C.hinf(V2, P.na_vhalf2) - h2) / C.tauh(V2),
-        (C.pinf(V1, P.kht_vhalf, P.kht_k) - p) / C.taup(V1, 1.0, P.kht_tau),
-        (a1_inf - a1) / tau1,
-        (a2_inf - a2) / tau2,
-        *tail,
-    ]
-
-
 def initial_state(P: TwoCptParams) -> np.ndarray:
     """Returns two_cpt's initial state: the steady state at P.Vrest.
 
@@ -1440,7 +1287,7 @@ def initial_state(P: TwoCptParams) -> np.ndarray:
 
 
 def _leading_eigenvalue(
-    P: TwoCptParams, s: _common.Stimulus, mode: str | None = None
+    P: TwoCptParams,
 ) -> float:
     """Returns the largest real part of the rest's eigenvalues [1/ms].
 
@@ -1450,12 +1297,9 @@ def _leading_eigenvalue(
 
     Args:
         P: The parameters.
-        s: The stimulus settings, which a quiet right-hand side ignores.
-        mode: The run's mode, which selects the right-hand side; None
-            follows MSOAXON_MODE.
     """
     x0 = initial_state(P)
-    rhs = _fast.quiet_two(P, mode) or (lambda x: _rhs(0.0, x, P, "none", s))
+    rhs = _fast.quiet_two(P)
     J = np.empty((x0.size, x0.size))
     for j in range(x0.size):
         h = 1e-6 * max(1.0, abs(x0[j]))
@@ -1468,36 +1312,36 @@ def _leading_eigenvalue(
 
 def _warn_if_unstable(
     P: TwoCptParams,
-    s: _common.Stimulus,
     node: int,
     v0: float,
-    mode: str | None = None,
+    level: int = 3,
 ) -> None:
     """Issues UnstableRestWarning if two_cpt's starting state is unstable.
 
-    The verdict is cached by the parameters' values and by whose right-hand
-    side gave it, so a search's runs skip the eigenvalue problem; an
-    unstable rest still warns every time, but see _common.rest_warnings().
+    The verdict is cached by the parameters' values, so a search's runs skip
+    the eigenvalue problem; an unstable rest still warns every time, but see
+    _common.rest_warnings().
 
     Args:
         P: The parameters.
-        s: The stimulus settings.
         node: The node the axon compartment stands for.
         v0: The resting potential [mV].
-        mode: The run's mode, or None (_leading_eigenvalue).
+        level: The frame to warn at, as _common.warn_rest counts: 3 is the
+            caller of what calls this.
     """
-    key = (_fast.backend(mode), *vars(P).values())
+    key = tuple(vars(P).values())
     lead = _STABILITY.get(key)
     if lead is None:
-        lead = _leading_eigenvalue(P, s, mode)
+        lead = _leading_eigenvalue(P)
         _solve.store(_STABILITY, _STABILITY_SIZE, key, lead)
     if lead > _UNSTABLE_ABOVE:
         _common.warn_rest(
             f"two_cpt's rest at {v0} mV, node {node}, is unstable: the "
             f"leading eigenvalue is {lead:+.3f} /ms. A run leaves it by "
-            f"rounding error alone or stays on it, so exact and native "
-            f"results can differ by tens of mV, and neither is a resting "
-            f"cell's response."
+            f"rounding error alone or stays on it, so results can differ by "
+            f"tens of mV between computers, and none is a resting cell's "
+            f"response.",
+            level,
         )
 
 
@@ -1513,7 +1357,7 @@ def warn_rest(
         v0: The resting potential [mV].
         node: The node the axon compartment stands for.
         input_node: Where the stimulus enters, 1-indexed.
-        model_kw: two_cpt's other keywords; its mode selects the verdict.
+        model_kw: two_cpt's other keywords.
     """
     P = get_params(
         v0,
@@ -1522,10 +1366,10 @@ def warn_rest(
         model_kw.get("model_type", "active-full"),
         **{k: v for k, v in model_kw.items() if k in _REST_KW},
     )
-    s = _common.stimulus("step", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
-    _warn_if_unstable(P, s, node, v0, model_kw.get("mode"))
+    _warn_if_unstable(P, node, v0)
 
 
+@_checks.no_mode
 def two_cpt(
     stim_type: str,
     start: float,
@@ -1557,7 +1401,6 @@ def two_cpt(
     soma_na_vhalf: float = NA_VHALF,
     axon_na_vhalf: float = NA_VHALF,
     klt_to_leak: str | None = None,
-    mode: str | None = None,
     gM1: float | None = None,
     gM2: float | None = None,
     klt_to_m: bool = False,
@@ -1671,10 +1514,6 @@ def two_cpt(
         axon_na_vhalf: The same for the axon compartment.
         klt_to_leak: None (default) keeps KLT; "chord" or "slope"
             replaces it by a leak, as above.
-        mode: "exact" or "native", as in mso_axon: _rhs (the reference)
-            under scipy's BDF, or its Rust port under the Rust BDF
-            integrator. None (default): MSOAXON_MODE
-            if set, else "native", as in mso_axon. See _fast.
         gM1: Somatic M-type K conductance [nS] (#85; see get_params).
         gM2: The axon compartment's.
         klt_to_m: Swap the axon compartment's KLT for M (get_params).
@@ -1710,9 +1549,9 @@ def two_cpt(
 
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
-            computed in Rust in native mode. Needs stop_on_spike.
-            "search": in native mode, a _solve.Search over this run's
-            amplitude, for coincidence.threshold; else None.
+            computed in Rust. Needs stop_on_spike. "search": a
+            _solve.Search over this run's amplitude, for
+            coincidence.threshold.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
@@ -1726,13 +1565,13 @@ def two_cpt(
             its range, an r1, tau_est, t_end, max_step or tol that is
             not > 0, a t_end, tol, v0, r1, tau_est, gC, area_ratio, gNa2
             or gKHT that is not finite, klt_to_leak not None, "chord" or
-            "slope", an unknown mode, a compartment that is not a whole
+            "slope", a compartment that is not a whole
             number, or a value the stimulus uses that is not finite
             (stop may be inf, except for a ramp: the input stays on).
 
     Warns:
         UnstableRestWarning: If the starting state is unstable, where
-            exact and native results can differ by tens of mV.
+            results can differ by tens of mV between computers.
         ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
@@ -1795,17 +1634,9 @@ def two_cpt(
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
-    mode = _fast.effective(mode)
-    _warn_if_unstable(P, s, node, v0, mode)
-    if mode == "native":
-        build = _fast.build_two_native
-        rhs = build(stim_type, s, P)
-        quiet_rhs = build("none", s, P)
-        dv = lambda t, x: rhs(t, x)[:2]  # noqa: E731
-    else:
-        rhs = lambda t, x: _rhs(t, x, P, stim_type, s)  # noqa: E731
-        quiet_rhs = lambda t, x: _rhs(t, x, P, "none", s)  # noqa: E731
-        dv = lambda t, x: _dv(t, x, P, stim_type, s)  # noqa: E731
+    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
+    rhs = _fast.build_two_native(stim_type, s, P)
+    quiet_rhs = _fast.build_two_native("none", s, P)
     cuts = _solve.breakpoints(
         stim_type,
         start,
@@ -1832,7 +1663,6 @@ def two_cpt(
                 r1,
                 tau_est,
                 dataclasses.astuple(P),  # every knob, as resolved
-                mode,
             ),
             quiet_rhs,
         )
@@ -1846,7 +1676,7 @@ def two_cpt(
         max_step=max_step,
         quiet=quiet,
         stop_event=_common._stops(
-            dv, 1, stop_on_spike, stop_when_settled, stim_type, s
+            1, stop_on_spike, stop_when_settled, stim_type, s
         ),
         decide=_decide,
     )

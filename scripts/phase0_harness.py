@@ -22,7 +22,6 @@ It reports three things, as a markdown table and optionally JSON:
 import argparse
 import importlib
 import json
-import os
 import pathlib
 import platform
 import sys
@@ -80,7 +79,7 @@ def golden_cases() -> tuple[list[str], Callable[..., dict], dict]:
             for n, (model, kw, _) in sorted(mod.CASES.items())
             if model == "multi" and _is_lumped_active_full(kw)
         ]
-        return names, lambda name: mod.sample(name, mode=None), golden
+        return names, mod.sample, golden
 
     stimuli = {  # copy of test_golden.STIMULI; keep in step with it
         "step": ("step", 5, 10, 8500, 20, {}),
@@ -234,6 +233,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # native mode, whatever the shell has set; the worker processes inherit it
-    os.environ.pop("MSOAXON_MODE", None)
     main()

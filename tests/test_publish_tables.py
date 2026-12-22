@@ -62,17 +62,6 @@ def test_a_child_that_fails_fails_the_run(pt, tmp_path, monkeypatch):
 
 
 @pytest.mark.repository("its git history")
-def test_the_callers_mode_does_not_reach_a_table(pt, tmp_path, monkeypatch):
-    child = _child(
-        tmp_path, "import os\nprint(os.environ.get('MSOAXON_MODE'))\n"
-    )
-    monkeypatch.setattr(pt, "TABLES", {"t": str(child)})
-    monkeypatch.setenv("MSOAXON_MODE", "exact")
-    pt.main(["--out-dir", str(tmp_path / "out")])
-    assert (tmp_path / "out" / "t.txt").read_text().strip() == "None"
-
-
-@pytest.mark.repository("its git history")
 def test_a_run_is_recorded_with_absolute_paths(pt, tmp_path, monkeypatch):
     child = _child(tmp_path, "")
     monkeypatch.setattr(pt, "TABLES", {"t": str(child)})

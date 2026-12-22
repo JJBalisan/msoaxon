@@ -1,10 +1,8 @@
 """A spike event whose margin is exactly zero where a segment starts (#242).
 
-solve_ivp's rising event is g <= 0 at a step's start and g >= 0 at its end,
-so exact mode stops at that start unless the margin falls. diffsol only
-looks for a change of sign, and native mode used to run on, for good if the
-margin stayed above the criterion. Exact mode repeats the start's row there
-(its root is the step's start); native does not.
+A run stops at that start unless the margin falls there. diffsol only looks
+for a change of sign, so the package once ran on, for good if the margin
+stayed above the criterion.
 """
 
 import against_reference
@@ -16,43 +14,37 @@ from msoaxon import Multi, multi, synaptic, two
 
 T_END = 8.0
 AXON = {multi.mso_axon: 2, two.two_cpt: 1}  # node 3's column
-MODES = [pytest.param("exact", marks=pytest.mark.old_modes), "native"]
 
 
-def run(model, start, input_node, mode, **stop):
+def run(model, start, input_node, **stop):
     return model(
         "EPSGpair", start, start + 0.1, 60.0, 3, "active-full", T_END, -68.0,
-        input_node, synaptic.SynParams(t_end=T_END), mode=mode, **stop,
+        input_node, synaptic.SynParams(t_end=T_END), **stop,
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", AXON)
 @pytest.mark.parametrize("start", [0.0, 5.0])
-def test_a_margin_at_zero_at_the_onset(model, start, mode):
-    t, x = run(model, start, 3, mode)
+def test_a_margin_at_zero_at_the_onset(model, start):
+    t, x = run(model, start, 3)
     i = int(np.flatnonzero(t == start)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
     # an EPSG into the axon raises the margin: the run stops on the onset
-    got, y = run(model, start, 3, mode, stop_on_spike=factor)
+    got, y = run(model, start, 3, stop_on_spike=factor)
     assert got[-1] == start
     np.testing.assert_array_equal(y[-1], x[i])
-    if mode == "native":
-        np.testing.assert_array_equal(got, t[: i + 1])
-    else:
-        np.testing.assert_array_equal(got, [*t[: i + 1], start])
-    decision = run(model, start, 3, mode, stop_on_spike=factor, _decide=True)
+    np.testing.assert_array_equal(got, t[: i + 1])
+    decision = run(model, start, 3, stop_on_spike=factor, _decide=True)
     assert decision.t_last == start
 
 
-@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", AXON)
-def test_a_margin_that_falls_from_zero_runs_on(model, mode):
+def test_a_margin_that_falls_from_zero_runs_on(model):
     # one into the soma lowers it first: the stop is the later, real crossing
-    t, x = run(model, 5.0, 1, mode)
+    t, x = run(model, 5.0, 1)
     i = int(np.flatnonzero(t == 5.0)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
-    got, _ = run(model, 5.0, 1, mode, stop_on_spike=factor)
+    got, _ = run(model, 5.0, 1, stop_on_spike=factor)
     assert 5.1 < got[-1] < T_END
 
 
@@ -114,7 +106,7 @@ def test_a_fall_hides_no_rise_in_the_same_step(case):
 def test_a_rise_after_a_skipped_fall_is_in_its_own_step():
     """diffsol 0.18 searches on from before the skipped root's step.
 
-    Native mode then put the stop back inside that step, with the state
+    The crate then put the stop back inside that step, with the state
     interpolated there: not a spike.
     """
 

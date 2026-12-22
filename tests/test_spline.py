@@ -73,7 +73,7 @@ def test_bad_input_is_refused():
 
 
 def test_native_spike_amplitude_uses_the_port(monkeypatch):
-    # P3e: native mode takes the port, and the table's value still holds
+    # P3e: the package takes the port, and the table's value still holds
     calls = []
     real = _fast._ext.cubic_spline
 
@@ -82,9 +82,7 @@ def test_native_spike_amplitude_uses_the_port(monkeypatch):
         return real(*args)
 
     monkeypatch.setattr(_fast._ext, "cubic_spline", spy, raising=False)
-    got = somatic.spike_amplitude(
-        "two", 2 * 3850.9, model_kw={"mode": "native"}
-    )
+    got = somatic.spike_amplitude("two", 2 * 3850.9)
     assert len(calls) == 1
     assert got["amplitude"] == pytest.approx(12.9, abs=0.06)
 
@@ -97,14 +95,14 @@ def test_native_spike_amplitude_uses_the_port(monkeypatch):
 def test_native_spike_amplitude_is_scipys_to_the_bit(monkeypatch, model):
     # the CHANGELOG's claim: every amplitude unchanged by the port
     I = 2 * {"multi": 3784.1, "two": 3850.9}[model]
-    got = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
+    got = somatic.spike_amplitude(model, I)
 
-    def scipys(t, v, grid, mode):  # noqa: ARG001
+    def scipys(t, v, grid):
         spline = interpolate.CubicSpline(t, v)
         return spline(grid), spline(grid, 2)
 
     monkeypatch.setattr(somatic, "_spline", scipys)
-    want = somatic.spike_amplitude(model, I, model_kw={"mode": "native"})
+    want = somatic.spike_amplitude(model, I)
     assert got.keys() == want.keys()
     for key in got.keys() - {"trace"}:
         assert np.array_equal(got[key], want[key], equal_nan=True), key

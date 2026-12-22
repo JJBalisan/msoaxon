@@ -1,25 +1,20 @@
-"""The Rust right-hand sides of both models.
+"""The Rust right-hand sides of both models, and their integrator.
 
-`msoaxon_core` (rust/, the package msoaxon-core) ports multi._rhs and
-two._rhs to Rust, expression for expression in numpy's floating-point order.
-msoaxon requires it at its own version: without it `import msoaxon` fails and
-says how to repair that (_import_ext). The numpy functions stay the
-reference: mode="exact" runs them, and mode="native" runs the port under a
-Rust BDF integrator (diffsol), so no Python is left in the time loop (Native).
-A native run's steps are diffsol's, not scipy's, so it agrees with the
-reference within the solver tolerance, not bit for bit.
+`msoaxon_core` (rust/, the package msoaxon-core) holds both models' equations,
+in the floating-point order of the numpy model in tests/reference, and
+integrates them with a Rust BDF (diffsol), so no Python is in the time loop
+(Native). msoaxon requires it at its own version: without it `import msoaxon`
+fails and says how to repair that (_import_ext).
 
-Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
-MSOAXON_MODE environment variable, then the default, "native". Every
-configuration of either model is ported. Up to 1.x there was a third mode,
-"fast", the port under scipy's BDF; 2.0.0 removed it (#321).
+Up to 1.x this was one of three modes, "native"; "fast" ran the Rust equations
+and "exact" numpy's under scipy's BDF. 2.0.0 removed those two (#321), and with
+them the mode argument (_checks.refuse_mode) and the variable MSOAXON_MODE.
 """
 
 import dataclasses
 import functools
 import importlib
 import importlib.metadata
-import os
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
@@ -27,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from msoaxon import _common, _version, constants, synaptic
+from msoaxon import _checks, _common, _solve, _version, constants, synaptic
 
 if TYPE_CHECKING:  # multi and two import this module
     from msoaxon import multi, two
@@ -120,51 +115,12 @@ def _import_error(problem: str) -> ImportError:
 
 _ext = _import_ext()
 
-MODES = ("native", "exact")
-MODE_ENV = "MSOAXON_MODE"
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
 
 def available() -> bool:
     """Returns whether the msoaxon_core extension imported."""
     return _ext is not None
-
-
-def requested(mode: str | None = None) -> str | None:
-    """Returns the mode asked for: `mode`, else MSOAXON_MODE, else None.
-
-    Args:
-        mode: The mode passed to mso_axon, or None.
-
-    Returns:
-        "native", "exact" or None (no preference).
-
-    Raises:
-        ValueError: For any other value, "fast" of 1.x included.
-    """
-    where = "mode="
-    if mode is None:
-        mode, where = os.environ.get(MODE_ENV) or None, f"{MODE_ENV}="
-    if mode == "fast":
-        raise ValueError(
-            f'{where}"fast": msoaxon 2.0.0 removed fast mode. Leave the mode '
-            'out, or unset MSOAXON_MODE, for "native", which is faster'
-        )
-    if mode is not None and mode not in MODES:
-        raise ValueError(f"mode must be one of {MODES} or None, got {mode!r}")
-    return mode
-
-
-def effective(mode: str | None) -> str:
-    """Returns the mode a run uses: `mode`, else MSOAXON_MODE, else "native".
-
-    Args:
-        mode: The mode passed to mso_axon, or None.
-
-    Returns:
-        "native" or "exact".
-    """
-    return requested(mode) or "native"
 
 
 def _epsg(tau: tuple[float, float]) -> tuple[float, float, float]:
@@ -271,8 +227,7 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     """Returns every constant the Rust right-hand side takes from Python.
 
     Read when a run is built, not at import, so a change to multi's
-    reversal potentials or constants' Q10 factors reaches the Rust side
-    exactly as it reaches multi._rhs.
+    reversal potentials or constants' Q10 factors reaches the Rust side.
 
     The membrane's Na activation, h and rate settings (multi.membrane's
     na_act_*, ih_* and temperature knobs) are numbers `Gating` already
@@ -318,6 +273,23 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
         if name in gating:
             gating[name] /= q
     return gating
+
+
+def _two_gating(params: 'two.TwoCptParams') -> dict[str, float]:
+    """As _gating(), with the h and KHT fits of a two_cpt run."""
+    gating = _gating()
+    _set_fits(gating, params)
+    return gating
+
+
+def _prefix_key(key: Hashable, gating: dict[str, float]) -> bytes:
+    """A quiet prefix's key for msoaxon_core's cache.
+
+    Pickled: equal bytes for the same settings, and never for different
+    ones. `key` names the cell. `gating` is what _gating() gave the prefix's
+    own equations, not read again: a constant may have changed since (#321).
+    """
+    return pickle.dumps((key, tuple(gating.items())), protocol=5)
 
 
 def _set_fits(
@@ -373,50 +345,27 @@ def _two_gate(
     return {"two_gate_h": (share, *taus)}
 
 
-def backend(mode: str | None = None) -> str:
-    """Returns whose right-hand side a mode uses: "rust" or "numpy".
-
-    For the caches of what quiet() and quiet_two() compute.
-
-    Args:
-        mode: As for effective().
-    """
-    return "numpy" if effective(mode) == "exact" else "rust"
-
-
 def quiet(
     mem: 'multi.Membrane', morph: 'multi.Morphology'
-) -> Callable[[np.ndarray], np.ndarray] | None:
+) -> Callable[[np.ndarray], np.ndarray]:
     """The Rust right-hand side with no input, for the rest of a membrane.
-
-    multi.membrane() solves the rest and tests its stability before any run
-    has a mode, so this follows MSOAXON_MODE alone.
 
     Args:
         mem: The membrane, or what _solve_rest stands in for it.
         morph: The morphology.
 
     Returns:
-        f(x) -> dx/dt with every gate evolving, or None where the mode is
-        "exact".
+        f(x) -> dx/dt with every gate evolving.
     """
-    if backend() == "numpy":
-        return None
     s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     rhs = _build("none", s, 1, (True,) * 6, mem, morph)
     return functools.partial(rhs, 0.0)
 
 
 def quiet_two(
-    params: 'two.TwoCptParams', mode: str | None = None
-) -> Callable[[np.ndarray], np.ndarray] | None:
-    """As quiet(), for two_cpt's right-hand side.
-
-    two_cpt tests the rest of each run, so it passes the run's mode; None
-    follows MSOAXON_MODE.
-    """
-    if backend(mode) == "numpy":
-        return None
+    params: 'two.TwoCptParams',
+) -> Callable[[np.ndarray], np.ndarray]:
+    """As quiet(), for two_cpt's right-hand side."""
     s = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
     return functools.partial(_build_two("none", s, params), 0.0)
 
@@ -445,25 +394,35 @@ def build_native(
     Returns:
         A Native: callable as f(t, x), and solving whole segments in Rust.
     """
-    return Native(
-        _build(stim_type, s, input_node, active, mem, morph, input_node2)
+    gating = _gating(mem)
+    rhs = _build(
+        stim_type, s, input_node, active, mem, morph, input_node2, gating
     )
+    return Native(rhs, gating)
 
 
 class Native:
     """A Rust right-hand side whose segments its Rust integrator solves.
 
-    _solve.integrate hands its segments to run_segments() whenever the
-    right-hand side has one, and _solve._segment one segment (the quiet
-    prefix) to segment(), instead of calling scipy; called as f(t, x) it is the
-    plain Rust right-hand side (the settled stop's dv, direct callers).
+    _solve.integrate hands its segments to run_segments() and the quiet
+    prefix to quiet_prefix(); called as f(t, x) it is the plain Rust
+    right-hand side.
     The integrator (diffsol's BDF with the run's Jacobian pattern) is
     built on the first segment and reused for every later one.
     """
 
-    def __init__(self, rhs: Rhs) -> None:
-        """Wraps `rhs`, an msoaxon_core.MultiRhs or TwoCptRhs."""
+    def __init__(
+        self, rhs: Rhs, gating: dict[str, float] | None = None
+    ) -> None:
+        """Wraps `rhs`, an msoaxon_core.MultiRhs or TwoCptRhs.
+
+        Args:
+            rhs: The right-hand side.
+            gating: The constants it was built with, for _prefix_key();
+                None: those of now.
+        """
         self._rhs = rhs
+        self._gating = _gating() if gating is None else gating
         self._integrator = None
 
     def __call__(self, t: float, x: np.ndarray) -> np.ndarray:
@@ -480,7 +439,7 @@ class Native:
         max_step: float,
         events: object = None,
     ) -> tuple[np.ndarray, np.ndarray, bool]:
-        """Solves [a, b] from y in Rust; _solve._segment's contract.
+        """Solves [a, b] from y: run_segments() for one segment.
 
         Args:
             a: Segment start [ms].
@@ -489,8 +448,8 @@ class Native:
             rtol: Relative tolerance.
             atol: Absolute tolerance.
             max_step: Largest step [ms].
-            events: None, or one or a list of _solve.spike_event /
-                settled_event closures (read through their `spec`).
+            events: None, or one or a list of _solve.spike_event's and
+                settled_event's.
 
         Returns:
             (t, y, stopped): t from a (y included) to b or the event, y
@@ -498,10 +457,9 @@ class Native:
             an event fired.
 
         Raises:
-            ValueError: For an event without a `spec`.
+            ValueError: For anything else as an event.
             RuntimeError: If diffsol fails on the segment (or building
-                its problem, on the first), as _solve._segment raises
-                for scipy's BDF; the message keeps diffsol's.
+                its problem, on the first); the message keeps diffsol's.
         """
         t, ys, stopped = self._run([a, b], y, rtol, atol, max_step, events)
         return t, ys.T, stopped
@@ -592,7 +550,7 @@ class Native:
         return functools.partial(
             self._integrator_for([0.0, t_end]).event_trials,
             quiet[1]._integrator_for([0.0, t_end]),
-            pickle.dumps(quiet[0], protocol=5),
+            _prefix_key(quiet[0], quiet[1]._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             *(float(x) for x in (t_end, rtol, atol, max_step)),
             _specs(events)[0],
@@ -607,11 +565,11 @@ class Native:
         atol: float,
         max_step: float,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """_solve._quiet_prefix in Rust: [0, b] from y0, cached there.
+        """The solution on [0, b] from y0, with no stimulus.
 
-        The process's native cache (msoaxon_core.Integrator.quiet_prefix)
-        is keyed as _quiet_prefix's dict, with `key` pickled: equal bytes
-        for the same settings, and never for different ones.
+        Computed once per (key, y0, b, tolerances) and process, in
+        msoaxon_core's own cache (Integrator.quiet_prefix). `key` goes
+        there by way of _prefix_key().
 
         Returns:
             (t, y), y shaped (n_states, len(t)) like solve_ivp's.
@@ -620,7 +578,7 @@ class Native:
             RuntimeError: If diffsol fails, as segment() does.
         """
         t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
-            pickle.dumps(key, protocol=5),
+            _prefix_key(key, self._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             float(b),
             float(rtol),
@@ -651,12 +609,11 @@ class Native:
             n_states), unlike segment()'s.
 
         Raises:
-            ValueError: For an event without a `spec`, or fewer than two
-                edges.
+            ValueError: For an event that is not one of _solve's, or fewer
+                than two edges.
             RuntimeError: If diffsol fails on a segment (or building its
-                problem, on the first), naming the segment, as
-                _solve._segment raises for scipy's BDF; the message keeps
-                diffsol's.
+                problem, on the first), naming the segment; the message
+                keeps diffsol's.
         """
         return self._run(edges, y, rtol, atol, max_step, events)
 
@@ -872,29 +829,32 @@ class NativeSearch:
 
 
 def _specs(events: object) -> tuple[tuple | None, tuple | None]:
-    """The Rust (spike, settled) specs of _solve's stop events.
+    """The Rust (spike, settled) arguments of _solve's stop events.
 
     Args:
-        events: None, or one or a list of _solve.spike_event /
-            settled_event closures (read through their `spec`).
+        events: None, or one or a list of _solve.spike_event's and
+            settled_event's.
 
     Raises:
-        ValueError: For an event without a `spec`.
+        ValueError: For anything else.
     """
     spike = settled = None
-    if events is not None and not isinstance(events, list | tuple):
-        events = [events]
-    for event in events or ():
-        spec = getattr(event, "spec", None)
-        if spec is None:
-            raise ValueError(
-                'mode="native" runs only _solve.spike_event and '
-                f"settled_event, got {event!r}"
+    if events is None:
+        events = []
+    for event in events if isinstance(events, list) else [events]:
+        if isinstance(event, _solve.SpikeStop):
+            spike = (int(event.axon_col), float(event.factor))
+        elif isinstance(event, _solve.SettledStop):
+            settled = (
+                float(event.t_off),
+                int(event.axon_col),
+                float(event.below),
             )
-        if spec[0] == "spike":
-            spike = (int(spec[1]), float(spec[2]))
         else:
-            settled = (float(spec[1]), int(spec[2]), float(spec[3]))
+            raise ValueError(
+                "a run stops only on _solve.spike_event and settled_event, "
+                f"got {event!r}"
+            )
     return spike, settled
 
 
@@ -906,12 +866,14 @@ def _build(
     mem: 'multi.Membrane',
     morph: 'multi.Morphology',
     input_node2: int | None = None,
+    gating: dict[str, float] | None = None,
 ) -> Rhs:
     """The right-hand side alone: f(t, x) -> dx/dt, for one run.
 
-    The arguments are build_native()'s, which are multi._rhs's; every per-run
-    constant is copied into the Rust object once, here.
+    The arguments are build_native()'s; every per-run constant is copied into
+    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
     """
+    _checks.check_environment()
     stim = {
         "stim_type": stim_type,
         "start": float(s.start),
@@ -954,7 +916,7 @@ def _build(
         parent=np.asarray(morph.parent, dtype=np.int64),
         child=np.asarray(morph.child, dtype=np.int64),
         active=tuple(bool(a) for a in active),
-        gating=_gating(mem),
+        gating=_gating(mem) if gating is None else gating,
         g_m=None if mem.g_m is None else _f64(mem.g_m),
         **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
         **_axon_h(mem.fits.ih_axon),
@@ -972,11 +934,15 @@ def build_two_native(
         s: The stimulus settings (_common.stimulus).
         params: The parameters (two.get_params).
     """
-    return Native(_build_two(stim_type, s, params))
+    gating = _two_gating(params)
+    return Native(_build_two(stim_type, s, params, gating), gating)
 
 
 def _build_two(
-    stim_type: str, s: _common.Stimulus, params: 'two.TwoCptParams'
+    stim_type: str,
+    s: _common.Stimulus,
+    params: 'two.TwoCptParams',
+    gating: dict[str, float] | None = None,
 ) -> Rhs:
     """As _build(), for one two_cpt run.
 
@@ -984,6 +950,7 @@ def _build_two(
     'Active-sodium' spelling and the frozen KLT inactivation arrive as
     values), with the stimulus fields two.applied_current reads.
     """
+    _checks.check_environment()
     rise, decay = s.epsg_tau
     stim = {
         "stim_type": stim_type,
@@ -1014,8 +981,8 @@ def _build_two(
                 for name, a in s.events.items()
             }
         )
-    gating = _gating()
-    _set_fits(gating, params)
+    if gating is None:
+        gating = _two_gating(params)
     numbers = dataclasses.asdict(params)
     numbers.pop("ih_two_gate", None)  # two.TwoGateParams: a keyword instead
     return _ext.TwoCptRhs(

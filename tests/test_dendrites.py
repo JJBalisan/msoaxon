@@ -1,10 +1,21 @@
 """Dendritic morphology (Lehnert et al 2014 Fig. 8) and EPSGbilateral."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, coincidence, constants as C, measure, multi
+from msoaxon import (
+    _common,
+    _fast,
+    _solve,
+    coincidence,
+    constants as C,
+    measure,
+    multi,
+    synaptic,
+)
 
 D = multi.with_dendrites()
 MID_L, MID_M = int(D.lateral[2]), int(D.medial[2])
@@ -43,10 +54,26 @@ def test_dendritic_geometry_matches_lehnert():
 
 
 def test_axial_current_conserves_charge():
-    V = np.random.default_rng(0).normal(-60, 10, D.n)
-    assert abs(np.sum(multi.axial_current(V, D) * D.sa)) < 1e-9 * np.sum(
-        np.abs(multi.axial_current(V, D) * D.sa)
-    )
+    # what leaves one compartment of the branching tree enters its neighbours.
+    # The axial current is what the crate's rates lose without the coupling
+    mem = multi.membrane(-68.0, morph=D)
+    still = _common.stimulus("none", 0.0, 0.0, 0.0, 1.0, synaptic.SynParams())
+    x = multi.initial_state(D, mem, -68.0)
+    x[: D.n] = np.random.default_rng(0).normal(-60, 10, D.n)
+
+    def charge(g_ax):  # [cap x area x mV/ms]
+        apart = dataclasses.replace(D, g_ax=g_ax)
+        rhs = _fast.build_native("none", still, 1, (True,) * 6, mem, apart)
+        return rhs(0.0, x)[: D.n] * D.cap * D.sa
+
+    axial = charge(D.g_ax) - charge(np.zeros_like(D.g_ax))
+    assert np.all(axial != 0.0)
+    assert abs(axial.sum()) < 1e-9 * np.abs(axial).sum()
+    # and branch by branch: cut both dendrites off, and the rest balances
+    joint = (D.parent == 0) & (D.child >= 45)
+    cut = charge(np.where(joint, 0.0, D.g_ax)) - charge(np.zeros_like(D.g_ax))
+    for part in (np.arange(45), D.lateral - 1, D.medial - 1):
+        assert abs(cut[part].sum()) < 1e-9 * np.abs(cut[part]).sum()
 
 
 def test_dendritic_rest_holds_when_rebalanced():

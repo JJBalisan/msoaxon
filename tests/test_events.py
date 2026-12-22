@@ -213,26 +213,6 @@ def test_amplitude_scales_every_peak():
     np.testing.assert_allclose(b - z, 2 * (a - z), rtol=1e-15, atol=1e-13)
 
 
-@pytest.mark.old_modes
-def test_dv_is_the_voltage_block_of_rhs_bit_for_bit():
-    s = events(
-        Event(5.0, 1, 60.0),
-        Event(5.2, 3, 40.0, MYOGA),
-        Event(4.8, 1, 30, IPSG, -80),
-    )
-    rng = np.random.default_rng(12)
-    for t in (4.79, 4.8, 5.0, 5.3, 9.0, 19.0):
-        for x in _states(rng):
-            want = multi._rhs(t, x, "Events", s, 1, ACTIVE, MEM)
-            got = multi._dv(t, x, "Events", s, 1, MEM)
-            assert got.tobytes() == want[:45].tobytes()
-        for _ in range(3):
-            x2 = np.concatenate([rng.uniform(-90, 40, 2), rng.random(9)])
-            want = np.asarray(two._rhs(t, x2, P, "Events", s))
-            got = np.asarray(two._dv(t, x2, P, "Events", s))
-            assert got.tobytes() == want[:2].tobytes()
-
-
 # --- the solver's contracts ---------------------------------------------------
 
 

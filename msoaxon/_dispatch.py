@@ -12,7 +12,6 @@ import numpy as np
 from msoaxon import (
     _checks,
     _deprecate,
-    _fast,
     _solve,
     models,
     multi,
@@ -75,7 +74,6 @@ def run_model(
     mem: multi.Membrane | None = None,
     morph: multi.Morphology | None = None,
     input_node2: int | None = None,
-    mode: str | None = None,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two").
@@ -95,8 +93,6 @@ def run_model(
         mem: Channel overrides from multi.membrane(); multi only.
         morph: A multi-compartment morphology; multi only.
         input_node2: Second input site for "EPSGbilateral"; multi only.
-        mode: "native", "exact" or None, as in mso_axon; both
-            models take it, so a search over both can pass it in model_kw.
         **kw: Further model keywords (max_step, stop_on_spike, r1,
             tau_est, ...), passed on unchanged.
 
@@ -127,7 +123,6 @@ def run_model(
             mem=mem,
             morph=morph,
             input_node2=input_node2,
-            mode=mode,
             **kw,
         )
     if model != "two":
@@ -156,7 +151,6 @@ def run_model(
         v0,
         input_node,
         syn,
-        mode=mode,
         **kw,
     )
 
@@ -176,7 +170,7 @@ def run(
 ) -> tuple[np.ndarray, np.ndarray]:
     """One run of cell: run_model() with the cell's v0, node and options.
 
-    The new API's msoaxon.run. No mode: MSOAXON_MODE selects it.
+    The new API's msoaxon.run.
 
     Args:
         cell: The model (models.Multi or models.Two).
@@ -197,15 +191,12 @@ def run(
         voltages [mV] in the first columns.
 
     Raises:
-        TypeError: If kw holds mode.
         ValueError: As mso_axon and two_cpt.
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
-    if "mode" in kw:
-        raise TypeError("run takes no mode; MSOAXON_MODE selects it")
     model, v0, node, model_kw = models._args(cell)
     return run_model(
         model,
@@ -277,8 +268,8 @@ def _margin_run(
     Returns:
         (spiked, peak): whether the run ended before t_end with
         axon - soma above SPIKE_TEST_FRACTION * factor, and the largest
-        axon - soma of the run [mV] (_solve.spike_decision; in native
-        mode one Rust call, with no trajectory back).
+        axon - soma of the run [mV] (_solve.spike_decision; one
+        Rust call, with no trajectory back).
     """
     out = run_model(
         model,
@@ -388,13 +379,13 @@ def search(
     """response()'s runs as one search over the amplitude, all in Rust.
 
     Takes response()'s arguments (I is any amplitude: each probe sets its
-    own) and, in native mode, returns a _solve.Search, (guess, ceiling,
-    rel_tol) -> _bisect.smallest_crossing over response() at `factor`,
-    with no run leaving Rust. In the other modes, or under a run_model
-    stand-in, returns None: search with response() then.
+    own) and returns a _solve.Search, (guess, ceiling, rel_tol) ->
+    _bisect.smallest_crossing over response() at `factor`, with no run
+    leaving Rust. Under a run_model stand-in, returns None: search with
+    response() then.
 
-    Every search whose first onset stays put calls this first, in every
-    mode, because it also checks the cell once: in the stretch before the
+    Every search whose first onset stays put calls this first, because it
+    also checks the cell once: in the stretch before the
     input starts, which the probes share and no probe's spike test sees,
     axon - soma must stay below `factor` (#280). Only that stretch is run
     here, and it is cached for the probes. A search whose first onset may
@@ -405,8 +396,6 @@ def search(
         _bisect.FiresWithoutInputError: If the cell fires before the
             input starts.
     """
-    if decide == "pairs" and _fast.effective(kw.get("mode")) != "native":
-        return None
     out = run_model(
         model,
         stim,
@@ -498,12 +487,10 @@ def event_trials(
 ) -> Callable[[Sequence[Sequence[synaptic.Event]]], list[tuple]] | None:
     """spikes() of "Events" runs at I = 1, one per event list, in one call.
 
-    In native mode, f(event_lists): each list's (spiked, t_last) in Rust
-    (_fast.Native.event_trials), every list checked first. Else (before
-    running anything), or under a run_model stand-in, None.
+    f(event_lists): each list's (spiked, t_last) in Rust
+    (_fast.Native.event_trials), every list checked first. Under a
+    run_model stand-in, None.
     """
-    if _fast.effective(kw.get("mode")) != "native":
-        return None
     syn = synaptic.SynParams(t_end=t_end, events=tuple(first))
     run = run_model(
         *(model, "Events", 0.0, 0.0, 1.0, node, t_end, v0, 1, syn),

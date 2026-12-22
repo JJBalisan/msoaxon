@@ -364,7 +364,7 @@ def test_repeated_collects_every_note():
     "geometry",
     [
         {},
-        # 11 s in exact mode on a fast machine, three times that on CI's
+        # 11 s in 1.x's exact mode on a fast machine, three times that on CI's
         pytest.param(script.LD["L/d 60 by length"], marks=pytest.mark.slow),
     ],
     ids=["default", "L/d 60"],
@@ -464,7 +464,7 @@ def test_table_formats_keys_functions_and_missing_values():
     assert script.table(columns, rows) == want
 
 
-@pytest.mark.slow  # 14 s in exact mode on a fast machine
+@pytest.mark.slow  # 14 s in 1.x's exact mode
 def test_a_voltage_threshold_point():
     p = script.voltage_threshold((20.0, 22.0, False, 1e-3))
     assert p["g_na_nS"] == pytest.approx(4 * multi.LUMPED.sa[1:3].sum())

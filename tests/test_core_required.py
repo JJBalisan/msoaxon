@@ -187,7 +187,7 @@ def python(code, *args):
     ids=["package", "module", "script"],
 )
 def test_nothing_runs_without_the_extension(code):
-    """In a process of its own: one plain error, and no exact mode instead."""
+    """In a process of its own: one plain error."""
     script = ROOT / "scripts" / "combine_all.py"
     r = python(HIDDEN + code, str(script))
     assert r.returncode == 1

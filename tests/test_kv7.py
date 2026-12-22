@@ -183,18 +183,6 @@ def test_multi_m_rebalanced_rest_with_a_separate_axon_rest():
     assert np.abs(dx).max() < 1e-9
 
 
-@pytest.mark.old_modes
-def test_multi_m_dv_is_rhs_voltage_block():
-    mem = m_membrane(rebalance_rest=True)
-    syn = synaptic.SynParams(t_end=20.0)
-    s = _common.stimulus("EPSGpair", 5.0, 5.2, 60.0, 20.0, syn)
-    x = states(mem.morph.n, 8, np.random.default_rng(1), 1)[1]
-    args = ("EPSGpair", s, 1)
-    full = multi._rhs(5.3, x, *args, (True,) * 6, mem, mem.morph)
-    dv = multi._dv(5.3, x, *args, mem, mem.morph)
-    np.testing.assert_array_equal(dv, full[: multi.N])
-
-
 def test_multi_u_moves_with_w_only():
     mem = m_membrane()
     x = states(mem.morph.n, 8, np.random.default_rng(2), 1)[1]
@@ -287,18 +275,6 @@ def test_two_m_rest_is_a_steady_state():
     P, x0 = two_with_both_ms()
     assert x0.size == 13
     assert np.abs(two_rates(0.0, x0, P, "none", None)).max() < 1e-12
-
-
-@pytest.mark.old_modes
-def test_two_m_dv_is_rhs_voltage_block():
-    P, x0 = two_with_both_ms()
-    syn = synaptic.SynParams(t_end=20.0)
-    s = _common.stimulus("EPSGpair", 5.0, 5.2, 40.0, 20.0, syn)
-    x = x0 + np.linspace(-0.05, 0.05, 13)
-    np.testing.assert_array_equal(
-        two._dv(5.3, x, P, "EPSGpair", s),
-        two._rhs(5.3, x, P, "EPSGpair", s)[:2],
-    )
 
 
 def test_two_m_rejects_bad_settings():

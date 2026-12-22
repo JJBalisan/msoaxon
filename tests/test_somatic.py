@@ -5,6 +5,7 @@ The measurement follows Scott et al 2005's protocol.
 
 import numpy as np
 import pytest
+from scipy import interpolate
 
 import msoaxon
 from msoaxon import _solve, multi, somatic
@@ -228,7 +229,7 @@ def test_a_spike_starts_inside_the_search_window(monkeypatch, model, tol, amp):
     assert r["distinct"]
     assert r["t_inflection"] == near
     t, x = r["trace"]
-    v = somatic.interpolate.CubicSpline(*_after_onset(t, x[:, 0]))(near)
+    v = interpolate.CubicSpline(*_after_onset(t, x[:, 0]))(near)
     assert r["v_inflection"] == pytest.approx(v, abs=1e-9)
     peak = r["peak_above_rest"] - 68.0
     assert r["amplitude"] == pytest.approx(peak - v, abs=1e-9)

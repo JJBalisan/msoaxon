@@ -157,26 +157,6 @@ def test_a_repeated_time_is_tolerated():
     assert initiation.find_spikes(t, x)[0].compartment == NODES[0]
 
 
-def test_a_spike_at_the_end_of_a_window_still_reads():
-    # the steepest point is the last sample: the parabola through the three,
-    # 1.5 t^2 - 0.5 t, has slope 5.5 there
-    t = np.array([0.0, 1.0, 2.0])
-    steepest = initiation._steepest(t, np.array([0.0, 1.0, 5.0]))
-    assert steepest == pytest.approx((2.0, 5.5), rel=1e-12)
-
-
-def test_the_last_peak_skips_what_is_still_climbing():
-    t = np.arange(0.0, 2.0, 0.01)
-    v = 100 * special.expit((t - 1.0) / 0.02) + 300 * t  # a ramp and a rise
-    assert initiation._steepest(t, v, last=True)[0] == pytest.approx(
-        1.0, abs=2e-3
-    )
-    ramp = np.cumsum(t)  # steepening to the end, no interior peak
-    time, slope = initiation._steepest(t, ramp, last=True)
-    assert math.isnan(time)
-    assert slope == -math.inf
-
-
 def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
     # AIS compartment 2 has an EPSP-like rise, steeper than its spike, that
     # comes 0.3 ms before node 1 fires; node 1 still leads the spike
@@ -186,12 +166,6 @@ def test_an_earlier_epsp_peak_does_not_hide_the_upstroke():
     (spike,) = initiation.find_spikes(t, x)
     assert spike.compartment == NODES[0]
     assert spike.times[AIS[0] - 1] == pytest.approx(8.03, abs=2e-3)
-
-
-def test_a_rise_at_the_start_is_reported_where_it_is():
-    t = np.arange(5.0)
-    v = 2 * t - t**2 / 4  # slope 2 at the start, and falling
-    assert initiation._steepest(t, v) == pytest.approx((0.0, 2.0), abs=1e-12)
 
 
 def test_unknown_reference_or_labels_are_rejected():
@@ -366,24 +340,10 @@ def test_the_soma_is_never_the_site():
         assert spike.compartment == NODES[-1], onset
 
 
-def test_the_samples_read_are_spaced():
-    # repeated, close, and a run of close ones that adds up
-    t = np.array([0.0, 0.0, 1e-12, 1.0, 1 + 6e-6, 1 + 12e-6, 1 + 18e-6, 2.0])
-    assert initiation._spaced(t) == [0, 3, 5, 7]
-
-
-def test_a_wiggle_on_top_of_an_upstroke_does_not_hide_it():
-    # the slope's peak has two tops: the lower one does not stand out, the
-    # higher one does
-    slope = np.array([0.0, 4.0, 9.0, 10.0, 9.999, 9.9995, 5.0, 0.0])
-    assert initiation._prominence(slope, 2, 10.0) == 10.0
-    assert initiation._prominence(slope, 4, 9.9995) == pytest.approx(5e-4)
-
-
 def test_the_solvers_agree_on_a_rise_at_the_windows_edge():
     # #314: the AIS rises just after the window opens. The slope between
-    # samples put this spike at node 1 (5) in native mode and in the AIS (3)
-    # with scipy's solver, and at a finer tolerance.
+    # samples put this spike at node 1 (5) in the package's run and in the AIS
+    # (3) with scipy's solver, and at a finer tolerance.
     syn = synaptic.SynParams(t_end=18.0, freq=350.0, gE=2.6e7)
     noise = ("Synaptic", 5.0, 18.0, 0.0, 18.0)
     runs = {
@@ -406,10 +366,10 @@ SAME_BITS = sys.platform != "darwin" and platform.machine() in (
 )
 
 
-def same_spikes(t, x, labels=("AIS", "node"), mode=None, **kw):
+def same_spikes(t, x, labels=("AIS", "node"), **kw):
     """Holds the readout to the reference's and returns it: the same sites,
     and times equal to the bit, or to 1e-9 ms where SAME_BITS is False."""
-    got = initiation.find_spikes(t, x, labels=labels, mode=mode, **kw)
+    got = initiation.find_spikes(t, x, labels=labels, **kw)
     want = spikes(t, x, LABELS, labels, **kw)
     assert [s.compartment for s in got] == [site for site, _, _ in want]
     atol = 0.0 if SAME_BITS else 1e-9
@@ -419,32 +379,25 @@ def same_spikes(t, x, labels=("AIS", "node"), mode=None, **kw):
     return got
 
 
-BOTH = pytest.mark.parametrize(
-    "mode", [pytest.param("exact", marks=pytest.mark.old_modes), "native"]
-)
-
-
 @pytest.mark.parametrize(
     "freq, g_e, seed",
     [(350.0, 1.3e7, 1396), (600.0, 1.04e8, 7), (200.0, 1.04e8, 42)],
 )
-@BOTH
-def test_the_readout_is_the_references_to_the_bit(freq, g_e, seed, mode):
+def test_the_readout_is_the_references_to_the_bit(freq, g_e, seed):
     # PR 14a: sustained input, at the defaults and with every argument moved
     syn = synaptic.SynParams(t_end=60.0, freq=freq, gE=g_e, random_in=seed)
     t, x = multi.mso_axon(
         "Synaptic", 5.0, 60.0, 0.0, 3, "active-full", 60.0, -68.0, 1, syn=syn
     )
-    assert len(same_spikes(t, x, mode=mode)) >= 5
-    same_spikes(t, x, lead=0.3, rise=40.0, mode=mode)
+    assert len(same_spikes(t, x)) >= 5
+    same_spikes(t, x, lead=0.3, rise=40.0)
     labels = ("AIS", "node", "soma")
-    same_spikes(t, x, labels, mode, reference=NODES[0])
+    same_spikes(t, x, labels, reference=NODES[0])
     for onsets in ([], [chain(NODES[0], 5.0)]):  # synthetic edge cases too
-        same_spikes(*synthetic(onsets), mode=mode)
+        same_spikes(*synthetic(onsets))
 
 
-@BOTH
-def test_the_readout_is_the_references_on_noisy_uneven_traces(mode):
+def test_the_readout_is_the_references_on_noisy_uneven_traces():
     # ~200 spikes on uneven, noisy steps: windows and slope peaks the
     # smooth runs above do not reach
     rng = np.random.default_rng(80)
@@ -456,4 +409,4 @@ def test_the_readout_is_the_references_on_noisy_uneven_traces(mode):
         t, x = synthetic(onsets, width=0.03)
         keep = np.sort(rng.choice(len(t), len(t) // 2, replace=False))
         x = x[keep] + rng.normal(0.0, 0.05, (len(keep), x.shape[1]))
-        assert len(same_spikes(t[keep], x, mode=mode)) > 15
+        assert len(same_spikes(t[keep], x)) > 15

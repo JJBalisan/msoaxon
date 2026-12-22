@@ -30,7 +30,6 @@ from msoaxon import (
 )
 
 pytestmark = [
-    pytest.mark.usefixtures("native"),
     pytest.mark.filterwarnings("error::DeprecationWarning"),
 ]
 REST = {"rebalance_rest": True}
@@ -188,7 +187,7 @@ def test_a_run_does_not_depend_on_what_ran_before(
 def test_the_quiet_prefix_cache_is_keyed_by_each_solver_setting(
     setting, fresh_quiet_cache
 ):  # P19, R11, R12
-    """Native mode's cache, in Rust. `tol` sets rtol and atol together."""
+    """The cache is in Rust. `tol` sets rtol and atol together."""
     mem, stim = (
         multi.membrane(-68.0),
         _common.stimulus("none", 0.0, 0.0, 1.0, 20.0, SynParams()),
@@ -201,8 +200,8 @@ def test_the_quiet_prefix_cache_is_keyed_by_each_solver_setting(
 
     def prefix(**change):
         s = {**base, **change}
-        return _solve._quiet_prefix(
-            "key", rhs, 5.0, y0, s["rtol"], s["atol"], s["max_step"], None
+        return rhs.quiet_prefix(
+            "key", 5.0, y0, s["rtol"], s["atol"], s["max_step"]
         )
 
     other = {"rtol": 1e-9, "atol": 1e-9, "max_step": 0.05}[setting]

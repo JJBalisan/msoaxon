@@ -31,29 +31,30 @@ def test_hosted_parity_only():
 
 
 @pytest.mark.parametrize(
-    "edit", ["metadata", "missing", "different", "old", "alias"]
+    "edit", ["metadata", "missing", "different", "old", "alias", "remade"]
 )
 def test_reference_values(tmp_path, edit):
     reference = ROOT / "tests/parity_fixtures.json"
     fixtures = json.loads(reference.read_text())
     other = tmp_path / "review"
     other.mkdir()
-    for data in fixtures["provenance"].values():
-        data["commit"] = "a" * 40
-        data["github_run"] = "123"
-        data["runner_image"]["ImageOS"] = "ubuntu24"
+    data = fixtures["provenance"]["P1"]  # the one that the job makes
+    data["commit"] = "a" * 40
+    data["github_run"] = "123"
+    data["runner_image"]["ImageOS"] = "ubuntu24"
     (other / reference.name).write_text(json.dumps(fixtures))
-    for data in fixtures["provenance"].values():
+    if edit != "alias":
         data["runner_image"]["ImageOS"] = "ubuntu26"
-        if edit == "old":
-            data["commit"] = "b" * 40
-        if edit == "alias":
-            data["runner_image"]["ImageOS"] = "ubuntu24"
+    if edit == "old":
+        data["commit"] = "b" * 40
+    if edit == "remade":
+        fixtures["provenance"]["P2"]["commit"] = "b" * 40
     if edit == "missing":
         del fixtures["P3"]
     if edit == "different":
         fixtures["P1"] = {}
-    (tmp_path / "parity_fixtures.json").write_text(json.dumps(fixtures))
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / reference.name).write_text(json.dumps(fixtures))
     assert CHECK.is_file()
     result = subprocess.run(
         [sys.executable, "-I", str(CHECK)], cwd=tmp_path, check=False

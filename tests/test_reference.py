@@ -1,10 +1,9 @@
-"""Native mode against the small reference in tests/reference (#28).
+"""The package against the small reference in tests/reference (#28).
 
 The rates of change, the rests with their leaks, and the eigenvalues have to
 be identical (JJ, 17 Dec 2026); a trace, a threshold and a spike's time have
-the approved tolerances of docs/design/rust-port.md. For as long as
-mode="exact" exists, tests marked old_modes hold the reference to it to the
-last bit; on macOS its runs have those tolerances too, see REPEATS.
+the approved tolerances of docs/design/rust-port.md. msoaxon 1.x held the
+reference to its mode="exact" to the last bit, before 2.0.0 removed that mode.
 
 On Linux x86_64 numpy's AVX-512 functions round differently from the C
 library that the crate uses. There the "identical" tests need them off, for
@@ -59,11 +58,6 @@ TRACE = test_parity.TOLERANCES["P1"]  # mV
 THRESHOLD = test_parity.TOLERANCES["P3a"]["rtol"]
 CROSSING_MS = 1e-4  # when a spike begins or ends; JJ, 17 Dec 2026
 
-# On an Intel Mac scipy's solver does not repeat itself to the bit: in Apple's
-# Accelerate the norm of a vector depends in its last digit on where the vector
-# lies in memory, and the solver picks its steps by it. The Rust solver does
-REPEATS = sys.platform != "darwin"
-
 NEEDS_EXT = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
@@ -76,29 +70,25 @@ SAME_LIBM = pytest.mark.skipif(
 )
 
 
-def package_rhs(case, kind, quiet=False):
-    """The package's right-hand side of a case: "exact" or "native"."""
+def package_rhs(case, quiet=False):
+    """The package's right-hand side of a case, the crate's."""
     args, cell, run = case.built
     *stim, _, model_type, t_end, _, k, syn = args
     if quiet:
         stim = ["none", 0.0, 0.0, 0.0]
     s = _common.stimulus(*stim, t_end, syn)
     if case.model == "two":
-        if kind == "native":
-            return _fast._build_two(stim[0], s, cell)
-        return lambda t, x: np.array(two._rhs(t, x, cell, stim[0], s))
+        return _fast._build_two(stim[0], s, cell)
     active = tuple(map(bool, multi.ACTIVE_GATES[model_type]))
-    start = (stim[0], s, k, active, cell, cell.morph, run.get("input_node2"))
-    if kind == "native":
-        return _fast._build(*start)
-    return lambda t, x: multi._rhs(t, x, *start)
+    node2 = run.get("input_node2")
+    return _fast._build(stim[0], s, k, active, cell, cell.morph, node2)
 
 
-def package_run(case, mode):
+def package_run(case):
     args, cell, run = case.built
     if case.model == "two":
-        return msoaxon.two_cpt(*args, **case.knobs, **run, mode=mode)
-    return msoaxon.mso_axon(*args, mem=cell, **run, mode=mode)
+        return msoaxon.two_cpt(*args, **case.knobs, **run)
+    return msoaxon.mso_axon(*args, mem=cell, **run)
 
 
 def start(case, quiet=False):
@@ -129,8 +119,8 @@ def rates(rhs, case):
 
 
 @functools.cache
-def package_rates(kind):
-    return {k: rates(package_rhs(c, kind), c) for k, c in CASES.items()}
+def package_rates():
+    return {k: rates(package_rhs(c), c) for k, c in CASES.items()}
 
 
 def apart(got, want):
@@ -145,16 +135,11 @@ def apart(got, want):
 # --- what has to be identical ------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        pytest.param("native", marks=[NEEDS_EXT, SAME_LIBM]),
-        pytest.param("exact", marks=pytest.mark.old_modes),
-    ],
-)
-def test_rates_are_identical(kind):
+@NEEDS_EXT
+@SAME_LIBM
+def test_rates_are_identical():
     here = {k: rates(c.rhs(), c) for k, c in CASES.items()}
-    assert apart(package_rates(kind), here) == {}
+    assert apart(package_rates(), here) == {}
 
 
 def rebalanced():
@@ -168,7 +153,7 @@ def rebalanced():
 
 @SAME_LIBM
 def test_rests_are_identical():
-    # membrane() solves on the crate in native mode once #28's A4 is in
+    # membrane() solves on the crate
     wrong = []
     for name, case in rebalanced().items():
         mem = case.built[1]
@@ -213,13 +198,9 @@ STABILITY = ("default", "everything", "unstable", "node 5", "-60 mV", "m", "gm")
 STABILITY += ("khurana 2011 h", "ko 2016 h", "two h gates, kht and m")
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        pytest.param("native", marks=[NEEDS_EXT, SAME_LIBM]),
-        pytest.param("the package's own", marks=SAME_LIBM),
-    ],
-)
+@NEEDS_EXT
+@SAME_LIBM
+@pytest.mark.parametrize("kind", ["the crate's rates", "the package's own"])
 def test_leading_eigenvalues_are_identical(kind):
     leads = {}
     for name, case in CASES.items():
@@ -227,12 +208,11 @@ def test_leading_eigenvalues_are_identical(kind):
             continue
         rhs, x0 = start(case, quiet=True)
         leads[name] = want = solve.leading_eigenvalue(rhs, x0)
-        if kind == "native":
-            crate = package_rhs(case, "native", quiet=True)
+        if kind == "the crate's rates":
+            crate = package_rhs(case, quiet=True)
             got = solve.leading_eigenvalue(crate, x0)
         elif case.model == "two":
-            s = _common.stimulus("none", 0, 0, 0, T_END, synaptic.SynParams())
-            got = two._leading_eigenvalue(case.built[1], s)
+            got = two._leading_eigenvalue(case.built[1])
         else:
             J = multi.rest_jacobian(case.built[1])[0]
             got = float(np.linalg.eigvals(J).real.max())
@@ -244,33 +224,6 @@ def test_leading_eigenvalues_are_identical(kind):
 
 
 # --- whole runs --------------------------------------------------------------
-
-# the rest of them run nightly
-QUICK = ("default", "step", "noise, twice", "kinetics, reversal, axon")
-QUICK += ("stops on the spike", "solver", "active-KHT", "everything")
-
-
-@pytest.mark.old_modes
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            k,
-            marks=()
-            if k.split("/")[1] in QUICK
-            else pytest.mark.exact_equivalence,
-        )
-        for k in CASES
-    ],
-)
-def test_a_run_is_identical_to_exact_mode(name):
-    case = CASES[name]
-    runs = case.reference(), package_run(case, "exact")
-    if REPEATS:
-        for got, want in zip(*runs, strict=True):
-            np.testing.assert_array_equal(got, want)
-    else:
-        compare(case, *runs)
 
 
 def crossings(t, margin, level):
@@ -323,7 +276,7 @@ def compare(case, got, want):
 @pytest.mark.parametrize("name", CASES)
 def test_native_runs_match(name):
     case = CASES[name]
-    compare(case, package_run(case, "native"), case.reference())
+    compare(case, package_run(case), case.reference())
 
 
 @NEEDS_EXT
@@ -344,7 +297,7 @@ def test_the_crates_solver_gets_both_tolerances(name, monkeypatch):
 
     watch("_run", 3)
     watch("quiet_prefix", 4)  # up to the input
-    t, _ = package_run(case, "native")
+    t, _ = package_run(case)
     tol, step = case.run["tol"], case.max_step
     assert set(given) == {(tol, tol, step)}
     monkeypatch.undo()
@@ -352,7 +305,7 @@ def test_the_crates_solver_gets_both_tolerances(name, monkeypatch):
     edges = [0.0, *rhs.stimulus.cuts(), T_END]
 
     def steps(rtol, atol):
-        crate = _fast.Native(package_rhs(case, "native"))
+        crate = _fast.Native(package_rhs(case))
         return len(crate.run_segments(edges, x0, rtol, atol, step)[0])
 
     assert len(t) == steps(tol, tol)
@@ -396,7 +349,7 @@ def test_spike_sites_are_identical_on_one_trace():
     for case in CASES.values():
         if case.model == "two":
             continue
-        t, x = package_run(case, "native")
+        t, x = package_run(case)
         count += same_sites(t, x, case.built[1].morph)
     assert count > 30
 
@@ -467,7 +420,6 @@ def test_the_last_rise_half_as_steep_is_the_upstroke(share, at):
     ],
 )
 def test_a_threshold_is_the_references_too(name, monkeypatch):
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
     case = CASES[name]
     cell = (
         models.Two(v0=case.v0, params=case.knobs)
@@ -634,14 +586,14 @@ def test_the_reference_takes_only_the_noise_table_from_msoaxon():
 def pin():
     """Writes pinned.json: the reference's numbers, whose rates native has."""
     for case in CASES.values():
-        got = rates(package_rhs(case, "native"), case)
+        got = rates(package_rhs(case), case)
         assert np.array_equal(got, rates(case.rhs(), case))
     text = json.dumps({k: number(c) for k, c in CASES.items()}, indent=1)
     (HERE / "pinned.json").write_text(text + "\n", encoding="utf-8")
 
 
 def test_the_numbers_of_every_case_are_as_pinned():
-    # What native mode and the reference share (the densities that membrane()
+    # What the package and the reference share (the densities that membrane()
     # computes, get_params, the noise table) can only be wrong in both. For a
     # new case, add the number that it gives.
     got = {k: number(c) for k, c in CASES.items()}
@@ -663,7 +615,7 @@ def far(got, want):
 
 
 def other():
-    return package_rates("native")
+    return package_rates()
 
 
 # (file, what is there, what a slip would have made of it)
@@ -843,7 +795,7 @@ def test_a_fault_is_seen(file, right, wrong, monkeypatch):
 @NEEDS_EXT
 def test_every_number_the_crate_is_given_matters(monkeypatch):
     # each constant of the gates, off by 1e-6, has to show in the rates
-    right, gating = package_rates("native"), _fast._gating
+    right, gating = package_rates(), _fast._gating
     unseen = []
     for name in gating():
         with monkeypatch.context() as m:
@@ -855,7 +807,7 @@ def test_every_number_the_crate_is_given_matters(monkeypatch):
                 ),
             )
             got = (
-                (k, rates(package_rhs(c, "native"), c))
+                (k, rates(package_rhs(c), c))
                 for k, c in CASES.items()
                 if name != "kht_power"  # 1 or 2, and refused otherwise
             )
@@ -889,11 +841,8 @@ def test_every_number_of_the_h_gates_matters(build, names, monkeypatch):
 
         with monkeypatch.context() as m:
             m.setattr(_fast, build, slip)
-            got = {
-                k: rates(package_rhs(CASES[k], "native"), CASES[k])
-                for k in names
-            }
-        if not apart(got, {k: package_rates("native")[k] for k in names}):
+            got = {k: rates(package_rhs(CASES[k]), CASES[k]) for k in names}
+        if not apart(got, {k: package_rates()[k] for k in names}):
             unseen.append(i)
     assert unseen == []
 

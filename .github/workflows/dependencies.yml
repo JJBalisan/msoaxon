@@ -6,7 +6,6 @@ name: dependencies
 # could break users while CI stayed green; and a lowest version that nothing
 # tests is a guess. A red run opens an issue (nightly-report.yml), and blocks
 # nothing: it is not a pull request's check and not in the `coverage` gate.
-# In exact mode, as test.yml's `pytest` jobs: that is where scipy's solver runs.
 on:
   schedule:
     - cron: "37 4 * * 1"  # UTC; off the hour, when the queue is long
@@ -42,7 +41,6 @@ jobs:
       - run: uv run pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact
 
   # The lowest version of each direct dependency that pyproject.toml allows,
   # and the newest of what those need, on the oldest supported Python (the
@@ -82,4 +80,3 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
-          MSOAXON_MODE: exact

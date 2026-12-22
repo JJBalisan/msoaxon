@@ -14,8 +14,7 @@ goes in.
 Send the version (the "Version" lines of
 `uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
 to 1.14.0, and the other lines show your folders), your system, the shortest code
-that shows the problem, its full output, and what you expected. If you can, say
-whether it also happens with `MSOAXON_MODE=exact`, which runs the models in Python.
+that shows the problem, its full output, and what you expected.
 
 ## Setting up
 
@@ -43,7 +42,7 @@ uv run pytest -n 2 tests/test_api.py
 Then the normal set, which is what a pull request runs too:
 
 ```bash
-uv run pytest -n 2 -m "not slow" --skip-exact-equivalence
+uv run pytest -n 2 -m "not slow"
 ```
 
 `-n 2` means two worker processes; without it pytest starts one per CPU. To save
@@ -193,7 +192,6 @@ Any other value uses Ubuntu 24.04. Delete the variable to roll back.
 | Variable | Job |
 | --- | --- |
 | `CI_RUNNER_CHANGES` | Main wheel change detection |
-| `CI_RUNNER_EXACT` | Nightly exact equivalence |
 | `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
 | `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13, and random searches |
 | `CI_RUNNER_PUBLISHED` | Nightly check of PYTHON.md's numbers |

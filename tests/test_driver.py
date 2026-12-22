@@ -1,4 +1,4 @@
-"""PRs 5-9 of the #28 port: native mode's whole run is one Rust call (P1, P6).
+"""PRs 5-9 of the #28 port: a whole run is one Rust call (P1, P6).
 
 _solve.integrate hands every segment after the quiet prefix to
 _fast.Native.run_segments, the Rust loop (integrate.rs, run_segments). It
@@ -28,8 +28,6 @@ from msoaxon import (
     threshold,
     two,
 )
-
-pytestmark = pytest.mark.usefixtures("native")  # the driver in Rust
 
 SPIKE = {"stop_on_spike": 20.0}
 SETTLED = {"stop_on_spike": 20.0, "stop_when_settled": True}
@@ -88,7 +86,7 @@ def test_a_golden_run_is_one_rust_call_equal_to_the_python_loop(
     model, kw, _ = test_golden.CASES[name]
 
     def run():
-        return test_golden._run(model, **kw, mode="native")
+        return test_golden._run(model, **kw)
 
     got = run()
     assert len(calls) == 1
@@ -101,16 +99,16 @@ def test_a_stopped_run_equals_the_python_loop(
 ):
     def run():
         args = ("EPSGpair", 5, 5.1, amp, 3, "active-full", 20, -68.0, 1)
-        return model(*args, mode="native", **stop)
+        return model(*args, **stop)
 
     t, x = run()
     assert len(calls) == 1 and t[-1] < 20  # stopped, in one call
     assert_same((t, x), python_loop(monkeypatch, run))
 
 
-def test_the_quiet_prefix_stays_in_python(calls):
-    # the first segment is the cached stimulus-free solution; Rust runs from
-    # its end (PR 6 moves the cache)
+def test_the_quiet_prefix_is_not_solved_again(calls):
+    # the first segment is the cached stimulus-free solution; the run starts
+    # at its end
     multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     assert calls[0][0] > 0.0 and calls[0][-1] == 8
 
@@ -131,7 +129,7 @@ def test_an_event_on_a_column_that_is_no_voltage_is_an_error(col):
     s = _common.stimulus("EPSGpair", 5.0, 5.1, 30.0, 8.0, synaptic.SynParams())
     rhs = _fast._build("EPSGpair", s, 1, (True,) * 6, mem, multi.LUMPED)
     y0 = multi.initial_state(multi.LUMPED, mem, -68.0)
-    settled = _solve.settled_event(None, 0.0, col, 1e9)
+    settled = _solve.settled_event(0.0, col, 1e9)
     for event in (settled, _solve.spike_event(col, 10.0)):
         with pytest.raises(
             ValueError, match=rf"axon_col={col} is not in 0..45"
@@ -142,12 +140,11 @@ def test_an_event_on_a_column_that_is_no_voltage_is_an_error(col):
 
 
 def test_the_native_quiet_cache_is_rusts_and_changes_no_bit(monkeypatch):
-    # PR 6: native mode's prefix is cached in Rust, keyed as the dict is
     args = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     _solve.clear_quiet_cache()
     first = multi.mso_axon(*args)
     again = multi.mso_axon(*args[:3], 40, *args[4:])  # same prefix: a hit
-    assert _fast._ext.quiet_cache_len() == 1 and not _solve._QUIET_CACHE
+    assert _fast._ext.quiet_cache_len() == 1
     multi.mso_axon(*args[:7], -60.0, *args[8:])  # another rest: a miss
     assert _fast._ext.quiet_cache_len() == 2
 
@@ -173,7 +170,7 @@ def test_the_rust_decision_is_pythons_to_the_bit(model, amp, stop):
     col = 2 if model is multi.mso_axon else 1
 
     def run(**kw):
-        return model(*args, mode="native", **stop, **kw)
+        return model(*args, **stop, **kw)
 
     got = run(_decide=True)
     assert type(got) is _solve.Decision
@@ -478,15 +475,8 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
 SEARCH = ("multi", "EPSGpair", 5.0, 5.3, 50.0, 3, 20.0, -68.0, 1)
 
 
-def test_native_mode_searches_in_rust():
-    assert callable(_dispatch.search(*SEARCH, factor=20.0, mode="native"))
-
-
-@pytest.mark.old_modes
-def test_exact_mode_does_not_search_or_run_trials_in_rust():
-    assert _dispatch.search(*SEARCH, factor=20.0, mode="exact") is None
-    trials = ("multi", EVENT_LISTS[0], 3, 20.0, -68.0)
-    assert _dispatch.event_trials(*trials, factor=20.0, mode="exact") is None
+def test_a_search_runs_in_rust():
+    assert callable(_dispatch.search(*SEARCH, factor=20.0))
 
 
 def test_a_search_needs_an_amplitude():
