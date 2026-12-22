@@ -782,6 +782,10 @@ def _window(
                 factor,
                 [(max_delay, peak)],
             )
+        # the bisection takes it that delay 0 spikes, which a threshold0
+        # below the real threshold breaks: the bracket then closes on 0
+        if far <= delay_tol and not respond(0.0)[0]:
+            return np.nan
         return far + near  # twice the midpoint of the final bracket
 
     width = twice_edge(site)
@@ -1856,7 +1860,9 @@ def coincidence_window(
 
     Returns:
         (width, th0): the width [ms], nan if the input still spikes at
-        max_delay or if th0 is not finite (nothing fires up to the
+        max_delay, if it does not spike at delay 0 (a threshold0 below
+        the real threshold, as coincidence_window_edges gives nan edges
+        then) or if th0 is not finite (nothing fires up to the
         ceiling, or a given threshold0 is inf or nan), and the
         coincident threshold (with events: the lowest threshold over
         delay).

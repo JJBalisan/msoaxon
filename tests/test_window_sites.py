@@ -86,3 +86,27 @@ def test_mirror_sites_keep_twice_the_first_edge(delays):
     assert first != swapped  # the solver is not exactly symmetric
     assert abs(first - swapped) / 2 <= FAST["delay_tol"]
     assert win.width == first
+
+
+@pytest.mark.parametrize("low", [40.0, 10.0])
+def test_a_threshold0_that_does_not_spike_gives_nan(low, search):
+    """Not the last bracket at delay 0 (0.0001 ms in 1.14.0)."""
+    win = co.coincidence_window(Multi(), 0.1, threshold0=low, **FAST)
+    assert win.width != win.width  # nan
+    assert win.th0 == low
+
+
+def test_a_narrow_window_still_checks_delay_0_only_when_narrow(delays):
+    """A window wider than delay_tol costs no extra run."""
+    runs = []
+    response = co._dispatch.response
+
+    def counted(*a, **kw):
+        runs.append(a)
+        return response(*a, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(co._dispatch, "response", counted)
+        win = co.coincidence_window(Multi(), 0.1, **FAST)
+    assert win.width > FAST["delay_tol"]
+    assert runs == []

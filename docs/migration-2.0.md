@@ -290,6 +290,7 @@ number:
 | `coincidence.spike_probability(Multi(), [0, 0.2], 40, events=PairSource(tau=(0.2, 0.6)), epsg_tau=(0.2, 0.6), criterion=Relative(0.5), n_trials=20, amp_cv=0.1, seed=1)` | 0.75, 0.8 | 0.8, 0.8 |
 | `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
 | the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
+| `coincidence.coincidence_window(Two(), 0.1, threshold0=40.0)`: a threshold0 below the real one (47.757 nS) | width 0.0000976 ms | nan |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
@@ -314,6 +315,9 @@ number:
   0.1089 ms above). Where the two edges agree to `delay_tol`, as at the
   mirror-image sites of `with_dendrites()`, the width stays twice the first,
   to the bit; so do calls with one site.
+- The `threshold0` row: an input that does not spike at delay 0 has no
+  window, but 1.x bisected down to delay 0 and returned its last bracket.
+  The width is now nan, as `coincidence_window_edges` gives nan edges.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
