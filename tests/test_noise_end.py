@@ -60,3 +60,14 @@ def test_a_run_gets_no_input_after_t_end(cell):
     assert np.interp(late, t_off, y_off[:, 0]) == pytest.approx(
         np.interp(late, t_on, y_on[:, 0]), abs=1e-6
     )
+
+
+def test_a_float32_end_has_the_table_of_the_equal_float():
+    end = np.float32(25.05)
+    synaptic._table.cache_clear()
+    first = synaptic.synaptic(synaptic.SynParams(t_end=end))
+    synaptic._table.cache_clear()
+    second = synaptic.synaptic(synaptic.SynParams(t_end=float(end)))
+    assert np.array_equal(first[0], second[0])
+    assert np.array_equal(first[1], second[1])
+    assert first[0][-1] <= float(end)

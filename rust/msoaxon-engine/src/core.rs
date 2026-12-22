@@ -318,9 +318,12 @@ impl Epsg {
         let floor = EPSG_T_FLOOR.max(-rise.min(decay));
         let te = if t < floor { floor } else { t };
         // near pairs (synaptic.epsg_near) factor out the slower exponential:
-        // their plain difference loses its digits to cancellation
+        // their plain difference loses its digits to cancellation, and
+        // factoring out the faster one would overflow exp_m1
         let diff = if (decay - rise).abs() < EPSG_NEAR * rise.min(decay) {
-            -(-te / decay).exp() * (-te * (decay - rise) / (rise * decay)).exp_m1()
+            let d = decay - rise;
+            let rate = d.abs() / rise / decay;
+            -(-te / rise.max(decay)).exp() * (-te * rate).exp_m1() * d.signum()
         } else {
             (-te / decay).exp() - (-te / rise).exp()
         };

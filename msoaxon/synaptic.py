@@ -526,11 +526,16 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
 def _near_diff(t: Any, rise: Any, decay: Any) -> Any:
     """Returns exp(-t / decay) - exp(-t / rise) without the cancellation.
 
-    -exp(-t / decay) * expm1(-t (decay - rise) / (rise decay)): the slower
-    exponential factored out, the remainder from expm1. decay - rise is
+    -exp(-t / decay) * expm1(-t (decay - rise) / (rise decay)) for rise <
+    decay: the slower exponential factored out, the remainder from expm1,
+    whose argument is then never above 0 after onset. With decay the shorter,
+    the same with the two exchanged and the sign turned. decay - rise is
     exact for near pairs (they are within a factor of 2).
     """
-    return -np.exp(-t / decay) * np.expm1(-t * (decay - rise) / (rise * decay))
+    slow = np.maximum(rise, decay)
+    rate = np.abs(decay - rise) / rise / decay  # rise * decay can underflow
+    sign = np.sign(decay - rise)
+    return -np.exp(-t / slow) * np.expm1(-t * rate) * sign
 
 
 def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
@@ -548,10 +553,12 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     """
     if tau == EPSG_TAU:
         return 1 / EPSG_NORM
-    rise, decay = tau
+    rise, decay = map(float, tau)
     if epsg_near(rise, decay):
-        t_peak = np.log1p((decay - rise) / rise) * rise * decay / (decay - rise)
+        d = decay - rise
+        t_peak = np.log1p(d / rise) * (rise / d) * decay
         return float(1 / _near_diff(t_peak, rise, decay))
+    rise, decay = tau
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     peak = np.exp(-t_peak / decay) - np.exp(-t_peak / rise)
     return float(1 / peak)
@@ -584,9 +591,12 @@ def epsg_unitary(
     # before onset exp(-t / rise) overflows and 0 * inf is nan. The mask
     # zeroes those values anyway, and the clamped difference keeps its sign,
     # so negative t keeps its -0.0.
-    tc = np.maximum(t, epsg_floor(rise, decay))
-    if epsg_near(rise, decay):
-        return inv_peak * (t > 0) * _near_diff(tc, rise, decay)
+    # Python floats: NumPy's unsigned types wrap at a minus, and a float64
+    # floor would widen a float32 t.
+    pair = float(rise), float(decay)
+    tc = np.maximum(t, float(epsg_floor(*pair)))
+    if epsg_near(*pair):
+        return inv_peak * (t > 0) * _near_diff(tc, *pair)
     return inv_peak * (t > 0) * (np.exp(-tc / decay) - np.exp(-tc / rise))
 
 
@@ -691,7 +701,11 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         (tSyn, gSyn): the time grid [ms] and the conductance on it, both
         read-only.
     """
-    return _table(syn.t_end, syn.freq, syn.gE, syn.random_in)
+    # as floats: a float32 has the cache key of the equal float, but would
+    # compute another table
+    return _table(
+        float(syn.t_end), float(syn.freq), float(syn.gE), syn.random_in
+    )
 
 
 @functools.lru_cache(maxsize=16)
