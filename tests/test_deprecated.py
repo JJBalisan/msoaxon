@@ -8,9 +8,7 @@ The names 2.0.0 has removed (#323) are gone, in GONE.
 
 import ast
 import collections
-import dataclasses
 import pathlib
-import re
 import runpy
 import warnings
 
@@ -48,9 +46,6 @@ def synaptic_run():
     return msoaxon.run(Multi(), "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=SYN)
 
 
-# old name -> (call of the old function, call of the new one); 2.0.0 has
-# removed them all (#323)
-CASES: dict[str, tuple] = {}
 # old name -> its new name, for the names 2.0.0 has removed (#323)
 GONE = {
     "_dispatch.run_model": "msoaxon.run",
@@ -107,32 +102,19 @@ def resolve(name):
     return getattr(__import__(module, fromlist=[attr]), attr)
 
 
-def same(new, old):
-    """new == old, a NamedTuple against a dict field by field, nan == nan."""
-    if dataclasses.is_dataclass(old):
-        same(dataclasses.asdict(new), dataclasses.asdict(old))
-    elif isinstance(old, dict):
-        keys = new._fields if hasattr(new, "_fields") else tuple(new)
-        assert tuple(keys) == tuple(old)
-        for k in old:
-            same(getattr(new, k) if hasattr(new, "_fields") else new[k], old[k])
-    elif isinstance(old, tuple | list):
-        assert len(new) == len(old)
-        for a, b in zip(new, old, strict=True):
-            same(a, b)
-    elif old is None:
-        assert new is None
-    else:
-        assert np.array_equal(new, old, equal_nan=True)
+def test_no_old_name_is_left():
+    for name in GONE.values():
+        resolve(name)  # imports its module, which would register old names
+    assert _deprecate.RENAMED == {}
 
 
-def test_every_renamed_name_has_a_case():
-    for name in CASES:
-        resolve(name)  # imports its module, which registers its old names
-    assert set(_deprecate.RENAMED) == set(CASES)
+def test_the_removed_names_are_all_listed():
+    # resonance 9, threshold 1, coincidence 15, somatic 4, measure 4,
+    # initiation 3, and msoaxon.run's old name
+    assert len(GONE) == 37
 
 
-# a call of each removed name's replacement, as its CASES row had it
+# a call of each removed name's replacement
 SHORT = {"dur": 5.0, "rel_tol": 1e-2}
 REPLACED = {
     "coincidence.coincident_threshold": lambda f: f(TWO, 0.1, **LOOSE),
@@ -230,23 +212,6 @@ def test_a_removed_name_is_gone(old_name):
     with pytest.raises(AttributeError):
         resolve(old_name)
     resolve(GONE[old_name])  # what replaces it
-    assert old_name not in CASES
-
-
-@pytest.mark.parametrize("old_name", CASES)
-def test_old_name_warns_and_returns_what_the_new_name_does(old_name):
-    call_old, call_new = CASES[old_name]
-    old_fn = resolve(old_name)
-    new_name = _deprecate.RENAMED[old_name]
-    message = rf"^{re.escape(old_name)} is deprecated .* use {new_name} "
-    with pytest.warns(DeprecationWarning, match=message) as record:
-        old = call_old(old_fn)
-    ours = [w for w in record if w.category is DeprecationWarning]
-    assert {w.filename for w in ours} == {__file__}  # the caller's line
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        new = call_new(resolve(new_name))
-    same(new, old)
 
 
 @pytest.mark.parametrize(
@@ -292,65 +257,74 @@ def test_the_new_names_of_the_removed_ones_do_not_warn():
             call()
 
 
-def test_old_names_keep_their_signature_and_docstring():
-    for name in CASES:
-        fn = resolve(name)
-        assert fn.__wrapped__.__doc__ == fn.__doc__
-        assert fn.__name__ == name.rsplit(".", 1)[1]
+def removed_calls(path):
+    """Returns the removed names (GONE) a script reaches in msoaxon.
 
-
-def deprecated_calls(path):
-    """Returns the old names a script reaches in msoaxon."""
+    By syntax: every import and every dotted name whose root is msoaxon or
+    an import of it, spelled out (`msoaxon.resonance.impedance`).
+    """
     tree = ast.parse(path.read_text())
-    aliases, found = {}, []
+    aliases = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                aliases[a.asname or a.name] = a.name
+                aliases[a.asname or a.name.partition(".")[0]] = (
+                    a.name if a.asname else a.name.partition(".")[0]
+                )
         elif isinstance(node, ast.ImportFrom) and node.module:
             for a in node.names:
                 aliases[a.asname or a.name] = f"{node.module}.{a.name}"
-    aliases = {k: v for k, v in aliases.items() if v.startswith("msoaxon")}
-    old = {id(resolve(n)) for n in CASES}
+    aliases = {
+        k: v
+        for k, v in aliases.items()
+        if v == "msoaxon" or v.startswith("msoaxon.")
+    }
 
-    def target(dotted):
-        module, _, attr = dotted.rpartition(".")
-        try:
-            obj = __import__(module, fromlist=[attr]) if module else None
-            return getattr(obj, attr) if obj else __import__(dotted)
-        except (ImportError, AttributeError):
-            return None
+    def spelled(node):
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = spelled(node.value)
+            return base and f"{base}.{node.attr}"
+        return None
 
-    for full in aliases.values():
-        if id(target(full)) in old:
-            found.append(full)
+    def removed(dotted):
+        name = dotted.removeprefix("msoaxon.")
+        return name in GONE or dotted in GONE
+
+    found = [full for full in aliases.values() if removed(full)]
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            base = aliases.get(node.value.id)
-            if base and id(target(f"{base}.{node.attr}")) in old:
-                found.append(f"{base}.{node.attr}")
+        if isinstance(node, ast.Attribute):
+            full = spelled(node)
+            if full and removed(full):
+                found.append(full)
     return found
 
 
 @pytest.mark.parametrize(
     "path", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.name
 )
-def test_no_script_calls_an_old_name(path):
-    assert deprecated_calls(path) == []
+def test_no_script_calls_a_removed_name(path):
+    assert removed_calls(path) == []
 
 
-def test_the_script_check_sees_old_names(tmp_path, monkeypatch):
-    # 2.0.0 has no old name left (#323): a stand-in for one
-    monkeypatch.setitem(CASES, "threshold.halving_threshold", None)
+def test_the_script_check_sees_removed_names(tmp_path):
     script = tmp_path / "s.py"
     script.write_text(
         "import msoaxon\n"
-        "from msoaxon import coincidence as co, threshold\n"
+        "import msoaxon.somatic\n"
+        "from msoaxon import coincidence as co, resonance as r, threshold\n"
+        "from msoaxon.threshold import binary_search\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
+        "r.impedance('two', 350)\n"
+        "msoaxon.somatic.rheobase('two')\n"
+        "msoaxon.resonance.soma_impedance(msoaxon.Two(), 350)\n"
         "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
     )
-    assert sorted(deprecated_calls(script)) == [
-        "msoaxon.threshold.halving_threshold",
+    assert sorted(removed_calls(script)) == [
+        "msoaxon.resonance.impedance",
+        "msoaxon.somatic.rheobase",
+        "msoaxon.threshold.binary_search",
     ]
 
 
@@ -402,3 +376,16 @@ def test_the_proximal_ais_warning_names_the_callers_line():
     with pytest.warns(UserWarning, match="proximal AIS") as record:
         msoaxon.somatic.step_fires(cell, 100.0)
     assert {w.filename for w in record} == {__file__}
+
+
+@pytest.mark.repository("PYTHON.md")
+def test_python_md_does_not_say_an_old_name_still_works():
+    page = (SCRIPTS.parent / "PYTHON.md").read_text(encoding="utf-8")
+    text = " ".join(page.split())
+    for claim in (
+        "sit beside the old ones",
+        "old names still work",
+        "a call from outside msoaxon warns",
+        "returns exactly what its old function returns",
+    ):
+        assert claim not in text
