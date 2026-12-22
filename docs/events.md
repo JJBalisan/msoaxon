@@ -275,13 +275,16 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 
 - **With KLT, inhibition shifts the centre by at most 49 µs and changes the
   width by at most 10 µs** (207 to 223 against 217 to 219 µs), in both models,
-  and the balanced rest moves nothing by more than 2 µs. That is closer to
-  Roberts 2013, Franken 2015 and Casarez 2026 (no significant shift of best
-  ITD) than to Myoga 2014, though not their narrowing either: at −0.2 ms the
-  width is 217 to 220 µs against 217 to 219 µs without inhibition, where Myoga
-  report 208 against 221 µs. Myoga's shifts, −73 µs with inhibition leading by
-  0.1 ms and +41 µs lagging by 0.6 ms, are not reproduced: here −19 µs at
-  dt_inh −0.1 ms, and 0 at +0.6 ms. Myoga's shifts are measured, in slices
+  and the balanced rest moves nothing by more than 2 µs. The shifts have the
+  sign of Myoga 2014's and 60 to 70% of their size: Myoga measured −73 ± 2 µs
+  with inhibition lagging by 0.1 ms and +41 ± 2 µs with it leading by 0.6 ms;
+  here −49 µs at dt_inh +0.1 ms and +24 µs at −0.6 ms (45-compartment; at
+  −0.2 ms, −5 µs against Myoga's 6 ± 3 µs). With Myoga's 60 nS IPSG in place
+  of this table's 40 nS, the 45-compartment model gives −70 and +32 µs. Roberts
+  2013, Franken 2015 and Casarez 2026 found no significant shift of best ITD.
+  The narrowing is not reproduced: at −0.2 ms the width is 217 to 220 µs
+  against 217 to 219 µs without inhibition, where Myoga report 208 against
+  221 µs. Myoga's shifts are measured, in slices
   under conductance clamp with a 60 nS IPSG, as the peak of a curve fitted to
   the AP probability; this table's centre is the midpoint of a deterministic
   threshold window, on the signed delay above.

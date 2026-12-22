@@ -238,8 +238,9 @@ Findings:
   in [Events, inhibition and deprivation](events.md)); the published `dt_inh` table is there (#77). The targets:
   Myoga et al. 2014 found an AP-probability half-width (the width of the
   spike-probability curve over the delay) of 208 µs, against 221 µs without
-  inhibition, with inhibition 0.2 ms before the pair, and the optimum moved by −73 µs with inhibition leading by
-  0.1 ms and by +41 µs with it lagging by 0.6 ms. Roberts et al. 2013
+  inhibition, with inhibition 0.2 ms before the pair, and the optimum moved by −73 µs with inhibition lagging by
+  0.1 ms and by +41 µs with it leading by 0.6 ms (their Fig. 1e: negative
+  `dt_inh` is inhibition leading, as here). Roberts et al. 2013
   ([doi](https://doi.org/10.1016/j.neuron.2013.04.022), dynamic clamp),
   Franken et al. 2015 ([doi](https://doi.org/10.1038/nn.3948), in vivo
   strychnine) and Casarez et al. 2026
