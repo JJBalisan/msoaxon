@@ -545,7 +545,7 @@ def test_the_red_runs_values_are_the_alternative_set(check):
     assert all(f.outside for f in findings)
     assert side == "alternative"
     # what the page would print for each: the alternative's own numbers
-    assert {f.where: f.shown for f in findings} == check.ONE_SPIKE.numbers
+    assert {f.where: f.values for f in findings} == check.ONE_SPIKE.numbers
 
 
 def test_the_alternative_is_written_out_once_with_its_reason(check):
@@ -553,7 +553,8 @@ def test_the_alternative_is_written_out_once_with_its_reason(check):
     assert len(spike.numbers) + 1 == 5
     assert spike.why and "0.8 um" in spike.what
     assert spike.count_key == "axon_geometry, lehnert, diameter 0.8 um, sites"
-    assert spike.count == [[79, 20, 9], [164, 15, 1]]
+    assert spike.counts[0] == [[79, 19, 9], [164, 15, 1]]
+    assert spike.counts[1] == [[79, 20, 9], [164, 15, 1]]
 
 
 @pytest.fixture
@@ -562,8 +563,9 @@ def published(check, run, capsys):
     page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
     tables = [t for t in check.TABLES if t.name in SPIKE_TABLES]
 
-    def call(results, page=page, counts=None):
-        exact = check.site_counts(saved_runs("green"))
+    def call(results, page=page, counts=None, exact=None):
+        if exact is None:
+            exact = check.site_counts(saved_runs("green"))
         now = counts if counts is not None else check.site_counts(results)
         status = run(tables, results, page, counts=now, exact=exact)
         return status, capsys.readouterr().out
@@ -601,6 +603,29 @@ def test_a_mix_of_the_two_sets_fails(check, published):
     status, out = published(red, counts=check.site_counts(saved_runs("green")))
     assert status == 1
     assert "OUTSIDE" in out
+
+
+def test_the_alternative_needs_the_printed_page_and_the_recorded_count(
+    check, published
+):
+    red = saved_runs("red")
+    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    row = "| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |"
+    status, out = published(red, page.replace(row, row.replace("35%", "99%")))
+    assert status == 1
+    assert "99 printed, 37 now" in out
+    assert "the one-spike alternative was met" not in out
+
+    key = check.ONE_SPIKE.count_key
+    recorded = check.site_counts(saved_runs("green"))
+    for wrong in (
+        {k: v for k, v in recorded.items() if k != key},
+        recorded | {key: [[79, 18, 9], [164, 15, 1]]},
+        recorded | {key + ": extra": [1]},  # another count, not in the run
+    ):
+        status, out = published(red, exact=wrong)
+        assert status == 1
+        assert "a spike count changed" in out
 
 
 def test_another_value_fails_even_where_the_alternative_would_not(

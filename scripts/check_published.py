@@ -89,9 +89,10 @@ class OneSpike(NamedTuple):
 
     what: str
     why: str
-    numbers: dict[tuple[str, int, int], float]  # (table, row, number): value
+    # (table, row, number): the printed value, the alternative one
+    numbers: dict[tuple[str, int, int], tuple[float, float]]
     count_key: str  # in counts()
-    count: Any  # what counts() gives for the alternative
+    counts: tuple[Any, Any]  # what counts() gives: printed, alternative
 
 
 # "axon geometry, lehnert, diameter 0.8 um": the weak drive's 79 spikes, seed
@@ -106,13 +107,13 @@ ONE_SPIKE = OneSpike(
     why="its steepest rise is first in the AIS or at node 1 or 2, which "
     "differs between computers",
     numbers={
-        ("axon geometry, Lehnert, sites", 11, 3): 37,
-        ("axon geometry, Lehnert, sites", 11, 4): 25,
-        ("axon diameter", 4, 7): 37,
-        ("detector margin", 11, 2): 25,
+        ("axon geometry, Lehnert, sites", 11, 3): (35, 37),
+        ("axon geometry, Lehnert, sites", 11, 4): (24, 25),
+        ("axon diameter", 4, 7): (35, 37),
+        ("detector margin", 11, 2): (24, 25),
     },
     count_key="axon_geometry, lehnert, diameter 0.8 um, sites",
-    count=[[79, 20, 9], [164, 15, 1]],
+    counts=([[79, 19, 9], [164, 15, 1]], [[79, 20, 9], [164, 15, 1]]),
 )
 
 # The spike counts at fixed seeds that exact mode gave; the file says when.
@@ -953,7 +954,8 @@ class Finding(NamedTuple):
     where: tuple[str, int, int]
     text: str
     outside: bool  # beyond the tolerance, and not KNOWN
-    shown: float | None = None  # the computed number, as the page would print
+    # the printed number, and the computed one as the page would print it
+    values: tuple[float, float] | None = None
 
 
 Term = tuple[Printed | None, Value]  # what is printed, and what is computed
@@ -1046,10 +1048,10 @@ def compare(
             where = (table.name, i, j)
             if found := judge(term, terms[: j - 1], KNOWN.get(where)):
                 new, old = term[1][0], term[0]
-                shown = None
+                values = None
                 if old is not None and new is not None and math.isfinite(new):
-                    shown = float(f"{new:.{old.digits}f}")
-                findings.append(Finding(where, *found, shown))
+                    values = old.value, float(f"{new:.{old.digits}f}")
+                findings.append(Finding(where, *found, values))
     return count, findings
 
 
@@ -1065,42 +1067,38 @@ def one_spike_side(
 
     Returns:
         "printed" if all of its numbers and its count are as printed,
-        "alternative" if all are the alternative's, else None: a mix, or a
-        value that is neither.
+        "alternative" if all are the alternative's and the page and the
+        recorded count hold the printed ones, else None: a mix, or a value
+        that is neither.
     """
     found = {f.where: f for f in findings}
     sides = set()
-    for where, alternative in ONE_SPIKE.numbers.items():
+    for where, both in ONE_SPIKE.numbers.items():
         if (f := found.get(where)) is None:
             sides.add("printed")
-        elif f.shown == alternative:
+        elif f.values == both:
             sides.add("alternative")
         else:
             return None
     key = ONE_SPIKE.count_key
     if now.get(key) == exact.get(key):
         sides.add("printed")
-    elif now.get(key) == ONE_SPIKE.count:
+    elif (exact.get(key), now.get(key)) == ONE_SPIKE.counts:
         sides.add("alternative")
     else:
         return None
     return sides.pop() if len(sides) == 1 else None
 
 
-def take_one_spike(
-    findings: list[Finding], changed: list[str]
-) -> tuple[list[Finding], list[str]]:
-    """Returns findings and changed counts without the alternative's own."""
+def take_one_spike(findings: list[Finding]) -> list[Finding]:
+    """Returns the findings with the alternative's own not outside."""
     note = ": the one-spike alternative"
-    return (
-        [
-            f._replace(text=f.text + note, outside=False)
-            if f.where in ONE_SPIKE.numbers
-            else f
-            for f in findings
-        ],
-        [c for c in changed if not c.startswith(f"{ONE_SPIKE.count_key}: ")],
-    )
+    return [
+        f._replace(text=f.text + note, outside=False)
+        if f.where in ONE_SPIKE.numbers
+        else f
+        for f in findings
+    ]
 
 
 def flipped(results: Results) -> int:
@@ -1144,7 +1142,6 @@ def main(argv: list[str] | None = None) -> None:
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
     now = counts(results)
-    changed = changed_counts(now, exact)
     compared = []
     for table in TABLES:
         n, findings = compare(table, page, results)
@@ -1153,21 +1150,25 @@ def main(argv: list[str] | None = None) -> None:
     every = [f for _, _, findings in compared for f in findings]
     side = one_spike_side(every, now, exact)
     if side == "alternative":
-        changed = take_one_spike([], changed)[1]
-        compared = [(t, n, take_one_spike(f, [])[0]) for t, n, f in compared]
+        # the alternative's count is judged: hold the others only
+        del now[ONE_SPIKE.count_key], exact[ONE_SPIKE.count_key]
+        compared = [(t, n, take_one_spike(f)) for t, n, f in compared]
         print(
             f"the one-spike alternative was met ({ONE_SPIKE.what}: "
             f"{ONE_SPIKE.why}): its {len(ONE_SPIKE.numbers) + 1} numbers "
             "are all on the other side, as a whole"
         )
     elif side is None and any(
-        f.where in ONE_SPIKE.numbers and f.shown == ONE_SPIKE.numbers[f.where]
+        f.where in ONE_SPIKE.numbers
+        and f.values is not None
+        and f.values[1] == ONE_SPIKE.numbers[f.where][1]
         for f in every
     ):
         print(
             "the one-spike alternative is taken only as a whole, and these "
             "numbers are not: some on each side, or another value"
         )
+    changed = changed_counts(now, exact)
     for line in changed:
         print(f"a spike count changed: {line}")
     bad = len(changed)
