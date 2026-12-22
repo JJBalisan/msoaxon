@@ -290,8 +290,6 @@ number:
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
-  <!-- #323: the two Relative rows and their bullet are a proposal that
-  waits for JJ (feat/issue-323-relative-at-sites). -->
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
   default, `coincidence_window` and `spike_probability` measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`
