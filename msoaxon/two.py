@@ -1240,12 +1240,12 @@ def applied_current(  # noqa: PLR0911
         wave = np.sin(s.two_pi_f * (t - s.start) / 1000)
         return float(s.start <= t <= s.stop) * s.I * wave * (wave > 0)
     if stim_type == "Synaptic":
-        g = synaptic.interp_g(s.t_syn, s.g_syn, t)
+        g = synaptic._interp_g(s.t_syn, s.g_syn, t)
         return -float(s.start <= t <= s.stop) * g * (V1 - s.VsynE)
     if stim_type == "SynapticPair":
-        g1 = synaptic.interp_g(s.t_syn, s.g_syn, t)
+        g1 = synaptic._interp_g(s.t_syn, s.g_syn, t)
         g2 = (
-            synaptic.interp_g(s.t_syn, s.g_syn, t + s.diff)
+            synaptic._interp_g(s.t_syn, s.g_syn, t + s.diff)
             if t + s.diff < s.t_end
             else 0.0
         )

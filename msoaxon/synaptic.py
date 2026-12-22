@@ -492,7 +492,16 @@ def event_currents(
 
     Returns:
         The currents, one per event.
+
+    Raises:
+        ValueError: If v is not one voltage for each event: NumPy would
+            repeat a short one and make a table of a column.
     """
+    if np.shape(v) != np.shape(ev["t"]):
+        raise ValueError(
+            "v must be one voltage for each event, got shapes "
+            f"{np.shape(v)} and {np.shape(ev['t'])}"
+        )
     te = t - ev["t"]
     rise, decay = ev["rise"], ev["decay"]
     tc = np.maximum(te, epsg_floor(rise, decay))
@@ -764,6 +773,20 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
 
     Returns:
         The conductance at t as a float.
+
+    Raises:
+        ValueError: If t_syn is not finite and increasing, or g_syn is not
+            one value for each of its times (np.interp does not look).
+    """
+    _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
+    return _interp_g(t_syn, g_syn, t)
+
+
+def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
+    """interp_g without its checks, for the tables this module built.
+
+    A stimulus asks for it at every time step, and its tables are made
+    here, in order.
     """
     return float(np.interp(t, t_syn, g_syn, left=0.0, right=0.0))
 
