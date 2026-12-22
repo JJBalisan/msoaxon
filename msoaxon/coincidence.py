@@ -975,10 +975,12 @@ def _trial_spikes(
     *,
     criterion: Criterion = FACTOR,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
 ) -> np.ndarray:
     """spiking_trials's body, on a resolved cell.
 
-    `site` as in _window_edges.
+    `site` as in _window_edges; `epsg_tau` is the time constants of a
+    Relative criterion's reference pair.
     """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
@@ -986,6 +988,7 @@ def _trial_spikes(
     factor = _resolve_criterion(
         criterion,
         models._Resolved(model, v0, node, model_kw),
+        epsg_tau,
         stim=stim,
         input_node=input_node,
         input_node2=input_node2,
@@ -1108,6 +1111,7 @@ def _probability_trials(
             executor,
             criterion,
             (_pair_stim(input_node2), input_node, input_node2),
+            epsg_tau,
         )
     site = (stim, input_node, input_node2)
     factor = _resolve_criterion(
@@ -1151,8 +1155,12 @@ def _probability_events(
     executor: futures.Executor | None,
     criterion: Criterion,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
 ) -> np.ndarray:
-    """Does spike_probability for an event source; site: see _window_edges."""
+    """Does spike_probability for an event source.
+
+    `site` and `epsg_tau`: see _trial_spikes.
+    """
     rng = np.random.default_rng(seed)
     trials = []
     for d in delays:
@@ -1188,6 +1196,7 @@ def _probability_events(
         executor,
         criterion=criterion,
         site=site,
+        epsg_tau=epsg_tau,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
 
@@ -2245,7 +2254,8 @@ def spike_probability(
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker. A Relative one's spike is
-            the pair's at input_node and input_node2, with dt_inh or inh too.
+            the pair's at input_node and input_node2 with epsg_tau, with
+            dt_inh, inh or events too.
         events: An event source or tuple (see coincident_threshold()), or None.
         dt_inh: The IPSG onset relative to the pair's first EPSG [ms]
             (see coincidence_window()).

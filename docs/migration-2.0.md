@@ -287,6 +287,7 @@ number:
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.913 µs, 3.4096 nS |
 | the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 78.478 µs, 2.1001 nS |
+| `coincidence.spike_probability(Multi(), [0, 0.2], 40, events=PairSource(tau=(0.2, 0.6)), epsg_tau=(0.2, 0.6), criterion=Relative(0.5), n_trials=20, amp_cv=0.1, seed=1)` | 0.75, 0.8 | 0.8, 0.8 |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
@@ -298,6 +299,12 @@ number:
   with it: at 3.5 nS and one site, with `n_trials=10, amp_cv=0.1, seed=1`,
   0.6 at delay 0 in place of 0. With the default sites, or another criterion,
   nothing changes.
+- The `spike_probability` row: with `events=`, `dt_inh=` or `inh=`,
+  `spike_probability` measures a `Relative` criterion's spike with the call's
+  `epsg_tau`, as `coincidence_window` does; 1.x measured it with the default
+  time constants. The spike of `Multi()` with `epsg_tau=(0.2, 0.6)` is
+  38.001 mV in place of 38.425 mV, so the criterion is 19.00 mV, not 19.21.
+  With the default `epsg_tau`, or another criterion, nothing changes.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
   as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
