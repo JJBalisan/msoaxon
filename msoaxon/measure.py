@@ -181,11 +181,15 @@ def tuning_summary(
         if the curve is zero throughout.
 
     Raises:
-        ValueError: If x is empty or falls anywhere, or p is not one
-            value for each of x.
+        ValueError: If x is empty or falls anywhere, p is not one
+            value for each of x, or a probability is not finite and in
+            [0, 1] (a negative weight puts the centroid outside x).
     """
     _checks.check_environment()
     _checks.check_curve("x", x, "p", p)
+    _checks.check_all_finite("p", p)
+    if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
+        raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])
