@@ -22,9 +22,16 @@ EPSG_TAU = (
 # The unitary EPSG's peak for EPSG_TAU, from the MATLAB code. Kept as the
 # literal (_fast._epsg and rust/src/lib.rs hold their own copies).
 EPSG_NORM = 0.21317
-# epsg_unitary clamps t to at least this [ms] inside its exponentials (see
-# there); below onset the waveform is masked to zero whatever they hold.
+# epsg_unitary clamps t to at least this [ms] inside its exponentials, or to
+# minus the shorter time constant if that is higher (see epsg_floor); below
+# onset the waveform is masked to zero whatever they hold.
 EPSG_T_FLOOR = -1.0
+# Time constants closer than this share of the shorter one are "near"
+# (epsg_near): there the two exponentials of the waveform agree in their
+# leading bits, and their difference is taken with expm1 instead (with
+# log1p for the peak time), which keeps its digits up to the alpha-function
+# limit. Every other pair keeps the plain difference, bit for bit.
+EPSG_NEAR = 0.25
 
 
 @dataclasses.dataclass(frozen=True)
@@ -471,7 +478,7 @@ def event_currents(
 
     scale * g * (e_rev - v) * waveform per event, the waveform being
     epsg_unitary's expression with the same float order (the mask
-    (t > 0) and the clamp at EPSG_T_FLOOR included).
+    (t > 0), the clamp at epsg_floor and near pairs' _near_diff included).
 
     Args:
         t: Time [ms].
@@ -483,13 +490,44 @@ def event_currents(
         The currents, one per event.
     """
     te = t - ev["t"]
-    tc = np.maximum(te, EPSG_T_FLOOR)
-    wave = (
-        ev["inv_peak"]
-        * (te > 0)
-        * (np.exp(-tc / ev["decay"]) - np.exp(-tc / ev["rise"]))
-    )
+    rise, decay = ev["rise"], ev["decay"]
+    tc = np.maximum(te, epsg_floor(rise, decay))
+    diff = np.exp(-tc / decay) - np.exp(-tc / rise)
+    near = epsg_near(rise, decay)
+    if near.any():
+        diff = np.where(near, _near_diff(tc, rise, decay), diff)
+    wave = ev["inv_peak"] * (te > 0) * diff
     return scale * ev["g"] * (ev["e_rev"] - v) * wave
+
+
+def epsg_near(rise: Any, decay: Any) -> Any:
+    """Returns whether (rise, decay) are near: |decay - rise| < EPSG_NEAR * min.
+
+    Such pairs take the waveform from _near_diff and the peak time from
+    log1p; elementwise for arrays.
+    """
+    return np.abs(decay - rise) < EPSG_NEAR * np.minimum(rise, decay)
+
+
+def epsg_floor(rise: Any, decay: Any) -> Any:
+    """Returns the lowest t [ms] the waveform's exponentials are taken at.
+
+    EPSG_T_FLOOR, or minus the shorter time constant if that is higher, so
+    that no exponential exceeds e before onset: exp(1 / 0.001) overflowed,
+    and 0 * inf gave NaN, for a rise of 0.001 ms (A5). The masked value
+    before onset is still -0.0, as it was.
+    """
+    return np.maximum(EPSG_T_FLOOR, -np.minimum(rise, decay))
+
+
+def _near_diff(t: Any, rise: Any, decay: Any) -> Any:
+    """Returns exp(-t / decay) - exp(-t / rise) without the cancellation.
+
+    -exp(-t / decay) * expm1(-t (decay - rise) / (rise decay)): the slower
+    exponential factored out, the remainder from expm1. decay - rise is
+    exact for near pairs (they are within a factor of 2).
+    """
+    return -np.exp(-t / decay) * np.expm1(-t * (decay - rise) / (rise * decay))
 
 
 def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
@@ -508,6 +546,9 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     if tau == EPSG_TAU:
         return 1 / EPSG_NORM
     rise, decay = tau
+    if epsg_near(rise, decay):
+        t_peak = np.log1p((decay - rise) / rise) * rise * decay / (decay - rise)
+        return float(1 / _near_diff(t_peak, rise, decay))
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
     peak = np.exp(-t_peak / decay) - np.exp(-t_peak / rise)
     return float(1 / peak)
@@ -536,11 +577,13 @@ def epsg_unitary(
     if inv_peak is None:
         inv_peak = epsg_inv_peak(tau)
     rise, decay = tau
-    # The exponentials are evaluated at t clamped to >= EPSG_T_FLOOR: for t
-    # below about -71 ms exp(-t / rise) overflows and 0 * inf is nan. The mask
-    # zeroes those values anyway, and the clamped difference is still negative,
+    # The exponentials are evaluated at t clamped to >= epsg_floor: far enough
+    # before onset exp(-t / rise) overflows and 0 * inf is nan. The mask
+    # zeroes those values anyway, and the clamped difference keeps its sign,
     # so negative t keeps its -0.0.
-    tc = np.maximum(t, EPSG_T_FLOOR)
+    tc = np.maximum(t, epsg_floor(rise, decay))
+    if epsg_near(rise, decay):
+        return inv_peak * (t > 0) * _near_diff(tc, rise, decay)
     return inv_peak * (t > 0) * (np.exp(-tc / decay) - np.exp(-tc / rise))
 
 

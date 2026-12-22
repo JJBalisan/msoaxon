@@ -59,6 +59,13 @@ EVENTS = (
     synaptic.Event(5.2, 3, 40.0, MYOGA),
     synaptic.Event(4.8, 1, 30.0, IPSG, -80.0),
 )
+NEAR = (0.1, 0.1000000000000001)
+FAST_RISE = (0.001, 0.2)
+EVENTS_NEAR = (
+    synaptic.Event(5.0, 1, 30.0, NEAR),
+    synaptic.Event(5.2, 2, 20.0, FAST_RISE),
+    synaptic.Event(5.4, 1, 10.0, (1.0, 1.2)),
+)
 EVENTS_SHARED = (
     synaptic.Event(5.0, 1, 30.0),
     synaptic.Event(5.0, 1, 20.0, MYOGA, -20.0),
@@ -107,6 +114,20 @@ STIMULI = {
         None,
         {"events": EVENTS_SHARED},
     ),
+    # A5: time constants 1 ulp apart (the plain difference of exponentials
+    # cancels to nothing), and a rise of 1 us (exp(-t / rise) overflowed 1 ms
+    # before onset, and 0 * inf gave NaN)
+    "EPSGpair-near": ("EPSGpair", 5.0, 5.3, 60.0, 1, None, {"epsg_tau": NEAR}),
+    "EPSG-fast-rise": (
+        "EPSG",
+        5.0,
+        10.0,
+        60.0,
+        3,
+        None,
+        {"epsg_tau": FAST_RISE},
+    ),
+    "Events-near": ("Events", 0.0, 0.0, 1.0, 1, None, {"events": EVENTS_NEAR}),
 }
 
 
@@ -622,6 +643,7 @@ def test_rust_consts_equal_python():
         "_solve": _solve,
         "_bisect": _bisect,
         "initiation": initiation,
+        "synaptic": synaptic,
     }
     got = _fast._ext.consts()
     want = {
@@ -629,7 +651,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 31
+    assert len(got) == 33
 
 
 @pytest.mark.repository("rust/")

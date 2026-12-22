@@ -428,6 +428,11 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
         tau: The (rise, decay) time constants [ms].
     """
     rise, decay = tau
+    if synaptic.epsg_near(rise, decay):  # the same, without the cancellation
+        k = (decay - rise) / (rise * decay)
+        return float(
+            np.exp(-t / decay) * (1 - rise * np.expm1(-t * k) / (decay - rise))
+        )
     return float(
         (decay * np.exp(-t / decay) - rise * np.exp(-t / rise)) / (decay - rise)
     )

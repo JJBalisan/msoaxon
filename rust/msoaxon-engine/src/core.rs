@@ -22,7 +22,7 @@
 //! `constants.py` reaches it. What stays here is structure: the exponents
 //! (`m**4`), the `1.0`s and the unit conversions.
 
-use crate::consts::RAMP_RISE;
+use crate::consts::{EPSG_NEAR, EPSG_T_FLOOR, RAMP_RISE};
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -309,11 +309,22 @@ impl Epsg {
     #[inline]
     pub(crate) fn unitary(&self, t: f64) -> f64 {
         let pos = on(t > 0.0);
+        let (rise, decay) = (self.rise, self.decay);
         // Far before onset the exponentials overflow and 0 * inf is NaN;
-        // like the Python, they see t no lower than -1 (the product is
-        // already 0 there, and t > -1 keeps its bits). NaN passes through.
-        let te = if t < -1.0 { -1.0 } else { t };
-        (self.inv_peak * pos) * ((-te / self.decay).exp() - (-te / self.rise).exp())
+        // like the Python (synaptic.epsg_floor), they see t no lower than
+        // -1, or than minus the shorter time constant if that is higher (the
+        // product is already 0 there, and its sign is kept). NaN passes
+        // through.
+        let floor = EPSG_T_FLOOR.max(-rise.min(decay));
+        let te = if t < floor { floor } else { t };
+        // near pairs (synaptic.epsg_near) factor out the slower exponential:
+        // their plain difference loses its digits to cancellation
+        let diff = if (decay - rise).abs() < EPSG_NEAR * rise.min(decay) {
+            -(-te / decay).exp() * (-te * (decay - rise) / (rise * decay)).exp_m1()
+        } else {
+            (-te / decay).exp() - (-te / rise).exp()
+        };
+        (self.inv_peak * pos) * diff
     }
 
     /// The EPSG pair's waveform `te` after the first onset: one EPSG from
