@@ -64,7 +64,10 @@ change the last few digits by itself.
 
 A cell is `msoaxon.Multi(v0, node, model_type, morph, membrane, tol)`, the
 45-compartment model, or `msoaxon.Two(v0, node, model_type, params, tol)`, the
-two-compartment one. `node` is where the spike is detected.
+two-compartment one. `node` is where the spike is detected. A cell keeps its
+own copy of its settings: a list or array among `params` or `membrane` (such as
+`ih_tau_fit`) becomes a tuple, and a dict, a set, a
+masked value or an object of your own class there is a `ValueError`.
 
 | 1.x | 2.0 |
 |---|---|
@@ -111,6 +114,11 @@ in place of `r[0]`, `r.amplitude` in place of `r["amplitude"]`. A named tuple
 still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
+
+In `msoaxon.batch`, a function of your own may return a named tuple with a field
+of one of the row's own names, such as `node`, `seed` or `error`. That field
+replaced the cell's `node` or the row's `seed`, or was lost. Now the row holds
+the whole tuple as `row["value"]`; rename the field to get a column for each.
 
 ## Names that are gone
 
@@ -306,6 +314,12 @@ number:
   the grid, which every published number uses, keep their table to the bit.
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
+- Settings given as `np.float32`, `np.float16` or a small integer type: a
+  `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
+  computed in double now, as a membrane's were. 1.x computed them in their own
+  type, and could then give a later call with the same numbers in double the
+  cached result. Python's numbers and `np.float64` give what they gave.
+  `random_in` must be a whole number.
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
   default, `coincidence_window` and `spike_probability` measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`

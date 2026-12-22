@@ -440,7 +440,7 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
     # math: NumPy's functions follow the caller's errstate at an underflow
     rise, decay = sorted(map(float, tau))  # the same either way round
     if synaptic.epsg_near(rise, decay):  # the same, without the cancellation
-        k = (decay - rise) / (rise * decay)
+        k = (decay - rise) / rise / decay
         return math.exp(-t / decay) * (
             1 - rise * math.expm1(-t * k) / (decay - rise)
         )

@@ -34,8 +34,10 @@ def _row(
         )
     except Exception as e:  # noqa: BLE001  (one failed run must not lose the rest)
         return {**row, "error": f"{type(e).__name__}: {e}"}
-    row |= r._asdict() if hasattr(r, "_asdict") else {"value": r}
-    return {**row, "error": None}
+    fields = r._asdict() if hasattr(r, "_asdict") else {"value": r}
+    if fields.keys() & {*row, "error"}:  # one would replace the other
+        fields = {"value": r}
+    return {**row, **fields, "error": None}
 
 
 def batch(
@@ -53,7 +55,9 @@ def batch(
     model_type, ..., tol), "seed", the result's fields (a NamedTuple's
     `_asdict()`, or "value" for a float or None) and "error": None, or
     "<ExceptionType>: <message>" when the run raised, in which case the
-    row has no result fields and the other rows are unaffected.
+    row has no result fields and the other rows are unaffected. A
+    NamedTuple with a field of one of the row's own names (such as "node",
+    "seed" or "error") is not taken apart: it is the row's "value", whole.
 
     Seeds (API9 (a)): row i's seed is the integer
     SeedSequence(seed).spawn(len(cells))[i].generate_state(1)[0], drawn in

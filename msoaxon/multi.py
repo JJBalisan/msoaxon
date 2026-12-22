@@ -237,17 +237,18 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     """Returns the Jacobian pattern of a run on morph with mem.
 
     morph.jac, unless mem has the M current or the two-gate h current: then
-    the same tree with those gates too, built once per morphology.
+    the same tree with those gates too, built once per morphology. A copy,
+    the caller's to change: every later run on morph uses the one kept.
     """
     gates = mem.blocks - 1
     if gates == 6:
-        return morph.jac
+        return morph.jac.copy()
     key = _contents(morph), gates
     jac = _M_JAC.get(key)
     if jac is None:
         jac = _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates)
         _solve.store(_M_JAC, 64, key, jac)
-    return jac
+    return jac.copy()
 
 
 class _Densities(NamedTuple):
@@ -678,6 +679,10 @@ def _is_objects(value: Any) -> bool:
     )
 
 
+# what _plain returns as it is, tested first: each two_cpt run has 40 settings
+_as_they_are = frozenset({float, int, str, bool, type(None)})
+
+
 def _no_iterators(value: Any) -> Any:
     """Returns value with every iterator in it, at any depth, as a tuple.
 
@@ -731,9 +736,11 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
-        return build(
-            *map(_plain, args), **{k: _plain(v) for k, v in kw.items()}
-        )
+        for k, v in kw.items():
+            if type(v) not in _as_they_are:
+                kw[k] = _plain(v)
+        args = (a if type(a) in _as_they_are else _plain(a) for a in args)
+        return build(*args, **kw)
 
     return wrapper
 

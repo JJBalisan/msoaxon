@@ -9,11 +9,13 @@ so each new entry point computes what the old function does.
 """
 
 import dataclasses
+import decimal
+import fractions
 import functools
 import inspect
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -28,13 +30,72 @@ from msoaxon import (
     two,
 )
 
+# what a cell keeps as given: nothing can change it
+_FIXED = (
+    bool,
+    int,
+    float,
+    np.float64,
+    str,
+    bytes,
+    fractions.Fraction,
+    decimal.Decimal,
+    type(None),
+)
+
+
+def _kept(name: str, value: Any) -> Any:
+    """Returns a cell's setting as a value nothing outside can change.
+
+    A sequence, an array or an iterator is a tuple of its items, at any
+    depth, and a 0-d array what it holds. NumPy's other numbers are Python's,
+    so that equal cells hold the same digits. Python's numbers (np.float64 is
+    one), text and tuples of them (constants.TwoGateH) are returned as they
+    are.
+
+    Raises:
+        ValueError: For anything else, which could change (a dict, a set, an
+            object of a class of your own), and for a masked value.
+    """
+    if np.ma.is_masked(value):
+        raise ValueError(f"{name} has a masked value: {value!r}")
+    if hasattr(value, "__array__") and not isinstance(value, np.generic):
+        value = np.asarray(value).tolist()
+    if isinstance(value, tuple):
+        items = [_kept(name, item) for item in value]
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        return value._make(items) if hasattr(value, "_make") else tuple(items)
+    if isinstance(value, Iterator | Sequence) and not isinstance(
+        value, str | bytes
+    ):
+        return tuple(_kept(name, item) for item in value)
+    if type(value) in _FIXED:
+        return value
+    if isinstance(value, np.generic):
+        value = value.item()
+        if isinstance(value, np.longdouble):  # is its own item
+            value = float(value)
+    for plain in (int, float, str):  # an enum, or a class that can change
+        if isinstance(value, plain) and type(value) is not bool:
+            value = plain(value)
+    if type(value) not in _FIXED:
+        raise ValueError(
+            f"{name} must be a number, a string or a sequence of them, which "
+            f"a cell can keep unchanged, got {value!r}"
+        )
+    return value
+
 
 def _frozen(
     knobs: Mapping[str, Any] | Iterable[tuple[str, Any]] | None,
     allowed: frozenset[str],
     what: str,
 ) -> tuple[tuple[str, Any], ...] | None:
-    """Returns knobs as sorted (name, value) pairs, checked against allowed."""
+    """Returns knobs as sorted (name, value) pairs, checked against allowed.
+
+    Each value is the cell's own (_kept).
+    """
     if knobs is None:
         return None
     pairs = tuple(sorted(dict(knobs).items()))
@@ -45,7 +106,7 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
-    return pairs
+    return tuple((k, _kept(k, v)) for k, v in pairs)
 
 
 def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:
@@ -74,7 +135,8 @@ class Multi:
             is LUMPED. Two with the same contents are equal, so the
             cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
-            (name, value) pairs; None is the default membrane.
+            (name, value) pairs, a list or array in them as a tuple; None
+            is the default membrane.
         tol: The BDF's rtol = atol (multi.RTOL).
     """
 
@@ -88,6 +150,8 @@ class Multi:
     def __post_init__(self) -> None:
         mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
         object.__setattr__(self, "membrane", mem)
+        object.__setattr__(self, "v0", _checks.scalar(self.v0))
+        object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 
@@ -101,7 +165,8 @@ class Two:
             fractions set the second compartment (see two.two_cpt).
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
-            gNa2, ...), stored as sorted (name, value) pairs.
+            gNa2, ...), stored as sorted (name, value) pairs, a list or
+            array in them as a tuple.
         tol: The BDF's rtol = atol (two.RTOL).
     """
 
@@ -114,6 +179,8 @@ class Two:
     def __post_init__(self) -> None:
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
+        object.__setattr__(self, "v0", _checks.scalar(self.v0))
+        object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
 
 

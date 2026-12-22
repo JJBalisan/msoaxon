@@ -34,6 +34,7 @@ from msoaxon import (
     _solve,
     _watch,
     constants as C,
+    multi,
     synaptic,
 )
 
@@ -835,6 +836,7 @@ def _klt_and_m(
     return out
 
 
+@multi._plain_numbers  # equal numbers share a cache entry, whatever their type
 def get_params(
     v0: float,
     node: int,

@@ -62,8 +62,8 @@ def test_near_pairs_keep_their_digits(delta):
 
 def test_no_step_where_the_formula_switches():
     # 1.25 x rise is the plain difference, the float below it the factored
-    # one: they differ by no more than the plain one's own rounding (1.2e-14
-    # in a 60-digit check)
+    # one: they differ by no more than the plain one's own rounding, a few
+    # units in the last place of its exponentials (1e-15 on Linux)
     for rise in (1.0, 0.5, 7.3):
         plain = (rise, 1.25 * rise)
         factored = (rise, math.nextafter(1.25 * rise, 0.0))
@@ -73,7 +73,8 @@ def test_no_step_where_the_formula_switches():
         np.testing.assert_allclose(
             synaptic.epsg_unitary(t, plain),
             synaptic.epsg_unitary(t, factored),
-            rtol=3e-14,
+            rtol=0,
+            atol=1e-14,  # of a peak of 1
         )
         assert synaptic.epsg_inv_peak(plain) == pytest.approx(
             synaptic.epsg_inv_peak(factored), rel=1e-15
@@ -152,3 +153,43 @@ def test_epsg_after_near_pairs():
     for t in (0.05, 0.3, 1.0):
         want = (1 + t / 0.1) * math.exp(-t / 0.1)
         assert _common.epsg_after(t, NEAR) == pytest.approx(want, rel=1e-13)
+
+
+@pytest.mark.parametrize("tau", [(0.001, 0.0012), (0.17, 0.2), (0.3, 0.3001)])
+def test_either_order_of_a_near_pair_is_one_waveform(tau):
+    """exp(-t / rise) factored out overflowed expm1 long after onset."""
+    t = np.linspace(-20.0, 200.0, 4401)
+    with np.errstate(over="raise", invalid="raise"):
+        one = synaptic.epsg_unitary(t, tau)
+        other = synaptic.epsg_unitary(t, tau[::-1])
+    assert np.isfinite(one).all()
+    np.testing.assert_allclose(other, one, rtol=1e-12, atol=1e-300)
+
+
+@pytest.mark.parametrize("cell", [msoaxon.Two(), msoaxon.Multi()])
+def test_a_near_pair_with_the_shorter_decay_runs(cell):
+    args = ("EPSG", 5.0, 15.0, 10.0, 15.0)
+    a, b = (
+        msoaxon.run(cell, *args, syn=synaptic.SynParams(epsg_tau=tau))[1]
+        for tau in [(0.0012, 0.001), (0.001, 0.0012)]
+    )
+    assert np.abs(a[-1] - b[-1]).max() < 1e-4
+
+
+def test_tiny_near_constants_stay_finite():
+    tau = (1e-170, 1.1e-170)
+    assert np.isfinite(synaptic.epsg_inv_peak(tau))
+    assert synaptic.epsg_unitary(1.0, tau) == 0.0
+
+
+def test_the_types_of_the_numbers_do_not_matter():
+    for pair in [(1, 2), (2, 1), (4, 5), (5, 4)]:
+        unsigned = tuple(map(np.uint64, pair))
+        assert synaptic.epsg_unitary(0.1, unsigned) == synaptic.epsg_unitary(
+            0.1, tuple(map(float, pair))
+        )
+    t = np.linspace(-2, 5, 50, dtype=np.float32)
+    c = np.maximum(t, -1.0)  # in float32, as before the floor by tau
+    plain = np.exp(-c / 0.18) - np.exp(-c / 0.1)
+    wave = 1 / synaptic.EPSG_NORM * (t > 0) * plain
+    assert np.array_equal(synaptic.epsg_unitary(t), wave)

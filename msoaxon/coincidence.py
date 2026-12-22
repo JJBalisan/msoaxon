@@ -632,8 +632,8 @@ def _half_width(
     _checks.check_all_finite("delays", delays)
     _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
-        np.asarray(delays, float),
-        np.asarray(thresholds, float),
+        _checks.whole_array(delays),
+        _checks.whole_array(thresholds),
     )
     # In Rust (the same arithmetic, so the same width to the bit), but for
     # what it does not take: arrays of more dimensions, and a float32 margin,
@@ -1291,7 +1291,9 @@ def _spike_height(
     _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
-    # whole before they enter the key
+    # whole, or Python's floats, before they enter the key: a float32 has the
+    # key of its double, and in float32 the runs give another height
+    v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
     node = _checks.whole("node", node)
     site |= {
         name: _checks.whole(name, value)
