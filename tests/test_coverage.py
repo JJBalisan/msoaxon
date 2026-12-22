@@ -473,6 +473,28 @@ def test_the_two_compartment_panels_name_their_node(combine_all, kind):
             )
 
 
+def as_1x_saved(data):
+    """The JSON of a TwoCompartment graph up to 1.14.0."""
+    data["y"] = np.full((len(data["t1"]), 45), -68.0).tolist()
+    data["window"] = [0.0, 1.0]  # around the 45-compartment run's spike
+    return data
+
+
+@pytest.mark.parametrize("change", [lambda data: data, as_1x_saved])
+def test_the_two_compartment_graph_shows_that_model(combine_all, change):
+    """It showed the 45-compartment run under this title."""
+    t, x = two_at(7)
+    args = ("--graph", "TwoCompartment", "--node", "7", "--I", "60")
+    first, again = (p for _, p in combine_all(*args, change=change))
+    lines, _, xlim = first["2-compartment model"]
+    for k in (0, 1):
+        np.testing.assert_array_equal(lines[k], (t, x[:, k]))
+    lines, _, limits = again["2-compartment model"]
+    assert limits == pytest.approx(xlim, abs=1e-4)
+    for k in (0, 1):
+        np.testing.assert_allclose(lines[k], (t, x[:, k]), rtol=1e-5)
+
+
 @pytest.mark.parametrize("model", [msoaxon.two_cpt, msoaxon.mso_axon])
 def test_pre_stimulus_cache_does_not_change_results(model, fresh_quiet_cache):
     t1, x1 = model("EPSGpair", 5, 5.3, 70, 3, "active-full", 20, -68, 1)

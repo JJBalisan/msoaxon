@@ -54,6 +54,11 @@ def draw(d: dict[str, Any]) -> Any:
         np.asarray(d[k]) for k in ("t1", "y", "t2", "x", "t3", "z")
     )
     window = d.get("window", "event")
+    if graph["Type"] == "TwoCompartment" and y.shape[1] == 45:
+        # saved up to 1.14.0, which drew the 45-compartment run, in its window
+        t1, y = t2, x
+        args = d.get("meta", {}).get("args", {})
+        window = None if args.get("full") else (args.get("window") or "event")
     return plotting.graphing(graph, t1, y, t2, x, t3, z, window=window)
 
 
@@ -94,7 +99,7 @@ def main() -> None:
         "--graph",
         default="ModelComparison",
         help="ModelComparison, NodeComparison, MultiCompartment, Contour, "
-        "Input, Multigraph, ModelComparison2 (the "
+        "TwoCompartment, Input, Multigraph, ModelComparison2 (the "
         "two-compartment model at --node and at node 5)",
     )
     ap.add_argument(
@@ -157,6 +162,9 @@ def main() -> None:
         f"spikes at node {a.node}: multi-compartment {n_multi}, "
         f"two-compartment {n_two}"
     )
+
+    if a.graph == "TwoCompartment":  # graphing() takes its run first
+        t1, y = t2, x[:, :2]
 
     # what the figure draws, thinned to what a 7 in figure shows and rounded
     # to 6 significant digits: the 45 compartments' voltages (Contour and Multigraph), and the two-compartment
