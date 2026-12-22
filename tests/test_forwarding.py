@@ -589,6 +589,28 @@ def test_signature(name):
             assert p.default == row.defaults.get(k, old.get(row.to.get(k, k)))
 
 
+EXPORTED = {
+    *("Event", "Fractions", "Multi", "Spike", "SynParams", "Two"),
+    *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
+    *("UnstableRestWarning", "__version__"),
+    *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
+}
+
+
+def test_the_exported_names():
+    """A class left out of __all__ is missing after a star import only."""
+    assert set(msoaxon.__all__) == EXPORTED
+    assert len(msoaxon.__all__) == len(EXPORTED)
+    got = {}
+    exec("from msoaxon import *", got)  # noqa: S102
+    assert got.keys() - {"__builtins__"} == EXPORTED
+
+
+def test_the_package_help_has_no_removed_switch():
+    assert "model=" not in msoaxon.__doc__
+    assert "passive_response(msoaxon.Two(v0=-60.0))" in msoaxon.__doc__
+
+
 def test_every_new_name_has_a_row():
     public = {
         f"{m.__name__.removeprefix('msoaxon.')}.{k}"
