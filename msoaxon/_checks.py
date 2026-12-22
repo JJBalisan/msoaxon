@@ -154,7 +154,11 @@ def whole(name: str, value: Any) -> int:
         if np.shape(value) == () and hasattr(value, "item")
         else value
     )
-    if not isinstance(number, numbers.Real) or number % 1 != 0:
+    if (
+        np.ma.is_masked(value)
+        or not isinstance(number, numbers.Real)
+        or number % 1 != 0
+    ):
         raise ValueError(f"{name} must be a whole number, got {value!r}")
     return int(number)
 
