@@ -2087,9 +2087,11 @@ def coincidence_window_edges(
     delay is signed (the second EPSG at start + delay, see PairSource), the
     reference is the lowest threshold over delay (lowest_threshold), the
     amplitude is (1 + margin) times it, and each edge is bisected outwards
-    from that delay. The window's width is hi - lo and its centre, the
-    optimum Myoga et al 2014 report shifting, their midpoint. It assumes a
-    single window: the input spikes between the edges and not beyond.
+    from that delay. The window's width is hi - lo and its centre their
+    midpoint, which stands in for the optimum Myoga et al 2014 report
+    shifting (the peak of an AP-probability curve fitted to recordings).
+    It assumes a single window: the input spikes between the edges and
+    not beyond.
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -2485,10 +2487,11 @@ def bilateral_spike_probability(
     Each trial draws synaptic.bilateral_events afresh (jittered onsets,
     random release and peaks) with the second side `delay` after the
     first, and runs it. The defaults are the Couchman et al 2010 input:
-    4 fibres of 37 nS per side with a 0.32 ms Gaussian jitter (the
-    excitatory jitter Myoga et al 2014 used for their probability
-    curves). One seeded generator draws everything, so a seed reproduces
-    the result whatever the worker count. A trial in which no fibre
+    4 fibres of 37 nS per side with a Gaussian jitter of standard
+    deviation 0.32 ms (an assumption: Myoga et al 2014 jittered their
+    events with gamma distributions, 320 us one of their half-widths,
+    which is narrower). One seeded generator draws everything, so a seed
+    reproduces the result whatever the worker count. A trial in which no fibre
     releases runs without input (#301).
 
     Args:
@@ -2718,9 +2721,11 @@ def prepulse_coincident_thresholds(
 ) -> PrepulseThresholds:
     """Finds the EPSG-pair threshold after a preceding EPSG.
 
-    Franken et al 2015: an EPSP at 1.00 / 0.75 ms before the test raises
-    the EPSG that fires the cell half the time by 7.2 / 6.6 nS, because
-    the pre-pulse activates Kv1. The pre-pulse is one EPSG of peak g_pre
+    Franken et al 2015: an EPSP of about 3 mV at 1.00 / 0.75 ms before the
+    test raises the single EPSG that fires the cell half the time by 7.2 /
+    6.6 nS, because the pre-pulse activates Kv1. This function measures a
+    related quantity, not that one: the deterministic threshold of each
+    EPSG of a pair. The pre-pulse is one EPSG of peak g_pre
     at each of pre_dts relative to the pair's first EPSG, with the pair's
     kinetics, at the pair's node; the search scales the pair only.
 
