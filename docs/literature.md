@@ -200,8 +200,12 @@ How the widths are computed:
 
 - `coincidence.coincidence_window()` does what the experiment does: it fixes the input at
   (1 + margin) × the coincident threshold (resolved to 1e-4) and searches over
-  delay, to 0.1 µs, for where that input stops spiking. Probability is 50%
-  there. About 20 simulations per window, within 0.5 µs of the same search at
+  delay, to 0.1 µs, for where that input stops spiking. It runs no trials and
+  measures no probability: the deterministic edge is the 50% point only if
+  trial-to-trial noise moves the threshold symmetrically, and the width is the
+  width at half maximum only if the probability peaks near 100% (with the
+  default trial noise below it peaks at 80%). So it estimates Myoga's
+  quantity. About 20 simulations per window, within 0.5 µs of the same search at
   1e-7.
 - Both searches predict rather than halve. At the 10 mV criterion the peak of
   axon − soma rises smoothly through 10 mV (7.8, 9.7, 10.0, 10.4, 17.7 mV at
