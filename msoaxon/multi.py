@@ -21,6 +21,9 @@ Its constants (the names in capitals) may be rebound between runs, as in
 `multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
 on in another thread. A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import dataclasses
@@ -2014,7 +2017,7 @@ def mso_axon(
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
-            coincidence.threshold.
+            coincidence.coincident_threshold.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for

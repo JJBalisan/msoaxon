@@ -257,11 +257,11 @@ def test_seeds_spawned_and_rerunnable():
 )
 def test_window_and_tuning_rows_are_seeded(quantity, at, monkeypatch):
     # they took seed= through a ** that batch cannot see: one seed for all
-    def drawn(model, delays, *args, seed=0, **kw):
+    def drawn(cell, delays, *args, seed=0, **kw):
         """Stands in for the runs: one draw per delay."""
         return np.random.default_rng(seed).random((1, len(delays)))
 
-    monkeypatch.setattr(coincidence, "bilateral_probability", drawn)
+    monkeypatch.setattr(coincidence, "_bilateral_probability", drawn)
     kw = {at: [-0.2, -0.1, 0.0, 0.1, 0.2]}
     cells = [Two(), Two()]
     rows = [

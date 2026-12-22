@@ -4,10 +4,11 @@
 
 An IPSG (rise 0.28 ms, decay 1.5 ms, reversal -80 mV, 40 nS by default) is
 timed `dt_inh` ms after the first EPSG of a pair; the second EPSG is `delay`
-after it, so the window is measured on a signed delay (coincidence.window_edges)
-with Myoga et al 2014's EPSG (decay 0.3 ms) at 3% above the lowest threshold
-over delay. For each dt_inh the table gives the window's width and centre (the
-optimum Myoga et al found shifting), for
+after it, so the window is measured on a signed delay
+(coincidence.coincidence_window_edges) with Myoga et al 2014's EPSG (decay
+0.3 ms) at 3% above the lowest threshold over delay. For each dt_inh the table
+gives the window's width and centre (the optimum Myoga et al found shifting),
+for
 
 - the 45-compartment model with KLT present (the default membrane);
 - the same with the rest balanced (membrane(rebalance_rest=True)), the
@@ -32,6 +33,9 @@ shifted -73 us with inhibition leading by 0.1 ms and +41 us lagging by 0.6 ms.
 Roberts et al 2013, Franken et al 2015 and Casarez et al 2026: narrowing without
 a shift of the centre. In vivo IPSG kinetics are not in the literature: the
 kinetics here are slice values.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
@@ -117,7 +121,9 @@ def edges(
     delay_tol: float,
     reference: tuple[float, float] | None = None,
 ) -> tuple[float, float, float, float]:
-    """Runs window_edges for one configuration and dt_inh (a pool job).
+    """Runs coincidence_window_edges for one configuration and dt_inh.
+
+    A pool job.
 
     Args:
         cell: The configuration.
@@ -154,23 +160,25 @@ def noisy_check(
     jobs: dict[tuple[str, float | None], futures.Future],
     dts: tuple[float, ...],
 ) -> dict[str, Any]:
-    """Checks window_edges against noisy trials (two-compartment, one dt_inh).
+    """Checks coincidence_window_edges against noisy trials.
+
+    Two-compartment, one dt_inh.
 
     Trials jitter each EPSG's onset by 5 us and the amplitude by 1% (as in
     scripts/coincidence_window.py), at 3% above the lowest threshold; the
     width and centre of the resulting probability curve are compared with
-    window_edges'.
+    coincidence_window_edges'.
 
     Args:
         a: The parsed command-line arguments.
         pool: The process pool the trials run on.
         cfgs: The configurations of run().
-        jobs: run()'s window_edges jobs, keyed by (name, dt_inh).
+        jobs: run()'s coincidence_window_edges jobs, keyed by (name, dt_inh).
         dts: The dt_inh values of run(); the check uses -0.2 ms if there.
 
     Returns:
         dict(dt_inh, peak, width, centre, centroid, lo, hi from
-        measure.curve_summary [ms], window_width, window_lo [ms], and
+        measure.tuning_summary [ms], window_width, window_lo [ms], and
         the curve itself: delays [ms], probability and n_trials, which
         scripts/check_published.py takes the counts from).
     """
@@ -196,7 +204,7 @@ def noisy_check(
     print(
         f"\nnoisy-trial check ({name}, dt_inh {dt:+g} ms): peak probability "
         f"{s.peak:.2f}, half-width {s.width * 1e3:.0f} us, centre "
-        f"{s.centre * 1e3:+.0f} us; window_edges: "
+        f"{s.centre * 1e3:+.0f} us; coincidence_window_edges: "
         f"{(hi - lo) * 1e3:.0f} us, {(hi + lo) / 2 * 1e3:+.0f} us"
     )
     return {

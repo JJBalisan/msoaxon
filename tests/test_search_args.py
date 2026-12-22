@@ -13,7 +13,15 @@ tests/test_criterion.py::test_relative_needs_a_fraction_strictly_between_0_and_1
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _dispatch, coincidence, somatic, threshold
+from msoaxon import (
+    Two,
+    _bisect,
+    _dispatch,
+    coincidence,
+    models,
+    somatic,
+    threshold,
+)
 
 BAD = [0.0, -1.0, float("nan")]
 
@@ -95,7 +103,9 @@ def test_valid_arguments_still_search():
 @pytest.mark.parametrize("name", ["guess", "rel_tol"])
 def test_threshold_rejects_guess_and_tolerance_not_positive(name, bad):
     with pytest.raises(ValueError, match=f"{name} must be > 0"):
-        coincidence.threshold("two", 0.0, **{name: bad})
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.0, **{name: bad}
+        )
 
 
 @pytest.mark.parametrize("name", ["guess", "rel_tol"])
@@ -103,8 +113,8 @@ def test_threshold_checks_before_a_relative_criterion_runs_anything(name):
     # Relative(0.5) would first search for the spike height: a full
     # threshold search, which no_simulation would trip on
     with pytest.raises(ValueError, match=f"{name} must be > 0"):
-        coincidence.threshold(
-            "two",
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}),
             0.0,
             criterion=coincidence.Relative(0.5),
             **{name: 0.0},
@@ -114,8 +124,8 @@ def test_threshold_checks_before_a_relative_criterion_runs_anything(name):
 @pytest.mark.parametrize("bad", BAD)
 def test_threshold_curve_rejects_a_tolerance_that_is_not_positive(bad):
     with pytest.raises(ValueError, match=r"rel_tol must be > 0"):
-        coincidence.threshold_curve(
-            "two",
+        coincidence._threshold_curve(
+            models._Resolved("two", -68.0, 3, {}),
             [0.0, 0.1],
             rel_tol=bad,
             criterion=coincidence.Relative(0.5),
@@ -126,8 +136,8 @@ def test_threshold_curve_rejects_a_tolerance_that_is_not_positive(bad):
 @pytest.mark.parametrize("bad", BAD)
 def test_window_rejects_a_boundary_tolerance_that_is_not_positive(bad):
     with pytest.raises(ValueError, match=r"delay_tol must be > 0"):
-        coincidence.window(
-            "two",
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}),
             0.03,
             delay_tol=bad,
             threshold0=50.0,
@@ -138,8 +148,11 @@ def test_window_rejects_a_boundary_tolerance_that_is_not_positive(bad):
 @pytest.mark.parametrize("bad", BAD)
 def test_window_rejects_a_threshold_tolerance_that_is_not_positive(bad):
     with pytest.raises(ValueError, match=r"rel_tol must be > 0"):
-        coincidence.window(
-            "two", 0.03, rel_tol=bad, criterion=coincidence.Relative(0.5)
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}),
+            0.03,
+            rel_tol=bad,
+            criterion=coincidence.Relative(0.5),
         )
 
 
@@ -147,7 +160,12 @@ def test_window_ignores_rel_tol_when_threshold0_is_given():
     # rel_tol only tolerances the search for th0, which is skipped: the
     # run that follows is the first model call, and it is the patched one
     with pytest.raises(AssertionError, match="before the check"):
-        coincidence.window("two", 0.03, rel_tol=0.0, threshold0=50.0)
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}),
+            0.03,
+            rel_tol=0.0,
+            threshold0=50.0,
+        )
 
 
 # --- somatic ---
@@ -157,12 +175,14 @@ def test_window_ignores_rel_tol_when_threshold0_is_given():
 @pytest.mark.parametrize("name", ["guess", "rel_tol"])
 def test_rheobase_rejects_guess_and_tolerance_not_positive(name, bad):
     with pytest.raises(ValueError, match=f"{name} must be > 0"):
-        somatic.rheobase("two", **{name: bad})
+        somatic.rheobase_current(Two(), **{name: bad})
 
 
 def test_rheobase_checks_before_a_relative_criterion_runs_anything():
     with pytest.raises(ValueError, match=r"guess must be > 0"):
-        somatic.rheobase("two", guess=0.0, criterion=coincidence.Relative(0.5))
+        somatic.rheobase_current(
+            Two(), guess=0.0, criterion=coincidence.Relative(0.5)
+        )
 
 
 # --- threshold ---
@@ -187,4 +207,9 @@ def test_the_halving_search_rejects_a_zoom_that_is_not_positive(bad):
 
 def test_a_ceiling_below_the_guess_ends_the_search_at_once():
     """Checked while writing this: `ceiling` cannot make a search hang."""
-    assert coincidence.threshold("two", 0.0, guess=50.0, ceiling=1.0) == np.inf
+    assert (
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.0, guess=50.0, ceiling=1.0
+        )
+        == np.inf
+    )

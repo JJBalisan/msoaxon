@@ -14,10 +14,12 @@ import numpy as np
 import pytest
 
 from msoaxon import (
+    Multi,
     Two,
     _bisect,
     _dispatch,
     coincidence,
+    models,
     resonance,
     somatic,
 )
@@ -220,7 +222,7 @@ def test_rheobase_predicts_from_the_step_responses(monkeypatch):
 
     monkeypatch.setattr(somatic._dispatch, "response", response)
     monkeypatch.setattr(somatic._dispatch, "search", lambda *a, **k: None)
-    rb = somatic.rheobase("two")
+    rb = somatic.rheobase_current(Two())
     assert RHEOBASE <= rb <= RHEOBASE * (1 + 1e-4)
     bisection = Fake(RHEOBASE)
     _bisect.smallest_firing(bisection.fires, 2000.0, 1e6, 1e-4)
@@ -373,7 +375,7 @@ def test_threshold_reports_a_cell_that_fires_at_rest(monkeypatch):
 
     monkeypatch.setattr(coincidence, "_respond", respond)
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
-        coincidence.threshold("multi", 0.1, node=5)
+        coincidence._threshold(models._Resolved("multi", -68.0, 5, {}), 0.1)
     msg = str(err.value)
     assert "'multi'" in msg and "node=5" in msg and "delay=0.1" in msg
     assert "rebalance_rest=True" in msg
@@ -383,7 +385,7 @@ def test_threshold_reports_a_cell_that_fires_at_rest(monkeypatch):
 def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
     calls = []
 
-    def response(model, amp, *args, **kw):
+    def response(cell, amp, *args, **kw):
         calls.append(amp)
         assert len(calls) <= MAX_CALLS
         return True, LEVEL
@@ -391,13 +393,13 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
     def search(*args, **kw):
         _bisect._check_quiet(True)  # what msoaxon_core raises from Rust
 
-    monkeypatch.setattr(somatic, "response", response)
+    monkeypatch.setattr(somatic, "_response", response)
     # the crate's whole search raises the same error from Rust
     monkeypatch.setattr(
         _dispatch, "search", lambda *a, **k: search if native else None
     )
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
-        somatic.rheobase("multi", v0=-60.0)
+        somatic.rheobase_current(Multi(v0=-60.0))
     msg = str(err.value)
     assert "'multi'" in msg and "v0=-60.0" in msg
     assert "rebalance_rest=True" in msg
@@ -642,9 +644,9 @@ for tol in (1e-4, 1e-20):
 @pytest.mark.parametrize(
     "call",
     [  # smallest_crossing, twice; crossing; lowest_crossing
-        "coincidence.threshold('two', 0.1, rel_tol=tol)",
-        "somatic.rheobase('two', rel_tol=tol)",
-        "coincidence.window('two', 0.2, delay_tol=tol)[0]",
+        "coincidence.coincident_threshold(Two(), 0.1, rel_tol=tol)",
+        "somatic.rheobase_current(somatic.models.Two(), rel_tol=tol)",
+        "coincidence.coincidence_window(Two(), 0.2, delay_tol=tol)[0]",
         "resonance.sine_threshold_current(Two(), 1e3, dur=1, rel_tol=tol)",
     ],
 )

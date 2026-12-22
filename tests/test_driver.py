@@ -213,9 +213,17 @@ THRESHOLDS = [
 ]
 
 
+def resolved(model, kw):
+    """The cell the old keywords node, v0 and model_kw name, and the rest."""
+    kw = dict(kw)
+    v0, node = kw.pop("v0", -68.0), kw.pop("node", 3)
+    return models._Resolved(model, v0, node, kw.pop("model_kw", {})), kw
+
+
 @pytest.mark.parametrize(("model", "delay", "kw"), THRESHOLDS)
 def test_the_rust_search_is_pythons_to_the_bit(model, delay, kw, monkeypatch):
-    # PR 9 (P2, P3c): coincidence.threshold's runs, all in one Rust call
+    # PR 9 (P2, P3c): coincident_threshold's runs, all in one Rust call
+    cell, kw = resolved(model, kw)
     made = []
     real = _dispatch.search
 
@@ -229,11 +237,11 @@ def test_the_rust_search_is_pythons_to_the_bit(model, delay, kw, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(_dispatch, "search", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = coincidence.threshold(model, delay, **kw)
+        got = coincidence._threshold(cell, delay, **kw)
     assert len(made) == 1 and callable(made[0])
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        assert coincidence.threshold(model, delay, **kw) == got
+        assert coincidence._threshold(cell, delay, **kw) == got
     assert 1.0 < got < 2000.0
 
 
@@ -253,9 +261,12 @@ WINDOWS = [
 def test_the_rust_delay_search_is_pythons_to_the_bit(
     model, margin, kw, monkeypatch
 ):
-    # PR 10 (P3d): coincidence.window's delay runs, all in one Rust call
-    th0 = coincidence.threshold(
-        model, 0.0, **{k: v for k, v in kw.items() if k != "max_delay"}
+    # PR 10 (P3d): coincidence_window's delay runs, all in one Rust call
+    cell, kw = resolved(model, kw)
+    th0 = coincidence._threshold(
+        cell,
+        0.0,
+        **{k: v for k, v in kw.items() if k != "max_delay"},
     )
     delays = []
     real = _fast.NativeSearch.delay
@@ -270,11 +281,11 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = coincidence.window(model, margin, threshold0=th0, **kw)
+        got = coincidence._window(cell, margin, threshold0=th0, **kw)
     assert len(delays) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        want = coincidence.window(model, margin, threshold0=th0, **kw)
+        want = coincidence._window(cell, margin, threshold0=th0, **kw)
     np.testing.assert_array_equal(got, want)  # nan == nan here
     assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
 
@@ -307,14 +318,21 @@ def _trial_hits(fn, monkeypatch):
 def test_the_rust_pair_trials_are_pythons_to_the_bit(
     model, kw, cv, jitter, seed, monkeypatch
 ):
-    # PR 14c: probability_trials' pair trials, a chunk per Rust call
-    th0 = coincidence.threshold(model, 0.0, rel_tol=1e-3, **kw)
+    # PR 14c: spike_probability's pair trials, a chunk per Rust call
+    cell, kw = resolved(model, kw)
+    th0 = coincidence._threshold(cell, 0.0, rel_tol=1e-3, **kw)
     delays = [-0.1, 0.0, 0.05, 0.2]
     kw = {"seed": seed, "workers": 1, **kw}
 
     def trials():
-        return coincidence.probability_trials(
-            model, delays, th0, 6, cv, jitter, **kw
+        return coincidence._probability_trials(
+            cell,
+            delays,
+            th0,
+            6,
+            cv,
+            jitter,
+            **kw,
         )
 
     def no_decision(*args):
@@ -357,7 +375,7 @@ def test_a_trial_chunk_is_each_trials_run(
     # though the chunk's first run (at START) has no settled stop
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
     th = functools.partial(
-        coincidence.threshold, model, v0=v0, epsg_tau=tau, model_kw=kw
+        coincidence._threshold, models._Resolved(model, v0, 3, kw), epsg_tau=tau
     )
     th0, edge = th(0.0, rel_tol=1e-3), th(0.25, rel_tol=1e-9)
     trials = [
@@ -450,10 +468,13 @@ RHEOBASES = [
 
 @pytest.mark.parametrize(("model", "kw"), RHEOBASES)
 def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
-    # PR 11 (P3a, P3b): somatic.rheobase's runs, all in one Rust call
+    # PR 11 (P3a, P3b): somatic.rheobase_current's runs, all in one Rust call
     if kw.get("mem") == "dtx":
         dtx = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
         kw = {"mem": multi.membrane(-68.0, **dtx)}
+    kw = dict(kw)
+    node, guess = kw.pop("node", 3), kw.pop("guess", 2000.0)
+    given = models._Resolved(model, -68.0, node, kw)
     searches = []
     real = _fast.NativeSearch.__call__
 
@@ -467,11 +488,11 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "__call__", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = somatic.rheobase(model, rel_tol=1e-3, **kw)
+        got = somatic.rheobase_current(given, rel_tol=1e-3, guess=guess)
     assert len(searches) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        assert somatic.rheobase(model, rel_tol=1e-3, **kw) == got
+        assert somatic.rheobase_current(given, rel_tol=1e-3, guess=guess) == got
     assert 10.0 < got < 1e5
 
 
@@ -508,7 +529,7 @@ def test_a_rust_search_that_fires_without_input_names_the_call(monkeypatch):
 
     monkeypatch.setattr(_dispatch, "search", lambda *args, **kwargs: fires)
     with pytest.raises(_bisect.FiresWithoutInputError, match="threshold\\("):
-        coincidence.threshold("two", 0.0)
+        coincidence._threshold(models._Resolved("two", -68.0, 3, {}), 0.0)
 
 
 RESONANCE = [
@@ -579,14 +600,15 @@ def test_the_rust_prepulse_thresholds_are_pythons_to_the_bit(
     model, kw, monkeypatch
 ):
     # PR 14d: each PairSource threshold's runs, in one Rust call
+    cell, kw = resolved(model, kw)
     kw = {"workers": 1, **kw}
     with monkeypatch.context() as m:
         searches = native_searches(m)
-        th0, th = coincidence.prepulse_thresholds(model, **kw)
+        th0, th = coincidence._prepulse_thresholds(cell, **kw)
     assert len(searches) == 1 + len(th) and np.all(np.isfinite(th))
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        want0, want = coincidence.prepulse_thresholds(model, **kw)
+        want0, want = coincidence._prepulse_thresholds(cell, **kw)
     assert th0 == want0
     np.testing.assert_array_equal(th, want, strict=True)
 
@@ -604,11 +626,18 @@ def test_a_pair_source_threshold_is_one_rust_search(
 ):
     with monkeypatch.context() as m:
         searches = native_searches(m)
-        got = coincidence.threshold(model, delay, events=source)
+        got = coincidence._threshold(
+            models._Resolved(model, -68.0, 3, {}), delay, events=source
+        )
     assert searches == [got] and np.isfinite(got)
     with monkeypatch.context() as m:
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        assert coincidence.threshold(model, delay, events=source) == got
+        assert (
+            coincidence._threshold(
+                models._Resolved(model, -68.0, 3, {}), delay, events=source
+            )
+            == got
+        )
 
 
 def test_another_event_source_is_probed_from_python(monkeypatch):
@@ -627,10 +656,17 @@ def test_another_event_source_is_probed_from_python(monkeypatch):
     def source(delay, amp):  # the pair, but not a PairSource
         return pair(delay, amp)
 
-    got = coincidence.threshold("two", 0.0, events=source)
+    got = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, events=source
+    )
     assert not searches and len(runs) > 3
     events = pair(0.0, 1.0)
-    assert coincidence.threshold("two", 0.0, events=events) == got
+    assert (
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.0, events=events
+        )
+        == got
+    )
     assert not searches
 
 
@@ -647,8 +683,12 @@ def test_a_pair_source_subclass_is_probed_from_python(monkeypatch):
     source = PairFirst(pre=((-0.6, 30.0),))
     with monkeypatch.context() as m:  # every probe from Python
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        want = coincidence.threshold("two", 0.1, events=source)
-    got = coincidence.threshold("two", 0.1, events=source)
+        want = coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.1, events=source
+        )
+    got = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.1, events=source
+    )
     assert np.isfinite(want) and got == want
 
 
@@ -695,7 +735,9 @@ def test_the_rust_event_trials_are_pythons_to_the_bit(
 ):
     # PR 14c: trial_spikes' runs, a chunk in one Rust call
     monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", settled)
-    factor = coincidence.resolve_criterion(coincidence.FACTOR, model, 3, -68.0)
+    factor = coincidence._resolve_criterion(
+        coincidence.FACTOR, models._Resolved(model, -68.0, 3, {})
+    )
     t_end = coincidence.T_END
     with monkeypatch.context() as m:
         m.setattr(_fast.Native, "decide_segments", no_decision)
@@ -716,12 +758,12 @@ def test_the_rust_event_trials_are_pythons_to_the_bit(
 
 
 TRIALS = [
-    (coincidence.bilateral_probability, ([-0.3, 0.4],), {"repeats": 2}),
-    (coincidence.bilateral_probability, ([0.0],), {"seed": 7, "jitter": 0.1}),
-    (coincidence.fibre_window_trials, ([-0.2, 0.2],), {"repeats": 2}),
-    (coincidence.itd_sweep, (), {"n_trials": 2, "n_syn": 8, "seed": 4}),
+    (coincidence._bilateral_probability, ([-0.3, 0.4],), {"repeats": 2}),
+    (coincidence._bilateral_probability, ([0.0],), {"seed": 7, "jitter": 0.1}),
+    (coincidence._fibre_window_trials, ([-0.2, 0.2],), {"repeats": 2}),
+    (coincidence._itd_sweep, (), {"n_trials": 2, "n_syn": 8, "seed": 4}),
     (
-        coincidence.probability_trials,
+        coincidence._probability_trials,
         ([0.0, 0.3], 55.0),
         {"events": synaptic.PairSource(), "jitter": 0.1},
     ),
@@ -734,12 +776,13 @@ def test_the_trial_protocols_run_in_rust_to_the_bit(
     model, fn, args, kw, monkeypatch
 ):
     kw = {"n_trials": 6, "workers": 1, **kw}
+    cell = models._Resolved(model, -68.0, 3, {})
     with monkeypatch.context() as m:
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = fn(model, *args, **kw)
+        got = fn(cell, *args, **kw)
     with monkeypatch.context() as m:  # every trial from Python, as before
         m.setattr(_dispatch, "event_trials", lambda *a, **k: None)
-        assert repr(fn(model, *args, **kw)) == repr(got)
+        assert repr(fn(cell, *args, **kw)) == repr(got)
 
 
 @pytest.mark.parametrize("model", ["multi", "two"])
@@ -782,14 +825,20 @@ def test_event_trials_check_every_list():
     # node 55 is in range with dendrites (n = 55), as Python checks
     lists = [(E(5.0, 1, 60.0),), (E(5.0, 55, 300.0), E(5.0, 1, 40.0))]
     kw = {"mem": multi.membrane(-68.0, morph=multi.with_dendrites())}
-    got = coincidence.trial_spikes("multi", lists, model_kw=kw, workers=1)
+    got = coincidence._trial_spikes(
+        models._Resolved("multi", -68.0, 3, kw), lists, workers=1
+    )
     assert got.tolist() == [False, True]
 
 
 def test_event_trials_in_a_pool_keep_the_order():
     lists = EVENT_LISTS * 4  # 3 tasks of up to 16 trials
-    serial = coincidence.trial_spikes("two", lists, workers=1)
+    serial = coincidence._trial_spikes(
+        models._Resolved("two", -68.0, 3, {}), lists, workers=1
+    )
     assert (
-        coincidence.trial_spikes("two", lists, workers=2).tolist()
+        coincidence._trial_spikes(
+            models._Resolved("two", -68.0, 3, {}), lists, workers=2
+        ).tolist()
         == serial.tolist()
     )

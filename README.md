@@ -86,28 +86,25 @@ release's tag and install the prebuilt wheel of the same release.
 
 ## The MATLAB files
 
-The comparison of the two models began in 2019 as MATLAB code (`msoAxon.m` and
-`TwoCpt.m`). In 2026 it was ported to Python, the `msoaxon` package, which is
-now the reference: its results are pinned by the golden traces in `tests/`. The
-MATLAB files stay as the history. They are unchanged from 2019 and no longer
-have to match the Python.
+The comparison of the two models began in 2019 as MATLAB code; in 2026 it was
+ported to Python, the `msoaxon` package, which is now the reference. The MATLAB
+files, an earlier draft (`msoAxon.m~`) and the 2019 threshold graphs
+(`EPSGpair_Thresholds*.jpg`) are no longer on `main`: they stay unchanged at the
+tag [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0), and each file
+named below links to it.
 
 | File | What it did | Python |
 |---|---|---|
-| `Combine_all.m` | Sets the parameters and runs both models on one stimulus | `scripts/combine_all.py` |
-| `Graphing.m` | Plots the results of `Combine_all.m` | `msoaxon/plotting.py` |
-| `TwoCpt.m`, `TwoCptODE.m` | Two-compartment model: parameters, and its ODEs | `msoaxon/two.py` |
-| `msoAxon.m` | The 45-compartment model | `msoaxon/multi.py` |
-| `Constants.m`, `Area.mat`, `Fractions.mat`, `Coupling.mat` | Areas, fractions and coupling constants | `msoaxon/constants.py`, `msoaxon/data/` |
-| `Synaptic.m` | The synaptic input type | `msoaxon/synaptic.py` |
-| `Spiking.m` | Spike counting | `msoaxon/spiking.py` |
-| `BinarySearch.m` | Binary search for the spiking current threshold | `msoaxon/threshold.py` |
-| `Making_Threshold_graphs.m` | Threshold graphs, via `BinarySearch.m` | `scripts/making_threshold_graphs.py` |
-| `fitExp.m` | Fits the inverse of the time constant | Not ported (see PYTHON.md) |
-
-`msoAxon.m~` is an earlier draft of `msoAxon.m`, kept as part of that record.
-`EPSGpair_Thresholds*.jpg` are the 2019 threshold graphs that the Python is
-compared with.
+| [`Combine_all.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m) | Sets the parameters and runs both models on one stimulus | `scripts/combine_all.py` |
+| [`Graphing.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m) | Plots the results of [`Combine_all.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m) | `msoaxon/plotting.py` |
+| [`TwoCpt.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m), [`TwoCptODE.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCptODE.m) | Two-compartment model: parameters, and its ODEs | `msoaxon/two.py` |
+| [`msoAxon.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m) | The 45-compartment model | `msoaxon/multi.py` |
+| [`Constants.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m), [`Area.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Area.mat), [`Fractions.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Fractions.mat), [`Coupling.mat`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Coupling.mat) | Areas, fractions and coupling constants | `msoaxon/constants.py`, `msoaxon/data/` |
+| [`Synaptic.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m) | The synaptic input type | `msoaxon/synaptic.py` |
+| [`Spiking.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m) | Spike counting | `msoaxon/spiking.py` |
+| [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | Binary search for the spiking current threshold | `msoaxon/threshold.py` |
+| [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | Threshold graphs, via [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `scripts/making_threshold_graphs.py` |
+| [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see PYTHON.md) |
 
 ## Contributing
 

@@ -218,6 +218,7 @@ def _enter(
     fn: str = "",
     early: tuple[str, ...] = (),
     late: tuple[str, ...] = (),
+    run: Mapping[str, Any] | None = None,
 ) -> _Resolved:
     """Resolves a public function's cell, then refuses what 2.0.0 removed.
 
@@ -232,12 +233,25 @@ def _enter(
     function bound it. The first such keyword in given's order is named,
     with fn, the new name, as the function.
 
+    `run` holds the run options the new name takes itself (max_step,
+    stop_on_spike): each one not None joins the cell's keywords, as the
+    old name's model_kw={"max_step": ...} did, and so every cache key its
+    runs make; None leaves the cell's as they are, so the function's own
+    default holds. One the cell's keywords already hold is refused first,
+    as Python refuses a keyword given twice at the call (#323,
+    briefs/run-options-323.md).
+
     Raises:
-        TypeError: As _resolve, for a mode= in given, or for a keyword of
-            given in early or late.
+        TypeError: As _resolve, for a mode= in given, for a keyword of
+            given in early or late, or for a run option the cell's
+            keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell)
+    options = {k: v for k, v in (run or {}).items() if v is not None}
+    _twice(fn, options, tuple(resolved.kw), "keyword argument")
+    if options:
+        resolved = resolved._replace(kw={**resolved.kw, **options})
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()

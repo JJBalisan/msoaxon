@@ -36,8 +36,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 # msoaxon needs its Rust extension since #321, so every job that runs it builds
-# it. The jobs pytest, pytest-macos and pytest-windows had none before; they ran
-# the suite in exact mode, and repeat pytest-fast now that it is gone.
+# it.
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -50,7 +49,7 @@ jobs:
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # every cache here is saved from main only: pytest-fast says why
+          # every cache here is saved from main only: pytest says why
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       # same ruff as .pre-commit-config.yaml
       - run: uvx ruff@0.16.10 format --check .
@@ -77,61 +76,14 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-  pytest:
-    runs-on: ubuntu-24.04
-    # the exact-mode suite took 22 minutes on Python 3.13 once it ran with
-    # the crate built, and the duration check comes after it
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
-        with:
-          toolchain: 1.99.1  # see rust/rust-toolchain.toml
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: rust
-          shared-key: native
-          save-if: false  # pytest-fast saves it
-      # setup-uv is pinned by commit: setup-uv publishes no moving
-      # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: ${{ matrix.python-version }}
-      - run: uv sync --locked
-      # the slow tests are pytest-slow's. Coverage on 3.14 only: its
-      # sys.monitoring makes it cheap, and before it the suite takes far longer
-      # with coverage on (#230). The 95% gate is the coverage job's, on this
-      # data combined with pytest-slow's and pytest-fast's
-      - run: uv run pytest -q -m "not slow" --junitxml=junit.xml ${{ matrix.python-version == '3.14' && '--cov --cov-report=term' || '' }}
-        env:
-          MPLBACKEND: Agg
-      # no test of this job may take over 30 s (#230). One version is enough
-      - if: matrix.python-version == '3.13'
-        run: uv run python tests/check_durations.py junit.xml
-        env:
-          MPLBACKEND: Agg
-      - if: matrix.python-version == '3.14'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-pure
-          path: .coverage
-          include-hidden-files: true
-          if-no-files-found: error
-
   # the slow script tests, beside the suite instead of after it (#230). They
   # don't depend on the Python version, so one is enough: 3.14, the version of
-  # the other coverage files. Two halves of about the same length; the second
+  # the other coverage file. Two halves of about the same length; the second
   # is whatever the first is not, so no slow test can be in neither
   pytest-slow:
     runs-on: ubuntu-24.04
-    # as pytest (3.x): one part took 18.5 of 25 minutes with the crate built
+    # 40 as the suite's Linux entries: one part took 18.5 of the 25
+    # minutes it had before, on a slow host
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -148,7 +100,7 @@ jobs:
         with:
           workspaces: rust
           shared-key: native
-          save-if: false  # pytest-fast saves it
+          save-if: false  # pytest saves it
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -166,90 +118,26 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  # the goldens hold on any hardware: prove it on arm64 too. One job only:
-  # macOS minutes bill at 10x on private repos. On a pull request only if
-  # `changes` asks for it
-  pytest-macos:
-    needs: changes
-    if: needs.changes.outputs.mac == 'true'
-    runs-on: macos-26
-    # the crate's build without a cache (none on main yet) takes more than
-    # 15 minutes here: 25 ran out at about 24
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
-        with:
-          toolchain: 1.99.1  # see rust/rust-toolchain.toml
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: rust
-          shared-key: native
-          save-if: false  # pytest-fast saves it
-      # setup-uv is pinned by commit: setup-uv publishes no moving
-      # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: "3.12"
-      - run: uv sync --locked
-      - run: uv run pytest -q -m "not slow"
-        env:
-          MPLBACKEND: Agg
-
-  # the Windows wheel ships, so run the suite where the pool workers spawn.
-  # The slow script tests are Python-version- and OS-independent, so skip them
-  pytest-windows:
-    runs-on: windows-2025-vs2026
-    # the exact-mode suite took 21 minutes here with the crate built, and
-    # the build itself comes first
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # the stable branch of 10 Dec 2026; `toolchain` below picks the compiler
-        with:
-          toolchain: 1.99.1  # see rust/rust-toolchain.toml
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: rust
-          shared-key: native
-          save-if: false  # pytest-fast saves it
-      # setup-uv is pinned by commit: setup-uv publishes no moving
-      # major tag, so `@v10` (or the old `@v6`) does not resolve.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          python-version: "3.12"
-      - run: uv sync --locked
-      - run: uv run pytest -q -m "not slow"
-        env:
-          MPLBACKEND: Agg
-
-  # Do the Macs run? On main, nightly and by hand always: pytest-macos and both
-  # Macs of pytest-fast. On a pull request only if it changes what can act
+  # Do the Macs run? On main, nightly and by hand always: both Macs of pytest.
+  # On a pull request only if it changes what can act
   # differently there (#230; JJ's list of 17 Dec 2026): rust/, the locked
   # dependencies, the worker processes, the loading of the extension, or this
   # file. GitHub has few Macs, so a pull request can wait long for one. Every
   # other pull request has Linux and Windows, and main's runs have the Macs.
-  # pytest-fast's platforms are here too: a matrix cannot leave out an entry by
-  # itself. If this job fails, pytest-macos and pytest-fast are skipped and
-  # `coverage` fails.
+  # pytest's platforms are here too: a matrix cannot leave out an entry by
+  # itself. If this job fails, pytest is skipped and `coverage` fails.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      mac: ${{ steps.fast.outputs.mac }}
-      fast: ${{ steps.fast.outputs.matrix }}
+      mac: ${{ steps.suite.outputs.mac }}
+      suite: ${{ steps.suite.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2  # a pull request's merge commit and its two parents
-      - id: fast
+      - id: suite
         # false only when git says that none of the paths changed; any doubt
         # (no merge commit, a git error) is true
         run: |
@@ -263,30 +151,45 @@ jobs:
           }
           mac=$(changed rust uv.lock msoaxon/_parallel.py msoaxon/_fast.py .github/workflows/test.yml)
           echo "Macs: $mac" | tee -a "$GITHUB_STEP_SUMMARY"
-          matrix=$(jq -c --argjson mac "$mac" 'map(select($mac or (.os | startswith("macos") | not)))' <<< "$FAST")
+          matrix=$(jq -c --argjson mac "$mac" 'map(select($mac or (.os | startswith("macos") | not)))' <<< "$SUITE")
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
-          # the slow script tests are OS-independent (see pytest-windows).
+          # The slow script tests depend on neither the system nor the Python
+          # version: pytest-slow has them, and two of the entries here (no
+          # pytest-args). Every Python version on Linux, 3.12 elsewhere. `rust`:
+          # run the crate's own tests, which need one Python version only.
           # macos-15-intel is the runner most likely to disappear; it is built
-          # and smoke-tested in wheels-macos.yml too
-          FAST: |
+          # and smoke-tested in wheels-macos.yml too. The Macs' timeouts allow
+          # for building the crate without a cache (none on main yet): more
+          # than 15 minutes on macos-26; a whole run took 29 on macos-15-intel
+          # On Linux 40 too: the suite on Python 3.13 was cut off at 25 minutes
+          # on a slow host (3.12 took 16), with the crate built and the
+          # duration check after it
+          # Windows 40 as well: its suite took 21 minutes with the crate built,
+          # after the build
+          SUITE: |
             [
-              {"os": "ubuntu-24.04", "timeout": 25, "lint": true, "pytest-args": ""},
-              {"os": "macos-26", "timeout": 25, "lint": true, "pytest-args": ""},
-              {"os": "windows-2025-vs2026", "timeout": 25, "lint": false, "pytest-args": "-m \"not slow\""},
-              {"os": "ubuntu-24.04-arm", "timeout": 25, "lint": false, "pytest-args": ""},
-              {"os": "macos-15-intel", "timeout": 35, "lint": false, "pytest-args": "-m \"not slow\""}
+              {"os": "ubuntu-24.04", "python": "3.11", "timeout": 40, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
+              {"os": "ubuntu-24.04", "python": "3.12", "timeout": 40, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
+              {"os": "ubuntu-24.04", "python": "3.13", "timeout": 40, "lint": false, "rust": false, "pytest-args": "-m \"not slow\""},
+              {"os": "ubuntu-24.04", "python": "3.14", "timeout": 40, "lint": true, "rust": true, "pytest-args": "-m \"not slow\""},
+              {"os": "macos-26", "python": "3.12", "timeout": 40, "lint": true, "rust": true, "pytest-args": ""},
+              {"os": "windows-2025-vs2026", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""},
+              {"os": "ubuntu-24.04-arm", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": ""},
+              {"os": "macos-15-intel", "python": "3.12", "timeout": 45, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
             ]
 
   # the Rust extension (rust/): lint the crate, build it, and run the suite.
   # Windows and linux-aarch64 are here so the suite has run on every wheel
   # target (#106); so are the two Macs, where `changes` asks for them. fmt
-  # and clippy do not depend on the platform, so only the first two entries run
+  # and clippy do not depend on the platform, so only two entries (`lint`) run
   # them.
-  pytest-fast:
+  pytest:
     needs: changes
+    # rerun-dropped.yml knows ubuntu's 3.14 by this name
+    name: pytest (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     # room for a build from scratch: a pull request that changes the compiler
     # or a dependency cannot save a cache for its next push
@@ -294,7 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.fast) }}
+        include: ${{ fromJSON(needs.changes.outputs.suite) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,19 +218,18 @@ jobs:
       # Never saved half-built (a job cancelled while compiling): it would be
       # restored as complete and never replaced. See "The Rust builds are done".
       # shared-key: the other jobs of the same system read this copy (#321).
+      # Only an entry that also builds the crate's tests saves it.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
           shared-key: native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.rust }}
       # setup-uv is pinned by commit: setup-uv publishes no moving
       # major tag, so `@v10` (or the old `@v6`) does not resolve.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-          # 3.14 where coverage is measured, like the other two data files
-          # (a matrix key would rename the checks)
-          python-version: ${{ matrix.os == 'ubuntu-24.04' && '3.14' || '3.12' }}
+          python-version: ${{ matrix.python }}
       - if: matrix.lint
         run: cargo fmt --check
         working-directory: rust
@@ -336,16 +238,19 @@ jobs:
         working-directory: rust
       # the crate's own tests (the pyo3 extension-module feature is off in
       # Cargo.toml, so the test binary links; maturin turns it on for wheels)
-      - run: cargo test
+      - if: matrix.rust
+        run: cargo test
         working-directory: rust
       # msoaxon-engine, the models without pyo3 (#28 D4a), is a workspace
       # member: cargo fmt above covers it, clippy and test above do not
       - if: matrix.lint
         run: cargo clippy -p msoaxon-engine --all-targets -- -D warnings
         working-directory: rust
-      - run: cargo test -p msoaxon-engine
+      - if: matrix.rust
+        run: cargo test -p msoaxon-engine
         working-directory: rust
       - name: msoaxon-engine has no pyo3
+        if: matrix.rust
         shell: bash
         working-directory: rust
         run: |
@@ -366,22 +271,28 @@ jobs:
         shell: bash  # Windows defaults to pwsh
         run: |
           uv run python -W ignore -c "$SCRIPT" | tee smoke.txt
-          echo "${{ matrix.os }}: $(cat smoke.txt)" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.os }}, Python ${{ matrix.python }}: $(cat smoke.txt)" >> "$GITHUB_STEP_SUMMARY"
         env:
           SCRIPT: |
-            from msoaxon import _fast, coincidence
+            from msoaxon import Multi, _fast, coincidence
             assert _fast.available()
-            th = coincidence.threshold("multi", 0.1)
+            th = coincidence.coincident_threshold(Multi(), 0.1)
             print(f"threshold(delay 0.1) {th}")
-      # ubuntu-24.04's coverage data goes to the coverage job (a matrix key
-      # would rename this job's check)
-      - run: uv run pytest -q ${{ matrix.pytest-args }} ${{ matrix.os == 'ubuntu-24.04' && '--cov --cov-report=' || '' }}
+      # coverage on Linux's 3.14 only: its sys.monitoring makes it cheap, and
+      # before it the suite takes far longer with coverage on (#230). The 95%
+      # gate is the coverage job's, on this data combined with pytest-slow's
+      - run: uv run pytest -q --junitxml=junit.xml ${{ matrix.pytest-args }} ${{ matrix.python == '3.14' && '--cov --cov-report=term' || '' }}
         env:
           MPLBACKEND: Agg
-      - if: matrix.os == 'ubuntu-24.04'
+      # no test of the suite may take over 30 s (#230). One entry is enough
+      - if: matrix.python == '3.13'
+        run: uv run python tests/check_durations.py junit.xml
+        env:
+          MPLBACKEND: Agg
+      - if: matrix.python == '3.14'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-fast
+          name: coverage-suite
           path: .coverage
           include-hidden-files: true
           if-no-files-found: error
@@ -390,7 +301,7 @@ jobs:
       # library, so they are off here; where they are on, the suite above
       # skips these tests. A SKIP fails this step.
       - name: Identical to the reference
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.python == '3.14'
         shell: bash
         run: |
           uv run pytest tests/test_reference.py -n 0 -rA -k identical | tee identical.txt
@@ -407,17 +318,17 @@ jobs:
           uv run pytest tests/test_parity.py -n 0 -rA | tee parity.txt
           grep -q '^PASSED tests/test_parity.py::test_port_matches' parity.txt
 
-  # the coverage gate: the suite (pytest, 3.14, and pytest-fast, ubuntu-24.04)
-  # and the scripts (pytest-slow) cover different lines, so the 95% gate applies to their combined data. All four and this job are on
-  # 3.14, which doesn't count bare annotations (dataclass fields) as statements:
-  # 3.12 would report them as missed, 95.6% for 98.8%. Runs even when another
+  # the coverage gate: the suite (pytest, ubuntu-24.04, 3.14) and the slow
+  # scripts (pytest-slow) cover different lines, so the 95% gate applies to
+  # their combined data. All three and this job are on 3.14, which doesn't
+  # count bare annotations (dataclass fields) as statements: 3.12 would report
+  # them as missed, 95.6% for 98.8%. Runs even when another
   # matrix entry failed, so a red macOS or Windows job does not hide the
   # number. It is main's only required check, so it then fails: on a needed
   # job that failed, was cancelled (a lost runner too) or was skipped, or on a
-  # missing data file. One skip is right: pytest-macos, when `changes` says that
-  # this pull request needs no Mac. Every other job of this file is in `needs`.
+  # missing data file. Every other job of this file is in `needs`.
   coverage:
-    needs: [lint, changes, pytest, pytest-slow, pytest-macos, pytest-windows, pytest-fast]
+    needs: [lint, changes, pytest, pytest-slow]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -443,7 +354,7 @@ jobs:
       # knows that one and the last one by their names
       - name: Each data file can be read
         run: |
-          for d in pure slow-1 slow-2 fast; do
+          for d in suite slow-1 slow-2; do
             f=coverage-data/coverage-$d/.coverage
             [ -e "$f" ] || continue
             echo "$d"
@@ -451,11 +362,11 @@ jobs:
           done
       - name: No data file is missing
         run: |
-          for d in pure slow-1 slow-2 fast; do
+          for d in suite slow-1 slow-2; do
             echo "$d"
             [ -e "coverage-data/coverage-$d/.coverage" ]
           done
-      - run: uv run --no-sync coverage combine coverage-data/coverage-{pure,slow-1,slow-2,fast}/.coverage
+      - run: uv run --no-sync coverage combine coverage-data/coverage-{suite,slow-1,slow-2}/.coverage
       - name: Coverage summary
         run: |
           echo "## Coverage (Python 3.14)" >> "$GITHUB_STEP_SUMMARY"
@@ -463,17 +374,17 @@ jobs:
       - run: uv run --no-sync coverage report --fail-under=95
       - name: Every needed job succeeded
         # and is there: a job left out of `needs`, or a platform out of the
-        # list in `changes`, would go unseen. pytest-macos may be skipped, as
-        # said above
+        # list in `changes`, would go unseen
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -r '.changes.outputs' <<< "$NEEDS"
-          jq -e '.changes.outputs as {$mac, $fast}
-            | keys == ["changes", "lint", "pytest", "pytest-fast", "pytest-macos", "pytest-slow", "pytest-windows"]
-            and ($fast | fromjson | map(.os) | sort) == ({
-              "true": ["macos-15-intel", "macos-26", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"],
-              "false": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025-vs2026"]}[$mac] // error("mac: \($mac)"))
-            and all(to_entries[]; .value.result == "success"
-              or (.key == "pytest-macos" and .value.result == "skipped" and $mac == "false"))' <<< "$NEEDS"
+          jq -e '.changes.outputs as {$mac, $suite}
+            | ["ubuntu-24.04 3.11", "ubuntu-24.04 3.12", "ubuntu-24.04 3.13", "ubuntu-24.04 3.14",
+               "ubuntu-24.04-arm 3.12", "windows-2025-vs2026 3.12"] as $always
+            | keys == ["changes", "lint", "pytest", "pytest-slow"]
+            and ($suite | fromjson | map("\(.os) \(.python)") | sort) == ({
+              "true": (["macos-15-intel 3.12", "macos-26 3.12"] + $always),
+              "false": $always}[$mac] // error("mac: \($mac)"))
+            and all(to_entries[]; .value.result == "success")' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}

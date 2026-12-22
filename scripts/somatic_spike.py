@@ -5,6 +5,9 @@
 100 ms somatic steps at multiples of rheobase; amplitude from the inflection
 point. Includes the dendrotoxin control: KLT removed at soma and AIS, with rest
 rebalanced so the cell doesn't fire spontaneously.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
@@ -17,7 +20,7 @@ import numpy as np
 from msoaxon import models, somatic
 
 # the somatic trace has a distinct inflection only from ~1.4x to ~4.6x rheobase
-# (spike_amplitude's `distinct` flag)
+# (ap_amplitude's `distinct` flag)
 MULTS = (1.5, 2.0, 3.0)
 # Scott et al 2005: mature MSO, 17 +- 2 mV; with dendrotoxin, 15 -> 37 mV
 SCOTT_MATURE = (15.0, 19.0)

@@ -1,8 +1,7 @@
-"""Model keywords through somatic.* and threshold.halving_threshold (issue #40).
+"""Model keywords through somatic.* and threshold.halving_threshold (#40).
 
-somatic and the MATLAB-port threshold search used to take only mem=, so
-r1=/tau_est= and the rest reached the models only through a direct _dispatch
-call. Most tests here stand a fake in for
+The cell's keywords (a models._Resolved's kw, as a Two's params and a Multi's
+membrane become) reach the models. Most tests here stand a fake in for
 _dispatch and check which keywords arrive.
 """
 
@@ -10,6 +9,7 @@ import numpy as np
 import pytest
 
 from msoaxon import (
+    Two,
     _bisect,
     _dispatch,
     coincidence,
@@ -27,9 +27,14 @@ GOLDWYN_RHEOBASE = 2069.0
 KW = {"max_step": 0.05, "model_type": "active-full"}
 
 
+def two_kw(kw, node=3, v0=-68.0):
+    """The arguments themselves: a "two" cell with these model keywords."""
+    return models._Resolved("two", v0, node, kw)
+
+
 def test_goldwyn_rheobase_through_the_public_api():
-    rb = somatic.rheobase(
-        "two", v0=GOLDWYN_V0, model_kw=GOLDWYN_KW, rel_tol=1e-2
+    rb = somatic.rheobase_current(
+        Two(v0=GOLDWYN_V0, params=GOLDWYN_KW), rel_tol=1e-2
     )
     assert rb == pytest.approx(GOLDWYN_RHEOBASE, rel=1e-2)
 
@@ -49,8 +54,8 @@ def test_goldwyn_rheobase_matches_a_direct_dispatch_search():
     direct = _bisect.smallest_crossing(
         response, 2000.0, 1e6, 1e-2, somatic.FACTOR, descent=2.0
     )
-    public = somatic.rheobase(
-        "two", v0=GOLDWYN_V0, model_kw=GOLDWYN_KW, rel_tol=1e-2
+    public = somatic.rheobase_current(
+        Two(v0=GOLDWYN_V0, params=GOLDWYN_KW), rel_tol=1e-2
     )
     assert public == pytest.approx(direct, rel=1e-9)
 
@@ -88,31 +93,31 @@ def seen(monkeypatch):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda **kw: somatic.fires("two", 100.0, **kw),
-        lambda **kw: somatic.response("two", 100.0, **kw),
-        lambda **kw: somatic.spike_amplitude("two", 100.0, **kw),
+        lambda cell: somatic.step_fires(cell, 100.0),
+        lambda cell: somatic.step_response(cell, 100.0),
+        lambda cell: somatic.ap_amplitude(cell, 100.0),
     ],
-    ids=["fires", "response", "spike_amplitude"],
+    ids=["step_fires", "step_response", "ap_amplitude"],
 )
 def test_model_kw_reaches_the_model(seen, call):
-    call(model_kw=KW)
+    call(two_kw(KW))
     assert seen and all(KW.items() <= kw.items() for kw in seen)
 
 
 def test_rheobase_model_kw_reaches_every_run(seen):
     # nothing fires, so the search climbs to its ceiling and gives up
-    assert somatic.rheobase("two", model_kw=KW, rel_tol=1e-2) == np.inf
+    assert somatic.rheobase_current(two_kw(KW), rel_tol=1e-2) == np.inf
     assert len(seen) > 1
     assert all(KW.items() <= kw.items() for kw in seen)
 
 
 def test_no_model_kw_passes_nothing_extra(seen):
-    somatic.fires("two", 100.0)
-    somatic.spike_amplitude("two", 100.0)
+    somatic.step_fires(two_kw({}), 100.0)
+    somatic.ap_amplitude(two_kw({}), 100.0)
     assert seen == [{}, {"stop_on_spike": somatic.FACTOR}]
 
 
-def test_spike_amplitude_keeps_its_fine_max_step(monkeypatch):
+def test_ap_amplitude_keeps_its_fine_max_step(monkeypatch):
     runs = []
 
     def run(cell, *args, **kw):
@@ -124,45 +129,23 @@ def test_spike_amplitude_keeps_its_fine_max_step(monkeypatch):
         return t, np.zeros((len(t), 2))
 
     monkeypatch.setattr(_dispatch, "_run", run)
-    somatic.spike_amplitude("two", 100.0, model_kw={"max_step": 0.5})
+    somatic.ap_amplitude(two_kw({"max_step": 0.5}), 100.0)
     assert [kw["max_step"] for kw in runs] == [0.5, 0.005]
-
-
-def test_mem_is_a_shorthand_for_model_kw_mem(seen):
-    mem = multi.membrane(-68.0)
-    somatic.fires("multi", 100.0, mem=mem)
-    somatic.fires("multi", 100.0, model_kw={"mem": mem})
-    assert seen[0]["mem"] is seen[1]["mem"] is mem
 
 
 def test_mem_and_other_keywords_combine(seen):
     mem = multi.membrane(-68.0)
-    somatic.fires("multi", 100.0, mem=mem, model_kw={"max_step": 0.05})
+    cell = models._Resolved("multi", -68.0, 3, {"mem": mem, "max_step": 0.05})
+    somatic.step_fires(cell, 100.0)
     assert seen[0]["mem"] is mem and seen[0]["max_step"] == 0.05
 
 
-def test_model_kw_is_not_modified(seen):
+def test_the_cells_keywords_are_not_modified(seen):
     mem = multi.membrane(-68.0)
-    kw = {"max_step": 0.05}
-    somatic.fires("multi", 100.0, mem=mem, model_kw=kw)
-    assert kw == {"max_step": 0.05}
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        somatic.fires,
-        somatic.response,
-        somatic.rheobase,
-        somatic.spike_amplitude,
-    ],
-)
-def test_mem_given_both_ways_raises(seen, call):
-    mem = multi.membrane(-68.0)
-    args = ("multi",) if call is somatic.rheobase else ("multi", 100.0)
-    with pytest.raises(ValueError, match="mem"):
-        call(*args, mem=mem, model_kw={"mem": mem})
-    assert not seen
+    kw = {"mem": mem, "max_step": 0.05}
+    somatic.step_fires(models._Resolved("multi", -68.0, 3, kw), 100.0)
+    somatic.ap_amplitude(models._Resolved("multi", -68.0, 3, kw), 100.0)
+    assert kw == {"mem": mem, "max_step": 0.05}
 
 
 def test_relative_criterion_measures_height_with_the_model_kw(
@@ -170,13 +153,15 @@ def test_relative_criterion_measures_height_with_the_model_kw(
 ):
     asked = []
 
-    def spike_height(model, node, v0, epsg_tau=None, model_kw=None, **site):
-        asked.append(model_kw)
+    def spike_height(cell, epsg_tau=None, **site):
+        asked.append(cell.kw)
         return 30.0
 
-    monkeypatch.setattr(coincidence, "spike_height", spike_height)
-    somatic.fires(
-        "two", 1.0, criterion=coincidence.Relative(0.5), model_kw=GOLDWYN_KW
+    monkeypatch.setattr(coincidence, "_spike_height", spike_height)
+    somatic.step_fires(
+        two_kw(GOLDWYN_KW, v0=GOLDWYN_V0),
+        1.0,
+        criterion=coincidence.Relative(0.5),
     )
     assert asked == [GOLDWYN_KW]
 

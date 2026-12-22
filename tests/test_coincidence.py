@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _solve, coincidence, measure, synaptic, two
+from msoaxon import _solve, coincidence, measure, models, synaptic, two
 
 GOLDWYN_KW = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 
@@ -24,10 +24,11 @@ def test_default_epsg_is_the_matlab_expression():
 
 
 def _passive_response(v0=-68.0, **kw):
-    r = measure.passive_step(
-        "two", v0, model_type="passive", n_grid=399001, **kw
+    r = measure.passive_response(
+        models._Resolved("two", v0, 3, {"model_type": "passive", **kw}),
+        n_grid=399001,
     )
-    return r["rin_steady"], r["tau"]
+    return r.rin_steady, r.tau
 
 
 def test_goldwyn_calibration_hits_its_passive_targets():
@@ -50,14 +51,23 @@ def test_prestimulus_cache_separates_calibrations(fresh_quiet_cache):
 
 
 def test_slower_epsg_lowers_the_pair_threshold():
-    fast = coincidence.threshold("two", 0.0, rel_tol=1e-3)
-    slow = coincidence.threshold("two", 0.0, epsg_tau=(0.1, 0.3), rel_tol=1e-3)
+    fast = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3
+    )
+    slow = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
+        0.0,
+        epsg_tau=(0.1, 0.3),
+        rel_tol=1e-3,
+    )
     assert 46.9 < fast <= 48.05  # inside the ported search's bracket
     assert slow < fast
 
 
 def test_threshold_is_the_spike_boundary():
-    th = coincidence.threshold("two", 0.1, rel_tol=1e-4)
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.1, rel_tol=1e-4
+    )
     syn = msoaxon.SynParams(t_end=20)
     for amp, expect in ((th * 1.001, True), (th * 0.999, False)):
         t, x = msoaxon.two_cpt(
@@ -70,11 +80,11 @@ def test_half_width_on_a_known_curve():
     delays = np.linspace(0, 0.5, 51)
     thresholds = 50 * (1 + delays**2)  # crosses 1.03x at sqrt(0.03)
     assert np.isclose(
-        coincidence.half_width(delays, thresholds, 0.03),
+        coincidence.threshold_curve_width(delays, thresholds, 0.03),
         2 * np.sqrt(0.03),
         atol=2e-3,
     )
-    assert np.isnan(coincidence.half_width(delays, thresholds, 5.0))
+    assert np.isnan(coincidence.threshold_curve_width(delays, thresholds, 5.0))
 
 
 INF = math.inf
@@ -114,7 +124,7 @@ def test_half_width_needs_finite_thresholds_around_the_crossing(
     The crate computes it for a float margin, and numpy for a float32 one.
     """
     delays = [0.0, 0.1, 0.2, 0.3]
-    got = coincidence.half_width(delays, thresholds, kind(margin))
+    got = coincidence.threshold_curve_width(delays, thresholds, kind(margin))
     np.testing.assert_allclose(got, width, rtol=1e-12)  # nan equals nan
 
 

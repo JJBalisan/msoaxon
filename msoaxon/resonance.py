@@ -145,30 +145,6 @@ class ThresholdResonance(NamedTuple):
     thresholds: list[float]
 
 
-def _options(
-    name: str,
-    kw: dict[str, Any],
-    max_step: float | None,
-    stop_on_spike: float | None = None,
-) -> dict[str, Any]:
-    """A cell's run keywords with the run options given (not None) added.
-
-    These are what the old names took in model_kw (#323): one given that
-    the run keywords already give is a TypeError, as a keyword given twice
-    was. With none given, kw itself.
-    """
-    given = {"max_step": max_step, "stop_on_spike": stop_on_spike}
-    given = {k: v for k, v in given.items() if v is not None}
-    if not given:
-        return kw
-    for k in given:
-        if k in kw:
-            raise TypeError(
-                f"{name}() got multiple values for keyword argument {k!r}"
-            )
-    return {**kw, **given}
-
-
 def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     """impedance_times without the check of the environment."""
     _checks.check_finite(f=f, settle=settle)
@@ -241,8 +217,11 @@ def soma_impedance(
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 1.
     """
-    model, v0, node, kw = models._enter(cell)
-    kw = _options("soma_impedance", kw, max_step, stop_on_spike)
+    model, v0, node, kw = models._enter(
+        cell,
+        fn="soma_impedance",
+        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
+    )
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles)
@@ -313,9 +292,8 @@ def sine_threshold_current(
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
     """
-    cell = models._enter(cell)
-    cell = cell._replace(
-        kw=_options("sine_threshold_current", cell.kw, max_step)
+    cell = models._enter(
+        cell, fn="sine_threshold_current", run={"max_step": max_step}
     )
     _bisect.check_positive("f", f)
     if not dur > 0:  # an infinite one is an infinite t_end to the model
@@ -460,9 +438,10 @@ def epsg_train_threshold_conductance(
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
     """
-    cell = models._enter(cell)
-    cell = cell._replace(
-        kw=_options("epsg_train_threshold_conductance", cell.kw, max_step)
+    cell = models._enter(
+        cell,
+        fn="epsg_train_threshold_conductance",
+        run={"max_step": max_step},
     )
     _bisect.check_positive("rate", rate)
     _bisect.check_positive("dur", dur)

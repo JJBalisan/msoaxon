@@ -22,6 +22,7 @@ from msoaxon import (
     _solve,
     coincidence,
     constants,
+    models,
     multi,
     resonance,
     spiking,
@@ -60,7 +61,7 @@ def no_solver(monkeypatch):
 @pytest.mark.parametrize("bad", [0.0, -0.1, float("nan")])
 def test_window_rejects_a_margin_that_is_not_positive(no_simulation, bad):
     with pytest.raises(ValueError, match=r"margin must be > 0"):
-        coincidence.window("two", bad)
+        coincidence._window(models._Resolved("two", -68.0, 3, {}), bad)
 
 
 @pytest.mark.parametrize("bad", [0.0, -0.1, float("nan")])
@@ -68,30 +69,40 @@ def test_window_with_events_rejects_a_margin_that_is_not_positive(
     no_simulation, bad
 ):
     with pytest.raises(ValueError, match=r"margin must be > 0"):
-        coincidence.window("two", bad, dt_inh=-0.1)
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}), bad, dt_inh=-0.1
+        )
 
 
 @pytest.mark.parametrize("bad", [0.0, -0.1, float("nan")])
 def test_window_edges_rejects_a_margin_that_is_not_positive(no_simulation, bad):
     src = synaptic.PairSource()
     with pytest.raises(ValueError, match=r"margin must be > 0"):
-        coincidence.window_edges("two", bad, events=src)
+        coincidence._window_edges(
+            models._Resolved("two", -68.0, 3, {}), bad, events=src
+        )
 
 
 @pytest.mark.parametrize("bad", [-0.1, float("nan")])
 def test_half_width_rejects_a_negative_margin(bad):
     with pytest.raises(ValueError, match=r"margin must be >= 0"):
-        coincidence.half_width([0.0, 0.1, 0.2], [80.0, 90.0, 120.0], bad)
+        coincidence.threshold_curve_width(
+            [0.0, 0.1, 0.2], [80.0, 90.0, 120.0], bad
+        )
 
 
 def test_half_width_still_takes_a_zero_margin():
-    assert coincidence.half_width([0.0, 0.1], [80.0, 90.0], 0.0) == 0.0
+    assert (
+        coincidence.threshold_curve_width([0.0, 0.1], [80.0, 90.0], 0.0) == 0.0
+    )
 
 
 @pytest.mark.parametrize("bad", BAD)
 def test_resolve_criterion_rejects_a_float_that_is_not_positive(bad):
     with pytest.raises(ValueError, match=r"criterion must be > 0"):
-        coincidence.resolve_criterion(bad, "two")
+        coincidence._resolve_criterion(
+            bad, models._Resolved("two", -68.0, 3, {})
+        )
 
 
 @pytest.mark.parametrize("bad", BAD)
@@ -99,7 +110,9 @@ def test_threshold_rejects_a_float_criterion_that_is_not_positive(
     no_simulation, bad
 ):
     with pytest.raises(ValueError, match=r"criterion must be > 0"):
-        coincidence.threshold("two", 0.0, criterion=bad)
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.0, criterion=bad
+        )
 
 
 # --- with_dendrites: sizes ---
@@ -781,7 +794,9 @@ def test_calibrate_gna2_names_a_ceiling_that_is_not_a_number(
     no_simulation, bad
 ):
     with pytest.raises(ValueError, match="^ceiling must be a number, got"):
-        coincidence.calibrate_gna2(30.0, ceiling=bad)
+        coincidence._calibrate_gna2(
+            30.0, models._Resolved("two", -68.0, 3, {}), ceiling=bad
+        )
 
 
 @pytest.mark.parametrize("name", ["stop", "stop_on_spike"])

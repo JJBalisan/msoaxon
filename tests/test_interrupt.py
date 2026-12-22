@@ -23,6 +23,7 @@ from msoaxon import (
     _fast,
     _solve,
     coincidence,
+    models,
     resonance,
     somatic,
     synaptic,
@@ -72,24 +73,26 @@ CALLS = {
     "quiet prefix": lambda: step(
         msoaxon.Two(), 20000.0, 20001.0, max_step=0.01
     ),
-    "search": lambda: somatic.rheobase("multi", model_kw=TINY),
+    "search": lambda: somatic.rheobase_current(
+        models._Resolved("multi", -68.0, 3, TINY)
+    ),
     "train search": lambda: resonance.epsg_train_threshold_conductance(
         msoaxon.Multi(), 430.0, **TINY
     ),
     "halving": lambda: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 200.0, zoom=1e-9, workers=1, model_kw=TINY
     ),
-    "delay search": lambda: coincidence.window(
-        "multi", 0.2, model_kw=TINY, threshold0=50.0
+    "delay search": lambda: coincidence.coincidence_window(
+        msoaxon.Multi(), 0.2, threshold0=50.0, **TINY
     ),
-    "pair trials": lambda: coincidence.probability_trials(
-        "multi", [0.1], 50.0, 20, model_kw=TINY, workers=1
+    "pair trials": lambda: coincidence.spike_probability(
+        msoaxon.Multi(), [0.1], 50.0, n_trials=20, workers=1, **TINY
     ),
-    "event trials": lambda: coincidence.trial_spikes(
-        "multi",
+    "event trials": lambda: coincidence.spiking_trials(
+        msoaxon.Multi(),
         [(synaptic.Event(5.0, 1, 40.0),)] * 20,
-        model_kw=TINY,
         workers=1,
+        **TINY,
     ),
     "batch": lambda: msoaxon.batch(
         step,

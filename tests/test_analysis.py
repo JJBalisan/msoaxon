@@ -28,7 +28,9 @@ from msoaxon import (
 
 def test_map_tasks_handles_no_tasks():
     assert _parallel.map_tasks(abs, []) == []
-    assert coincidence.threshold_curve("two", []).shape == (0,)
+    assert coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), []
+    ).shape == (0,)
 
 
 # --- synaptic conductance memo (synaptic.py) ----------------------------------
@@ -130,13 +132,21 @@ def test_sine_sweep_point_regression():
 def test_noise_free_trials_agree_with_the_threshold_curve():
 
     delays = [0.0, 0.1, 0.6]
-    th = coincidence.threshold_curve("two", delays, workers=1)
+    th = coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), delays, workers=1
+    )
     amp = 1.05 * th[0]
     assert np.all(
         np.abs(th / amp - 1) > 1e-3
     )  # no threshold within rel_tol of amp
-    prob = coincidence.probability_trials(
-        "two", delays, amp, n_trials=2, amp_cv=0.0, jitter=0.0, workers=1
+    prob = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        delays,
+        amp,
+        n_trials=2,
+        amp_cv=0.0,
+        jitter=0.0,
+        workers=1,
     )
     np.testing.assert_array_equal(prob, (th <= amp).astype(float))
     assert prob[0] == 1.0 and prob[-1] == 0.0
@@ -145,10 +155,18 @@ def test_noise_free_trials_agree_with_the_threshold_curve():
 def test_noisy_trials_are_seeded_probabilities():
 
     kw = {"n_trials": 6, "amp_cv": 0.05, "jitter": 0.02, "workers": 1}
-    p1 = coincidence.probability_trials("two", [0.0, 0.5], 52.0, seed=3, **kw)
+    p1 = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.5], 52.0, seed=3, **kw
+    )
     np.testing.assert_array_equal(
         p1,
-        coincidence.probability_trials("two", [0.0, 0.5], 52.0, seed=3, **kw),
+        coincidence._probability_trials(
+            models._Resolved("two", -68.0, 3, {}),
+            [0.0, 0.5],
+            52.0,
+            seed=3,
+            **kw,
+        ),
     )
     assert np.all((p1 >= 0) & (p1 <= 1)) and p1[0] >= p1[1]
 
@@ -222,45 +240,52 @@ def test_remaining_argument_errors():
 
 def test_subthreshold_step_has_no_spike_amplitude():
 
-    assert not somatic.fires("two", 100.0)
-    assert somatic.spike_amplitude("two", 100.0) is None
+    assert not somatic.step_fires(msoaxon.Two(), 100.0)
+    assert somatic.ap_amplitude(msoaxon.Two(), 100.0) is None
 
 
 def test_spike_amplitude_trace_is_the_measured_run():
 
-    r = somatic.spike_amplitude("two", 6000.0)
-    t, x = r["trace"]
-    assert np.isclose(t[-1], r["t_spike"] + 2.0)
+    r = somatic.ap_amplitude(msoaxon.Two(), 6000.0, with_trace=True)
+    t, x = r.trace
+    assert np.isclose(t[-1], r.t_spike + 2.0)
     assert np.isclose(
-        np.interp(r["t_inflection"], t, x[:, 0]), r["v_inflection"], atol=0.05
+        np.interp(r.t_inflection, t, x[:, 0]), r.v_inflection, atol=0.05
     )
 
 
-def test_passive_step_matches_the_dendrites_table():
+def test_passive_response_matches_the_dendrites_table():
     # PYTHON.md / figures/dendrites: lumped model, rest-rebalanced, 2.4 / 4.7
-    # MOhm. passive_step reads a microvolt difference of two runs on straight
-    # lines between the solver's steps, which at the default tol cost 0.2% of
-    # rin_peak. tests/reference with scipy's own interpolation gives 2.43090,
-    # 4.68668 and 0.11910 at tol=1e-12
+    # MOhm. passive_response reads a microvolt difference of two runs on
+    # straight lines between the solver's steps, which at the default tol
+    # cost 0.2% of rin_peak. tests/reference with scipy's own interpolation
+    # gives 2.43090, 4.68668 and 0.11910 at tol=1e-12
     mem = multi.membrane(-68.0, rebalance_rest=True)
-    r = measure.passive_step("multi", mem=mem, tol=1e-12)
-    assert np.isclose(r["rin_steady"], 2.4309, rtol=1e-4)
-    assert np.isclose(r["rin_peak"], 4.6867, rtol=1e-4)
-    assert np.isclose(r["tau"], 0.1191, atol=1e-4)
+    r = measure.passive_response(
+        models._Resolved("multi", -68.0, 3, {"mem": mem, "tol": 1e-12})
+    )
+    assert np.isclose(r.rin_steady, 2.4309, rtol=1e-4)
+    assert np.isclose(r.rin_peak, 4.6867, rtol=1e-4)
+    assert np.isclose(r.tau, 0.1191, atol=1e-4)
 
 
-def test_passive_step_matches_the_dendrites_table_at_the_default_tol():
+def test_passive_response_matches_the_dendrites_table_at_the_default_tol():
     # the same values to 1e-2, and the table's one decimal exactly
-    r = measure.passive_step(
-        "multi", mem=multi.membrane(-68.0, rebalance_rest=True)
+    r = measure.passive_response(
+        models._Resolved(
+            "multi",
+            -68.0,
+            3,
+            {"mem": multi.membrane(-68.0, rebalance_rest=True)},
+        )
     )
     for key, want in (
         ("rin_steady", 2.4307),
         ("rin_peak", 4.6815),
         ("tau", 0.1191),
     ):
-        assert np.isclose(r[key], want, rtol=1e-2)
-    assert (round(r["rin_steady"], 1), round(r["rin_peak"], 1)) == (2.4, 4.7)
+        assert np.isclose(getattr(r, key), want, rtol=1e-2)
+    assert (round(r.rin_steady, 1), round(r.rin_peak, 1)) == (2.4, 4.7)
 
 
 def test_count_rising_edges():
@@ -373,7 +398,7 @@ def test_runs_that_never_settle_are_unchanged():
 
 def test_window_brackets_the_spike_boundary():
 
-    w, th0 = coincidence.window("two", 0.03)
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
     amp, d = 1.03 * th0, w / 2
     site = ("EPSGpair", 1, None)
     assert coincidence._spikes(
@@ -389,27 +414,35 @@ def test_window_agrees_with_the_threshold_curve():
     # the grid method interpolates linearly between 20 us points and so sits a
     # little low; on a fine grid the two agree closely
 
-    w, th0 = coincidence.window("two", 0.03)
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
     delays = np.round(np.arange(0, 0.2001, 0.005), 4)
-    grid = coincidence.half_width(
-        delays, coincidence.threshold_curve("two", delays), 0.03
+    grid = coincidence.threshold_curve_width(
+        delays,
+        coincidence._threshold_curve(
+            models._Resolved("two", -68.0, 3, {}), delays
+        ),
+        0.03,
     )
     assert abs(w - grid) < 1e-3  # within 1 us
 
 
 def test_window_reuses_threshold0_and_reports_no_window():
 
-    w, th0 = coincidence.window("two", 0.03)
-    assert coincidence.window("two", 0.03, threshold0=th0) == (w, th0)
-    w_big, _ = coincidence.window(
-        "two", 1.5, threshold0=th0
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
+    assert coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+    ) == (w, th0)
+    w_big, _ = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 1.5, threshold0=th0
     )  # 2.5x th0 spikes even on the plateau
     assert np.isnan(w_big)
 
 
 @pytest.mark.parametrize("th0", [np.inf, np.nan])
 def test_window_without_a_finite_threshold_reports_no_window(th0):
-    w, got = coincidence.window("two", 0.03, threshold0=th0)
+    w, got = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+    )
     assert np.isnan(w) and (np.isnan(got) if np.isnan(th0) else got == th0)
 
 
@@ -418,8 +451,8 @@ def test_window_when_nothing_fires_returns_no_window():
     # peak stays at 16-20 mV all the way up the search to its ceiling, and
     # the flat curve must not make the prediction warn about overflow
     kw = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
-    w, th0 = coincidence.window(
-        "two", 0.03, v0=-58, model_kw=kw, criterion=30.0
+    w, th0 = coincidence._window(
+        models._Resolved("two", -58, 3, kw), 0.03, criterion=30.0
     )
     assert np.isnan(w) and th0 == np.inf
 
