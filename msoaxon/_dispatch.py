@@ -6,6 +6,7 @@ one run they all make (tests and scripts/benchmark_search.py put a
 stand-in in its place).
 """
 
+import contextvars
 import dataclasses
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -137,16 +138,22 @@ _NOT_KEYWORDS = (
 )
 
 
-def _unknown_keyword(
-    error: TypeError, model: Callable[..., Any], held: tuple[str, ...]
-) -> None:
+# the names the cell of the run in progress sets, which an error for an
+# unknown keyword does not list: they cannot be given again. A variable and
+# not an argument of _simulate, which a keyword of the user's would reach.
+_held: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "held", default=()
+)
+
+
+def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
     """Raises error again with the valid keywords, if the model refused one.
 
-    The list leaves out what the cell already sets (held) and says
+    The list leaves out what the cell already sets (_held) and says
     msoaxon.run: the model's own function is not what the caller used.
     """
     better = _keywords.explain(
-        error, model, (*_NOT_KEYWORDS, *held), name="msoaxon.run"
+        error, model, (*_NOT_KEYWORDS, *_held.get()), name="msoaxon.run"
     )
     if better is not None:
         raise better from None
@@ -167,7 +174,6 @@ def _simulate(
     mem: multi.Membrane | None = None,
     morph: multi.Morphology | None = None,
     input_node2: int | None = None,
-    held: tuple[str, ...] = (),
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
@@ -187,8 +193,6 @@ def _simulate(
         mem: Channel overrides from multi.membrane(); multi only.
         morph: A multi-compartment morphology; multi only.
         input_node2: Second input site for "EPSGbilateral"; multi only.
-        held: Names the cell's keywords set: an error for an unknown
-            keyword does not list them, they cannot be given again.
         **kw: Further model keywords (max_step, stop_on_spike, r1,
             tau_est, ...), passed on unchanged.
 
@@ -223,7 +227,7 @@ def _simulate(
                 **kw,
             )
         except TypeError as error:
-            _unknown_keyword(error, multi.mso_axon, held)
+            _unknown_keyword(error, multi.mso_axon)
             raise
     if model != "two":
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
@@ -255,7 +259,7 @@ def _simulate(
             **kw,
         )
     except TypeError as error:
-        _unknown_keyword(error, two.two_cpt, held)
+        _unknown_keyword(error, two.two_cpt)
         raise
 
 
@@ -302,21 +306,24 @@ def _run(
     model, v0, node, model_kw = cell
     _checks.refuse_mode(model_kw)
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
-    return _simulate(
-        model,
-        stim,
-        start,
-        stop,
-        amp,
-        node,
-        t_end,
-        v0,
-        input_node,
-        syn,
-        held=tuple(model_kw),
-        **model_kw,
-        **kw,
-    )
+    token = _held.set(tuple(model_kw))
+    try:
+        return _simulate(
+            model,
+            stim,
+            start,
+            stop,
+            amp,
+            node,
+            t_end,
+            v0,
+            input_node,
+            syn,
+            **model_kw,
+            **kw,
+        )
+    finally:
+        _held.reset(token)
 
 
 def run(
@@ -682,24 +689,34 @@ def event_trials(
     return trials
 
 
-def describe(cell: models.AnyCell, **settings: object) -> str:
+def describe(
+    cell: models.AnyCell,
+    *,
+    given: models.AnyCell | None = None,
+    **settings: object,
+) -> str:
     """Names a model configuration, for error messages, as the user wrote it.
 
     Args:
         cell: A models.Multi, models.Two or models._Resolved.
+        given: The cell the user gave, where cell is the resolved one: its
+            own fields are shown.
         **settings: Further settings to name, in order.
 
     Returns:
         The cell as code to paste: "Multi(v0=-68.0, node=3,
         membrane={'soma_klt_scale': 0.5})", with what the cell was given
-        (for a Multi or Two, every setting, one at its default too) and
-        v0 and node, then the settings. A value with no short form, a
+        (for a Multi or Two, read from its own fields, so a setting at its
+        default and an empty mapping stay) and v0 and node, then the
+        settings. A value with no short form, a
         morphology that with_axon() built, is "<your morphology>": not
         code, which named() says. Run keywords that a cell cannot hold
         (max_step, ...) come with the settings.
     """
     model, v0, node, kw = models._resolve(cell)
     kw = dict(kw)
+    if given is not None:
+        cell = given
     cls = models.Multi if model == "multi" else models.Two
     fields = {f.name: f.default for f in dataclasses.fields(cls)}
     parts = [f"v0={models._code(v0)}", f"node={models._code(node)}"]
@@ -707,9 +724,14 @@ def describe(cell: models.AnyCell, **settings: object) -> str:
     if model == "multi":
         parts += _differing(fields, kw, "model_type")
         morph, mem = kw.pop("morph", None), kw.pop("mem", None)
+        if isinstance(cell, models.Multi):
+            morph = cell.morph
         if morph is not None:
             parts.append(f"morph={models._code(morph)}")
-        if mem is not None:
+        if isinstance(cell, models.Multi):  # as the user gave it
+            if cell.membrane is not None:
+                parts.append(f"membrane={models._code(dict(cell.membrane))}")
+        elif mem is not None:  # a resolved cell: what is not at its default
             knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
             if knobs:
                 parts.append(f"membrane={models._code(knobs)}")
@@ -717,7 +739,10 @@ def describe(cell: models.AnyCell, **settings: object) -> str:
     else:
         parts += _differing(fields, kw, "model_type")
         tol = _differing(fields, kw, "tol")
-        if kw:
+        if isinstance(cell, models.Two):  # as the user gave it
+            if cell.params is not None:
+                parts.append(f"params={models._code(dict(cell.params))}")
+        elif kw:
             parts.append(f"params={models._code(kw)}")
         parts += tol
         kw = {}
@@ -738,7 +763,12 @@ def _differing(
 
 
 def named(
-    function: str, cell: models.AnyCell, error: object, **settings: object
+    function: str,
+    cell: models.AnyCell,
+    error: object,
+    *,
+    given: models.AnyCell | None = None,
+    **settings: object,
 ) -> str:
     """Returns "function(cell, ...): error", saying where the cell is not code.
 
@@ -746,9 +776,10 @@ def named(
         function: The public function's name, as the user calls it.
         cell: The cell it was called with.
         error: The error's text.
+        given: The cell as the user gave it, as describe() takes it.
         **settings: Further settings of the call, as describe() takes them.
     """
-    config = describe(cell, **settings)
+    config = describe(cell, given=given, **settings)
     note = ""
     if models.PLACEHOLDER.search(config):
         note = (

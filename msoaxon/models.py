@@ -166,19 +166,6 @@ class _ConstantChangedError(Exception):
     """A module constant changed while _membrane built: keep nothing."""
 
 
-def _as_given(
-    mem: multi.Membrane, v0: float, knobs: tuple[tuple[str, Any], ...]
-) -> multi.Membrane:
-    """Returns mem with the settings its cell gave, for messages only.
-
-    Membrane.settings holds what is not at its default, so that a message
-    would drop a setting that the user gave at its default and print another
-    cell than theirs (#345). Nothing reads settings but messages: the
-    membrane is equal to mem, to the bit.
-    """
-    return dataclasses.replace(mem, settings=(("v0", float(v0)), *knobs))
-
-
 @functools.lru_cache(maxsize=32)
 def _membrane(
     v0: float,
@@ -200,9 +187,7 @@ def _membrane(
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
             no result then.
     """
-    mem = _as_given(
-        multi._silent_membrane(v0, morph=morph, **dict(knobs)), v0, knobs
-    )
+    mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
     unstable = multi._unstable_rest(mem)
     if _watch.key() != constants:
         raise _ConstantChangedError
@@ -237,12 +222,8 @@ def _resolve(cell: AnyCell) -> _Resolved:
             try:
                 kw["mem"], unstable = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
-                kw["mem"] = _as_given(
-                    multi._silent_membrane(
-                        given[0], morph=given[1], **dict(given[2])
-                    ),
-                    given[0],
-                    given[2],
+                kw["mem"] = multi._silent_membrane(
+                    given[0], morph=given[1], **dict(given[2])
                 )
                 unstable = multi._unstable_rest(kw["mem"])
             if unstable is not None:
@@ -335,7 +316,9 @@ def _constant_name(value: object) -> str | None:
 
 def _scalar(value: object) -> str | None:
     """Returns a plain Python spelling of None, a bool, str or number."""
-    if value is None or isinstance(value, bool | str):
+    if isinstance(value, str):
+        return repr(str(value))  # not np.str_('x')
+    if value is None or isinstance(value, bool):
         return repr(value)
     if isinstance(value, np.bool_):
         return repr(bool(value))

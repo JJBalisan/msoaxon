@@ -145,17 +145,64 @@ PASTEABLE = [
     Multi(membrane={"soma_klt_scale": np.float64(0.0)}),
     Two(params={"gC": np.float64(56.4)}),
     Two(v0=np.float64(-60.0)),
+    Multi(v0=-50.0, membrane={}),
+    Two(params={}),
+    Multi(membrane={"rebalance_rest": True, "axon_rest": None}),
+    Multi(membrane={np.str_("soma_klt_scale"): 0.0}),
 ]
+
+
+def same_to_run(a, b) -> None:
+    """a and b resolve to the same settings and run to the same bits."""
+    ra, rb = models._resolve(a), models._resolve(b)
+    assert ra[:3] == rb[:3]
+    assert ra.kw.keys() == rb.kw.keys()
+    for key, value in ra.kw.items():
+        if key == "mem":
+            assert multi._contents(value) == multi._contents(rb.kw[key])
+        elif key != "morph":
+            assert value == rb.kw[key], key
+    args = ("step", 5.0, 10.0, 3000.0, 15.0)
+    (ta, xa), (tb, xb) = msoaxon.run(a, *args), msoaxon.run(b, *args)
+    assert np.array_equal(ta, tb)
+    assert np.array_equal(xa, xb)
 
 
 @pytest.mark.parametrize(
     "cell", PASTEABLE, ids=[f"cell{i}" for i in range(len(PASTEABLE))]
 )
-def test_the_cell_in_a_message_is_valid_python_that_is_equal(cell, monkeypatch):
+def test_the_cell_in_a_message_is_valid_python_that_runs_the_same(
+    cell, monkeypatch
+):
     message = fires_alone(cell, monkeypatch)
     assert "np." not in message
     assert "<" not in message.split("): ")[0]
-    assert pasted(message, "somatic.rheobase_current") == cell
+    assert "np." not in message and "str_" not in message
+    same_to_run(pasted(message, "somatic.rheobase_current"), cell)
+
+
+def test_explicit_defaults_run_as_they_did(monkeypatch):
+    # the settings a cell holds are what runs: a default given as None too
+    cell = Multi(membrane={"rebalance_rest": True, "axon_rest": None})
+    t, x = msoaxon.run(cell, "step", 5.0, 10.0, 3000.0, 15.0)
+    assert np.isfinite(x).all()
+
+
+def test_an_empty_mapping_is_shown_as_given(monkeypatch):
+    assert "membrane={}" in fires_alone(
+        Multi(v0=-50.0, membrane={}), monkeypatch
+    )
+    assert "params={}" in fires_alone(Two(params={}), monkeypatch)
+
+
+def test_an_internal_argument_is_not_reachable_by_keyword():
+    e = refused(
+        lambda: msoaxon.run(Two(), "step", 5.0, 10.0, 3000.0, 15.0, held=1)
+    )
+    assert type(e) is TypeError
+    assert "_simulate" not in str(e)
+    assert str(e).startswith("msoaxon.run() got an unexpected keyword")
+    assert "held" in str(e).split("The keywords")[0]
 
 
 def test_a_morphology_is_a_module_constant_by_name(monkeypatch):

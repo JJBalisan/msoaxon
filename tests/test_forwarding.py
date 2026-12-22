@@ -692,8 +692,6 @@ def test_run_hands_every_field_of_the_cell_to_the_model(cell, monkeypatch):
         mem = multi.membrane(cell.v0, morph=cell.morph, **dict(cell.membrane))
         want |= {"mem": kw["mem"], "morph": cell.morph}
         assert multi._contents(kw["mem"]) == multi._contents(mem)
-    # the names the cell sets, for an error message that lists the others
-    assert set(kw.pop("held")) == set(want) - {"input_node2"}
     assert kw == want
 
 

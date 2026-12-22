@@ -231,6 +231,7 @@ def rheobase_current(
         ValueError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
+    given = cell
     cell = models._enter(
         cell, fn="rheobase_current", run={"max_step": max_step}
     )
@@ -278,6 +279,7 @@ def rheobase_current(
                 "somatic.rheobase_current",
                 cell,
                 e,
+                given=given,
                 **({} if events is None else {"events": True}),
             )
         ) from e
