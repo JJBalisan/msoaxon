@@ -28,7 +28,9 @@ from msoaxon import (
 
 def test_map_tasks_handles_no_tasks():
     assert _parallel.map_tasks(abs, []) == []
-    assert coincidence.threshold_curve("two", []).shape == (0,)
+    assert coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), []
+    ).shape == (0,)
 
 
 # --- synaptic conductance memo (synaptic.py) ----------------------------------
@@ -130,13 +132,21 @@ def test_sine_sweep_point_regression():
 def test_noise_free_trials_agree_with_the_threshold_curve():
 
     delays = [0.0, 0.1, 0.6]
-    th = coincidence.threshold_curve("two", delays, workers=1)
+    th = coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), delays, workers=1
+    )
     amp = 1.05 * th[0]
     assert np.all(
         np.abs(th / amp - 1) > 1e-3
     )  # no threshold within rel_tol of amp
-    prob = coincidence.probability_trials(
-        "two", delays, amp, n_trials=2, amp_cv=0.0, jitter=0.0, workers=1
+    prob = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        delays,
+        amp,
+        n_trials=2,
+        amp_cv=0.0,
+        jitter=0.0,
+        workers=1,
     )
     np.testing.assert_array_equal(prob, (th <= amp).astype(float))
     assert prob[0] == 1.0 and prob[-1] == 0.0
@@ -145,10 +155,18 @@ def test_noise_free_trials_agree_with_the_threshold_curve():
 def test_noisy_trials_are_seeded_probabilities():
 
     kw = {"n_trials": 6, "amp_cv": 0.05, "jitter": 0.02, "workers": 1}
-    p1 = coincidence.probability_trials("two", [0.0, 0.5], 52.0, seed=3, **kw)
+    p1 = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.5], 52.0, seed=3, **kw
+    )
     np.testing.assert_array_equal(
         p1,
-        coincidence.probability_trials("two", [0.0, 0.5], 52.0, seed=3, **kw),
+        coincidence._probability_trials(
+            models._Resolved("two", -68.0, 3, {}),
+            [0.0, 0.5],
+            52.0,
+            seed=3,
+            **kw,
+        ),
     )
     assert np.all((p1 >= 0) & (p1 <= 1)) and p1[0] >= p1[1]
 
@@ -380,7 +398,7 @@ def test_runs_that_never_settle_are_unchanged():
 
 def test_window_brackets_the_spike_boundary():
 
-    w, th0 = coincidence.window("two", 0.03)
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
     amp, d = 1.03 * th0, w / 2
     site = ("EPSGpair", 1, None)
     assert coincidence._spikes(
@@ -396,27 +414,35 @@ def test_window_agrees_with_the_threshold_curve():
     # the grid method interpolates linearly between 20 us points and so sits a
     # little low; on a fine grid the two agree closely
 
-    w, th0 = coincidence.window("two", 0.03)
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
     delays = np.round(np.arange(0, 0.2001, 0.005), 4)
-    grid = coincidence.half_width(
-        delays, coincidence.threshold_curve("two", delays), 0.03
+    grid = coincidence.threshold_curve_width(
+        delays,
+        coincidence._threshold_curve(
+            models._Resolved("two", -68.0, 3, {}), delays
+        ),
+        0.03,
     )
     assert abs(w - grid) < 1e-3  # within 1 us
 
 
 def test_window_reuses_threshold0_and_reports_no_window():
 
-    w, th0 = coincidence.window("two", 0.03)
-    assert coincidence.window("two", 0.03, threshold0=th0) == (w, th0)
-    w_big, _ = coincidence.window(
-        "two", 1.5, threshold0=th0
+    w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
+    assert coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+    ) == (w, th0)
+    w_big, _ = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 1.5, threshold0=th0
     )  # 2.5x th0 spikes even on the plateau
     assert np.isnan(w_big)
 
 
 @pytest.mark.parametrize("th0", [np.inf, np.nan])
 def test_window_without_a_finite_threshold_reports_no_window(th0):
-    w, got = coincidence.window("two", 0.03, threshold0=th0)
+    w, got = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+    )
     assert np.isnan(w) and (np.isnan(got) if np.isnan(th0) else got == th0)
 
 
@@ -425,8 +451,8 @@ def test_window_when_nothing_fires_returns_no_window():
     # peak stays at 16-20 mV all the way up the search to its ceiling, and
     # the flat curve must not make the prediction warn about overflow
     kw = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
-    w, th0 = coincidence.window(
-        "two", 0.03, v0=-58, model_kw=kw, criterion=30.0
+    w, th0 = coincidence._window(
+        models._Resolved("two", -58, 3, kw), 0.03, criterion=30.0
     )
     assert np.isnan(w) and th0 == np.inf
 

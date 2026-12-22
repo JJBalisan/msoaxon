@@ -2014,7 +2014,7 @@ def mso_axon(
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
-            coincidence.threshold.
+            coincidence.coincident_threshold.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for

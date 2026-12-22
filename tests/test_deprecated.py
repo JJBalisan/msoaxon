@@ -35,7 +35,6 @@ from msoaxon import (
 
 SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
 TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
-OLD_GC = {"v0": -65.0, "model_kw": {"gC": 56.4}}
 LOOSE = {"rel_tol": 1e-2}
 COARSE = (20.0, 200.0, 350.0, 500.0)
 SCAN = {"dur": 5.0, "rel_tol": 1e-2}
@@ -43,71 +42,18 @@ TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
 DELAYS = [-0.2, 0.0, 0.2]
 SWEEP = ("EPSGpair", 2, 3, 10.0, 150.0)
 PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
+X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
+T = np.linspace(0.0, 2.0, 21)
+STATE = np.column_stack([np.sin(T), np.cos(T)])
+SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
+
+
+def synaptic_run():
+    return msoaxon.run(Multi(), "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=SYN)
 
 
 # old name -> (call of the old function, call of the new one)
 CASES = {
-    "coincidence.threshold": (
-        lambda f: f("two", 0.1, **LOOSE),
-        lambda f: f(TWO, 0.1, **LOOSE),
-    ),
-    "coincidence.threshold_curve": (
-        lambda f: f("two", [0.0, 0.4], workers=1, **LOOSE),
-        lambda f: f(TWO, [0.0, 0.4], workers=1, **LOOSE),
-    ),
-    "coincidence.half_width": (
-        lambda f: f([0.0, 0.4], [50.0, 60.0], 0.1),
-        lambda f: f([0.0, 0.4], [50.0, 60.0], 0.1),
-    ),
-    "coincidence.window": (
-        lambda f: f("two", 0.1, delay_tol=1e-2, threshold0=50.0),
-        lambda f: f(TWO, 0.1, delay_tol=1e-2, threshold0=50.0),
-    ),
-    "coincidence.best_delay": (
-        lambda f: f("two", **OLD_GC, events=synaptic.PairSource(), **LOOSE),
-        lambda f: f(GC, events=synaptic.PairSource(), **LOOSE),
-    ),
-    "coincidence.window_edges": (
-        lambda f: f(
-            "two", 0.1, **OLD_GC, events=synaptic.PairSource(), **LOOSE
-        ),
-        lambda f: f(GC, 0.1, events=synaptic.PairSource(), **LOOSE),
-    ),
-    "coincidence.spike_height": (lambda f: f("two"), lambda f: f(TWO)),
-    "coincidence.resolve_criterion": (
-        lambda f: f(co.Relative(0.5), "two"),
-        lambda f: f(co.Relative(0.5), TWO),
-    ),
-    "coincidence.calibrate_gna2": (
-        lambda f: f(45.0, 5, samples=3, bracket=(20.0, 400.0), **LOOSE),
-        lambda f: f(
-            45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
-        ),
-    ),
-    "coincidence.probability_trials": (
-        lambda f: f("two", DELAYS, 75.0, amp_cv=0.1, **TRIALS),
-        lambda f: f(TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS),
-    ),
-    "coincidence.trial_spikes": (
-        lambda f: f("two", PAIRS, **OLD_GC, workers=1),
-        lambda f: f(GC, PAIRS, workers=1),
-    ),
-    "coincidence.bilateral_probability": (
-        lambda f: f("two", DELAYS, **OLD_GC, g=45.0, **TRIALS),
-        lambda f: f(GC, DELAYS, g=45.0, **TRIALS),
-    ),
-    "coincidence.fibre_window_trials": (
-        lambda f: f("two", DELAYS, **OLD_GC, g=45.0, repeats=1, **TRIALS),
-        lambda f: f(GC, DELAYS, g=45.0, repeats=1, **TRIALS),
-    ),
-    "coincidence.itd_sweep": (
-        lambda f: f("two", DELAYS, **OLD_GC, **TRIALS),
-        lambda f: f(GC, DELAYS, **TRIALS),
-    ),
-    "coincidence.prepulse_thresholds": (
-        lambda f: f("two", pre_dts=(-0.75,), workers=1, **LOOSE),
-        lambda f: f(TWO, pre_dts=(-0.75,), workers=1, **LOOSE),
-    ),
     "resonance.sample_times": (lambda f: f(350.0), lambda f: f(350.0)),
     "resonance.impedance": (
         lambda f: f("two", 350.0),
@@ -167,11 +113,30 @@ GONE = {
     "initiation.find_spikes": "initiation.spike_sites",
     "initiation.group_fractions": "initiation.site_fractions",
     "initiation.sustained_input": "initiation.initiation_fractions",
+    "coincidence.threshold": "coincidence.coincident_threshold",
+    "coincidence.calibrate_gna2": "coincidence.calibrated_gna2",
+    "coincidence.threshold_curve": "coincidence.coincident_threshold_curve",
+    "coincidence.half_width": "coincidence.threshold_curve_width",
+    "coincidence.window": "coincidence.coincidence_window",
+    "coincidence.best_delay": "coincidence.lowest_threshold",
+    "coincidence.window_edges": "coincidence.coincidence_window_edges",
+    "coincidence.trial_spikes": "coincidence.spiking_trials",
+    "coincidence.probability_trials": "coincidence.spike_probability",
+    "coincidence.spike_height": "coincidence.axon_spike_height",
+    "coincidence.resolve_criterion": "coincidence.spike_criterion",
+    "coincidence.bilateral_probability": (
+        "coincidence.bilateral_spike_probability"
+    ),
+    "coincidence.fibre_window_trials": "coincidence.fibre_window",
+    "coincidence.itd_sweep": "coincidence.itd_tuning",
+    "coincidence.prepulse_thresholds": (
+        "coincidence.prepulse_coincident_thresholds"
+    ),
 }
 
 
 def resolve(name):
-    """Returns the function a dotted name ("coincidence.threshold") names."""
+    """Returns the function a dotted name ("somatic.rheobase") names."""
     module, attr = name.rsplit(".", 1)
     if module != "msoaxon":
         module = f"msoaxon.{module}"
@@ -201,6 +166,72 @@ def test_every_renamed_name_has_a_case():
     for name in CASES:
         resolve(name)  # imports its module, which registers its old names
     assert set(_deprecate.RENAMED) == set(CASES)
+
+
+# a call of each removed name's replacement, as its CASES row had it
+REPLACED = {
+    "coincidence.coincident_threshold": lambda f: f(TWO, 0.1, **LOOSE),
+    "coincidence.coincident_threshold_curve": lambda f: f(
+        TWO, [0.0, 0.4], workers=1, **LOOSE
+    ),
+    "coincidence.threshold_curve_width": lambda f: f(
+        [0.0, 0.4], [50.0, 60.0], 0.1
+    ),
+    "coincidence.coincidence_window": lambda f: f(
+        TWO, 0.1, delay_tol=1e-2, threshold0=50.0
+    ),
+    "coincidence.lowest_threshold": lambda f: f(
+        GC, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.coincidence_window_edges": lambda f: f(
+        GC, 0.1, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.axon_spike_height": lambda f: f(TWO),
+    "coincidence.spike_criterion": lambda f: f(co.Relative(0.5), TWO),
+    "coincidence.calibrated_gna2": lambda f: f(
+        45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
+    ),
+    "coincidence.spike_probability": lambda f: f(
+        TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS
+    ),
+    "coincidence.spiking_trials": lambda f: f(GC, PAIRS, workers=1),
+    "coincidence.bilateral_spike_probability": lambda f: f(
+        GC, DELAYS, g=45.0, **TRIALS
+    ),
+    "coincidence.fibre_window": lambda f: f(
+        GC, DELAYS, g=45.0, repeats=1, **TRIALS
+    ),
+    "coincidence.itd_tuning": lambda f: f(GC, DELAYS, **TRIALS),
+    "coincidence.prepulse_coincident_thresholds": lambda f: f(
+        TWO, pre_dts=(-0.75,), workers=1, **LOOSE
+    ),
+    "somatic.step_fires": lambda f: f(TWO, 6000.0),
+    "somatic.step_response": lambda f: f(TWO, 2000.0),
+    "somatic.rheobase_current": lambda f: f(TWO, **LOOSE),
+    "somatic.ap_amplitude": lambda f: f(TWO, 6000.0, with_trace=True),
+    "measure.passive_response": lambda f: f(TWO, n_grid=2001),
+    "measure.soma_voltage": lambda f: f(T, STATE, -1.0, 0.5, 1.5, 0.01),
+    "measure.tuning_summary": lambda f: f(X, P),
+    "measure.train_resistance": lambda f: f(TWO, rate=400.0, n=6, amp=300.0),
+    "initiation.spike_sites": lambda f: f(*synaptic_run()),
+    "initiation.site_fractions": lambda f: f(
+        initiation.spike_sites(*synaptic_run())
+    ),
+    "initiation.initiation_fractions": lambda f: f(
+        Multi(), t_end=20.0, g_e=1.04e8
+    ),
+}
+
+
+def test_every_removed_name_has_a_replacement_call():
+    assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
+
+
+@pytest.mark.parametrize("new_name", REPLACED)
+def test_a_removed_names_replacement_does_not_warn(new_name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        REPLACED[new_name](resolve(new_name))
 
 
 @pytest.mark.parametrize("old_name", GONE)
@@ -322,13 +353,11 @@ def test_the_script_check_sees_old_names(tmp_path):
     script.write_text(
         "import msoaxon\n"
         "from msoaxon import coincidence as co, threshold\n"
-        "co.threshold('multi', 0.0)\n"
         "co.coincident_threshold(msoaxon.Multi())\n"
         "threshold.binary_search('step', 1, 3, 30, 15000)\n"
         "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
     )
     assert sorted(deprecated_calls(script)) == [
-        "msoaxon.coincidence.threshold",
         "msoaxon.threshold.binary_search",
     ]
 

@@ -522,7 +522,7 @@ def same_half_width(delays, thresholds, margin):
     message = refused(delays, thresholds, margin)
     if message:
         with pytest.raises(ValueError, match=f"^{message}"):
-            coincidence.half_width(delays, thresholds, margin)
+            coincidence.threshold_curve_width(delays, thresholds, margin)
         return None
     delays, thresholds = (
         np.asarray(delays, float),
@@ -532,9 +532,9 @@ def same_half_width(delays, thresholds, margin):
         want = numpys_half_width(delays, thresholds, margin)
     except ValueError as e:
         with pytest.raises(ValueError, match=f"^{re.escape(str(e))}$"):
-            coincidence.half_width(delays, thresholds, margin)
+            coincidence.threshold_curve_width(delays, thresholds, margin)
         return None
-    got = coincidence.half_width(delays, thresholds, margin)
+    got = coincidence.threshold_curve_width(delays, thresholds, margin)
     if FUSES_ALIKE or np.isnan(want):
         assert np.float64(got).tobytes() == np.float64(want).tobytes()
     else:
@@ -563,8 +563,14 @@ MARGINS = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
 def test_rust_half_width_matches_numpy_on_threshold_curves(model):
     delays = np.round(np.arange(0, 0.3001, 0.05), 4)
     for curve in (
-        coincidence.threshold_curve(model, delays),
-        coincidence.threshold_curve(model, delays, epsg_tau=(0.2, 0.5)),
+        coincidence._threshold_curve(
+            msoaxon.models._Resolved(model, -68.0, 3, {}), delays
+        ),
+        coincidence._threshold_curve(
+            msoaxon.models._Resolved(model, -68.0, 3, {}),
+            delays,
+            epsg_tau=(0.2, 0.5),
+        ),
     ):
         widths = [same_half_width(delays, curve, m) for m in MARGINS]
         assert 0.1 < widths[2] < 0.4  # the 3% width, ~200 us
@@ -655,7 +661,8 @@ def test_no_shared_constant_literal_outside_consts():
 STEP = ("step", 5.0, 5.5, 100.0, 3, "active-full", 6.0, -68.0, 1)
 CELL_KW = {"rel_tol": 1e-2}
 ONE_SPIKE = (np.array([0.0, 1.0]), np.zeros((2, 315)))
-# every function of 1.x that took mode=, itself or through its model keywords
+# every function still here that took mode= in 1.x, itself or through its
+# model keywords
 TAKES_MODE = {
     "mso_axon": lambda **kw: multi.mso_axon(*STEP, **kw),
     "two_cpt": lambda **kw: two.two_cpt(*STEP, **kw),
@@ -663,32 +670,17 @@ TAKES_MODE = {
     "_run": lambda **kw: _dispatch._run(
         msoaxon.models._Resolved("two", -68.0, 3, {}), *STEP[:4], 6.0, **kw
     ),
-    "half_width": lambda **kw: coincidence.half_width(
-        [0.0, 0.4], [50.0, 60.0], 0.1, **kw
-    ),
-    "threshold": lambda **kw: coincidence.threshold("two", 0.0, model_kw=kw),
-    "window": lambda **kw: coincidence.window("two", 0.1, model_kw=kw),
-    "spike_height": lambda **kw: coincidence.spike_height("two", model_kw=kw),
-    "probability_trials": lambda **kw: coincidence.probability_trials(
-        "two", [0.0], 60.0, n_trials=2, workers=1, model_kw=kw
-    ),
-    "calibrate_gna2": lambda **kw: coincidence.calibrate_gna2(
-        45.0, 5, model_kw=kw
-    ),
     "impedance": lambda **kw: resonance.impedance("two", 500.0, model_kw=kw),
     "binary_search": lambda **kw: threshold.binary_search(
         "EPSGpair", 1, 3, 10.0, 10.0, workers=1, model_kw=kw
     ),
-    # these answer without a run
-    "a low ceiling": lambda **kw: coincidence.threshold(
-        "two", 0.0, ceiling=1.0, model_kw=kw
+    # the new names that take further keywords: refused before any run
+    "bilateral_spike_probability": lambda **kw: (
+        coincidence.bilateral_spike_probability(Two(), [0.0], **kw)
     ),
-    "a criterion in mV": lambda **kw: coincidence.resolve_criterion(
-        10.0, "two", model_kw=kw
-    ),
-    "by position": lambda **kw: coincidence.resolve_criterion(
-        10.0, "two", 3, -68.0, synaptic.EPSG_TAU, kw
-    ),
+    "fibre_window": lambda **kw: coincidence.fibre_window(Two(), [0.0], **kw),
+    "itd_tuning": lambda **kw: coincidence.itd_tuning(Two(), **kw),
+    # this answers without a run
     "batch": lambda **kw: msoaxon.batch(
         coincidence.axon_spike_height, [Two()], workers=1, **kw
     ),

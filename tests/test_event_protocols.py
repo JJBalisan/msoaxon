@@ -10,7 +10,16 @@ from typing import Any
 import numpy as np
 import pytest
 
-from msoaxon import Event, Two, _common, coincidence, measure, somatic, synaptic
+from msoaxon import (
+    Event,
+    Two,
+    _common,
+    coincidence,
+    measure,
+    models,
+    somatic,
+    synaptic,
+)
 
 TWO: dict[str, Any] = {"workers": 1}  # serial: the tests are small
 
@@ -145,41 +154,70 @@ def test_event_syn_runs_the_source():
 
 
 def test_threshold_of_an_event_pair_is_the_pair_threshold():
-    ref = coincidence.threshold("two", 0.1, rel_tol=1e-3)
-    via_source = coincidence.threshold(
-        "two", 0.1, rel_tol=1e-3, events=synaptic.PairSource()
+    ref = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.1, rel_tol=1e-3
+    )
+    via_source = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
+        0.1,
+        rel_tol=1e-3,
+        events=synaptic.PairSource(),
     )
     assert via_source == pytest.approx(ref, rel=2e-3)
 
 
 def test_threshold_of_a_fixed_tuple_scales_it():
-    ref = coincidence.threshold("two", 0.0, rel_tol=1e-3)
+    ref = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3
+    )
     pair = (Event(5.0, 1, 1.0), Event(5.0, 1, 1.0))
-    th = coincidence.threshold("two", 0.0, rel_tol=1e-3, events=pair)
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3, events=pair
+    )
     assert th == pytest.approx(ref, rel=2e-3)
     # twice the peaks, half the scale
     doubled = tuple(Event(e.t, e.node, 2.0) for e in pair)
-    half = coincidence.threshold("two", 0.0, rel_tol=1e-3, events=doubled)
+    half = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3, events=doubled
+    )
     assert half == pytest.approx(ref / 2, rel=2e-3)
 
 
 def test_a_fixed_tuple_has_no_delay():
     pair = (Event(5.0, 1, 1.0),)
     with pytest.raises(ValueError, match="no delay"):
-        coincidence.threshold("two", 0.1, events=pair)
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.1, events=pair
+        )
     with pytest.raises(ValueError, match="no delay"):
-        coincidence.threshold_curve("two", [0.0, 0.1], events=pair, **TWO)
+        coincidence._threshold_curve(
+            models._Resolved("two", -68.0, 3, {}),
+            [0.0, 0.1],
+            events=pair,
+            **TWO,
+        )
     with pytest.raises(ValueError, match="no delay"):
-        coincidence.probability_trials(
-            "two", [0.1], 50.0, n_trials=1, events=pair, **TWO
+        coincidence._probability_trials(
+            models._Resolved("two", -68.0, 3, {}),
+            [0.1],
+            50.0,
+            n_trials=1,
+            events=pair,
+            **TWO,
         )
 
 
 def test_threshold_curve_takes_a_source():
     delays = [0.0, 0.2]
-    ref = coincidence.threshold_curve("two", delays, rel_tol=1e-3, **TWO)
-    got = coincidence.threshold_curve(
-        "two", delays, rel_tol=1e-3, events=synaptic.PairSource(), **TWO
+    ref = coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), delays, rel_tol=1e-3, **TWO
+    )
+    got = coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}),
+        delays,
+        rel_tol=1e-3,
+        events=synaptic.PairSource(),
+        **TWO,
     )
     np.testing.assert_allclose(got, ref, rtol=2e-3)
 
@@ -194,17 +232,28 @@ def test_a_fixed_peak_in_a_source_is_not_scaled():
     # history); the search varies only the pair's amplitude
     inhibited = synaptic.PairSource(pre=((-0.5, 60.0),))
     assert [e.g for e in inhibited(0.0, 80.0)] == [60.0, 80.0, 80.0]
-    th = coincidence.threshold("two", 0.0, rel_tol=1e-3, events=inhibited)
-    ref = coincidence.threshold("two", 0.0, rel_tol=1e-3)
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
+        0.0,
+        rel_tol=1e-3,
+        events=inhibited,
+    )
+    ref = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3
+    )
     assert th != pytest.approx(ref, rel=0.01)
 
 
 def test_window_of_an_event_pair_matches_the_symmetric_window():
-    width, th0 = coincidence.window(
-        "two", 0.03, epsg_tau=(0.1, 0.3), rel_tol=1e-3, delay_tol=1e-3
+    width, th0 = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}),
+        0.03,
+        epsg_tau=(0.1, 0.3),
+        rel_tol=1e-3,
+        delay_tol=1e-3,
     )
-    edges = coincidence.window_edges(
-        "two",
+    edges = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         epsg_tau=(0.1, 0.3),
         rel_tol=1e-3,
@@ -214,8 +263,8 @@ def test_window_of_an_event_pair_matches_the_symmetric_window():
     assert edges.width == pytest.approx(width, abs=4e-3)  # 4 us
     assert abs(edges.centre) < 3e-3 and abs(edges.best) < 5e-3
     assert edges.th0 == pytest.approx(th0, rel=5e-3)
-    via_window = coincidence.window(
-        "two",
+    via_window = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         epsg_tau=(0.1, 0.3),
         rel_tol=1e-3,
@@ -228,8 +277,8 @@ def test_window_of_an_event_pair_matches_the_symmetric_window():
 def test_window_edges_follow_an_asymmetric_source():
     # a pre-pulse before the first EPSG only: the second, later one benefits
     # less, so the window is not centred on 0
-    edges = coincidence.window_edges(
-        "two",
+    edges = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         rel_tol=1e-3,
         delay_tol=1e-3,
@@ -240,8 +289,8 @@ def test_window_edges_follow_an_asymmetric_source():
 
 
 def test_window_edges_with_a_reference_too_low_to_spike_are_nan():
-    edges = coincidence.window_edges(
-        "two",
+    edges = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         rel_tol=1e-3,
         reference=(0.0, 30.0),  # 31 nS pairs do not fire the cell
@@ -253,27 +302,38 @@ def test_window_edges_with_a_reference_too_low_to_spike_are_nan():
 
 def test_window_rejects_threshold0_with_events():
     with pytest.raises(ValueError, match="threshold0"):
-        coincidence.window(
-            "two", 0.03, threshold0=48.0, events=synaptic.PairSource()
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}),
+            0.03,
+            threshold0=48.0,
+            events=synaptic.PairSource(),
         )
 
 
 def test_best_delay_of_the_symmetric_pair_is_zero():
-    best, th = coincidence.best_delay(
-        "two", rel_tol=1e-3, events=synaptic.PairSource()
+    best, th = coincidence._best_delay(
+        models._Resolved("two", -68.0, 3, {}),
+        rel_tol=1e-3,
+        events=synaptic.PairSource(),
     )
     assert abs(best) < 5e-3
     assert th == pytest.approx(
-        coincidence.threshold("two", 0.0, rel_tol=1e-3), rel=2e-3
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-3
+        ),
+        rel=2e-3,
     )
 
 
 def test_probability_trials_of_a_source():
-    th = coincidence.threshold(
-        "two", 0.0, rel_tol=1e-3, events=synaptic.PairSource()
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
+        0.0,
+        rel_tol=1e-3,
+        events=synaptic.PairSource(),
     )
-    p = coincidence.probability_trials(
-        "two",
+    p = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
         [0.0, 0.8],
         1.05 * th,
         n_trials=6,
@@ -287,11 +347,13 @@ def test_probability_trials_of_a_source():
 
 def test_probability_trials_with_a_source_is_seeded():
     kw = dict(n_trials=8, jitter=0.1, events=synaptic.PairSource(), **TWO)
-    a = coincidence.probability_trials("two", [0.3], 50.0, seed=2, **kw)
+    a = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.3], 50.0, seed=2, **kw
+    )
     assert (
         a.tolist()
-        == coincidence.probability_trials(
-            "two", [0.3], 50.0, seed=2, **kw
+        == coincidence._probability_trials(
+            models._Resolved("two", -68.0, 3, {}), [0.3], 50.0, seed=2, **kw
         ).tolist()
     )
 
@@ -299,14 +361,23 @@ def test_probability_trials_with_a_source_is_seeded():
 def test_trial_spikes_runs_each_list():
     pair = (Event(5.0, 1, 60.0), Event(5.0, 1, 60.0))
     weak = (Event(5.0, 1, 20.0),)
-    hits = coincidence.trial_spikes("two", [pair, weak, pair], **TWO)
+    hits = coincidence._trial_spikes(
+        models._Resolved("two", -68.0, 3, {}), [pair, weak, pair], **TWO
+    )
     assert hits.tolist() == [True, False, True]
-    assert coincidence.trial_spikes("two", [], **TWO).tolist() == []
+    assert (
+        coincidence._trial_spikes(
+            models._Resolved("two", -68.0, 3, {}), [], **TWO
+        ).tolist()
+        == []
+    )
 
 
 def test_trial_spikes_rejects_an_empty_list_before_running():
     with pytest.raises(ValueError, match="at least one Event"):
-        coincidence.trial_spikes("two", [()], **TWO)
+        coincidence._trial_spikes(
+            models._Resolved("two", -68.0, 3, {}), [()], **TWO
+        )
 
 
 # --- the protocols --------------------------------------------------------
@@ -315,8 +386,11 @@ def test_trial_spikes_rejects_an_empty_list_before_running():
 def test_a_pre_pulse_raises_the_pair_threshold():
     # Franken et al 2015: a preceding EPSG raises the threshold, by less the
     # closer it comes to the pair's own depolarisation
-    th0, th = coincidence.prepulse_thresholds(
-        "two", pre_dts=(-1.0, -0.5), rel_tol=1e-3, **TWO
+    th0, th = coincidence._prepulse_thresholds(
+        models._Resolved("two", -68.0, 3, {}),
+        pre_dts=(-1.0, -0.5),
+        rel_tol=1e-3,
+        **TWO,
     )
     assert th0 == pytest.approx(47.7, abs=0.2)
     assert th[0] - th0 > 5.0 and th[0] > th[1] > th0
@@ -324,12 +398,20 @@ def test_a_pre_pulse_raises_the_pair_threshold():
 
 def test_bilateral_probability_is_seeded_and_shaped():
     kw = dict(n_trials=4, n=2, jitter=0.1, **TWO)
-    a = coincidence.bilateral_probability("two", [0.0, 0.5], repeats=2, **kw)
+    a = coincidence._bilateral_probability(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.5], repeats=2, **kw
+    )
     assert a.shape == (2, 2) and ((a == 0) | (a > 0)).all()
-    b = coincidence.bilateral_probability("two", [0.0, 0.5], repeats=2, **kw)
+    b = coincidence._bilateral_probability(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.5], repeats=2, **kw
+    )
     np.testing.assert_array_equal(a, b)
-    c = coincidence.bilateral_probability(
-        "two", [0.0, 0.5], repeats=2, seed=1, **kw
+    c = coincidence._bilateral_probability(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0, 0.5],
+        repeats=2,
+        seed=1,
+        **kw,
     )
     assert c.shape == a.shape
 
@@ -338,8 +420,13 @@ def test_fibre_count_sets_the_spike_probability():
     # Couchman et al 2010: 2 to 4 fibres of 37 nS fire the cell
     delays = [0.0]
     p = {
-        n: coincidence.bilateral_probability(
-            "two", delays, n_trials=20, n=n, jitter=0.0, **TWO
+        n: coincidence._bilateral_probability(
+            models._Resolved("two", -68.0, 3, {}),
+            delays,
+            n_trials=20,
+            n=n,
+            jitter=0.0,
+            **TWO,
         )[0, 0]
         for n in (1, 2)
     }
@@ -348,8 +435,14 @@ def test_fibre_count_sets_the_spike_probability():
 
 def test_fibre_window_trials_summarises_each_repeat():
     delays = np.round(np.linspace(-0.4, 0.4, 5), 3)
-    prob, summaries = coincidence.fibre_window_trials(
-        "two", delays, n_fibres=2, n_trials=3, repeats=2, jitter=0.1, **TWO
+    prob, summaries = coincidence._fibre_window_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        delays,
+        n_fibres=2,
+        n_trials=3,
+        repeats=2,
+        jitter=0.1,
+        **TWO,
     )
     assert prob.shape == (2, 5) and len(summaries) == 2
     assert set(summaries[0]) == {
@@ -365,8 +458,13 @@ def test_fibre_window_trials_summarises_each_repeat():
 
 def test_itd_sweep_is_tuned_to_zero_itd():
     itds = [-0.5, 0.0, 0.5]
-    prob, summary = coincidence.itd_sweep(
-        "two", itds, n_trials=4, n_syn=40, g=3.4, **TWO
+    prob, summary = coincidence._itd_sweep(
+        models._Resolved("two", -68.0, 3, {}),
+        itds,
+        n_trials=4,
+        n_syn=40,
+        g=3.4,
+        **TWO,
     )
     assert prob[1] > prob[0] and prob[1] > prob[2]
     assert summary["peak"] == prob.max()
@@ -473,10 +571,18 @@ def test_a_trial_without_a_release_does_not_spike():
     ]
     some = [t for t in trials if t]
     assert len(some) < 50
-    hits = coincidence.trial_spikes("two", some, workers=1).sum()
-    p = coincidence.bilateral_probability("two", [0.0], **kw)
+    hits = coincidence._trial_spikes(
+        models._Resolved("two", -68.0, 3, {}), some, workers=1
+    ).sum()
+    p = coincidence._bilateral_probability(
+        models._Resolved("two", -68.0, 3, {}), [0.0], **kw
+    )
     assert p.tolist() == [[hits / 50]]
-    none = coincidence.bilateral_probability(
-        "two", [0.0], release_p=0.0, n_trials=2, workers=1
+    none = coincidence._bilateral_probability(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0],
+        release_p=0.0,
+        n_trials=2,
+        workers=1,
     )
     assert none.tolist() == [[0.0]]

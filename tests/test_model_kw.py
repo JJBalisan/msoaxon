@@ -153,11 +153,11 @@ def test_relative_criterion_measures_height_with_the_model_kw(
 ):
     asked = []
 
-    def spike_height(model, node, v0, epsg_tau=None, model_kw=None, **site):
-        asked.append(model_kw)
+    def spike_height(cell, epsg_tau=None, **site):
+        asked.append(cell.kw)
         return 30.0
 
-    monkeypatch.setattr(coincidence, "spike_height", spike_height)
+    monkeypatch.setattr(coincidence, "_spike_height", spike_height)
     somatic.step_fires(
         two_kw(GOLDWYN_KW, v0=GOLDWYN_V0),
         1.0,

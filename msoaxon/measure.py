@@ -105,9 +105,9 @@ def passive_response(
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
     """
     cell = models._enter(
-        models._with_run_options(
-            cell, "passive_response", max_step, stop_on_spike
-        )
+        cell,
+        fn="passive_response",
+        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
     )
     _checks.refuse_mode(cell.kw)
     if amp == 0:
@@ -267,9 +267,9 @@ def train_resistance(
             probe_tau is not 0 < rise < decay (checked before any run).
     """
     cell = models._enter(
-        models._with_run_options(
-            cell, "train_resistance", max_step, stop_on_spike
-        )
+        cell,
+        fn="train_resistance",
+        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
     )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)

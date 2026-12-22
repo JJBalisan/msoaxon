@@ -14,7 +14,7 @@ import itertools
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _dispatch, _fast, coincidence
+from msoaxon import _bisect, _dispatch, _fast, coincidence, models
 
 pytestmark = pytest.mark.skipif(
     not _fast.available(), reason="needs the fast extra (msoaxon_core)"
@@ -180,8 +180,8 @@ def spy(monkeypatch):
 
 @pytest.mark.parametrize("model", ["two", "multi"])
 def test_the_models_searches_probe_as_python(spy, model):
-    coincidence.threshold(model, 0.1)
-    coincidence.window(model, 0.03)
+    coincidence._threshold(models._Resolved(model, -68.0, 3, {}), 0.1)
+    coincidence._window(models._Resolved(model, -68.0, 3, {}), 0.03)
     assert {name for name, _ in spy} == {"smallest_crossing", "crossing"}
 
 

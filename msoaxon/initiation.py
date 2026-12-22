@@ -276,9 +276,9 @@ def initiation_fractions(
         ValueError: If cell.node is out of range.
     """
     model, v0, node, kw = models._enter(
-        models._with_run_options(
-            cell, "initiation_fractions", max_step, stop_on_spike
-        )
+        cell,
+        fn="initiation_fractions",
+        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
     )
     _checks.refuse_mode(kw)
     if model != "multi":

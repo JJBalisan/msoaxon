@@ -12,7 +12,7 @@ the charging transient and shortly before the axonal spike.
 
 A step fires when the axon rises `criterion` above the soma: 10 mV (FACTOR) by
 default, or coincidence.Relative(f), a fraction f of the model's spike height
-(coincidence.spike_height, measured with a coincident EPSG pair on the same
+(coincidence.axon_spike_height, measured with a coincident EPSG pair on the same
 membrane).
 """
 
@@ -49,9 +49,7 @@ MIN_GAP = 0.01
 
 def _factor(criterion: coincidence.Criterion, cell: models._Resolved) -> float:
     """Resolves a criterion to mV, a Relative one on this configuration."""
-    return coincidence.resolve_criterion(
-        criterion, cell.model, cell.node, cell.v0, model_kw=cell.kw
-    )
+    return coincidence._resolve_criterion(criterion, cell)
 
 
 def _run_args(
@@ -62,8 +60,8 @@ def _run_args(
     Returns:
         (stim, start, stop), I and syn for _dispatch: the 100 ms step of
         amplitude I, or, with events, the "Events" stimulus of
-        events scaled by I (events as in coincidence.threshold(), with
-        delay 0), run for T_END ms.
+        events scaled by I (events as in coincidence.coincident_threshold(),
+        with delay 0), run for T_END ms.
 
     Raises:
         ValueError: If I is not finite, or the models would refuse the
@@ -115,7 +113,7 @@ def step_fires(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(models._with_run_options(cell, "step_fires", max_step))
+    cell = models._enter(cell, fn="step_fires", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
     (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
@@ -184,9 +182,7 @@ def step_response(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._enter(
-        models._with_run_options(cell, "step_response", max_step)
-    )
+    cell = models._enter(cell, fn="step_response", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
     return Response(*_response(cell, amp, criterion, events, False))
 
@@ -232,7 +228,7 @@ def rheobase_current(
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
     cell = models._enter(
-        models._with_run_options(cell, "rheobase_current", max_step)
+        cell, fn="rheobase_current", run={"max_step": max_step}
     )
     _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
@@ -422,7 +418,9 @@ def ap_amplitude(
         ValueError: If amp is not finite.
     """
     cell = models._enter(
-        models._with_run_options(cell, "ap_amplitude", max_step, stop_on_spike)
+        cell,
+        fn="ap_amplitude",
+        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
     )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)

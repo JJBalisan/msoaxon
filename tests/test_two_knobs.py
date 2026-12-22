@@ -10,7 +10,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from msoaxon import _solve, coincidence, constants as C, two
+from msoaxon import _solve, coincidence, constants as C, models, two
 
 RUN = ("EPSG", 5, 5, 1.0, 3, "active-full", 20, -68.0, 1)
 
@@ -164,7 +164,9 @@ def test_gc_and_r1_are_one_or_the_other():
 @pytest.mark.usefixtures("no_run")
 def test_a_search_refuses_a_bad_knob_before_it_runs():
     with pytest.raises(ValueError, match=r"gC must be > 0"):
-        coincidence.threshold("two", 0.1, model_kw={"gC": -1.0})
+        coincidence._threshold(
+            models._Resolved("two", -68.0, 3, {"gC": -1.0}), 0.1
+        )
 
 
 # --- what the knobs do ---

@@ -218,6 +218,7 @@ def _enter(
     fn: str = "",
     early: tuple[str, ...] = (),
     late: tuple[str, ...] = (),
+    run: Mapping[str, Any] | None = None,
 ) -> _Resolved:
     """Resolves a public function's cell, then refuses what 2.0.0 removed.
 
@@ -232,12 +233,25 @@ def _enter(
     function bound it. The first such keyword in given's order is named,
     with fn, the new name, as the function.
 
+    `run` holds the run options the new name takes itself (max_step,
+    stop_on_spike): each one not None joins the cell's keywords, as the
+    old name's model_kw={"max_step": ...} did, and so every cache key its
+    runs make; None leaves the cell's as they are, so the function's own
+    default holds. One the cell's keywords already hold is refused first,
+    as Python refuses a keyword given twice at the call (#323,
+    briefs/run-options-323.md).
+
     Raises:
-        TypeError: As _resolve, for a mode= in given, or for a keyword of
-            given in early or late.
+        TypeError: As _resolve, for a mode= in given, for a keyword of
+            given in early or late, or for a run option the cell's
+            keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell)
+    options = {k: v for k, v in (run or {}).items() if v is not None}
+    _twice(fn, options, tuple(resolved.kw), "keyword argument")
+    if options:
+        resolved = resolved._replace(kw={**resolved.kw, **options})
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
@@ -253,46 +267,3 @@ def _twice(
     for name in given:
         if name in names:
             raise TypeError(f"{fn}() got multiple values for {what} {name!r}")
-
-
-def _with_run_options(
-    cell: AnyCell,
-    fn: str,
-    max_step: float | None = None,
-    stop_on_spike: float | None = None,
-) -> _Resolved:
-    """Resolves a cell and adds the run options a call gave (#323).
-
-    A function's max_step and stop_on_spike are the run keywords of the
-    same name: None leaves the cell's as they are (the function's own
-    default if it has none), a value sets them, as `model_kw={"max_step":
-    x}` did in 1.x.
-
-    Args:
-        cell: A Multi, a Two or a _Resolved.
-        fn: The function's name, for the error.
-        max_step: The solver's largest step [ms], or None.
-        stop_on_spike: The run's stop_on_spike, or None.
-
-    Returns:
-        The resolved cell, with the keywords given among its run keywords.
-
-    Raises:
-        TypeError: As _resolve, or if a keyword is given here and in the
-            cell's run keywords.
-    """
-    resolved = _resolve(cell)
-    given = {
-        name: value
-        for name, value in (
-            ("max_step", max_step),
-            ("stop_on_spike", stop_on_spike),
-        )
-        if value is not None
-    }
-    for name in given:
-        if name in resolved.kw:
-            raise TypeError(
-                f"{fn}() got multiple values for keyword argument {name!r}"
-            )
-    return resolved._replace(kw={**resolved.kw, **given}) if given else resolved

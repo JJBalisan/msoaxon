@@ -13,6 +13,7 @@ from msoaxon import (
     coincidence,
     constants as C,
     measure,
+    models,
     multi,
     synaptic,
 )
@@ -112,20 +113,18 @@ def test_dendritic_epsp_is_attenuated_and_slowed():
 def test_bilateral_inputs_beat_unilateral():
     # Scott et al 2010: EPSGs on opposite dendrites reach threshold more easily
     # (58.5 vs 82.2, so a 1% tolerance is plenty)
-    bil = coincidence.threshold(
-        "multi",
+    bil = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, {"morph": D}),
         0.0,
         rel_tol=1e-2,
-        model_kw={"morph": D},
         stim="EPSGbilateral",
         input_node=MID_L,
         input_node2=MID_M,
     )
-    uni = coincidence.threshold(
-        "multi",
+    uni = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, {"morph": D}),
         0.0,
         rel_tol=1e-2,
-        model_kw={"morph": D},
         stim="EPSGbilateral",
         input_node=MID_L,
         input_node2=MID_L,
