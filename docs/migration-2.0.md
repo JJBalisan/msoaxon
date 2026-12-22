@@ -193,7 +193,8 @@ stopped on a spike has no later voltage) and leaves `t1` out, as documented.
 need arrays of matching shape, increasing times, and one voltage per event.
 `passive_response` and `soma_impedance` refuse a test current whose response
 is below what the solver resolves (1e-9 mV and 1e-6 mV), and say what amp to
-use. A `delay_tol` above `span` in `lowest_threshold`, a negative seed and a
+use; below 1 pA `soma_impedance` also runs the membrane's drift without the
+sine and wants a response ten times it. A `delay_tol` above `span` in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
 ## Names that are gone

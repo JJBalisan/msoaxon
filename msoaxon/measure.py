@@ -3,6 +3,7 @@
 Shared by the scripts and the tests.
 """
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -59,9 +60,13 @@ def soma_voltage(
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     _checks.check_run(t, x)
-    g = np.arange(t0, t1, dt)
-    g = g[g < t1]  # arange's length can round up to include t1
-    if len(g) and (g[0] < t[0] or g[-1] > t[-1]):
+    # np.arange's length is rounded up where (t1 - t0) / dt is a whole number
+    # plus a rounding error, so it can hold t1; the count is of the steps
+    # that are short of t1 by more than that
+    steps = (t1 - t0) / dt
+    g = np.arange(t0, t1, dt)[: math.ceil(steps - 1e-9 * max(1.0, steps))]
+    slack = 1e-9 * max(1.0, abs(t[0]), abs(t[-1]))  # the grid's own rounding
+    if len(g) and (g[0] < t[0] - slack or g[-1] > t[-1] + slack):
         raise ValueError(
             f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
             f"has {t[0]!r} to {t[-1]!r} ms"

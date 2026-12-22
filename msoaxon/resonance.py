@@ -76,6 +76,9 @@ IMPEDANCE_FREQS = (20.0, 50.0, *np.arange(100.0, 801.0, 50.0))
 # its fit is of a few mV-scale terms (the drift polynomial) and a sine, and
 # below this the sine's share is lost in the others' rounding.
 IMPEDANCE_RESOLUTION = 1e-6
+# From this amp [pA] on, soma_impedance does not run the drift without the sine
+# to compare the response with: 1 pA gives some 1e-3 mV, far above the 1e-6.
+IMPEDANCE_TRUSTED_AMP = 1.0
 
 # thresholds
 DUR = 50.0  # train length [ms]; thresholds fall 0-12% by 500 ms
@@ -244,23 +247,36 @@ def soma_impedance(
     t0 = START + settle
     t_end = t0 + cycles * period
     run_kw: dict[str, Any] = {"max_step": period / STEPS_PER_CYCLE, **kw}
-    t, x = _dispatch._run(
-        models._Resolved(model, v0, node, run_kw),
-        "sine",
-        START,
-        t_end,
-        amp,
-        t_end,
-        input_node=1,
-        syn=synaptic.SynParams(t_end=t_end, f=f),
-    )
     g = _times(f, settle, cycles)
     phase = 2 * np.pi * f * (g - START) / 1000.0
+
+    def fitted(current_amp: float) -> complex:
+        """Returns the response's fundamental to a sine of this amp."""
+        t, x = _dispatch._run(
+            models._Resolved(model, v0, node, run_kw),
+            "sine",
+            START,
+            t_end,
+            current_amp,
+            t_end,
+            input_node=1,
+            syn=synaptic.SynParams(t_end=t_end, f=f),
+        )
+        return _fundamental(phase, np.interp(g, t, x[:, 0]))
+
     current = amp * np.maximum(np.sin(phase), 0.0)
-    response = _fundamental(phase, np.interp(g, t, x[:, 0]))
-    _checks.check_resolved(
-        "soma_impedance", amp, abs(response), IMPEDANCE_RESOLUTION
-    )
+    response = fitted(amp)
+    if amp < IMPEDANCE_TRUSTED_AMP:
+        # the default membrane drifts, and the fit takes some of that for
+        # the sine's: judge the response by what the sine adds to it
+        drift = fitted(0.0)
+        _checks.check_resolved(
+            "soma_impedance",
+            amp,
+            abs(response - drift),
+            IMPEDANCE_RESOLUTION,
+            abs(drift),
+        )
     # mV / pA = GOhm
     return response / _fundamental(phase, current) * 1e3
 

@@ -113,40 +113,60 @@ def check_flags(**values: Any) -> None:
 
 
 def check_resolved(
-    what: str, amp: float, response: float, floor: float
+    what: str,
+    amp: float,
+    response: float,
+    floor: float,
+    drift: float = 0.0,
+    drift_factor: float = 10.0,
 ) -> None:
     """Raises ValueError unless a test current gave a response above floor.
 
     A response of a few ulp of the membrane voltage (about 1e-14 mV near
     -68 mV) is rounding, and dividing it by an equally small current gives
-    a finite resistance of no meaning (#B12). The message gives the amp
-    that the response seen would take to reach the floor, or, where there
-    is no response to scale from, the amp that does so at 1 MOhm, a
-    smaller input resistance than any cell here has.
+    a finite resistance of no meaning (#B12). Where a drift of the membrane
+    adds to the fitted response, the response to the sine must also exceed
+    drift_factor times that drift, which a run without the sine measures.
+    The message gives the amp that the response seen would take to reach
+    that, with a fifth over for what is not linear, or, where there is no
+    response to scale from, the amp that does so at 0.1 MOhm, a smaller input
+    resistance than any cell here has at any frequency.
 
     Args:
         what: The measurement, for the message.
         amp: The test current [pA].
-        response: The size of the response [mV].
+        response: The size of the response to the current [mV].
         floor: The smallest response worth dividing by [mV].
+        drift: The size of the fitted response without the current [mV].
+        drift_factor: How many times the drift the response must be.
 
     Raises:
-        ValueError: If response is below floor, or nan.
+        ValueError: If response is below its need, or nan.
     """
-    if response >= floor:
+    need = max(floor, drift_factor * drift)
+    if response >= need:
         return
-    seen = abs(amp) * floor / response if response > floor * 1e-3 else None
+    seen = (
+        float(f"{1.2 * abs(amp) * need / response:.2g}")
+        if response > need * 1e-3
+        else None
+    )
     least = (
-        f"about {seen:.3g} pA" if seen is not None else f"{floor * 1e3:.3g} pA"
+        f"about {seen:.3g} pA" if seen is not None else f"{need * 1e4:.3g} pA"
+    )
+    why = (
+        f"below the {floor:g} mV the solver resolves"
+        if need == floor
+        else f"below {drift_factor:g} times the {drift:.3g} mV that the "
+        "membrane's drift gives without it"
     )
     raise ValueError(
         f"{what}: a current of {abs(amp):.3g} pA gave a response of "
-        f"{float(response):.3g} mV, below the {floor:g} mV the solver "
-        f"resolves. Use an amp of at least {least}"
+        f"{float(response):.3g} mV, {why}. Use an amp of at least {least}"
         + (
             ""
             if seen is not None
-            else " (for 1 MOhm; a larger cell needs less)"
+            else " (for 0.1 MOhm; a larger cell needs less)"
         )
     )
 

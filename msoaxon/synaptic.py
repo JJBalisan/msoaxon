@@ -714,8 +714,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
 
     Raises:
         ValueError: If t_end, freq or gE is not a number, t_end is not finite
-            and >= 0, or random_in not a
-            whole one.
+            and >= 0, or random_in not a whole number >= 0.
     """
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)
@@ -726,7 +725,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     # but the table computed from it differs
     return _table(
         *map(float, given.values()),
-        _checks.whole("syn.random_in", syn.random_in),
+        _checks.count("syn.random_in", syn.random_in, 0),
     )
 
 

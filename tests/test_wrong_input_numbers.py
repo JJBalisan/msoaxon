@@ -1,5 +1,7 @@
 """Wrong input that gave a wrong number without an error (deep review B)."""
 
+import re
+
 import numpy as np
 import pytest
 
@@ -203,3 +205,32 @@ def test_a_synaptic_run_needs_a_t_end_it_can_make_a_table_of():
         run(Two(), "Synaptic", 5, 10, 1, 20, syn=synaptic.SynParams(t_end=-1.0))
     with pytest.raises(ValueError, match="syn.t_end"):
         synaptic.synaptic(synaptic.SynParams(t_end=float("nan")))
+
+
+# the review of #419
+@pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
+@pytest.mark.parametrize("f", [1.0, 20.0, 400.0, 2000.0])
+def test_soma_impedance_is_judged_against_the_drift_at_each_frequency(cell, f):
+    # the default Multi drifts: at 1e-20 pA it gave 2e19 MOhm at 20 Hz
+    with pytest.raises(ValueError, match="of at least") as info:
+        resonance.soma_impedance(cell, f, amp=1e-20)
+    least = float(
+        re.search(r"at least (?:about )?(\S+) pA", str(info.value))[1]
+    )
+    z = resonance.soma_impedance(cell, f, amp=least)  # the message's amp works
+    assert abs(z) < 100
+
+
+def test_soma_voltage_counts_its_grid_by_whole_steps():
+    t = np.linspace(0.0, 10.0, 1001)
+    x = np.zeros((1001, 2))
+    assert len(measure.soma_voltage(t, x, 0.0, 5.0, 5.2, 0.01).t) == 20
+    t3 = np.array([0.0, 0.1, 0.2, 0.3])
+    got = measure.soma_voltage(t3, np.zeros((4, 2)), 0.0, 0.0, 0.4, 0.1)
+    assert len(got.t) == 4  # the run ends at 0.3: the last point is 0.3
+    assert len(measure.soma_voltage(t, x, 0.0, 5.0, 5.25, 0.1).t) == 3
+
+
+def test_a_negative_random_in_names_its_argument():
+    with pytest.raises(ValueError, match=r"syn.random_in must be >= 0"):
+        synaptic.synaptic(synaptic.SynParams(t_end=10.0, random_in=-1))
