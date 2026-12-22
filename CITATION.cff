@@ -13,3 +13,58 @@ repository-code: https://github.com/JJBalisan/msoaxon
 license: GPL-3.0
 version: 1.14.0
 date-released: 2026-12-21
+# TODO (owner): the origin of msoAxon.m, Constants.m and Synaptic.m
+references:
+  - type: article
+    title: Soma-axon coupling configurations that enhance neuronal coincidence detection
+    authors:
+      - given-names: Joshua H.
+        family-names: Goldwyn
+      - given-names: Michiel W. H.
+        family-names: Remme
+      - given-names: John
+        family-names: Rinzel
+    journal: PLoS Computational Biology
+    volume: 15
+    issue: 3
+    start: e1006476
+    year: 2019
+    doi: 10.1371/journal.pcbi.1006476
+    notes: The two-compartment model
+  - type: software
+    title: TwoCompartmentModel
+    authors:
+      - given-names: Joshua H.
+        family-names: Goldwyn
+      - given-names: Michiel W. H.
+        family-names: Remme
+      - given-names: John
+        family-names: Rinzel
+    repository-code: https://github.com/jhgoldwyn/TwoCompartmentModel
+    license: GPL-3.0
+    notes: The MATLAB code that the two-compartment model started from
+  - type: article
+    title: Action potential generation in an anatomically constrained model of medial superior olive axons
+    authors:
+      - given-names: Simon
+        family-names: Lehnert
+      - given-names: Marc C.
+        family-names: Ford
+      - given-names: Olga
+        family-names: Alexandrova
+      - given-names: Franziska
+        family-names: Hellmundt
+      - given-names: Felix
+        family-names: Felmy
+      - given-names: Benedikt
+        family-names: Grothe
+      - given-names: Christian
+        family-names: Leibold
+    journal: The Journal of Neuroscience
+    volume: 34
+    issue: 15
+    start: 5370
+    end: 5384
+    year: 2014
+    doi: 10.1523/JNEUROSCI.4038-13.2014
+    notes: The 45-compartment model

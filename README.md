@@ -123,6 +123,23 @@ Name the version you used (`msoaxon.__version__`) too.
 Questions, error reports and small fixes are welcome:
 [CONTRIBUTING.md](https://github.com/JJBalisan/msoaxon/blob/main/CONTRIBUTING.md) says how.
 
+## Credits
+
+- **The two-compartment model** started from the MATLAB code of Joshua H.
+  Goldwyn, Michiel W. H. Remme and John Rinzel for
+  [their paper of 2019](https://doi.org/10.1371/journal.pcbi.1006476):
+  [TwoCompartmentModel](https://github.com/jhgoldwyn/TwoCompartmentModel),
+  GPL-3.0. JJ Balisanyuka-Smith changed it from 2019 on (`TwoCpt.m`,
+  `TwoCptODE.m`) and ported it to Python in 2026 (`msoaxon/two.py`).
+- **The 45-compartment model** follows
+  [Lehnert et al. 2014](https://doi.org/10.1523/JNEUROSCI.4038-13.2014).
+  **TODO (owner):** who wrote the first `msoAxon.m`, `Constants.m` and
+  `Synaptic.m`, and under which licence?
+
 ## Licence
+
+Copyright (C) 2019-2026 JJ Balisanyuka-Smith and the msoaxon contributors. Parts
+of the two-compartment model: copyright (C) 2018 Joshua H. Goldwyn, Michiel W. H.
+Remme and John Rinzel.
 
 GNU General Public License v3.0; see [LICENSE](https://github.com/JJBalisan/msoaxon/blob/main/LICENSE).
