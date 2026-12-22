@@ -240,7 +240,8 @@ Mikiel-Hunter, Kotak & Rinzel 2016
 ([doi](https://doi.org/10.1371/journal.pcbi.1005166)) give three frequencies for
 their gerbil MSO model at 35 °C, all KLT dependent: **242 Hz** subthreshold
 resonance, **285 Hz** spike resonance and **317 Hz** for the EPSC-train
-threshold minimum. The old row of the table above gave the model's 400–500 Hz
+threshold minimum. The old row of the table in
+[Other benchmarks](literature.md#other-benchmarks) gave the model's 400–500 Hz
 from `BinarySearch.m`'s `sine` sweep, which stops after one half-cycle
 (`start + 1/(2f)`; thresholds 4.2–4.3 nA at 400–600 Hz, lowest at 500 Hz in
 both models), and set it against the subthreshold number: a single pulse's
