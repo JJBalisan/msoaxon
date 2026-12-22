@@ -6,7 +6,8 @@
     uv run scripts/text_numbers.py --store tests/text_numbers_computed.json
 
 The last writes the computed values that tests/test_text_numbers.py checks
-(run it after any change to a section's code or quotes).
+(run it after any change to a section's code or quotes). It needs a checkout
+of the repository: the source package has no docs/.
 
 Each section below quotes the page with a kind in braces where a number
 stands, and computes those numbers in the same order. The numbers compared

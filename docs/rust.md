@@ -32,7 +32,9 @@ msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
 (rustup.rs). If it is missing, does not load or has another version, `import
 msoaxon` raises an `ImportError` that names the problem and the command that
-repairs it. The extra `fast`, which installed the extension up to 1.14.0, is
+repairs it. The version compared is the one the loaded module was built as
+(`msoaxon_core.__version__`) as well as the installed package's: a Python session
+that stays open during an update keeps the old module. The extra `fast`, which installed the extension up to 1.14.0, is
 empty: `uv sync --extra fast` and `msoaxon[fast]` still work and add nothing.
 
 **Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux
@@ -57,6 +59,22 @@ last release and its version ends in `.dev0`: no wheel fits it, so it needs
 cargo. With a wheel of another version, or only the old `msoaxon-fast`,
 importing it fails (#325, #321).
 
+**Licences of the crates.** A wheel's extension has some 85 Rust crates and
+the Rust standard library compiled into it. `rust/THIRD-PARTY-LICENSES.txt`
+lists them with their licences and texts, and goes into every wheel and into
+the crate's source package. `.github/third_party.py` writes it from
+`Cargo.lock` and the crates; CI fails when it does not fit `Cargo.lock` or is
+missing from a wheel. After a change of `Cargo.lock` or of the compiler, run
+`uv run --no-project python -I .github/third_party.py write` and read what
+changed: a licence that does not fit the GPL, or a crate without a text, stops
+the script.
+
+**No paths of the build.** The compiler writes `/cargo` and `/msoaxon` in
+place of the builder's folders (`--remap-path-prefix` in `wheel-build.yml`),
+and `.github/wheel_contents.py` does the same in the wheel's bill of materials
+(SBOM). Only a wheel from `wheel-build.yml` is made like that: one that you
+build yourself has your folders in it.
+
 **From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
 --sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
 Installing both compiles the crate, for a platform without a wheel; it needs
@@ -65,7 +83,9 @@ cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 and runs msoaxon's tests from its unpacked package on 3.14.
 msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
 read) and `scripts/`, not the prototypes or the workflows. Tests marked `repository` need such files, or the
-git history, and skip there. The same job builds msoaxon's own wheel from its
+git history, and skip there. Two of the scripts, `text_numbers.py` and
+`check_published.py`, compare results with the pages of `docs/`, which it does
+not hold either: they need a checkout and say so. The same job builds msoaxon's own wheel from its
 source package. A `v*` tag attaches all eight files (the five wheels, the two
 source packages and that wheel) to the draft release of the tag
 (`.github/release_files.py` first checks that they are whole, are the tag's and
@@ -366,7 +386,9 @@ predictive and halving searches behind `coincident_threshold`,
 not-a-knot spline of `ap_amplitude` (`spline.rs`), `find_spikes`
 (`initiation.rs`), `half_width` (`half_width.rs`) and the constants Python
 and Rust share (`consts.rs`). `rust/src/lib.rs` is the PyO3 binding,
-`msoaxon_core`, built by maturin as the `fast` extra. What stays in Python
+`msoaxon_core`, built by maturin as the package `msoaxon-core`, which msoaxon
+needs at its own version ([the migration guide](migration-2.0.md#installing)
+says how to install it; the `fast` extra adds nothing now). What stays in Python
 by decision: plotting, the builders (`multi.membrane`, `two.get_params`,
 `synaptic`), the scripts (A7, D5); the Synaptic tables and every seed,
 drawn in Python and passed to the crate as inputs (A6); `measure`, which

@@ -31,11 +31,15 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
+    _removed,
     _solve,
     _watch,
     constants as C,
+    multi,
     synaptic,
 )
+
+__getattr__ = _removed.hook(__name__)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -835,6 +839,7 @@ def _klt_and_m(
     return out
 
 
+@multi._plain_numbers  # equal numbers share a cache entry, whatever their type
 def get_params(
     v0: float,
     node: int,

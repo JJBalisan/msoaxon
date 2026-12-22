@@ -15,6 +15,7 @@ WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
         ("nightly", "neuroml", "NEUROML"),
         ("nightly", "native-pythons", "NATIVE"),
         ("nightly", "random-searches", "NATIVE"),
+        ("nightly", "text-numbers-full", "NATIVE"),
         ("nightly", "published", "PUBLISHED"),
     ],
 )

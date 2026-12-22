@@ -6,7 +6,8 @@
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
 behind the tables and reads the numbers the pages print (the pages of
-docs/ that hold PYTHON.md's old text, scripts/manual.py). It fails if
+docs/ that hold PYTHON.md's old text, scripts/manual.py), so it needs a
+checkout of the repository: the source package has no docs/. It fails if
 - a number differs from the value just computed by more than the tolerance
   approved for that quantity (TOLERANCES) plus half a unit of the last digit
   printed, where a quantity without a tolerance has none but that half;
@@ -1143,6 +1144,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     a = ap.parse_args(argv)
     _checks.check_environment()  # else every script fails, one by one
+    page = pages()  # before the long runs: without the pages it stops here
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
@@ -1150,7 +1152,6 @@ def main(argv: list[str] | None = None) -> None:
     results = load(out)
     if wrong := unvouched(out, SCRIPTS):
         sys.exit(f"not the runs their provenance describes: {', '.join(wrong)}")
-    page = pages()
     total = 0
     exact = json.loads(COUNTS.read_text(encoding="utf-8"))["counts"]
     now = counts(results)

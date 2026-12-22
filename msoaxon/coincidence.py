@@ -371,6 +371,7 @@ def _threshold(
     source = _source(events)
     _check_source(source)
     _check_delay(source, delay)
+    guess = _bisect.start(guess, ceiling)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
@@ -382,46 +383,21 @@ def _threshold(
     )
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    search = None
     try:
-        if not guess > ceiling:  # a ceiling below: no run
-            search = _respond(
-                model,
-                guess,
-                delay,
-                node,
-                v0,
-                epsg_tau,
-                site,
-                model_kw,
-                factor=factor,
-                source=source,
-                search=True,
-            )
-        if callable(search):  # not a _respond stand-in's (spiked, peak)
-            return search(guess, ceiling, rel_tol)
-        return _bisect.smallest_crossing(
-            lambda I: _respond(
-                model,
-                I,
-                delay,
-                node,
-                v0,
-                epsg_tau,
-                site,
-                model_kw,
-                factor=factor,
-                source=source,
-                # a source's first onset may move with I; a pair's does not,
-                # nor a PairSource's: the search above has checked it
-                check_quiet=source is not None
-                and type(source) is not synaptic.PairSource,
-            ),
-            guess,
-            ceiling,
-            rel_tol,
-            factor,
-        )
+        found = _search_threshold(
+            model, guess, ceiling, rel_tol, delay, node, v0, epsg_tau, site,
+            model_kw, factor, source,
+        )  # fmt: skip
+        if found == math.inf:
+            # deep review B3: the reference spike's own drive fires at
+            # `known`, whatever the search missed on its way
+            known = _known_firing(criterion, cell, delay, epsg_tau, site)
+            if known is not None and known <= ceiling:
+                found = _search_threshold(
+                    model, known, ceiling, rel_tol, delay, node, v0, epsg_tau,
+                    site, model_kw, factor, source,
+                )  # fmt: skip
+        return found
     except _bisect.FiresWithoutInputError as e:
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
@@ -435,6 +411,95 @@ def _threshold(
                 **({} if source is None else {"events": type(source).__name__}),
             )
         ) from e
+
+
+def _known_firing(
+    criterion: Criterion,
+    cell: models._Resolved,
+    delay: float,
+    epsg_tau: tuple[float, float],
+    site: tuple[str, int, int | None],
+) -> float | None:
+    """An amplitude known to fire by a Relative criterion, or None.
+
+    The reference spike's run (_spike_height): HEIGHT_AT times the plain
+    pair's threshold, at delay 0, with these time constants and sites. Its
+    peak is the height, above any fraction of it, so a search over the same
+    drive fires there; an event source's (its own pair, with a prepulse or
+    another shape) mostly does, and the search checks it. None for a float
+    criterion or another delay. The pair's threshold is searched again, as
+    _spike_height's own run is not kept: only when a search gave inf.
+    """
+    if not isinstance(criterion, Relative) or delay != 0.0:
+        return None
+    stim, input_node, input_node2 = site
+    th = _threshold(
+        cell,
+        0.0,
+        epsg_tau,
+        HEIGHT_REL_TOL,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=FACTOR,
+    )
+    return HEIGHT_AT * th if math.isfinite(th) else None
+
+
+def _search_threshold(
+    model: str,
+    guess: float,
+    ceiling: float,
+    rel_tol: float,
+    delay: float,
+    node: int,
+    v0: float,
+    epsg_tau: tuple[float, float],
+    site: tuple[str, int, int | None],
+    model_kw: dict[str, Any],
+    factor: float,
+    source: synaptic.Source | None,
+) -> float:
+    """_threshold's search from `guess`, whole in Rust where it can be."""
+    search = None
+    if not guess > ceiling:  # a ceiling below LEAST: no run
+        search = _respond(
+            model,
+            guess,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            source=source,
+            search=True,
+        )
+    if callable(search):  # not a _respond stand-in's (spiked, peak)
+        return search(guess, ceiling, rel_tol)
+    return _bisect.smallest_crossing(
+        lambda I: _respond(
+            model,
+            I,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            source=source,
+            # a source's first onset may move with I; a pair's does not,
+            # nor a PairSource's: the search above has checked it
+            check_quiet=source is not None
+            and type(source) is not synaptic.PairSource,
+        ),
+        guess,
+        ceiling,
+        rel_tol,
+        factor,
+    )
 
 
 class GNa2Calibration(NamedTuple):
@@ -632,8 +697,8 @@ def _half_width(
     _checks.check_all_finite("delays", delays)
     _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
-        np.asarray(delays, float),
-        np.asarray(thresholds, float),
+        _checks.whole_array(delays),
+        _checks.whole_array(thresholds),
     )
     # In Rust (the same arithmetic, so the same width to the bit), but for
     # what it does not take: arrays of more dimensions, and a float32 margin,
@@ -873,8 +938,15 @@ def _best_delay(
 
     best = refine(-span, span) if np.isfinite(th(0.0)) else (np.nan, np.inf)
     if source is None or (
-        type(source) is synaptic.PairSource and source.inh is None
+        type(source) is synaptic.PairSource
+        and source.inh is None
+        and not source.pre
     ):
+        # Brent's method never tries the bounds themselves: a minimum at or
+        # beyond an end converges to within delay_tol of it (deep review B2)
+        for d in (-span, span):
+            if abs(best[0] - d) <= 2 * delay_tol:
+                best = min(best, (d, th(d)), key=lambda at: at[1])
         return best
 
     def lower(d: float) -> bool:
@@ -1291,7 +1363,9 @@ def _spike_height(
     _check_site(stim, input_node2)
     model_kw = model_kw or {}
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
-    # whole before they enter the key
+    # whole, or Python's floats, before they enter the key: a float32 has the
+    # key of its double, and in float32 the runs give another height
+    v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
     node = _checks.whole("node", node)
     site |= {
         name: _checks.whole(name, value)
@@ -1633,10 +1707,9 @@ def coincident_threshold(
         delay: Time from the first EPSG onset to the second [ms].
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
-        guess: The first amplitude tried. The search goes up from it, so
-            a guess above `ceiling` gives inf with no run, and one above
-            the amplitudes that spike can give inf too, although smaller
-            ones spike.
+        guess: The first amplitude tried; one above `ceiling` starts the
+            search there. Where nothing spikes from it up to `ceiling`,
+            the search looks below it too (see Returns).
         ceiling: The largest amplitude worth trying.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -1648,16 +1721,21 @@ def coincident_threshold(
             event source (callable (delay, amp) -> tuple of
             synaptic.Event) or an event tuple whose peaks are scaled by
             the amplitude. The search then finds the smallest amp that
-            spikes; `delay` goes to the source (a plain tuple has none:
-            pass 0.0), and input_node, input_node2 and epsg_tau do not
-            apply to it. A Relative criterion's spike height is still
+            spikes, a multiplier for a tuple and what the source makes
+            of it for a callable (nS if it is the peak); `delay` goes to
+            the source (a plain tuple has none: pass 0.0), and
+            input_node, input_node2 and epsg_tau do not apply to it. A
+            Relative criterion's spike height is still
             measured with the EPSG pair they name; without one, an
             input_node other than 1 or an input_node2 is an error.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        The threshold amplitude, to rel_tol, or inf if neither guess nor
-        any amplitude above it up to `ceiling` spikes.
+        The threshold amplitude, to rel_tol, or inf if none is found: the
+        search steps up from `guess` to `ceiling`, then halves down from
+        `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
+        at delay 0 starts again from the amplitude its spike-height
+        reference fired at.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
@@ -1790,7 +1868,8 @@ class Window(NamedTuple):
     """coincidence_window's result."""
 
     width: float  # [ms]; nan if the input still spikes at max_delay
-    th0: float  # the threshold the margin is taken from [nS]
+    # the threshold the margin is taken from [nS; with events: amp's unit]
+    th0: float
 
 
 @_keywords.checked
@@ -1919,7 +1998,8 @@ class LowestThreshold(NamedTuple):
     """lowest_threshold's result."""
 
     delay: float  # where the threshold is lowest [ms]; nan if none
-    threshold: float  # the threshold there [nS]; inf if none
+    # the threshold there [nS, or the unit the source gives amp]; inf if none
+    threshold: float
 
 
 @_keywords.checked
@@ -1937,17 +2017,20 @@ def lowest_threshold(
     """Finds the delay where an event source's threshold is lowest.
 
     A bounded scalar minimisation of coincident_threshold() over delay (Brent's
-    method, scipy), to delay_tol. Without inhibition the curve is smooth
-    and has one minimum over the +-0.5 ms where the inputs overlap.
-    Strong or axonal inhibition can give it a second one, or delays at
-    which nothing fires (#300), so any source but a PairSource without an
-    `inh` is also checked at GRID_DELAYS delays: one run each, below
+    method, scipy), to delay_tol. For a plain pair (no `inh` and no `pre`)
+    the curve is smooth and has one minimum over the +-0.5 ms where the
+    inputs overlap. A prepulse can give a lower one
+    elsewhere, where the second EPSG sums with it, and strong or axonal
+    inhibition a second one, or delays at which nothing fires (#300); so
+    any source but a PairSource without an `inh` or a `pre` is also
+    checked at GRID_DELAYS delays, both ends included: one run each, below
     the threshold found, says whether that delay needs less: at 1 - 2 *
     rel_tol of it, so that a difference within the tolerance does not
     count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
     fraction is left. If one fires, the minimisation is repeated around the
-    lowest. A minimum narrower than
-    the grid's spacing (0.05 ms at the default span) can still be missed.
+    lowest. A minimum narrower than the grid's spacing (0.05 ms at the
+    default span) can still be missed. A plain pair whose minimum lies
+    within 2 * delay_tol of an end of the span is also tried at that end.
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -1961,7 +2044,9 @@ def lowest_threshold(
 
     Returns:
         (delay, threshold) at the minimum; (nan, inf) if nothing fires at
-        any delay tried (without inhibition: at delay 0).
+        any delay tried (for a plain pair: at delay 0). A delay of -span
+        or +span is the lowest over the span only: the threshold may fall
+        further beyond it, so widen `span` to find where it turns.
 
     Raises:
         ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
@@ -2006,9 +2091,11 @@ def coincidence_window_edges(
     delay is signed (the second EPSG at start + delay, see PairSource), the
     reference is the lowest threshold over delay (lowest_threshold), the
     amplitude is (1 + margin) times it, and each edge is bisected outwards
-    from that delay. The window's width is hi - lo and its centre, the
-    optimum Myoga et al 2014 report shifting, their midpoint. It assumes a
-    single window: the input spikes between the edges and not beyond.
+    from that delay. The window's width is hi - lo and its centre their
+    midpoint, which stands in for the optimum Myoga et al 2014 report
+    shifting (the peak of an AP-probability curve fitted to recordings).
+    It assumes a single window: the input spikes between the edges and
+    not beyond.
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -2404,10 +2491,11 @@ def bilateral_spike_probability(
     Each trial draws synaptic.bilateral_events afresh (jittered onsets,
     random release and peaks) with the second side `delay` after the
     first, and runs it. The defaults are the Couchman et al 2010 input:
-    4 fibres of 37 nS per side with a 0.32 ms Gaussian jitter (the
-    excitatory jitter Myoga et al 2014 used for their probability
-    curves). One seeded generator draws everything, so a seed reproduces
-    the result whatever the worker count. A trial in which no fibre
+    4 fibres of 37 nS per side with a Gaussian jitter of standard
+    deviation 0.32 ms (an assumption: Myoga et al 2014 jittered their
+    events with gamma distributions, 320 us one of their half-widths,
+    which is narrower). One seeded generator draws everything, so a seed
+    reproduces the result whatever the worker count. A trial in which no fibre
     releases runs without input (#301).
 
     Args:
@@ -2637,9 +2725,11 @@ def prepulse_coincident_thresholds(
 ) -> PrepulseThresholds:
     """Finds the EPSG-pair threshold after a preceding EPSG.
 
-    Franken et al 2015: an EPSP at 1.00 / 0.75 ms before the test raises
-    the EPSG that fires the cell half the time by 7.2 / 6.6 nS, because
-    the pre-pulse activates Kv1. The pre-pulse is one EPSG of peak g_pre
+    Franken et al 2015: an EPSP of about 3 mV at 1.00 / 0.75 ms before the
+    test raises the single EPSG that fires the cell half the time by 7.2 /
+    6.6 nS, because the pre-pulse activates Kv1. This function measures a
+    related quantity, not that one: the deterministic threshold of each
+    EPSG of a pair. The pre-pulse is one EPSG of peak g_pre
     at each of pre_dts relative to the pair's first EPSG, with the pair's
     kinetics, at the pair's node; the search scales the pair only.
 

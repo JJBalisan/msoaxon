@@ -14,4 +14,6 @@ In the repository, `uv sync` builds it (needs
 [The Rust engine](https://github.com/JJBalisan/msoaxon/blob/main/docs/rust.md) has the
 details.
 
-GNU General Public License v3.0.
+GNU General Public License v3.0. The compiled file also contains Rust crates
+by others, under their own licences: `THIRD-PARTY-LICENSES.txt`, in the source
+package and in each wheel, lists them and has the texts.

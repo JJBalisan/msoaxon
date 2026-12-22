@@ -24,9 +24,11 @@ class UnstableRestWarning(UserWarning):
     """A resting state is unstable, so the cell doesn't stay at it.
 
     The leading eigenvalue of the right-hand side at rest has a positive
-    real part. multi.membrane(rebalance_rest=True) issues this for the
-    rest it builds (#128), every function that takes a models.Multi once a
-    call (#317), and two.two_cpt for its starting state, on each run.
+    real part, so a small disturbance can grow. multi.membrane(
+    rebalance_rest=True) issues this for the rest it builds, every channel
+    active (#128), every function that takes a models.Multi once a call for
+    the channels of its model_type (#317), and two.two_cpt for its starting
+    state, on each run.
     """
 
 
@@ -435,8 +437,13 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
         t: Time since onset [ms], >= 0.
         tau: The (rise, decay) time constants [ms].
     """
-    # math.exp: NumPy's follows the caller's errstate where it underflows
-    rise, decay = map(float, tau)
+    # math: NumPy's functions follow the caller's errstate at an underflow
+    rise, decay = sorted(map(float, tau))  # the same either way round
+    if synaptic.epsg_near(rise, decay):  # the same, without the cancellation
+        k = (decay - rise) / rise / decay
+        return math.exp(-t / decay) * (
+            1 - rise * math.expm1(-t * k) / (decay - rise)
+        )
     late = decay * math.exp(-t / decay) - rise * math.exp(-t / rise)
     return late / (decay - rise)
 

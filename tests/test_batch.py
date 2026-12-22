@@ -21,6 +21,7 @@ from msoaxon import (
     Two,
     _parallel,
     coincidence,
+    initiation,
     measure,
     somatic,
 )
@@ -249,6 +250,28 @@ def test_seeds_spawned_and_rerunnable():
 
 
 @pytest.mark.parametrize(
+    ("quantity", "cell", "kw"),
+    [
+        (somatic.rheobase_current, Two(), {"rel_tol": 1e-2}),
+        (initiation.initiation_fractions, Multi(), {"t_end": 40.0, "g_e": 5e6}),
+        (
+            coincidence.spike_probability,
+            Two(),
+            {"delays": [0.1], "amplitude": 50, "n_trials": 4, "amp_cv": 0.2},
+        ),
+    ],
+)
+def test_a_row_is_rerun_as_the_docstring_says(quantity, cell, kw):
+    # seed= only if the row has one: the first two quantities take none
+    (row,) = msoaxon.batch(quantity, [cell], workers=1, seed=3, **kw)
+    assert row["error"] is None
+    seed = {} if row["seed"] is None else {"seed": row["seed"]}
+    assert bool(seed) == (quantity is coincidence.spike_probability)
+    again = quantity(cell, **seed, **kw)
+    np.testing.assert_equal(fields(row, cell), {"value": again})
+
+
+@pytest.mark.parametrize(
     ("quantity", "at"),
     [
         (coincidence.fibre_window, "delays"),
@@ -452,3 +475,37 @@ def test_a_quantity_that_asks_for_workers_gets_them(monkeypatch):
     monkeypatch.setattr(_parallel, "process_pool", pool)
     rows = msoaxon.batch(two_workers, [Two()], workers=1)
     assert rows[0]["value"] == 3 and made == [2]
+
+
+class Estimate(NamedTuple):
+    """A result with three of a row's own names."""
+
+    node: int
+    seed: int
+    error: float
+    mean: float
+
+
+def estimate(cell, *, seed):
+    mean = np.random.default_rng(seed).random()
+    return Estimate(cell.node + 1, seed + 1, 0.03, mean)
+
+
+class Params(NamedTuple):
+    """A field that a Two has and a Multi has not."""
+
+    params: int
+
+
+def test_a_result_cannot_replace_the_rows_own_names():
+    """It did: the cell's node, the seed that reruns it, and its own error."""
+    rows = msoaxon.batch(estimate, [Two(), Two(node=5)], workers=1)
+    for row, node in zip(rows, (3, 5), strict=True):
+        assert row["node"] == node and row["error"] is None
+        assert "mean" not in row
+        assert row["value"] == estimate(Two(node=node), seed=row["seed"])
+    multi_row, two_row = msoaxon.batch(
+        lambda cell: Params(1), [Multi(), Two()], workers=1
+    )
+    assert multi_row["params"] == 1 and "value" not in multi_row
+    assert two_row["params"] is None and two_row["value"] == Params(1)

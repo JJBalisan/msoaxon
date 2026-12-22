@@ -169,7 +169,7 @@ def test_the_warning_is_re_exported_and_reaches_pool_workers():
     assert msoaxon.StimulusWarning in _parallel._OURS
 
 
-@pytest.mark.parametrize("tau", [(0.1, 0.18), TAU])
+@pytest.mark.parametrize("tau", [(0.1, 0.18), TAU, (0.2, 0.21), (0.3, 0.2999)])
 def test_the_recommended_stop_does_not_warn(tau):
     syn = SynParams(epsg_tau=tau)
     text = _common.stimulus_quirk("multi", "EPSG", 5.0, 5.0, syn)
@@ -193,3 +193,10 @@ def test_it_follows_neither_errstate_nor_the_type_of_the_times():
             "multi", "EPSG", np.uint64(5), np.uint64(6), syn
         )
     assert "removes 5.3%" in text
+
+
+@pytest.mark.parametrize("tau", [(0.12, 0.1), (0.1, 0.12), (0.3, 0.1)])
+def test_a_long_epsg_keeps_nothing_after_it(tau):
+    assert _common.epsg_after(0.0, tau) == pytest.approx(1.0, rel=1e-12)
+    assert _common.epsg_after(1e4, tau) == 0.0
+    assert _common.epsg_after(0.4, tau) == _common.epsg_after(0.4, tau[::-1])

@@ -73,8 +73,11 @@ than the spike.
   | −58 mV (Goldwyn 2019, Scott 2010) | 64% | 92% |
 
   So the two numbers reproduce the measurement only together, and the default
-  rests with about 8× the available somatic Na that was measured. Whether that
-  is a deliberate choice in Lehnert et al. 2014 is open. `two_cpt` has the same
+  rests with about 8× the available somatic Na that was measured. −62.5 mV
+  (slope 7.77) is Scott et al. 2010's own model, in their appendix; Lehnert et
+  al. 2014 took "the specific model for the sodium channel" from Scott 2010,
+  and `msoAxon.m` from Lehnert. Why Scott's model sits 15 mV above Scott's
+  measurement, the paper does not say. `two_cpt` has the same
   knob as `soma_na_vhalf` (and `axon_na_vhalf`), without a rebalance: it
   subtracts the resting currents, so rest holds at `v0`. Its somatic Na
   conductance stays calibrated at −62.5 mV, so a shift changes how many
@@ -164,8 +167,9 @@ than the spike.
     −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
     or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
     The 45-compartment instability at −58 is resolved by the soma-only
-    rebalance (#128); the full texts of Scott 2010 and Lehnert 2014's
-    methods still have to say which V½ goes where.
+    rebalance (#128). Scott 2010 measured −77 mV in somatic patches and used
+    −62.5 mV in their model, which Lehnert 2014 took over (`msoAxon.m` uses
+    it in every compartment).
 - `rebalance_rest`: sets the leak reversals so the soma rests at `v0`, with
   every gate at steady state. Without it, removing KLT makes the cell fire
   with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
@@ -174,9 +178,14 @@ than the spike.
   the two differ, current flows along the axon at rest, so `membrane` finds
   the steady state with a root solver (the soma's leak reversal holds it at
   `v0` exactly) and the run starts there. It also linearises the model at that
-  rest and issues `multi.UnstableRestWarning` when the leading eigenvalue has
-  a positive real part, naming the compartments the growing mode lives in. A
-  `Multi` with such a membrane warns each time a function uses it.
+  rest with every channel active (`active-full`) and issues
+  `multi.UnstableRestWarning` when the leading eigenvalue has a positive real
+  part, so that a small disturbance can grow, naming the compartments the
+  growing mode lives in. A `Multi` with a rebalanced membrane is judged again
+  with its own `model_type`'s channels, the other gates held at rest, and warns
+  each time a function uses it if that rest is unstable: a passive run can be
+  stable where the full model is not, and a sodium-only run unstable where it
+  is stable.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
   A `Multi` whose v0 is not −68 mV and whose membrane has no
   `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
@@ -211,8 +220,9 @@ than the spike.
     by Manis & Campagnola 2018, who add that no data directly support them;
     applying the second to every voltage-gated density is this repo's reading.
     35 °C is `msoAxon.m`'s, so it changes no bit whatever the Q10s. The leak and
-    the synaptic kinetics take no Q10. No MSO Q10 has been measured, so both are
-    assumptions, not data. Slower conduction also takes spike-site search past
+    the synaptic kinetics take no Q10. One rate Q10 for every channel and one for
+    every density are assumptions, not data: the one MSO measurement is
+    Mathews et al. 2010's Q10 of 3.3 for KLT activation, a single channel. Slower conduction also takes spike-site search past
     `initiation.py`'s `LEAD`, tuned to the default 0.35-0.4 ms: below about 30 °C
     the reported sites are wrong unless `lead` is raised to match.
 
@@ -272,7 +282,12 @@ width against a resonance, a mismatch of measure.
 - **Resonance** means an interior peak (|Z|) or dip (threshold) more than 5%
   from the value at the lowest frequency (`resonance.MIN_RATIO`); the minimum is
   a parabola through the five points around the best, after a second, finer
-  pass.
+  pass. The parabola gives the frequency only (`f_best`, `f_res`). The value
+  beside it (`threshold`, `z_peak`, and so `dip` and `q`) is the best run's, at
+  a frequency nearby: for a threshold result `r`,
+  `r.freqs[r.thresholds.index(r.threshold)]`. For `Two()` with
+  `freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2` the sine scan gives
+  437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at 437.5 Hz needs 3469.2 pA.
 - **Firing ranges (#305):** near resonance a train has no single threshold. The
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is

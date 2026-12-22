@@ -96,7 +96,7 @@ def test_multi_without_m_keeps_seven_blocks():
     mem = multi.membrane(-68.0)
     assert mem.g_m is None
     assert mem.blocks == 7
-    assert multi.jac_sparsity(multi.LUMPED, mem) is multi.LUMPED.jac
+    assert (multi.jac_sparsity(multi.LUMPED, mem) != multi.LUMPED.jac).nnz == 0
     assert multi.initial_state(multi.LUMPED, mem, -68.0).size == 7 * multi.N
     same = multi.membrane(-68.0, ais_m_density=0.0)
     assert multi._contents(same) == multi._contents(mem)
@@ -411,6 +411,15 @@ def test_runs_with_m_match_the_reference_in_both_models():
     step = ("step", 5, 40, 400.0, 50)
     want = against_reference.run(cell, *step)
     assert_same_run(run(cell, *step), want, (0, 1), np.linspace(0, 50, 1000))
+
+
+@pytest.mark.parametrize(
+    ("axon", "want"),
+    [([10], []), ([11, 0, 11], [0]), ([11, -1, 11], [0, 2])],
+    ids=["at the criterion", "back at the soma", "below the soma"],
+)
+def test_spike_indices_at_the_two_limits(axon, want):
+    assert spiking.spike_indices([0] * len(axon), axon, 10) == want
 
 
 def test_spike_indices_is_count_spikes_rule():

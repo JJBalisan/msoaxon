@@ -690,8 +690,8 @@ def _multigraph(
         b0,
         t2,
         x[:, :2],
-        two_title.format(3),
-        ["Soma", "Node 3"],
+        two_title.format(graph["node"]),
+        ["Soma", f"Node {graph['node']}"],
         window,
         colours=(SOMA, COLOURS["two"]),
     )
@@ -749,8 +749,8 @@ def graphing(
         y: The multi-compartment run's state.
         t2: Times of the two-compartment run at graph["node"].
         x: That run's state.
-        t3: Times of a second two-compartment run (node 5 in
-            Combine_all.m).
+        t3: Times of a second two-compartment run, at node 5 (as
+            Combine_all.m), which its panels name.
         z: That run's state.
         window: The time axis: "event" (default) for event_window()
             around the first trace to rise, None for the whole run, or
@@ -800,8 +800,8 @@ def graphing(
             a1,
             t2,
             x[:, :2],
-            two_title.format(3),
-            ["Soma", "Node 3"],
+            two_title.format(node),
+            ["Soma", f"Node {node}"],
             window,
             colours=(SOMA, COLOURS["two"]),
         )
@@ -814,7 +814,7 @@ def graphing(
             window,
             colours=(SOMA, COLOURS["two"]),
         )
-        fig.suptitle("2-compartment model at node 3 and node 5")
+        fig.suptitle(f"2-compartment model at node {node} and node 5")
 
     elif kind == "NodeComparison":
         a1, a2 = fig.subplots(2, 1, sharex=True, sharey=True)

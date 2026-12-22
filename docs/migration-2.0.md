@@ -47,7 +47,7 @@ change the last few digits by itself.
 | `Multi(morph=mem.morph)`, with `mem = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `Multi(morph=cell, membrane={"ih_density_scale": 1.5})`. **The old line runs without an error, but on the plain cell** |
 | `multi.mso_axon(..., morph=mem.morph)` | `multi.mso_axon(..., mem=mem)`. **The old line runs without an error, but on the plain cell** |
 | `b = multi.membrane(-68.0, morph=a.morph, soma_klt_scale=0.5)` after `a = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `b = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5, soma_klt_scale=0.5)`: all settings in one call. The old lines run, but `b` loses `a`'s settings |
-| `mem.morph.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from |
+| `mem.morph.g_na`, `.g_klt`, `.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_na`, `mem.g_klt`, `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from: with `temperature=30.0` the largest `mem.morph.g_na` was 2.828 nS/µm² and is 4.0 now, and `g_klt` was 1.096 and is 1.55 |
 | `mem.key[0]` | `mem.v0` |
 | `mem.key` | `mem.settings`: `((name, value), ...)`, the voltage and every setting not at its default |
 | `mem.morph_key` | `mem.morph` |
@@ -64,7 +64,10 @@ change the last few digits by itself.
 
 A cell is `msoaxon.Multi(v0, node, model_type, morph, membrane, tol)`, the
 45-compartment model, or `msoaxon.Two(v0, node, model_type, params, tol)`, the
-two-compartment one. `node` is where the spike is detected.
+two-compartment one. `node` is where the spike is detected. A cell keeps its
+own copy of its settings: a list or array among `params` or `membrane` (such as
+`ih_tau_fit`) becomes a tuple, and a dict, a set, a
+masked value or an object of your own class there is a `ValueError`.
 
 | 1.x | 2.0 |
 |---|---|
@@ -112,6 +115,11 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+In `msoaxon.batch`, a function of your own may return a named tuple with a field
+of one of the row's own names, such as `node`, `seed` or `error`. That field
+replaced the cell's `node` or the row's `seed`, or was lost. Now the row holds
+the whole tuple as `row["value"]`; rename the field to get a column for each.
+
 ## Names that are gone
 
 Each old function name is gone in 2.0. Using one raises an error that names
@@ -122,7 +130,19 @@ AttributeError: somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.
 ```
 
 `from msoaxon.somatic import spike_amplitude` raises an `ImportError` with the
-same text. The tables below give every old name with its new call.
+same text. The tables below give each of these with its new call.
+
+That is for the functions of 1.x's public API. Some lower-level helpers went
+too, and the error for them says so:
+
+- `multi.axial_current`, `multi.external_current`, `multi.bilateral_current`,
+  `multi.events_current` and `two.event_currents`: nothing replaces them. The
+  compiled package `msoaxon-core` computes these currents inside a run;
+- `multi.Applied` and `multi.warn_if_unknown`: see "Membranes".
+
+`plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
+`mode` now, only `script`, `args` and `version`. A script that reads old and
+new files can use `meta.get("mode")`.
 
 ## Running a model
 
@@ -298,9 +318,20 @@ number:
 | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
+| `synaptic.synaptic(SynParams(t_end=20.006))`: an end between two points of the 0.01 ms grid | last point 20.01 ms, 6.4775 at 20.008 ms | last point 20.00 ms, 0 at 20.008 ms |
 
+- The `synaptic` row: the noise table of `Synaptic` and `SynapticPair` keeps
+  the grid points up to `t_end`, as MATLAB's `0:dt:t_end` does; 1.x rounded an
+  end between two points to the nearer one, up to 5 µs after `t_end`. Ends on
+  the grid, which every published number uses, keep their table to the bit.
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
+- Settings given as `np.float32`, `np.float16` or a small integer type: a
+  `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
+  computed in double now, as a membrane's were. 1.x computed them in their own
+  type, and could then give a later call with the same numbers in double the
+  cached result. Python's numbers and `np.float64` give what they gave.
+  `random_in` must be a whole number.
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
   default, `coincidence_window` and `spike_probability` measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`
@@ -335,8 +366,11 @@ number:
   above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
-  as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
-  change of name did not. So calls that give no `rel_tol` change a little as well.
+  as 1e-4. That finer tolerance is the main reason why the `Two()` rows above
+  move; the change of name is none. A small difference stays when 1.14.0 gets
+  `rel_tol=1e-4` too, since the search itself changed: 4485.04 against
+  4484.92 pA (300 Hz) and 84.1402 against 84.1396 nS (400 Hz), inside the
+  tolerance. So calls that give no `rel_tol` change a little as well.
   With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
   to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
   84.140 nS.
@@ -345,3 +379,22 @@ number:
   wide. There the threshold can move by more than the tolerance, and at the
   same `rel_tol` too: for `Multi()` with a rebalanced membrane, the 420 Hz
   EPSG-train threshold at `rel_tol=1e-4` goes from 82.99 to 83.43 nS.
+
+Two more changes show only in some cells. The first cell here is
+`late = Two(params={"couple12": 0.1, "couple21": 0.1, "gNa2": 2e4})`; 1.14.0
+took the same settings as `model_kw=`:
+
+| Call | 1.14.0 | 2.0 |
+|---|---|---|
+| `coincidence.coincident_threshold(late, 0.0)` | 9.5519 nS | 9.1549 nS |
+| `coincidence.coincidence_window(late, 0.03)` | width 0.14020 ms, th0 9.5519 nS | 0.13641 ms, 9.1549 nS |
+| `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
+| `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
+
+- **Late spikes (#363):** near an unstable rest a cell can hesitate for
+  milliseconds and then fire. In the run of the third row the axon first rises
+  10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
+  1.14.0's searches ended a run early when it looked settled, before that spike,
+  so they called it silent and gave a threshold that is too high. 2.0 runs it to
+  its end ([Validation](validation.md), "Settled stop, off"). This can
+  change any threshold, window or spike count of a cell with changed settings.

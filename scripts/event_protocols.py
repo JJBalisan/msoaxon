@@ -8,8 +8,10 @@ the two-compartment model of TwoCpt.m, printed as tables and saved as JSON:
 1. Fibre drive (Couchman et al 2010, Myoga et al 2014): n fibres of 37 nS per
    side with Gaussian onset jitter, spike probability per delay, and the
    half-width of that curve over repeated experiments.
-2. Pre-pulse (Franken et al 2015): the EPSG-pair threshold after an EPSG at
-   -1.0 / -0.75 / -0.5 ms; the target is +7.2 / +6.6 nS at 1.0 / 0.75 ms.
+2. Pre-pulse (after Franken et al 2015): the EPSG-pair threshold after an EPSG
+   at -1.0 / -0.75 / -0.5 ms. Franken's +7.2 / +6.6 nS at 1.0 / 0.75 ms are
+   for one main EPSG after a ~3 mV EPSP, at 50% spike probability: not the
+   same measurement as this per-EPSG pair threshold.
 3. EPSC trains (Khurana et al 2011): the input resistance during a train; the
    target is a rise of up to 60%.
 4. A Casarez-style trial-based ITD sweep (125 synapses per side, release
@@ -66,10 +68,10 @@ def fibre_window(
     out: dict[str, Any] = {"delays_ms": delays.tolist()}
     print(
         f"\n1. Fibre drive: n fibres x 37 nS per side, Gaussian jitter "
-        f"0.32 ms; {n_trials} trials per delay, {repeats} repeats"
+        f"SD 0.32 ms; {n_trials} trials per delay, {repeats} repeats"
     )
     print(
-        "model | fibres/side | P(ITD 0) | P(|ITD| 0.8 ms, monaural) | "
+        "model | fibres/side | P(ITD 0) | P(|ITD| 0.8 ms) | "
         "half-width [us], mean +- sd (min-max over repeats)"
     )
     for name, model in MODELS.items():
@@ -111,7 +113,7 @@ def prepulse(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
     gs = (37.0,) if a.quick else (10.0, 15.0, 20.0, 37.0)
     print(
         "\n2. Pre-pulse: pair threshold rise [nS] after an EPSG at -1.0 / "
-        "-0.75 / -0.5 ms (Franken 2015: +7.2 / +6.6 at 1.0 / 0.75 ms)"
+        "-0.75 / -0.5 ms, per EPSG of the pair (not Franken 2015's protocol)"
     )
     print(
         "model | pre-pulse peak [nS] | threshold, no pre-pulse | "
@@ -141,7 +143,8 @@ def trains(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
         "during the train (Khurana 2011: up to +60%)"
     )
     print(
-        "model | rate [Hz] | Rin rest [MOhm] | Rin train | change | depol [mV]"
+        "model | rate [Hz] | Rin rest [MOhm] | Rin train | change | "
+        "mean depol [mV]"
     )
     out: dict[str, Any] = {}
     jobs = {

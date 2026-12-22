@@ -43,11 +43,14 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
+    _removed,
     _solve,
     _watch,
     constants as C,
     synaptic,
 )
+
+__getattr__ = _removed.hook(__name__)
 
 N = C.N_CPT
 
@@ -148,8 +151,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts, (None or the warning's message,), by the axon's
-# rest, the membrane's _contents and the module constants (_watch.key()),
-# oldest dropped first
+# rest, the membrane's _contents, the evolving gates and the module constants
+# (_watch.key()), oldest dropped first
 _STABILITY: dict[tuple[Any, ...], tuple[str | None]] = {}
 _STABILITY_SIZE = 64
 
@@ -170,6 +173,8 @@ ACTIVE_GATES = {
     "active-full": (1, 1, 1, 1, 1, 1),
     "active-KHT": (0, 0, 1, 0, 0, 0),
 }
+# every gate evolving: what membrane(rebalance_rest=True) judges its rest by
+ALL_GATES = (True,) * 6
 
 # BDF solver settings of mso_axon (msoAxon.m's ode15s options). max_step is
 # MAX_STEP_FRACTION * t_end unless given: ode15s's default MaxStep.
@@ -235,17 +240,18 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
     """Returns the Jacobian pattern of a run on morph with mem.
 
     morph.jac, unless mem has the M current or the two-gate h current: then
-    the same tree with those gates too, built once per morphology.
+    the same tree with those gates too, built once per morphology. A copy,
+    the caller's to change: every later run on morph uses the one kept.
     """
     gates = mem.blocks - 1
     if gates == 6:
-        return morph.jac
+        return morph.jac.copy()
     key = _contents(morph), gates
     jac = _M_JAC.get(key)
     if jac is None:
         jac = _tree_jac_sparsity(morph.n, morph.parent, morph.child, gates)
         _solve.store(_M_JAC, 64, key, jac)
-    return jac
+    return jac.copy()
 
 
 class _Densities(NamedTuple):
@@ -676,6 +682,10 @@ def _is_objects(value: Any) -> bool:
     )
 
 
+# what _plain returns as it is, tested first: each two_cpt run has 40 settings
+_as_they_are = frozenset({float, int, str, bool, type(None)})
+
+
 def _no_iterators(value: Any) -> Any:
     """Returns value with every iterator in it, at any depth, as a tuple.
 
@@ -729,9 +739,11 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
-        return build(
-            *map(_plain, args), **{k: _plain(v) for k, v in kw.items()}
-        )
+        for k, v in kw.items():
+            if type(v) not in _as_they_are:
+                kw[k] = _plain(v)
+        args = (a if type(a) in _as_they_are else _plain(a) for a in args)
+        return build(*args, **kw)
 
     return wrapper
 
@@ -758,8 +770,11 @@ def with_dendrites(
     and capacitance as at the soma. The paper doesn't give axial
     resistivity, so the model's 100 Ohm cm is the default.
 
-    The paper doesn't say whether total KLT and h were kept when they
-    were spread along the dendrites; it does say so for Na.
+    The paper keeps the soma's KLT, gives h the same gradient, and then
+    matches the input resistance and rest to the simpler model by adjusting
+    the peak h and leak conductances; neither conserve_totals option takes
+    that last step, and True raises the soma's KLT. For Na it keeps the
+    total.
 
     Compartments (1-indexed, as for input_node): 46..45+n_seg lateral
     dendrite, proximal to distal; the next n_seg the medial dendrite.
@@ -769,13 +784,15 @@ def with_dendrites(
         diameter: Dendrite diameter [um].
         n_seg: Compartments per dendrite.
         klt_lambda: Length constant of the KLT and h decay [um].
-        conserve_totals: True (default) scales soma + dendrite KLT and h
-            so their totals equal the lumped model's; it reproduces the
-            paper's finding that this variant tunes "almost identically"
-            to the lumped model (EPSG-pair thresholds within 12%). False
-            starts the gradient at the soma's Table 2 density, which
-            halves total KLT (thresholds up to 50% lower, somatic spike
-            21-30 mV).
+        conserve_totals: True (default, this package's choice) scales
+            soma + dendrite KLT and h so their totals equal the lumped
+            model's: the somatic EPSG-pair thresholds then stay within
+            12% of the lumped model's (Lehnert et al found their
+            variant's tuning "almost identical"). False starts the
+            gradient at the soma's Table 2 density, as the paper does,
+            which halves total KLT (thresholds up to 50% lower, somatic
+            spike 21-30 mV); the paper then refits h and leak, which
+            neither option does.
         dendrite_ra: Axial resistivity of the dendrite compartments only
             [Ohm cm] (Mathews et al 2010 used 200 Ohm cm for soma and
             dendrites). The soma and axon keep 100.
@@ -1356,14 +1373,16 @@ def membrane(
             root-found: the soma's leak reversal is solved to hold it at
             v0 exactly, and V starts from the solved profile
             (Membrane.v_rest). The model is then linearised at the rest
-            (rest_jacobian: active-full, every gate evolving, whatever
-            model_type a run later uses), and an UnstableRestWarning is
-            issued when its leading eigenvalue has a positive real part:
+            (rest_jacobian: active-full, every gate evolving), and an
+            UnstableRestWarning is issued when its leading eigenvalue has
+            a positive real part: a small disturbance can then grow, and
             the nodes of Ranvier fire on their own once they rest above
             about -60.5 mV (#128), which is why the axon is not moved to
-            v0 by default. The check is linear only: a rest that is
-            linearly stable but fires after a large enough kick is not
-            caught.
+            v0 by default. A run of a Multi with another model_type judges
+            the rest again with its own channels, the other gates held at
+            rest. The check is linear only: a rest that is linearly
+            stable but fires after a large enough kick is not caught, and
+            a run started exactly on an unstable rest can stay there.
         morph: The morphology these arrays are for (default: msoAxon.m's
             chain).
         dendrite_klt_scale: Multiplies gKLT in the dendrite compartments
@@ -1439,8 +1458,9 @@ def membrane(
             msoAxon.m's, at 35 C, so 35 changes nothing, bit for bit.
             The leak and the synaptic kinetics take no Q10.
         q10: The Q10 of every rate (default 3, the value constants.py
-            already uses; Rothman & Manis 2003's). No MSO Q10 has been
-            measured, so it is an assumption, not data.
+            already uses; Rothman & Manis 2003's). One Q10 for every
+            channel is an assumption: the one MSO measurement is Mathews
+            et al 2010's 3.3, for KLT activation alone.
         q10_conductance: The Q10 of the voltage-gated densities (default
             2, Rothman & Manis 2003's suggestion for scaling their
             conductances; also an assumption).
@@ -1858,34 +1878,65 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     return J, x
 
 
-def _unstable_rest(mem: Membrane) -> str | None:
+def _unstable_rest(
+    mem: Membrane, active: tuple[bool, ...] = ALL_GATES
+) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
-    The verdict is cached by the membrane's contents and the module
-    constants (_watch.key()), so rebuilding a membrane skips the eigenvalue
-    problem; an unstable rest still warns every time.
+    `active` is the evolving gates (m, h, p, w, z, a), as ACTIVE_GATES gives
+    them for the run's model_type; the gates of the others stay at their
+    rest, so the rest is judged with those alone (A23). The membrane builder
+    judges every gate evolving (active-full).
+
+    The verdict is cached by the membrane's contents, the gates and the
+    module constants (_watch.key()), so rebuilding a membrane skips the
+    eigenvalue problem; an unstable rest still warns every time.
     A verdict reached while a constant changed is not stored (#321).
     """
     if mem.y0_gates is None:  # not rebalanced
         return None
     axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
-    key = axon_rest, _contents(mem), _watch.key()
+    active = tuple(bool(g) for g in active)
+    key = axon_rest, _contents(mem), active, _watch.key()
     hit = _STABILITY.get(key)
     if hit is None:
-        hit = (_instability(mem, axon_rest),)
-        if key[2] == _watch.key():
+        hit = (_instability(mem, axon_rest, active),)
+        if key[3] == _watch.key():
             _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
     return hit[0]
 
 
-def _instability(mem: Membrane, axon_rest: float) -> str | None:
+def _evolving(mem: Membrane, active: tuple[bool, ...]) -> np.ndarray:
+    """Returns the state's indices that evolve with these gates.
+
+    V always; each gate block of (m, h, p, w, z, a) that is active; the M
+    gate u with w, as the KLT gates it joins, and the slow h gate b with a.
+    """
+    n = mem.morph.n
+    on = [True, *active]
+    if mem.g_m is not None:
+        on.append(active[3])
+    if mem.fits.two_gate is not None:
+        on.append(active[5])
+    return np.concatenate(
+        [np.arange(b * n, (b + 1) * n) for b, o in enumerate(on) if o]
+    )
+
+
+def _instability(
+    mem: Membrane, axon_rest: float, active: tuple[bool, ...] = ALL_GATES
+) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if stable.
 
     Args:
         mem: A membrane built with rebalance_rest.
         axon_rest: The axon's [mV].
+        active: The evolving gates (see _unstable_rest).
     """
     J, x = rest_jacobian(mem)
+    if not all(active):  # the frozen gates hold: the block of the rest
+        keep = _evolving(mem, active)
+        J = J[np.ix_(keep, keep)]
     # eigenvalues alone cost a sixteenth of eig: vectors only if unstable
     if np.linalg.eigvals(J).real.max() <= 0:
         return None
@@ -1895,14 +1946,23 @@ def _instability(mem: Membrane, axon_rest: float) -> str | None:
     k = int(np.argmax(np.abs(vec[:n, i])))  # where the growing mode lives
     family = mem.morph.labels[k]
     rests = x[:n][np.array(mem.morph.labels) == family]
+    channels = next(
+        (
+            name
+            for name, g in ACTIVE_GATES.items()
+            if tuple(map(bool, g)) == active
+        ),
+        str(active),
+    )
     return (
         f"the rebalanced rest (soma {mem.v0} mV, axon {axon_rest} mV) is "
-        f"unstable: the leading eigenvalue is {lam[i].real:+.3f} "
-        f"+/- {abs(lam[i].imag):.3f}j /ms, and its mode is largest in "
-        f"the {family} compartments (most at compartment {k + 1}), which "
-        f"rest at {rests.min():.1f} to {rests.max():.1f} mV. The cell will "
-        f"fire with no input; nodes of Ranvier rebalanced above about "
-        f"-60.5 mV do (#128)."
+        f"unstable with the channels of {channels}: the leading eigenvalue "
+        f"is {lam[i].real:+.3f} +/- {abs(lam[i].imag):.3f}j /ms, and its "
+        f"mode is largest in the {family} compartments (most at compartment "
+        f"{k + 1}), which rest at {rests.min():.1f} to {rests.max():.1f} mV. "
+        f"A small disturbance can grow away from it, and the cell then fire "
+        f"with no input; with every channel active, nodes of Ranvier "
+        f"rebalanced above about -60.5 mV do (#128)."
     )
 
 

@@ -7,6 +7,7 @@ import importlib.metadata
 import pathlib
 import subprocess
 import sys
+import types
 import warnings
 
 import pytest
@@ -32,6 +33,12 @@ def versions(**installed):
             raise importlib.metadata.PackageNotFoundError(package) from None
 
     return version
+
+
+def built_as(version):
+    """Stands in for the extension; None: one that tells no version."""
+    told = {} if version is None else {"__version__": version}
+    return types.SimpleNamespace(**told)
 
 
 def refusal(import_module, version):
@@ -94,21 +101,57 @@ def test_an_extension_of_another_version_is_an_error(v2, theirs):
     installed = {"msoaxon": "1.15.0"}
     if theirs:
         installed["msoaxon_core"] = theirs
-    message = refusal(lambda name: object(), versions(**installed))
+    for told in {theirs, None}:  # an older extension tells no version
+        message = refusal(
+            lambda name, v=told: built_as(v), versions(**installed)
+        )
+        assert message.startswith(
+            "msoaxon 2.0.0 cannot use the installed msoaxon-core "
+            f"{theirs or 'of unknown version'}: their versions must be equal. "
+        )
+
+
+@pytest.mark.parametrize("theirs", ["2.0.0rc1", None])
+def test_a_module_loaded_before_an_update_is_an_error(v2, theirs):
+    """The metadata is the new one's; the old binary ran unnoticed."""
+    updated = versions(msoaxon_core="2.0.0")
+    message = refusal(lambda name: built_as(theirs), updated)
     assert message.startswith(
-        "msoaxon 2.0.0 cannot use the installed msoaxon-core "
-        f"{theirs or 'of unknown version'}: their versions must be equal. "
+        "msoaxon 2.0.0 cannot use the msoaxon-core that is loaded, built as "
+        f"{theirs or 'a version it does not tell, so an older one'}, although "
+        "2.0.0 is installed. Restart Python: "
     )
+
+
+def test_a_module_of_this_version_needs_no_metadata(v2):
+    ext = built_as("2.0.0")
+    assert _fast._import_ext(lambda name: ext, versions()) is ext
+
+
+def test_metadata_of_another_version_is_an_error(v2):
+    """An update on disk under a module of this version: a new import of
+    either would be of the other version."""
+    message = refusal(
+        lambda name: built_as("2.0.0"), versions(msoaxon_core="2.0.1")
+    )
+    assert "cannot use the installed msoaxon-core 2.0.1: their" in message
+
+
+def test_the_real_extension_tells_its_version():
+    assert _fast._ext.__version__ == _version.__version__
 
 
 def test_a_release_candidate_needs_its_own_extension(monkeypatch):
     """2.0.0rc1 goes out before 2.0.0, and neither works with the other's."""
-    ext = object()
+    ext = built_as("2.0.0rc1")
     monkeypatch.setattr(_version, "__version__", "2.0.0rc1")
     same = versions(msoaxon_core="2.0.0rc1")
     assert _fast._import_ext(lambda name: ext, same) is ext
     for theirs in ("2.0.0", "2.0.0rc2"):
-        message = refusal(lambda name: ext, versions(msoaxon_core=theirs))
+        other = built_as(theirs)
+        message = refusal(
+            lambda name, v=other: v, versions(msoaxon_core=theirs)
+        )
         assert f"2.0.0rc1 cannot use the installed msoaxon-core {theirs}" in (
             message
         )
@@ -131,7 +174,7 @@ def test_the_package_under_its_old_name_is_an_error(v2):
 
 
 def test_the_old_package_beside_the_new_one_does_not_matter(v2):
-    ext = object()
+    ext = built_as("2.0.0")
     both = versions(msoaxon_core="2.0.0", msoaxon_fast="1.14.0")
     with warnings.catch_warnings():
         warnings.simplefilter("error")

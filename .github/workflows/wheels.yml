@@ -27,6 +27,7 @@ on:
       - ".github/workflows/wheels.yml"
       - ".github/workflows/wheel-build.yml"
       - ".github/wheel_runners.py"
+      - ".github/wheel_contents.py"
 
 # Building only reads the code; the one job that writes (the release upload)
 # raises its own token below, and the two that upload to PyPI ask for an OIDC
@@ -98,6 +99,9 @@ jobs:
           for source in "${sources[@]}"; do
             tar -tzf "$source" | grep -x '[^/]*/LICENSE' || { echo "no licence in $source" >&2; exit 1; }
           done
+          # the licences of the crates that are compiled in
+          tar -xOzf dist/msoaxon_core-*.tar.gz --wildcards '*/THIRD-PARTY-LICENSES.txt' |
+            cmp - rust/THIRD-PARTY-LICENSES.txt
           # msoaxon's holds these files of the repository, and no others
           {
             echo PKG-INFO

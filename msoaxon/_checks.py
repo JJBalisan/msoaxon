@@ -11,8 +11,14 @@ import numpy as np
 
 
 def scalar(value: Any) -> Any:
-    """Returns what a 0-d array holds, and anything else as it is."""
+    """Returns what a 0-d array holds, and anything else as it is.
+
+    Raises:
+        ValueError: For a masked one: item() gives the number it hides.
+    """
     if isinstance(value, np.ndarray) and value.ndim == 0:
+        if np.ma.is_masked(value):
+            raise ValueError("a masked value is not a number")
         return value.item()
     return value
 
@@ -148,7 +154,11 @@ def whole(name: str, value: Any) -> int:
         if np.shape(value) == () and hasattr(value, "item")
         else value
     )
-    if not isinstance(number, numbers.Real) or number % 1 != 0:
+    if (
+        np.ma.is_masked(value)
+        or not isinstance(number, numbers.Real)
+        or number % 1 != 0
+    ):
         raise ValueError(f"{name} must be a whole number, got {value!r}")
     return int(number)
 
@@ -170,6 +180,15 @@ def check_not_negative(**values: float | None) -> None:
     for name, value in values.items():
         if value is not None and not value >= 0:
             raise ValueError(f"{name} must be >= 0, got {value!r}")
+
+
+def whole_array(values: Any) -> np.ndarray:
+    """Returns values as float64, aligned and contiguous for Rust.
+
+    One field of a packed record array is neither, and np.asarray keeps it
+    so. An ordinary C-ordered array comes back as it is.
+    """
+    return np.require(values, np.float64, ["A", "C"])
 
 
 def check_increasing(name: str, values: Any) -> None:

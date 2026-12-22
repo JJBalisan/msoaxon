@@ -13,9 +13,31 @@ pub const T_END: f64 = 20.0;
 /// soma [mV].
 pub const FACTOR: f64 = 10.0;
 
+/// `synaptic.EPSG_T_FLOOR`: the unitary EPSG's exponentials see t no lower
+/// than this, or than minus the shorter time constant if that is higher [ms].
+pub const EPSG_T_FLOOR: f64 = -1.0;
+/// `synaptic.EPSG_NEAR`: time constants closer than this share of the
+/// shorter take the waveform's difference from `exp_m1`.
+pub const EPSG_NEAR: f64 = 0.25;
+
 /// `_solve.RAMP_RISE`: the 5 ms msoAxon.m and TwoCptODE.m hardcode in the
 /// ramp stimuli [ms].
 pub const RAMP_RISE: f64 = 5.0;
+/// The first step after an EPSG's or an event's onset ends at most this
+/// fraction of the way to its peak: from rest at the onset, the step diffsol
+/// chose could pass a whole short input unseen (deep review B1).
+pub const ONSET_STEP: f64 = 0.5;
+/// Where that is less than this fraction of the decay (a rise far shorter
+/// than the decay), the first step ends at most this far into the decay: the
+/// input is still near its peak there, and a step as short as the rise could
+/// be one that diffsol cannot take.
+pub const ONSET_DECAY: f64 = 1e-3;
+/// The shortest first step after an onset that the two above ask for [ms]:
+/// diffsol's own shortest is 1e-13, and it may have to shorten this one.
+pub const ONSET_LEAST: f64 = 1e-12;
+/// Every step while a sine is on is at most its period over this, so that
+/// no lobe can be stepped over (deep review B1).
+pub const SINE_STEPS: f64 = 4.0;
 /// `_solve.EPSG_TAIL`: `input_end` ends an EPSG this many decay constants
 /// after its last onset.
 pub const EPSG_TAIL: f64 = 20.0;
@@ -67,6 +89,9 @@ pub const LOG_SLOPE: f64 = 6.0;
 /// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
 pub const MIN_STEP_UP: f64 = 1.01;
+/// `_bisect.BELOW_STEPS`: where nothing spikes from its guess up to the
+/// ceiling, `smallest_crossing` halves the guess at most this many times.
+pub const BELOW_STEPS: usize = 10;
 /// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
 /// prefixes, the oldest dropped first.
 pub const QUIET_CACHE_SIZE: usize = 64;
@@ -91,10 +116,12 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 31] = [
+pub const ALL: [(&str, f64); 33] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
+    ("synaptic.EPSG_T_FLOOR", EPSG_T_FLOOR),
+    ("synaptic.EPSG_NEAR", EPSG_NEAR),
     ("_solve.RAMP_RISE", RAMP_RISE),
     ("_solve.EPSG_TAIL", EPSG_TAIL),
     ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),

@@ -232,7 +232,8 @@ def halving_threshold(
 
     Raises:
         ValueError: If zoom, factor or max_I is not > 0 and finite,
-            epsg_pair_dt is not finite, or n_points is not a whole
+            zoom is not below max_I (the search would run nothing and
+            give 0), epsg_pair_dt is not finite, or n_points is not a whole
             number >= 0 (checked before any run), or if MSOAXON_MODE asks
             for a mode 2.0.0 removed.
         TypeError: If model_kw has 1.x's mode.
@@ -242,6 +243,11 @@ def halving_threshold(
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
         _bisect.check_positive(name, value)
+    if not zoom < max_I:  # deep review B4
+        raise ValueError(
+            f"zoom must be below max_I, got zoom={zoom!r} and max_I={max_I!r}:"
+            " the search's first step would be its last, with no run"
+        )
     n_points = _checks.count("n_points", n_points, 0)
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
