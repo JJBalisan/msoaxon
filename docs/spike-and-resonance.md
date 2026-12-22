@@ -73,8 +73,11 @@ than the spike.
   | −58 mV (Goldwyn 2019, Scott 2010) | 64% | 92% |
 
   So the two numbers reproduce the measurement only together, and the default
-  rests with about 8× the available somatic Na that was measured. Whether that
-  is a deliberate choice in Lehnert et al. 2014 is open. `two_cpt` has the same
+  rests with about 8× the available somatic Na that was measured. −62.5 mV
+  (slope 7.77) is Scott et al. 2010's own model, in their appendix; Lehnert et
+  al. 2014 took "the specific model for the sodium channel" from Scott 2010,
+  and `msoAxon.m` from Lehnert. Why Scott's model sits 15 mV above Scott's
+  measurement, the paper does not say. `two_cpt` has the same
   knob as `soma_na_vhalf` (and `axon_na_vhalf`), without a rebalance: it
   subtracts the resting currents, so rest holds at `v0`. Its somatic Na
   conductance stays calibrated at −62.5 mV, so a shift changes how many
@@ -164,8 +167,9 @@ than the spike.
     −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
     or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
     The 45-compartment instability at −58 is resolved by the soma-only
-    rebalance (#128); the full texts of Scott 2010 and Lehnert 2014's
-    methods still have to say which V½ goes where.
+    rebalance (#128). Scott 2010 measured −77 mV in somatic patches and used
+    −62.5 mV in their model, which Lehnert 2014 took over (`msoAxon.m` uses
+    it in every compartment).
 - `rebalance_rest`: sets the leak reversals so the soma rests at `v0`, with
   every gate at steady state. Without it, removing KLT makes the cell fire
   with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
