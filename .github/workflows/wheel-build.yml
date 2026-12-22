@@ -95,6 +95,8 @@ jobs:
       - name: What the wheel holds
         shell: bash
         run: |
+          # the manylinux container builds as root
+          if [ "$RUNNER_OS" = Linux ]; then sudo chown -R "$(id -u):$(id -g)" rust/dist; fi
           uv run --no-project --python 3.14 python -I .github/wheel_contents.py neutral rust/dist/*.whl
           uv run --no-project --python 3.14 python -I .github/wheel_contents.py check rust/dist/*.whl
       # A fresh venv per Python: msoaxon from this checkout plus the wheel

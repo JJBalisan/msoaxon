@@ -74,22 +74,32 @@ def test_a_tight_trial_spikes():
     assert got.tolist() == [True]
 
 
+@pytest.mark.parametrize("cell", [Two(), tight()], ids=["two", "tight-multi"])
+@pytest.mark.parametrize("start", [0.0, 1.0, 5.0])
 @pytest.mark.parametrize("stim", ["EPSGpair", "Events"])
-def test_a_rise_shorter_than_a_step_can_be_is_seen(stim):
-    # half way to this peak is under the spacing of doubles at 5 ms, and the
-    # bound was left out: no spike, and a threshold of inf
+def test_a_rise_shorter_than_a_step_can_be_is_seen(stim, start, cell):
+    # half way to this peak is a step diffsol cannot take: without a bound
+    # the tight run saw no input, and with one that short it raised
     tau = (1e-15, 0.018)
     if stim == "Events":
-        event = synaptic.Event(5.0, 1, 2.0, tau=tau)
+        event = synaptic.Event(start, 1, 2.0, tau=tau)
         syn = SynParams(events=(event,))
     else:
         syn = SynParams(epsg_tau=tau)
     peaks = []
     for kw in ({}, {"max_step": 0.02}):
-        _, x = run(tight(), stim, 5.0, 5.0, 700.0, 12.0, syn=syn, **kw)
-        peaks.append((x[:, 2] - x[:, 0]).max())
-    assert peaks[0] > 30.0  # 36.936 mV
+        end = start + 7.0
+        _, x = run(cell, stim, start, start, 700.0, end, syn=syn, **kw)
+        axon = 1 if isinstance(cell, Two) else 2
+        peaks.append((x[:, axon] - x[:, 0]).max())
+    assert peaks[0] > 30.0
     assert peaks[0] == pytest.approx(peaks[1], abs=1e-2)
+
+
+def test_a_pulse_of_picoseconds_and_a_huge_peak_is_seen():
+    syn = SynParams(epsg_tau=(1.5e-11, 3e-11))
+    _, x = run(Two(tol=1e-5), "EPSGpair", 1.0, 1.0, 2e11, 2.0, syn=syn)
+    assert (x[:, 1] - x[:, 0]).max() == pytest.approx(40.06, abs=0.1)
 
 
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])

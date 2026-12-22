@@ -17,6 +17,8 @@ import pytest
 
 pytestmark = pytest.mark.repository(".github")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+if (ROOT / "PKG-INFO").exists():  # the scripts are loaded below, before marks
+    pytest.skip("needs the repository: .github", allow_module_level=True)
 RUST = ROOT / "rust"
 DIST = "msoaxon_core-2.0.0.dist-info"
 SBOM = f"{DIST}/sboms/msoaxon-core.cyclonedx.json"
@@ -47,6 +49,21 @@ def test_the_notice_lists_crates_of_the_lock_file():
     text = " ".join(notice.split())
     assert "Copyright (c) 2017, Toshiki Teramura" in text
     assert "Redistributions in binary form must reproduce" in text
+
+
+def test_the_parts_under_a_licence_of_their_own_are_listed():
+    """No file name in the crates gives these away: found by reading them."""
+    sources = (RUST / "third-party/sources.toml").read_text(encoding="utf-8")
+    parts = [part["name"] for part in tomllib.loads(sources)["parts"]]
+    assert parts == ["faer", "pyo3", "wide"]
+    notice = (RUST / "THIRD-PARTY-LICENSES.txt").read_text(encoding="utf-8")
+    for note in (
+        "with algorithms ported from Eigen, LAPACK, AMD and COLAMD:",
+        "with the buffer module, by Daniel Grunwald:",
+        "with functions from Agner Fog's vector class library:",
+        "Copyright (c) 2017 Daniel Grunwald",
+    ):
+        assert note in notice
 
 
 def test_the_standard_library_s_list_is_for_our_compiler():
@@ -91,6 +108,14 @@ def test_a_licence_file_nobody_accounts_for_is_found(tmp_path):
         tmp_path, "MIT OR Apache-2.0", {"LICENSE-MIT"}
     )
     assert left == ["COPYING.LAPACK.BSD"]
+
+
+def test_a_crate_that_cargo_prints_twice_is_in_a_wheel_once(monkeypatch):
+    tree = "sysctl v0.6.0\nsysctl v0.6.0 (again)\nmsoaxon-core v2 (rust)\n"
+    monkeypatch.setattr(third_party, "cargo", lambda *args: tree)
+    assert third_party.linked() == {
+        ("sysctl", "0.6.0"): list(third_party.TARGETS)
+    }
 
 
 def record(files):

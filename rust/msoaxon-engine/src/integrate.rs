@@ -997,8 +997,11 @@ impl<R: Model> Integrator<R> {
     /// The stimulus bounds the steps too ([`Model::step_bound`], deep review
     /// B1): while a sine is on, `max_step` is at most a quarter of its period,
     /// and where an EPSG or an event starts at t0 the first step ends at most
-    /// half way to its peak. From rest at the onset, the step diffsol chose
-    /// could otherwise pass the whole input unseen at a tight tolerance.
+    /// half way to its peak, or a thousandth of its decay where that is
+    /// longer. From rest at the onset, the step diffsol chose could otherwise
+    /// pass the whole input unseen at a tight tolerance. A bound too short
+    /// for diffsol to step to at t0 is lengthened until it can; a sine of no
+    /// amplitude has none.
     ///
     /// Where t1 is too close for diffsol to step to (two breakpoints that
     /// nearly coincide, or the rest after a hop), one Euler step ends the
@@ -1081,8 +1084,7 @@ impl<R: Model> Integrator<R> {
         let mut stop = next_stop(solver.state().h, t0);
         // from rest at an onset, that step can pass a whole short input
         // unseen (deep review B1); where diffsol cannot step that short
-        // (a rise of 1e-15 ms), the bound is the shortest double of it that
-        // it can
+        // from so large a t0, the bound doubles until it can
         let h = solver.state().h;
         let mut first = bound.first.max(f64::EPSILON * (t0.abs() + h.abs()));
         let early = loop {
