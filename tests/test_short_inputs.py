@@ -96,6 +96,12 @@ def test_a_rise_shorter_than_a_step_can_be_is_seen(stim, start, cell):
     assert peaks[0] == pytest.approx(peaks[1], abs=1e-2)
 
 
+def test_a_pulse_of_picoseconds_and_a_huge_peak_is_seen():
+    syn = SynParams(epsg_tau=(1.5e-11, 3e-11))
+    _, x = run(Two(tol=1e-5), "EPSGpair", 1.0, 1.0, 2e11, 2.0, syn=syn)
+    assert (x[:, 1] - x[:, 0]).max() == pytest.approx(40.06, abs=0.1)
+
+
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
 def test_a_sine_of_no_amplitude_bounds_no_step(cell):
     # 100 MHz for 0.1 ms: 40,000 steps with the bound

@@ -1694,7 +1694,7 @@ pub(crate) mod tests {
         // a rise no step can follow: a little of the decay, or the least
         let steep = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 0.018, 1e-15)), 5.0, 6.0);
         assert!((steep.first - ONSET_DECAY * 0.018).abs() < 1e-15);
-        let blip = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 1e-12, 1e-15)), 5.0, 6.0);
+        let blip = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 1e-13, 1e-15)), 5.0, 6.0);
         assert_eq!(blip.first, ONSET_LEAST);
         // 800 Hz: 1.25 ms over SINE_STEPS while on, nothing off
         let tpf = 2.0 * std::f64::consts::PI * 800.0;

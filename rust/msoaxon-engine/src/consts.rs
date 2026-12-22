@@ -33,8 +33,8 @@ pub const ONSET_STEP: f64 = 0.5;
 /// be one that diffsol cannot take.
 pub const ONSET_DECAY: f64 = 1e-3;
 /// The shortest first step after an onset that the two above ask for [ms]:
-/// diffsol's own shortest is 1e-13, and an input this short moves nothing.
-pub const ONSET_LEAST: f64 = 1e-9;
+/// diffsol's own shortest is 1e-13, and it may have to shorten this one.
+pub const ONSET_LEAST: f64 = 1e-12;
 /// Every step while a sine is on is at most its period over this, so that
 /// no lobe can be stepped over (deep review B1).
 pub const SINE_STEPS: f64 = 4.0;

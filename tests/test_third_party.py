@@ -50,6 +50,21 @@ def test_the_notice_lists_crates_of_the_lock_file():
     assert "Redistributions in binary form must reproduce" in text
 
 
+def test_the_parts_under_a_licence_of_their_own_are_listed():
+    """No file name in the crates gives these away: found by reading them."""
+    sources = (RUST / "third-party/sources.toml").read_text(encoding="utf-8")
+    parts = [part["name"] for part in tomllib.loads(sources)["parts"]]
+    assert parts == ["faer", "pyo3", "wide"]
+    notice = (RUST / "THIRD-PARTY-LICENSES.txt").read_text(encoding="utf-8")
+    for note in (
+        "with algorithms ported from Eigen, LAPACK, AMD and COLAMD:",
+        "with the buffer module, by Daniel Grunwald:",
+        "with functions from Agner Fog's vector class library:",
+        "Copyright (c) 2017 Daniel Grunwald",
+    ):
+        assert note in notice
+
+
 def test_the_standard_library_s_list_is_for_our_compiler():
     toolchain = (RUST / "rust-toolchain.toml").read_text(encoding="utf-8")
     sources = (RUST / "third-party/sources.toml").read_text(encoding="utf-8")
