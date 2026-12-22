@@ -23,6 +23,9 @@ It marks the lookup's own point (node 3, the TwoCpt.m cell), Goldwyn's three
 example configurations and the 44 axon nodes' constants, and locates the
 45-compartment model: the point whose two-compartment window and threshold
 lie closest to the 45-compartment values (relative distance).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

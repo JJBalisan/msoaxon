@@ -17,7 +17,7 @@ uvx ruff@0.16.10 check .
 # checks need a GitHub token. actionlint only if it is installed.
 uvx zizmor@1.33.1 --offline .github
 if command -v actionlint > /dev/null; then actionlint; else echo "actionlint is not installed: skipped"; fi
-# The 3.14 row of the pytest job and both pytest-slow jobs: the whole suite.
+# Linux's 3.14 row of the pytest job and both pytest-slow jobs: the whole suite.
 # `uv sync` builds the Rust extension (needs cargo).
 uv sync --locked --python 3.14
 MPLBACKEND=Agg uv run --python 3.14 pytest -q

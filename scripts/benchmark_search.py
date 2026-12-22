@@ -14,6 +14,9 @@ differ (0 for these searches); response()
 calls, which the EPSG-pair searches use, are compared on the spiked flag only.
 In native mode the EPSG-pair searches run whole in Rust (_dispatch.search), so
 their runs and simulated time are not counted; --check searches from Python.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse

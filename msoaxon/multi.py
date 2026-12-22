@@ -16,6 +16,9 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 
 With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
 gate, and the slow gate b is one more block, the last.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import dataclasses

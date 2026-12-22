@@ -341,8 +341,8 @@ def test_golden_trace(golden, name):
 def test_the_reference_reproduces_the_golden_trace(golden, name):
     """So the reference can write the traces.
 
-    parity_fixtures.json's P1 holds the same cases as msoaxon 1.x's exact mode
-    gave them on CI's ubuntu-24.04.
+    parity_fixtures.json's P1 holds the same cases as the reference gave them
+    on CI's ubuntu-24.04, in the parity fixtures workflow.
     """
     got = sample(name, reference=True)
     _assert_trace(got, golden[name])
