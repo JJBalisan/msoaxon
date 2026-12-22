@@ -113,7 +113,8 @@ def step_fires(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._resolve(cell)
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
     (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
         cell,
@@ -179,9 +180,9 @@ def step_response(
     Raises:
         ValueError: If amp is not finite.
     """
-    return Response(
-        *_response(models._resolve(cell), amp, criterion, events, False)
-    )
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
+    return Response(*_response(cell, amp, criterion, events, False))
 
 
 def rheobase_current(
@@ -222,7 +223,8 @@ def rheobase_current(
         _bisect.FiresWithoutInputError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
-    cell = models._resolve(cell)
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
     coincidence._check_source(coincidence._source(events), T_END)
@@ -405,7 +407,8 @@ def ap_amplitude(
     Raises:
         ValueError: If amp is not finite.
     """
-    cell = models._resolve(cell)
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)
     factor = _factor(criterion, cell)
     t0, _ = _dispatch._run(

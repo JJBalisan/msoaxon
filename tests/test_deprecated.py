@@ -25,8 +25,11 @@ from msoaxon import (
     _deprecate,
     _dispatch,
     coincidence as co,
+    initiation,
+    measure,
     multi,
     resonance as R,
+    somatic,
     synaptic,
 )
 
@@ -231,6 +234,40 @@ def test_the_initiation_names_are_gone_from_the_package_too(name):
     with pytest.raises(AttributeError):
         getattr(msoaxon, name)
     assert name not in msoaxon.__all__
+
+
+def test_the_new_names_of_the_removed_ones_do_not_warn():
+    # the old names warned; what replaces them must not, called from here
+    two, multi = Two(), Multi()
+    t, x = np.linspace(0.0, 1.0, 5), np.zeros((5, 45))
+    calls = {
+        "somatic.step_fires": lambda: somatic.step_fires(two, 3000.0),
+        "somatic.step_response": lambda: somatic.step_response(two, 3000.0),
+        "somatic.rheobase_current": lambda: somatic.rheobase_current(
+            two, rel_tol=1e-2
+        ),
+        "somatic.ap_amplitude": lambda: somatic.ap_amplitude(two, 6000.0),
+        "measure.passive_response": lambda: measure.passive_response(
+            two, n_grid=2001
+        ),
+        "measure.soma_voltage": lambda: measure.soma_voltage(
+            t, x, -68.0, 0.0, 1.0
+        ),
+        "measure.tuning_summary": lambda: measure.tuning_summary(
+            [0, 1, 2], [0.1, 0.9, 0.2]
+        ),
+        "measure.train_resistance": lambda: measure.train_resistance(two, n=2),
+        "initiation.spike_sites": lambda: initiation.spike_sites(t, x),
+        "initiation.site_fractions": lambda: initiation.site_fractions([]),
+        "initiation.initiation_fractions": lambda: (
+            initiation.initiation_fractions(multi, t_end=20.0)
+        ),
+    }
+    assert set(calls) <= set(GONE.values())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for call in calls.values():
+            call()
 
 
 def test_old_names_keep_their_signature_and_docstring():

@@ -1,0 +1,189 @@
+"""The new names answer as their old ones did (#323, PR 4).
+
+The old names (1.x, at 25e5f11) made, in this order: MSOAXON_MODE, a mode=
+among their keywords, then their own arguments and the run, where a model
+keyword that the run takes itself was a TypeError. The tables below are what
+the old names gave for each keyword given both ways (proof323s/collide_s.py
+ran both, old against new, over every keyword, with and without
+MSOAXON_MODE=exact: no call differed). Here only what is cheap is kept: the
+errors, which come before any run.
+"""
+
+import numpy as np
+import pytest
+
+from msoaxon import initiation, measure, models, somatic, synaptic
+
+T = np.linspace(0.0, 1.0, 5)
+X = np.zeros((5, 3))
+EXACT = "MSOAXON_MODE=exact"
+
+
+def calls():
+    """Each new name with small arguments: (name, f(cell))."""
+    return {
+        "step_fires": lambda c: somatic.step_fires(c, 3000.0),
+        "step_response": lambda c: somatic.step_response(c, 2000.0),
+        "rheobase_current": lambda c: somatic.rheobase_current(c, rel_tol=1e-2),
+        "ap_amplitude": lambda c: somatic.ap_amplitude(c, 6000.0),
+        "passive_response": lambda c: measure.passive_response(c, n_grid=2001),
+        "train_resistance": lambda c: measure.train_resistance(c, n=2),
+        "initiation_fractions": lambda c: initiation.initiation_fractions(
+            c, t_end=20.0
+        ),
+    }
+
+
+CALLS = calls()
+KEYS = {
+    "syn": synaptic.SynParams(t_end=20.0),
+    "input_node": 2,
+    "node": 1,
+    "v0": -68.0,
+    "t_end": 30.0,
+    "stim": "step",
+    "start": 5.0,
+    "factor": 10.0,
+    "stop_on_spike": 10.0,
+    "stop_when_settled": False,
+    "check_quiet": False,
+    "_decide": False,
+    "mode": "exact",
+}
+# the keywords whose giving twice the old names refused: a TypeError "multiple
+# values" (the rest ran, or failed in the models, as proof323s/collide_s.py)
+TWICE = {
+    "step_fires": {
+        "syn",
+        "input_node",
+        "node",
+        "v0",
+        "t_end",
+        "stim",
+        "start",
+        "factor",
+        "stop_on_spike",
+        "stop_when_settled",
+        "_decide",
+    },
+}
+TWICE["step_response"] = TWICE["step_fires"] | {"check_quiet"}
+TWICE["rheobase_current"] = TWICE["step_fires"] - {"syn"}
+TWICE["ap_amplitude"] = {"input_node", "node", "v0", "t_end", "stim", "start"}
+TWICE["passive_response"] = {"input_node", "t_end", "stim", "start"}
+TWICE["train_resistance"] = {"syn", "input_node", "t_end", "stim", "start"}
+TWICE["initiation_fractions"] = {"syn", "input_node", "start"}
+CELLS = {
+    name: models._Resolved(
+        "multi" if name == "initiation_fractions" else "two",
+        -68.0,
+        3,
+        {"model_type": "active-full"},
+    )
+    for name in CALLS
+}
+
+
+def cell(name, **kw):
+    base = CELLS[name]
+    return base._replace(kw={**base.kw, **kw})
+
+
+@pytest.mark.parametrize("name", CALLS)
+@pytest.mark.parametrize("key", KEYS)
+def test_a_keyword_given_twice_is_the_old_errors(name, key, monkeypatch):
+    monkeypatch.delenv("MSOAXON_MODE", raising=False)
+    f = CALLS[name]
+    c = cell(name, **{key: KEYS[key]})
+    if key == "mode":
+        with pytest.raises(TypeError, match="mode='exact'"):
+            f(c)
+    elif key in TWICE[name]:
+        with pytest.raises(TypeError, match="multiple values"):
+            f(c)
+
+
+@pytest.mark.parametrize("name", CALLS)
+@pytest.mark.parametrize("key", [*KEYS, None])
+def test_mode_comes_before_everything_else(name, key, monkeypatch):
+    # with MSOAXON_MODE=exact the old names' first check refused, whatever the
+    # keywords did: a model keyword twice, a mode=, bad arguments
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    c = cell(name, **({key: KEYS[key]} if key else {}))
+    with pytest.raises(ValueError, match=EXACT):
+        CALLS[name](c)
+
+
+BAD = {
+    "step_fires": lambda c: somatic.step_fires(c, float("nan")),
+    "step_response": lambda c: somatic.step_response(c, float("nan")),
+    "rheobase_current rel_tol": lambda c: somatic.rheobase_current(
+        c, rel_tol=0.0
+    ),
+    "rheobase_current guess": lambda c: somatic.rheobase_current(c, guess=-1.0),
+    "ap_amplitude": lambda c: somatic.ap_amplitude(c, float("nan")),
+    "passive_response amp": lambda c: measure.passive_response(c, amp=0.0),
+    "passive_response n_grid": lambda c: measure.passive_response(c, n_grid=1),
+    "train_resistance probe": lambda c: measure.train_resistance(c, probe=0.0),
+    "train_resistance rate": lambda c: measure.train_resistance(
+        c, rate=float("nan")
+    ),
+    "train_resistance short": lambda c: measure.train_resistance(
+        c, n=1, probe_tau=(5.0, 400.0)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", BAD)
+def test_mode_comes_before_a_bad_argument(name, monkeypatch):
+    c = CELLS["step_fires"]
+    monkeypatch.delenv("MSOAXON_MODE", raising=False)
+    with pytest.raises(ValueError) as plain:
+        BAD[name](c)
+    assert EXACT not in str(plain.value)
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    with pytest.raises(ValueError, match=EXACT):
+        BAD[name](c)
+
+
+@pytest.mark.parametrize("name", ["step_fires", "rheobase_current"])
+def test_mode_comes_before_an_events_source_is_called(name, monkeypatch):
+    called = []
+
+    def source(delay, amp):
+        called.append(delay)
+        return synaptic.PairSource()(delay, amp)
+
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    f = getattr(somatic, name)
+    args = (3000.0,) if name == "step_fires" else ()
+    with pytest.raises(ValueError, match=EXACT):
+        f(CELLS["step_fires"], *args, events=source)
+    assert not called
+
+
+def test_a_bad_cell_comes_before_mode(monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    for f in CALLS.values():
+        with pytest.raises(TypeError, match="cell must be"):
+            f("two")
+
+
+PURE = {
+    "soma_voltage": lambda: measure.soma_voltage(T, X, float("nan"), 0.0, 1.0),
+    "tuning_summary": lambda: measure.tuning_summary([0, 1], [0.1]),
+    "spike_sites": lambda: initiation.spike_sites(T, X, reference=9),
+    "site_fractions": lambda: initiation.site_fractions([]),
+}
+
+
+@pytest.mark.parametrize("name", PURE)
+def test_the_helpers_refuse_the_mode_before_their_arguments(name, monkeypatch):
+    monkeypatch.delenv("MSOAXON_MODE", raising=False)
+    if name != "site_fractions":  # nothing to refuse in its arguments
+        with pytest.raises(ValueError) as plain:
+            PURE[name]()
+        assert EXACT not in str(plain.value)
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    with pytest.raises(ValueError, match=EXACT):
+        PURE[name]()

@@ -271,10 +271,10 @@ def initiation_fractions(
         TypeError: If cell is not a Multi.
         ValueError: If cell.node is out of range.
     """
-    if not isinstance(cell, models.Multi):
+    model, v0, node, kw = models._enter(cell)
+    _checks.refuse_mode(kw)
+    if model != "multi":
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
-    _, v0, node, kw = models._resolve(cell)
-    _checks.check_environment()
     kw = dict(kw)
     morph = kw.pop("morph", None)
     model_type = kw.pop("model_type")

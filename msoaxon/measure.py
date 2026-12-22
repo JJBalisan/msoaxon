@@ -97,7 +97,8 @@ def passive_response(
     Raises:
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
     """
-    cell = models._resolve(cell)
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
     n_grid = _checks.count("n_grid", n_grid, 2)
@@ -250,7 +251,8 @@ def train_resistance(
             finite, rate is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
     """
-    cell = models._resolve(cell)
+    cell = models._enter(cell)
+    _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("rate", rate)
