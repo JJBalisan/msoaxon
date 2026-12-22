@@ -12,8 +12,8 @@ same version as the package, bumped in the same release PR. Between releases
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
 exact and fast mode are gone, and msoaxon needs its compiled part,
 `msoaxon-core`, to import. The old function names that 1.x kept with a
-`DeprecationWarning` are gone, and every function takes a cell (`Multi` or
-`Two`). A membrane now holds all of its densities. The 2019 MATLAB files are no
+`DeprecationWarning` are gone, and every function that runs a model takes a cell
+(`Multi` or `Two`). A membrane now holds all of its densities. The 2019 MATLAB files are no
 longer on `main`. The [migration guide](docs/migration-2.0.md) lists every
 change that 1.x code needs, with the calls before and after.
 
@@ -71,8 +71,8 @@ instead:
     to 1, and `soma_voltage` for times beyond the run;
   - `interp_g`, `event_currents` and `threshold_residual` with arrays that do not
     match, or times that are not in increasing order;
-  - `lowest_threshold` with a `delay_tol` above its `span` (unless that is 0), a
-    `SynParams.t_end` below 0 or not finite, and a negative seed or `random_in`;
+  - `lowest_threshold` with a `delay_tol` above its `span` (unless that is 0), and
+    a `SynParams.t_end` below 0 or not finite;
   - `passive_response` and `soma_impedance` with a current too small to
     measure with; the message gives one that works;
   - `soma_impedance` and its scans with `cycles` below 2, where the impedance
@@ -81,6 +81,8 @@ instead:
     to 45 or an unknown model type, which gave another cell;
   - a dict, a set or another value that can change among the settings of a
     `Multi` or `Two` (#417).
+- `SynParams.random_in` must be a whole number of 0 or more; the error names it.
+  1.x also took a tuple such as `(1, 2)` (#419).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
@@ -155,8 +157,8 @@ is -68.12 mV instead of -66.83 mV.
   be twice too large. A rise of 0.001 ms no longer ends in a solver error (#414).
 - **The noise input** ends at `SynParams.t_end`, not up to half a grid step
   later. An end on the 0.01 ms grid gives the same input as before (#414).
-- **`coincidence_window` with a `threshold0` that does not fire** at delay 0
-  gives nan, not a tiny width (#409).
+- **`coincidence_window` with a `threshold0` too small to fire** at delay 0, even
+  after its `margin` is added, gives nan, not a tiny width (#409).
 - **`measure.soma_voltage`** leaves `t1` out of its grid, as documented: from 5
   to 5.2 ms at 0.01 ms it gives 20 samples, not 21 (#422).
 - **Settings given as `np.float32`** are computed in double, so a call no longer
