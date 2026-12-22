@@ -74,10 +74,7 @@ fn try_copy(x: &[f64]) -> Result<Vec<f64>, TryReserveError> {
 
 /// Python's `MemoryError` for an array of `n` floats, as numpy words it.
 fn no_memory(n: usize) -> PyErr {
-    let mib = n as f64 * 8.0 / f64::from(1 << 20);
-    PyMemoryError::new_err(format!(
-        "Unable to allocate {mib:.3} MiB for an array of {n} floats"
-    ))
+    PyMemoryError::new_err(integrate::no_memory(n).0)
 }
 
 /// How often a run asks Python for signals such as Ctrl-C (#349): asking
@@ -696,7 +693,8 @@ fn quiet_cache_clear() -> PyResult<()> {
 /// A diffsol failure on [a, b]:
 /// RuntimeError("integration failed on [a, b]: diffsol: ..."), a and b in
 /// Python's float repr; any other error stays ValueError. A run that a
-/// signal stopped raises what the signal's handler raised.
+/// signal stopped raises what the signal's handler raised, and one whose
+/// trajectory does not fit in memory a MemoryError.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
     if e.0 == integrate::STOPPED {
         if let Some(raised) = RAISED.take() {
@@ -705,6 +703,9 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
     }
     if e.0 == BUSY {
         return Busy.into();
+    }
+    if e.0.starts_with(integrate::NO_MEMORY) {
+        return PyMemoryError::new_err(e.0);
     }
     if !e.0.starts_with("diffsol:") {
         return py_err(e);
@@ -1091,10 +1092,11 @@ impl Integrator {
             return Ok(run);
         }
         let events = integrate::Events::default();
-        let run = {
+        let mut run = {
             let mut it = self.held().map_err(busy)?;
             it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
         };
+        (run.t, run.y) = (fitted(run.t), fitted(run.y)); // kept, so no spare
         Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
