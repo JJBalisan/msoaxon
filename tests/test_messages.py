@@ -15,6 +15,7 @@ import sys
 import textwrap
 import traceback
 import typing
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 import pytest
@@ -684,6 +685,16 @@ def test_a_refused_import_in_a_worker_is_reported_once_per_worker(
     if method == "fork":
         assert "START forkserver" in done.stdout
     assert done.stderr.count(MESSAGE) == 1, done.stderr
+
+
+def _die(_task):
+    os._exit(3)
+
+
+def test_a_worker_that_dies_later_is_not_blamed_on_the_script():
+    with pytest.raises(BrokenProcessPool) as error:
+        _parallel.map_tasks(_die, [1, 2], workers=2)
+    assert "could start" not in str(error.value)
 
 
 def test_the_preload_is_msoaxon_modules_that_import_cleanly():

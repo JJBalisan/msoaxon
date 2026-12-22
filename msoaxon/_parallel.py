@@ -10,6 +10,7 @@ import threading
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
+from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
 from msoaxon import _checks, _common
@@ -103,6 +104,7 @@ def warning_filters() -> list[tuple[Any, ...]]:
 def worker_init(
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
+    started: Any = None,
 ) -> None:
     """Gives a new pool worker this process's module state.
 
@@ -120,6 +122,7 @@ def worker_init(
         stop_when_settled: The parent's _dispatch.STOP_WHEN_SETTLED.
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
+        started: A semaphore to raise when the worker is ready (_map).
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
@@ -133,7 +136,18 @@ def worker_init(
             module.pattern if module else "",
             lineno,
         )
+    if started is not None:
+        started.release()
 
+
+# the error when no worker of a pool got as far as worker_init()
+_NO_WORKER = (
+    "no worker process could start. Each one loads your script again, and "
+    "stopped there. Put the script's code, all but the imports, under "
+    '`if __name__ == "__main__":` (docs/quickstart.md, "Many runs at once", '
+    "shows how), or pass workers=1. If it is there already, the workers' own "
+    "error above says why they stopped"
+)
 
 # concurrent.futures refuses more on Windows, which cannot wait for more
 # processes at once
@@ -180,15 +194,20 @@ def process_pool(
         max_workers = _cpus()
     if sys.platform == "win32":
         max_workers = min(max_workers, _MOST_ON_WINDOWS)
-    return futures.ProcessPoolExecutor(
+    context = pool_context()
+    started = context.Semaphore(0)
+    pool = futures.ProcessPoolExecutor(
         max_workers=max_workers,
-        mp_context=pool_context(),
+        mp_context=context,
         initializer=worker_init,
         initargs=(
             _dispatch.STOP_WHEN_SETTLED,
             warning_filters(),
+            started,
         ),
     )
+    pool._msoaxon_started = started  # type: ignore[attr-defined]  # for _map
+    return pool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -267,7 +286,13 @@ def _map(
         frame.f_lineno,
         own,
     )
-    done = list(pool.map(call, tasks, chunksize=chunksize))
+    try:
+        done = list(pool.map(call, tasks, chunksize=chunksize))
+    except BrokenProcessPool as e:
+        started = getattr(pool, "_msoaxon_started", None)
+        if started is None or started.acquire(block=False):
+            raise  # not our pool, or a worker was ready and died later
+        raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
     for _, noted in done:
         due += [w for w in noted if w not in due]
