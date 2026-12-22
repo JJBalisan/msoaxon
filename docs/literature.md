@@ -127,7 +127,9 @@ with their literal reference input and `TwoCpt.m`'s cell.
   Two(params=...))`, searched from 1 to 1e4 nS to 1e-4), so every point's
   pair threshold is the reference input; the row reports g_Na^ref and the 3%
   window at it, with the 30 mV spike-height check above;
-- the 45-compartment model is placed by its window alone (201.1 µs).
+- the 45-compartment model is placed by its window alone: 201.1 µs, searched
+  to 1e-6 (the tables elsewhere print 201.2 µs, searched to 1e-4; the last
+  digit of a window depends on the search tolerance).
 
 Grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
 (provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
