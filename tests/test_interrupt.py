@@ -384,6 +384,44 @@ def test_an_integrator_cannot_be_its_own_quiet_run():
     """)
 
 
+def test_two_calls_cannot_wait_for_each_others_integrators():
+    # each held its own while it waited for the other's, for ever
+    in_its_own_process("""
+        def trials(it, quiet):
+            column = ([3.0], [0], [1.0], [0.2], [0.2], [1.0], [0.0])
+            return it.event_trials(
+                quiet, b"k", Y0, 5.0, *TOLS, (1, 20.0), False, [column]
+            )
+
+        def pairs(it, quiet):
+            return it.pair_trials(
+                Y0, 5.0, *TOLS, (1, 20.0), False, (0.2, 0.3),
+                [(1.0, 2.0, 2.0)], quiet,
+            )
+
+        def refused(call, *its):
+            try:
+                call(*its)
+            except ValueError as e:
+                return str(e)
+
+        for call, stim in ((trials, "Events"), (pairs, "EPSGpair")):
+            a, b = integrator(stim), integrator(stim)
+            none, other = integrator("none"), integrator("none")
+            assert "run without a stimulus" in refused(call, a, b)
+            assert "run with a stimulus" in refused(call, none, other)
+            assert refused(call, a, none) is None
+            # before any lock: a busy one is refused at once, not waited for
+            runs = threading.Thread(
+                target=lambda: b.run_segments(Y0, [0.0, 5000.0], *TOLS)
+            )
+            runs.start()
+            assert "run without a stimulus" in refused(call, a, b)
+            assert runs.is_alive()
+            runs.join()
+    """)
+
+
 def test_waiting_for_a_running_integrator_does_not_lock_up():
     # the run needs the GIL to ask for signals, so whoever waits for the run
     # must not hold it

@@ -287,6 +287,8 @@ fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::
 #[pyclass(frozen, module = "msoaxon_core")]
 struct MultiRhs {
     inner: core::MultiRhs,
+    /// Whether it has no stimulus (`Integrator::quiet`).
+    quiet: bool,
 }
 
 #[pymethods]
@@ -389,6 +391,7 @@ impl MultiRhs {
             events,
         };
         Ok(MultiRhs {
+            quiet: stim_type == "none",
             inner: core::MultiRhs::new(params, &spec)
                 .map_err(py_err)?
                 .with_two_gate_h(two_gate_h.map(two_gate))
@@ -421,6 +424,7 @@ impl MultiRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
+            quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Multi(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
@@ -434,6 +438,8 @@ impl MultiRhs {
 #[pyclass(frozen, module = "msoaxon_core")]
 struct TwoCptRhs {
     inner: two::TwoCptRhs,
+    /// Whether it has no stimulus (`Integrator::quiet`).
+    quiet: bool,
 }
 
 #[pymethods]
@@ -498,6 +504,7 @@ impl TwoCptRhs {
             events,
         };
         Ok(TwoCptRhs {
+            quiet: stim_type == "none",
             inner: two::TwoCptRhs::new(
                 two::TwoParams::from_map(&params).map_err(py_err)?,
                 core::Gating::from_map(&gating).map_err(py_err)?,
@@ -523,6 +530,7 @@ impl TwoCptRhs {
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
+            quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Two(
                 integrate::Integrator::new(self.inner.clone())
                     .map_err(py_err)?
@@ -760,6 +768,8 @@ struct Integrator {
     /// The number of voltages, the first states: the events' columns are
     /// among them. Held here so that checking them waits for no run.
     nv: usize,
+    /// Whether its run has no stimulus (stim_type "none"), for `check_quiet`.
+    quiet: bool,
 }
 
 #[pymethods]
@@ -950,9 +960,7 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
-        if std::ptr::eq(quiet, self) {
-            return Err(PyValueError::new_err("quiet must be another integrator"));
-        }
+        self.check_quiet(quiet)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let mut q = quiet.held()?;
@@ -1023,9 +1031,7 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let (n, tols) = (y0.len(), (rtol, atol, max_step));
-        if std::ptr::eq(quiet.get(), self) {
-            return Err(PyValueError::new_err("quiet must be another integrator"));
-        }
+        self.check_quiet(quiet.get())?;
         let hits = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let prefix = |b| {
@@ -1067,6 +1073,23 @@ impl Integrator {
 }
 
 impl Integrator {
+    /// Refuses trials whose prefixes `quiet` cannot run, before either is
+    /// locked. The trials hold `self` while they wait for `quiet`, so two
+    /// calls with the roles swapped would wait for each other for ever: only
+    /// a run without a stimulus is ever waited for so, and it has no trials.
+    fn check_quiet(&self, quiet: &Integrator) -> PyResult<()> {
+        let problem = if std::ptr::eq(quiet, self) {
+            "quiet must be another integrator"
+        } else if !quiet.quiet {
+            "quiet must be the integrator of a run without a stimulus (\"none\")"
+        } else if self.quiet {
+            "trials need the integrator of a run with a stimulus, not of \"none\""
+        } else {
+            return Ok(());
+        };
+        Err(PyValueError::new_err(problem))
+    }
+
     /// The integrator, once no other thread is using it. A handler does not
     /// wait: that thread may itself be waiting for the interrupted run's.
     fn held(&self) -> Result<Held<'_, AnyIntegrator>, Busy> {
