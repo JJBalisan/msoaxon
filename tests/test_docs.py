@@ -193,11 +193,6 @@ def pointing_at_deprecated_names(api):
     return found
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#323: the new names' docstrings still send the reader to the old "
-    "functions for arguments and errors; the texts move when the old names go",
-)
 def test_no_public_docstring_points_at_a_deprecated_name(api):
     found = pointing_at_deprecated_names(api)
     assert not found, "\n".join(f"{where} -> {old}" for where, old in found)
