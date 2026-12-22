@@ -14,7 +14,16 @@ import inspect
 import numpy as np
 import pytest
 
-from msoaxon import initiation, measure, models, somatic, synaptic
+from msoaxon import (
+    _dispatch,
+    coincidence,
+    initiation,
+    measure,
+    models,
+    multi,
+    somatic,
+    synaptic,
+)
 
 T = np.linspace(0.0, 1.0, 5)
 X = np.zeros((5, 3))
@@ -91,8 +100,15 @@ def cell(name, **kw):
     return base._replace(kw={**base.kw, **kw})
 
 
-@pytest.mark.parametrize("name", CALLS)
-@pytest.mark.parametrize("key", KEYS)
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        (name, key)
+        for name in CALLS
+        for key in KEYS
+        if key == "mode" or key in TWICE[name]
+    ],
+)
 def test_a_keyword_given_twice_is_the_old_errors(name, key, monkeypatch):
     monkeypatch.delenv("MSOAXON_MODE", raising=False)
     f = CALLS[name]
@@ -100,7 +116,7 @@ def test_a_keyword_given_twice_is_the_old_errors(name, key, monkeypatch):
     if key == "mode":
         with pytest.raises(TypeError, match="mode='exact'"):
             f(c)
-    elif key in TWICE[name]:
+    else:
         with pytest.raises(TypeError, match="multiple values"):
             f(c)
 
@@ -203,7 +219,7 @@ OPTIONS = {
     "train_resistance": ("max_step", "stop_on_spike"),
     "initiation_fractions": ("max_step", "stop_on_spike"),
 }
-VALUES = {"max_step": 0.05, "stop_on_spike": 10.0}
+VALUES = {"max_step": 0.05, "stop_on_spike": 7.5}
 
 
 @pytest.mark.parametrize("name", OPTIONS)
@@ -267,3 +283,64 @@ def test_an_option_is_the_cells_run_keyword_to_the_bit():
     default = measure.passive_response(two, n_grid=2001)
     assert measure.passive_response(two, n_grid=2001, max_step=None) == default
     assert measure.passive_response(two, n_grid=2001, max_step=0.05) != default
+
+
+class ReachedError(Exception):
+    """Raised by a spy once it has seen what a function hands the run."""
+
+
+# what each function calls with the cell's run keywords (or, for the
+# initiation fractions, mso_axon's keywords) once its arguments are checked
+CALLS_WITH_OPTION = {
+    "step_fires": lambda **o: somatic.step_fires(TWO_CELL, 3000.0, **o),
+    "step_response": lambda **o: somatic.step_response(TWO_CELL, 3000.0, **o),
+    "rheobase_current": lambda **o: somatic.rheobase_current(TWO_CELL, **o),
+    "ap_amplitude": lambda **o: somatic.ap_amplitude(TWO_CELL, 6000.0, **o),
+    "passive_response": lambda **o: measure.passive_response(TWO_CELL, **o),
+    "train_resistance": lambda **o: measure.train_resistance(TWO_CELL, **o),
+    "initiation_fractions": lambda **o: initiation.initiation_fractions(
+        MULTI_CELL, **o
+    ),
+}
+TWO_CELL = CELLS["step_fires"]
+MULTI_CELL = CELLS["initiation_fractions"]
+
+
+@pytest.mark.parametrize(
+    ("name", "option"),
+    [(n, o) for n, os_ in OPTIONS.items() for o in os_],
+)
+def test_each_option_reaches_the_run(name, option, monkeypatch):
+    seen = []
+
+    def spy_cell(fn):
+        def spy(cell, *args, **kwargs):
+            seen.append(dict(cell.kw))
+            raise ReachedError(fn)
+
+        return spy
+
+    for fn in ("_run", "spikes", "response", "search"):
+        monkeypatch.setattr(_dispatch, fn, spy_cell(fn))
+
+    def mso_axon(*args, **kwargs):
+        seen.append(kwargs)
+        raise ReachedError("mso_axon")
+
+    monkeypatch.setattr(multi, "mso_axon", mso_axon)
+    resolve = coincidence.resolve_criterion
+
+    def resolve_criterion(*args, **kwargs):
+        seen.append(dict(kwargs.get("model_kw") or {}))
+        return resolve(*args, **kwargs)
+
+    monkeypatch.setattr(coincidence, "resolve_criterion", resolve_criterion)
+    value = VALUES[option]
+    with pytest.raises(ReachedError):
+        CALLS_WITH_OPTION[name](**{option: value})
+    assert any(kw.get(option) == value for kw in seen)
+    # and None leaves the run as it was without the keyword
+    seen.clear()
+    with pytest.raises(ReachedError):
+        CALLS_WITH_OPTION[name](**{option: None})
+    assert not any(kw.get(option) == value for kw in seen)
