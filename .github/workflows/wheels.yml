@@ -131,9 +131,9 @@ jobs:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
           SCRIPT: |
-            from msoaxon import _fast, coincidence
+            from msoaxon import Multi, _fast, coincidence
             assert _fast.available(), "msoaxon_core did not import"
-            g = coincidence.threshold("multi", 0.1)
+            g = coincidence.coincident_threshold(Multi(), 0.1)
             assert abs(g - 49.43) < 0.01, g
             print(f"threshold(delay 0.1) {g}")
       - name: msoaxon's wheel, from its source package

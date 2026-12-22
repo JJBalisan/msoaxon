@@ -274,9 +274,9 @@ jobs:
           echo "${{ matrix.os }}, Python ${{ matrix.python }}: $(cat smoke.txt)" >> "$GITHUB_STEP_SUMMARY"
         env:
           SCRIPT: |
-            from msoaxon import _fast, coincidence
+            from msoaxon import Multi, _fast, coincidence
             assert _fast.available()
-            th = coincidence.threshold("multi", 0.1)
+            th = coincidence.coincident_threshold(Multi(), 0.1)
             print(f"threshold(delay 0.1) {th}")
       # coverage on Linux's 3.14 only: its sys.monitoring makes it cheap, and
       # before it the suite takes far longer with coverage on (#230). The 95%
