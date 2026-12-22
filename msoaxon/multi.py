@@ -457,6 +457,13 @@ class Membrane(_Bundle):
     g_m: np.ndarray | None = None
     fits: C.GateFits = C.GATE_FITS
     settings: tuple[tuple[str, Any], ...] = ()
+    # (V_NA, V_K, V_H) that a rebalanced membrane() took from this module,
+    # () for one that is not (its leak is v0), None for the h
+    # reversal that it was given: its leak and rest are for these. A field,
+    # so that replace(), copy, deepcopy and pickle keep it (check_built_now).
+    reversals: tuple[float | None, ...] = dataclasses.field(
+        default=(), compare=False, repr=False
+    )
 
     @property
     def blocks(self) -> int:
@@ -1624,7 +1631,7 @@ def membrane(
             ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
         )._replace(
             two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate),
-            e_h=C.h_reversal(ih_reversal),
+            e_h=C.h_reversal(ih_reversal, V_K, V_NA),
             ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
@@ -1652,7 +1659,7 @@ def membrane(
         y0_gates = gates
     if klt_to_leak:
         d, vlk = _klt_to_leak(klt_to_leak, d, vlk, float(v0), v_rest)
-    mem = Membrane(
+    return Membrane(
         v0=float(v0),
         morph=morph,
         **d._asdict(),
@@ -1667,11 +1674,13 @@ def membrane(
         ih_rate=ih_rate,
         fits=fits,
         settings=_settings(given),
+        # the h reversal that was given does not follow V_H
+        reversals=(
+            (V_NA, V_K, V_H if fits.e_h is None else None)
+            if rebalance_rest or klt_to_leak
+            else ()
+        ),
     )
-    # its leak and its rest are for these; an attribute, not a field, so that
-    # replace() and the exporters do not know it (check_built_now)
-    object.__setattr__(mem, "_reversals", (V_NA, V_K, V_H))
-    return mem
 
 
 def check_built_now(mem: Membrane) -> None:
@@ -1679,12 +1688,14 @@ def check_built_now(mem: Membrane) -> None:
 
     A membrane holds its leak reversals and its rest, which are for the
     reversal potentials of that day: under others it is not at rest, and a
-    run would drift (the review of #410). Build it again. One made by hand,
-    or by dataclasses.replace of one, is not checked: it has no record.
+    run would drift (the review of #410). Build it again. One made by hand
+    has no record and is not checked; a copy of one from membrane() keeps it.
+    Only those that membrane() took from this module count: an h reversal it
+    was given does not follow V_H.
     """
     now = (V_NA, V_K, V_H)
-    built = getattr(mem, "_reversals", ())
-    if built and built != now:
+    built = mem.reversals
+    if any(b is not None and b != n for b, n in zip(built, now, strict=False)):
         raise ValueError(
             f"this membrane was built with V_NA, V_K, V_H = {built}, "
             f"and they are {now} now: its rest is not the model's rest. "

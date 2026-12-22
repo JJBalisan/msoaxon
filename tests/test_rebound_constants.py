@@ -10,10 +10,14 @@ every constant of constants, multi, two, _fast and synaptic, not a list of
 those someone thought of.
 """
 
+import concurrent.futures as cf
+import copy
 import dataclasses
 import hashlib
 import json
+import os
 import pathlib
+import pickle  # noqa: S403
 import re
 import sys
 
@@ -523,3 +527,95 @@ def test_a_supported_constant_equals_the_constant_set_in_the_source(
     rebound = probed(repo, tests, full, value)
     assert rebound == truth
     assert truth != probed(repo, tests, "-", 0.0), "it changes nothing"
+
+
+# --- review of #419: threads, copies, ih_reversal
+
+
+def test_a_thread_executor_leaves_the_callers_constants_alone(monkeypatch):
+
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_NA", 74.0)
+    cell = msoaxon.Multi(membrane={"rebalance_rest": True})
+    seen = []
+
+    def read(c):
+        seen.append(multi.V_NA)
+        return somatic.rheobase_current(c)
+
+    with cf.ThreadPoolExecutor(1) as pool:
+        rows = msoaxon.batch(read, [cell], executor=pool)
+    assert multi.V_NA == 74.0  # old: the worker's clean-up put back 69
+    assert seen == [74.0]
+    assert rows[0]["value"] == pytest.approx(
+        somatic.rheobase_current(cell), rel=1e-12
+    )
+
+
+def test_threads_and_nested_calls_do_not_touch_the_constants(monkeypatch):
+
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_NA", 74.0)
+    wanted = _watch.delta()
+    here = os.getpid()
+    levels = []
+
+    def inner():
+        with _parallel._under(wanted, here):  # a nested call, same process
+            levels.append(multi.V_NA)
+
+    def task():
+        with _parallel._under(wanted, here):
+            inner()
+            levels.append(multi.V_NA)
+
+    with cf.ThreadPoolExecutor(4) as pool:
+        for f in [pool.submit(task) for _ in range(8)]:
+            f.result()
+    assert set(levels) == {74.0}
+    assert multi.V_NA == 74.0
+
+
+def test_a_copy_of_a_membrane_keeps_what_it_was_built_for(monkeypatch):
+
+    mem = multi.membrane(-68.0, rebalance_rest=True)
+    args = ("step", 5.0, 8.0, 1500.0, 3, "active-full", 12.0, -68.0, 1)
+    copies = {
+        "replace": dataclasses.replace(mem),
+        "replace with a change": dataclasses.replace(mem, v0=-68.0),
+        "copy": copy.copy(mem),
+        "deepcopy": copy.deepcopy(mem),
+        "pickle": pickle.loads(pickle.dumps(mem)),  # noqa: S301,
+    }
+    for name, one in copies.items():
+        assert one.reversals == mem.reversals, name
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_K", -85.0)
+    for name, one in copies.items():
+        with pytest.raises(ValueError, match="built with V_NA"):
+            multi.mso_axon(*args, mem=one)
+        assert name  # old: replace() lost the record and it ran off its rest
+
+
+def test_ih_reversal_is_between_the_reversals_of_now(monkeypatch):
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_K", -80.0)
+    with pytest.raises(ValueError, match=r"between E_K \(-80 mV\)"):
+        multi.membrane(-68.0, ih_reversal=-85.0)
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_K", -90.0)
+        monkeypatch.setattr(multi, "V_NA", 74.0)
+    multi.membrane(-68.0, ih_reversal=70.0)  # old: refused
+    with pytest.raises(ValueError, match="ih_reversal"):
+        multi.membrane(-68.0, ih_reversal=75.0)
+
+
+def test_a_membrane_with_its_own_h_reversal_does_not_follow_v_h(monkeypatch):
+    own = multi.membrane(-68.0, rebalance_rest=True, ih_reversal=-40.0)
+    follows = multi.membrane(-68.0, rebalance_rest=True)
+    args = ("step", 5.0, 8.0, 1500.0, 3, "active-full", 12.0, -68.0, 1)
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_H", -32.0)
+    multi.mso_axon(*args, mem=own)  # old: refused, though nothing in it moves
+    with pytest.raises(ValueError, match="built with V_NA"):
+        multi.mso_axon(*args, mem=follows)
