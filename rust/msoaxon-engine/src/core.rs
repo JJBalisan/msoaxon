@@ -22,7 +22,9 @@
 //! `constants.py` reaches it. What stays here is structure: the exponents
 //! (`m**4`), the `1.0`s and the unit conversions.
 
-use crate::consts::{EPSG_NEAR, EPSG_T_FLOOR, ONSET_STEP, RAMP_RISE, SINE_STEPS};
+use crate::consts::{
+    EPSG_NEAR, EPSG_T_FLOOR, ONSET_DECAY, ONSET_LEAST, ONSET_STEP, RAMP_RISE, SINE_STEPS,
+};
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -358,7 +360,9 @@ impl StepBound {
 
     /// With an EPSG waveform `w` starting at `onset`: where that is the
     /// segment's start `t0` (to rounding) or inside it, the first step ends
-    /// at most ONSET_STEP of the way from the onset to the peak.
+    /// at most ONSET_STEP of the way from the onset to the peak, or
+    /// ONSET_DECAY of the decay after the onset where that is longer (never
+    /// under ONSET_LEAST).
     pub fn onset(self, onset: f64, w: &Epsg, t0: f64, t1: f64) -> Self {
         let near = 8.0 * f64::EPSILON * (t0.abs() + 1.0);
         if !(t0 - near <= onset && onset < t1) {
@@ -370,7 +374,8 @@ impl StepBound {
         } else {
             r * d / (d - r) * (d / r).ln()
         };
-        let first = (onset - t0).max(0.0) + ONSET_STEP * peak;
+        let step = (ONSET_STEP * peak).max(ONSET_DECAY * d).max(ONSET_LEAST);
+        let first = (onset - t0).max(0.0) + step;
         if first > 0.0 && first < self.first {
             StepBound { first, ..self }
         } else {
@@ -1686,6 +1691,11 @@ pub(crate) mod tests {
         // equal time constants: the peak is at tau
         let same = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 0.3, 0.3)), 5.0, 6.0);
         assert!((same.first - ONSET_STEP * 0.3).abs() < 1e-15);
+        // a rise no step can follow: a little of the decay, or the least
+        let steep = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 0.018, 1e-15)), 5.0, 6.0);
+        assert!((steep.first - ONSET_DECAY * 0.018).abs() < 1e-15);
+        let blip = StepBound::NONE.onset(5.0, &Epsg::from((1.0, 1e-12, 1e-15)), 5.0, 6.0);
+        assert_eq!(blip.first, ONSET_LEAST);
         // 800 Hz: 1.25 ms over SINE_STEPS while on, nothing off
         let tpf = 2.0 * std::f64::consts::PI * 800.0;
         let on = StepBound::NONE.sine(5.0, 7.0, tpf, 6.0, 8.0);

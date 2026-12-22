@@ -267,27 +267,24 @@ def smallest_crossing(
 ) -> float:
     """Does smallest_firing with the bisection replaced by prediction.
 
-    Starts at `guess` like smallest_firing, but finds the bracket by
-    prediction (see crossing) rather than by doubling up or halving
-    towards zero: while everything spikes it steps down (`descent` first,
-    1.25x by default since EPSG thresholds usually sit just below the
-    guess, then 2x per step), while nothing does it steps up (to the
-    prediction, at most 2x per step). A step past `ceiling` tries the
-    ceiling itself, and only if that does not spike gives up with inf
-    (#299); a `guess` above the ceiling starts at the ceiling. Where
-    nothing fires from the guess up to the ceiling, it halves the guess
-    BELOW_STEPS times and, from the lowest value that fires, comes down
-    to one that does not, then closes that bracket (deep review B3):
-    a cell whose steps stop firing above some amplitude, or an EPSG pair
-    whose spike shrinks again, can fire only below the guess. Only a
-    search that gave inf before runs more. The search assumes otherwise
-    that more input keeps firing: where only a range between two values
-    tried fires, it gives that range's edge, another range's, or inf. It
-    keeps
-    the same guarantee as smallest_firing; the value differs from
-    smallest_firing's within the tolerance. Like smallest_firing, it
-    tests zero once if `guess` spikes; that run is not used for
-    prediction.
+    Starts at `guess` like smallest_firing, but finds the bracket by prediction
+    (see crossing) rather than by doubling up or halving towards zero: while
+    everything spikes it steps down (`descent` first, 1.25x by default since
+    EPSG thresholds usually sit just below the guess, then 2x per step), while
+    nothing does it steps up (to the prediction, at most 2x per step). A step
+    past `ceiling` tries the ceiling itself, and only if that does not spike
+    gives up with inf (#299); a `guess` above the ceiling starts at the
+    ceiling. Where nothing fires from the guess up to the ceiling, it halves
+    the guess BELOW_STEPS times and, from the lowest value that fires, comes
+    down to one that does not, then closes that bracket (deep review B3): a
+    cell whose steps stop firing above some amplitude, or an EPSG pair whose
+    spike shrinks again, can fire only below the guess. Only a search that
+    finds nothing from its guess up makes these runs. The search assumes
+    otherwise that more input keeps firing: where only a range between two
+    values tried fires, it gives that range's edge, another range's, or inf. It
+    keeps the same guarantee as smallest_firing; the value differs from
+    smallest_firing's within the tolerance. Like smallest_firing, it tests zero
+    once if `guess` spikes; that run is not used for prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).

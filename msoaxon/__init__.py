@@ -2,8 +2,8 @@
 
 The models live in msoaxon.multi and msoaxon.two. The analysis functions take
 one as a cell, Multi() (45 compartments) or Two(), as their first argument:
-msoaxon.measure.passive_response(msoaxon.Two(v0=-60.0)). The package
-re-exports their entry points, mso_axon and two_cpt,
+measure.passive_response(Two(v0=-60.0)), after "from msoaxon import Two,
+measure". The package re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,

@@ -43,17 +43,19 @@ def with_switches(
     """Returns a saved run with samples at the stimulus' start and stop too.
 
     The input current is recomputed at the samples, which the JSON holds
-    thinned and rounded: a short pulse could fall between two of them. The
-    states between samples are on a line.
+    thinned and rounded: a short pulse could fall between two of them, or
+    after the last, whose time a file of 1.14.0 rounds to 6 digits (the run
+    ends at tEnd). The states between samples are on a line.
     """
-    ends = np.clip([graph["start"], graph["stop"]], t[0], t[-1])
+    last = max(t[-1], graph["tEnd"])
+    ends = np.clip([graph["start"], graph["stop"]], t[0], last)
     grid = np.r_[
         t,
         np.linspace(*ends, 50),
         np.nextafter(ends, -np.inf),
         np.nextafter(ends, np.inf),
     ]
-    grid = np.unique(grid[(grid >= t[0]) & (grid <= t[-1])])
+    grid = np.unique(grid[(grid >= t[0]) & (grid <= last)])
     return grid, np.column_stack([np.interp(grid, t, v) for v in x.T])
 
 

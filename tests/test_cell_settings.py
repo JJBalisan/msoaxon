@@ -206,4 +206,6 @@ def test_a_text_or_number_class_is_kept_as_the_value_it_holds():
     kept = Two(params={"klt_to_leak": Mode.CHORD})
     assert kept == Two(params={"klt_to_leak": "chord"})
     assert type(dict(kept.params)["klt_to_leak"]) is str
-    assert Two(v0=Odd(-68.0)) == Two(v0=-68.0)
+    odd = Two(params={"gNa2": Odd(100.0)})
+    assert odd == Two(params={"gNa2": 100.0})
+    assert type(dict(odd.params)["gNa2"]) is float
