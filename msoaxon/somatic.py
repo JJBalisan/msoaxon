@@ -228,7 +228,7 @@ def rheobase_current(
         events, the scale of the list (inf above 1e6).
 
     Raises:
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
+        ValueError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
     cell = models._enter(

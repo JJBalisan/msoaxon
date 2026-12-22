@@ -1501,7 +1501,7 @@ def coincident_threshold(
             a pair of EPSGs, input_node2
             is given without stim "EPSGbilateral" or where events replace
             it, or events is a plain tuple and delay is not 0.
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
+        ValueError: If the cell fires with no input.
     """
     return _threshold(
         models._enter(
@@ -1907,7 +1907,7 @@ def axon_spike_height(
         The peak axon - soma [mV].
 
     Raises:
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
+        ValueError: If the cell fires with no input.
         ValueError: If no EPSG pair up to coincident_threshold()'s ceiling
             spikes, so there is no spike to measure, or if input_node2 is given
             without stim "EPSGbilateral".
@@ -1949,7 +1949,7 @@ def spike_criterion(
         spike height.
 
     Raises:
-        _bisect.FiresWithoutInputError: See axon_spike_height().
+        ValueError: If the cell fires with no input (see axon_spike_height()).
         ValueError: If a float criterion is not > 0 (the searches
             predict from log(peak / criterion)), or input_node2 is given
             without stim "EPSGbilateral"; see also axon_spike_height().
