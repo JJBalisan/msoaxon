@@ -174,9 +174,14 @@ than the spike.
   the two differ, current flows along the axon at rest, so `membrane` finds
   the steady state with a root solver (the soma's leak reversal holds it at
   `v0` exactly) and the run starts there. It also linearises the model at that
-  rest and issues `multi.UnstableRestWarning` when the leading eigenvalue has
-  a positive real part, naming the compartments the growing mode lives in. A
-  `Multi` with such a membrane warns each time a function uses it.
+  rest with every channel active (`active-full`) and issues
+  `multi.UnstableRestWarning` when the leading eigenvalue has a positive real
+  part, so that a small disturbance can grow, naming the compartments the
+  growing mode lives in. A `Multi` with a rebalanced membrane is judged again
+  with its own `model_type`'s channels, the other gates held at rest, and warns
+  each time a function uses it if that rest is unstable: a passive run can be
+  stable where the full model is not, and a sodium-only run unstable where it
+  is stable.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
   A `Multi` whose v0 is not −68 mV and whose membrane has no
   `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it

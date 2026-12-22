@@ -383,7 +383,7 @@ def test_a_cached_verdict_still_warns_every_time():
         with pytest.warns(multi.UnstableRestWarning, match="node"):
             multi.membrane(-58.0, rebalance_rest=True, axon_rest=-58.0)
     mem = multi.membrane(-58.0, rebalance_rest=True)
-    key = multi.AXON_REST, multi._contents(mem), _watch.key()
+    key = multi.AXON_REST, multi._contents(mem), multi.ALL_GATES, _watch.key()
     assert multi._STABILITY[key] == (None,)
 
 
