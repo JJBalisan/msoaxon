@@ -122,7 +122,7 @@ def worker_init(
         stop_when_settled: The parent's _dispatch.STOP_WHEN_SETTLED.
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
-        started: A semaphore to raise when the worker is ready (_map).
+        started: A shared byte to set when the worker is ready (_map).
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
@@ -137,16 +137,16 @@ def worker_init(
             lineno,
         )
     if started is not None:
-        started.release()
+        started.value = 1
 
 
 # the error when no worker of a pool got as far as worker_init()
 _NO_WORKER = (
-    "no worker process could start. Each one loads your script again, and "
-    "stopped there. Put the script's code, all but the imports, under "
-    '`if __name__ == "__main__":` (docs/quickstart.md, "Many runs at once", '
-    "shows how), or pass workers=1. If it is there already, the workers' own "
-    "error above says why they stopped"
+    "no worker process could start; the errors above say why. If this script "
+    'has no `if __name__ == "__main__":` guard, that is the usual cause: each '
+    "worker loads the script again, so all its code but the imports must be "
+    'under that line (docs/quickstart.md, "Many runs at once", shows how). '
+    "workers=1 needs no worker process"
 )
 
 # concurrent.futures refuses more on Windows, which cannot wait for more
@@ -195,7 +195,7 @@ def process_pool(
     if sys.platform == "win32":
         max_workers = min(max_workers, _MOST_ON_WINDOWS)
     context = pool_context()
-    started = context.Semaphore(0)
+    started = context.RawValue("b", 0)  # stays 1 once a worker was ready
     pool = futures.ProcessPoolExecutor(
         max_workers=max_workers,
         mp_context=context,
@@ -288,10 +288,12 @@ def _map(
     )
     try:
         done = list(pool.map(call, tasks, chunksize=chunksize))
-    except BrokenProcessPool as e:
+    except (BrokenProcessPool, ConnectionError, EOFError) as e:
+        # the last two: Python 3.14's forkserver loads the script itself, and
+        # when it dies of that, the pool cannot reach it to start a worker
         started = getattr(pool, "_msoaxon_started", None)
-        if started is None or started.acquire(block=False):
-            raise  # not our pool, or a worker was ready and died later
+        if started is None or started.value:
+            raise  # not our pool, or a worker was ready: another cause
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
     for _, noted in done:

@@ -1,6 +1,7 @@
 """docs/quickstart and README's example run and print what the pages show."""
 
 import ast
+import multiprocessing
 import pathlib
 import re
 import subprocess
@@ -94,11 +95,14 @@ def test_the_example_with_many_runs_prints_what_the_page_shows(tmp_path):
 
 
 @pytest.mark.repository("docs/")
-def test_a_script_without_the_guard_is_told_so_at_the_end(tmp_path):
+@pytest.mark.parametrize("method", multiprocessing.get_all_start_methods())
+def test_a_script_without_the_guard_is_told_so(tmp_path, method):
     code = blocks("docs/quickstart.md", "python")[-1]
     code = code.replace('if __name__ == "__main__":\n    main()', "main()")
-    done = many_runs(tmp_path, code)
+    # forkserver's server loads the script itself on newer Pythons, and dies
+    choose = f"multiprocessing.set_start_method({method!r}, force=True)"
+    done = many_runs(tmp_path, f"import multiprocessing\n\n{choose}\n{code}")
     assert done.returncode == 1
-    last = done.stderr.splitlines()[-1]
-    assert "BrokenProcessPool: no worker process could start" in last
-    assert 'under `if __name__ == "__main__":`' in last
+    said = "BrokenProcessPool: no worker process could start"
+    assert done.stderr.count(said) == 1, done.stderr
+    assert 'has no `if __name__ == "__main__":` guard' in done.stderr
