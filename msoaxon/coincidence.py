@@ -1716,7 +1716,9 @@ def coincidence_window(
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
             reference is the lowest threshold over delay, th0 below), and
-            threshold0 may not be given.
+            threshold0 may not be given. So a call with events measures the
+            window about the delay with the lowest threshold, and one
+            without it about delay 0: the two can differ slightly.
         dt_inh: The onset of an IPSG relative to the pair's first EPSG
             [ms]; negative leads. Builds a synaptic.PairSource from
             epsg_tau, input_node and input_node2 with the IPSG of `inh`,
