@@ -126,8 +126,9 @@ below, after #77's table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
 101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
-measurements: the pre-pulse size (Franken 2015's pre-pulse EPSG is not in the
-notes this was built from, so four sizes are swept) and the ITD sweep's
+measurements: the pre-pulse size (Franken 2015 give their pre-pulse as the
+EPSP it makes, about 3 mV, not as a conductance, so four sizes are swept) and
+the ITD sweep's
 unitary conductance, `CASAREZ_G` = 1.1 nS (calibrated to this model so that
 the sweep is tuned; Casarez's own value is not in those notes).
 
@@ -154,8 +155,7 @@ the sweep is tuned; Casarez's own value is not in those notes).
    deviation 0.32 ms is 0.75 ms wide at half maximum.
 
 2. Pre-pulse: the EPSG-pair threshold rise [nS] after one EPSG of the given
-   peak at −1.0 / −0.75 / −0.5 ms (Franken 2015: +7.2 / +6.6 nS at 1.0 /
-   0.75 ms). Tolerance 1e-4.
+   peak at −1.0 / −0.75 / −0.5 ms, for each EPSG of the pair. Tolerance 1e-4.
 
    | model | pre-pulse [nS] (assumed) | threshold, none [nS] | −1.0 ms | −0.75 ms | −0.5 ms |
    |---|---|---|---|---|---|
@@ -168,10 +168,14 @@ the sweep is tuned; Casarez's own value is not in those notes).
    | 2-compartment | 20 | 47.76 | +10.1 | +9.9 | +4.3 |
    | 2-compartment | 37 | 47.76 | +18.5 | +20.3 | +9.3 |
 
-   The rise scales with the assumed pre-pulse; a 15 nS pre-pulse gives
-   Franken's +7.2 / +6.6 nS within 0.1–0.6 nS. That match is a choice of
-   pre-pulse, not a prediction. At every size the rise at −0.5 ms is less
-   than half that at −0.75 ms.
+   The rise scales with the assumed pre-pulse. At every size the rise at
+   −0.5 ms is less than half that at −0.75 ms. **This table is not
+   comparable with Franken 2015's +7.2 / +6.6 nS** (at 1.0 / 0.75 ms):
+   Franken varied one main EPSG after a pre-pulse of a ~3 mV EPSP, where the
+   table gives the rise of each EPSG of a pair (the two add, so one EPSG
+   would need twice the rise), and their threshold is the 50% point of a
+   spike probability, this one a deterministic threshold. A comparison in
+   Franken's protocol is not published here.
 
 3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
    the train (Khurana 2011: a rise of up to 60%).

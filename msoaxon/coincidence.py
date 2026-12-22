@@ -2640,9 +2640,11 @@ def prepulse_coincident_thresholds(
 ) -> PrepulseThresholds:
     """Finds the EPSG-pair threshold after a preceding EPSG.
 
-    Franken et al 2015: an EPSP at 1.00 / 0.75 ms before the test raises
-    the EPSG that fires the cell half the time by 7.2 / 6.6 nS, because
-    the pre-pulse activates Kv1. The pre-pulse is one EPSG of peak g_pre
+    Franken et al 2015: an EPSP of about 3 mV at 1.00 / 0.75 ms before the
+    test raises the single EPSG that fires the cell half the time by 7.2 /
+    6.6 nS, because the pre-pulse activates Kv1. This function measures a
+    related quantity, not that one: the deterministic threshold of each
+    EPSG of a pair. The pre-pulse is one EPSG of peak g_pre
     at each of pre_dts relative to the pair's first EPSG, with the pair's
     kinetics, at the pair's node; the search scales the pair only.
 
