@@ -12,6 +12,11 @@ where this page says otherwise ("Numbers that change", at the end). Compare
 the two with the same versions of numpy and scipy: another version of those can
 change the last few digits by itself.
 
+**If you ran 1.x without `msoaxon-fast`** (a plain `uv sync`; it then warned
+that it ran `mode="exact"`), all your numbers were exact-mode numbers, though
+your code never said so. They all change a little, as the first four rows of
+"Numbers that change" show: most in the fifth to seventh digit.
+
 **Read "Membranes" first.** One change there gives no error: code that passes
 `mem.morph` still runs, but on the plain cell, without the membrane's settings.
 
@@ -328,7 +333,8 @@ number:
   end between two points to the nearer one, up to 5 µs after `t_end`. Ends on
   the grid, which every published number uses, keep their table to the bit.
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
-  always differed from those a little.
+  always differed from those a little. 1.x ran exact mode by itself where
+  `msoaxon-fast` was not installed.
 - Settings given as `np.float32`, `np.float16` or a small integer type: a
   `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
   computed in double now, as a membrane's were. 1.x computed them in their own
