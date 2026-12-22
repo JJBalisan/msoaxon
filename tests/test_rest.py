@@ -34,9 +34,6 @@ from msoaxon import (
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 D = multi.with_dendrites()
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 
 
 def _uniform_vlk(v0, morph=multi.LUMPED, **knobs):
@@ -399,7 +396,6 @@ def _na_availability():
     return module
 
 
-@needs_ext
 def test_ripple_watches_every_compartment():
     script = _na_availability()
     with warnings.catch_warnings():
@@ -477,7 +473,6 @@ def _rest(kw):
     return x, mem.vlk, np.linalg.eigvals(J).real.max()
 
 
-@needs_ext
 @pytest.mark.parametrize("kw", RESTS, ids=str)
 def test_the_crates_rest_is_the_references(kw):
     x, vlk, lead = _rest_by_the_reference(kw)
@@ -492,7 +487,6 @@ def test_the_crates_rest_is_the_references(kw):
     _same(got_lead, lead, 1e-10)
 
 
-@needs_ext
 @pytest.mark.parametrize(
     "morph", [multi.LUMPED, D], ids=["lumped", "dendrites"]
 )
@@ -507,7 +501,6 @@ def test_the_crates_rest_jacobian_is_the_references(morph):
     _same(J, want, 1e-7)
 
 
-@needs_ext
 @pytest.mark.parametrize("v0", [-72.0, -68.0, -58.0])
 @pytest.mark.parametrize(
     "kw",

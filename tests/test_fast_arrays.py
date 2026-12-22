@@ -14,10 +14,7 @@ import pytest
 
 from msoaxon import _common, _fast, _parallel, multi, synaptic, two
 
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-pytestmark = [needs_ext, pytest.mark.usefixtures("fresh_quiet_cache")]
+pytestmark = [pytest.mark.usefixtures("fresh_quiet_cache")]
 
 TOLS = (1e-6, 1e-6, np.inf)  # rtol, atol, max_step
 EDGES = [0.0, 5.0, 5.1, 8.0]

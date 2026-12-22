@@ -17,7 +17,6 @@ from msoaxon import (
     Event,
     SynParams,
     _common,
-    _fast,
     _solve,
     multi,
     synaptic,
@@ -253,9 +252,6 @@ def test_runs_share_the_quiet_prefix_and_the_settled_stop_works(
     assert _solve.quiet_cache_len() == 1
 
 
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 # the golden traces' tolerance (tests/test_golden.py), rtol and atol [mV]
 TOLERANCE = {"rtol": 1e-4, "atol": 5e-3}
 # every state at the end: 1.6e-6 mV and 2e-8 of a gate apart at most

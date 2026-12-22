@@ -30,9 +30,6 @@ from msoaxon import (
 )
 from msoaxon.models import Multi, Two
 
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-core extension"
-)
 FAST = C.HTau(5e3, 3.0, -60.0, 1.5, 40.0, -50.0, 20.0)
 SLOW = C.HTau(4e5, 20.0, -59.0, 2.0, 0.5, 40.0, 15.0)
 PAIR = C.TwoGateH(0.7, FAST, SLOW)
@@ -190,7 +187,6 @@ def test_twos_slow_gates_come_last(extra):
             np.testing.assert_allclose(rate, want, rtol=1e-13)
 
 
-@needs_ext
 @pytest.mark.parametrize("model_type", ["active-full", "active-KLT"])
 @pytest.mark.parametrize("extra", ["", "M", "dendrites", "30 C, slowed"])
 def test_multis_rates_are_the_references(extra, model_type):
@@ -215,7 +211,6 @@ def test_multis_rates_are_the_references(extra, model_type):
         np.testing.assert_allclose(rust(t, x), want, rtol=1e-11, atol=1e-13)
 
 
-@needs_ext
 @pytest.mark.parametrize("extra", sorted(TWO))
 def test_twos_rates_are_the_references(extra):
     P = two.get_params(-58.0, 3, 1, "active-full", **H, **TWO[extra])
@@ -266,7 +261,6 @@ def run(name, stim, *, by_reference=False, **kw):
     return go(Multi(-60.0, morph=morph, membrane=knobs), *args, syn=syn)
 
 
-@needs_ext
 @pytest.mark.parametrize("stim", ["EPSGpair", "Events", "step"])
 @pytest.mark.parametrize("name", sorted(RUNS))
 def test_a_run_matches_the_reference(name, stim):
@@ -310,7 +304,6 @@ def test_cells_that_differ_in_one_number_share_no_cache(fresh_quiet_cache):
         np.testing.assert_array_equal(got[1], want[1])
 
 
-@needs_ext
 def test_thresholds_take_the_setting_in_both_cells():
     for cell in (
         Multi(membrane={**H, "rebalance_rest": True}),
@@ -406,14 +399,11 @@ def test_tau_keeps_its_digits_in_the_whole_accepted_range():
         taken += 1
         # nor is there a pole between two whole mV
         assert 1e-9 / math.e <= want.min() and want.max() <= 1e12 * math.e
-        if _fast.available():
-            cell = dataclasses.replace(
-                mem, fits=mem.fits._replace(two_gate=pair)
-            )
-            x = np.r_[V, np.full((mem.blocks - 1) * 45, 0.25)]
-            got = _fast._build(*stim, cell, cell.morph)(0.0, x)[6 * 45 : 7 * 45]
-            rate = (C.ainf(V, 62.0, 1 / 7.0) - 0.25) / want
-            np.testing.assert_allclose(got, rate, rtol=1e-11)
+        cell = dataclasses.replace(mem, fits=mem.fits._replace(two_gate=pair))
+        x = np.r_[V, np.full((mem.blocks - 1) * 45, 0.25)]
+        got = _fast._build(*stim, cell, cell.morph)(0.0, x)[6 * 45 : 7 * 45]
+        rate = (C.ainf(V, 62.0, 1 / 7.0) - 0.25) / want
+        np.testing.assert_allclose(got, rate, rtol=1e-11)
     assert taken > 100
 
 

@@ -7,15 +7,10 @@ in its one long segment, and raised RuntimeError before Integrator::run
 """
 
 import numpy as np
-import pytest
 import test_golden
 
 import msoaxon
-from msoaxon import _fast, multi, synaptic
-
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
+from msoaxon import multi, synaptic
 
 
 def run(cell, g_e, t_end):

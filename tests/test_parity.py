@@ -151,9 +151,6 @@ def test_compare_rejects_a_perturbed_trace(golden):
         compare(None, golden[CASE])
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 def test_port_matches_the_reference(golden, monkeypatch):
     want = test_golden.sample(CASE, reference=True)
     try:
@@ -301,9 +298,6 @@ def test_p3f_runs_at_the_tighter_solver_tolerance():
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
 
 
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(
     monkeypatch,
 ):
@@ -350,9 +344,6 @@ def test_fixtures_name_their_runner(fixtures):
 
 @NEEDS_FIXTURES
 @pytest.mark.slow
-@pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
 def test_native_matches_fixtures(fixtures, check):
     # the port, each run one call to the Rust driver (PR 5)

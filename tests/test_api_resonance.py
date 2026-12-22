@@ -16,7 +16,6 @@ from msoaxon import (
     Multi,
     Two,
     _checks,
-    _fast,
     models,
     multi,
     resonance as R,
@@ -143,7 +142,6 @@ def test_threshold_scans_are_the_threshold_scan(cell, kind):
     assert got.dip == scan.values[0] / scan.value
 
 
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_a_threshold_scan_with_a_second_pass():
     """The short trains above have their minimum at an end of the scan."""
     freqs, kw = (300.0, 420.0, 600.0), {"dur": 50.0}

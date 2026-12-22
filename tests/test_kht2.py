@@ -29,9 +29,6 @@ from msoaxon import (
 )
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 # Goldwyn et al 2019's passive calibration and Jing et al 2025's deprivation
 # scenario on it, as in test_kv7.py
 GOLDWYN = {"r1": 8.5, "tau_est": 0.34, "gKHT": 0.0}
@@ -161,7 +158,6 @@ def _assert_same(got, want):
         np.testing.assert_allclose(g, w, rtol=1e-12, atol=atol)
 
 
-@needs_ext
 @pytest.mark.parametrize("with_m", [False, True])
 @pytest.mark.parametrize("input_node", [1, 2])
 def test_the_rates_with_kht2_are_the_references(with_m, input_node):
@@ -201,7 +197,6 @@ def test_a_run_with_kht2_matches_the_reference(amp):
     assert_same_run(got, want, (0, 1), np.linspace(0, 50, 1000))
 
 
-@needs_ext
 def test_a_rust_two_rhs_with_kht2_rejects_an_m_sized_state():
     P = two.get_params(-68.0, 3, 1, "active-full", gKHT2=10.0)
     syn = synaptic.SynParams(t_end=20.0)

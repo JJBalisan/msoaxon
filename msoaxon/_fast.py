@@ -129,11 +129,6 @@ _ext = _import_ext()
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
 
-def available() -> bool:
-    """Returns whether the msoaxon_core extension imported."""
-    return _ext is not None
-
-
 def _epsg(tau: tuple[float, float]) -> tuple[float, float, float]:
     """Returns synaptic.epsg_unitary's (1 / peak, decay, rise) for `tau`."""
     if tau == synaptic.EPSG_TAU:
