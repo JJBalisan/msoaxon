@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.repository("PYTHON.md")
+pytestmark = pytest.mark.repository("docs/")
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +31,7 @@ def tn():
 
 def test_every_quote_is_on_the_page_once(tn):
     """An edit to the text must be followed here, not found out by night."""
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     for name, (_, quotes) in tn.SECTIONS.items():
         numbers = [x for q in quotes for x in tn.printed(page, q)]
         assert numbers
@@ -96,7 +96,7 @@ MALFORMED = (
 @pytest.mark.parametrize("form", MALFORMED)
 def test_a_slot_takes_whole_numbers_only(tn, form):
     """In every sentence of the page that a section quotes."""
-    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    page = " ".join(tn.pages().split())
     for _, quotes in tn.SECTIONS.values():
         for quote in quotes:
             found = re.search(tn.pattern(quote), page)
@@ -131,7 +131,7 @@ def run(tn, tmp_path, monkeypatch, capsys):
     """Runs main() on a page with one number; (exit status, printed)."""
 
     def go(old, new, kind="nS", known=None, args=(), sections=None):
-        (tmp_path / "PYTHON.md").write_text(f"It is {old} nS.", "utf-8")
+        monkeypatch.setattr(tn, "pages", lambda: f"It is {old} nS.")
         monkeypatch.setattr(tn, "REPO", tmp_path)
         section = {"one": (lambda: [new], (f"is {{{kind}}} nS",))}
         monkeypatch.setattr(tn, "SECTIONS", sections or section)
@@ -192,7 +192,7 @@ def test_a_known_point_does_not_excuse_its_neighbours(tn, run):
 
 def test_every_known_entry_is_needed_and_names_the_page(tn):
     """An entry goes when its number is corrected on the page."""
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     for (name, i, *_), known in tn.KNOWN.items():
         numbers = [x for q in tn.SECTIONS[name][1] for x in tn.printed(page, q)]
         if i > len(numbers):  # implied, or a range of two numbers
@@ -280,7 +280,7 @@ def test_what_the_text_implies_is_compared_too(tn, run):
 
 def test_what_the_text_says_at_most_is_a_bound(tn):
     """1.7% passed for "at most 0.75%" when this was a tolerance."""
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     for name, (_, quotes) in tn.SECTIONS.items():
         for q in quotes:
             for before, kind in re.findall(r"(at most|within) \{(.+?)\}", q):
@@ -389,7 +389,7 @@ def test_a_second_train_that_falls_fails_the_run(
     ],
 )
 def test_what_the_page_says_in_words_is_read_from_it(tn, words, other):
-    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    page = " ".join(tn.pages().split())
     (quote,) = [q for q in tn.SECTIONS["detector_choices"][1] if words in q]
     assert tn.printed(page, quote) == []
     for broken in (page.replace(words, other), page + quote):
@@ -462,7 +462,7 @@ def test_a_missing_ais_rise_stops_the_section(tn, monkeypatch, factor):
 
 def test_the_words_belong_to_their_row(tn):
     """Two rows of the table that swap their last cells."""
-    page = " ".join((REPO / "PYTHON.md").read_text(encoding="utf-8").split())
+    page = " ".join(tn.pages().split())
     cells = [
         "none at 40 or 80 mV |",
         "none with the first or the nearest |",
@@ -738,7 +738,7 @@ def _close(tn, row, new):
 
 def test_the_stored_values_are_those_of_the_sections(tn):
     """A section added, taken out or changed in its count needs a new file."""
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     stored = _stored(tn)
     assert set(stored) == set(tn.SECTIONS), STORE
     for name, numbers in stored.items():
@@ -767,7 +767,7 @@ def _recompute(tn, name):
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
     # and what was computed now must be what the page prints: a stored value
     # that moves with the code is not a pass
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     shown = {name: tn.shown_numbers(page, name)}
     record, bad = tn.judge(shown, {name: computed})
     outside = [x for x in record[name] if x.get("outside")]
@@ -838,7 +838,7 @@ def test_a_wrong_number_on_the_page_fails_the_comparison(tn, capsys):
     outside before. So this shows that the script notices a wrong number, for
     every one of them, and not that something else already fails.
     """
-    page = " ".join((REPO / "PYTHON.md").read_text("utf-8").split())
+    page = " ".join(tn.pages().split())
     results = _results(tn, page)
     survived, excused = [], {}
     for name in results:
@@ -946,7 +946,7 @@ def test_a_changed_unstable_value_fails_whatever_the_run_does(tn):
 def test_the_differences_are_listed_by_section_and_each_exists(tn):
     """Each listed number is in the section, which computes it by percent();
     the counts, ratios and bounds that merely look like percentages are not."""
-    page = (REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = tn.pages()
     for name, numbers in tn.DIFFERENCES.items():
         assert name in tn.SECTIONS, name
         shown = tn.shown_numbers(page, name)

@@ -11,7 +11,7 @@ msoaxon-core of its own version. The two work only at the same version. Up to
 
 In the repository, `uv sync` builds it (needs
 [Rust](https://rustup.rs)).
-[PYTHON.md](https://github.com/JJBalisan/msoaxon/blob/main/PYTHON.md) has the
+[The Rust engine](https://github.com/JJBalisan/msoaxon/blob/main/docs/rust.md) has the
 details.
 
 GNU General Public License v3.0.

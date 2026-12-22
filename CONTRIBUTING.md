@@ -52,7 +52,7 @@ PowerShell: `$env:OPENBLAS_NUM_THREADS = 1`). If you changed a script in
 
 ## Changing Python
 
-"Code that isn't a port of a MATLAB file" in [PYTHON.md](PYTHON.md) lists the
+"Code that isn't a port of a MATLAB file" in [docs/port.md](docs/port.md) lists the
 modules and what each one holds; the table above it shows which module came from
 which MATLAB file. The MATLAB files are a record from 2019, kept unchanged at
 the tag [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0).
@@ -128,12 +128,12 @@ These places need it:
    or refuse it. `tests/test_export_neuroml.py` fails until you choose.
 4. Tests: the default changes nothing, the setting does what it says, and Rust
    and Python agree.
-5. PYTHON.md: what it does, its unit, and the paper its value comes from.
+5. docs/models.md: what it does, its unit, and the paper its value comes from.
 
 ## Numbers
 
 A published number never changes silently. If your change moves a number in
-PYTHON.md, a golden trace or the expected value of a test, do not just update
+the pages of docs/, a golden trace or the expected value of a test, do not just update
 it: give the old and the new value in the pull request, say why it moved, and
 wait for JJ's answer. Don't widen a tolerance to make a test pass.
 
@@ -194,7 +194,7 @@ Any other value uses Ubuntu 24.04. Delete the variable to roll back.
 | `CI_RUNNER_CHANGES` | Main wheel change detection |
 | `CI_RUNNER_NEUROML` | Nightly NeuroML inside pinned AlmaLinux 8 |
 | `CI_RUNNER_NATIVE` | Nightly native Python 3.11 through 3.13, and random searches |
-| `CI_RUNNER_PUBLISHED` | Nightly check of PYTHON.md's numbers |
+| `CI_RUNNER_PUBLISHED` | Nightly check of the published numbers in docs/ |
 
 These settings cannot select a self-hosted runner. Check the runner image
 in the job log and the results before keeping an override. The latest label

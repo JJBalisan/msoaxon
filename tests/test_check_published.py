@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-pytestmark = pytest.mark.repository("PYTHON.md")
+pytestmark = pytest.mark.repository("docs/")
 
 PAGE = """
 | Model | Threshold | Spike at 1.5 / 2x |
@@ -110,7 +110,7 @@ def test_a_different_shape_is_an_error(check):
 
 
 def test_every_table_is_found_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     for t in check.TABLES:
         body = check.table_rows(page, t.header, t.nth)[t.skip :]
         for cells in body:
@@ -147,7 +147,7 @@ def run(check, monkeypatch, tmp_path):
     ):
         if page is not None:
             monkeypatch.setattr(check, "REPO", tmp_path)
-            (tmp_path / "PYTHON.md").write_text(page, encoding="utf-8")
+            monkeypatch.setattr(check, "pages", lambda: page)
         reference = tmp_path / "counts.json"
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
         total = {"mismatches": flips, "decisions": decisions}
@@ -197,7 +197,7 @@ def test_a_change_must_follow_from_its_terms(check, run):
 
 
 def test_the_known_numbers_are_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     tables = {t.name: t for t in check.TABLES}
     for (name, row, number), known in check.KNOWN.items():
         t = tables[name]
@@ -408,7 +408,7 @@ def test_results_that_are_not_their_runs_are_refused(
     monkeypatch.setattr(check, "counts", lambda _: {})
     monkeypatch.setattr(check, "TABLES", [])
     monkeypatch.setattr(check, "REPO", tmp_path)
-    (tmp_path / "PYTHON.md").write_text("", encoding="utf-8")
+    monkeypatch.setattr(check, "pages", lambda: "")
     args = ["--reuse", "--out-dir", str(tmp_path)]
     assert exits(check, args) == (
         "not the runs their provenance describes: "

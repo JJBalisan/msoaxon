@@ -3,7 +3,7 @@
 The public API of msoaxon: the functions, cells and results that stay in 2.0.0,
 taken from the package's own exports and the docstrings. Old names that 2.0.0
 removes are not listed; the table of old and new names is in
-[PYTHON.md](python.md#the-new-api). The matplotlib examples of the other
+[The Python port](port.md#the-new-api). The matplotlib examples of the other
 pages are not run when the site is built.
 
 Each section below is one line, `public-api` and a module. A new module
