@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-pytestmark = pytest.mark.repository("PYTHON.md")
+pytestmark = pytest.mark.repository("docs/")
 
 PAGE = """
 | Model | Threshold | Spike at 1.5 / 2x |
@@ -110,7 +110,7 @@ def test_a_different_shape_is_an_error(check):
 
 
 def test_every_table_is_found_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     for t in check.TABLES:
         body = check.table_rows(page, t.header, t.nth)[t.skip :]
         for cells in body:
@@ -147,7 +147,7 @@ def run(check, monkeypatch, tmp_path):
     ):
         if page is not None:
             monkeypatch.setattr(check, "REPO", tmp_path)
-            (tmp_path / "PYTHON.md").write_text(page, encoding="utf-8")
+            monkeypatch.setattr(check, "pages", lambda: page)
         reference = tmp_path / "counts.json"
         reference.write_text(json.dumps({"counts": exact or counts or {}}))
         total = {"mismatches": flips, "decisions": decisions}
@@ -197,7 +197,7 @@ def test_a_change_must_follow_from_its_terms(check, run):
 
 
 def test_the_known_numbers_are_on_the_page(check):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     tables = {t.name: t for t in check.TABLES}
     for (name, row, number), known in check.KNOWN.items():
         t = tables[name]
@@ -408,7 +408,7 @@ def test_results_that_are_not_their_runs_are_refused(
     monkeypatch.setattr(check, "counts", lambda _: {})
     monkeypatch.setattr(check, "TABLES", [])
     monkeypatch.setattr(check, "REPO", tmp_path)
-    (tmp_path / "PYTHON.md").write_text("", encoding="utf-8")
+    monkeypatch.setattr(check, "pages", lambda: "")
     args = ["--reuse", "--out-dir", str(tmp_path)]
     assert exits(check, args) == (
         "not the runs their provenance describes: "
@@ -523,7 +523,7 @@ def saved_runs(side):
 
 def judged(check, results, page=None):
     """Findings of the three tables, and the side, for a run's results."""
-    page = page or (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = page or check.pages()
     findings = []
     for t in check.TABLES:
         if t.name in SPIKE_TABLES:
@@ -560,7 +560,7 @@ def test_the_alternative_is_written_out_once_with_its_reason(check):
 @pytest.fixture
 def published(check, run, capsys):
     """Returns a function: main()'s status on results and a page."""
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     tables = [t for t in check.TABLES if t.name in SPIKE_TABLES]
 
     def call(results, page=page, counts=None, exact=None):
@@ -593,7 +593,7 @@ def test_a_mix_of_the_two_sets_fails(check, published):
     red = saved_runs("red")
     # the page prints one of the five as the alternative has it: that number
     # is on the other side from the four that move
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     row = "| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |"
     assert row in page
     status, out = published(red, page.replace(row, row.replace("35%", "37%")))
@@ -609,7 +609,7 @@ def test_the_alternative_needs_the_printed_page_and_the_recorded_count(
     check, published
 ):
     red = saved_runs("red")
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     row = "| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |"
     status, out = published(red, page.replace(row, row.replace("35%", "99%")))
     assert status == 1
@@ -645,7 +645,7 @@ def test_another_value_fails_even_where_the_alternative_would_not(
 
 
 def test_the_same_shift_in_another_row_fails(check, published):
-    page = (check.REPO / "PYTHON.md").read_text(encoding="utf-8")
+    page = check.pages()
     row = "| diameter 0.6 µm | 0.62 | 80 | 38% |"
     assert row in page
     shifted = page.replace(row, row.replace("38%", "36%"))  # 2 points

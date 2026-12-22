@@ -10,7 +10,13 @@ Which page answers your question?
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
-| know the model, every setting, and how the results compare with experiments | [PYTHON.md](python.md) |
+| know how the port is laid out, and the API of 2.0 | [The Python port](port.md) |
+| know the models, every setting and their stimuli | [The models](models.md) |
+| know how the Rust engine runs them, and how close it is to the reference | [The Rust engine](rust.md) |
+| see how the port was checked, and where it differs from the MATLAB on purpose | [Validation](validation.md) |
+| compare the results with experiments and other models | [Literature](literature.md), [Somatic spike and resonance](spike-and-resonance.md) |
+| drive the cell with lists of synaptic events, inhibition or deprivation | [Events](events.md) |
+| vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
 | move code from msoaxon 1.x to 2.0 | [Migration guide](migration-2.0.md) |
 | see what changed between versions | [Changelog](changelog.md) |
 | report a problem or change the code | [Contributing](contributing.md) |
@@ -23,7 +29,14 @@ built from `docs/` and the docstrings of the package.
 :caption: Pages
 
 quickstart
-python
+port
+models
+rust
+validation
+literature
+spike-and-resonance
+events
+geometry
 api
 migration-2.0
 changelog

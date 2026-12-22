@@ -34,10 +34,9 @@ extensions = [
 
 # Pages that are files of the repository's root: docname -> the file. The
 # site shows them as they are; only their relative links are made to work
-# (rewrite_links below). When PYTHON.md is split, its pages are files of
-# docs/ and this list loses the line.
+# (rewrite_links below). PYTHON.md's text is in pages of docs/ since #324;
+# what is left of it points there, and is not a page of the site.
 MIRRORED = {
-    "python": "PYTHON.md",
     "changelog": "CHANGELOG.md",
     "contributing": "CONTRIBUTING.md",
 }

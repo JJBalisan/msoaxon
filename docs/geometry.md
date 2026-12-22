@@ -1,0 +1,527 @@
+# Axon geometry and dendrites
+
+## Axon geometry
+
+`mso_axon(..., mem=membrane(..., morph=with_axon(...)))` makes the axon's
+geometry a knob. `with_axon()` takes `internode_length` (100 µm), `diameter`
+(0.66 µm), `node_length` (1 µm), `ais_length` (20 µm, two equal compartments),
+`ais_start` (0), `myelin_cap` (0.01 µF/cm²), `internode_scale` and `node_scale`
+(a scalar or one multiplier per internode/node pair, for distal shortening) and
+`hold_ld` (True multiplies the internode length by `diameter / 0.66`, so L/d
+stays at `internode_length / 0.66`, 100 / 0.66 at the default length; False
+leaves it free). At the defaults it
+returns arrays bit-identical to `LUMPED`'s, so nothing published moves.
+
+Choices to know: channel densities are per µm², so a longer node holds more
+channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
+(scaled with `diameter / 0.66`), so its frustum area is not exact for any
+diameter; `ais_start > 0` inserts a hillock between the soma and the AIS (the
+AIS's leak, KLT and h densities, no Na or KHT), a modelling choice rather than a
+measured one; `hillock_klt=False` takes its KLT out (#81: at those densities a
+4 µm hillock adds about 36% to the AIS's KLT, so the Goethals-Brette slope below
+is given with and without it); at `ais_start=0` there is no hillock and it changes
+nothing. KLT conducts at rest, so pair it with `membrane(...,
+rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
+from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
+AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
+by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
+`ais_start=0` and the proximal AIS beyond it. Reading there instead of at node 4
+changes the threshold by 2.8% and the spike height by 49% at `ais_start=4` (11%
+and 58% as `ais_start` goes to 0), so they warn: compare `node=4` there, and go by
+`Morphology.labels` across a sweep. `spiking()` and the plots still read the
+45-compartment layout, so they are not valid on a hillock chain. Longer axons
+also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
+default 0.35-0.4 ms conduction: raise `lead` with the conduction time, as the
+sweeps below do. Axial resistivity stays 100 Ω·cm.
+
+### Sweeps of the axon geometry (#81)
+
+`uv run scripts/axon_geometry.py` (also run by `publish_tables.py`, as
+`axon_geometry`) varies the 45-compartment model's axon with `with_axon` and
+measures where spikes start, the thresholds, the somatic spike, the coincidence
+window and conduction. `--rows` picks a part and `--quick` is a smoke test. The
+tables took 56 s wall with 3 workers (provenance at the end of this
+section).
+
+In short:
+
+- **AIS length is the geometry that matters most.** From 14 to 24 µm the AIS
+  threshold falls from 59.1 to 42.8 nS and the window widens from 189 to 207 µs.
+  Internode length, 50 to 150 µm, moves them by 2.7 nS and 3 µs.
+- **A spike can reach the last node below the published threshold.** At the
+  default geometry one arrives from 45.4 nS, while the distal AIS is 10 mV above
+  the soma only from 48.0 nS. Between the two, the 10 mV criterion reports no
+  spike although one is conducted. So both thresholds are given.
+- **Distal initiation follows Lehnert et al. 2014's trends** when it is read with
+  their own detector: clearly more with shorter internodes, and more with a
+  thicker axon if a spike starting at any node counts.
+- **The Goethals-Brette slope holds for AIS length, not for AIS position.**
+- **At 3× the myelin capacitance every pair tested still conducts.** Conduction
+  fails at 15 to 22× the default.
+
+What the tables hold:
+
+- **AIS threshold**: the coincident EPSG pair at which the distal AIS rises 10 mV
+  above the soma. It is the threshold used on the rest of this page, and every
+  "× threshold" is a multiple of it. The window and the rheobase use the same
+  criterion.
+- **Conducted threshold**: the smallest pair whose spike arrives, meaning that the
+  last node rises 60 mV above rest (`initiation.RISE`). The values are rounded to
+  0.01 nS, so a pair at the printed value can fall just short: seven of the 29
+  printed here do. The JSON holds the full value.
+- **Spike height**: the distal AIS above the soma, for a pair at 2× threshold.
+- **3% window**: as under "Coincidence window".
+- **Conduction** and **speed**: from the first node to the last, by steepest rise,
+  for a pair at 2× threshold. The chain always has 21 internode-node pairs, so a
+  shorter internode makes a shorter axon: compare speeds, not times.
+- **Where sustained spikes start**: under 350 Hz noise, three seeds of 200 ms
+  pooled, at `gE` 0.65e7 (weak) and 1.3e7 (default). "Any node" is what Lehnert et
+  al. call distally initiated; "node 1 or 2" and "beyond" split it. The columns are
+  rounded separately.
+
+The distal AIS is the last compartment labelled "AIS". `diameter` sets the whole
+axon: the nodes, the distal AIS and the end of the AIS's taper widen with the
+internodes, so the Na conductance of the AIS and the nodes rises with it.
+
+#### Lehnert et al.'s ranges
+
+AIS length, internode length and diameter over the ranges that Lehnert et al. 2014
+([doi](https://doi.org/10.1523/JNEUROSCI.4038-13.2014)) measured, plus the 1.5 µm
+diameter of their Fig. 5. They measured the first internode only, so it is varied
+alone and together with the other 20.
+
+| Geometry | AIS threshold (nS) | Conducted threshold (nS) | Spike height (mV) | Rheobase (pA) | Somatic spike at 1.5 / 2 / 3× rheobase (mV) | 3% window (µs) | Conduction (ms) | Speed (m/s) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.0 | 201.2 | 0.378 | 5.35 |
+| AIS 14 µm | 59.11 | 50.37 | 20.6 | 4614 | 9.8 / 14.3 / 19.7 | 189.1 | 0.374 | 5.40 |
+| AIS 18.8 µm | 49.81 | 46.44 | 34.7 | 3918 | 7.7 / 13.3 / 18.2 | 199.2 | 0.377 | 5.36 |
+| AIS 24 µm | 42.78 | 41.75 | 50.4 | 3400 | 6.9 / 13.6 / 18.0 | 206.7 | 0.381 | 5.31 |
+| first internode 50 µm | 47.14 | 44.66 | 39.3 | 3712 | 7.0 / 13.1 / 17.9 | 201.9 | 0.378 | 5.35 |
+| first internode 150 µm | 48.60 | 46.44 | 37.7 | 3850 | 7.9 / 13.6 / 18.3 | 200.6 | 0.377 | 5.36 |
+| all internodes 50 µm | 45.88 | 43.05 | 39.9 | 3589 | 6.0 / 12.5 / 17.4 | 203.4 | 0.194 | 5.25 |
+| all internodes 150 µm | 48.54 | 46.88 | 37.8 | 3854 | 7.9 / 13.6 / 18.3 | 200.7 | 0.566 | 5.33 |
+| diameter 0.5 µm | 46.59 | 44.47 | 41.9 | 3689 | 6.4 / 12.7 / 17.5 | 202.6 | 0.442 | 4.57 |
+| diameter 0.6 µm | 47.57 | 45.10 | 39.5 | 3756 | 7.1 / 13.1 / 17.9 | 201.7 | 0.399 | 5.06 |
+| diameter 0.8 µm | 48.75 | 45.86 | 36.3 | 3831 | 8.1 / 13.7 / 18.4 | 200.4 | 0.339 | 5.96 |
+| diameter 1.5 µm | 50.31 | 46.97 | 30.4 | 3917 | 10.4 / 15.1 / 19.7 | 199.0 | 0.233 | 8.66 |
+| AIS 14, internodes 50 µm | 55.76 | 46.77 | 22.0 | 4345 | 8.4 / 13.5 / 18.9 | 193.0 | 0.189 | 5.39 |
+| AIS 14, internodes 150 µm | 60.58 | 53.06 | 19.9 | 4735 | 10.3 / 14.7 / 20.0 | 187.3 | 0.564 | 5.36 |
+| AIS 24, internodes 50 µm | 41.50 | 40.25 | 51.6 | 3268 | 5.9 / 12.9 / 17.6 | 207.8 | 0.198 | 5.15 |
+| AIS 24, internodes 150 µm | 42.93 | 42.58 | 49.8 | 3432 | 7.1 / 13.7 / 18.1 | 206.4 | 0.568 | 5.31 |
+
+The somatic spike stays small throughout: 5.9 to 10.4 mV at 1.5× rheobase and 17.4
+to 20.0 mV at 3×.
+
+Two detectors read where the sustained spikes start, from the same runs. Both find
+the same number of spikes in every row.
+
+- **This repository's** (`initiation.spike_sites`, "Other benchmarks") takes spikes
+  at the last node, and as the site the earliest steepest rise. It looks back by
+  `lead`, here the conduction time plus 0.222 ms for every geometry, which gives
+  the default geometry its usual 0.6 ms.
+- **Lehnert et al.'s** (in the script) takes spikes at their seventh node and
+  follows the voltage peaks back from node to node into the AIS, each inside a
+  window of 5.33 times the node-to-node conduction time, three quarters of it
+  before the peak downstream. The earliest peak is the site. It cannot report a
+  site past the seventh node.
+
+By this repository's detector, under which a pair at 1.5× threshold starts in the
+AIS in every geometry on this page:
+
+| Geometry | `lead` (ms) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 0.60 | 80 | 38% | 36% | 1% | 165 | 8% | 8% | 1% |
+| AIS 14 µm | 0.60 | 56 | 39% | 36% | 4% | 157 | 11% | 10% | 1% |
+| AIS 18.8 µm | 0.60 | 76 | 37% | 26% | 11% | 164 | 10% | 9% | 1% |
+| AIS 24 µm | 0.60 | 96 | 14% | 10% | 3% | 174 | 5% | 5% | 0% |
+| first internode 50 µm | 0.60 | 84 | 40% | 35% | 6% | 166 | 11% | 10% | 1% |
+| first internode 150 µm | 0.60 | 76 | 24% | 16% | 8% | 164 | 4% | 3% | 1% |
+| all internodes 50 µm | 0.42 | 90 | 52% | 30% | 22% | 172 | 17% | 12% | 5% |
+| all internodes 150 µm | 0.79 | 70 | 17% | 16% | 1% | 163 | 4% | 3% | 1% |
+| diameter 0.5 µm | 0.66 | 84 | 31% | 29% | 2% | 166 | 5% | 5% | 0% |
+| diameter 0.6 µm | 0.62 | 80 | 38% | 36% | 1% | 166 | 7% | 7% | 1% |
+| diameter 0.8 µm | 0.56 | 79 | 35% | 24% | 11% | 164 | 10% | 9% | 1% |
+| diameter 1.5 µm | 0.46 | 77 | 43% | 21% | 22% | 164 | 13% | 9% | 4% |
+| AIS 14, internodes 50 µm | 0.41 | 76 | 71% | 36% | 36% | 164 | 34% | 25% | 9% |
+| AIS 14, internodes 150 µm | 0.79 | 49 | 37% | 35% | 2% | 152 | 12% | 12% | 0% |
+| AIS 24, internodes 50 µm | 0.42 | 107 | 36% | 23% | 13% | 175 | 9% | 6% | 2% |
+| AIS 24, internodes 150 µm | 0.79 | 89 | 7% | 7% | 0% | 169 | 1% | 1% | 0% |
+
+In the 0.8 µm row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and the row then reads 37% and 25% in place of 35% and 24%.
+
+By Lehnert et al.'s detector:
+
+| Geometry | Node to node (µs) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 21.1 | 80 | 25% | 24% | 1% | 165 | 4% | 4% | 0% |
+| AIS 14 µm | 21.1 | 56 | 34% | 30% | 4% | 157 | 12% | 11% | 1% |
+| AIS 18.8 µm | 21.1 | 76 | 29% | 22% | 7% | 164 | 7% | 7% | 0% |
+| AIS 24 µm | 21.2 | 96 | 11% | 10% | 1% | 174 | 4% | 4% | 0% |
+| first internode 50 µm | 21.4 | 84 | 29% | 24% | 5% | 166 | 5% | 4% | 1% |
+| first internode 150 µm | 20.8 | 76 | 24% | 17% | 7% | 164 | 4% | 4% | 0% |
+| all internodes 50 µm | 11.3 | 90 | 53% | 46% | 8% | 172 | 21% | 17% | 3% |
+| all internodes 150 µm | 31.0 | 70 | 16% | 14% | 1% | 163 | 3% | 3% | 0% |
+| diameter 0.5 µm | 24.2 | 84 | 24% | 23% | 1% | 166 | 2% | 2% | 0% |
+| diameter 0.6 µm | 22.1 | 80 | 22% | 22% | 0% | 166 | 4% | 4% | 1% |
+| diameter 0.8 µm | 19.1 | 79 | 29% | 28% | 1% | 164 | 7% | 7% | 0% |
+| diameter 1.5 µm | 13.8 | 77 | 32% | 18% | 14% | 164 | 10% | 9% | 2% |
+| AIS 14, internodes 50 µm | 11.0 | 76 | 58% | 36% | 22% | 164 | 78% | 74% | 4% |
+| AIS 14, internodes 150 µm | 31.3 | 49 | 33% | 33% | 0% | 152 | 9% | 9% | 0% |
+| AIS 24, internodes 50 µm | 11.7 | 107 | 34% | 29% | 5% | 175 | 8% | 7% | 1% |
+| AIS 24, internodes 150 µm | 31.0 | 89 | 4% | 4% | 0% | 169 | 1% | 1% | 0% |
+
+Against Lehnert et al., who report that 5–60% of spikes start at node 1 or 2 under
+sustained input:
+
+- **The share at node 1 or 2** is 4 to 46% at the weak drive and 1 to 74% at the
+  default one by their detector, and 7 to 36% and 1 to 25% by this repository's. At
+  the default drive many geometries are below 5%: 8 of the 16 by theirs, 4 by this
+  repository's.
+- **Internode length: reproduced.** They find more distal spikes with shorter
+  internodes. With their detector the share at any node at 150, 100 and 50 µm is
+  16%, 25% and 53% at the weak drive and 3%, 4% and 21% at the default one. The rise
+  from 150 to 50 µm is there in every noise seed.
+- **Diameter: the same direction, less surely.** They find more distal spikes in
+  thicker axons. From 0.66 to 1.5 µm the share at any node, with their detector,
+  goes from 20 of 80 to 25 of 77 spikes at the weak drive (+7.5 points, standard
+  error about 7) and from 6 of 165 to 17 of 164 at the default drive (+6.7, about
+  3). So the rise at the weak drive is within the sampling uncertainty. It also
+  comes entirely from nodes beyond node 2; at nodes 1 and 2 the share falls there.
+  The errors take the spikes as independent, and the rows share their noise seeds,
+  so they are only a guide.
+
+| Diameter (µm) | Lehnert's: weak, any node | node 1 or 2 | beyond | Lehnert's: default, any node | node 1 or 2 | beyond | This repository's: weak, any node | default, any node |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 24% | 23% | 1% | 2% | 2% | 0% | 31% | 5% |
+| 0.6 | 22% | 22% | 0% | 4% | 4% | 1% | 38% | 7% |
+| 0.66 (default) | 25% | 24% | 1% | 4% | 4% | 0% | 38% | 8% |
+| 0.8 | 29% | 28% | 1% | 7% | 7% | 0% | 35% | 10% |
+| 0.83 (L/d 120) | 27% | 24% | 3% | 7% | 7% | 0% | 37% | 10% |
+| 1.5 | 32% | 18% | 14% | 10% | 9% | 2% | 43% | 13% |
+| 1.67 (L/d 60) | 40% | 26% | 14% | 12% | 10% | 2% | 45% | 13% |
+
+In the 0.8 row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and this repository's weak share then reads 37% in place of 35%.
+
+How far to trust the shares:
+
+- **The input is held fixed here, not the firing.** Lehnert et al. compare
+  geometries at a spike probability of 15%. Here the spike counts differ between
+  rows.
+- **"Distally initiated" is read as any node**, from the captions of their Figs. 5
+  and 7. Their text names only the first two nodes as sites. Their values were read
+  from the text and captions, not off the plots.
+- **The shares of the short AIS and the long internodes are not settled.** They
+  depend on how far back this repository's detector looks. The table gives its
+  share at node 1 or 2 at the weak drive for three margins added to the conduction
+  time. With a 14 µm AIS and 150 µm internodes it goes from 47% to 14%. The share
+  beyond node 2 is the same at all three margins. With a long margin, an EPSP's
+  own peak in the AIS starts to pass for its upstroke. Lehnert et al.'s detector
+  does not use `lead`.
+
+| Geometry | margin 0.122 ms (`--lead 0.5`) | 0.222 ms (0.6, used) | 0.322 ms (0.7) |
+| --- | --- | --- | --- |
+| default | 36% | 36% | 28% |
+| AIS 14 µm | 45% | 36% | 20% |
+| AIS 18.8 µm | 26% | 26% | 20% |
+| AIS 24 µm | 10% | 10% | 9% |
+| first internode 50 µm | 35% | 35% | 29% |
+| first internode 150 µm | 21% | 16% | 11% |
+| all internodes 50 µm | 30% | 30% | 30% |
+| all internodes 150 µm | 21% | 16% | 11% |
+| diameter 0.5 µm | 31% | 29% | 25% |
+| diameter 0.6 µm | 36% | 36% | 30% |
+| diameter 0.8 µm | 25% | 24% | 18% |
+| diameter 1.5 µm | 21% | 21% | 17% |
+| AIS 14, internodes 50 µm | 39% | 36% | 24% |
+| AIS 14, internodes 150 µm | 47% | 35% | 14% |
+| AIS 24, internodes 50 µm | 23% | 23% | 23% |
+| AIS 24, internodes 150 µm | 7% | 7% | 4% |
+| L/d 60 by length | 32% | 32% | 32% |
+| L/d 120 by length | 34% | 34% | 27% |
+| L/d 60 by diameter | 21% | 21% | 18% |
+| L/d 120 by diameter | 24% | 24% | 16% |
+
+In the 0.8 µm row, one spike starts almost at the same time in the AIS and at a node. On some computers the node is first, and the 0.222 ms column then reads 25% in place of 24%.
+
+- **With a 14 µm AIS and 50 µm internodes the detectors disagree**: at the default
+  drive theirs puts 74% at node 1 or 2 and this repository's 25%, and only 39 of 164
+  spikes get the same place (AIS, node 1, node 2 or beyond). In 96 of them the AIS
+  has the earlier steepest rise (by 6.5 µs, median) and node 1 the earlier peak (by
+  5.6 µs). Differences that small do not settle which of the two is the site. At the
+  default geometry the detectors agree on 60 of 80 spikes at the weak drive and 153
+  of 165 at the default one.
+- **Lehnert et al.'s text leaves parts of their detector open.** The script takes
+  the simplest choice. The last column is the largest change in any share when the
+  choice is varied, over all 20 geometries and both drives.
+
+| Left open | Taken | Largest change if varied |
+|---|---|---|
+| The voltage at the seventh node that counts as a spike | 60 mV above rest | none at 40 or 80 mV |
+| The current step that gives the node-to-node time | 3× rheobase at the soma; mean over nodes 1 to 7, peak to peak | 2.6 points with the conduction time of the pair at 2× threshold; 8.2 with a time 25% longer and 4.1 with one 20% shorter |
+| Several peaks in a window | the highest | none with the first or the nearest |
+| A compartment without a peak in its window | passed over; the window stays at the last peak found | 3.7 points if the search stops there |
+| The window inside the AIS | the same as between nodes | not varied |
+| Spikes whose peak first falls and then grows, which they count as distal | a node whose peak is lower than both the AIS's and the seventh node's | none: no spike here meets it |
+| Time of a peak between solver steps | vertex of a parabola through three samples; the −50 mV floor applies to that vertex | none with the floor on the sampled height |
+| Ties | the earliest peak in a window; the compartment nearest the soma | no tie in time occurred |
+
+Their second rule for the AIS, a shoulder in place of a peak, is meant for raised
+input resistances and is not used.
+
+#### L/d 60 against 120
+
+L/d is internode length over the axon's inner diameter; the default is 152.
+Issue #81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
+[doi](https://doi.org/10.1073/pnas.1702290114), of which only the abstract was read
+here). Each value is reached in two ways: by the length at the default diameter,
+and by the diameter at the default length.
+
+| Geometry | AIS threshold (nS) | Conducted threshold (nS) | Spike height (mV) | Rheobase (pA) | Somatic spike at 1.5 / 2 / 3× rheobase (mV) | 3% window (µs) | Conduction (ms) | Speed (m/s) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 48.01 | 45.38 | 38.4 | 3784 | 7.4 / 13.3 / 18.0 | 201.2 | 0.378 | 5.35 |
+| L/d 60 by length | 44.86 | 42.29 | 40.4 | 3499 | 5.3 / 12.1 / 17.1 | 204.6 | 0.156 | 5.21 |
+| L/d 120 by length | 47.43 | 44.54 | 38.9 | 3729 | 7.0 / 13.1 / 17.9 | 201.8 | 0.301 | 5.33 |
+| L/d 60 by diameter | 50.50 | 47.10 | 29.4 | 3926 | 10.9 / 15.4 / 20.0 | 198.9 | 0.219 | 9.22 |
+| L/d 120 by diameter | 48.88 | 45.95 | 35.9 | 3840 | 8.2 / 13.8 / 18.5 | 200.2 | 0.331 | 6.11 |
+
+By this repository's detector:
+
+| Geometry | `lead` (ms) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 0.60 | 80 | 38% | 36% | 1% | 165 | 8% | 8% | 1% |
+| L/d 60 by length | 0.38 | 97 | 64% | 32% | 32% | 174 | 22% | 14% | 8% |
+| L/d 120 by length | 0.52 | 85 | 41% | 34% | 7% | 166 | 11% | 10% | 1% |
+| L/d 60 by diameter | 0.44 | 77 | 45% | 21% | 25% | 164 | 13% | 9% | 4% |
+| L/d 120 by diameter | 0.55 | 79 | 37% | 24% | 13% | 164 | 10% | 9% | 1% |
+
+By Lehnert et al.'s detector:
+
+| Geometry | Node to node (µs) | Weak: spikes | Weak: any node | Weak: node 1 or 2 | Weak: beyond | Default: spikes | Default: any node | Default: node 1 or 2 | Default: beyond |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 21.1 | 80 | 25% | 24% | 1% | 165 | 4% | 4% | 0% |
+| L/d 60 by length | 9.2 | 97 | 76% | 58% | 19% | 174 | 36% | 31% | 5% |
+| L/d 120 by length | 17.0 | 85 | 32% | 26% | 6% | 166 | 6% | 6% | 0% |
+| L/d 60 by diameter | 13.1 | 77 | 40% | 26% | 14% | 164 | 12% | 10% | 2% |
+| L/d 120 by diameter | 18.7 | 79 | 27% | 24% | 3% | 164 | 7% | 7% | 0% |
+
+- **A shorter internode alone changes speed little**: 5.21 m/s at L/d 60 against
+  5.33 at 120, about 2% slower.
+- **A wider axon is faster**: 9.22 against 6.11 m/s, +51%. That also widens the
+  nodes and the distal AIS.
+- Stange-Marten et al. report that the gerbil's fast axons have myelination adapted
+  for speed. Those axons are inputs to the sound localization circuit, not the MSO
+  neuron's own axon, so this compares the geometry only.
+
+#### The Goethals-Brette slope
+
+Goethals & Brette 2020 ([doi](https://doi.org/10.7554/eLife.53432)) predict that the
+somatic voltage threshold falls by about 5 mV for every e-fold of AIS length or of
+the position of its middle; their biophysical model gives 6–7 mV for both. They take
+the soma's highest potential in a trial that does not spike. Here it is that of a
+100 ms step 0.02% below rheobase. The rest is rebalanced to −68 mV. "Conducted"
+counts a spike at the last node and is the one to compare with theirs. "AIS" uses
+the 10 mV criterion, and the step just below it can still send a spike down the
+axon. The axial resistance runs from the soma's centre to the AIS's middle.
+
+| AIS length (µm) | AIS middle (µm) | Hillock KLT | Axial resistance (MΩ) | AIS Na (nS) | V threshold, AIS (mV) | V threshold, conducted (mV) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 14 | 22 | on | 13.84 | 159 | −51.51 | −53.06 |
+| 20 | 22 | on | 15.31 | 228 | −53.84 | −54.39 |
+| 28 | 22 | on | 17.27 | 318 | −55.95 | −56.07 |
+| 40 | 22 | on | 20.21 | 455 | −58.11 | −58.11 |
+| 20 | 12 | on | 10.58 | 228 | −52.56 | −53.63 |
+| 20 | 15 | on | 12.00 | 228 | −53.00 | −53.88 |
+| 20 | 30 | on | 19.10 | 228 | −54.52 | −54.86 |
+| 20 | 40 | on | 23.83 | 228 | −55.08 | −55.26 |
+| 14 | 22 | off | 13.84 | 159 | −51.74 | −53.23 |
+| 20 | 22 | off | 15.31 | 228 | −53.94 | −54.48 |
+| 28 | 22 | off | 17.27 | 318 | −55.99 | −56.10 |
+| 40 | 22 | off | 20.21 | 455 | −58.11 | −58.11 |
+| 20 | 12 | off | 10.58 | 228 | −52.56 | −53.63 |
+| 20 | 15 | off | 12.00 | 228 | −53.02 | −53.89 |
+| 20 | 30 | off | 19.10 | 228 | −54.77 | −55.09 |
+| 20 | 40 | off | 23.83 | 228 | −55.57 | −55.73 |
+
+The length sweep holds the middle at 22 µm, the position sweep the length at 20 µm:
+
+| Hillock KLT | Readout | Fall per e-fold of length (mV) | of position (mV) | of axial resistance (mV) |
+| --- | --- | --- | --- | --- |
+| on | AIS | 6.29 | 2.12 | 3.13 |
+| on | conducted | 4.82 | 1.37 | 2.03 |
+| off | AIS | 6.08 | 2.51 | 3.72 |
+| off | conducted | 4.66 | 1.74 | 2.59 |
+
+- **Length agrees**: 4.7 to 6.3 mV.
+- **Position does not**: 1.4 to 2.5 mV, about half of their 5 mV at most. Taking
+  the hillock's KLT out raises it by only about 0.4 mV.
+- **The wide hillock explains only part of the gap.** Their law comes from the axial
+  resistance to the AIS, and the builder's hillock (1.64 µm wide, against 0.66 µm
+  for the axon) adds little of it per µm. Per e-fold of axial resistance the fall is
+  2.0 to 2.6 mV for the conducted spike and 3.1 to 3.7 mV for the AIS, still below
+  5 mV. The rest is unexplained.
+- Na density, the third term of their law, is not swept: `with_axon` has no such
+  knob. The AIS has only two compartments and the hillock one, at every length.
+
+#### Myelin capacitance
+
+Lehnert et al. write that a myelin capacitance "three times or higher" would cause
+propagation failures in their model. The sustained spikes are three seeds of 200 ms
+at the default drive.
+
+| Myelin (µF/cm²) | × default | AIS threshold (nS) | Conducted threshold (nS) | Last node's peak, pair at 2× (mV) | Conduction (ms) | Sustained spikes at the last node |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.01 | 1× | 48.01 | 45.38 | 56.2 | 0.378 | 165 |
+| 0.0111 | 1.11× | 48.15 | 45.63 | 55.9 | 0.394 | 165 |
+| 0.02 | 2× | 48.73 | 47.27 | 53.1 | 0.519 | 162 |
+| 0.0333 | 3.33× | 49.15 | 48.80 | 48.5 | 0.692 | 159 |
+| 0.05 | 5× | 49.51 | 49.89 | 42.6 | 0.899 | 156 |
+| 0.07 | 7× | 49.83 | 50.67 | 36.0 | 1.141 | 153 |
+| 0.1 | 10× | 50.22 | 51.46 | 27.0 | 1.516 | 150 |
+| 0.15 | 15× | 50.72 | 53.29 | 15.2 | 2.208 | 93 |
+| 0.2 | 20× | 51.13 | 61.76 | 6.4 | 3.050 | 45 |
+
+The largest capacitance at which a pair's spike still reaches the last node, taking
+conduction to fail once and for good as the capacitance rises:
+
+| Pair, × AIS threshold | Failure edge (µF/cm²) | × default |
+| --- | --- | --- |
+| 1.05 | 0.1496 | 15× |
+| 1.5 | 0.2172 | 21.7× |
+| 2 | 0.2177 | 21.8× |
+| 4 | 0.2213 | 22.1× |
+
+- **At 3× their 0.0111 µF/cm² every pair tested still conducts.** The last node
+  peaks at 48.5 mV with the pair at 2× threshold, and no pair fails before 15×.
+- **That does not rule out some failures.** Theirs need not mean that every spike
+  is lost. Under sustained input 159 spikes arrive at 3×, against 165, but that
+  counts arrivals only, not whether every spike that started arrived. They give no
+  criterion or input for their failures, so their exact case is not tested.
+- **What 3× costs is speed**: conduction takes 0.69 ms, against 0.39 ms at
+  their 0.0111 µF/cm².
+- From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
+  meet the 10 mV criterion without a conducted spike.
+
+### Provenance of the #81 tables
+
+`uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
+ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers, mode asked and
+mode ran both `native`, in 55.6 s: commit `f4d8900` on the branch
+`docs/issue-81-geometry-rows`, tree `5b4113f6605b058e9005676fc090340701ce84f6`.
+Two more runs, with `-- --workers 3 --rows lehnert ld --lead 0.5` and the same
+with `--lead 0.7`, gave the table of margins. No run had to be repeated at a finer tolerance.
+
+The counts by seed, the comparison of the two detectors spike by spike and the
+changes when a choice is varied come from the script's functions on the same runs,
+not from its output.
+
+`mode="exact"` was run for five geometries (default, all internodes 50 µm, diameter
+0.5 and 1.5 µm, AIS 14 µm with 50 µm internodes), with the same tolerances and
+seeds. Both thresholds, the spike height, the rheobase and the window agree to
+0.005%, and the conduction time to 0.2%. Every share is the same, by both detectors.
+The somatic spike agrees to 0.001 mV.
+
+## Dendrites
+
+`mso_axon(..., morph=with_dendrites())` adds two dendrites, following the
+dendritic variant in Lehnert et al. 2014 (their Fig. 8). The lumped model's 8750
+µm² "soma" stands for soma plus dendrites: in the paper's words it "combines the
+somatic and dendritic membrane surface", sized for 70 pF. So the dendrites take
+their membrane from it rather than being added on top:
+
+- two unbranched dendrites, each 200 µm × 5 µm, five compartments each;
+- the soma reduced to 2467 µm², so total membrane stays 8750 µm²;
+- somatic Na density scaled up so total Na is unchanged;
+- no Na or KHT in the dendrites;
+- KLT and h decaying along the dendrites with a 74 µm length constant (Mathews
+  et al. 2010, [doi](https://doi.org/10.1038/nn.2530)).
+
+How to use it:
+
+- Dendrite compartments are appended after the axon, so compartments 1–45 keep
+  their meaning. Numbers 46–50 are the lateral (ipsilateral) dendrite, 51–55 the
+  medial (contralateral), proximal to distal.
+- New stimulus `EPSGbilateral`: one EPSG at `input_node` at `start`, the other
+  at `input_node2` at `stop`. `input_node2` with any other stimulus raises.
+- `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
+- `uv run scripts/dendrites.py` runs every check below.
+
+Two things the paper doesn't state:
+
+- **Axial resistivity.** The model's 100 Ω·cm is kept by default; Mathews
+  used 200. `with_dendrites(dendrite_ra=200)` (script: `--dendrite-ra 200`)
+  changes it for the dendrites only, and the results are in the section after
+  this one.
+- **Whether total KLT and h were conserved.** `conserve_totals=True` (default)
+  keeps soma + dendrite totals equal to the lumped model's. `False` starts the
+  gradient at the soma's Table 2 density, halving total KLT.
+
+| | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
+|---|---|---|---|---|
+| Soma input resistance, steady / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.6 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
+| Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
+| Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |
+| Threshold at 0 delay: bilateral vs unilateral | — | 58.5 vs 82.2 | 37.1 vs 44.0 | bilateral lower (Scott 2010) |
+| Bilateral / summed unilateral EPSP | — | 0.98 | 1.00 | linear in vivo |
+| Coincidence window at 3%, model EPSG / Myoga EPSG | 201 / 219 µs (soma input) | 165 / 181 µs | 223 / 248 µs | 221 µs (Myoga 2014) |
+| EPSG-pair threshold curve at the soma vs lumped (max difference) | — | 12% | 50% | "almost identical" (Lehnert) |
+| Somatic spike at 1.5 / 2 / 3× rheobase | 7.4 / 13.3 / 18.0 mV | 16.7 / 20.8 / 25.9 mV | 21.0 / 25.9 / 30.9 mV | 17 ± 2 mV mature |
+
+Conserving the totals is the default because it reproduces what Lehnert et al.
+reported for their own dendritic variant: tuning almost identical to the lumped
+model. It also fixes the EPSP width and keeps the somatic spike near mature
+size.
+
+Neither variant matches everything:
+
+- **Conserving totals** narrows the coincidence window below Myoga's value.
+- **The soma-density gradient** matches the input resistance and the window, but
+  leaves the spike too large.
+
+Both reproduce the qualitative dendritic results: attenuation along the cable,
+EPSP sharpening by dendritic KLT, and the bilateral advantage.
+
+Not yet compared: Winters et al. 2017
+([doi](https://doi.org/10.1523/JNEUROSCI.3110-16.2017)) found dendritic
+spontaneous EPSPs growing with distance from the soma (length constant 53.6
+µm) yet arriving there at a uniform ~0.2 mV, and Callan et al. 2020
+([doi](https://doi.org/10.1523/JNEUROSCI.1055-20.2020)) found single fibres
+contacting a dendrite at a median of four sites. Both are calibration targets
+for synaptic strength against distance once inputs can be placed as fibres
+(#78).
+
+### Dendritic axial resistivity 200 Ω·cm
+
+`with_dendrites(dendrite_ra=200)` uses Mathews et al.'s 200 Ω·cm in the
+dendrites. The soma and axon keep 100, so their conductances stay bit-identical.
+Values below are for Ra = 100 → 200.
+
+| | Totals conserved, 100 → 200 | KLT from soma density, 100 → 200 |
+|---|---|---|
+| Soma input resistance, steady / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.6 → 5.0 / 7.8 MΩ |
+| Unitary EPSG at soma: size, half-width | 5.1 mV, 527 µs → 5.8 mV, 476 µs | 6.2 mV, 691 µs → 7.0 mV, 624 µs |
+| Same EPSG at mid-dendrite: size, half-width | 4.1 mV, 536 µs → 3.5 mV, 529 µs | 5.3 mV, 697 µs → 4.7 mV, 687 µs |
+| Mid / soma EPSP size | 0.79 → 0.60 | 0.84 → 0.67 |
+| Threshold at 0 delay: bilateral vs unilateral | 58.5 vs 82.2 → 76.6 vs 206.7 | 37.1 vs 44.0 → 41.5 vs 63.5 |
+| Bilateral / summed unilateral EPSP | 0.98 → 1.00 | 1.00 → 1.01 |
+| Coincidence window at 3%, model / Myoga EPSG | 165 / 181 → 139 / 149 µs | 223 / 248 → 209 / 230 µs |
+| Pair threshold curve at the soma vs lumped (max difference) | 12% → 24% | 50% → 54% |
+| Somatic spike at 1.5 / 2 / 3× rheobase | 16.7 / 20.8 / 25.9 → 19.8 / 24.5 / 29.6 mV | 21.0 / 25.9 / 30.9 → 25.9 / 30.7 / 35.4 mV |
+
+What the higher resistivity does:
+
+- **It isolates the soma from the dendrites.** Somatic EPSPs get larger and
+  narrower, dendritic EPSPs are attenuated more, and the soma sees less of the
+  dendritic membrane.
+- **It makes the bilateral advantage much stronger.** With conserved totals, two
+  EPSGs on one dendrite need 2.7× the bilateral threshold, up from 1.4×. The
+  local depolarisation saturates the synaptic driving force, and dendritic KLT
+  shunts it (Scott et al. 2010's argument).
+- **Summation stays linear**, within 2%.
+- **It moves each variant away from what it already matched.** With conserved
+  totals the window narrows further from Myoga's 221 µs, and the curve drifts
+  from Lehnert's "almost identical". With the soma-density gradient the window
+  is still close (230 µs with the Myoga EPSG), but the spike grows further past
+  17 mV.
+
+So 200 Ω·cm doesn't reconcile the two variants. 100 stays the default.
