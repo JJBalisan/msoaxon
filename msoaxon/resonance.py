@@ -327,14 +327,20 @@ def _threshold(
     cell, stim, start, stop, t_end, syn = run
     if not guess > ceiling:
         search = _dispatch.search(
-            cell, stim, start, stop, guess, t_end, syn=syn, factor=FACTOR
+            *(cell, stim, start, stop, guess, t_end),
+            input_node=1,
+            syn=syn,
+            factor=FACTOR,
         )
         if search is not None:
             return search(guess, ceiling, rel_tol, scan=True)
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
-            cell, stim, start, stop, amp, t_end, syn=syn, factor=FACTOR
+            *(cell, stim, start, stop, amp, t_end),
+            input_node=1,
+            syn=syn,
+            factor=FACTOR,
         )
 
     return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)

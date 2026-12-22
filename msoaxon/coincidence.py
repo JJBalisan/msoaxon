@@ -155,8 +155,8 @@ def _respond(
         return out
     stim, input_node, input_node2 = site
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
-    if input_node2 is not None:
-        extra["input_node2"] = input_node2
+    if input_node2 is not None:  # the site's, over one in model_kw
+        cell = cell._replace(kw={**model_kw, "input_node2": input_node2})
     return run(
         cell,
         stim,
@@ -1729,8 +1729,10 @@ def spike_height(
             "ceiling spikes, so there is no spike height"
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
-    cell = models._Resolved(model, v0, node, model_kw)
-    kw = {} if input_node2 is None else {"input_node2": input_node2}
+    kw = model_kw
+    if input_node2 is not None:  # the site's, over one in model_kw
+        kw = {**model_kw, "input_node2": input_node2}
+    cell = models._Resolved(model, v0, node, kw)
     t, x = _dispatch._run(
         cell,
         stim,
@@ -1740,7 +1742,6 @@ def spike_height(
         T_END,
         input_node=input_node,
         syn=syn,
-        **kw,
     )
     axon = _dispatch.axon_column(cell)
     height = float((x[:, axon] - x[:, 0]).max())

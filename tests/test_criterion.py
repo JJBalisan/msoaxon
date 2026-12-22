@@ -219,6 +219,7 @@ def test_height_run_is_one_unstopped_pair_at_twice_threshold(monkeypatch):
     seen = {}
 
     def run(cell, stim, start, stop, amp, t_end, *, input_node, syn, **kw):
+        kw = {**cell.kw, **kw}  # what reaches the model, either way
         seen.update(stim=stim, delay=stop - start, amp=amp, kw=kw)
         seen.update(node=cell.node, input_node=input_node)
         x = np.zeros((3, 5))
