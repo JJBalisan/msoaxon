@@ -109,6 +109,37 @@ def check_args(
     """
     if stim_type not in stim_types:
         raise ValueError(f"unknown stimType {stim_type!r}")
+    node, input_node = check_cell(
+        model_type, node, input_node, min_node, n_max, node_max
+    )
+    if stim_type in ("ramp", "ramp2") and not stop > start:
+        raise ValueError(
+            f"ramp needs stop > start, got start={start}, stop={stop}"
+        )
+    return node, input_node
+
+
+def check_cell(
+    model_type: str,
+    node: int,
+    input_node: int,
+    min_node: int,
+    n_max: int = C.N_CPT,
+    node_max: int = C.N_CPT,
+) -> tuple[int, int]:
+    """check_args' checks of the cell: the model type and the compartments.
+
+    two.get_params makes them too (deep review A4): numpy's negative
+    indexing gave node 1 node 45's coupling, and an unknown model type
+    switched every channel off.
+
+    Returns:
+        (node, input_node) as Python ints, whatever type they came in.
+
+    Raises:
+        ValueError: For an unknown model type, a compartment that is not
+            a whole number, or one out of range (see check_args).
+    """
     if model_type not in MODEL_TYPES:
         raise ValueError(
             f"unknown model type {model_type!r}; expected one of {MODEL_TYPES}"
@@ -122,10 +153,6 @@ def check_args(
     if not 1 <= input_node <= n_max:
         raise ValueError(
             f"input_node must be 1..{n_max} (1-indexed), got {input_node}"
-        )
-    if stim_type in ("ramp", "ramp2") and not stop > start:
-        raise ValueError(
-            f"ramp needs stop > start, got start={start}, stop={stop}"
         )
     return node, input_node
 

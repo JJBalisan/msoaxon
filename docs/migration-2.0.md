@@ -129,6 +129,7 @@ same text. The tables below give every old name with its new call.
 |---|---|
 | `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
 | `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
+| `two.get_params(v0, 1, ...)` (or node 0 or −1): node 45's coupling with the soma's area; `two.get_params(v0, 3, 1, "active-ful")`: no channels at all | a `ValueError`, as `two_cpt` gives: `node` must be 2..45, `input_node` 1..45 and `model_type` one of the model types. Valid calls give the same parameters, to the bit |
 
 ## Events and input sites
 

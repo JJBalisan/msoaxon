@@ -998,7 +998,9 @@ def get_params(
         A TwoCptParams with TwoCpt.m's field names.
 
     Raises:
-        ValueError: For a value outside its range (see two_cpt), for
+        ValueError: For a model_type two_cpt does not know, a node not
+            2..45 or an input_node not 1..45 (as two_cpt), for a value
+            outside its range (see two_cpt), for
             fractions that leave a compartment no leak conductance,
             for a v0 that is not finite, an r1 or tau_est that is not
             finite and > 0, for gC together with a non-default r1, for
@@ -1014,6 +1016,11 @@ def get_params(
             rejects, an ih_axon_curve that is not two finite numbers with
             the second > 0, or an ih_reversal not between E_K and E_Na.
     """
+    # as two_cpt checks them: numpy's negative indexing gave node 1 node
+    # 45's coupling, and an unknown model type no channels at all
+    node, input_node = _common.check_cell(
+        model_type, node, input_node, min_node=2
+    )
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1033,10 +1040,6 @@ def get_params(
             klt_to_leak,
         ),
         h=(gh, h1, h2, model_type),
-    )
-    node, input_node = (
-        _checks.whole("node", node),
-        _checks.whole("input_node", input_node),
     )
     # every conductance and capacitance below is a multiple of 1 / r1 and
     # tau_est, so a zero or an infinity in either leaves nothing to run
