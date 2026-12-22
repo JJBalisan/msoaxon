@@ -157,6 +157,17 @@ if __name__ == "__main__":
 In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
 
+**Ctrl-C** stops a call and raises `KeyboardInterrupt` in the script within
+about 0.1 s in-process, and within about 1 s on a pool. A pool that `batch` or `map_tasks`
+makes itself (`workers` above 1) is ended with the call: its queued tasks are
+cancelled and its worker processes stopped, whatever task they run. On a pool
+of your own (`executor=`) only the call's tasks that have not started are
+cancelled, and the pool is left as it is. Its worker processes get the Ctrl-C
+from a terminal too and stop their tasks, but the tasks it has already handed
+to them (one more than it has workers, at most) still run. Threads
+(`concurrent.futures.ThreadPoolExecutor`) run their tasks to the end: the runs
+in them do not see Ctrl-C.
+
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
