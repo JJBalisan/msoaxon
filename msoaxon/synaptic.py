@@ -644,8 +644,19 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Returns:
         (tSyn, gSyn): the time grid [ms] and the conductance on it, both
         read-only.
+
+    Raises:
+        ValueError: If t_end, freq or gE is not a number, or random_in not a
+            whole one.
     """
-    return _table(syn.t_end, syn.freq, syn.gE, syn.random_in)
+    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    _checks.check_number(**given)
+    # Python's floats: a float32 equals its double, so it finds the same entry,
+    # but the table computed from it differs
+    return _table(
+        *map(float, given.values()),
+        _checks.whole("syn.random_in", syn.random_in),
+    )
 
 
 @functools.lru_cache(maxsize=16)
