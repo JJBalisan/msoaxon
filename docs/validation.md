@@ -88,6 +88,13 @@ reference these are history; they are not reverted.
   threshold came out 4% too high, another six times too high. Other rules on
   the voltages and the gates still failed in 675 or more; rules that wait
   longer failed in 22 to 643, the best of them at almost the cost of no stop.
+  These counts are a one-off study for #363 (its pull request has the table
+  of every rule). The generator of the 2,128 cases and the code of the other
+  rules were scratch scripts and are not in this repository, so the counts
+  cannot be reproduced from it. What it keeps is the behaviour:
+  `scripts/benchmark_search.py` (20 searches, with and without the stop; see
+  below), `tests/test_late_spike.py` and the #363 case of
+  `tests/test_random_searches.py`.
   Now every run that does not spike goes on to its end. For
   `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
   that takes 0 to 2% more solver steps for a train or sine threshold, 3 to 4%
