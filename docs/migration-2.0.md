@@ -135,9 +135,6 @@ same text. The tables below give every old name with its new call.
 
 ## Events and input sites
 
-<!-- Part 5 of #323, option (A) of briefs/decision-events-sites.md: it waits
-for JJ's answer, and this section with it. -->
-
 The coincidence functions that took `stim=` (`coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window`, `axon_spike_height`,
 `spike_criterion` and `spike_probability`) take none now: the input sites say
