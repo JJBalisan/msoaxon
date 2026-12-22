@@ -258,7 +258,10 @@ means different things in different models:
   for that preset the criterion *defines* the threshold rather than locating
   it. A 5 or 15 mV criterion moves its coincident threshold by −13% or +8%. Its
   windows are robust, though: they move by at most 4%.
-- A fixed 20 or 30 mV criterion is out of reach for `GOLDWYN_2019` altogether.
+- A fixed 30 mV criterion is out of reach for `GOLDWYN_2019` altogether: the
+  search finds no threshold. 20 mV is only just reached, since its spike tops
+  out a little above 20 mV (the table below); there the criterion sits at the
+  top of the spike, not on its rise.
 
 The margin is the node's potential minus the soma's at the same instant
 (`_dispatch._run`, `_solve`'s spike event), not each compartment's rise
