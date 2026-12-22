@@ -43,7 +43,8 @@ def test_the_table_off_the_grid_is_the_start_of_the_one_on_it():
     t1, g1 = table(20.006)
     t2, g2 = table(20.01)
     assert t1.tobytes() == t2[:-1].tobytes()
-    assert g1.tobytes() == g2[:-1].tobytes()
+    # the convolution's last digit may depend on the length (on macOS)
+    np.testing.assert_allclose(g1, g2[:-1], rtol=1e-12, atol=1e-12 * g2.max())
 
 
 @pytest.mark.parametrize("cell", [msoaxon.Two(), msoaxon.Multi()])

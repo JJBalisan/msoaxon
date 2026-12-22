@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import signal
 import sys
+import threading
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -223,7 +224,11 @@ class _Deferred:
         if self.own:
             if _interrupted:
                 raise KeyboardInterrupt
-            if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+            if (  # a handler can only be set in a process's main thread
+                threading.current_thread() is threading.main_thread()
+                and signal.getsignal(signal.SIGINT)
+                is signal.default_int_handler
+            ):
                 signal.signal(signal.SIGINT, _note_interrupt)
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
