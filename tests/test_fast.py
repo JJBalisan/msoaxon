@@ -9,8 +9,6 @@ written and where numpy and Rust call the same libm.
 """
 
 import dataclasses
-import importlib
-import inspect
 import multiprocessing
 import pathlib
 import platform
@@ -31,7 +29,6 @@ from msoaxon import (
     _bisect,
     _checks,
     _common,
-    _deprecate,
     _dispatch,
     _fast,
     _parallel,
@@ -670,8 +667,12 @@ TAKES_MODE = {
     "_run": lambda **kw: _dispatch._run(
         msoaxon.models._Resolved("two", -68.0, 3, {}), *STEP[:4], 6.0, **kw
     ),
-    "impedance": lambda **kw: resonance.impedance("two", 500.0, model_kw=kw),
-    "binary_search": lambda **kw: threshold.binary_search(
+    "subthreshold_resonance_scan": lambda **kw: (
+        resonance.subthreshold_resonance_scan(
+            Two(), freqs=(500.0,), workers=1, **kw
+        )
+    ),
+    "halving_threshold": lambda **kw: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 10.0, workers=1, model_kw=kw
     ),
     # the new names that take further keywords: refused before any run
@@ -687,12 +688,6 @@ TAKES_MODE = {
 }
 
 
-def old_name(name):
-    module, _, fn = name.partition(".")
-    return getattr(importlib.import_module(f"msoaxon.{module}"), fn)
-
-
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize("mode", ["exact", "fast", "native", None])
 @pytest.mark.parametrize("name", TAKES_MODE)
 def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
@@ -702,21 +697,6 @@ def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
     )
     with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
         TAKES_MODE[name](mode=mode)
-
-
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.parametrize("name", _deprecate.RENAMED)
-def test_every_old_name_refuses_the_old_modes(name, monkeypatch):
-    # before it looks at its other arguments: here they are missing
-    fn = old_name(name)
-    with pytest.raises(TypeError, match="^mode='exact': native is the only"):
-        fn(mode="exact")
-    if "model_kw" in inspect.signature(fn).parameters:
-        with pytest.raises(TypeError, match="^mode='fast': native is the only"):
-            fn(model_kw={"mode": "fast"})
-    monkeypatch.setenv(_checks.MODE_ENV, "exact")
-    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact: native is"):
-        fn()
 
 
 def own_quantity(cell, mode):
@@ -744,6 +724,17 @@ READS_MODE = {
         Two(), 0.0, ceiling=1.0
     ),
     "a stored height": lambda: coincidence.axon_spike_height(Two()),
+    "sample times": lambda: resonance.impedance_times(350.0),
+    "a train": lambda: resonance.epsg_train_events(300.0),
+    "a low train ceiling": lambda: resonance.epsg_train_threshold_conductance(
+        Two(), 300.0, guess=10.0, ceiling=1.0
+    ),
+    "a sweep of no points": lambda: threshold.halving_threshold(
+        "step", 0, 3, 30.0, 15000.0, workers=1
+    ),
+    "a scan's bad frequencies": lambda: resonance.spike_resonance_scan(
+        Two(), freqs=(3.0, 1.0)
+    ),
     # one error for the call, not one in each row
     "batch": lambda: msoaxon.batch(
         coincidence.axon_spike_height, [Two()], workers=1
@@ -1110,7 +1101,7 @@ TWO_RUNS = [
 @pytest.mark.parametrize(("stim_name", "input_node"), TWO_RUNS)
 def test_two_native_matches_the_reference(stim_name, input_node):
     # the golden traces' tolerance (tests/test_golden.py), as multi's
-    # native mode is held to
+    # integrator is held to
     stim, start, stop, amp, syn_kw = TWO_STIMULI[stim_name]
     given = (stim, start, stop, amp, 15.0)
     kw = {"input_node": input_node}

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import warnings
 
+import msoaxon_core
 import numpy as np
 import pytest
 
@@ -377,7 +378,7 @@ def test_threshold_reports_a_cell_that_fires_at_rest(monkeypatch):
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         coincidence._threshold(models._Resolved("multi", -68.0, 5, {}), 0.1)
     msg = str(err.value)
-    assert "'multi'" in msg and "node=5" in msg and "delay=0.1" in msg
+    assert "Multi(v0=-68.0, node=5)" in msg and "delay=0.1" in msg
     assert "rebalance_rest=True" in msg
 
 
@@ -401,7 +402,7 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
         somatic.rheobase_current(Multi(v0=-60.0))
     msg = str(err.value)
-    assert "'multi'" in msg and "v0=-60.0" in msg
+    assert "Multi(v0=-60.0, node=3)" in msg
     assert "rebalance_rest=True" in msg
 
 
@@ -566,7 +567,7 @@ def rust_or_skip(python):
     """The extension's search of that name, for python=False."""
     if python:
         return _bisect.lowest_crossing
-    return pytest.importorskip("msoaxon_core").lowest_crossing
+    return msoaxon_core.lowest_crossing
 
 
 class Flat(Ranges):
@@ -612,7 +613,7 @@ def test_a_wide_range_just_below_a_silent_ceiling_is_found():
 @pytest.mark.parametrize("rust", [False, True])
 def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
     """The middle of the bracket was one of its ends, for ever."""
-    search = pytest.importorskip("msoaxon_core") if rust else _bisect
+    search = msoaxon_core if rust else _bisect
     runs = []
 
     def respond(x):
@@ -647,7 +648,7 @@ for tol in (1e-4, 1e-20):
         "coincidence.coincident_threshold(Two(), 0.1, rel_tol=tol)",
         "somatic.rheobase_current(somatic.models.Two(), rel_tol=tol)",
         "coincidence.coincidence_window(Two(), 0.2, delay_tol=tol)[0]",
-        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol)",
+        "resonance.sine_threshold_current(Two(), 1e3, dur=1, rel_tol=tol)",
     ],
 )
 def test_public_searches_end_at_any_tolerance(call):
@@ -671,7 +672,7 @@ def test_public_searches_end_at_any_tolerance(call):
 )
 def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     """What the scan below a silent ceiling adds where nothing spikes."""
-    search = pytest.importorskip("msoaxon_core") if rust else _bisect
+    search = msoaxon_core if rust else _bisect
     runs = []
 
     def respond(x):
@@ -690,7 +691,7 @@ SEARCHES = ["smallest_crossing", "lowest_crossing"]
 
 
 def module(rust):
-    return pytest.importorskip("msoaxon_core") if rust else _bisect
+    return msoaxon_core if rust else _bisect
 
 
 @pytest.mark.parametrize("rust", [False, True])

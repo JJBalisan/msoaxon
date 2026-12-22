@@ -7,7 +7,15 @@ from typing import NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _dispatch, models, synaptic
+from msoaxon import (
+    _bisect,
+    _checks,
+    _dispatch,
+    _keywords,
+    _removed,
+    models,
+    synaptic,
+)
 
 
 class SomaGrid(NamedTuple):
@@ -61,6 +69,7 @@ class Passive(NamedTuple):
     tau: float  # time to 63% of the steady response [ms]
 
 
+@_keywords.checked
 def passive_response(
     cell: models.Cell,
     *,
@@ -96,6 +105,7 @@ def passive_response(
         n_grid: Points of the analysis grid.
         max_step: The solver's largest step [ms]; None: the function's default.
         stop_on_spike: As msoaxon.run's; None: the function's default.
+            A run it ends early is an error (ValueError).
 
     Returns:
         Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
@@ -103,6 +113,7 @@ def passive_response(
 
     Raises:
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
+        ValueError: If stop_on_spike ends a run early.
     """
     cell = models._enter(
         cell,
@@ -119,6 +130,7 @@ def passive_response(
         t, x = _dispatch._run(
             cell, "step", start, 45, current, 50, input_node=1
         )
+        _checks.check_whole_run("passive_response", cell.kw, t, 50)
         return np.interp(g, t, x[:, 0])
 
     g = np.linspace(start, 44.9, n_grid)
@@ -210,6 +222,7 @@ class TrainResistance(NamedTuple):
     depolarisation: float  # the train's own, at the probe's peak [mV]
 
 
+@_keywords.checked
 def train_resistance(
     cell: models.Cell,
     *,
@@ -254,6 +267,7 @@ def train_resistance(
         probe_tau: The probe's (rise, decay) time constants [ms].
         max_step: The solver's largest step [ms]; None: the function's default.
         stop_on_spike: As msoaxon.run's; None: the function's default.
+            A run it ends early is an error (ValueError).
 
     Returns:
         TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
@@ -265,6 +279,7 @@ def train_resistance(
             the probe's peak, rate, amp, probe or probe_tau is not
             finite, rate is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
+        ValueError: If stop_on_spike ends a run early.
     """
     cell = models._enter(
         cell,
@@ -313,6 +328,7 @@ def train_resistance(
             input_node=1,
             syn=synaptic.SynParams(t_end=t_end, events=events),
         )
+        _checks.check_whole_run("train_resistance", cell.kw, t, t_end)
         return np.interp(grid, t, x[:, 0])
 
     def resistance(dv: np.ndarray) -> float:
@@ -328,3 +344,6 @@ def train_resistance(
         change=rin_train / rin_rest - 1,
         depolarisation=float(np.mean(v_train - v_rest)),
     )
+
+
+__getattr__ = _removed.hook(__name__)

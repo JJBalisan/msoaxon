@@ -1,0 +1,269 @@
+# Moving from msoaxon 1.x to 2.0
+
+Most code needs three changes:
+
+1. install `msoaxon-core`;
+2. remove `mode=`;
+3. give each function a cell, `Multi(...)` or `Two(...)`, in place of `model`,
+   `v0`, `node`, `mem=` and `model_kw`.
+
+The new call gives the same number as the old one, to the last digit, except
+where this page says otherwise ("Numbers that change", at the end).
+
+**Read "Membranes" first.** One change there gives no error: code that passes
+`mem.morph` still runs, but on the plain cell, without the membrane's settings.
+
+## Installing
+
+| 1.x | 2.0 |
+|---|---|
+| msoaxon ran without its compiled part, more slowly and with a warning | msoaxon needs `msoaxon-core` at its own version; without it `import msoaxon` fails and says how to repair that |
+| `pip install "msoaxon[fast]"`, `uv sync --extra fast` | the same commands still work; the extra adds nothing now |
+| package `msoaxon-fast`, module `msoaxon_fast` | package `msoaxon-core`, module `msoaxon_core` |
+| a wheel installed by hand: `msoaxon_fast-1.14.0-...whl` | `uv pip uninstall msoaxon-fast`, then install the `msoaxon_core` wheel of the same release as msoaxon (another version fails at import) |
+| numpy, scipy, matplotlib, threadpoolctl at any version | at least numpy 2.0.0, scipy 1.13.0, matplotlib 3.9.0 and threadpoolctl 3.1.0 |
+
+## Modes
+
+1.x had three ways to run a model: `"exact"` (numpy and scipy), `"fast"` and
+`"native"` (Rust). 2.0 keeps only the last, without a name. Its numbers are
+1.14.0's `"native"` numbers.
+
+| 1.x | 2.0 |
+|---|---|
+| `multi.mso_axon(..., mode="exact")`, `mode="fast"`, `mode="native"` | `multi.mso_axon(...)`: leave `mode` out. Any `mode=` is a `TypeError` |
+| `two.two_cpt(..., mode="exact")` | `two.two_cpt(...)` |
+| `MSOAXON_MODE=exact` or `fast` in the shell | unset it: either is a `ValueError`. `MSOAXON_MODE=native` is still accepted |
+| `warnings.filterwarnings("ignore", category=msoaxon.DriftWarning)` | delete the line: `msoaxon.DriftWarning` is gone |
+| `python scripts/<script>.py --mode exact` | `python scripts/<script>.py` (no script takes `--mode`) |
+| results of `"exact"` or `"fast"` | msoaxon 1.14.0, from its tag and GitHub release |
+
+## Membranes
+
+| 1.x | 2.0 |
+|---|---|
+| `Multi(morph=mem.morph)`, with `mem = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `Multi(morph=cell, membrane={"ih_density_scale": 1.5})`. **The old line runs without an error, but on the plain cell** |
+| `multi.mso_axon(..., morph=mem.morph)` | `multi.mso_axon(..., mem=mem)`. **The old line runs without an error, but on the plain cell** |
+| `b = multi.membrane(-68.0, morph=a.morph, soma_klt_scale=0.5)` after `a = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `b = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5, soma_klt_scale=0.5)`: all settings in one call. The old lines run, but `b` loses `a`'s settings |
+| `mem.morph.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from |
+| `mem.key[0]` | `mem.v0` |
+| `mem.key` | `mem.settings`: `((name, value), ...)`, the voltage and every setting not at its default |
+| `mem.morph_key` | `mem.morph` |
+| `multi.Applied`, `Morphology.applied` | `mem.settings` |
+| `multi.warn_if_unknown(...)` | delete it |
+| `multi.with_axon() == multi.LUMPED` is False | it is True: two cells are equal when their contents are. Compare `a.key == b.key` to ask how they were built |
+| `cell.g_h[0] *= 2` | `g_h = cell.g_h.copy(); g_h[0] *= 2; cell = dataclasses.replace(cell, g_h=g_h)`: the arrays are read-only |
+| a float32, float16 or integer density array | `np.asarray(x, dtype=float)`; the other types are a `TypeError` |
+| `cell.labels + ["x"]` | `list(cell.labels) + ["x"]`: `labels` is a tuple |
+| `pickle.load(...)` of a 1.x cell or membrane | build it again; save its settings, not the object |
+| `Membrane(...)` by hand | `multi.membrane(...)`, or `dataclasses.replace` on its result (it has the new required fields `v0`, `cap`, `g_kht`, `g_h` and `g_lk`) |
+
+## Cells
+
+A cell is `msoaxon.Multi(v0, node, model_type, morph, membrane, tol)`, the
+45-compartment model, or `msoaxon.Two(v0, node, model_type, params, tol)`, the
+two-compartment one. `node` is where the spike is detected.
+
+| 1.x | 2.0 |
+|---|---|
+| `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
+| `"two"` | `Two()` |
+| `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
+| `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
+| `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
+| `model_kw={"max_step": x}` or `{"stop_on_spike": y}` | `max_step=x` or `stop_on_spike=y`, as keywords of the function, where it takes them (see "Run options") |
+| any other `model_kw` key | not taken by the functions below; `msoaxon.run(cell, ..., **kw)` still takes it |
+
+## Run options
+
+`max_step` (the solver's largest step, in ms) and `stop_on_spike` (stop a run
+this many mV after a spike) were keys of `model_kw`. Now they are keywords of
+the functions that take them. Leaving one out, or giving `None`, means the
+function's own default, as leaving the key out did.
+
+| Function | `max_step=` | `stop_on_spike=` |
+|---|---|---|
+| every `coincidence` function but `threshold_curve_width` | yes | no |
+| `somatic.step_fires`, `step_response`, `rheobase_current`, `ap_amplitude` | yes | no |
+| `measure.passive_response`, `train_resistance` (default 0.01), `initiation.initiation_fractions` | yes | yes |
+| `resonance.soma_impedance`, `subthreshold_resonance_scan` | yes | yes |
+| `resonance.sine_threshold_current`, `epsg_train_threshold_conductance`, `spike_resonance_scan`, `epsg_resonance_scan` | yes | no |
+
+- `ap_amplitude` takes no `stop_on_spike`: it needs the whole spike.
+- **A run that `stop_on_spike` ends early is now an error** where a function
+  reads the whole run (`soma_impedance` and its scans, `passive_response`,
+  `train_resistance`, `initiation_fractions`). 1.x returned a wrong number
+  without a word: with `model_kw={"stop_on_spike": 0.01}`, the impedance of
+  `Two` at −55 mV and 350 Hz came out near 0 MΩ instead of 6.729−1.761j, and
+  with `stop_on_spike` 5.0 the initiation sites of `Multi()` counted 0 spikes
+  instead of 25. Now each raises a `ValueError` that says when the run stopped
+  and when it should have ended. Leave `stop_on_spike` out, or raise it.
+
+## Results
+
+Functions that returned a tuple or a dict now return a named tuple: `r.width`
+in place of `r[0]`, `r.amplitude` in place of `r["amplitude"]`. A named tuple
+still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
+`r._asdict()` gives the dict, with the same keys in the same order. Each table
+below names the new type.
+
+## Names that are gone
+
+Each old function name is gone in 2.0. Using one raises an error that names
+the new function and this page:
+
+```text
+AttributeError: somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.ap_amplitude (see the migration guide, docs/migration-2.0.md)
+```
+
+`from msoaxon.somatic import spike_amplitude` raises an `ImportError` with the
+same text. The tables below give every old name with its new call.
+
+## Running a model
+
+| 1.x | 2.0 |
+|---|---|
+| `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
+| `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
+
+## Events and input sites
+
+<!-- Part 5 of #323 (stim=, input_node=, input_node2=, source= and the events
+code) waits for a decision by JJ; its table goes here. -->
+
+**Not final yet.** How a run's inputs and their sites are given (`stim=`,
+`input_node=`, `input_node2=`, `source=`) may still change before 2.0.0. This
+section will say how.
+
+## Coincidence
+
+All arguments after the cell, and after `delay`, `delays`, `margin` or
+`amplitude`, are keywords now.
+
+| 1.x | 2.0 |
+|---|---|
+| `coincidence.threshold("two", 0.1, rel_tol=1e-3)` | `coincidence.coincident_threshold(Two(), 0.1, rel_tol=1e-3)` |
+| `coincidence.threshold("two", 0.1, model_kw={"max_step": 0.01})` | `coincidence.coincident_threshold(Two(), 0.1, max_step=0.01)` |
+| `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
+| `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
+| `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, th0)` |
+| `coincidence.best_delay("two")` | `coincidence.lowest_threshold(Two())`, a `LowestThreshold(delay, threshold)` |
+| `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
+| `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
+| `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(c, Two())` |
+| `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(target, Two(v0, node, ...), ...)`: a `Two` only, whose `params` may not set `gNa2` |
+| `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amplitude, ...)` |
+| `coincidence.trial_spikes("two", event_lists)` | `coincidence.spiking_trials(Two(), event_lists)` |
+| `coincidence.bilateral_probability("two", delays, ...)` | `coincidence.bilateral_spike_probability(Two(), delays, ...)` |
+| `coincidence.fibre_window_trials("two", delays, ...)` | `coincidence.fibre_window(Two(), delays, ...)`, a `FibreWindow(probability, summaries)` |
+| `coincidence.itd_sweep("two", itds, ...)` | `coincidence.itd_tuning(Two(), itds, ...)`, an `ItdTuning(probability, summary)` |
+| `coincidence.prepulse_thresholds("two", pre_dts, ...)` | `coincidence.prepulse_coincident_thresholds(Two(), pre_dts, ...)`, a `PrepulseThresholds(th0, thresholds)` |
+
+## Somatic, measure and initiation
+
+| 1.x | 2.0 |
+|---|---|
+| `somatic.fires("two", I)` | `somatic.step_fires(Two(), I)` |
+| `somatic.response("multi", I)`, a tuple | `somatic.step_response(Multi(), I)`, a `Response(spiked, peak)` |
+| `somatic.rheobase("two", rel_tol=1e-3)` | `somatic.rheobase_current(Two(), rel_tol=1e-3)` |
+| `somatic.rheobase("multi", mem=multi.membrane(-68.0, ih_density_scale=1.5))` | `somatic.rheobase_current(Multi(membrane={"ih_density_scale": 1.5}))` |
+| `somatic.rheobase("two", model_kw={"max_step": 0.01})` | `somatic.rheobase_current(Two(), max_step=0.01)` |
+| `somatic.spike_amplitude("two", I)`, a dict with `trace` | `somatic.ap_amplitude(Two(), I, with_trace=True)`: `r["amplitude"]` is `r.amplitude`; `trace` is None without `with_trace=True` |
+| `measure.passive_step("two")`, a dict | `measure.passive_response(Two())`, a `Passive(rin_steady, rin_peak, tau)` |
+| `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)` |
+| `measure.passive_step("multi", max_step=0.01)` | `measure.passive_response(Multi(), max_step=0.01)` |
+| `measure.soma_on_grid(t, x, v0, t0, t1)` | `measure.soma_voltage(t, x, v0, t0, t1)`, a `SomaGrid(t, v)` |
+| `measure.curve_summary(x, p)`, a dict | `measure.tuning_summary(x, p)`, a `Tuning` |
+| `measure.train_rin("two")`, a dict | `measure.train_resistance(Two())`, a `TrainResistance` |
+| `measure.train_rin("multi", max_step=0.005)` | `measure.train_resistance(Multi(), max_step=0.005)` |
+| `initiation.find_spikes(t, x, morph)` | `initiation.spike_sites(t, x, morph)`; `morph` None is `multi.LUMPED` |
+| `initiation.group_fractions(spikes, morph)` | `initiation.site_fractions(spikes, morph)` |
+| `initiation.sustained_input(t_end=40, g_e=5e6, tol=1e-4)` | `initiation.initiation_fractions(Multi(tol=1e-4), g_e=5e6, t_end=40)`: a `Multi` only |
+
+## Resonance and threshold
+
+| 1.x | 2.0 |
+|---|---|
+| `resonance.sample_times(f)` | `resonance.impedance_times(f)` |
+| `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
+| `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
+| `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j |
+| `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
+| `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
+| `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), rate)` |
+| `resonance.scan(fn, "two", freqs, True, key=abs)`, a dict | `resonance.best_frequency(fn, Two(), freqs, maximum=True, key=abs)`, a `Scan`; `fn` is one of the new functions, or your own `fn(cell, f, **kw)` |
+| `resonance.subthreshold("two", freqs=...)`, a dict | `resonance.subthreshold_resonance_scan(Two(), freqs=...)`, a `SubthresholdResonance` |
+| `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
+| `resonance.epsg_resonance("two", rates=...)`, a dict | `resonance.epsg_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` (`rates=` is still taken) |
+| `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)` with the same arguments, `model_kw` included: it runs both models, so it takes no cell |
+
+## The MATLAB files
+
+| 1.x (up to 1.14.0) | 2.0 |
+|---|---|
+| `msoAxon.m`, `TwoCpt.m`, `TwoCptODE.m`, `BinarySearch.m`, `Combine_all.m`, `Constants.m`, `Graphing.m`, `Making_Threshold_graphs.m`, `Spiking.m`, `Synaptic.m`, `fitExp.m` and the three `EPSGpair_Thresholds*.jpg` at the top of the repository | at tag v1.14.0 only: `git checkout v1.14.0 -- '*.m'`, or `https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m` (the same address for the others) |
+| `Area.mat`, `Coupling.mat`, `Fractions.mat` at the top | `tests/data/matlab/` |
+
+## A worked example
+
+A 1.14.0 script that finds the coincidence threshold and the rheobase of the
+45-compartment cell with more h current, and runs it once in exact mode:
+
+```python
+# 1.14.0
+import warnings
+import msoaxon
+from msoaxon import coincidence, multi, somatic
+
+warnings.filterwarnings("ignore", category=msoaxon.DriftWarning)
+mem = multi.membrane(-68.0, ih_density_scale=1.5)
+g = coincidence.threshold("multi", 0.0, rel_tol=1e-3, model_kw={"mem": mem})
+r = somatic.rheobase("multi", mem=mem, rel_tol=1e-3)
+run = ("EPSG", 5, 10, 60, 3, "active-full", 12, -68.0, 1)
+t, x = multi.mso_axon(*run, morph=mem.morph, mode="exact")
+```
+
+In 2.0:
+
+```python
+# 2.0
+from msoaxon import Multi, coincidence, multi, somatic
+
+cell = Multi(membrane={"ih_density_scale": 1.5})  # mem= and model_kw= go
+g = coincidence.coincident_threshold(cell, 0.0, rel_tol=1e-3)
+r = somatic.rheobase_current(cell, rel_tol=1e-3)
+mem = multi.membrane(-68.0, ih_density_scale=1.5)
+run = ("EPSG", 5, 10, 60, 3, "active-full", 12, -68.0, 1)
+t, x = multi.mso_axon(*run, mem=mem)  # not morph=mem.morph; no mode
+```
+
+The `DriftWarning` line goes, since the name is gone. `mem=` and
+`model_kw={"mem": ...}` become the cell's `membrane={...}`. `morph=mem.morph`
+becomes `mem=mem`: the old line would still run, but without the extra h
+current. `mode="exact"` goes. `g` and `r` are 1.14.0's numbers. The run is
+1.14.0's `"native"` run, not its exact one, which differs a little (below).
+
+## Numbers that change
+
+Every old call on this page was run with msoaxon 1.14.0 and its new call with
+2.0, on the same computer. These are the ones that do not give the same
+number:
+
+| Call | 1.14.0 | 2.0 |
+|---|---|---|
+| `multi.mso_axon("EPSG", 5, 10, 60, 3, ...)`, `mode="exact"` or `"fast"` | soma peak −57.831051 mV, 379 steps | −57.831153 mV, 436 steps |
+| `two.two_cpt(...)`, `mode="exact"` | soma peak −57.689079 mV | −57.689516 mV |
+| rheobase of `Two()`, `rel_tol=1e-3`, with `MSOAXON_MODE=exact` | 3851.486 pA | 3851.501 pA |
+| coincident threshold of `Multi()`, delay 0, `rel_tol=1e-3`, `MSOAXON_MODE=exact` or `fast` | 48.007661 nS | 48.007855 nS |
+| `resonance.sine_threshold("two", 300, dur=20, rel_tol=1e-2)` | 4518.60 pA | 4484.92 pA |
+| `resonance.epsg_train_threshold("two", 400, dur=20, rel_tol=1e-2)` | 84.666 nS | 84.140 nS |
+| `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA |
+| `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
+| the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
+| `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
+
+- The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
+  always differed from those a little.
+- The sine and EPSG-train thresholds: their search changed after 1.14.0, so
+  that it finds the lowest amplitude that fires (#305), and the thresholds
+  moved with it; the change of name did not move them.

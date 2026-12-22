@@ -715,8 +715,8 @@ def _with(page, slot, text):
     return page[: slot[3]] + text + page[slot[4] :]
 
 
-# a window moves by up to 0.3 us between platforms ("Native mode"), which is
-# 0.2 points of the 0.5% windows' change against another
+# a window moves by up to 0.3 us between platforms ("The BDF integrator in
+# Rust"), which is 0.2 points of the 0.5% windows' change against another
 PLATFORM = {"% us": 0.3}
 
 

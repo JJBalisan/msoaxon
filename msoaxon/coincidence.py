@@ -52,7 +52,9 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _keywords,
     _parallel,
+    _removed,
     _solve,
     measure,
     models,
@@ -421,17 +423,17 @@ def _threshold(
             factor,
         )
     except _bisect.FiresWithoutInputError as e:
-        config = _dispatch.describe(
-            models._Resolved(model, v0, node, model_kw),
-            delay=delay,
-            stim=stim,
-            input_node=input_node,
-            input_node2=input_node2,
-            model_kw=sorted(model_kw),
-            **({} if source is None else {"events": type(source).__name__}),
-        )
         raise _bisect.FiresWithoutInputError(
-            f"coincidence.coincident_threshold({config}): {e}"
+            _dispatch.named(
+                "coincidence.coincident_threshold",
+                models._Resolved(model, v0, node, model_kw),
+                e,
+                delay=delay,
+                stim=stim,
+                input_node=input_node,
+                input_node2=input_node2,
+                **({} if source is None else {"events": type(source).__name__}),
+            )
         ) from e
 
 
@@ -440,8 +442,8 @@ class GNa2Calibration(NamedTuple):
 
     Attributes:
         gNa2: The calibrated axonal Na conductance [nS].
-        threshold: threshold("two", ...) at gNa2 [nS], within the
-            calibration's rel_tol of the target, relative:
+        threshold: coincident_threshold of the Two with this gNa2 [nS],
+            within the calibration's rel_tol of the target, relative:
             calibrated_gna2 checks this and raises rather than return a
             threshold further off (where the threshold jumps across the
             target, Brent's method converges onto the jump).
@@ -1258,12 +1260,14 @@ def _spike_height(
             f"coincidence.axon_spike_height: {e}"
         ) from e
     if not np.isfinite(th):
-        config = _dispatch.describe(
-            models._Resolved(model, v0, node, model_kw), **site
-        )
         raise ValueError(
-            f"coincidence.axon_spike_height({config}): no EPSG pair up to the "
-            "ceiling spikes, so there is no spike height"
+            _dispatch.named(
+                "coincidence.axon_spike_height",
+                models._Resolved(model, v0, node, model_kw),
+                "no EPSG pair up to the ceiling spikes, so there is no "
+                "spike height",
+                **site,
+            )
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     kw = model_kw
@@ -1485,6 +1489,7 @@ def _pair_stim(
     return "EPSGbilateral"
 
 
+@_keywords.checked
 def coincident_threshold(
     cell: models.Cell,
     delay: float = 0.0,
@@ -1559,6 +1564,7 @@ def coincident_threshold(
     )
 
 
+@_keywords.checked
 def coincident_threshold_curve(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -1665,6 +1671,7 @@ class Window(NamedTuple):
     th0: float  # the threshold the margin is taken from [nS]
 
 
+@_keywords.checked
 def coincidence_window(
     cell: models.Cell,
     margin: float,
@@ -1776,6 +1783,7 @@ class LowestThreshold(NamedTuple):
     threshold: float  # the threshold there [nS]; inf if none
 
 
+@_keywords.checked
 def lowest_threshold(
     cell: models.Cell,
     *,
@@ -1836,6 +1844,7 @@ def lowest_threshold(
     )
 
 
+@_keywords.checked
 def coincidence_window_edges(
     cell: models.Cell,
     margin: float,
@@ -1905,6 +1914,7 @@ def coincidence_window_edges(
     )
 
 
+@_keywords.checked
 def axon_spike_height(
     cell: models.Cell,
     *,
@@ -2095,6 +2105,7 @@ def calibrated_gna2(
     )
 
 
+@_keywords.checked
 def spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2187,6 +2198,7 @@ def spike_probability(
     )
 
 
+@_keywords.checked
 def spiking_trials(
     cell: models.Cell,
     event_lists: Sequence[Sequence[synaptic.Event]],
@@ -2230,6 +2242,7 @@ def spiking_trials(
     )
 
 
+@_keywords.checked
 def bilateral_spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2304,6 +2317,7 @@ class FibreWindow(NamedTuple):
     summaries: list[dict[str, float]]  # measure.tuning_summary per repeat
 
 
+@_keywords.checked
 def fibre_window(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -2374,6 +2388,7 @@ class ItdTuning(NamedTuple):
     summary: dict[str, float]  # measure.tuning_summary of the curve
 
 
+@_keywords.checked
 def itd_tuning(
     cell: models.Cell,
     itds: Sequence[float] | np.ndarray | None = None,
@@ -2446,6 +2461,7 @@ class PrepulseThresholds(NamedTuple):
     thresholds: np.ndarray  # with each pre-pulse; the rise is minus th0
 
 
+@_keywords.checked
 def prepulse_coincident_thresholds(
     cell: models.Cell,
     pre_dts: Sequence[float] = (-1.0, -0.75, -0.5),
@@ -2509,3 +2525,6 @@ def prepulse_coincident_thresholds(
             criterion=criterion,
         )
     )
+
+
+__getattr__ = _removed.hook(__name__)

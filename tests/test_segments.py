@@ -14,10 +14,6 @@ import pytest
 
 from msoaxon import _common, _fast, _solve
 
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-
 STIMS = (*_common.STIM_TYPES, "EPSGbilateral", "none")
 # NaN and both zeros: the max/min tie and NaN rules must be Python's
 EDGES = (

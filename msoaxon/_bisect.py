@@ -388,10 +388,10 @@ def _limits(
 # --- a cell that fires with no input ------------------------------------------
 
 REST_HINT = (
-    "A multi-compartment cell built with rebalance_rest=False (the default "
-    "of multi.membrane) settles ~0.9 mV away from v0 and, with KLT reduced, "
-    "can fire on its own; build it with multi.membrane(v0, ..., "
-    "rebalance_rest=True)."
+    "A multi-compartment cell whose membrane keeps rebalance_rest=False (the "
+    "default) settles ~0.9 mV away from v0 and, with KLT reduced, can fire on "
+    "its own: add rebalance_rest=True to its membrane, as in "
+    "Multi(membrane={..., \"rebalance_rest\": True})."
 )
 
 

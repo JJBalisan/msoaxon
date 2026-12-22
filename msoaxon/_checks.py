@@ -17,6 +17,39 @@ def scalar(value: Any) -> Any:
     return value
 
 
+def internal(module: str) -> bool:
+    """Returns whether a module name is msoaxon's own."""
+    return module == "msoaxon" or module.startswith("msoaxon.")
+
+
+def check_whole_run(
+    fn: str, kw: Mapping[str, Any], t: np.ndarray, t_end: float
+) -> None:
+    """Refuses a run that its stop_on_spike ended before t_end (#323).
+
+    A function that reads a whole run takes stop_on_spike only so that a
+    run may stop on a spike that would make its result meaningless: one
+    that stopped gives no result, rather than a wrong one, as 1.x's
+    model_kw={"stop_on_spike": ...} silently did.
+
+    Args:
+        fn: The public function, for the message.
+        kw: The run's keywords; their stop_on_spike, if any, is named.
+        t: The run's times.
+        t_end: When the run should have ended [ms].
+
+    Raises:
+        ValueError: If kw has a stop_on_spike and t ends before t_end.
+    """
+    stop = kw.get("stop_on_spike")
+    if stop is not None and t[-1] < t_end:
+        raise ValueError(
+            f"{fn}: stop_on_spike={stop!r} stopped the run at "
+            f"{float(t[-1]):g} ms, before its end at {float(t_end):g} ms, "
+            "so it has no result; leave stop_on_spike out or raise it"
+        )
+
+
 MODE_ENV = "MSOAXON_MODE"
 
 

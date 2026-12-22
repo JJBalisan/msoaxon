@@ -37,9 +37,6 @@ from msoaxon import (
 )
 
 BITWISE = sys.platform == "darwin" and platform.machine() == "arm64"
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 # Goldwyn et al 2019's passive calibration, the starting point of Jing et al
 # 2025's model, and their deprivation scenario on it
 GOLDWYN = {"r1": 8.5, "tau_est": 0.34, "gKHT": 0.0}
@@ -330,7 +327,6 @@ MULTI_M = {
 }
 
 
-@needs_ext
 @pytest.mark.parametrize("name", sorted(MULTI_M))
 @pytest.mark.parametrize("model_type", ["active-full", "active-H"])
 def test_multi_rates_with_m_are_the_references(name, model_type):
@@ -356,7 +352,6 @@ def test_multi_rates_with_m_are_the_references(name, model_type):
             )
 
 
-@needs_ext
 def test_rust_multi_rejects_a_seven_block_state_with_m():
     mem = m_membrane()
     s = _common.stimulus("none", 0, 0, 0, 20.0, synaptic.SynParams(t_end=20.0))
@@ -379,7 +374,6 @@ TWO_M = {
 }
 
 
-@needs_ext
 @pytest.mark.parametrize("name", sorted(TWO_M))
 def test_two_rates_with_m_are_the_references(name):
     kw, stim, start, stop, amp, k = TWO_M[name]

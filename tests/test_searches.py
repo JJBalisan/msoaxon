@@ -16,10 +16,6 @@ import pytest
 
 from msoaxon import _bisect, _dispatch, _fast, coincidence, models
 
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-
 
 def ext():
     return _fast._ext

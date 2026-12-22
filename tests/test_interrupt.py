@@ -20,7 +20,6 @@ import pytest
 
 import msoaxon
 from msoaxon import (
-    _fast,
     _solve,
     coincidence,
     models,
@@ -28,10 +27,6 @@ from msoaxon import (
     somatic,
     synaptic,
     threshold,
-)
-
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 # steps short enough that each call below takes seconds
@@ -76,8 +71,8 @@ CALLS = {
     "search": lambda: somatic.rheobase_current(
         models._Resolved("multi", -68.0, 3, TINY)
     ),
-    "train search": lambda: resonance.epsg_train_threshold(
-        "multi", 430.0, model_kw=TINY
+    "train search": lambda: resonance.epsg_train_threshold_conductance(
+        msoaxon.Multi(), 430.0, **TINY
     ),
     "halving": lambda: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 200.0, zoom=1e-9, workers=1, model_kw=TINY

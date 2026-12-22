@@ -124,8 +124,9 @@ NABEL_2019_KHT = {
 _IH_TAU_FIELDS = ("ih_tau_c", "ih_tau_a", "ih_tau_v", "ih_tau_w")
 
 # BDF solver settings of two_cpt. TwoCpt.m's ode15s options have rtol = atol =
-# 1e-6; this is multi's 1e-8, because at 1e-6 native and exact differ by the
-# golden traces' tolerance and which runs cross it depends on the platform.
+# 1e-6; this is multi's 1e-8, because at 1e-6 Rust and 1.x's exact mode differ
+# by the golden traces' tolerance and which runs cross it depends on the
+# platform.
 # Unlike multi.mso_axon, whose max_step is a fraction of t_end, this model's is
 # a fixed 0.1 ms.
 RTOL = 1e-8

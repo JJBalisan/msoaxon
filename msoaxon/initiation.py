@@ -49,7 +49,16 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, models, multi, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _keywords,
+    _removed,
+    models,
+    multi,
+    synaptic,
+)
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -240,6 +249,7 @@ def site_fractions(
     )
 
 
+@_keywords.checked
 def initiation_fractions(
     cell: models.Multi,
     *,
@@ -267,13 +277,15 @@ def initiation_fractions(
         random_in: The noise seed (SynParams.random_in).
         max_step: The solver's largest step [ms]; None: the function's default.
         stop_on_spike: As msoaxon.run's; None: the function's default.
+            A run it ends early is an error (ValueError).
 
     Returns:
         The fractions of spikes by site.
 
     Raises:
         TypeError: If cell is not a Multi.
-        ValueError: If cell.node is out of range.
+        ValueError: If cell.node is out of range, or stop_on_spike ends
+            the run early.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -305,4 +317,8 @@ def initiation_fractions(
         morph=morph,
         **kw,
     )
+    _checks.check_whole_run("initiation_fractions", kw, t, t_end)
     return site_fractions(spike_sites(t, x, morph), morph)
+
+
+__getattr__ = _removed.hook(__name__)

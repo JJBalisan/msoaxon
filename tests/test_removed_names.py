@@ -1,0 +1,380 @@
+"""The names 2.0.0 has removed (#323) are gone, and nothing reaches them.
+
+Each removed name raises AttributeError, and what replaces it works and
+warns nothing, called from outside msoaxon; no script calls a removed name.
+msoaxon._removed.REMOVED (GONE here) lists them, and the error names the
+replacement.
+"""
+
+import ast
+import collections
+import importlib
+import pathlib
+import re
+import runpy
+import warnings
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import (
+    Multi,
+    Two,
+    _dispatch,
+    _removed,
+    coincidence as co,
+    initiation,
+    multi,
+    synaptic,
+)
+from msoaxon._removed import REMOVED as GONE
+
+SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
+TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
+LOOSE = {"rel_tol": 1e-2}
+TRIALS = {"n_trials": 2, "seed": 1, "workers": 1}
+DELAYS = [-0.2, 0.0, 0.2]
+SWEEP = ("EPSGpair", 2, 3, 10.0, 150.0)
+PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
+X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
+T = np.linspace(0.0, 2.0, 21)
+STATE = np.column_stack([np.sin(T), np.cos(T)])
+SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
+
+
+def synaptic_run():
+    return msoaxon.run(Multi(), "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=SYN)
+
+
+# a call of each removed name's replacement
+SHORT = {"dur": 5.0, "rel_tol": 1e-2}
+REPLACED = {
+    "coincidence.coincident_threshold": lambda f: f(TWO, 0.1, **LOOSE),
+    "coincidence.coincident_threshold_curve": lambda f: f(
+        TWO, [0.0, 0.4], workers=1, **LOOSE
+    ),
+    "coincidence.threshold_curve_width": lambda f: f(
+        [0.0, 0.4], [50.0, 60.0], 0.1
+    ),
+    "coincidence.coincidence_window": lambda f: f(
+        TWO, 0.1, delay_tol=1e-2, threshold0=50.0
+    ),
+    "coincidence.lowest_threshold": lambda f: f(
+        GC, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.coincidence_window_edges": lambda f: f(
+        GC, 0.1, events=synaptic.PairSource(), **LOOSE
+    ),
+    "coincidence.axon_spike_height": lambda f: f(TWO),
+    "coincidence.spike_criterion": lambda f: f(co.Relative(0.5), TWO),
+    "coincidence.calibrated_gna2": lambda f: f(
+        45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
+    ),
+    "coincidence.spike_probability": lambda f: f(
+        TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS
+    ),
+    "coincidence.spiking_trials": lambda f: f(GC, PAIRS, workers=1),
+    "coincidence.bilateral_spike_probability": lambda f: f(
+        GC, DELAYS, g=45.0, **TRIALS
+    ),
+    "coincidence.fibre_window": lambda f: f(
+        GC, DELAYS, g=45.0, repeats=1, **TRIALS
+    ),
+    "coincidence.itd_tuning": lambda f: f(GC, DELAYS, **TRIALS),
+    "coincidence.prepulse_coincident_thresholds": lambda f: f(
+        TWO, pre_dts=(-0.75,), workers=1, **LOOSE
+    ),
+    "somatic.step_fires": lambda f: f(TWO, 6000.0),
+    "somatic.step_response": lambda f: f(TWO, 2000.0),
+    "somatic.rheobase_current": lambda f: f(TWO, **LOOSE),
+    "somatic.ap_amplitude": lambda f: f(TWO, 6000.0, with_trace=True),
+    "measure.passive_response": lambda f: f(TWO, n_grid=2001),
+    "measure.soma_voltage": lambda f: f(T, STATE, -1.0, 0.5, 1.5, 0.01),
+    "measure.tuning_summary": lambda f: f(X, P),
+    "measure.train_resistance": lambda f: f(TWO, rate=400.0, n=6, amp=300.0),
+    "initiation.spike_sites": lambda f: f(*synaptic_run()),
+    "initiation.site_fractions": lambda f: f(
+        initiation.spike_sites(*synaptic_run())
+    ),
+    "initiation.initiation_fractions": lambda f: f(
+        Multi(), t_end=20.0, g_e=1.04e8
+    ),
+    "resonance.impedance_times": lambda f: f(350.0),
+    "resonance.soma_impedance": lambda f: f(TWO, 350.0, cycles=2),
+    "resonance.sine_threshold_current": lambda f: f(TWO, 350.0, **SHORT),
+    "resonance.epsg_train_events": lambda f: f(300.0),
+    "resonance.epsg_train_threshold_conductance": lambda f: f(
+        TWO, 400.0, **SHORT
+    ),
+    "resonance.best_frequency": lambda f: f(
+        msoaxon.resonance.soma_impedance,
+        TWO,
+        (300.0, 400.0),
+        maximum=True,
+        kw={"cycles": 2},
+        workers=1,
+        key=abs,
+    ),
+    "resonance.subthreshold_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, cycles=2
+    ),
+    "resonance.spike_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, **SHORT
+    ),
+    "resonance.epsg_resonance_scan": lambda f: f(
+        TWO, freqs=(300.0, 400.0), workers=1, **SHORT
+    ),
+    "threshold.halving_threshold": lambda f: f(*SWEEP, workers=1),
+}
+
+
+def resolve(name):
+    """Returns the function a dotted name ("somatic.rheobase") names."""
+    module, attr = name.rsplit(".", 1)
+    if module != "msoaxon":
+        module = f"msoaxon.{module}"
+    return getattr(__import__(module, fromlist=[attr]), attr)
+
+
+def test_the_removed_names_are_all_listed():
+    # resonance 9, threshold 1, coincidence 15, somatic 4, measure 4,
+    # initiation 3, and msoaxon.run's old name
+    assert len(GONE) == 37
+
+
+GUIDE = pathlib.Path(__file__).parents[1] / "docs" / "migration-2.0.md"
+
+
+def guide_rows() -> list[str]:
+    """The table rows of the migration guide, the one the error names."""
+    assert "docs/migration-2.0.md" in _removed.GUIDE
+    text = GUIDE.read_text(encoding="utf-8")
+    return [line for line in text.splitlines() if line.startswith("| `")]
+
+
+@pytest.mark.parametrize("old_name", GONE)
+def test_the_migration_guide_has_a_row_for_each_removed_name(old_name):
+    # its 1.x column, as code: `module.name(...)` or `module.name`
+    found = re.compile(rf"^\| `{re.escape(old_name)}[(`]")
+    rows = [row for row in guide_rows() if found.search(row)]
+    assert rows, old_name
+    new = GONE[old_name].rsplit(".", 1)[1]
+    assert any(new in row.split(" | ", 1)[1] for row in rows), old_name
+
+
+def test_every_removed_name_has_a_replacement_call():
+    assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
+
+
+@pytest.mark.parametrize("new_name", REPLACED)
+def test_a_removed_names_replacement_does_not_warn(new_name):
+    # no warning of any category, called from outside msoaxon
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        REPLACED[new_name](resolve(new_name))
+
+
+@pytest.mark.parametrize("old_name", GONE)
+def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
+    module, name = old_name.rsplit(".", 1)
+    mod = __import__(f"msoaxon.{module}", fromlist=[name])
+    text = (
+        f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
+        "(see the migration guide, docs/migration-2.0.md)"
+    )
+    with pytest.raises(AttributeError) as error:
+        getattr(mod, name)
+    assert str(error.value) == text
+    assert not isinstance(error.value, ImportError)
+    with pytest.raises(ImportError) as error:
+        exec(f"from msoaxon.{module} import {name}", {})  # noqa: S102
+    assert str(error.value) == text
+    assert not hasattr(mod, name)
+    assert name not in dir(mod)
+    resolve(GONE[old_name])  # what replaces it
+
+
+@pytest.mark.parametrize(
+    "name", ["find_spikes", "group_fractions", "sustained_input"]
+)
+def test_the_initiation_names_are_gone_from_the_package_too(name):
+    new = GONE[f"initiation.{name}"]
+    text = f"msoaxon.{name} was removed in msoaxon 2.0; use {new} "
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}"):
+        getattr(msoaxon, name)
+    with pytest.raises(ImportError, match=f"^{re.escape(text)}"):
+        exec(f"from msoaxon import {name}", {})  # noqa: S102
+    assert not hasattr(msoaxon, name)
+    assert name not in msoaxon.__all__
+    assert name not in dir(msoaxon)
+
+
+@pytest.mark.parametrize(
+    "module", ["msoaxon", *sorted({f"msoaxon.{k.split('.')[0]}" for k in GONE})]
+)
+def test_any_other_missing_name_gets_pythons_own_message(module):
+    mod = __import__(module, fromlist=["x"])
+    text = f"module {module!r} has no attribute 'no_such_name'"
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}$"):
+        mod.no_such_name  # noqa: B018
+    with pytest.raises(ImportError, match="^cannot import name 'no_such_name'"):
+        exec(f"from {module} import no_such_name", {})  # noqa: S102
+    assert getattr(mod, "no_such_name", None) is None
+
+
+def removed_calls(path):
+    """Returns the removed names (GONE) a script reaches in msoaxon.
+
+    By syntax: every import and every dotted name whose root is msoaxon or
+    an import of it, spelled out (`msoaxon.resonance.impedance`).
+    """
+    tree = ast.parse(path.read_text())
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                aliases[a.asname or a.name.partition(".")[0]] = (
+                    a.name if a.asname else a.name.partition(".")[0]
+                )
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for a in node.names:
+                aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+    aliases = {
+        k: v
+        for k, v in aliases.items()
+        if v == "msoaxon" or v.startswith("msoaxon.")
+    }
+
+    def spelled(node):
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = spelled(node.value)
+            return base and f"{base}.{node.attr}"
+        return None
+
+    def removed(dotted):
+        name = dotted.removeprefix("msoaxon.")
+        return name in GONE or dotted in GONE
+
+    found = [full for full in aliases.values() if removed(full)]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            full = spelled(node)
+            if full and removed(full):
+                found.append(full)
+    return found
+
+
+@pytest.mark.parametrize(
+    "path", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.name
+)
+def test_no_script_calls_a_removed_name(path):
+    assert removed_calls(path) == []
+
+
+def test_the_script_check_sees_removed_names(tmp_path):
+    script = tmp_path / "s.py"
+    script.write_text(
+        "import msoaxon\n"
+        "import msoaxon.somatic\n"
+        "from msoaxon import coincidence as co, resonance as r, threshold\n"
+        "from msoaxon.threshold import binary_search\n"
+        "co.coincident_threshold(msoaxon.Multi())\n"
+        "r.impedance('two', 350)\n"
+        "msoaxon.somatic.rheobase('two')\n"
+        "msoaxon.resonance.soma_impedance(msoaxon.Two(), 350)\n"
+        "threshold.halving_threshold('step', 1, 3, 30, 15000)\n"
+    )
+    assert sorted(removed_calls(script)) == [
+        "msoaxon.resonance.impedance",
+        "msoaxon.somatic.rheobase",
+        "msoaxon.threshold.binary_search",
+    ]
+
+
+def test_a_search_under_a_run_stand_in_gives_the_whole_ones(monkeypatch):
+    # msoaxon calls the stand-in, which calls the run, as
+    # scripts/benchmark_search.py's counter does; a whole
+    # searches see it has no search to give and run from Python
+    body, runs = _dispatch._run, []
+
+    def stand_in(*args, _decide=False, **kw):
+        runs.append(args[0])
+        return body(*args, **kw)
+
+    whole = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    monkeypatch.setattr(_dispatch, "_run", stand_in)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        counted = co.coincident_threshold(TWO, 0.1, **LOOSE)
+    assert len(runs) > 1
+    assert counted == pytest.approx(whole, rel=2e-2)
+
+
+def test_the_benchmarks_counter_counts_without_a_mismatch(monkeypatch):
+    bench = runpy.run_path(str(SCRIPTS / "benchmark_search.py"))
+    for name in ("_run", "spikes", "response", "search"):  # put back
+        monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
+    stats = collections.defaultdict(float)
+    bench["instrument"](stats, True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        co.coincident_threshold(TWO, 0.1, **LOOSE)
+    assert stats["runs"] > 1
+    assert stats["mismatches"] == 0
+
+
+STAR = (
+    "_dispatch",
+    "coincidence",
+    "initiation",
+    "measure",
+    "resonance",
+    "somatic",
+    "threshold",
+)
+
+
+@pytest.mark.parametrize("module", STAR)
+def test_the_hook_adds_nothing_to_a_star_import(module):
+    # `from msoaxon.x import *` gives the names it gave before the hook:
+    # neither the hook nor what typing it needs
+    names: dict[str, object] = {}
+    exec(f"from msoaxon.{module} import *", names)  # noqa: S102
+    assert "NoReturn" not in names
+    hook = vars(importlib.import_module(f"msoaxon.{module}"))["__getattr__"]
+    assert not [n for n, v in names.items() if v is hook]
+    assert hook.__module__ == "msoaxon._removed"
+
+
+def test_a_replacement_warns_nothing_in_a_pools_worker():
+    new = resolve("threshold.halving_threshold")
+    with msoaxon.process_pool(1) as pool:  # one worker, so it has the filter
+        pool.submit(warnings.simplefilter, "error").result()
+        assert new(*SWEEP, executor=pool) == new(*SWEEP, workers=1)
+
+
+def test_the_proximal_ais_warning_names_the_callers_line():
+    """The first line outside msoaxon, however deep the run (#323)."""
+    cell = Multi(morph=multi.with_axon(ais_start=4.0))
+    with pytest.warns(UserWarning, match="proximal AIS") as record:
+        msoaxon.run(cell, "step", 2.0, 4.0, 0.0, 3.0)
+    assert {w.filename for w in record} == {__file__}
+    with pytest.warns(UserWarning, match="proximal AIS") as record:
+        msoaxon.somatic.step_fires(cell, 100.0)
+    assert {w.filename for w in record} == {__file__}
+
+
+@pytest.mark.repository("PYTHON.md")
+def test_python_md_does_not_say_an_old_name_still_works():
+    page = (SCRIPTS.parent / "PYTHON.md").read_text(encoding="utf-8")
+    text = " ".join(page.split())
+    for claim in (
+        "sit beside the old ones",
+        "old names still work",
+        "a call from outside msoaxon warns",
+        "returns exactly what its old function returns",
+    ):
+        assert claim not in text

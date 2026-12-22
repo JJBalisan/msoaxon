@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, _fast, multi, two
+from msoaxon import Multi, Two, multi, two
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "scripts"
 STEP = ("step", 5.0, 10.0, 4000.0, 15.0)
@@ -77,7 +77,6 @@ def test_a_lost_column_is_refused(load_script, monkeypatch, cell):
                 checked.run(cell, "step", 1.0, 2.0, 100.0, 3.0)
 
 
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_a_lost_column_fails_the_random_sweep(
     load_script, monkeypatch, tmp_path
 ):
