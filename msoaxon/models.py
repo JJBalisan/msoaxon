@@ -32,8 +32,10 @@ from msoaxon import (
 
 # what a cell keeps as given: nothing can change it
 _FIXED = (
+    bool,
     int,
     float,
+    np.float64,
     str,
     bytes,
     fractions.Fraction,
@@ -68,11 +70,16 @@ def _kept(name: str, value: Any) -> Any:
         value, str | bytes
     ):
         return tuple(_kept(name, item) for item in value)
-    if isinstance(value, np.generic) and not isinstance(value, _FIXED):
+    if type(value) in _FIXED:
+        return value
+    if isinstance(value, np.generic):
         value = value.item()
         if isinstance(value, np.longdouble):  # is its own item
             value = float(value)
-    if not isinstance(value, _FIXED):
+    for plain in (int, float, str):  # an enum, or a class that can change
+        if isinstance(value, plain) and type(value) is not bool:
+            value = plain(value)
+    if type(value) not in _FIXED:
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
             f"a cell can keep unchanged, got {value!r}"

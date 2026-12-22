@@ -152,6 +152,26 @@ def test_an_object_that_can_change_is_refused_with_a_hash_too():
         Two(params={"ih_tau_fit": [Number(79.0), 417.0, -61.5, 800.0]})
 
 
+def test_a_number_of_a_class_that_can_change_is_kept_as_its_value():
+    class Number(float):
+        def __init__(self, x: float) -> None:
+            self.x = x
+
+        def __float__(self) -> float:
+            return self.x
+
+        def __hash__(self) -> int:
+            return hash(self.x)
+
+    fit = Number(79.0)
+    cell = Two(params={"ih_tau_fit": [fit, 417.0, -61.5, 800.0]})
+    before = hash(cell)
+    fit.x = 300.0
+    assert hash(cell) == before
+    assert cell == Two(params={"ih_tau_fit": FIT})
+    assert type(dict(cell.params)["ih_tau_fit"][0]) is float
+
+
 def test_settings_that_cannot_change_are_kept_as_given():
     params = {"gC": np.float64(56.4), "ih_two_gate": GATE, "ih_tau_fit": FIT}
     kept = dict(Two(params=params).params)
