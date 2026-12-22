@@ -1620,9 +1620,11 @@ def coincident_threshold(
             event source (callable (delay, amp) -> tuple of
             synaptic.Event) or an event tuple whose peaks are scaled by
             the amplitude. The search then finds the smallest amp that
-            spikes; `delay` goes to the source (a plain tuple has none:
-            pass 0.0), and input_node, input_node2 and epsg_tau do not
-            apply to it. A Relative criterion's spike height is still
+            spikes, a multiplier for a tuple and what the source makes
+            of it for a callable (nS if it is the peak); `delay` goes to
+            the source (a plain tuple has none: pass 0.0), and
+            input_node, input_node2 and epsg_tau do not apply to it. A
+            Relative criterion's spike height is still
             measured with the EPSG pair they name; without one, an
             input_node other than 1 or an input_node2 is an error.
         max_step: The solver's largest step [ms]; None: the function's default.
@@ -1761,7 +1763,8 @@ class Window(NamedTuple):
     """coincidence_window's result."""
 
     width: float  # [ms]; nan if the input still spikes at max_delay
-    th0: float  # the threshold the margin is taken from [nS]
+    # the threshold the margin is taken from [nS; with events: amp's unit]
+    th0: float
 
 
 @_keywords.checked
@@ -1875,7 +1878,8 @@ class LowestThreshold(NamedTuple):
     """lowest_threshold's result."""
 
     delay: float  # where the threshold is lowest [ms]; nan if none
-    threshold: float  # the threshold there [nS]; inf if none
+    # the threshold there [nS, or the unit the source gives amp]; inf if none
+    threshold: float
 
 
 @_keywords.checked
