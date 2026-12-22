@@ -194,6 +194,9 @@ tables; the nightly check accepts either set as a whole (#318).
 - The [migration guide](docs/migration-2.0.md) lists every change that 1.x
   code needs for 2.0 (#321, #322, #323), with the calls before and after and
   the numbers that change. The error for a removed name points to it.
+- The README's "Credits" name the people behind the 2019 MATLAB code, and
+  `CITATION.cff` lists the papers and the code that the models started from
+  (#427).
 - A repeatable comparison with the original 2020 MATLAB code (#329):
   `scripts/compare_matlab/` and the hand-started `compare-matlab` workflow run
   the unchanged MATLAB files (taken from tag v1.14.0) and msoaxon on one machine.

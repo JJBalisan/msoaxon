@@ -25,7 +25,9 @@ _watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
-(the other MATLAB files: the same address with their name)
+(the other MATLAB files: the same address with their name), built by JJ
+Balisanyuka-Smith and Madison Shoraka during a summer research internship
+supervised by Joshua H. Goldwyn.
 """
 
 import dataclasses

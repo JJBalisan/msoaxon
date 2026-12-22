@@ -18,6 +18,10 @@ importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
+
+That MATLAB code started from the code of Joshua H. Goldwyn, Michiel W. H.
+Remme and John Rinzel for their paper of 2019 (PLoS Comput Biol 15:e1006476):
+https://github.com/jhgoldwyn/TwoCompartmentModel, GPL-3.0.
 """
 
 import dataclasses
