@@ -48,7 +48,7 @@ for cell in (Multi(), Two(), REBALANCED):
 co.lowest_threshold(Two(), events=PAIR, delay_tol=0.05, **SEARCH)
 co.coincidence_window_edges(Two(), 0.1, events=PAIR, delay_tol=0.05)
 co.spike_probability(Two(), [0.0], 60.0, n_trials=4, workers=1)
-co.calibrated_gna2(60.0, Two())
+co.calibrated_gna2(Two(), 60.0)
 initiation.initiation_fractions(Multi(), t_end=30.0)
 threshold.halving_threshold("EPSGpair", 1, 3, 10.0, 300.0, workers=1)
 """

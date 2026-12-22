@@ -17,9 +17,11 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
 gate, and the slow gate b is one more block, the last.
 
-Its constants (the names in capitals) may be rebound between runs, as in
-`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
-on in another thread. A container in one must not be changed in place, and
+Some of its constants (the names in capitals) may be rebound between runs, as
+in `multi.V_NA = 74.0`, and the runs, the workers and the caches follow (#321);
+not while a run is going on in another thread. The others are refused with an
+error that says why. docs/models.md lists both (_watch.SUPPORTED and
+_watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
@@ -56,8 +58,9 @@ N = C.N_CPT
 
 # specific capacitance, uF/cm^2 converted to ms*nS/um^2
 CAP = np.concatenate([[0.8, 0.8, 0.8], np.tile([0.01, 0.8], 21)]) * 1e6 * 1e-8
-# These, and every other constant of this module, constants and two, may be
-# changed between runs, not while a run is going on in another thread (_watch).
+# Those of _watch.SUPPORTED, in this module, constants and two, may be changed
+# between runs, not while a run is going on in another thread (_watch); the
+# others are refused.
 V_NA, V_K, V_H = 69.0, -90.0, C.E_H
 R_AXIAL = 100.0  # specific axial resistivity [Ohm cm]
 
@@ -277,6 +280,10 @@ class _Bundle:
         """Takes read-only copies of the arrays."""
         _freeze(self)
 
+    def __getattr__(self, name: str) -> Any:
+        """Says what became of a field 1.x had (msoaxon._removed)."""
+        _removed.field(self, name)
+
     def __getstate__(self) -> Any:
         """Returns what a copy or a pickle keeps: not _contents' result."""
         state = super().__getstate__()
@@ -454,6 +461,13 @@ class Membrane(_Bundle):
     g_m: np.ndarray | None = None
     fits: C.GateFits = C.GATE_FITS
     settings: tuple[tuple[str, Any], ...] = ()
+    # (V_NA, V_K, V_H) that a rebalanced membrane() took from this module,
+    # () for one that is not (its leak is v0), None for the h
+    # reversal that it was given: its leak and rest are for these. A field,
+    # so that replace(), copy, deepcopy and pickle keep it (check_built_now).
+    reversals: tuple[float | None, ...] = dataclasses.field(
+        default=(), compare=False, repr=False
+    )
 
     @property
     def blocks(self) -> int:
@@ -1510,7 +1524,8 @@ def membrane(
             KHURANA_2011_H set it.
         ih_reversal: The h reversal potential [mV], in every compartment
             (#248; default -35), between E_K and E_Na. A rebalanced
-            rest's leak balances the h current it gives.
+            rest's leak balances the h current it gives. -35 is always
+            the module's V_H, also where a script has changed that.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         ih_axon_curve: The h activation midpoint and slope factor [mV] of
             the axon, compartments 2 to 45, in place of ih_vhalf and
@@ -1621,7 +1636,7 @@ def membrane(
             ih_slope, ih_tau_fit, (kht_vhalf, kht_slope, kht_power, kht_tau)
         )._replace(
             two_gate=C.two_gate_h(ih_two_gate, ih_tau_fit, ih_rate),
-            e_h=C.h_reversal(ih_reversal),
+            e_h=C.h_reversal(ih_reversal, V_K, V_NA),
             ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
@@ -1664,7 +1679,35 @@ def membrane(
         ih_rate=ih_rate,
         fits=fits,
         settings=_settings(given),
+        # the h reversal that was given does not follow V_H
+        reversals=(
+            (V_NA, V_K, V_H if fits.e_h is None else None)
+            if rebalance_rest or klt_to_leak
+            else ()
+        ),
     )
+
+
+def check_built_now(mem: Membrane) -> None:
+    """Raises ValueError if V_NA, V_K or V_H changed since mem was built.
+
+    A membrane holds its leak reversals and its rest, which are for the
+    reversal potentials of that day: under others it is not at rest, and a
+    run would drift (the review of #410). Build it again. One made by hand
+    has no record and is not checked; a copy of one from membrane() keeps it.
+    Only those that membrane() took from this module count: an h reversal it
+    was given does not follow V_H.
+    """
+    now = (V_NA, V_K, V_H)
+    built = mem.reversals
+    if any(b is not None and b != n for b, n in zip(built, now, strict=False)):
+        raise ValueError(
+            f"this membrane was built with V_NA, V_K, V_H = {built}, "
+            f"and they are {now} now: its rest is not the model's rest. "
+            "Build it again with multi.membrane(...), or give membrane= "
+            "settings to the cell, which builds it for the constants of the "
+            "run"
+        )
 
 
 # membrane() without its warnings
@@ -2155,6 +2198,8 @@ def mso_axon(
             (starts_at_rest): the cell is then not at rest at v0.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
+    if mem is not None:
+        check_built_now(mem)
     node, input_node = _common.check_args(
         stim_type,
         model_type,

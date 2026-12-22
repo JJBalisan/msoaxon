@@ -8,12 +8,39 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
+
+from msoaxon import _checks
 
 # model name -> number of columns spiking() examines; "Two" and "Mult" are
 # the names Spiking.m's callers used, kept for the scripts that port them
 _NCOLS = {"two": 2, "Two": 2, "multi": 45, "Mult": 45}
+
+
+def _floats(name: str, values: Any, ndim: int) -> np.ndarray:
+    """Returns values as an array of ndim dimensions, all finite.
+
+    Whole numbers become float64, so that a difference of two cannot wrap
+    round (uint8 10 - 2 is 8, and 2 - 10 is 248); floats keep their type.
+
+    Raises:
+        ValueError: If values are not numbers, have another number of
+            dimensions or are not all finite.
+    """
+    try:
+        array = np.asarray(values)
+        if not np.issubdtype(array.dtype, np.floating):
+            array = array.astype(float)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be numbers, got {values!r}") from None
+    if array.ndim != ndim:
+        raise ValueError(
+            f"{name} must be {ndim}-dimensional, got shape {array.shape}"
+        )
+    _checks.check_all_finite(name, array)
+    return array
 
 
 def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
@@ -34,13 +61,22 @@ def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
         An array like x[:, :ncols] with 1 at each marked sample.
 
     Raises:
-        ValueError: If `model` is not one of those names.
+        ValueError: If `model` is not one of those names, x is not a 2-D
+            array of finite numbers with that many columns, or factor is
+            not finite.
     """
     if model not in _NCOLS:
         raise ValueError(
             f"model must be one of {sorted(_NCOLS)}, got {model!r}"
         )
     ncols = _NCOLS[model]
+    _checks.check_finite(factor=factor)
+    x = _floats("x", x, 2)
+    if x.shape[1] < ncols:
+        raise ValueError(
+            f"x needs at least {ncols} columns for model {model!r}, got "
+            f"shape {x.shape}"
+        )
     diff = x[:, :ncols] - x[:, [0]]
     spikes = np.zeros_like(diff)
     reset = False
@@ -62,8 +98,12 @@ def count_rising_edges(col: np.ndarray | Sequence[float]) -> int:
 
     Returns:
         The number of rising edges.
+
+    Raises:
+        ValueError: If col is not one column of finite numbers (a 2-D
+            array would be summed over its columns).
     """
-    col = np.asarray(col)
+    col = _floats("col", col, 1)
     return int(np.sum((col[1:] > 0) & (col[:-1] <= 0)))
 
 
@@ -84,9 +124,21 @@ def spike_indices(
 
     Returns:
         The index of each spike's first sample above the criterion.
+
+    Raises:
+        ValueError: If soma and axon are not one-dimensional, finite and
+            of one length, or factor is not finite.
     """
+    _checks.check_finite(factor=factor)
+    soma = _floats("soma", soma, 1)
+    axon = _floats("axon", axon, 1)
+    if len(soma) != len(axon):
+        raise ValueError(
+            "soma and axon must have one length, got "
+            f"{len(soma)} and {len(axon)}"
+        )
     out, armed = [], True
-    for i, (u1, u2) in enumerate(zip(soma, axon, strict=False)):
+    for i, (u1, u2) in enumerate(zip(soma, axon, strict=True)):
         if u2 - u1 > factor and armed:
             out.append(i)
             armed = False

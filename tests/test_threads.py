@@ -231,7 +231,7 @@ def unstable(monkeypatch):
 
 
 def _calibrate():
-    return coincidence.calibrated_gna2(100.0, models.Two(), bracket=(1.0, 1e4))
+    return coincidence.calibrated_gna2(models.Two(), 100.0, bracket=(1.0, 1e4))
 
 
 def _in_thread(name, call):
@@ -329,6 +329,6 @@ def test_each_calibration_warns_once(action, unstable):
 
 def test_a_failed_calibration_ends_its_silence(unstable):
     with pytest.raises(ValueError, match="already at or below"):
-        coincidence.calibrated_gna2(100.0, models.Two(), bracket=(1e3, 1e4))
+        coincidence.calibrated_gna2(models.Two(), 100.0, bracket=(1e3, 1e4))
     with pytest.warns(_common.UnstableRestWarning):
         _dispatch.warn_again(models._Resolved("two", -68.0, 3, {}), 1)

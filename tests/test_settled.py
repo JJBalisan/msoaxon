@@ -132,7 +132,10 @@ UNLOCATED = [
 
 
 @pytest.mark.parametrize(("model_type", "amps"), UNLOCATED)
-def test_a_settled_stop_scipy_cannot_locate_ends_the_run(model_type, amps):
+def test_a_settled_stop_scipy_cannot_locate_ends_the_run(
+    model_type, amps, monkeypatch
+):
+    monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", True)
     cell = Multi(model_type=model_type)
     for amp in amps:
         got = somatic.step_response(cell, amp)

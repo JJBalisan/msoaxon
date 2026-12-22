@@ -120,6 +120,14 @@ GONE: dict[str, str] = {
     "Remove the warnings filter that names it",
 }
 
+# The same for the fields that 1.x's cells had: "Class.field"
+FIELDS: dict[str, str] = {
+    "Membrane.key": f"{_HELPER}; use Membrane.settings, or Membrane.v0 for "
+    "the voltage",
+    "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
+    "Morphology.applied": f"{_HELPER}; use Membrane.settings",
+}
+
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
 
@@ -170,6 +178,24 @@ def attribute(module: str, name: str) -> NoReturn:
     if caller.f_code.co_code[caller.f_lasti] == _IMPORT_FROM:
         raise ImportError(text, name=module)
     raise AttributeError(text)
+
+
+def field(owner: object, name: str) -> NoReturn:
+    """Raises for a field `owner` lacks, as its class's __getattr__.
+
+    Raises:
+        AttributeError: Saying what became of a field of FIELDS, or
+            Python's own text for any other name.
+    """
+    for cls in type(owner).__mro__:
+        here = f"{cls.__name__}.{name}"
+        if here in FIELDS:
+            raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
+    raise AttributeError(
+        f"{type(owner).__name__!r} object has no attribute {name!r}",
+        name=name,
+        obj=owner,
+    )
 
 
 def hook(module: str) -> Callable[[str], NoReturn]:

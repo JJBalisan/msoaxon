@@ -164,9 +164,9 @@ NEW = {
         coincidence.coincidence_window_edges(c, 0.1, events=None, **k)
     ),
     "axon_spike_height": coincidence.axon_spike_height,
-    "spike_criterion": lambda c, **k: coincidence.spike_criterion(10.0, c, **k),
+    "spike_criterion": lambda c, **k: coincidence.spike_criterion(c, 10.0, **k),
     "calibrated_gna2": lambda c, **k: coincidence.calibrated_gna2(
-        45.0, models.Two(), **k
+        models.Two(), 45.0, **k
     ),
     "spike_probability": lambda c, **k: coincidence.spike_probability(
         c, [0.0], 50.0, **k

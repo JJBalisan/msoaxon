@@ -435,7 +435,7 @@ def two_parameters() -> Numbers:
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
     "{nS} nS, which about {nS} nS would match",
-    "coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2 # {nS} ``` The "
+    "coincidence.calibrated_gna2(Two(v0=-58.0), target).gNa2 # {nS} ``` The "
     "table",
     "−58 mV ({nS} nS) gives about {nS} nS for `TwoCpt.m` at −58 mV ({nS} nS, "
     '"Quirks kept on purpose"), and {nS} nS with',
@@ -457,10 +457,10 @@ def axonal_na() -> Numbers:
         (low, Two(node=4)),
         (low, Two(node=5)),
     ):
-        found = co.calibrated_gna2(target, c)
+        found = co.calibrated_gna2(c, target)
         out += [target, found.gNa2]
         miss.append(abs(percent(found.threshold, target)))
-    own = co.calibrated_gna2(high, goldwyn).gNa2
+    own = co.calibrated_gna2(goldwyn, high).gNa2
     targets = {k: v for k, v in GOLDWYN.items() if k != "gKHT"}
     with_kht = Two(-58.0, params=targets)
     pair0 = threshold(goldwyn)
@@ -503,8 +503,8 @@ def coupling() -> Numbers:
         for forward in grid:
             knobs = {"couple12": float(forward), "couple21": back}
             g_na = co.calibrated_gna2(
-                reference.GOLDWYN_EPSG_PEAK_NS,
                 Two(params=knobs),
+                reference.GOLDWYN_EPSG_PEAK_NS,
                 bracket=reference.BRACKET,
             ).gNa2
             width = window(Two(params={**knobs, "gNa2": g_na}))

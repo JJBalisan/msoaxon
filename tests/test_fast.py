@@ -365,10 +365,10 @@ def test_a_changed_constant_does_not_reuse_the_old_quiet_prefix(
     def run():
         if model == "two":
             return two.two_cpt(*args)
-        return multi.mso_axon(*args, mem=mem)
+        # built under the constants of the run: an older one is refused
+        return multi.mso_axon(*args, mem=multi.membrane(-68.0))
 
     args = ("EPSGpair", 5.0, 5.0, 60.0, 3, "active-full", 7.0, -66.0, 1)
-    mem = multi.membrane(-68.0)
     before = run()
     monkeypatch.setattr(module, name, value)
     got = run()
@@ -419,7 +419,9 @@ def test_a_quiet_prefix_is_kept_under_the_constants_it_was_built_with(
 
 
 @pytest.mark.parametrize("change", ["unknown", "missing"])
-def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
+def test_rust_rhs_rejects_a_mismatched_gating_dict(
+    unlocked, monkeypatch, change
+):
     args, _ = setup("EPSGpair")
     gating = dict(_fast._GATING)
     if change == "unknown":
@@ -543,7 +545,9 @@ def same_half_width(delays, thresholds, margin):
     message = refused(delays, thresholds, margin)
     if message:
         with pytest.raises(ValueError, match=f"^{message}"):
-            coincidence.threshold_curve_width(delays, thresholds, margin)
+            coincidence._half_width(
+                delays, thresholds, margin, zero_based=False
+            )
         return None
     delays, thresholds = (
         np.asarray(delays, float),
@@ -553,9 +557,11 @@ def same_half_width(delays, thresholds, margin):
         want = numpys_half_width(delays, thresholds, margin)
     except ValueError as e:
         with pytest.raises(ValueError, match=f"^{re.escape(str(e))}$"):
-            coincidence.threshold_curve_width(delays, thresholds, margin)
+            coincidence._half_width(
+                delays, thresholds, margin, zero_based=False
+            )
         return None
-    got = coincidence.threshold_curve_width(delays, thresholds, margin)
+    got = coincidence._half_width(delays, thresholds, margin, zero_based=False)
     if FUSES_ALIKE or np.isnan(want):
         assert np.float64(got).tobytes() == np.float64(want).tobytes()
     else:

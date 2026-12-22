@@ -8,6 +8,7 @@ replacement.
 
 import ast
 import collections
+import copy
 import importlib
 import pathlib
 import re
@@ -68,9 +69,9 @@ REPLACED = {
         GC, 0.1, events=synaptic.PairSource(), **LOOSE
     ),
     "coincidence.axon_spike_height": lambda f: f(TWO),
-    "coincidence.spike_criterion": lambda f: f(co.Relative(0.5), TWO),
+    "coincidence.spike_criterion": lambda f: f(TWO, co.Relative(0.5)),
     "coincidence.calibrated_gna2": lambda f: f(
-        45.0, Two(node=5), samples=3, bracket=(20.0, 400.0), **LOOSE
+        Two(node=5), 45.0, samples=3, bracket=(20.0, 400.0), **LOOSE
     ),
     "coincidence.spike_probability": lambda f: f(
         TWO, DELAYS, 75.0, amp_cv=0.1, **TRIALS
@@ -229,6 +230,26 @@ def test_a_removed_helper_says_what_became_of_it(old_name):
         exec(f"from {path} import {name}", {})  # noqa: S102
     assert not hasattr(mod, name)
     assert name not in dir(mod)
+
+
+@pytest.mark.parametrize("old_name", _removed.FIELDS)
+def test_a_removed_field_says_what_replaces_it(old_name):
+    owner, name = old_name.split(".")
+    thing = {"Membrane": multi.membrane(-68.0), "Morphology": multi.LUMPED}[
+        owner
+    ]
+    text = f"{old_name} {_removed.FIELDS[old_name]} (see {_removed.GUIDE})"
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}$"):
+        getattr(thing, name)
+    assert not hasattr(thing, name)
+    # a copy is made, and pickled, without its fields at first
+    assert not hasattr(copy.deepcopy(thing), name)
+    (new,) = re.findall(rf"use {owner}\.(\w+)", text) or ("",)
+    assert not new or hasattr(thing, new)
+    with pytest.raises(
+        AttributeError, match=f"^'{owner}' object has no attribute 'nothing'$"
+    ):
+        thing.nothing  # noqa: B018
 
 
 @pytest.mark.repository("docs/migration-2.0.md")
