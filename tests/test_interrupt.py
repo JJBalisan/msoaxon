@@ -23,6 +23,7 @@ from msoaxon import (
     _fast,
     _solve,
     coincidence,
+    models,
     resonance,
     somatic,
     synaptic,
@@ -72,7 +73,9 @@ CALLS = {
     "quiet prefix": lambda: step(
         msoaxon.Two(), 20000.0, 20001.0, max_step=0.01
     ),
-    "search": lambda: somatic.rheobase("multi", model_kw=TINY),
+    "search": lambda: somatic.rheobase_current(
+        models._Resolved("multi", -68.0, 3, TINY)
+    ),
     "train search": lambda: resonance.epsg_train_threshold(
         "multi", 430.0, model_kw=TINY
     ),

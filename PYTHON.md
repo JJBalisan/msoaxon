@@ -60,7 +60,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
 | `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
 | `msoaxon/coincidence.py` | Myoga-style coincidence windows; `stim=`, `input_node=`, `input_node2=` pick the input sites; the cell carries the model's options, such as `Multi(morph=...)` |
-| `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
+| `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude, on a cell |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
 | `msoaxon/_fast.py` | the Rust extension: its import, and what the models hand it |
@@ -89,11 +89,12 @@ somatic.rheobase_current(
 measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
 ```
 
-The new names sit beside the old ones in their modules: `somatic.rheobase`
-→ `rheobase_current`, `somatic.spike_amplitude` → `ap_amplitude` (a
-`SpikeAmplitude` NamedTuple; the trace only with `with_trace=True`),
-`measure.passive_step` → `passive_response` (`Passive(rin_steady,
-rin_peak, tau)`). In `coincidence`: `coincident_threshold`,
+In `somatic`, `measure`, `initiation` and `coincidence` the old names are gone in 2.0.0
+(#323; the migration guide lists each): `rheobase_current` (was `rheobase`),
+`ap_amplitude` (was `spike_amplitude`; a `SpikeAmplitude` NamedTuple, the
+trace only with `with_trace=True`), `passive_response` (was
+`measure.passive_step`; `Passive(rin_steady, rin_peak, tau)`). In
+`coincidence`: `coincident_threshold`,
 `coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
 `coincidence_window` (`Window(width, th0)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
@@ -103,15 +104,15 @@ trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
 `fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
 `prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
-the model's `(t, x)`. `somatic.fires` → `step_fires`, `somatic.response` →
-`step_response` (`Response(spiked, peak)`), `measure.train_rin` →
-`train_resistance` (`TrainResistance`), `measure.soma_on_grid` →
-`soma_voltage` (`SomaGrid(t, v)`), `measure.curve_summary` →
-`tuning_summary` (`Tuning`), `initiation.sustained_input` →
-`initiation_fractions` (a `Multi` only), `find_spikes` → `spike_sites`,
-`group_fractions` → `site_fractions` (`Spike` lists and `Fractions`, as
-before).
-In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
+the model's `(t, x)`. Also gone: `somatic.fires` (now `step_fires`),
+`somatic.response` (`step_response`; `Response(spiked, peak)`),
+`measure.train_rin` (`train_resistance`; `TrainResistance`),
+`measure.soma_on_grid` (`soma_voltage`; `SomaGrid(t, v)`),
+`measure.curve_summary` (`tuning_summary`; `Tuning`),
+`initiation.sustained_input` (`initiation_fractions`, a `Multi` only),
+`find_spikes` (`spike_sites`) and `group_fractions` (`site_fractions`; `Spike`
+lists and `Fractions`, as before), the last three also from `msoaxon` itself.
+The new names sit beside the old ones in the other modules. In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 `sine_threshold_current`, `epsg_train_threshold` →
 `epsg_train_threshold_conductance`, `scan` → `best_frequency` (`Scan`),
 `subthreshold` → `subthreshold_resonance_scan` (`SubthresholdResonance`),
@@ -121,7 +122,7 @@ In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
 They take no `mode`: native is the only one since 2.0.0. `threshold.binary_search` (`BinarySearch.m`) →
 `halving_threshold` keeps its old arguments, `model_kw` included: it runs
 both models, so it takes no cell.
-Each returns exactly what its old function returns. The old
+Each returns exactly what its old function returns. The other old
 names still work until 2.0.0, and a call from outside msoaxon warns
 `DeprecationWarning` naming the new one. `_dispatch.run_model`,
 `msoaxon.run`'s old name, is gone in 2.0.0 (#323): msoaxon's own functions
@@ -833,7 +834,7 @@ their peaks while each probe sets the pair's (`Integrator.hold_events`).
 (`Integrator.event_trials`): each sets its event list on one run and rebuilds
 the edges, quiet prefix and settled stop as Python would.
 `initiation.spike_sites`, which reads where each spike started from a run's
-traces, runs in Rust too (`find_spikes`), with Python's spikes to the bit where
+traces, runs in Rust too (`find_spikes` in the crate), with Python's spikes to the bit where
 scipy's spline is the crate's (Windows and Linux on x86_64), and so does
 `coincidence.threshold_curve_width` (`half_width`, numpy's width or
 error) for a float margin and one-dimensional curves; any other input stays in
@@ -905,11 +906,11 @@ they round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.3
 167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10 with both searches at 1e-6) and 215.26 and 215.53 for the
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
-pA, and the passive-step peak (`passive_step`'s default −2 pA step) is 4.8690
+pA, and the passive-step peak (`passive_response`'s default −2 pA step) is 4.8690
 and 4.8711 MΩ; both give 4.8697 at rtol 1e-10, so only its first three digits
 are settled. The tighter tolerance also corrected the passive-step `tau`, in
 both modes: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
-1e-8 and 1e-10, and on `passive_step`'s default grid 0.1135, 0.1187 and
+1e-8 and 1e-10, and on `passive_response`'s default grid 0.1135, 0.1187 and
 0.1189.
 
 The golden tolerance holds for the golden runs, not for every input. In a random
@@ -1004,7 +1005,7 @@ the 28 jpg-grid halvings in `tests/test_coverage.py`, the sine search's
 one-flip budget in `tests/test_analysis.py` (rel 2e-4) and
 `tests/test_scripts.py` (rel 1e-3, one step of its rounding to 10), and
 the somatic table in `tests/test_somatic.py`. The
-`passive_step` pins in `tests/test_measure.py` and `tests/test_analysis.py`
+`passive_response` pins in `tests/test_measure.py` and `tests/test_analysis.py`
 run at `tol=1e-12`, with looser ones at the default: the response is a microvolt
 difference of two runs, and at 1e-8 the solver's steps move `rin_peak` by 1e-3.
 
@@ -1022,7 +1023,7 @@ setting that the reference lacks. On Linux x86_64 the bitwise tests need
 numpy's AVX-512 functions off (the test file says how).
 
 **Reproduced from Python, to the bit where it is tested:** the not-a-knot
-`CubicSpline` of `spike_amplitude` (scipy's `dgtsv` slopes and libm `pow`
+`CubicSpline` of `ap_amplitude` (scipy's `dgtsv` slopes and libm `pow`
 copied; bit-equal on linux x86_64 from four points up); `breakpoints()`,
 `input_end()` and `pre_stimulus_is_quiet()` per stimulus
 (`tests/test_segments.py`, P5); `interp_g` as `np.interp` with left = right = 0
@@ -1623,7 +1624,7 @@ Values are for the Python port.
 |---|---|---|
 | EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms; PSP half-width 467 µs with the 0.3 ms EPSG (Myoga et al. 2014) |
 | Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
-| Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_step`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Input resistance, active, at rest | 2.4 MΩ steady, ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_response`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
 | Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |

@@ -178,7 +178,7 @@ def noisy_check(
 
     Returns:
         dict(dt_inh, peak, width, centre, centroid, lo, hi from
-        measure.curve_summary [ms], window_width, window_lo [ms], and
+        measure.tuning_summary [ms], window_width, window_lo [ms], and
         the curve itself: delays [ms], probability and n_trials, which
         scripts/check_published.py takes the counts from).
     """

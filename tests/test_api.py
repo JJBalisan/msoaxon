@@ -1,20 +1,20 @@
 """The new API's first part (plan row 15b): model objects and new names.
 
-Each new entry point must return exactly what the old function it wraps
-returns.
+Each new entry point must return exactly what the same call returns with the
+arguments themselves, as a models._Resolved: the cell's fields reach the run
+as the old functions' arguments did.
 """
 
 import dataclasses
-import inspect
 import pickle
 
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, measure, multi, run, somatic, two
+from msoaxon import Multi, Two, measure, models, multi, run, somatic, two
 
 SCOTT = {"soma_na_vhalf": -77.0, "rebalance_rest": True}
-# (cell, model, v0, the old functions' model_kw for it)
+# (cell, model, v0, the run keywords for it, as 1.x called them model_kw)
 CELLS = {
     "multi": (Multi(), "multi", -68.0, {}),
     "two": (Two(), "two", -68.0, {}),
@@ -33,11 +33,16 @@ CELLS = {
 }
 
 
+def given(model, v0, node=3, **kw):
+    """The arguments themselves: what a cell stands for."""
+    return models._Resolved(model, v0, node, kw)
+
+
 def same(new, old):
     """new == old field by field, arrays by np.array_equal."""
-    assert new._fields == tuple(old)
+    assert new._fields == old._fields
     for k in new._fields:
-        a, b = getattr(new, k), old[k]
+        a, b = getattr(new, k), getattr(old, k)
         if isinstance(b, tuple):
             assert all(np.array_equal(x, y) for x, y in zip(a, b, strict=True))
         else:
@@ -47,13 +52,13 @@ def same(new, old):
 @pytest.mark.parametrize("name", CELLS)
 def test_somatic(name):
     cell, model, v0, kw = CELLS[name]
-    rb = somatic.rheobase(model, v0=v0, model_kw=kw)
+    rb = somatic.rheobase_current(given(model, v0, **kw))
     assert somatic.rheobase_current(cell) == rb
     if name == "two":
-        rb5 = somatic.rheobase(model, 5, model_kw=kw)
+        rb5 = somatic.rheobase_current(given(model, v0, 5, **kw))
         assert somatic.rheobase_current(Two(node=5)) == rb5 != rb
     amp = 1.5 * rb
-    old = somatic.spike_amplitude(model, amp, v0=v0, model_kw=kw)
+    old = somatic.ap_amplitude(given(model, v0, **kw), amp, with_trace=True)
     same(somatic.ap_amplitude(cell, amp, with_trace=True), old)
     assert somatic.ap_amplitude(cell, amp).trace is None
     assert somatic.ap_amplitude(cell, 0.5 * rb) is None
@@ -62,30 +67,26 @@ def test_somatic(name):
 @pytest.mark.parametrize("name", CELLS)
 def test_measure(name):
     cell, model, v0, kw = CELLS[name]
-    old = measure.passive_step(model, v0, n_grid=2001, **kw)
+    old = measure.passive_response(given(model, v0, **kw), n_grid=2001)
     same(measure.passive_response(cell, n_grid=2001), old)
     if name == "two":  # node is the compartment two stands for
-        old = measure.passive_step(model, n_grid=2001, node=5)
+        old = measure.passive_response(given(model, v0, 5), n_grid=2001)
         same(measure.passive_response(Two(node=5), n_grid=2001), old)
 
 
 def test_tol_replaces_the_module_global(load_script):
     parity = load_script("parity")
     with parity.solver_tol(multi, 1e-11):
-        old = measure.passive_step("multi", n_grid=2001)
+        old = measure.passive_response(given("multi", -68.0), n_grid=2001)
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)
     same(measure.passive_response(Multi(tol=1e-11), n_grid=2001), old)
-    assert measure.passive_response(Multi(), n_grid=2001) != tuple(old.values())
+    assert measure.passive_response(Multi(), n_grid=2001) != old
 
 
 def test_defaults_are_todays():
-    for fn in (somatic.rheobase, measure.passive_step):
-        p = inspect.signature(fn).parameters
-        assert p["v0"].default == Multi.v0 == Two.v0
-        if "node" in p:
-            assert p["node"].default == Multi.node == Two.node
-    p = inspect.signature(measure.passive_step).parameters
-    assert p["model_type"].default == Multi.model_type == Two.model_type
+    assert Multi.v0 == Two.v0 == -68.0
+    assert Multi.node == Two.node == 3
+    assert Multi.model_type == Two.model_type == "active-full"
     assert Multi.tol == multi.RTOL == multi.ATOL
     assert Two.tol == two.RTOL == two.ATOL
     assert Multi().morph is Multi().membrane is Two().params is None

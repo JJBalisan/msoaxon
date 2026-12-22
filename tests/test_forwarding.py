@@ -42,7 +42,9 @@ from msoaxon import (
 )
 
 # the modules whose every public function is a new name with a row in TABLE
-MODULES = (co, ini, measure, R, somatic, threshold)
+# (not somatic, measure and initiation: their new names are the functions,
+# not wrappers of old ones)
+MODULES = (co, R, threshold)
 HELPERS = {"threshold.sweep_setting", "threshold.sweep_x"}  # never renamed
 
 # where the keywords for a ** end up
@@ -153,75 +155,6 @@ class Row:
 
 # msoaxon.run has no old function: test_run_* below
 TABLE = {
-    "somatic.step_fires": Row(
-        "somatic.fires", "cell amp * criterion events", to={"amp": "I"}
-    ),
-    "somatic.step_response": Row(
-        "somatic.response",
-        "cell amp * criterion events",
-        to={"amp": "I"},
-        result=somatic.Response,
-        fields="spiked peak",
-    ),
-    "somatic.rheobase_current": Row(
-        "somatic.rheobase", "cell * criterion rel_tol guess events"
-    ),
-    "somatic.ap_amplitude": Row(
-        "somatic.spike_amplitude",
-        "cell amp * criterion with_trace",
-        to={"amp": "I", "with_trace": None},
-        defaults={"with_trace": False},
-        result=somatic.SpikeAmplitude,
-        fields="amplitude distinct peak_above_rest t_spike t_inflection "
-        "v_inflection trace",
-        raw=dict,
-        only_if={"trace": "with_trace"},
-    ),
-    "measure.passive_response": Row(
-        "measure.passive_step",
-        "cell * amp n_grid",
-        to={"amp": "I"},
-        result=measure.Passive,
-        fields="rin_steady rin_peak tau",
-        raw=dict,
-    ),
-    "measure.soma_voltage": Row(
-        "measure.soma_on_grid",
-        "t x v0 t0 t1 dt",
-        result=measure.SomaGrid,
-        fields="t v",
-    ),
-    "measure.tuning_summary": Row(
-        "measure.curve_summary",
-        "x p",
-        result=measure.Tuning,
-        fields="peak width centre centroid lo hi",
-        raw=dict,
-    ),
-    "measure.train_resistance": Row(
-        "measure.train_rin",
-        "cell * rate n amp probe probe_tau",
-        result=measure.TrainResistance,
-        fields="rin_rest rin_train change depolarisation",
-        raw=dict,
-    ),
-    "initiation.spike_sites": Row(
-        "initiation.find_spikes",
-        "t x morph * reference rise labels lead",
-        defaults={"morph": None},
-        sent={"morph": multi.LUMPED},
-    ),
-    "initiation.site_fractions": Row(
-        "initiation.group_fractions",
-        "spikes morph",
-        defaults={"morph": None},
-        sent={"morph": multi.LUMPED},
-    ),
-    "initiation.initiation_fractions": Row(
-        "initiation.sustained_input",
-        "cell * freq g_e t_end random_in",
-        cells="multi",
-    ),
     "coincidence.coincident_threshold": Row(
         "coincidence._threshold",
         "cell delay * epsg_tau rel_tol guess ceiling stim input_node "
@@ -760,11 +693,6 @@ def test_run_hands_every_field_of_the_cell_to_the_model(cell, monkeypatch):
         want |= {"mem": kw["mem"], "morph": cell.morph}
         assert multi._contents(kw["mem"]) == multi._contents(mem)
     assert kw == want
-
-
-def test_a_step_that_does_not_fire_has_no_amplitude(spied):
-    spied[1]["somatic.spike_amplitude"] = None
-    assert somatic.ap_amplitude(Two(), 1.0) is None
 
 
 def test_refusals():

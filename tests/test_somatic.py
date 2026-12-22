@@ -8,7 +8,7 @@ import pytest
 from scipy import interpolate
 
 import msoaxon
-from msoaxon import _solve, multi, somatic
+from msoaxon import Multi, _solve, models, multi, somatic
 
 DTX = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
 ARGS = ("EPSGpair", 5, 5.2, 60, 3, "active-full", 12, -68.0, 1)
@@ -64,18 +64,27 @@ def test_prestimulus_cache_separates_membranes(fresh_quiet_cache):
     np.testing.assert_array_equal(y1, y2)
 
 
+def spike_amplitude(model, amp, **kw):
+    """ap_amplitude of the arguments themselves, as a dict; None: no spike."""
+    cell = models._Resolved(model, -68.0, 3, kw)
+    r = somatic.ap_amplitude(cell, amp, with_trace=True)
+    return None if r is None else r._asdict()
+
+
 def test_somatic_spike_is_mature_and_klt_sets_it():
-    rb = somatic.rheobase(
-        "multi", rel_tol=1e-2
+    rb = somatic.rheobase_current(
+        Multi(), rel_tol=1e-2
     )  # the margins below are far wider than 1%
-    control = somatic.spike_amplitude("multi", 2 * rb)["amplitude"]
+    control = spike_amplitude("multi", 2 * rb)["amplitude"]
     assert (
         10 < control < 19
     )  # Scott et al 2005: 17 +/- 2 mV mature, 5-15 near threshold
 
     mem = multi.membrane(-68.0, **DTX)
-    rb_dtx = somatic.rheobase("multi", mem=mem, rel_tol=1e-2)
-    blocked = somatic.spike_amplitude("multi", 2 * rb_dtx, mem=mem)["amplitude"]
+    rb_dtx = somatic.rheobase_current(
+        models._Resolved("multi", -68.0, 3, {"mem": mem}), rel_tol=1e-2
+    )
+    blocked = spike_amplitude("multi", 2 * rb_dtx, mem=mem)["amplitude"]
     assert blocked > 1.8 * control  # dendrotoxin: 15 -> 37 mV
     assert rb_dtx < rb / 5
 
@@ -102,7 +111,7 @@ TOLERANCE = {
     [(m, k) for m in TABLE for k in TABLE[m]],
 )
 def test_somatic_spike_table_points_are_distinct(model, k):
-    r = somatic.spike_amplitude(model, k * RHEOBASE[model])
+    r = spike_amplitude(model, k * RHEOBASE[model])
     assert r["distinct"]
     assert r["amplitude"] == pytest.approx(
         TABLE[model][k], abs=TOLERANCE[model][k]
@@ -114,7 +123,7 @@ def test_somatic_spike_table_points_are_distinct(model, k):
 def test_somatic_spike_at_10x_has_no_distinct_inflection(model):
     # the axon crosses the criterion before the search window opens, and the
     # old picker returned ~0 mV from the upstroke next to the peak
-    r = somatic.spike_amplitude(model, 10 * RHEOBASE[model])
+    r = spike_amplitude(model, 10 * RHEOBASE[model])
     assert not r["distinct"]
     assert r["amplitude"] is None
     assert r["t_inflection"] is None and r["v_inflection"] is None
@@ -126,14 +135,14 @@ def test_somatic_spike_at_10x_has_no_distinct_inflection(model):
 @pytest.mark.parametrize("model", ["multi", "two"])
 def test_somatic_spike_near_threshold_is_a_smooth_hump(model):
     # 1.05x used to return 8.8-9.3 mV, bigger than 1.5x
-    r = somatic.spike_amplitude(model, 1.05 * RHEOBASE[model])
+    r = spike_amplitude(model, 1.05 * RHEOBASE[model])
     assert not r["distinct"]
     assert r["amplitude"] is None
     assert r["peak_above_rest"] > 10
 
 
 def test_somatic_spike_without_a_step_spike_is_none():
-    assert somatic.spike_amplitude("multi", 0.5 * RHEOBASE["multi"]) is None
+    assert spike_amplitude("multi", 0.5 * RHEOBASE["multi"]) is None
 
 
 # PYTHON.md dendrotoxin row (KLT removed): mV at 1.5x and 3x its rheobase
@@ -146,7 +155,7 @@ def test_somatic_spike_with_klt_removed_stays_distinct(k):
     # control membrane. Pinned to 0.1 mV: the pick is stable to that (issue #56,
     # where the old argmax moved this row by ~0.9 mV between platforms)
     mem = multi.membrane(-68.0, **DTX)
-    r = somatic.spike_amplitude("multi", k * 199.524, mem=mem)
+    r = spike_amplitude("multi", k * 199.524, mem=mem)
     assert r["distinct"]
     assert r["amplitude"] == pytest.approx(DTX_TABLE[k], abs=0.1)
 
@@ -168,7 +177,7 @@ def test_somatic_spike_does_not_depend_on_solver_steps(monkeypatch, k):
             return run(cell, *args, **kw)
 
         monkeypatch.setattr(somatic._dispatch, "_run", stepped)
-        r = somatic.spike_amplitude("multi", k * 199.524, mem=mem)
+        r = spike_amplitude("multi", k * 199.524, mem=mem)
         assert r["distinct"]
         amps.append(r["amplitude"])
     assert amps[0] == pytest.approx(amps[1], abs=0.1)
@@ -205,7 +214,7 @@ def test_a_spike_start_between_two_grid_points_has_one_amplitude(tol):
     25.936 mV is the value at a tolerance of 1e-11 and steps of 0.5 us.
     """
     kw = {"morph": multi.with_dendrites(conserve_totals=False), "tol": tol}
-    r = somatic.spike_amplitude("multi", 2 * 2057.3684, model_kw=kw)
+    r = spike_amplitude("multi", 2 * 2057.3684, **kw)
     assert r["amplitude"] == pytest.approx(25.936, abs=0.002)
 
 
@@ -223,7 +232,7 @@ def test_a_spike_starts_inside_the_search_window(monkeypatch, model, tol, amp):
         return real(*args)
 
     monkeypatch.setattr(somatic, "_sharpest", spy)
-    r = somatic.spike_amplitude(model, amp, model_kw={"tol": tol})
+    r = spike_amplitude(model, amp, tol=tol)
     ((near, opens, at),) = placed
     assert at < opens == pytest.approx(5.15)  # else this tests nothing
     assert r["distinct"]

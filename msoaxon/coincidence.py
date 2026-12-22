@@ -1357,7 +1357,7 @@ def _fibre_window_trials(
         jitter=jitter,
         **kw,
     )
-    return prob, [measure.curve_summary(delays, row) for row in prob]
+    return prob, [measure.tuning_summary(delays, row)._asdict() for row in prob]
 
 
 def _itd_sweep(
@@ -1385,7 +1385,7 @@ def _itd_sweep(
         jitter=jitter,
         **kw,
     )[0]
-    return prob, measure.curve_summary(itds, prob)
+    return prob, measure.tuning_summary(itds, prob)._asdict()
 
 
 def _prepulse_thresholds(
@@ -2267,7 +2267,7 @@ class FibreWindow(NamedTuple):
     """fibre_window's result."""
 
     probability: np.ndarray  # shape (repeats, len(delays))
-    summaries: list[dict[str, float]]  # measure.curve_summary per repeat
+    summaries: list[dict[str, float]]  # measure.tuning_summary per repeat
 
 
 def fibre_window(
@@ -2286,7 +2286,7 @@ def fibre_window(
 
     The Myoga et al 2014 probability curve, built from random fibres
     (bilateral_spike_probability) instead of a threshold search: each repeat
-    gives a spike-probability curve over delay and measure.curve_summary
+    gives a spike-probability curve over delay and measure.tuning_summary
     its half-width, so the repeats give the distribution of the width one
     n_trials-trial experiment would report.
 
@@ -2306,7 +2306,7 @@ def fibre_window(
 
     Returns:
         (probability, summaries): probability of shape (repeats,
-        len(delays)), and measure.curve_summary of each repeat's curve
+        len(delays)), and measure.tuning_summary of each repeat's curve
         against the delays.
 
     Raises:
@@ -2337,7 +2337,7 @@ class ItdTuning(NamedTuple):
     """itd_tuning's result."""
 
     probability: np.ndarray  # spike probability per ITD
-    summary: dict[str, float]  # measure.curve_summary of the curve
+    summary: dict[str, float]  # measure.tuning_summary of the curve
 
 
 def itd_tuning(
@@ -2381,7 +2381,7 @@ def itd_tuning(
 
     Returns:
         (probability, summary): the spike probability at each ITD and
-        measure.curve_summary of the curve (its peak, half-width,
+        measure.tuning_summary of the curve (its peak, half-width,
         centre and centroid).
 
     Raises:

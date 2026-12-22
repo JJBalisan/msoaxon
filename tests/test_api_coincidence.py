@@ -227,7 +227,7 @@ def test_max_step_in_the_cells_keywords_too_is_refused():
     with pytest.raises(
         TypeError,
         match=r"coincident_threshold\(\) got "
-        r"multiple values for argument 'max_step'",
+        r"multiple values for keyword argument 'max_step'",
     ):
         co.coincident_threshold(cell, 0.1, max_step=0.02)
     with pytest.raises(TypeError, match=r"^spiking_trials\(\) got"):

@@ -236,7 +236,10 @@ def _enter(
     `run` holds the run options the new name takes itself (max_step,
     stop_on_spike): each one not None joins the cell's keywords, as the
     old name's model_kw={"max_step": ...} did, and so every cache key its
-    runs make (#323, briefs/run-options-323.md).
+    runs make; None leaves the cell's as they are, so the function's own
+    default holds. One the cell's keywords already hold is refused first,
+    as Python refuses a keyword given twice at the call (#323,
+    briefs/run-options-323.md).
 
     Raises:
         TypeError: As _resolve, for a mode= in given, for a keyword of
@@ -245,15 +248,15 @@ def _enter(
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell)
+    options = {k: v for k, v in (run or {}).items() if v is not None}
+    _twice(fn, options, tuple(resolved.kw), "keyword argument")
+    if options:
+        resolved = resolved._replace(kw={**resolved.kw, **options})
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
     _checks.refuse_mode(given)
     _twice(fn, given, late, "argument")
-    options = {k: v for k, v in (run or {}).items() if v is not None}
-    _twice(fn, options, tuple(resolved.kw), "argument")
-    if options:
-        resolved = resolved._replace(kw={**resolved.kw, **options})
     return resolved
 
 

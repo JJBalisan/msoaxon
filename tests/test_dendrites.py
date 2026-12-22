@@ -104,7 +104,7 @@ def test_dendritic_epsp_is_attenuated_and_slowed():
             mem=mem,
             max_step=0.01,
         )
-        g, v = measure.soma_on_grid(t, y, -68.0, 5, 10)
+        g, v = measure.soma_voltage(t, y, -68.0, 5, 10)
         peaks.append(v.max())
         widths.append(np.ptp(g[v >= v.max() / 2]))
     assert peaks[1] < peaks[0] and widths[1] > widths[0]

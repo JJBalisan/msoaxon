@@ -24,12 +24,10 @@ from msoaxon import (
     _bisect,
     _checks,
     _common,
-    _deprecate,
     _dispatch,
     _fast,
     coincidence,
     models,
-    multi,
     synaptic,
 )
 
@@ -49,43 +47,9 @@ D2_MIN = 100.0
 MIN_GAP = 0.01
 
 
-def _merge_kw(
-    mem: multi.Membrane | None, model_kw: dict[str, Any] | None
-) -> dict[str, Any]:
-    """Folds the `mem` shorthand into the model keywords.
-
-    Args:
-        mem: Channel overrides from multi.membrane(), or None. A
-            shorthand for model_kw={"mem": mem}.
-        model_kw: Further model keywords, or None.
-
-    Returns:
-        A new dict of the model keywords, with mem among them if given.
-
-    Raises:
-        ValueError: If mem is given both as `mem` and in model_kw.
-    """
-    kw = dict(model_kw or {})
-    if mem is not None:
-        if kw.get("mem") is not None:
-            raise ValueError(
-                "mem is given twice: as mem= and in model_kw; use one"
-            )
-        kw["mem"] = mem
-    return kw
-
-
-def _factor(
-    criterion: coincidence.Criterion,
-    model: str,
-    node: int,
-    v0: float,
-    model_kw: dict[str, Any],
-) -> float:
+def _factor(criterion: coincidence.Criterion, cell: models._Resolved) -> float:
     """Resolves a criterion to mV, a Relative one on this configuration."""
-    return coincidence._resolve_criterion(
-        criterion, models._Resolved(model, v0, node, model_kw)
-    )
+    return coincidence._resolve_criterion(criterion, cell)
 
 
 def _run_args(
@@ -111,50 +75,49 @@ def _run_args(
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
-@_deprecate.renamed("somatic.step_fires")
-def fires(
-    model: str,
-    I: float,
-    node: int = 3,
-    v0: float = -68.0,
-    mem: multi.Membrane | None = None,
+class Response(NamedTuple):
+    """step_response's result."""
+
+    spiked: bool
+    peak: float  # the run's largest axon - soma [mV]
+
+
+def step_fires(
+    cell: models.Cell,
+    amp: float,
     *,
     criterion: coincidence.Criterion = FACTOR,
-    model_kw: dict[str, Any] | None = None,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> bool:
-    """Returns whether a 100 ms somatic step makes compartment `node` spike.
+    """Returns whether a 100 ms somatic step makes the cell's node spike.
+
+    One run. The compartment compared with the soma is cell.node.
 
     Args:
-        model: "multi" or "two".
-        I: Step amplitude [pA].
-        node: The compartment compared with the soma, 1-indexed.
-        v0: Initial potential [mV].
-        mem: Channel overrides from multi.membrane(), or None. A
-            shorthand for model_kw={"mem": mem}.
+        cell: The model (models.Multi or models.Two). Its v0, node and
+            options set the run.
+        amp: Step amplitude [pA].
         criterion: The spike criterion: axon - soma [mV], or a
             coincidence.Relative fraction of the spike height.
-        model_kw: Further model keywords, as in
-            coincidence.coincident_threshold(): morph, model_type, max_step, or
-            r1/tau_est for "two" (Goldwyn 2019: v0=-58, r1=8.5, tau_est=0.34,
-            gKHT=0).
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
-            coincidence.coincident_threshold()), its peaks scaled by `I`: a
-            train of EPSGs over the run's 110 ms, say. I is then a scale, not
-            a current.
+            coincidence.coincident_threshold()), its peaks scaled by
+            `amp`: a train of EPSGs over the run's 110 ms, say. amp is
+            then a scale, not a current.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         True if it spikes.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw, or I
-            is not finite.
+        ValueError: If amp is not finite.
     """
-    kw = _merge_kw(mem, model_kw)
-    (stim, start, stop), amp, syn = _run_args(I, events)
+    cell = models._enter(cell, fn="step_fires", run={"max_step": max_step})
+    _checks.refuse_mode(cell.kw)
+    (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
-        models._Resolved(model, v0, node, kw),
+        cell,
         stim,
         start,
         stop,
@@ -162,77 +125,78 @@ def fires(
         T_END,
         input_node=1,
         syn=syn,
-        factor=_factor(criterion, model, node, v0, kw),
+        factor=_factor(criterion, cell),
     )
 
 
-@_deprecate.renamed("somatic.step_response")
-def response(
-    model: str,
-    I: float,
-    node: int = 3,
-    v0: float = -68.0,
-    mem: multi.Membrane | None = None,
+def _response(
+    cell: models._Resolved,
+    amp: float,
+    criterion: coincidence.Criterion,
+    events: synaptic.EventsLike | None,
+    check_quiet: bool,
+) -> tuple[bool, float]:
+    """Runs step_response's run on a resolved cell.
+
+    check_quiet is for rheobase_current's probes: see _dispatch.response.
+    """
+    (stim, start, stop), amp, syn = _run_args(amp, events)
+    return _dispatch.response(
+        cell,
+        stim,
+        start,
+        stop,
+        amp,
+        T_END,
+        input_node=1,
+        syn=syn,
+        factor=_factor(criterion, cell),
+        check_quiet=check_quiet,
+    )
+
+
+def step_response(
+    cell: models.Cell,
+    amp: float,
     *,
     criterion: coincidence.Criterion = FACTOR,
-    model_kw: dict[str, Any] | None = None,
     events: synaptic.EventsLike | None = None,
-    _check_quiet: bool = False,
-) -> tuple[bool, float]:
-    """Runs a 100 ms somatic step like fires(), and says how close it came.
+    max_step: float | None = None,
+) -> Response:
+    """Runs a 100 ms somatic step like step_fires(), and says how close it came.
 
     Args:
-        model: "multi" or "two".
-        I: Step amplitude [pA].
-        node: The compartment compared with the soma, 1-indexed.
-        v0: Initial potential [mV].
-        mem: Channel overrides from multi.membrane(), or None. A
-            shorthand for model_kw={"mem": mem}.
-        criterion: The spike criterion (see fires()).
-        model_kw: Further model keywords (see fires()).
-        events: An event list to run instead of the step (see fires()).
-        _check_quiet: Private, for rheobase()'s probes: see
-            _dispatch.response.
+        cell: The model (models.Multi or models.Two).
+        amp: Step amplitude [pA].
+        criterion: The spike criterion (see step_fires()).
+        events: An event list to run instead of the step (see
+            step_fires()).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        (spiked, peak): fires()'s answer, and the largest axon - soma of
-        the run [mV] (about the criterion if it spiked). A spike before
-        the input starts counts in peak, not in spiked (#280).
+        Response(spiked, peak): step_fires()'s answer, and the largest
+        axon - soma of the run [mV] (about the criterion if it spiked).
+        A spike before the input starts counts in peak, not in spiked
+        (#280).
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw, or I
-            is not finite.
+        ValueError: If amp is not finite.
     """
-    kw = _merge_kw(mem, model_kw)
-    (stim, start, stop), amp, syn = _run_args(I, events)
-    return _dispatch.response(
-        models._Resolved(model, v0, node, kw),
-        stim,
-        start,
-        stop,
-        amp,
-        T_END,
-        input_node=1,
-        syn=syn,
-        factor=_factor(criterion, model, node, v0, kw),
-        check_quiet=_check_quiet,
-    )
+    cell = models._enter(cell, fn="step_response", run={"max_step": max_step})
+    _checks.refuse_mode(cell.kw)
+    return Response(*_response(cell, amp, criterion, events, False))
 
 
-@_deprecate.renamed("somatic.rheobase_current")
-def rheobase(
-    model: str,
-    node: int = 3,
-    v0: float = -68.0,
-    mem: multi.Membrane | None = None,
-    rel_tol: float = 1e-4,
-    guess: float = 2000.0,
+def rheobase_current(
+    cell: models.Cell,
     *,
     criterion: coincidence.Criterion = FACTOR,
-    model_kw: dict[str, Any] | None = None,
+    rel_tol: float = 1e-4,
+    guess: float = 2000.0,
     events: synaptic.EventsLike | None = None,
+    max_step: float | None = None,
 ) -> float:
-    """Finds the smallest 100 ms somatic step that fires.
+    """Finds the smallest 100 ms somatic step that fires [pA].
 
     By the predictive search (_bisect.smallest_crossing), as for the EPSG
     thresholds: in the multi and two models the step's peak axon - soma
@@ -244,35 +208,33 @@ def rheobase(
     halving down from `guess` (descent 2), makes exactly bisection's runs.
 
     Args:
-        model: "multi" or "two".
-        node: The compartment compared with the soma, 1-indexed.
-        v0: Initial potential [mV].
-        mem: Channel overrides from multi.membrane(), or None. A
-            shorthand for model_kw={"mem": mem}.
+        cell: The model (models.Multi or models.Two).
+        criterion: The spike criterion (see step_fires()).
         rel_tol: The relative tolerance.
         guess: The first amplitude tried [pA].
-        criterion: The spike criterion (see fires()).
-        model_kw: Further model keywords (see fires()).
-        events: An event list (see fires()): the search then finds the
-            smallest scale of its peaks that fires, an EPSG train's
+        events: An event list (see step_fires()): the search then finds
+            the smallest scale of its peaks that fires, an EPSG train's
             rheobase in the sense of "how much synaptic drive". `guess`
             and the ceiling (1e6) are then in that scale's units: pass a
             guess near the answer (the default 2000 suits pA).
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The rheobase [pA], or inf if nothing up to 1e6 pA fires; with
         events, the scale of the list (inf above 1e6).
 
     Raises:
-        _bisect.FiresWithoutInputError: If the cell fires with no input.
-        ValueError: If rel_tol or guess is not > 0 and finite, or if mem
-            is given both as `mem` and in model_kw.
+        ValueError: If the cell fires with no input.
+        ValueError: If rel_tol or guess is not > 0 and finite.
     """
+    cell = models._enter(
+        cell, fn="rheobase_current", run={"max_step": max_step}
+    )
+    _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
-    kw = _merge_kw(mem, model_kw)
     coincidence._check_source(coincidence._source(events), T_END)
-    factor = _factor(criterion, model, node, v0, kw)
+    factor = _factor(criterion, cell)
     ceiling = 1e6
     try:
         # the step search whole in Rust, its runs set up once
@@ -280,7 +242,7 @@ def rheobase(
         if events is None and not guess > ceiling:
             (stim, start, stop), amp, _ = _run_args(guess, None)
             search = _dispatch.search(
-                models._Resolved(model, v0, node, kw),
+                cell,
                 stim,
                 start,
                 stop,
@@ -292,16 +254,13 @@ def rheobase(
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
-            lambda I: response(
-                model,
+            lambda I: _response(
+                cell,
                 I,
-                node,
-                v0,
-                criterion=factor,
-                model_kw=kw,
-                events=events,
+                factor,
+                events,
                 # a source's first onset may move with I; the step's does not
-                _check_quiet=events is not None,
+                events is not None,
             ),
             guess,
             ceiling,
@@ -310,14 +269,14 @@ def rheobase(
             descent=2.0,
         )
     except _bisect.FiresWithoutInputError as e:
-        extra = sorted(k for k in kw if k != "mem")
+        extra = sorted(k for k in cell.kw if k != "mem")
         config = _dispatch.describe(
-            models._Resolved(model, v0, node, kw),
+            cell,
             **({"model_kw": extra} if extra else {}),
             **({} if events is None else {"events": True}),
         )
         raise _bisect.FiresWithoutInputError(
-            f"somatic.rheobase({config}): {e}"
+            f"somatic.rheobase_current({config}): {e}"
         ) from e
 
 
@@ -383,17 +342,26 @@ def _sharpest(
     return float(t[k] + at[0]), float(fit(at[0]))
 
 
-@_deprecate.renamed("somatic.ap_amplitude")
-def spike_amplitude(
-    model: str,
-    I: float,
-    node: int = 3,
-    v0: float = -68.0,
-    mem: multi.Membrane | None = None,
+class SpikeAmplitude(NamedTuple):
+    """ap_amplitude's result [mV, ms]."""
+
+    amplitude: float | None
+    distinct: bool
+    peak_above_rest: float
+    t_spike: float
+    t_inflection: float | None
+    v_inflection: float | None
+    trace: tuple[np.ndarray, np.ndarray] | None  # with_trace=True only
+
+
+def ap_amplitude(
+    cell: models.Cell,
+    amp: float,
     *,
     criterion: coincidence.Criterion = FACTOR,
-    model_kw: dict[str, Any] | None = None,
-) -> dict[str, Any] | None:
+    with_trace: bool = False,
+    max_step: float | None = None,
+) -> SpikeAmplitude | None:
     """Measures the somatic spike amplitude from the inflection point.
 
     The inflection exists only for part of the range of step sizes. In the
@@ -427,38 +395,40 @@ def spike_amplitude(
       - it is at least D2_MIN, a real convex takeoff.
 
     Args:
-        model: "multi" or "two".
-        I: Step amplitude [pA].
-        node: The compartment compared with the soma, 1-indexed.
-        v0: Initial potential [mV].
-        mem: Channel overrides from multi.membrane(), or None. A
-            shorthand for model_kw={"mem": mem}.
-        criterion: The spike criterion (see fires()); it also sets
+        cell: The model (models.Multi or models.Two). The finely sampled
+            second run keeps its own max_step of 0.005 ms.
+        amp: Step amplitude [pA].
+        criterion: The spike criterion (see step_fires()); it also sets
             t_spike, which anchors the inflection search.
-        model_kw: Further model keywords (see fires()); the finely
-            sampled second run keeps its own max_step of 0.005 ms.
+        with_trace: Keep the finely sampled run (t, x) in `trace`.
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        dict(amplitude, distinct, peak_above_rest, t_spike, t_inflection,
-        v_inflection, trace) in mV and ms, where trace = (t, x) is the
-        finely sampled run up to 2 ms after the spike. `distinct` says
-        whether the soma has an inflection; when it is False, amplitude,
-        t_inflection and v_inflection are None, while peak_above_rest,
-        t_spike and trace are still valid. None if the step doesn't fire.
+        SpikeAmplitude(amplitude, distinct, peak_above_rest, t_spike,
+        t_inflection, v_inflection, trace) in mV and ms, where trace =
+        (t, x) is the finely sampled run up to 2 ms after the spike, and
+        None unless with_trace. `distinct` says whether the soma has an
+        inflection; when it is False, amplitude, t_inflection and
+        v_inflection are None, while peak_above_rest and t_spike are
+        still valid. None if the step doesn't fire.
 
     Raises:
-        ValueError: If mem is given both as `mem` and in model_kw, or I
-            is not finite.
+        ValueError: If amp is not finite.
     """
-    _checks.check_finite(I=I)
-    kw = _merge_kw(mem, model_kw)
-    factor = _factor(criterion, model, node, v0, kw)
+    # no stop_on_spike: the runs set their own stops, and one below the peak
+    # would cut the sampled run short and give a wrong amplitude
+    cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
+    _checks.refuse_mode(cell.kw)
+    _checks.check_finite(I=amp)
+    factor = _factor(criterion, cell)
     t0, _ = _dispatch._run(
-        models._Resolved(model, v0, node, {**kw, "stop_on_spike": factor}),
+        models._Resolved(
+            cell.model, cell.v0, cell.node, {**cell.kw, "stop_on_spike": factor}
+        ),
         "step",
         START,
         STOP,
-        I,
+        amp,
         T_END,
         input_node=1,
     )
@@ -466,11 +436,13 @@ def spike_amplitude(
     if ts >= T_END:
         return None
     t, x = _dispatch._run(
-        models._Resolved(model, v0, node, {**kw, "max_step": 0.005}),
+        models._Resolved(
+            cell.model, cell.v0, cell.node, {**cell.kw, "max_step": 0.005}
+        ),
         "step",
         START,
         STOP,
-        I,
+        amp,
         ts + 2.0,
         input_node=1,
     )
@@ -482,17 +454,23 @@ def spike_amplitude(
     i_pk = int(np.argmax(np.where(grid > ts - 0.3, V, -np.inf)))
     lo = max(START + CHARGING, ts - LOOKBACK)
     win = np.flatnonzero((grid >= lo) & (np.arange(len(grid)) < i_pk))
+
+    def done(r: dict[str, Any]) -> SpikeAmplitude:
+        return SpikeAmplitude(
+            **{**r, "trace": r["trace"] if with_trace else None}
+        )
+
     result = {
         "amplitude": None,
         "distinct": False,
-        "peak_above_rest": V[i_pk] - v0,
+        "peak_above_rest": V[i_pk] - cell.v0,
         "t_spike": ts,
         "t_inflection": None,
         "v_inflection": None,
         "trace": (t, x),
     }
     if win.size == 0:
-        return result
+        return done(result)
     i_inf = win[np.argmax(d2[win])]
     before_peak = np.arange(len(grid)) < i_pk
     i_takeoff = np.argmax(np.where(before_peak, d2, -np.inf))
@@ -501,7 +479,7 @@ def spike_amplitude(
         or i_inf in (win[0], win[-1])
         or d2[i_inf] < D2_MIN
     ):
-        return result
+        return done(result)
     window = grid[win[0]], grid[win[-1]]
     t_inf, v_inf = _sharpest(tk, vk, d2k, grid[i_inf], window) or (
         grid[i_inf],
@@ -513,120 +491,4 @@ def spike_amplitude(
         t_inflection=t_inf,
         v_inflection=v_inf,
     )
-    return result
-
-
-# The new API (plan row 15a): the functions above under new names, taking a
-# models.Multi or models.Two; each computes what its old function does.
-
-
-class Response(NamedTuple):
-    """step_response's result."""
-
-    spiked: bool
-    peak: float  # the run's largest axon - soma [mV]
-
-
-def step_fires(
-    cell: models.Cell,
-    amp: float,
-    *,
-    criterion: coincidence.Criterion = FACTOR,
-    events: synaptic.EventsLike | None = None,
-) -> bool:
-    """Whether a 100 ms somatic step of amp [pA] spikes: fires() on cell.
-
-    One run. criterion and events as in fires(); with events, amp scales
-    their peaks.
-    """
-    model, v0, node, kw = models._resolve(cell)
-    return fires(
-        model, amp, node, v0, criterion=criterion, model_kw=kw, events=events
-    )
-
-
-def step_response(
-    cell: models.Cell,
-    amp: float,
-    *,
-    criterion: coincidence.Criterion = FACTOR,
-    events: synaptic.EventsLike | None = None,
-) -> Response:
-    """step_fires(), and how close the run came: response() on cell."""
-    model, v0, node, kw = models._resolve(cell)
-    return Response(
-        *response(
-            model,
-            amp,
-            node,
-            v0,
-            criterion=criterion,
-            model_kw=kw,
-            events=events,
-        )
-    )
-
-
-class SpikeAmplitude(NamedTuple):
-    """ap_amplitude's result: spike_amplitude's dict as fields [mV, ms]."""
-
-    amplitude: float | None
-    distinct: bool
-    peak_above_rest: float
-    t_spike: float
-    t_inflection: float | None
-    v_inflection: float | None
-    trace: tuple[np.ndarray, np.ndarray] | None  # with_trace=True only
-
-
-def rheobase_current(
-    cell: models.Cell,
-    *,
-    criterion: coincidence.Criterion = FACTOR,
-    rel_tol: float = 1e-4,
-    guess: float = 2000.0,
-    events: synaptic.EventsLike | None = None,
-) -> float:
-    """The smallest 100 ms somatic step that fires [pA]: rheobase() on cell.
-
-    Searches (seconds, not one run); see rheobase() for the arguments,
-    inf and the errors.
-    """
-    model, v0, node, kw = models._resolve(cell)
-    return rheobase(
-        model,
-        node,
-        v0,
-        None,
-        rel_tol,
-        guess,
-        criterion=criterion,
-        model_kw=kw,
-        events=events,
-    )
-
-
-def ap_amplitude(
-    cell: models.Cell,
-    amp: float,
-    *,
-    criterion: coincidence.Criterion = FACTOR,
-    with_trace: bool = False,
-) -> SpikeAmplitude | None:
-    """The somatic spike's amplitude from its inflection: spike_amplitude().
-
-    Args:
-        cell: The model.
-        amp: Step amplitude [pA].
-        criterion: The spike criterion (see fires()).
-        with_trace: Keep the finely sampled run (t, x) in `trace`.
-
-    Returns:
-        spike_amplitude()'s fields, trace None unless with_trace; None if
-        the step does not fire.
-    """
-    model, v0, node, kw = models._resolve(cell)
-    r = spike_amplitude(model, amp, node, v0, criterion=criterion, model_kw=kw)
-    if r is None:
-        return None
-    return SpikeAmplitude(**{**r, "trace": r["trace"] if with_trace else None})
+    return done(result)

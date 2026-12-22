@@ -6,6 +6,7 @@ import pytest
 
 import msoaxon
 from msoaxon import (
+    Two,
     _bisect,
     _dispatch,
     _fast,
@@ -69,7 +70,7 @@ def test_passive_impedance_is_low_pass_and_matches_the_step_resistance():
     assert np.isnan(r["f_res"])
     assert r["q"] == pytest.approx(1.0)
     assert np.all(np.diff(r["z"]) < 0)
-    rin = measure.passive_step("two", model_type="passive")["rin_steady"]
+    rin = measure.passive_response(Two(model_type="passive")).rin_steady
     assert r["z_low"] == pytest.approx(rin, rel=0.03)
 
 
@@ -243,9 +244,14 @@ def test_klt_to_leak_keeps_the_rest_potential(kind):
 
 def test_the_tangent_leak_keeps_the_input_resistance_the_frozen_one_does_not():
     rin = {
-        kind: measure.passive_step(
-            "multi", mem=multi.membrane(-68.0, klt_to_leak=kind, **REBALANCED)
-        )
+        kind: measure.passive_response(
+            models._Resolved(
+                "multi",
+                -68.0,
+                3,
+                {"mem": multi.membrane(-68.0, klt_to_leak=kind, **REBALANCED)},
+            )
+        )._asdict()
         for kind in (None, "chord", "slope")
     }
     assert rin["chord"]["rin_steady"] > 3 * rin[None]["rin_steady"]

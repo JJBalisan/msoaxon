@@ -13,7 +13,15 @@ tests/test_criterion.py::test_relative_needs_a_fraction_strictly_between_0_and_1
 import numpy as np
 import pytest
 
-from msoaxon import _bisect, _dispatch, coincidence, models, somatic, threshold
+from msoaxon import (
+    Two,
+    _bisect,
+    _dispatch,
+    coincidence,
+    models,
+    somatic,
+    threshold,
+)
 
 BAD = [0.0, -1.0, float("nan")]
 
@@ -167,12 +175,14 @@ def test_window_ignores_rel_tol_when_threshold0_is_given():
 @pytest.mark.parametrize("name", ["guess", "rel_tol"])
 def test_rheobase_rejects_guess_and_tolerance_not_positive(name, bad):
     with pytest.raises(ValueError, match=f"{name} must be > 0"):
-        somatic.rheobase("two", **{name: bad})
+        somatic.rheobase_current(Two(), **{name: bad})
 
 
 def test_rheobase_checks_before_a_relative_criterion_runs_anything():
     with pytest.raises(ValueError, match=r"guess must be > 0"):
-        somatic.rheobase("two", guess=0.0, criterion=coincidence.Relative(0.5))
+        somatic.rheobase_current(
+            Two(), guess=0.0, criterion=coincidence.Relative(0.5)
+        )
 
 
 # --- threshold ---

@@ -1,7 +1,8 @@
 """The new API's run, somatic, measure and initiation names (plan row 15b).
 
-Each new entry point must return exactly what the old function it wraps
-returns.
+Each new entry point must return exactly what the same call returns with the
+arguments themselves, as a models._Resolved (the 1.x functions' model, v0,
+node and model_kw): the cell's fields reach the run as those did.
 """
 
 import numpy as np
@@ -20,7 +21,7 @@ from msoaxon import (
     somatic,
 )
 
-CELLS, same = test_api.CELLS, test_api.same
+CELLS, same, given = test_api.CELLS, test_api.same, test_api.given
 
 
 def equal(new, old):
@@ -34,8 +35,7 @@ def equal(new, old):
 def test_run(name):
     cell, model, v0, kw = CELLS[name]
     args = ("step", 5.0, 10.0, 3000.0)
-    given = models._Resolved(model, v0, 3, kw)  # the arguments themselves
-    old = _dispatch._run(given, *args, 15.0, max_step=0.05)
+    old = _dispatch._run(given(model, v0, **kw), *args, 15.0, max_step=0.05)
     equal(msoaxon.run(cell, *args, 15.0, max_step=0.05), old)
     if name == "two":  # without a membrane, v0 is the rest
         old = _dispatch._run(models._Resolved(model, -60.0, 3, {}), *args, 15.0)
@@ -52,16 +52,16 @@ def test_run(name):
 def test_somatic(name):
     cell, model, v0, kw = CELLS[name]
     for amp in (2000.0, 6000.0):
-        old = somatic.response(model, amp, v0=v0, model_kw=kw)
+        old = somatic.step_response(given(model, v0, **kw), amp)
         assert somatic.step_response(cell, amp) == old
         assert somatic.step_response(cell, amp)._fields == ("spiked", "peak")
         assert somatic.step_fires(cell, amp) == old[0]
     if name == "two":  # node is the compartment two stands for
-        old = somatic.response(model, 4000.0, 5, model_kw=kw)
+        old = somatic.step_response(given(model, v0, 5, **kw), 4000.0)
         assert somatic.step_response(Two(node=5), 4000.0) == old
     ev = (msoaxon.Event(5.0, g=1.0), msoaxon.Event(5.0, g=1.0))
     for g in (20.0, 80.0):
-        old = somatic.fires(model, g, v0=v0, model_kw=kw, events=ev)
+        old = somatic.step_fires(given(model, v0, **kw), g, events=ev)
         assert somatic.step_fires(cell, g, events=ev) == old
 
 
@@ -69,25 +69,36 @@ def test_somatic(name):
 def test_train_resistance(name):
     cell, model, v0, kw = CELLS[name]
     args = {"rate": 400.0, "n": 6, "amp": 300.0}
-    old = measure.train_rin(model, v0=v0, **args, **kw)
+    old = measure.train_resistance(given(model, v0, **kw), **args)
     same(measure.train_resistance(cell, **args), old)
     if name == "two":
-        old = measure.train_rin(model, node=5, **args)
+        old = measure.train_resistance(given(model, v0, 5), **args)
         same(measure.train_resistance(Two(node=5), **args), old)
-        assert old != measure.train_rin(model, **args)
+        assert old != measure.train_resistance(given(model, v0), **args)
 
 
 def test_pure_helpers():
     x = np.array([0.0, 0.1, 0.2, 0.3, 0.4])
-    for p in ([0.0, 0.4, 1.0, 0.6, 0.1], [0.8, 0.8, 0.8, 0.8, 0.8], [0.0] * 5):
-        old = measure.curve_summary(x, p)
-        t = measure.tuning_summary(x, p)
-        assert t._fields == tuple(old)
-        equal(tuple(t), tuple(old.values()))
+    t = measure.tuning_summary(x, [0.0, 0.4, 1.0, 0.6, 0.1])
+    assert t._fields == ("peak", "width", "centre", "centroid", "lo", "hi")
+    assert t.peak == 1.0
+    assert t.lo == pytest.approx(0.1 + 0.1 / 6)  # 0.5 between 0.4 and 1.0
+    assert t.hi == pytest.approx(0.32)  # 0.5 between 0.6 and 0.1
+    assert t.width == t.hi - t.lo and t.centre == (t.lo + t.hi) / 2
+    assert t.centroid == pytest.approx(0.46 / 2.1)
+    flat = measure.tuning_summary(x, [0.8] * 5)
+    assert flat.peak == 0.8 and flat.centroid == pytest.approx(0.2)
+    assert np.isnan([flat.width, flat.centre, flat.lo, flat.hi]).all()
+    zero = measure.tuning_summary(x, [0.0] * 5)
+    assert zero.peak == 0.0 and np.isnan(zero[1:]).all()
     t = np.linspace(0.0, 2.0, 21)
     state = np.column_stack([np.sin(t), np.cos(t)])
-    old = measure.soma_on_grid(t, state, -1.0, 0.5, 1.5, 0.01)
-    equal(measure.soma_voltage(t, state, -1.0, 0.5, 1.5, 0.01), old)
+    grid = measure.soma_voltage(t, state, -1.0, 0.5, 1.5, 0.01)
+    assert grid._fields == ("t", "v")
+    equal(
+        grid,
+        (np.arange(0.5, 1.5, 0.01), np.interp(grid.t, t, state[:, 0]) + 1.0),
+    )
 
 
 def test_initiation():
@@ -95,21 +106,25 @@ def test_initiation():
     cell = Multi(-62.0, 4, morph=morph, membrane={"soma_na_vhalf": -70.0})
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     mem = multi.membrane(-62.0, morph=morph, soma_na_vhalf=-70.0)
-    old = initiation.sustained_input(
-        **kw, morph=morph, v0=-62.0, node=4, mem=mem
-    )
-    assert initiation.initiation_fractions(cell, **kw) == old
-    assert old != initiation.sustained_input(**kw, morph=morph)
     syn = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
+    # the arguments themselves: the model's run, read out by hand
+    t, x = multi.mso_axon(
+        *("Synaptic", 5.0, 20.0, 0.0, 4, "active-full", 20.0, -62.0, 1),
+        syn=syn,
+        morph=morph,
+        mem=mem,
+    )
+    spikes = initiation.spike_sites(t, x, morph)
+    old = initiation.site_fractions(spikes, morph)
+    assert len(spikes) > 0
+    assert initiation.initiation_fractions(cell, **kw) == old
+    assert old != initiation.initiation_fractions(Multi(morph=morph), **kw)
     t, x = msoaxon.run(cell, "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=syn)
-    spikes = initiation.find_spikes(t, x, morph)
     new = initiation.spike_sites(t, x, morph)
-    assert len(new) == len(spikes) > 0
+    assert len(new) == len(spikes)
     for a, b in zip(new, spikes, strict=True):
         assert (a.compartment, a.time) == (b.compartment, b.time)
         assert np.array_equal(a.times, b.times, equal_nan=True)
-    assert initiation.site_fractions(new, morph) == old
-    assert initiation.group_fractions(spikes, morph) == old
     with pytest.raises(TypeError, match="needs a Multi"):
         initiation.initiation_fractions(Two())
 

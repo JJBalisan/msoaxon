@@ -122,14 +122,16 @@ def test_the_calls_input_node2_wins_over_the_model_keywords(fn):
 @pytest.mark.parametrize("syn", [None, SYN])
 def test_a_syn_among_the_model_keywords_is_the_runs(syn):
     # the runs that take no syn of their own: it reaches the model
-    plain = measure.passive_step("two", n_grid=2001)
-    assert measure.passive_step("two", n_grid=2001, syn=syn) == plain
+    base, kw = models._Resolved("two", -68.0, 3, {}), {"syn": syn}
+    given = models._Resolved("two", -68.0, 3, kw)
+    plain = measure.passive_response(base, n_grid=2001)
+    assert measure.passive_response(given, n_grid=2001) == plain
     tol = {"rel_tol": 1e-2}
-    rb = somatic.rheobase("two", **tol)
-    assert somatic.rheobase("two", **tol, model_kw={"syn": syn}) == rb
+    rb = somatic.rheobase_current(base, **tol)
+    assert somatic.rheobase_current(given, **tol) == rb
     # a step's own syn is None, and SYN changes nothing a step reads
-    amp = somatic.spike_amplitude("two", 6000.0)
-    same(somatic.spike_amplitude("two", 6000.0, model_kw={"syn": syn}), amp)
+    amp = somatic.ap_amplitude(base, 6000.0)
+    assert somatic.ap_amplitude(given, 6000.0) == amp
 
 
 def test_a_bad_cell_is_named_before_the_environment(monkeypatch):

@@ -466,10 +466,13 @@ RHEOBASES = [
 
 @pytest.mark.parametrize(("model", "kw"), RHEOBASES)
 def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
-    # PR 11 (P3a, P3b): somatic.rheobase's runs, all in one Rust call
+    # PR 11 (P3a, P3b): somatic.rheobase_current's runs, all in one Rust call
     if kw.get("mem") == "dtx":
         dtx = {"soma_klt_scale": 0, "ais_klt_scale": 0, "rebalance_rest": True}
         kw = {"mem": multi.membrane(-68.0, **dtx)}
+    kw = dict(kw)
+    node, guess = kw.pop("node", 3), kw.pop("guess", 2000.0)
+    given = models._Resolved(model, -68.0, node, kw)
     searches = []
     real = _fast.NativeSearch.__call__
 
@@ -483,11 +486,11 @@ def test_the_rust_rheobase_is_pythons_to_the_bit(model, kw, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "__call__", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = somatic.rheobase(model, rel_tol=1e-3, **kw)
+        got = somatic.rheobase_current(given, rel_tol=1e-3, guess=guess)
     assert len(searches) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        assert somatic.rheobase(model, rel_tol=1e-3, **kw) == got
+        assert somatic.rheobase_current(given, rel_tol=1e-3, guess=guess) == got
     assert 10.0 < got < 1e5
 
 
