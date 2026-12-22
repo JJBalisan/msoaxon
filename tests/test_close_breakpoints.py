@@ -26,11 +26,6 @@ PAIR = synaptic.PairSource()
 GAPS = (1e-15, 1e-14, 9.3e-14, 1.2e-13, 3e-13)
 
 
-@pytest.fixture(autouse=True)
-def _no_drift_warning(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
-
-
 def run(by, cell, stim, start, stop, amp=100.0):
     """(t, x) of a pair of EPSGs, as EPSGpair or as two Events."""
     syn = synaptic.SynParams(t_end=T_END)

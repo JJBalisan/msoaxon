@@ -4,26 +4,17 @@
 two._rhs to Rust, expression for expression in numpy's floating-point order.
 msoaxon requires it at its own version: without it `import msoaxon` fails and
 says how to repair that (_import_ext). The numpy functions stay the
-reference: mode="exact" runs them, mode="fast" runs the port under scipy's
-BDF, and mode="native" runs the port under a Rust BDF integrator (diffsol),
-so no Python is left in the time loop (Native).
+reference: mode="exact" runs them, and mode="native" runs the port under a
+Rust BDF integrator (diffsol), so no Python is left in the time loop (Native).
+A native run's steps are diffsol's, not scipy's, so it agrees with the
+reference within the solver tolerance, not bit for bit.
 
 Mode, per mso_axon or two_cpt call: an explicit mode= wins, then the
 MSOAXON_MODE environment variable, then the default, "native". Every
-configuration of either model is ported.
-
-The first fast run in a process (of either model) checks both ports,
-multi._rhs against MultiRhs and two._rhs against TwoCptRhs, on a few fixed
-states each and reports the result per port in a DriftWarning:
-bit-identical on the machine the ports were checked on (darwin-arm64), they
-may differ in the last bits on other hardware, where numpy and Rust can use
-different exp/pow.
-The first native run issues its own DriftWarning: its steps are diffsol's,
-not scipy's, so it agrees with the reference within the solver tolerance,
-not bit for bit.
+configuration of either model is ported. Up to 1.x there was a third mode,
+"fast", the port under scipy's BDF; 2.0.0 removed it (#321).
 """
 
-import contextvars
 import dataclasses
 import functools
 import importlib
@@ -31,8 +22,7 @@ import importlib.metadata
 import os
 import pathlib
 import pickle
-import warnings
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -130,35 +120,9 @@ def _import_error(problem: str) -> ImportError:
 
 _ext = _import_ext()
 
-MODES = ("fast", "native", "exact")
+MODES = ("native", "exact")
 MODE_ENV = "MSOAXON_MODE"
-# the two Rust ports self_check compares with their numpy references:
-# multi._rhs (MultiRhs) and two._rhs (TwoCptRhs)
-PORTS = ("multi", "two")
-_PORT_NAMES = {"multi": "45-compartment", "two": "two-compartment"}
-
-# per process: whether the fast and the native DriftWarning have been issued
-# (pool workers inherit the parent's flags, see inherit())
-_STATE = {"warned": False, "warned_native": False}
-
-# the mode of a membrane's rest, if set: membrane() takes none, so it follows
-# MSOAXON_MODE, which must not reach the self-check of a run given its mode
-_REST_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "_REST_MODE", default=None
-)
-
 Rhs = Callable[[float, np.ndarray], np.ndarray]
-
-
-class DriftWarning(UserWarning):
-    """The Rust right-hand side is in use (mode="fast" or "native").
-
-    Fast results can differ from the numpy reference (mode="exact") in the
-    last bits on hardware where the two use different maths libraries;
-    native results, from another integrator, within the solver tolerance.
-    Silence it with warnings.filterwarnings("ignore",
-    category=msoaxon.DriftWarning).
-    """
 
 
 def available() -> bool:
@@ -173,56 +137,34 @@ def requested(mode: str | None = None) -> str | None:
         mode: The mode passed to mso_axon, or None.
 
     Returns:
-        "fast", "native", "exact" or None (no preference).
+        "native", "exact" or None (no preference).
 
     Raises:
-        ValueError: For any other value.
+        ValueError: For any other value, "fast" of 1.x included.
     """
+    where = "mode="
     if mode is None:
-        mode = os.environ.get(MODE_ENV) or None
+        mode, where = os.environ.get(MODE_ENV) or None, f"{MODE_ENV}="
+    if mode == "fast":
+        raise ValueError(
+            f'{where}"fast": msoaxon 2.0.0 removed fast mode. Leave the mode '
+            'out, or unset MSOAXON_MODE, for "native", which is faster'
+        )
     if mode is not None and mode not in MODES:
         raise ValueError(f"mode must be one of {MODES} or None, got {mode!r}")
     return mode
 
 
 def effective(mode: str | None) -> str:
-    """Returns the mode a run will use, without warning.
-
-    For cache keys: what mso_axon will run, not what was asked for, so a
-    result cached under one MSOAXON_MODE never serves another.
+    """Returns the mode a run uses: `mode`, else MSOAXON_MODE, else "native".
 
     Args:
         mode: The mode passed to mso_axon, or None.
 
     Returns:
-        "fast" when asked for and the extension imports; "native" when
-        nothing or "native" is asked for and it imports; else "exact".
+        "native" or "exact".
     """
-    want = requested(mode)
-    if want == "exact" or _ext is None:
-        return "exact"
-    return "fast" if want == "fast" else "native"
-
-
-def resolve(mode: str | None) -> str:
-    """Returns the mode one run uses, warning if "fast"/"native" can't run.
-
-    Args:
-        mode: The mode passed to mso_axon, or None.
-
-    Returns:
-        "fast", "native" or "exact".
-    """
-    got = effective(mode)
-    want = requested(mode)
-    if got == "exact" and want in ("fast", "native"):
-        warnings.warn(
-            f'mode="{want}" asked for, but the msoaxon-core extension is '
-            "not installed or cannot be used (uv sync --extra fast); running "
-            'mode="exact"',
-            stacklevel=3,
-        )
-    return got
+    return requested(mode) or "native"
 
 
 def _epsg(tau: tuple[float, float]) -> tuple[float, float, float]:
@@ -431,49 +373,14 @@ def _two_gate(
     return {"two_gate_h": (share, *taus)}
 
 
-def build(
-    stim_type: str,
-    s: _common.Stimulus,
-    input_node: int,
-    active: tuple[bool, ...],
-    mem: 'multi.Membrane',
-    morph: 'multi.Morphology',
-    input_node2: int | None = None,
-) -> Rhs:
-    """Builds the Rust right-hand side for one run.
-
-    The arguments are multi._rhs's; every per-run constant is copied into
-    the Rust object once, here.
-
-    Args:
-        stim_type: The stimulus name, or "none".
-        s: The stimulus settings (_common.stimulus); for "Events" its
-            event table (s.events) goes to Rust whole.
-        input_node: Where the stimulus enters, 1-indexed.
-        active: Which gates (m, h, p, w, z, a) evolve.
-        mem: Channel overrides (multi.membrane()).
-        morph: The morphology.
-        input_node2: The second input site, for "EPSGbilateral".
-
-    Returns:
-        f(t, x) -> dx/dt, bit for bit multi._rhs on darwin-arm64.
-    """
-    if not _STATE["warned"]:
-        _STATE["warned"] = True
-        _warn_drift()
-    return _build(stim_type, s, input_node, active, mem, morph, input_node2)
-
-
 def backend(mode: str | None = None) -> str:
     """Returns whose right-hand side a mode uses: "rust" or "numpy".
 
-    For the caches of what quiet() and quiet_two() compute. "fast" and
-    "native" share the crate's.
+    For the caches of what quiet() and quiet_two() compute.
 
     Args:
-        mode: As for effective(); None follows _REST_MODE first.
+        mode: As for effective().
     """
-    mode = _REST_MODE.get() if mode is None else mode
     return "numpy" if effective(mode) == "exact" else "rust"
 
 
@@ -483,8 +390,7 @@ def quiet(
     """The Rust right-hand side with no input, for the rest of a membrane.
 
     multi.membrane() solves the rest and tests its stability before any run
-    has a mode, so this follows MSOAXON_MODE alone, and it does not issue the
-    DriftWarning: the run does.
+    has a mode, so this follows MSOAXON_MODE alone.
 
     Args:
         mem: The membrane, or what _solve_rest stands in for it.
@@ -492,7 +398,7 @@ def quiet(
 
     Returns:
         f(x) -> dx/dt with every gate evolving, or None where the mode is
-        "exact" or the extension is missing.
+        "exact".
     """
     if backend() == "numpy":
         return None
@@ -526,15 +432,19 @@ def build_native(
 ) -> 'Native':
     """Builds the Rust right-hand side and integrator for one run.
 
-    As build(), for mode="native"; the first call in a process issues the
-    native DriftWarning.
+    Args:
+        stim_type: The stimulus name, or "none".
+        s: The stimulus settings (_common.stimulus); for "Events" its
+            event table (s.events) goes to Rust whole.
+        input_node: Where the stimulus enters, 1-indexed.
+        active: Which gates (m, h, p, w, z, a) evolve.
+        mem: Channel overrides (multi.membrane()).
+        morph: The morphology.
+        input_node2: The second input site, for "EPSGbilateral".
 
     Returns:
         A Native: callable as f(t, x), and solving whole segments in Rust.
     """
-    if not _STATE["warned_native"]:
-        _STATE["warned_native"] = True
-        _warn_native()
     return Native(
         _build(stim_type, s, input_node, active, mem, morph, input_node2)
     )
@@ -997,7 +907,11 @@ def _build(
     morph: 'multi.Morphology',
     input_node2: int | None = None,
 ) -> Rhs:
-    """build() without the first-use DriftWarning."""
+    """The right-hand side alone: f(t, x) -> dx/dt, for one run.
+
+    The arguments are build_native()'s, which are multi._rhs's; every per-run
+    constant is copied into the Rust object once, here.
+    """
     stim = {
         "stim_type": stim_type,
         "start": float(s.start),
@@ -1048,42 +962,23 @@ def _build(
     )
 
 
-def build_two(
+def build_two_native(
     stim_type: str, s: _common.Stimulus, params: 'two.TwoCptParams'
-) -> Rhs:
-    """Builds the Rust right-hand side of one two_cpt run.
-
-    As build(), for two._rhs; the first call in a process (of either
-    model) issues the fast DriftWarning.
+) -> 'Native':
+    """As build_native(), for one two_cpt run.
 
     Args:
         stim_type: The stimulus name, or "none".
         s: The stimulus settings (_common.stimulus).
         params: The parameters (two.get_params).
-
-    Returns:
-        f(t, x) -> dx/dt, bit for bit two._rhs on darwin-arm64.
     """
-    if not _STATE["warned"]:
-        _STATE["warned"] = True
-        _warn_drift()
-    return _build_two(stim_type, s, params)
-
-
-def build_two_native(
-    stim_type: str, s: _common.Stimulus, params: 'two.TwoCptParams'
-) -> 'Native':
-    """As build_two(), for mode="native" (see build_native)."""
-    if not _STATE["warned_native"]:
-        _STATE["warned_native"] = True
-        _warn_native()
     return Native(_build_two(stim_type, s, params))
 
 
 def _build_two(
     stim_type: str, s: _common.Stimulus, params: 'two.TwoCptParams'
 ) -> Rhs:
-    """build_two() without the first-use DriftWarning.
+    """As _build(), for one two_cpt run.
 
     Every parameter goes over as resolved by two.get_params (so the
     'Active-sodium' spelling and the frozen KLT inactivation arrive as
@@ -1129,237 +1024,3 @@ def _build_two(
         **_two_gate(params.ih_two_gate),
         **stim,
     )
-
-
-def self_check(
-    n_states: int = 8, port: str | None = None
-) -> tuple[int, int, float]:
-    """Compares the Rust and numpy right-hand sides on fixed states.
-
-    Each port is sampled on three configurations, `n_states` seeded random
-    states per configuration, while the input is on. The 45-compartment
-    port: the chain with an EPSG pair, active-full; a rebalanced membrane
-    with a step; the dendrites with bilateral EPSGs. The two-compartment
-    port: node 3 with an EPSG pair into the soma; node 5 with a step into
-    the axon on Goldwyn et al 2019's calibration; node 4 with KLT replaced
-    by a leak and two "Events".
-
-    Args:
-        n_states: States per configuration.
-        port: "multi" (multi._rhs against MultiRhs), "two" (two._rhs
-            against TwoCptRhs), or None for both, their counts summed and
-            the worst difference over both.
-
-    Returns:
-        (states that differ in any bit, states compared, largest relative
-        difference).
-
-    Raises:
-        ValueError: For a port that is not in PORTS or None.
-    """
-    if port is None:
-        results = [self_check(n_states, p) for p in PORTS]
-        return (
-            sum(differ for differ, _, _ in results),
-            sum(total for _, total, _ in results),
-            max(worst for _, _, worst in results),
-        )
-    if port not in PORTS:
-        raise ValueError(f"port must be one of {PORTS} or None, got {port!r}")
-    check = _check_multi if port == "multi" else _check_two
-    return _compare(check(n_states))
-
-
-def _compare(
-    pairs: 'Iterable[tuple[np.ndarray, np.ndarray]]',
-) -> tuple[int, int, float]:
-    """Counts the (Rust, numpy) right-hand sides in `pairs` that differ.
-
-    Returns:
-        self_check's (differ, total, worst).
-    """
-    differ, total, worst = 0, 0, 0.0
-    for got, want in pairs:
-        total += 1
-        if not np.array_equal(got, want):
-            differ += 1
-            scale = np.maximum(np.abs(want), np.finfo(float).tiny)
-            worst = max(worst, float(np.max(np.abs(got - want) / scale)))
-    return differ, total, worst
-
-
-def _check_two(n_states: int) -> 'Iterator[tuple[np.ndarray, np.ndarray]]':
-    """Yields (TwoCptRhs, two._rhs) at self_check's two-compartment states."""
-    two = importlib.import_module("msoaxon.two")
-    common = importlib.import_module("msoaxon._common")
-    rng = np.random.default_rng(20261108)
-    goldwyn = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
-    events = (synaptic.Event(5.0, 1, 60.0), synaptic.Event(5.2, 3, 40.0))
-    # (stimulus, start, stop, I, SynParams keywords), (v0, node, input
-    # node, model type, get_params keywords)
-    configs = (
-        (
-            ("EPSGpair", 5.0, 5.2, 100.0, {}),
-            (-68.0, 3, 1, "active-full", {}),
-        ),
-        (
-            ("step", 5.0, 10.0, 3000.0, {}),
-            (two.GOLDWYN_2019["v0"], 5, 3, "active-full", goldwyn),
-        ),
-        (
-            ("Events", 0.0, 0.0, 1.0, {"events": events}),
-            (-68.0, 4, 1, "active-KLT+H", {"klt_to_leak": "slope"}),
-        ),
-    )
-    for (stim, start, stop, amp, syn_kw), (v0, node, k, mt, kw) in configs:
-        syn = synaptic.SynParams(t_end=20.0, **syn_kw)
-        s = common.stimulus(stim, start, stop, amp, 20.0, syn)
-        params = two.get_params(v0, node, k, mt, **kw)
-        fast = _build_two(stim, s, params)
-        for _ in range(n_states):
-            t = float(rng.uniform(5.0, 6.0))
-            x = np.concatenate([rng.uniform(-90.0, 30.0, 2), rng.random(9)])
-            yield fast(t, x), np.array(two._rhs(t, x, params, stim, s))
-
-
-def _check_multi(
-    n_states: int,
-) -> 'Iterator[tuple[np.ndarray, np.ndarray]]':
-    """Yields (MultiRhs, multi._rhs) at self_check's 45-compartment states."""
-    multi = importlib.import_module("msoaxon.multi")
-    common = importlib.import_module("msoaxon._common")
-    rng = np.random.default_rng(20261012)
-    syn = synaptic.SynParams()
-    dend = multi.with_dendrites()
-    token = _REST_MODE.set("native")  # on the crate, as the run checked
-    try:
-        rebalanced = multi.membrane(
-            -68.0, soma_klt_scale=3, rebalance_rest=True
-        )
-    finally:
-        _REST_MODE.reset(token)
-    configs = (
-        ("EPSGpair", multi.membrane(-68.0), multi.LUMPED, 1, None),
-        (
-            "step",
-            rebalanced,
-            multi.LUMPED,
-            1,
-            None,
-        ),
-        (
-            "EPSGbilateral",
-            multi.membrane(-68.0, morph=dend),
-            dend,
-            int(dend.lateral[2]),
-            int(dend.medial[2]),
-        ),
-    )
-    active = (True,) * 6
-    for stim, mem, morph, k, k2 in configs:
-        s = common.stimulus(stim, 5.0, 5.2, 60.0, 20.0, syn)
-        fast = _build(stim, s, k, active, mem, morph, k2)
-        for _ in range(n_states):
-            t = float(rng.uniform(5.0, 6.0))
-            x = np.concatenate(
-                [rng.uniform(-90.0, 30.0, morph.n), rng.random(6 * morph.n)]
-            )
-            yield (
-                fast(t, x),
-                multi._rhs(t, x, stim, s, k, active, mem, morph, k2),
-            )
-
-
-def _warn_drift() -> None:
-    """Runs self_check() per port and issues the DriftWarning with it.
-
-    The verdict names the port that drifted (#168): a two_cpt run's
-    first-run warning used to report on the 45-compartment port alone.
-    """
-    results = {port: self_check(port=port) for port in PORTS}
-    drifted = [
-        f"the {_PORT_NAMES[port]} port differs from the numpy reference in "
-        f"{differ} of {total} self-check states (largest relative "
-        f"difference {worst:.1e})"
-        for port, (differ, total, worst) in results.items()
-        if differ
-    ]
-    if not drifted:
-        counts = ", ".join(
-            f"{total} states of the {_PORT_NAMES[port]} model"
-            for port, (_, total, _) in results.items()
-        )
-        verdict = (
-            f"on this machine both ports are bit-identical to the numpy "
-            f"reference (self-check: {counts})"
-        )
-    else:
-        verdict = "on this machine " + " and ".join(drifted)
-        for port, (differ, total, _) in results.items():
-            if not differ:
-                verdict += (
-                    f"; the {_PORT_NAMES[port]} port is bit-identical "
-                    f"({total} states)"
-                )
-    warnings.warn(
-        f'msoaxon is running its Rust right-hand side (mode="fast", under '
-        f"scipy's BDF; the default is mode=\"native\"); "
-        f"{verdict}. Results may differ from the numpy reference in the "
-        f'last bits on other hardware. Pass mode="exact" (or set '
-        f"{MODE_ENV}=exact) to run the reference; silence this with "
-        f'warnings.filterwarnings("ignore", category=msoaxon.DriftWarning).',
-        DriftWarning,
-        stacklevel=4,
-    )
-
-
-def _warn_native() -> None:
-    """Issues the native DriftWarning."""
-    warnings.warn(
-        'msoaxon is running its Rust BDF integrator (mode="native", the '
-        "default when the msoaxon-core extension is installed): diffsol's "
-        "BDF over the Rust right-hand side, in place of scipy's. Results "
-        "agree with the numpy reference within the solver tolerance, not "
-        "bit for bit: the steps, and so the last digits and event times, "
-        'are its own. Pass mode="fast" (the same right-hand side) or '
-        f'mode="exact" (the numpy reference), or set {MODE_ENV}, for '
-        "scipy's BDF; silence this with "
-        'warnings.filterwarnings("ignore", category=msoaxon.DriftWarning).',
-        DriftWarning,
-        stacklevel=4,
-    )
-
-
-def parent_state() -> tuple[str | None, tuple[bool, bool]]:
-    """Returns what pool workers inherit: MSOAXON_MODE and the warned flags.
-
-    Returns:
-        (MSOAXON_MODE or None, (fast warned, native warned)).
-    """
-    return os.environ.get(MODE_ENV), (
-        _STATE["warned"],
-        _STATE["warned_native"],
-    )
-
-
-def inherit(env_mode: str | None, warned: bool | tuple[bool, bool]) -> None:
-    """Pool-worker initializer: adopts the parent's parent_state().
-
-    A forkserver worker forks from a server started with the environment
-    of the pool's first use, so a later MSOAXON_MODE would not reach it
-    otherwise. A parent that already issued the DriftWarning spares its
-    workers from repeating it.
-
-    Args:
-        env_mode: The parent's MSOAXON_MODE (None if unset).
-        warned: Whether the parent issued the fast and the native
-            DriftWarning, as parent_state() pairs them; a bool is the
-            fast one alone.
-    """
-    if env_mode is None:
-        os.environ.pop(MODE_ENV, None)
-    else:
-        os.environ[MODE_ENV] = env_mode
-    fast, native = warned if isinstance(warned, tuple) else (warned, False)
-    _STATE["warned"] = _STATE["warned"] or fast
-    _STATE["warned_native"] = _STATE["warned_native"] or native

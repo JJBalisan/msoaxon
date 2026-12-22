@@ -365,7 +365,6 @@ def test_no_quiet_prefix_when_the_stimulus_starts_at_zero(
     "mode",
     [
         pytest.param("exact", marks=pytest.mark.old_modes),
-        pytest.param("fast", marks=pytest.mark.old_modes),
         "native",
     ],
 )

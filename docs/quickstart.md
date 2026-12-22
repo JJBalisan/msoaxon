@@ -17,8 +17,7 @@ uv run docs/quickstart.py      # runs all the code on this page
 ```
 
 The third line compiles for a few minutes, once. The last line takes a few
-seconds. Once per session msoaxon says, as a `DriftWarning`, that it uses its
-Rust code. That is no error.
+seconds.
 
 The sections below explain that code step by step. To try your own changes, copy
 `docs/quickstart.py`, edit the copy and start it with `uv run`.

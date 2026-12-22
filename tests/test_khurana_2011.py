@@ -18,7 +18,6 @@ from msoaxon import (
     Multi,
     Two,
     _common,
-    _fast,
     constants as C,
     multi,
     run,
@@ -79,8 +78,6 @@ def clamp_two(preset, step, monkeypatch):
     P = dataclasses.replace(P, cap1=1e15, cap2=1e15)
     x0 = two.initial_state(P)
     x0[:2] = step
-    # the self-check of the first run builds cells
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     monkeypatch.setattr(two, "get_params", lambda *a, **k: P)
     monkeypatch.setattr(two, "initial_state", lambda _: x0)
     monkeypatch.setattr(two, "_warn_if_unstable", lambda *a: None)

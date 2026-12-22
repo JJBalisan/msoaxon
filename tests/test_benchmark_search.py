@@ -169,7 +169,7 @@ def _source(delay, amp):  # no PairSource: such a search stays in Python
             pytest.param(
                 {"model_kw": {"mode": mode}}, 1, marks=pytest.mark.old_modes
             )
-            for mode in ("exact", "fast")
+            for mode in ("exact",)
         ),
     ],
 )

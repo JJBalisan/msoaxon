@@ -10,7 +10,6 @@ holds every entry the right-hand side has, and runs agree with the reference's.
 import math
 import platform
 import sys
-import warnings
 
 import against_reference
 import numpy as np
@@ -444,18 +443,6 @@ def test_runs_with_m_match_the_reference_in_both_models():
     step = ("step", 5, 40, 400.0, 50)
     want = against_reference.run(cell, *step)
     assert_same_run(run(cell, *step), want, (0, 1), np.linspace(0, 50, 1000))
-
-
-@pytest.mark.old_modes
-@needs_ext
-def test_self_check_is_untouched_by_the_m_gating_names():
-    # the new gating names reach both Rust constructors
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        differ, compared, worst = _fast.self_check(2)
-    # (states that differ in any bit, states compared, worst difference):
-    # how many differ depends on the platform's libm, so only the bound
-    assert compared > 0 and 0 <= differ <= compared and worst < 1e-10
 
 
 def test_spike_indices_is_count_spikes_rule():

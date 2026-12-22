@@ -10,12 +10,10 @@ written and where numpy and Rust call the same libm.
 
 import dataclasses
 import multiprocessing
-import os
 import pathlib
 import platform
 import re
 import sys
-import warnings
 
 import against_reference
 import numpy as np
@@ -342,69 +340,6 @@ def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
         _fast._build(*args)
 
 
-@pytest.mark.old_modes
-@pytest.mark.skipif(not BITWISE, reason="bit-identical on darwin-arm64 only")
-@pytest.mark.parametrize(
-    "name", ["EPSGpair", "Synaptic", "Events", "dendrites/mem"]
-)
-def test_runs_are_bit_identical_here(name):
-    (stim, start, stop, amp, k, k2, syn_kw), mt, mem, morph = CONFIGS[name]
-    syn = synaptic.SynParams(t_end=15.0, **syn_kw)
-    kw = {"syn": syn, "mem": mem, "morph": morph, "input_node2": k2}
-    args = (stim, start, stop, amp, 3, mt, 15.0, -68.0, k)
-    t1, y1 = multi.mso_axon(*args, **kw, mode="exact")
-    t2, y2 = multi.mso_axon(*args, **kw, mode="fast")
-    np.testing.assert_array_equal(t1, t2)
-    np.testing.assert_array_equal(y1, y2)
-
-
-@pytest.mark.old_modes
-@pytest.mark.parametrize("port", [*_fast.PORTS, None])
-def test_self_check_passes(port):
-    differ, total, worst = _fast.self_check(port=port)
-    assert total == (24 if port else 48)
-    if BITWISE:
-        assert (differ, worst) == (0, 0.0)
-    else:
-        # elementwise, so cancellation in (x_inf - x) / tau shows; GitHub's
-        # ubuntu x86_64 runner measured 2.7e-13 (every state differed)
-        assert worst < 1e-10
-
-
-@pytest.mark.old_modes
-def test_self_check_rejects_an_unknown_port():
-    with pytest.raises(ValueError, match="port must be one of"):
-        _fast.self_check(port="three")
-
-
-@pytest.mark.old_modes
-def test_self_check_sums_the_ports():
-    by_port = [_fast.self_check(4, port) for port in _fast.PORTS]
-    differ, total, worst = _fast.self_check(4)
-    assert differ == sum(d for d, _, _ in by_port)
-    assert total == sum(t for _, t, _ in by_port) == 24
-    assert worst == max(w for _, _, w in by_port)
-
-
-@pytest.mark.old_modes
-def test_self_check_is_cheap():
-    # a wall-clock bound, so it is skipped (not loosened) when the machine
-    # is busier than its CPUs: it read 0.45 s at a load average near 180
-    import time  # noqa: PLC0415
-
-    getloadavg = getattr(os, "getloadavg", None)
-    if getloadavg is not None:
-        load, cpus = getloadavg()[0], os.cpu_count() or 1
-        if load > cpus:
-            pytest.skip(f"load average {load:.0f} on {cpus} CPUs")
-    best = np.inf
-    for _ in range(3):
-        t0 = time.perf_counter()
-        _fast.self_check()
-        best = min(best, time.perf_counter() - t0)
-    assert best < 0.05
-
-
 # --- Table::interp against np.interp -----------------------------------------
 
 
@@ -643,162 +578,6 @@ def test_no_shared_constant_literal_outside_consts():
     assert not found, "\n".join(found)
 
 
-# --- the drift warning -------------------------------------------------------
-
-
-@pytest.mark.old_modes
-def test_drift_warning_fires_once_per_process(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-    with pytest.warns(msoaxon.DriftWarning) as record:
-        for _ in range(2):
-            msoaxon.mso_axon(
-                "EPSGpair",
-                5,
-                5.1,
-                30,
-                3,
-                "active-full",
-                8,
-                -68.0,
-                1,
-                mode="fast",
-            )
-    drift = [w for w in record if issubclass(w.category, _fast.DriftWarning)]
-    assert len(drift) == 1
-    text = str(drift[0].message)
-    assert 'mode="exact"' in text and "filterwarnings" in text
-    assert "other hardware" in text
-    assert 'the default is mode="native"' in text
-    if BITWISE:
-        assert "bit-identical" in text
-    assert drift[0].filename == __file__  # points at the caller
-
-
-# a self_check stand-in: (differ, total, worst) per port
-def fake_self_check(**by_port):
-    def self_check(n_states=8, port=None):
-        assert port in _fast.PORTS
-        return by_port[port]
-
-    return self_check
-
-
-@pytest.mark.old_modes
-def test_drift_warning_reports_a_mismatch_per_port(monkeypatch):
-    monkeypatch.setattr(
-        _fast,
-        "self_check",
-        fake_self_check(multi=(2, 24, 3e-16), two=(0, 24, 0.0)),
-    )
-    with pytest.warns(_fast.DriftWarning) as record:
-        _fast._warn_drift()
-    text = str(record[0].message)
-    assert "the 45-compartment port differs" in text
-    assert "2 of 24 self-check states" in text and "3.0e-16" in text
-    assert "the two-compartment port is bit-identical (24 states)" in text
-    assert "both ports" not in text
-
-
-@pytest.mark.old_modes
-def test_drift_warning_reports_both_ports_drifting(monkeypatch):
-    monkeypatch.setattr(
-        _fast,
-        "self_check",
-        fake_self_check(multi=(24, 24, 2.7e-13), two=(5, 24, 9e-16)),
-    )
-    with pytest.warns(_fast.DriftWarning) as record:
-        _fast._warn_drift()
-    text = str(record[0].message)
-    assert "the 45-compartment port differs" in text and "2.7e-13" in text
-    assert "and the two-compartment port differs" in text
-    assert "5 of 24 self-check states" in text and "9.0e-16" in text
-    assert "bit-identical" not in text
-
-
-@pytest.mark.old_modes
-def test_drift_warning_reports_both_ports_identical(monkeypatch):
-    monkeypatch.setattr(
-        _fast,
-        "self_check",
-        fake_self_check(multi=(0, 24, 0.0), two=(0, 24, 0.0)),
-    )
-    with pytest.warns(_fast.DriftWarning, match="both ports are bit-identical"):
-        _fast._warn_drift()
-
-
-@pytest.fixture
-def fake_ext_drifting_in_two(monkeypatch, no_env):
-    """A fake extension whose two-compartment port is off by an ulp.
-
-    Its 45-compartment port is multi._rhs itself; its two-compartment
-    port is two._rhs with the soma's dV/dt moved to the next float, the
-    smallest drift there is (issue #168: the self-check sampled the
-    45-compartment port only, so this went unreported).
-    """
-
-    def build(stim_type, s, input_node, active, mem, morph, input_node2=None):
-        return lambda t, x: multi._rhs(
-            t, x, stim_type, s, input_node, active, mem, morph, input_node2
-        )
-
-    def build_two(stim_type, s, params):
-        def rhs(t, x):
-            out = np.array(two._rhs(t, x, params, stim_type, s))
-            out[0] = np.nextafter(out[0], np.inf)
-            return out
-
-        return rhs
-
-    monkeypatch.setattr(_fast, "_ext", object())
-    monkeypatch.setattr(_fast, "_build", build)
-    monkeypatch.setattr(_fast, "_build_two", build_two)
-
-
-@pytest.mark.old_modes
-def test_self_check_sees_a_drift_in_the_two_port(fake_ext_drifting_in_two):
-    assert _fast.self_check(port="multi") == (0, 24, 0.0)
-    differ, total, worst = _fast.self_check(port="two")
-    assert (differ, total) == (24, 24)
-    assert 0.0 < worst <= 2 * np.finfo(float).eps
-    assert _fast.self_check() == (24, 48, worst)
-
-
-@pytest.mark.old_modes
-def test_drift_warning_names_the_two_port(fake_ext_drifting_in_two):
-    with pytest.warns(_fast.DriftWarning) as record:
-        _fast._warn_drift()
-    text = str(record[0].message)
-    assert "the two-compartment port differs from the numpy reference" in text
-    assert "24 of 24 self-check states" in text
-    assert "the 45-compartment port is bit-identical (24 states)" in text
-
-
-@pytest.mark.old_modes
-def test_two_cpt_first_fast_run_reports_the_two_port(
-    fake_ext_drifting_in_two, monkeypatch
-):
-    # the warning a two_cpt run issues is about the port that run uses
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    with pytest.warns(_fast.DriftWarning) as record:
-        two.two_cpt(*EPSG8, mode="fast")
-    drift = [w for w in record if issubclass(w.category, _fast.DriftWarning)]
-    assert len(drift) == 1
-    assert "the two-compartment port differs" in str(drift[0].message)
-    assert drift[0].filename == __file__
-
-
-@pytest.mark.old_modes
-def test_exact_mode_never_warns(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        multi.mso_axon(
-            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, mode="exact"
-        )
-    assert not _fast._STATE["warned"]
-
-
 # --- mode resolution ---------------------------------------------------------
 
 
@@ -811,66 +590,29 @@ def no_env(monkeypatch):
 def fake_ext(monkeypatch, no_env):
     """Pretends the extension is installed; its RHS is multi._rhs.
 
-    Records (mode, stim_type) per build, ("two " + mode, stim_type) for
+    Records ("native", stim_type) per build, ("two native", stim_type) for
     two_cpt's (whose RHS is two._rhs); a fake native RHS has no
     `segment`, so scipy integrates it.
     """
     built = []
 
-    def builder(mode):
-        def build(
-            stim_type, s, input_node, active, mem, morph, input_node2=None
-        ):
-            built.append((mode, stim_type))
-            return lambda t, x: multi._rhs(
-                t, x, stim_type, s, input_node, active, mem, morph, input_node2
-            )
+    def build(stim_type, s, input_node, active, mem, morph, input_node2=None):
+        built.append(("native", stim_type))
+        return lambda t, x: multi._rhs(
+            t, x, stim_type, s, input_node, active, mem, morph, input_node2
+        )
 
-        return build
-
-    def two_builder(mode):
-        def build(stim_type, s, params):
-            built.append((f"two {mode}", stim_type))
-            return lambda t, x: np.array(two._rhs(t, x, params, stim_type, s))
-
-        return build
+    def build_two(stim_type, s, params):
+        built.append(("two native", stim_type))
+        return lambda t, x: np.array(two._rhs(t, x, params, stim_type, s))
 
     monkeypatch.setattr(_fast, "_ext", object())
-    monkeypatch.setattr(_fast, "build", builder("fast"))
-    monkeypatch.setattr(_fast, "build_native", builder("native"))
-    monkeypatch.setattr(_fast, "build_two", two_builder("fast"))
-    monkeypatch.setattr(_fast, "build_two_native", two_builder("native"))
+    monkeypatch.setattr(_fast, "build_native", build)
+    monkeypatch.setattr(_fast, "build_two_native", build_two)
     # two_cpt's check of its rest builds no port of the fake extension
     monkeypatch.setattr(_fast, "quiet_two", lambda params, mode=None: None)
     monkeypatch.setattr(two, "_STABILITY", {})
     return built
-
-
-@pytest.mark.old_modes
-def test_fallback_without_the_extension_is_silent(monkeypatch, no_env):
-    monkeypatch.setattr(_fast, "_ext", None)
-    assert not _fast.available()
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert _fast.resolve(None) == "exact"
-        assert _fast.resolve("exact") == "exact"
-        t, _ = multi.mso_axon(
-            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1
-        )
-    assert t[-1] == 8
-
-
-@pytest.mark.old_modes
-def test_asking_for_fast_without_the_extension_warns(monkeypatch, no_env):
-    monkeypatch.setattr(_fast, "_ext", None)
-    with pytest.warns(UserWarning, match="not installed") as record:
-        multi.mso_axon(
-            "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, mode="fast"
-        )
-    assert record[0].filename == __file__
-    monkeypatch.setenv(_fast.MODE_ENV, "fast")
-    with pytest.warns(UserWarning, match="not installed"):
-        assert _fast.resolve(None) == "exact"
 
 
 @pytest.mark.parametrize("env", [None, ""])
@@ -899,7 +641,7 @@ def test_a_default_run_and_its_quiet_prefix_are_native(
 
 @pytest.mark.old_modes
 def test_default_is_native_when_installed(fake_ext):
-    assert _fast.effective(None) == _fast.resolve(None) == "native"
+    assert _fast.effective(None) == "native"
     multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     # run and quiet prefix
     assert fake_ext == [("native", "EPSGpair"), ("native", "none")]
@@ -908,12 +650,12 @@ def test_default_is_native_when_installed(fake_ext):
 @pytest.mark.old_modes
 def test_env_overrides_the_default_not_the_argument(fake_ext, monkeypatch):
     monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    assert _fast.resolve(None) == "exact"
-    assert _fast.resolve("fast") == "fast"  # explicit wins
+    assert _fast.effective(None) == "exact"
+    assert _fast.effective("native") == "native"  # explicit wins
     multi.mso_axon("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
     assert fake_ext == []
     monkeypatch.setenv(_fast.MODE_ENV, "")  # empty means unset
-    assert _fast.resolve(None) == "native"
+    assert _fast.effective(None) == "native"
 
 
 def test_unknown_modes_are_rejected(monkeypatch, no_env):
@@ -923,7 +665,23 @@ def test_unknown_modes_are_rejected(monkeypatch, no_env):
         )
     monkeypatch.setenv(_fast.MODE_ENV, "turbo")
     with pytest.raises(ValueError, match="turbo"):
-        _fast.resolve(None)
+        _fast.effective(None)
+
+
+def test_fast_mode_says_that_it_is_gone(monkeypatch, no_env):
+    with pytest.raises(ValueError, match='^mode="fast": msoaxon 2.0.0 removed'):
+        multi.mso_axon(*EPSG8, mode="fast")
+    monkeypatch.setenv(_fast.MODE_ENV, "fast")
+    with pytest.raises(ValueError, match='^MSOAXON_MODE="fast": .* unset MSO'):
+        two.two_cpt(*EPSG8)
+
+
+def test_the_drift_warning_says_that_it_is_gone():
+    # 1.x told users to add a filter that names it
+    with pytest.raises(AttributeError, match="Remove the warnings filter"):
+        msoaxon.DriftWarning  # noqa: B018
+    with pytest.raises(AttributeError, match="has no attribute 'nothing'"):
+        msoaxon.nothing  # noqa: B018
 
 
 @pytest.mark.parametrize("stim", ["ramp", "ramp2"])
@@ -937,27 +695,24 @@ def test_ramp_needs_stop_after_start_before_any_dispatch(stim, stop):
 
 @pytest.mark.old_modes
 def test_mode_is_part_of_the_quiet_cache_key(fake_ext, fresh_quiet_cache):
-    for mode in ("exact", "fast"):
+    for mode in ("exact", "native"):
         multi.mso_axon(
             "EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1, mode=mode
         )
     modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
-    assert modes == ["exact", "fast"]
+    assert modes == ["exact", "native"]
 
 
 @pytest.mark.old_modes
 def test_run_model_passes_mode_to_both_models(fake_ext):
     args = ("EPSGpair", 5, 5.1, 30, 3, 8, -68.0, 1)
-    _dispatch.run_model("multi", *args, mode="fast")
-    assert fake_ext == [("fast", "EPSGpair"), ("fast", "none")]
+    _dispatch.run_model("multi", *args, mode="native")
+    assert fake_ext == [("native", "EPSGpair"), ("native", "none")]
     _dispatch.run_model("multi", *args, mode="exact")
     _dispatch.run_model("two", *args, mode="exact")
     assert len(fake_ext) == 2
-    _dispatch.run_model("two", *args, mode="fast")
     _dispatch.run_model("two", *args, mode="native")
     assert fake_ext[2:] == [
-        ("two fast", "EPSGpair"),
-        ("two fast", "none"),
         ("two native", "EPSGpair"),
         ("two native", "none"),
     ]
@@ -980,16 +735,13 @@ def test_pool_workers_inherit_the_mode_env(monkeypatch, no_env):
     # started with; the pool initializer hands it the parent's
     ctx = multiprocessing.get_context("forkserver")
     monkeypatch.setattr(_parallel, "pool_context", lambda: ctx)
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    monkeypatch.setitem(_fast._STATE, "warned_native", False)
-    with _parallel.process_pool(1) as pool:
-        assert list(pool.map(_fast.requested, [None])) == [None]
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    monkeypatch.setitem(_fast._STATE, "warned", True)
-    monkeypatch.setitem(_fast._STATE, "warned_native", False)
-    with _parallel.process_pool(1) as pool:
-        state = pool.submit(_fast.parent_state).result()
-    assert state == ("exact", (True, False))
+    for mode in (None, "exact", None):
+        if mode is None:
+            monkeypatch.delenv(_fast.MODE_ENV, raising=False)
+        else:
+            monkeypatch.setenv(_fast.MODE_ENV, mode)
+        with _parallel.process_pool(1) as pool:
+            assert pool.submit(_fast.requested).result() == mode
 
 
 @pytest.mark.skipif(
@@ -1003,28 +755,6 @@ def test_pool_workers_inherit_the_settled_stop(monkeypatch):
         monkeypatch.setattr(_dispatch, "STOP_WHEN_SETTLED", value)
         with _parallel.process_pool(1) as pool:
             assert pool.submit(_dispatch.settled_stop).result() is value
-
-
-@pytest.mark.old_modes
-def test_inherit_unsets_a_stale_env(monkeypatch):
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    _fast.inherit(None, False)
-    assert _fast.requested() is None and not _fast._STATE["warned"]
-    _fast.inherit("fast", True)
-    assert _fast.requested() == "fast" and _fast._STATE["warned"]
-
-
-@pytest.mark.old_modes
-def test_inherit_takes_both_warned_flags(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    monkeypatch.setitem(_fast._STATE, "warned_native", False)
-    monkeypatch.setenv(_fast.MODE_ENV, "exact")
-    _fast.inherit("native", (False, True))
-    assert _fast.requested() == "native"
-    assert _fast._STATE == {"warned": False, "warned_native": True}
-    _fast.inherit("native", True)  # a bool is the fast flag alone
-    assert _fast._STATE == {"warned": True, "warned_native": True}
 
 
 def test_epsg_constants_follow_synaptic():
@@ -1080,82 +810,12 @@ def test_spike_height_cache_keys_the_resolved_mode(
     monkeypatch.delenv(_fast.MODE_ENV)
     coincidence.spike_height("multi", node=2, model_kw={"mode": "native"})
     assert len(fake_runs) == 2  # the first, unset-mode entry
-    coincidence.spike_height("multi", node=2, model_kw={"mode": "fast"})
-    assert len(fake_runs) == 3  # fast is not the default: a miss
 
 
 # --- the native mode ----------------------------------------------------------
 
 EPSG8 = ("EPSGpair", 5, 5.1, 30, 3, "active-full", 8, -68.0, 1)
 SPIKING = ("EPSGpair", 5, 5.1, 100, 3, "active-full", 20, -68.0, 1)
-
-
-@pytest.fixture
-def quiet_native(monkeypatch):
-    """Native runs without the first-use warning."""
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
-
-
-@pytest.mark.old_modes
-def test_modes_add_native_between_fast_and_exact():
-    assert _fast.MODES == ("fast", "native", "exact")
-
-
-@pytest.mark.old_modes
-def test_native_is_the_default_fast_and_exact_stay(fake_ext, monkeypatch):
-    assert _fast.effective(None) == "native"
-    assert _fast.effective("fast") == "fast"
-    assert _fast.effective("exact") == "exact"
-    monkeypatch.setenv(_fast.MODE_ENV, "fast")
-    assert _fast.effective(None) == "fast"
-    assert _fast.resolve(None) == "fast"
-    assert _fast.effective("native") == "native"  # explicit wins
-
-
-@pytest.mark.old_modes
-def test_asking_for_native_without_the_extension_warns(monkeypatch, no_env):
-    monkeypatch.setattr(_fast, "_ext", None)
-    assert _fast.effective("native") == "exact"
-    with pytest.warns(UserWarning, match='mode="native" asked for') as rec:
-        t, _ = multi.mso_axon(*EPSG8, mode="native")
-    assert rec[0].filename == __file__
-    assert t[-1] == 8
-    monkeypatch.setenv(_fast.MODE_ENV, "native")
-    with pytest.warns(UserWarning, match="not installed"):
-        assert _fast.resolve(None) == "exact"
-
-
-@pytest.mark.old_modes
-def test_rust_modes_build_events_for_the_run_and_none_for_the_prefix(
-    fake_ext,
-):
-    syn = synaptic.SynParams(
-        t_end=8, events=(synaptic.Event(t=5.0, node=1, g=30.0),)
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # no fallback warning any more
-        multi.mso_axon(
-            "Events", 0, 0, 1.0, 3, "active-full", 8, -68.0, 1, syn=syn
-        )
-        multi.mso_axon(
-            "Events",
-            0,
-            0,
-            1.0,
-            3,
-            "active-full",
-            8,
-            -68.0,
-            1,
-            syn=syn,
-            mode="fast",
-        )
-    assert fake_ext == [
-        ("native", "Events"),
-        ("native", "none"),
-        ("fast", "Events"),
-        ("fast", "none"),
-    ]
 
 
 @pytest.mark.old_modes
@@ -1233,11 +893,10 @@ def test_native_rejects_an_event_it_cannot_run():
     "mode",
     [
         pytest.param("exact", marks=pytest.mark.old_modes),
-        pytest.param("fast", marks=pytest.mark.old_modes),
         "native",
     ],
 )
-def test_a_solver_failure_is_a_runtime_error(mode, quiet_native):
+def test_a_solver_failure_is_a_runtime_error(mode):
     # an EPSG pair of 1e30 nS: scipy's step size underflows, diffsol's too
     with pytest.raises(RuntimeError, match=r"integration failed on \[5") as e:
         multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:], mode=mode)
@@ -1275,7 +934,7 @@ def test_building_the_integrator_maps_diffsol_errors_too(message, raised):
         assert isinstance(e.value.__cause__, ValueError)
 
 
-def test_native_spike_stop_agrees_with_scipys_event(quiet_native):
+def test_native_spike_stop_agrees_with_scipys_event():
     pair = (*SPIKING[:4], 20)
     t_f, x_f = against_reference.run(Multi(-68.0, 3), *pair, above=20.0)
     t_n, x_n = multi.mso_axon(*SPIKING, stop_on_spike=20.0)
@@ -1285,7 +944,7 @@ def test_native_spike_stop_agrees_with_scipys_event(quiet_native):
     assert abs(x_n[-1, 2] - x_n[-1, 0] - 20.0) < 1e-6
 
 
-def test_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
+def test_native_settled_stop_ends_a_subthreshold_run(native):
     # native's stop: exact mode (MSOAXON_MODE in some CI jobs) ends it a
     # rounding before t_off
     kw = {"stop_on_spike": 20.0, "stop_when_settled": True}
@@ -1295,25 +954,13 @@ def test_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
     assert x[-1, 2] - x[-1, 0] < 20.0 * _solve.SETTLED_FRACTION
 
 
-def test_native_max_step_bounds_every_step(quiet_native):
+def test_native_max_step_bounds_every_step():
     t, _ = multi.mso_axon(*EPSG8[:6], 2, *EPSG8[7:], max_step=0.005)
     assert t[-1] == 2
     assert np.max(np.diff(t)) <= 0.005 + 1e-12
 
 
-@pytest.mark.old_modes
-def test_native_quiet_cache_key_differs_from_fast(
-    fresh_quiet_cache, quiet_native, monkeypatch
-):
-    monkeypatch.setitem(_fast._STATE, "warned", True)
-    for mode in ("fast", "native"):
-        multi.mso_axon(*EPSG8, mode=mode)
-    # native's prefix is cached in Rust (PR 6), fast's here
-    assert [k[0][-1] for k in _solve._QUIET_CACHE] == ["fast"]
-    assert _fast._ext.quiet_cache_len() == 1
-
-
-def test_a_synaptic_input_off_the_soma_matches_the_reference(quiet_native):
+def test_a_synaptic_input_off_the_soma_matches_the_reference():
     # the synaptic input drives its own compartment, off the soma
     noise = (Multi(morph=D), "Synaptic", 5, 15, 0, 15)
     got = msoaxon.run(*noise, input_node=LAT)
@@ -1322,7 +969,7 @@ def test_a_synaptic_input_off_the_soma_matches_the_reference(quiet_native):
     assert_same_run(got, want, (0, 2, LAT - 1), np.linspace(0, 15, 151))
 
 
-def test_native_honours_the_gate_knobs(quiet_native):
+def test_native_honours_the_gate_knobs():
     # #82: the knobs reach the Rust right-hand side through the gating
     # constants; a run at 27 C with shifted Na activation and a slower, more
     # depolarised h must agree with the reference, and differ from the
@@ -1340,38 +987,6 @@ def test_native_honours_the_gate_knobs(quiet_native):
     with pytest.raises(AssertionError):
         plain = against_reference.run(Multi(), *pair)
         assert_same_run(plain, want, (0,), times)
-
-
-@pytest.mark.old_modes
-def test_native_drift_warning_fires_once_and_says_tolerance(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned_native", False)
-    monkeypatch.setitem(_fast._STATE, "warned", True)
-    monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-    with pytest.warns(msoaxon.DriftWarning) as record:
-        for _ in range(2):
-            msoaxon.mso_axon(*EPSG8, mode="native")
-    drift = [w for w in record if issubclass(w.category, _fast.DriftWarning)]
-    assert len(drift) == 1
-    text = str(drift[0].message)
-    assert 'mode="native"' in text and "within the solver" in text
-    assert "not bit for bit" in text and "filterwarnings" in text
-    assert "the default when the msoaxon-core extension is installed" in text
-    assert 'Pass mode="fast" (the same right-hand side) or' in text
-    assert 'mode="exact" (the numpy reference)' in text
-    assert drift[0].filename == __file__
-
-
-@pytest.mark.old_modes
-def test_a_bare_default_run_issues_the_native_warning(monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned_native", False)
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    monkeypatch.delenv(_fast.MODE_ENV, raising=False)
-    with pytest.warns(msoaxon.DriftWarning) as record:
-        msoaxon.mso_axon(*EPSG8)  # no mode, no MSOAXON_MODE
-    drift = [w for w in record if issubclass(w.category, _fast.DriftWarning)]
-    assert len(drift) == 1
-    assert "Rust BDF integrator" in str(drift[0].message)
-    assert _fast._STATE == {"warned": False, "warned_native": True}
 
 
 # --- the two-compartment model ------------------------------------------------
@@ -1513,21 +1128,8 @@ TWO_RUNS = [
 ] + [("EPSG", 3), ("EPSGpair", 3), ("Synaptic", 3), ("Events/many", 1)]
 
 
-@pytest.mark.old_modes
-@pytest.mark.skipif(not BITWISE, reason="bit-identical on darwin-arm64 only")
 @pytest.mark.parametrize(("stim_name", "input_node"), TWO_RUNS)
-def test_two_runs_are_bit_identical_here(stim_name, input_node, quiet_native):
-    stim, start, stop, amp, syn_kw = TWO_STIMULI[stim_name]
-    syn = synaptic.SynParams(t_end=15.0, **syn_kw)
-    args = (stim, start, stop, amp, 3, "active-full", 15.0, -68.0, input_node)
-    t1, y1 = two.two_cpt(*args, syn=syn, mode="exact")
-    t2, y2 = two.two_cpt(*args, syn=syn, mode="fast")
-    np.testing.assert_array_equal(t1, t2)
-    np.testing.assert_array_equal(y1, y2)
-
-
-@pytest.mark.parametrize(("stim_name", "input_node"), TWO_RUNS)
-def test_two_native_matches_the_reference(stim_name, input_node, quiet_native):
+def test_two_native_matches_the_reference(stim_name, input_node):
     # the golden traces' tolerance (tests/test_golden.py), as multi's
     # native mode is held to
     stim, start, stop, amp, syn_kw = TWO_STIMULI[stim_name]
@@ -1541,7 +1143,7 @@ def test_two_native_matches_the_reference(stim_name, input_node, quiet_native):
     assert_same_run(got, want, (0, 1), np.linspace(0, 15, 151))
 
 
-def test_two_native_spike_stop_agrees_with_scipys_event(quiet_native):
+def test_two_native_spike_stop_agrees_with_scipys_event():
     pair = ("EPSGpair", 5, 5.2, 100)
     args = (*pair, 3, "active-full", 20, -68.0, 1)
     t_f, x_f = against_reference.run(Two(-68.0, 3), *pair, 20, above=20.0)
@@ -1551,7 +1153,7 @@ def test_two_native_spike_stop_agrees_with_scipys_event(quiet_native):
     assert abs(x_n[-1, 1] - x_n[-1, 0] - 20.0) < 1e-6
 
 
-def test_two_native_spike_time_within_multis_bound(quiet_native):
+def test_two_native_spike_time_within_multis_bound():
     pair = ("EPSGpair", 5, 5.2, 100)
     args = (*pair, 3, "active-full", 20, -68.0, 1)
     t_f, _ = against_reference.run(Two(-68.0, 3), *pair, 20, above=20.0)
@@ -1559,7 +1161,7 @@ def test_two_native_spike_time_within_multis_bound(quiet_native):
     assert abs(t_n[-1] - t_f[-1]) < 1e-6
 
 
-def test_two_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
+def test_two_native_settled_stop_ends_a_subthreshold_run(native):
     # native's stop: exact mode (MSOAXON_MODE in some CI jobs) ends it a
     # rounding before t_off
     kw = {"stop_on_spike": 20.0, "stop_when_settled": True}
@@ -1570,14 +1172,14 @@ def test_two_native_settled_stop_ends_a_subthreshold_run(quiet_native, native):
     assert x[-1, 1] - x[-1, 0] < 20.0 * _solve.SETTLED_FRACTION
 
 
-def test_two_native_spikes_at_an_axonal_epsg_from_rest(quiet_native):
+def test_two_native_spikes_at_an_axonal_epsg_from_rest():
     args = ("EPSG", 5, 10, 108, 3, "active-full", 15, -68.0, 3)
     t, x = two.two_cpt(*args)
     assert np.max(np.diff(t)) <= two.MAX_STEP + 1e-12
     assert x[:, 1].max() > 0
 
 
-def test_two_native_caps_the_first_step_from_rest(quiet_native):
+def test_two_native_caps_the_first_step_from_rest():
     # diffsol's initial-step heuristic picks about 1e-4 ms here, whatever
     # h0 asks for, so a smaller max_step has to bound the first step too
     args = ("EPSG", 5, 10, 0.0, 3, "active-full", 0.002, -68.0, 1)
@@ -1644,37 +1246,11 @@ def test_two_build_refuses_a_sine_without_a_frequency(monkeypatch):
 
 
 @pytest.mark.old_modes
-@pytest.mark.parametrize(
-    ("build", "flag", "warner"),
-    [
-        ("build_two", "warned", "_warn_drift"),
-        ("build_two_native", "warned_native", "_warn_native"),
-    ],
-)
-def test_two_builders_warn_once(build, flag, warner, monkeypatch):
-    (P, stim, s), _ = two_setup("EPSG", "default", 1)
-    calls = []
-    monkeypatch.setattr(_fast, "_ext", FakeTwoExt())
-    monkeypatch.setattr(_fast, warner, lambda: calls.append(warner))
-    monkeypatch.setitem(_fast._STATE, flag, False)
-    rhs = [getattr(_fast, build)(stim, s, P) for _ in range(2)]
-    assert calls == [warner]
-    assert _fast._STATE[flag] is True
-    if build == "build_two":
-        assert rhs == ["rhs", "rhs"]
-    else:
-        assert all(type(r) is _fast.Native and r._rhs == "rhs" for r in rhs)
-
-
-@pytest.mark.old_modes
-def test_two_quiet_cache_key_has_the_mode(
-    fresh_quiet_cache, quiet_native, monkeypatch
-):
-    monkeypatch.setitem(_fast._STATE, "warned", True)
-    for mode in ("exact", "fast", "native"):
+def test_two_quiet_cache_key_has_the_mode(fresh_quiet_cache):
+    for mode in ("exact", "native"):
         two.two_cpt(*EPSG8, mode=mode)
-    modes = sorted(k[0][-1] for k in _solve._QUIET_CACHE)
-    assert modes == ["exact", "fast"]  # native's is cached in Rust
+    modes = [k[0][-1] for k in _solve._QUIET_CACHE]
+    assert modes == ["exact"]  # native's is cached in Rust
     assert _fast._ext.quiet_cache_len() == 1
 
 

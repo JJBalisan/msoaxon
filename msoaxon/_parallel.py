@@ -17,7 +17,6 @@ from msoaxon import _common, _fast
 _OURS = (
     _common.UnstableRestWarning,
     _common.ShortInputWarning,
-    _fast.DriftWarning,
 )
 
 # every module whose functions run in pool workers
@@ -84,30 +83,30 @@ def warning_filters() -> list[tuple[Any, ...]]:
 
 def worker_init(
     env_mode: str | None,
-    warned: tuple[bool, bool],
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
 ) -> None:
     """Gives a new pool worker this process's module state.
 
-    The MSOAXON_MODE and DriftWarning state (_fast.inherit),
-    _dispatch.STOP_WHEN_SETTLED, which scripts/benchmark_search.py
-    toggles, and the warning filters for msoaxon's warnings, so that
+    MSOAXON_MODE, _dispatch.STOP_WHEN_SETTLED, which
+    scripts/benchmark_search.py toggles, and the warning filters for
+    msoaxon's warnings, so that
     warnings.simplefilter("ignore", msoaxon.UnstableRestWarning) also
     silences runs in workers: a forkserver or spawned worker would
     otherwise keep the import defaults.
 
     Args:
         env_mode: The parent's MSOAXON_MODE (None if unset).
-        warned: Whether the parent issued the fast and the native
-            DriftWarning (_fast.parent_state()).
         stop_when_settled: The parent's _dispatch.STOP_WHEN_SETTLED.
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
-    _fast.inherit(env_mode, warned)
+    if env_mode is None:
+        os.environ.pop(_fast.MODE_ENV, None)
+    else:
+        os.environ[_fast.MODE_ENV] = env_mode
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
     for action, message, category, module, lineno in reversed(filters):
         warnings.filterwarnings(
@@ -143,7 +142,7 @@ def process_pool(
     """Returns a ProcessPoolExecutor using pool_context().
 
     Use this for every worker pool. Workers adopt this process's
-    MSOAXON_MODE and DriftWarning state, its STOP_WHEN_SETTLED and its
+    MSOAXON_MODE, its STOP_WHEN_SETTLED and its
     filters for msoaxon's warnings, as they are when the pool is made
     (worker_init): a forkserver worker would otherwise see the state of
     the server's start.
@@ -166,7 +165,7 @@ def process_pool(
         mp_context=pool_context(),
         initializer=worker_init,
         initargs=(
-            *_fast.parent_state(),
+            os.environ.get(_fast.MODE_ENV),
             _dispatch.STOP_WHEN_SETTLED,
             warning_filters(),
         ),

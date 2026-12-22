@@ -67,7 +67,7 @@ Code that isn't a port of a MATLAB file:
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
 | `msoaxon/resonance.py` | soma impedance, sine-train and EPSG-train thresholds over frequency (#83) |
-| `msoaxon/_fast.py` | the Rust extension: its import, mode selection, self-check, `DriftWarning` |
+| `msoaxon/_fast.py` | the Rust extension: its import, mode selection |
 | `rust/` | the `msoaxon-core` extension (PyO3, built by maturin): both right-hand sides, the BDF integrator of native mode and the searches in Rust |
 
 ## The new API
@@ -181,11 +181,10 @@ through a spike upstroke. Lopes et al. 2022
 Hodgkin-Huxley network at double precision: no two implementations matched
 across operating systems and languages, and only builds with the same compiler
 reproduced each other. Bit-identity is therefore a single-platform test, not a
-contract: `"fast"` equals `"exact"` bit for bit on darwin-arm64 only
-(`tests/test_fast.py`), `"native"` is never bit-identical to either, and it is
+contract: the Rust right-hand side equals numpy's bit for bit on darwin-arm64
+only (`tests/test_fast.py`), and `"native"`, whose steps are its own, is
 judged by the golden traces and by `scripts/benchmark_search.py --check` (0
-flipped spike decisions). The first `"fast"` run in a process issues a
-`DriftWarning` saying whether the port was bit-identical on that machine.
+flipped spike decisions).
 Moving a published number beyond the golden tolerance is a new minor version
 at least (CHANGELOG).
 
@@ -741,9 +740,8 @@ the table below holds for it with `two._rhs` in place of `multi._rhs`.
 | `mode` | Right-hand side |
 |---|---|
 | `"exact"` | `multi._rhs`, the numpy reference |
-| `"fast"` | the Rust port under scipy's BDF |
 | `"native"` | the Rust port under a Rust BDF integrator (see below) |
-| `None` (default) | `MSOAXON_MODE` if set (`exact`, `fast` or `native`), else `"native"` |
+| `None` (default) | `MSOAXON_MODE` if set (`exact` or `native`), else `"native"` |
 
 The scripts in `scripts/` run in native mode, worker processes included: each
 clears `MSOAXON_MODE` when it starts (only `parity.py` sets it, to `exact`).
@@ -751,26 +749,13 @@ clears `MSOAXON_MODE` when it starts (only `parity.py` sets it, to `exact`).
 **Drift.** The port keeps numpy's floating-point evaluation order expression for
 expression (`m**4` is `powf(4.0)`, not `powi`; `np.interp`'s fused multiply-add
 on arm64 is reproduced). On darwin-arm64, where numpy and Rust call the same
-libm, it is bit-identical to `multi._rhs`, and so are whole runs, thresholds and
-windows. Elsewhere it agrees to the golden tolerance ("Agreement contract").
-The first fast run in each process checks both ports, `multi._rhs` against
-`MultiRhs` and `two._rhs` against `TwoCptRhs`, on 24 fixed states each (about
-10 ms; `_fast.self_check`) and issues a `msoaxon.DriftWarning` saying, per
-port, whether it was bit-identical on this machine.
-Silence it with
-
-```python
-import warnings
-
-import msoaxon
-
-warnings.filterwarnings("ignore", category=msoaxon.DriftWarning)
-```
-
-or pass `mode="exact"` to use the reference. Everything `multi._rhs` handles is
+libm, it is bit-identical to `multi._rhs`.
+Elsewhere it agrees to the golden tolerance ("Agreement contract").
+Everything `multi._rhs` handles is
 ported: every stimulus (Synaptic, SynapticPair and Events included), the
-lumped chain and `with_dendrites()` trees, `membrane()` overrides and every model type, so
-`mode="fast"` never falls back to `"exact"` for a configuration.
+lumped chain and `with_dendrites()` trees, `membrane()` overrides and every model type.
+Up to 1.x a third mode, `"fast"`, ran the port under scipy's BDF; 2.0.0 removed
+it, and `msoaxon.DriftWarning` with it.
 
 `two._rhs` is ported the same way, every stimulus and every `get_params` knob.
 The quirks `TwoCpt.m` settles in its parameters (`'Active-sodium'`, the frozen
@@ -778,13 +763,10 @@ KLT inactivation `z`) reach Rust as the resolved values, and `TwoCptODE.m`'s
 soma driving force for input into the axon is kept in the equations. Since
 `two._rhs` runs on numpy scalars, two of numpy's scalar paths are reproduced:
 `x ** 2` is libm `pow` (numpy's arrays use `x * x`; they differ in the last bit
-now and then), and `i[soma].sum()` is numpy's pairwise sum. Whole fast runs are
-bit-identical to `"exact"` on darwin-arm64 here too. The self-check behind the
-first DriftWarning samples this port as well as the 45-compartment one (three
-configurations each), and the warning names the port that drifted (#168).
+now and then), and `i[soma].sum()` is numpy's pairwise sum.
 
-**Speed** (Apple M1 Max, Python 3.12, best of 3; the machine was busy, so read
-the ratios rather than the seconds):
+**Speed** of 1.x's fast mode (Apple M1 Max, Python 3.12, best of 3; the machine
+was busy, so read the ratios rather than the seconds):
 
 | | `"exact"` | `"fast"` | Speed-up |
 |---|---|---|---|
@@ -804,7 +786,7 @@ two-compartment port (#108, timings under "Native mode").
 every covered configuration (to 1e-12 relative, and bit for bit on
 darwin-arm64), and `tests/test_golden.py` runs every multi-compartment trace in
 every mode. CI runs the suite with `MSOAXON_MODE=exact` on Linux, Windows and
-macOS, and in the default mode, `"native"`, on the same three and linux-aarch64 (`pytest-fast`), which also prints the self-check. A
+macOS, and in the default mode, `"native"`, on the same three and linux-aarch64 (`pytest-fast`). A
 pull request runs on the Macs only if it changes the crate, the locked
 dependencies or one of the few other files that `changes` in
 `.github/workflows/test.yml` lists; main's own runs always include them.
@@ -815,9 +797,8 @@ dependencies or one of the few other files that `changes` in
 of Python: the same Rust right-hand side, integrated by a Rust BDF solver
 ([diffsol](https://github.com/martinjrobins/diffsol) 0.18.0, pure Rust, no
 SUNDIALS or SuiteSparse) instead of scipy's. It is the default
-(#106); `mode="fast"` keeps scipy's BDF over the same
-right-hand side and `mode="exact"` the numpy reference, by argument or
-`MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
+(#106); `mode="exact"` runs the numpy reference under scipy's BDF, by argument
+or `MSOAXON_MODE`. A diffsol failure raises `RuntimeError("integration failed on
 [a, b]: diffsol: ...")`, as scipy's does. diffsol gives up on the 51st Newton
 failure of a whole solve, which a long run can reach although every step
 recovers (#245), so native applies that limit to each step instead.
@@ -833,7 +814,7 @@ start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_core.Integrator.quiet_prefix`,
 `rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, keyed as
 `_solve._QUIET_CACHE` is, mode included, with the key pickled and the floats
-compared by their bits. The dict keeps its own 64 for fast and exact mode, so a
+compared by their bits. The dict keeps its own 64 for exact mode, so a
 process that mixes modes holds up to 128. `_solve.quiet_cache_len()` and
 `_solve.clear_quiet_cache()` cover both caches. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
@@ -872,8 +853,7 @@ segment of the run.
 **Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
 bit any other mode. It is judged as the contract says: `tests/test_golden.py`
 runs every multi case in native too, dendrite trees included, and
-`uv run scripts/benchmark_search.py --check` flips 0 spike decisions. The first
-native run in a process issues its own `msoaxon.DriftWarning` saying so.
+`uv run scripts/benchmark_search.py --check` flips 0 spike decisions.
 
 **Jacobian.** diffsol is given the pattern explicitly, not left to detect it:
 `core::tree_jac_sparsity` of the run's own morphology (the Rust twin of
@@ -977,7 +957,7 @@ running at a load average of 20 to 46, so compare within the table):
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
 |---|---|---|---|
 | default, or `MSOAXON_MODE=native` | 0.09 s | 1.38 s | 1.47 s |
-| `MSOAXON_MODE=fast` | 3.57 s | 15.67 s | 19.24 s |
+| fast mode of 1.x | 3.57 s | 15.67 s | 19.24 s |
 | `MSOAXON_MODE=exact` | 5.80 s | 40.29 s | 46.09 s |
 
 Native takes the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
@@ -2121,10 +2101,10 @@ and any other node to the axon. Two things it does differently, on purpose:
 - **Each event drives its own compartment**, in `two_cpt` too, where `EPSG`
   keeps `TwoCptODE.m`'s soma driving force even for axonal input.
 
-**Rust.** `mode="fast"` and `mode="native"` run it in the Rust right-hand side
+**Rust.** `mode="native"` runs it in the Rust right-hand side
 (`Stim::Events`, #107): the event arrays of `synaptic.event_arrays` are handed
 over once, and each call adds the events' currents per compartment in list
-order, as `np.bincount` does, so fast stays bit-identical to `"exact"` on
+order, as `np.bincount` does, so the rates are bit-identical to numpy's on
 darwin-arm64 (`tests/test_fast.py`). Native agrees with the reference to the
 golden tolerance (`tests/test_events.py`); there is no Events golden trace.
 

@@ -437,7 +437,7 @@ RESTS = (
 # library, which the crate uses, so there the two cannot be identical.
 # NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR" turns them off, and
 # then they are. On Windows they are identical with AVX-512 on as well, and on
-# macOS and arm64 no rate of change differs (_fast.self_check in CI).
+# macOS and arm64 no rate of change differs (tests/test_reference.py in CI).
 AVX512 = sys.platform == "linux" and cpu.get("X86_V4", False)
 
 
@@ -533,7 +533,7 @@ def test_rests_and_their_stability_run_without_numpys_right_hand_side(
     def gone(*args, **kw):
         raise AssertionError("numpy's right-hand side was called")
 
-    for mode in ("native", "fast"):
+    for mode in ("native",):
         monkeypatch.setenv(_fast.MODE_ENV, mode)
         for module in (multi, two):
             monkeypatch.setattr(module, "_STABILITY", {})
@@ -559,7 +559,7 @@ def _gone(*args, **kw):
 
 
 @pytest.mark.old_modes
-@pytest.mark.parametrize("env", ["native", "fast", "no such mode"])
+@pytest.mark.parametrize("env", ["native", "no such mode"])
 def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
     # the mode given wins over MSOAXON_MODE from the stability check on
     mem = multi.membrane(-68.0, rebalance_rest=True)
@@ -575,12 +575,10 @@ def test_an_exact_run_never_uses_the_crate(env, monkeypatch):
 @pytest.mark.old_modes
 @needs_ext
 @pytest.mark.parametrize("env", ["exact", "no such mode"])
-@pytest.mark.parametrize("mode", ["native", "fast"])
+@pytest.mark.parametrize("mode", ["native"])
 def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
     mem = multi.membrane(-68.0, rebalance_rest=True)
     monkeypatch.setattr(two, "_STABILITY", {})
-    for flag in _fast._STATE:  # the drift check calls numpy's on purpose
-        monkeypatch.setitem(_fast._STATE, flag, True)
     for module in (multi, two):
         monkeypatch.setattr(module, "_rhs", _gone)
         monkeypatch.setattr(module, "_dv", _gone)
@@ -590,21 +588,9 @@ def test_a_rust_run_never_uses_numpys_right_hand_side(env, mode, monkeypatch):
     multi.mso_axon(*EPSG_RUN, mem=mem, mode=mode)
 
 
-@pytest.mark.old_modes
-@needs_ext
-@pytest.mark.parametrize("run", [multi.mso_axon, two.two_cpt])
-def test_a_first_fast_runs_self_check_ignores_the_environment(run, monkeypatch):
-    # the check builds a rebalanced membrane, which has no mode of its own
-    monkeypatch.setitem(_fast._STATE, "warned", False)
-    monkeypatch.setenv(_fast.MODE_ENV, "no such mode")
-    with pytest.warns(_fast.DriftWarning, match="self-check"):
-        run(*EPSG_RUN, mode="fast")
-    assert _fast._REST_MODE.get() is None
-
-
 BOTH_WAYS = pytest.mark.parametrize(
     "modes",
-    [("exact", "native", "exact"), ("native", "exact", "fast")],
+    [("exact", "native", "exact"), ("native", "exact", "native")],
     ids="-".join,
 )
 
@@ -626,7 +612,7 @@ def test_two_cpts_verdicts_are_kept_by_right_hand_side(modes, monkeypatch):
         match = rf"is \+{lead[_fast.backend(mode)]:.3f} /ms"
         with pytest.warns(multi.UnstableRestWarning, match=match):
             two.two_cpt(*EPSG_RUN, mode=mode)
-    assert sorted(calls) == ["numpy", "rust"]  # fast and native share one
+    assert sorted(calls) == ["numpy", "rust"]
 
 
 @pytest.mark.old_modes

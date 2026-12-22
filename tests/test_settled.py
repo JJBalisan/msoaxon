@@ -257,16 +257,7 @@ def _old_settled_event(monkeypatch, n_v, calls):
     monkeypatch.setattr(_solve, "integrate", keep_rhs)
 
 
-CASES = [(name, "exact") for name in sorted(RUNS)] + [
-    pytest.param(
-        name,
-        "fast",
-        marks=pytest.mark.skipif(
-            not _fast.available(), reason="needs the fast extra"
-        ),
-    )
-    for name in sorted(RUNS)
-]
+CASES = [(name, "exact") for name in sorted(RUNS)]
 
 
 @pytest.mark.old_modes
@@ -370,7 +361,6 @@ UNLOCATED = [
     "mode",
     [
         pytest.param("exact", marks=pytest.mark.old_modes),
-        pytest.param("fast", marks=pytest.mark.old_modes),
         "native",
     ],
 )

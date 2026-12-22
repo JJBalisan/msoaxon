@@ -1671,9 +1671,9 @@ def two_cpt(
         axon_na_vhalf: The same for the axon compartment.
         klt_to_leak: None (default) keeps KLT; "chord" or "slope"
             replaces it by a leak, as above.
-        mode: "exact", "fast" or "native", as in mso_axon: _rhs (the
-            reference), its Rust port under scipy's BDF, or the port
-            under the Rust BDF integrator. None (default): MSOAXON_MODE
+        mode: "exact" or "native", as in mso_axon: _rhs (the reference)
+            under scipy's BDF, or its Rust port under the Rust BDF
+            integrator. None (default): MSOAXON_MODE
             if set, else "native", as in mso_axon. See _fast.
         gM1: Somatic M-type K conductance [nS] (#85; see get_params).
         gM2: The axon compartment's.
@@ -1795,10 +1795,10 @@ def two_cpt(
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
-    mode = _fast.resolve(mode)
+    mode = _fast.effective(mode)
     _warn_if_unstable(P, s, node, v0, mode)
-    if mode in ("fast", "native"):
-        build = _fast.build_two if mode == "fast" else _fast.build_two_native
+    if mode == "native":
+        build = _fast.build_two_native
         rhs = build(stim_type, s, P)
         quiet_rhs = build("none", s, P)
         dv = lambda t, x: rhs(t, x)[:2]  # noqa: E731

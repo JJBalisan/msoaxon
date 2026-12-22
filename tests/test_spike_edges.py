@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from scipy import interpolate
 
-from msoaxon import Multi, _fast, multi, synaptic, two
+from msoaxon import Multi, multi, synaptic, two
 
 T_END = 8.0
 AXON = {multi.mso_axon: 2, two.two_cpt: 1}  # node 3's column
@@ -29,8 +29,7 @@ def run(model, start, input_node, mode, **stop):
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", AXON)
 @pytest.mark.parametrize("start", [0.0, 5.0])
-def test_a_margin_at_zero_at_the_onset(model, start, mode, monkeypatch):
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
+def test_a_margin_at_zero_at_the_onset(model, start, mode):
     t, x = run(model, start, 3, mode)
     i = int(np.flatnonzero(t == start)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
@@ -48,9 +47,8 @@ def test_a_margin_at_zero_at_the_onset(model, start, mode, monkeypatch):
 
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("model", AXON)
-def test_a_margin_that_falls_from_zero_runs_on(model, mode, monkeypatch):
+def test_a_margin_that_falls_from_zero_runs_on(model, mode):
     # one into the soma lowers it first: the stop is the later, real crossing
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     t, x = run(model, 5.0, 1, mode)
     i = int(np.flatnonzero(t == 5.0)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
@@ -73,9 +71,8 @@ NEAR_ZERO = {
 
 
 @pytest.mark.parametrize("case", NEAR_ZERO)
-def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
+def test_a_fall_hides_no_rise_in_the_same_step(case):
     """diffsol names a step's first root only: here the one that falls."""
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     v0, node, start = NEAR_ZERO[case]
 
     def go(**stop):
@@ -114,13 +111,12 @@ def test_a_fall_hides_no_rise_in_the_same_step(case, monkeypatch):
     np.testing.assert_array_equal(got[:-1], t[:k])
 
 
-def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
+def test_a_rise_after_a_skipped_fall_is_in_its_own_step():
     """diffsol 0.18 searches on from before the skipped root's step.
 
     Native mode then put the stop back inside that step, with the state
     interpolated there: not a spike.
     """
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
     def go(**stop):
         return multi.mso_axon(
@@ -142,9 +138,8 @@ def test_a_rise_after_a_skipped_fall_is_in_its_own_step(monkeypatch):
 
 
 @pytest.mark.parametrize("model", AXON)
-def test_native_times_increase_whatever_the_criterion(model, monkeypatch):
+def test_native_times_increase_whatever_the_criterion(model):
     """Tiny criteria, so that the two events fall and rise steps apart."""
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     rng = np.random.default_rng(262)
     for i in range(600):
         # the first half is dense in falls: the margin passes 0 at ~1 us

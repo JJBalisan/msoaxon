@@ -2203,9 +2203,8 @@ def _unstable_rest(mem: Membrane) -> str | None:
 
     The verdict is cached by the membrane's settings (key and morph_key),
     for one state of its contents and one right-hand side (the crate's or
-    numpy's, _fast.backend) at a time, so rebuilding a membrane, as
-    _fast.self_check does on each call, skips the eigenvalue problem; an
-    unstable rest still warns every time.
+    numpy's, _fast.backend) at a time, so rebuilding a membrane skips the
+    eigenvalue problem; an unstable rest still warns every time.
 
     Args:
         mem: A membrane as membrane() built it, with the key it gave.
@@ -2504,10 +2503,9 @@ def mso_axon(
             is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
         mode: "exact" runs the numpy right-hand side (_rhs, the
-            reference); "fast" runs its Rust port (msoaxon-core)
-            under scipy's BDF; "native" also integrates in Rust
-            (diffsol's BDF), agreeing with the reference within the
-            solver tolerance. Each issues a DriftWarning on first use.
+            reference) under scipy's BDF; "native" runs its Rust port
+            and integrates in Rust (msoaxon-core, diffsol's BDF),
+            agreeing with the reference within the solver tolerance.
             None (default): the MSOAXON_MODE environment variable if
             set, else "native". See _fast.
         tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
@@ -2604,10 +2602,9 @@ def mso_axon(
         t_end,
         onsets=() if s.events is None else s.events["t"],
     )
-    mode = _fast.resolve(mode)
-    if mode in ("fast", "native"):
-        # native: the same Rust right-hand side, its segments solved in Rust
-        build = _fast.build if mode == "fast" else _fast.build_native
+    mode = _fast.effective(mode)
+    if mode == "native":
+        build = _fast.build_native
         rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
         quiet_rhs = build("none", s, input_node, active, mem, morph)
         # the settled check slices the Rust RHS: at about 3.5 us a call it

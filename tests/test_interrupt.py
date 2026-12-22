@@ -40,7 +40,6 @@ TINY = {"max_step": 0.0005}
 @pytest.fixture(autouse=True)
 def _native(monkeypatch):
     monkeypatch.setenv("MSOAXON_MODE", "native")
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
 
 
 @contextlib.contextmanager

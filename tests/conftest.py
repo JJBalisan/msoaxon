@@ -132,17 +132,17 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def _only_native_mode(request, monkeypatch):
-    """Fails a test that uses exact or fast mode without saying so (#321).
+    """Fails a test that uses exact mode without saying so (#321).
 
     The marker old_modes, or exact_equivalence, says so. Such tests are
-    deleted with the two modes; every other test has to work without them. It
-    sees a run asked for in one of the modes, their equations, and scipy's
+    deleted with the mode; every other test has to work without it. It sees a
+    run asked for in the mode, its equations, and scipy's
     solver in _solve, which integrates any right-hand side but the crate's.
     Not seen: what a module does when it is imported, and other processes.
-    Off where the environment sets one of the modes, as some CI jobs do.
+    Off where the environment sets the mode, as some CI jobs do.
     """
     if (
-        os.environ.get(_fast.MODE_ENV) in ("exact", "fast")  # some CI jobs
+        os.environ.get(_fast.MODE_ENV) == "exact"  # some CI jobs
         or request.node.get_closest_marker("old_modes")
         or request.node.get_closest_marker("exact_equivalence")
     ):
@@ -151,8 +151,8 @@ def _only_native_mode(request, monkeypatch):
 
     def requested(mode=None):
         got = real(mode)
-        if got in ("exact", "fast"):
-            pytest.fail(f"uses {got} mode without the marker old_modes (#321)")
+        if got == "exact":
+            pytest.fail("uses exact mode without the marker old_modes (#321)")
         return got
 
     def equations(*args, **kw):
@@ -163,8 +163,6 @@ def _only_native_mode(request, monkeypatch):
 
     monkeypatch.setattr(_fast, "requested", requested)
     monkeypatch.setattr(_solve, "_bdf", scipys)
-    # its self-check compares with exact mode's equations
-    monkeypatch.setitem(_fast._STATE, "warned_native", True)
     for model in (multi, two):
         monkeypatch.setattr(model, "_rhs", equations)
         monkeypatch.setattr(model, "_dv", equations)

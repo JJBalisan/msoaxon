@@ -1,6 +1,6 @@
 [project]
 name = "msoaxon"
-version = "1.15.0.dev0"
+version = "2.0.0.dev0"
 description = "Python port of the 2-compartment vs 45-compartment MSO axon model comparison"
 readme = "README.md"  # the PyPI page too: absolute links only
 requires-python = ">=3.11"
@@ -8,7 +8,7 @@ dependencies = [
   "numpy>=2.0.0", "scipy>=1.13.0", "matplotlib>=3.9.0", "threadpoolctl>=3.1.0",
   # the compiled part (rust/, built with maturin): exactly this version,
   # as importing msoaxon with another one fails (tests/test_version.py)
-  "msoaxon-core==1.15.0.dev0",
+  "msoaxon-core==2.0.0.dev0",
 ]
 license-files = ["LICENSE"]
 classifiers = [
@@ -73,18 +73,13 @@ markers = [
   "slow: end-to-end script runs (CI runs them on one Python version only)",
   "repository(what): needs what the source package leaves out; skipped there",
   # tests/test_forwarding.py stands in for them on a pull request (#228)
-  "old_modes: tests of exact and fast mode themselves, which go with them (#321); any other test that uses one of the two fails",
+  "old_modes: tests of exact mode itself, which go with it (#321); any other test that uses it fails",
   "exact_equivalence: new API names against the old ones on real exact-mode runs (CI runs them nightly; --skip-exact-equivalence leaves them out)",
 ]
 # forking a multi-threaded process can deadlock; _parallel.pool_context avoids it,
 # so a pool that still forks from a threaded process fails the test
-# the first fast and native runs' DriftWarnings are noise here, except in
-# tests/test_fast.py, whose pytest.warns still sees them. Matched by message:
-# naming the class would import msoaxon before coverage starts
 filterwarnings = [
   'error:This process .* is multi-threaded:DeprecationWarning',
-  'ignore:msoaxon is running its Rust right-hand side:UserWarning',
-  'ignore:msoaxon is running its Rust BDF integrator:UserWarning',
 ]
 
 [tool.coverage.run]

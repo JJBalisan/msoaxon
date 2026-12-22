@@ -31,9 +31,8 @@ t_end (t_last) is compared exactly: every case runs to t_end (none stops on a
 spike), and the solver lands on it exactly on every platform.
 
 Every case runs in every mode, to the same tolerance: "exact" (the numpy
-equations, which the traces come from), "fast" (their Rust port) and "native"
-(the port under the Rust BDF integrator). The first two go with their modes
-(#321).
+equations, which the traces come from) and "native" (their port under the
+Rust BDF integrator). The first goes with its mode (#321).
 
 Regenerate only when a change in results is intended (always from
 tests/reference, never from the package):
@@ -334,7 +333,7 @@ def test_golden_covers_every_case(golden):
 
 RUNS = [(name, "native") for name in sorted(CASES)] + [
     pytest.param(name, mode, marks=pytest.mark.old_modes)
-    for mode in ("exact", "fast")
+    for mode in ("exact",)
     for name in sorted(CASES)
 ]
 
