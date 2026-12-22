@@ -7,7 +7,382 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## Unreleased
+## 2.0.0rc1 (22 Dec 2026)
+
+A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
+exact and fast mode are gone, and msoaxon needs its compiled part,
+`msoaxon-core`, to import. The old function names that 1.x kept with a
+`DeprecationWarning` are gone, and every function that runs a model takes a cell
+(`Multi` or `Two`). A membrane now holds all of its densities. The 2019 MATLAB files are no
+longer on `main`. The [migration guide](docs/migration-2.0.md) lists every
+change that 1.x code needs, with the calls before and after.
+
+### What changes for you
+
+**Code that stops working.** Each of these raises an error that says what to do
+instead:
+
+- `mode=` in any call (`TypeError`, also `mode="native"`), and `MSOAXON_MODE`
+  set to `exact` or `fast` (`ValueError`). Leave `mode` out and unset the
+  variable; `MSOAXON_MODE=native` is still accepted (#321).
+- `msoaxon.DriftWarning`, for example in a warnings filter (#321).
+- `import msoaxon` without `msoaxon-core`, with a broken one, with one of
+  another version, or with only the old `msoaxon-fast` (#321).
+- The 37 old names of `coincidence`, `somatic`, `measure`, `initiation`,
+  `resonance` and `threshold.binary_search`, `_dispatch.run_model`, and
+  `find_spikes`, `group_fractions` and `sustained_input` at the top of
+  `msoaxon` (#323). Each one's error names its replacement and the migration
+  guide.
+- The `mem=` and `model_kw=` arguments of the functions that take a cell: a
+  `Multi`'s `membrane={...}` and a `Two`'s `params={...}` hold what they held
+  (#323).
+- `Membrane.key`, `Membrane.morph_key`, `Morphology.applied`, `multi.Applied`
+  and `multi.warn_if_unknown` (#322).
+- A density array of a morphology or membrane that is not float64
+  (`TypeError`): 1.x computed float32 or integer arrays in their own type (#322).
+- Cells pickled by 1.x: build them again (#322).
+- `stim=` of the coincidence functions: `input_node2` makes the pair
+  bilateral, as `stim="EPSGbilateral"` did, and without it both EPSGs enter at
+  `input_node`, as `"EPSGpair"` did. With `events=`, an `input_node` other than
+  1 is a `ValueError`; it was ignored (#323).
+- `stop_on_spike=` of `resonance.soma_impedance`,
+  `subthreshold_resonance_scan`, `measure.passive_response`,
+  `train_resistance` and `initiation.initiation_fractions` (`TypeError`). They
+  read their runs whole, so a run it cut short could only be an error (#323).
+- Setting a module constant, such as `constants.G_NA`, `multi.R_AXIAL`,
+  `multi.RTOL` or `synaptic.EPSG_TAU` (`AttributeError`). In 1.x such a change
+  reached the model in part only: 107 of the 110 constants tested left a copy,
+  a cache or the worker processes at the old value. The message names the
+  argument to use instead; the migration guide has the whole table. Six can
+  still be set, and now work completely, in worker processes too: `multi.V_NA`,
+  `V_K` and `V_H`, and the Q10 factors `constants._P_TEMP`, `_A_TEMP` and
+  `_U_TEMP`. A membrane built before a change of `V_NA`, `V_K` or `V_H` is
+  refused (#410).
+- `coincidence.spike_criterion(criterion, cell)` and
+  `calibrated_gna2(target, cell)`, the order of the names that 1.x had: the
+  cell now comes first, as in the other quantities (#422).
+- Input that gave a wrong number without an error (`ValueError`, #409, #422):
+  - `itd_tuning` with `repeats` other than 1; it kept the first repeat only;
+  - `klt_to_m` or `soma_klt_to_m` that is not `True` or `False`;
+  - spike counters with traces of two lengths, too few columns, or a criterion
+    that is not finite; `spike_sites` with a negative `lead`;
+  - `threshold_curve_width` for a curve that does not start at delay 0,
+    or has a negative threshold, `tuning_summary` with a probability outside 0
+    to 1, and `soma_voltage` for times beyond the run;
+  - `interp_g`, `event_currents` and `threshold_residual` with arrays that do not
+    match, or times that are not in increasing order;
+  - `lowest_threshold` with a `delay_tol` above its `span` (unless that is 0), and
+    a `SynParams.t_end` below 0 or not finite;
+  - `passive_response` and `soma_impedance` with a current too small to
+    measure with; the message gives one that works;
+  - `soma_impedance` and its scans with `cycles` below 2, where the impedance
+    was 27% to 48% off;
+  - `two.get_params` with a node other than 2 to 45, an input node other than 1
+    to 45 or an unknown model type, which gave another cell;
+  - a dict, a set or another value that can change among the settings of a
+    `Multi` or `Two` (#417).
+- `SynParams.random_in` must be a whole number of 0 or more; the error names it.
+  1.x also took a tuple such as `(1, 2)` (#419).
+
+**Code that runs but gives other results, without an error.** Code that passed
+`mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
+to carry h, KHT, leak or capacitance settings now gets the plain cell. Pass
+`mem=` or `Multi(membrane={...})` instead (#322). The same holds for reading
+densities from `mem.morph.g_h`, `g_kht`, `g_lk` or `cap`: read `mem.g_h` and so
+on. In the example tried, with `ih_density_scale=1.5`, the soma's last voltage
+is -68.12 mV instead of -66.83 mV.
+
+**Results that can differ from 1.14.0's:**
+
+- **Everything that ran in exact or fast mode** now runs in native mode. Native
+  mode's results are 1.14.0's to the bit, but for the changes listed below;
+  exact mode's differ from them within
+  the limits of the agreement contract ([the Rust engine](docs/rust.md)). For
+  example, the rheobase of `Two()` with `rel_tol=1e-3` is 3851.50 pA, not
+  exact mode's 3851.49 pA (#321).
+- **Sine and EPSG-train thresholds** (`resonance`) are now the lower edge of the
+  lowest firing range at least 0.1% wide (#305). Where a model fires in
+  several ranges they can be lower or higher than before.
+- **In these searches a `rel_tol` above 1e-4 now acts as 1e-4** (#305), so a
+  threshold lies within 1e-4 of the firing edge whatever you ask for. The
+  default was 1e-3 and is now shown as the 1e-4 that it acts as (#422). This
+  moves the thresholds of `Two()` (20 ms, `rel_tol=1e-2`): the 300 Hz sine from
+  4518.60 to 4484.92 pA, the 400 Hz EPSG train from 84.67 to 84.14 nS, the
+  spike-resonance minimum from 3498.06 to 3488.15 pA and the EPSG-resonance
+  minimum from 84.67 to 84.14 nS. 1.14.0's values lay inside the firing range,
+  within its 1% tolerance.
+- **Searches near an unstable rest** no longer stop a silent run early. A cell
+  can fire milliseconds after its voltages start to fall, and the search then
+  gave a threshold 0.03% to 4% too high in the cells first found (#363).
+- **`somatic.rheobase_current`** of a cell that cannot fire, such as
+  `Two(model_type="active-H", node=9)`, returns `inf` where native mode stopped
+  with "Step size is too small" (#339).
+- **`with_axon() == LUMPED`** is now true: cells are equal when their contents
+  are, to the last bit, and the caches go by contents too (#322).
+- **A run cut short by `stop_on_spike`** can no longer happen in the five
+  functions above, which take no `stop_on_spike=` now. 1.x took it in
+  `model_kw` and returned a wrong number silently for such a run: an impedance
+  of about 0, an input resistance of 0.167 MΩ instead of 2.952, or 0 spikes
+  (#323).
+- **`coincidence.coincidence_window` and `spike_probability` with `dt_inh=` or
+  `inh=` and input sites other than the default** measure a `Relative`
+  criterion's spike with the pair at those sites, as `coincident_threshold`
+  does; before, with the pair at node 1 (#323). Only such calls change: on
+  `Multi()` with `dt_inh=-0.2`, `Relative(0.5)` and `input_node=3`, the window
+  at 3% goes from 144.351 µs (th0 7.0573 nS) to 134.913 µs (3.4096 nS), and
+  with `input_node2=5` too from 170.702 µs (10.6011 nS) to 78.478 µs
+  (2.1001 nS). No published number moves.
+- **`coincidence.spike_probability` with `events=`, `dt_inh=` or `inh=`**
+  measures a `Relative` criterion's reference spike with the call's
+  `epsg_tau`, as `coincidence_window` does; before, with the default time
+  constants (#323). Only calls with a `Relative` criterion and a non-default
+  `epsg_tau` change: on `Multi()` with `epsg_tau=(0.2, 0.6)` the reference
+  spike is 38.001 mV, not 38.425 mV. No published number moves.
+- **`coincidence.coincidence_window` with an `input_node2` at another site than
+  `input_node`** adds the edges of both sides; it doubled one of them. On
+  `Multi()`, sites 1 and 2 gave 1.3236 ms and sites 2 and 1 gave 0.2178 ms; now
+  both give 0.7707 ms (#409).
+- **Searches that answered `inf` or missed the lowest firing range** (#418):
+  - one whose guess does not fire, with nothing firing above it, now looks below
+    the guess too (`rheobase_current(Two(), guess=300000)`: 3850.7 pA);
+  - a `guess` above the `ceiling` starts at the ceiling;
+  - `lowest_threshold` and `coincidence_window_edges` with a prepulse search all
+    delays: 17.388 nS at -0.5 ms, not 111.6 nS at 0.008 ms, in one example.
+- **Very short inputs at a tight tolerance** are no longer stepped over: with
+  `tol=1e-11` a pair with a rise of 0.01 ms left a cell at rest, and the search
+  said `inf`. At the default tolerance no run changes, to the bit (#418).
+- **A negative `ramp2`** falls to its target and holds there. It jumped to the
+  whole current at the onset and then fell without end (#409).
+- **An EPSG whose two time constants nearly agree** has the right size; it could
+  be twice too large. A rise of 0.001 ms no longer ends in a solver error (#414).
+- **The noise input** ends at `SynParams.t_end`, not up to half a grid step
+  later. An end on the 0.01 ms grid gives the same input as before (#414).
+- **`coincidence_window` with a `threshold0` too small to fire** at delay 0, even
+  after its `margin` is added, gives nan, not a tiny width (#409).
+- **`measure.soma_voltage`** leaves `t1` out of its grid, as documented: from 5
+  to 5.2 ms at 0.01 ms it gives 20 samples, not 21 (#422).
+- **Settings given as `np.float32`** are computed in double, so a call no longer
+  depends on the precision of the one before; the last digits can change (#417).
+
+These move no published number.
+
+Published numbers that move, none of them by a change to the model: the
+resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
+follow the new train search (#305). The EPSG-train
+minimum is 427 Hz, not 430 Hz (45 compartments, default), 430 Hz, not 446 Hz
+(rest rebalanced), and 419 Hz, not 420 Hz (two compartments). The rebalanced
+sine minimum is 438 Hz, not 439 Hz. The page now says that the place of a
+minimum is uncertain by about 10 to 15 Hz, and it corrects how far the
+thresholds fall from 50 to 500 ms: 0 to 12% for sines and 0 to 4% for EPSGs,
+not 2 to 6%. In the two-compartment model the 150 Hz sine also falls by 3%.
+This settles the note on 446 and 154 Hz under 1.14.0's known faults: 154 Hz
+stays.
+
+One published spike lies on an edge: in the axon geometry tables, the spike of
+"diameter 0.8 µm" starts at almost the same moment in the AIS and at a node,
+and on some computers the node is first, so 35% reads 37% and 24% reads 25%
+in four places. The printed numbers stay, with a note under each of the three
+tables; the nightly check accepts either set as a whole (#318).
+
+### Added
+
+- A website, built with Sphinx from `docs/`: the quickstart, the eight pages
+  that were PYTHON.md, the migration guide, the changelog, CONTRIBUTING and an
+  API reference taken from the docstrings. It is built on pull requests and on
+  a tag, and published to GitHub Pages only when the repository variable
+  `PUBLISH_DOCS` is `true` (#324).
+- The [migration guide](docs/migration-2.0.md) lists every change that 1.x
+  code needs for 2.0 (#321, #322, #323), with the calls before and after and
+  the numbers that change. The error for a removed name points to it.
+- A repeatable comparison with the original 2020 MATLAB code (#329):
+  `scripts/compare_matlab/` and the hand-started `compare-matlab` workflow run
+  the unchanged MATLAB files (taken from tag v1.14.0) and msoaxon on one machine.
+  They write a Markdown page of results, speed and accuracy, with the cause of
+  each difference.
+- A `v*` tag attaches the five `msoaxon-core` wheels, the two source packages
+  and msoaxon's own wheel to a draft release of the tag; a release candidate
+  is marked as a pre-release. Uploads to PyPI are prepared, in two jobs that
+  each wait for the maintainer's approval. They stay off until the repository
+  variable `PUBLISH_PYPI` is `true` (#320).
+- `scripts/check_published.py`, run nightly, checks the published tables against
+  a native run of the scripts behind them (#318, #28).
+
+- `msoaxon.NotAtRestWarning`: a `Multi` whose v0 is not -68 mV and whose
+  membrane has no `rebalance_rest` does not start at rest. It goes back to about
+  -68 mV within 5 ms, and from about -62 mV up it fires a spike in the far axon
+  with no input. The warning gives the cell to paste; the results do not change
+  (#412).
+- `msoaxon.StimulusWarning`: a run whose stimulus gives no input, or another
+  one than its arguments say, warns with the call to make instead: an EPSG that
+  stops before or soon after it starts, a `Multi` ramp that starts before 5 ms, a
+  `Two` `ramp2` that starts at another time than 5 ms, and a sine of `f = 0`.
+  These are the MATLAB code's quirks, kept: the results do not change (#412).
+- The `msoaxon-core` packages carry the copyright and licence texts of the Rust
+  code compiled into them (`THIRD-PARTY-LICENSES.txt`), and no longer hold
+  folder names of the computer that built them (#421).
+
+### Changed
+
+- msoaxon now needs its compiled part, `msoaxon-core`, as an ordinary
+  dependency at exactly msoaxon's version. It is no longer an extra.
+  Without it, `import msoaxon` is an `ImportError` that names the one command
+  that repairs it; 1.x warned and ran in exact mode. The extra `fast` is still
+  accepted, so old install commands work, but it is empty (#321).
+- The compiled package `msoaxon-fast` is now called `msoaxon-core`, and its
+  module `msoaxon_fast` is `msoaxon_core`. In a checkout, `uv sync` swaps them.
+  If you installed a wheel by hand, run `uv pip uninstall msoaxon-fast` and
+  install the `msoaxon_core` wheel of the same release (#321).
+- The functions take a cell: `Multi(...)` or `Two(...)` in place of `model`,
+  `v0`, `node`, `mem` and `model_kw`. Their new names give the old names'
+  numbers to the bit, but for the changes listed above (#323). The run options that went in `model_kw` are
+  keyword `max_step=`, on every function that takes a cell (in `coincidence`,
+  `somatic`, `measure`, `initiation` and `resonance`, scans included). `None`
+  is the function's own default; a value that the cell's own keywords hold
+  too is refused. `resonance.best_frequency(fn, cell, ...)` is the exception: it
+  hands `kw={"max_step": ...}` on to the function it is given. None of them takes `stop_on_spike=` (see above); `msoaxon.run`
+  and the models still do.
+  `initiation_fractions` takes a `Multi` only.
+- Error messages name the new functions, for example
+  `passive_response needs a nonzero step amp`,
+  `coincidence.coincident_threshold(...)` and `somatic.rheobase_current(...)`
+  for a cell that fires with no input. `calibrated_gna2` says "the cell's
+  params cannot set gNa2" where it said "model_kw cannot set gNa2". A keyword
+  that `resonance`'s scans or `best_frequency` get twice is refused before a
+  pool gets any work, with `best_frequency() got multiple values for keyword
+  argument 'v0'` instead of `dict() got multiple values ...`. The warning
+  about node 3 being the proximal AIS names the first line outside msoaxon, as
+  `UnstableRestWarning` does (#323).
+- Messages a new user can act on (#345). `FiresWithoutInputError` names the
+  cell as code to paste (`somatic.rheobase_current(Multi(v0=-65.0, node=3,
+  membrane={'soma_klt_scale': 0.0})): ...`) and says to add
+  `rebalance_rest=True` to its membrane. An unknown keyword of `Multi`, `Two`,
+  `membrane={...}`, `params={...}`, `msoaxon.run` and the functions that take
+  a cell lists the valid keywords, the closest to the wrong one first; in a
+  scan, the function it runs names the keyword. The error types and their
+  order are as before. A refused `msoaxon-core` is reported once, whichever
+  process.
+- A membrane holds every density that a run uses, capacitance and leak
+  included: `Membrane` has the fields `cap`, `g_kht`, `g_h`, `g_lk`, `v0` and
+  `settings`. `membrane()` never changes the morphology: `mem.morph` is the one
+  you gave. Building several settings takes one `membrane()` call (#322).
+- The arrays of a morphology and a membrane are read-only copies, always
+  float64 or int64, and `labels` is a tuple. Index arrays of any integer type,
+  lists and numpy arrays of labels are taken (#322).
+- `scripts/export_neuroml.py` also exports dendritic cells with `klt_to_leak`,
+  `ih_density_scale`, `dendrite_kht_scale` or `soma_kht_density`, which it
+  refused (#322).
+- The scripts no longer take `--mode`; they run in native mode. No published
+  number changes (#321).
+- The sections "Fast mode" and "Native mode" are now "The Rust right-hand
+  sides" and "The BDF integrator in Rust" ([the Rust engine](docs/rust.md));
+  "Modes of 1.x" says what `exact`, `fast` and `native` were (#324).
+- PYTHON.md's text is now eight pages of the website (`docs/port.md`,
+  `models.md`, `rust.md`, `validation.md`, `literature.md`,
+  `spike-and-resonance.md`, `events.md`, `geometry.md`), moved without a change
+  to any number, table or sentence. PYTHON.md stays as a short page that links
+  each old section and anchor to its new place (#324).
+- The lowest versions msoaxon installs with are now numpy 2.0.0, scipy 1.13.0,
+  matplotlib 3.9.0 and threadpoolctl 3.1.0; `pyproject.toml` named none before.
+  A weekly CI run tests the newest and the lowest versions (#341).
+- The API reference says which names and arguments keep their form until the next
+  major version, and lists the builders `multi.membrane`, `multi.with_axon`,
+  `multi.with_dendrites`, `two.get_params`, `synaptic.PairSource` and
+  `synaptic.Inhibition` (#419).
+- `measure.passive_response` says what `rin_steady` is: the resistance at the
+  end of the 40 ms step, 15% to 20% above the steady value, since the h current
+  takes about a second to settle. The name and the value stay (#412).
+- `UnstableRestWarning` of a `Multi` judges only the channels that the run uses
+  and names them, so a passive cell no longer warns of the full model's rest and
+  a sodium-only one can (#414).
+- The account of the literature was checked against the papers (#420). Two
+  comparisons change: the model shows Myoga et al. 2014's shifts with their sign,
+  at 60% to 70% of the size (the page had their lead and lag swapped), and the
+  pre-pulse table cannot be compared with Franken et al. 2015. No result of the
+  model changes.
+- A release tag must be on `main`. Its files are built without a cache by tools
+  of fixed versions, and hashed before any other program runs (#422).
+
+### Fixed
+
+- A search with a tolerance below the spacing of floats, such as
+  `rel_tol=1e-20`, ends with the closest value there is; it ran for ever. No
+  result of a search that ended moves (#337).
+- Ctrl-C stops a call within about 0.1 s and raises `KeyboardInterrupt`; it
+  waited until the call had ended. In a terminal this also holds for calls with
+  `workers` above 1 (well within 1 s): the tasks still queued end without
+  running. An interrupt of the script alone, such as Jupyter's button, lets the
+  tasks that the workers already have finish. Results are unchanged to the bit
+  (#349).
+- Native mode no longer stops with "Step size is too small" when a voltage far
+  outside anything physiological (about +4.9 V or -5.7 V) meets an overflow in
+  the Jacobian. Runs that finished before are unchanged to the bit (#339).
+- Searches no longer stop a silent run early, which could miss a late spike
+  near an unstable rest (#363, see above). A pair threshold or window of two
+  compartments takes about a quarter more solver steps, a rheobase of 45
+  compartments 13 to 14% more.
+- Calculations in several threads (`executor=ThreadPoolExecutor(...)`): a full
+  cache no longer raises `KeyError`, and `calibrated_gna2` no longer hides other
+  threads' `UnstableRestWarning` or leaves a warning filter behind (#373).
+- The default number of worker processes: on Windows with more than 61 logical
+  CPUs a call with more than 61 tasks no longer fails, and on Linux a cluster
+  job uses only the CPUs it was given (#371).
+- A script without `if __name__ == "__main__":` that uses worker processes ends
+  in one error that names this as the usual cause. The quickstart explains it
+  (#422).
+- `threshold_curve_width` and `spike_sites` read a field of a packed NumPy record
+  array right. They gave a width of -3e231 ms for 3 ms, or missed a spike (#417).
+- A run that does not fit in memory raises `MemoryError`; it ended the Python
+  process (#417).
+- `multi.jac_sparsity` returns a copy: changing it changed later cells (#417).
+- `batch` keeps a result whole under `value` when one of its fields has a name
+  of the row's own, such as `seed`; and editing a list of settings no longer
+  rewrites finished rows (#417).
+- `import msoaxon` also checks the version that the loaded `msoaxon-core` was
+  built as, and says to restart Python after an update (#417).
+- Runs shorter than 1e-9 ms are stepped to their end (#418).
+- `site_fractions` and `initiation_fractions` work for a morphology with fewer
+  than two compartments labelled "node" (#419).
+- `scripts/combine_all.py`: `ModelComparison2` and `Multigraph` name the node
+  that was run (they always said node 3), `TwoCompartment` draws the
+  two-compartment run (it drew the other model), and `--replot` keeps a short
+  pulse. `--replot` puts figures right whose JSON was saved before (#419).
+- A figure's JSON no longer gives the git tag of your own project as msoaxon's
+  version (#422).
+
+### Removed
+
+- Exact mode and fast mode, fast mode's self-check at first use, and
+  `msoaxon.DriftWarning`. For exact mode, use msoaxon 1.x (#321).
+- The 37 old names that 1.x kept with a `DeprecationWarning` (#323): 15 in
+  `coincidence`, 4 in `somatic`, 4 in `measure`, 3 in `initiation` (also at the
+  top of `msoaxon`), 9 in `resonance`, `threshold.binary_search` and
+  `_dispatch.run_model`. Each one's error names its replacement, for example
+  `somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.ap_amplitude
+  (see the migration guide, docs/migration-2.0.md)`; `hasattr` stays false.
+  The migration guide gives each with its new name. A membrane built at
+  another voltage than the run starts from, which `model_kw={"mem": ...}` could
+  hold, has no 2.0 call.
+- `Membrane.key` and `Membrane.morph_key` (use `v0`, `settings` and `morph`),
+  `Morphology.applied`, `multi.Applied` and `multi.warn_if_unknown` (#322).
+- The 2019 MATLAB files (`msoAxon.m`, `TwoCpt.m`, `TwoCptODE.m`,
+  `BinarySearch.m`, `Combine_all.m`, `Constants.m`, `Graphing.m`,
+  `Making_Threshold_graphs.m`, `Spiking.m`, `Synaptic.m`, `fitExp.m`) and their
+  three figures are no longer on `main`. They stay at tag v1.14.0, and the
+  MATLAB comparison takes them from there. The three `.mat` files the tests
+  read are now in `tests/data/matlab/` (#324).
+- `stim=` of `coincident_threshold`, `coincident_threshold_curve`,
+  `coincidence_window`, `axon_spike_height`, `spike_criterion` and
+  `spike_probability`: a `TypeError` that says to use `input_node2` (see
+  above). This alone changes no result, to the bit; the window's own
+  changes are listed above (#323).
+
+### Known faults, not fixed yet
+
+- A pair threshold without a ceiling on a cell that cannot fire, such as
+  `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
+  ceiling=math.inf)`, stops with a solver error instead of returning inf: the
+  search doubles the conductance until the solver gives up, at about
+  8.8e14 nS. With a finite ceiling it returns inf. 1.14.0 does the same.
 
 ## 1.14.0 (21 Dec 2026)
 

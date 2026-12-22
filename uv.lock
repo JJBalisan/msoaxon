@@ -1480,7 +1480,7 @@ wheels = [
 
 [[package]]
 name = "msoaxon"
-version = "2.0.0.dev0"
+version = "2.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
@@ -1542,7 +1542,7 @@ neuroml = [
 
 [[package]]
 name = "msoaxon-core"
-version = "2.0.0.dev0"
+version = "2.0.0rc1"
 source = { directory = "rust" }
 
 [[package]]
