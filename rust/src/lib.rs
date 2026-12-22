@@ -1447,9 +1447,23 @@ fn lowest_crossing(
         .map_err(|e| search_err(py, e))
 }
 
+/// This crate's version as Python's tools write it: Cargo's 2.0.0-rc.1 is
+/// 2.0.0rc1 and 2.0.0-dev.0 is 2.0.0.dev0 (tests/test_version.py).
+fn python_version(cargo: &str) -> String {
+    let (base, pre) = cargo.split_once('-').unwrap_or((cargo, ""));
+    let tail = pre.split('.').map(|part| match part {
+        "alpha" => "a",
+        "beta" => "b",
+        "dev" => ".dev",
+        other => other,
+    });
+    base.to_string() + &tail.collect::<String>()
+}
+
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
 #[pymodule]
 fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
     m.add_class::<MultiRhs>()?;
@@ -1471,4 +1485,22 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
     m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::python_version;
+
+    #[test]
+    fn the_version_is_spelt_as_python_spells_it() {
+        for (cargo, python) in [
+            ("2.0.0", "2.0.0"),
+            ("2.0.0-dev.0", "2.0.0.dev0"),
+            ("2.0.0-rc.1", "2.0.0rc1"),
+            ("2.0.0-rc.2.dev.0", "2.0.0rc2.dev0"),
+            ("2.1.0-beta.3", "2.1.0b3"),
+        ] {
+            assert_eq!(python_version(cargo), python);
+        }
+    }
 }
