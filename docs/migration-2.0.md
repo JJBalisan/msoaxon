@@ -213,6 +213,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
 | `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
 | `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j |
+| `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on the impedance is within 2% of the 10-cycle value |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
 | `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), rate)` |
