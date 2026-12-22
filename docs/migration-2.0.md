@@ -77,6 +77,10 @@ own copy of its settings: a list or array among `params` or `membrane` (such as
 `ih_tau_fit`) becomes a tuple, and a dict, a set, a
 masked value or an object of your own class there is a `ValueError`.
 
+A function that takes a cell takes all else by keyword now, but for the one or
+two arguments that every call needs (a delay, a frequency, a current): each table
+shows which.
+
 | 1.x | 2.0 |
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
@@ -146,7 +150,8 @@ too, and the error for them says so:
 - `multi.axial_current`, `multi.external_current`, `multi.bilateral_current`,
   `multi.events_current` and `two.event_currents`: nothing replaces them. The
   compiled package `msoaxon-core` computes these currents inside a run;
-- `multi.Applied` and `multi.warn_if_unknown`: see "Membranes".
+- `multi.Applied` and `multi.warn_if_unknown`, and the fields `key` and
+  `morph_key` of a membrane and `applied` of a morphology: see "Membranes".
 
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
