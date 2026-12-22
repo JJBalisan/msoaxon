@@ -46,8 +46,9 @@ from msoaxon import Multi, Two, _checks, coincidence, models, somatic, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
-# (relative, absolute) tolerance by quantity, native against the published
-# value: P3 (rust-port.md, section 3) and P9 (rust-port-decisions.md, N3a)
+# (relative, absolute) tolerance by quantity, today's value against the
+# published value: P3 (rust-port.md, section 3) and P9
+# (rust-port-decisions.md, N3a)
 TOLERANCES = {
     "count": (0.0, 0.0),  # trials and spikes at fixed seeds, and shares of them
     "threshold": (2e-4, 0.0),  # nS and pA

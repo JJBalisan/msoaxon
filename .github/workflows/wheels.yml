@@ -131,8 +131,8 @@ jobs:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
           SCRIPT: |
-            from msoaxon import Multi, _fast, coincidence
-            assert _fast.available(), "msoaxon_core did not import"
+            # msoaxon does not import without msoaxon_core (#321)
+            from msoaxon import Multi, coincidence
             g = coincidence.coincident_threshold(Multi(), 0.1)
             assert abs(g - 49.43) < 0.01, g
             print(f"threshold(delay 0.1) {g}")

@@ -20,7 +20,6 @@ import pytest
 
 import msoaxon
 from msoaxon import (
-    _fast,
     _solve,
     coincidence,
     models,
@@ -28,10 +27,6 @@ from msoaxon import (
     somatic,
     synaptic,
     threshold,
-)
-
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
 )
 
 # steps short enough that each call below takes seconds

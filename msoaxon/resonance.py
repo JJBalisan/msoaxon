@@ -49,7 +49,9 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _keywords,
     _parallel,
+    _removed,
     models,
     synaptic,
 )
@@ -181,6 +183,7 @@ def impedance_times(
     return _times(f, settle, cycles)
 
 
+@_keywords.checked
 def soma_impedance(
     cell: models.Cell,
     f: float,
@@ -255,6 +258,7 @@ def soma_impedance(
     )
 
 
+@_keywords.checked
 def sine_threshold_current(
     cell: models.Cell,
     f: float,
@@ -398,6 +402,7 @@ def epsg_train_events(
     return _train(rate, dur, input_node)
 
 
+@_keywords.checked
 def epsg_train_threshold_conductance(
     cell: models.Cell,
     rate: float,
@@ -496,6 +501,7 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 
 
+@_keywords.checked
 def best_frequency(
     fn: Callable[..., float | complex],
     cell: models.Cell,
@@ -677,16 +683,45 @@ def _scan_on(
     if freqs is None:
         freqs = kw.pop(grid, _GRIDS[fn])
     workers, executor, n_fine = options
-    return best_frequency(
-        fn,
-        on,
-        freqs,
-        maximum=maximum,
-        kw=kw,
-        workers=workers,
-        executor=executor,
-        key=key,
-        n_fine=n_fine,
+    try:
+        return best_frequency(
+            fn,
+            on,
+            freqs,
+            maximum=maximum,
+            kw=kw,
+            workers=workers,
+            executor=executor,
+            key=key,
+            n_fine=n_fine,
+        )
+    except TypeError as error:
+        better = _scan_refusal(error, fn, name, kw)
+        if better is None:
+            raise
+        raise better from None
+
+
+def _scan_refusal(
+    error: TypeError, fn: Callable[..., Any], name: str, kw: dict[str, Any]
+) -> TypeError | None:
+    """The scan's own message for a keyword of its ** that fn refused.
+
+    Only fn's refusal of a keyword that the scan was given, as fn's
+    _keywords.checked words it (a refusal by fn's own call, in a worker
+    too): the scan's keywords then come first, and those it hands on after.
+    None for any other error, which stays as it was.
+    """
+    found = _keywords.refused_by(error, fn)
+    if found is None or found not in kw:
+        return None
+    own = _keywords.keywords(globals()[name])
+    # not fn's cell and frequency or rate, which the scan sets
+    skip = {*own, "f", "rate"}
+    handed = [k for k in _keywords.keywords(fn) if k not in skip]
+    valid = _keywords.describe(found, [*own, *handed])
+    return TypeError(
+        f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
 
 
@@ -703,6 +738,7 @@ _GRIDS: dict[Callable[..., Any], tuple[float, ...]] = {
 }
 
 
+@_keywords.checked
 def subthreshold_resonance_scan(
     cell: models.Cell,
     *,
@@ -767,6 +803,7 @@ def subthreshold_resonance_scan(
     )
 
 
+@_keywords.checked
 def spike_resonance_scan(
     cell: models.Cell,
     *,
@@ -812,6 +849,7 @@ def spike_resonance_scan(
     )
 
 
+@_keywords.checked
 def epsg_resonance_scan(
     cell: models.Cell,
     *,
@@ -856,3 +894,6 @@ def epsg_resonance_scan(
             _given(kw, max_step=max_step),
         )
     )
+
+
+__getattr__ = _removed.hook(__name__)

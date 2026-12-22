@@ -14,6 +14,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _parallel,
+    _removed,
     models,
     spiking,
     synaptic,
@@ -261,3 +262,6 @@ def halving_threshold(
     )
     results = [finish(v) for v in results]
     return results[:n_points], results[n_points:]
+
+
+__getattr__ = _removed.hook(__name__)

@@ -8,7 +8,6 @@ import msoaxon
 from msoaxon import (
     _bisect,
     _dispatch,
-    _fast,
     measure,
     models,
     multi,
@@ -437,7 +436,6 @@ TRAINS = {
 }
 
 
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 @pytest.mark.parametrize(
     "f", [420.0, pytest.param(425.0, marks=pytest.mark.slow), 430.0]
 )
@@ -455,7 +453,6 @@ def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
     """rel_tol=1e-4 gave 82.99 nS, the default 82.53, guess=82.33 that."""
     for kw in ({"rel_tol": 1e-4}, {"guess": 82.33}, {"rel_tol": 1e-2}):
@@ -464,7 +461,6 @@ def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
     """It gave 83.284 nS, which fires, but 0.04% above it the cell is silent."""
     th = R.epsg_train_threshold_conductance(
@@ -495,7 +491,6 @@ def test_the_reference_has_the_same_ranges_of_a_train():
     assert fires(narrow) and not fires(silent)
 
 
-@pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 @pytest.mark.parametrize(
     ("model", "threshold", "f"),
     [

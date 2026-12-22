@@ -27,6 +27,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
+    _removed,
     coincidence,
     models,
     synaptic,
@@ -498,3 +499,6 @@ def ap_amplitude(
         v_inflection=v_inf,
     )
     return done(result)
+
+
+__getattr__ = _removed.hook(__name__)

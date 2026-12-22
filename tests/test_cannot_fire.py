@@ -11,18 +11,13 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _fast, constants, somatic
-
-native = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
+from msoaxon import constants, somatic
 
 
 def step(cell, amp):
     return msoaxon.run(cell, "step", 5.0, 55.0, amp, 60.0)
 
 
-@native
 @pytest.mark.parametrize(
     "cell",
     [
@@ -39,7 +34,6 @@ def test_a_cell_that_cannot_fire_has_no_rheobase(cell):
     assert somatic.rheobase_current(cell) == np.inf
 
 
-@native
 @pytest.mark.parametrize(
     ("cell", "held"),
     [
@@ -70,7 +64,6 @@ def test_a_voltage_held_where_a_time_constant_overflows(cell, held):
         )
 
 
-@native
 def test_a_two_gate_h_current_where_its_time_constant_overflows():
     # tau = 1e5 / exp(-V / 6.5) is infinite from 4630 mV on: the gate stands
     # still, and its derivative was NaN

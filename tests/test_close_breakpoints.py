@@ -13,11 +13,7 @@ import pytest
 import test_golden
 
 import msoaxon
-from msoaxon import _fast, coincidence, synaptic
-
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
+from msoaxon import coincidence, synaptic
 
 T_END = 12.0
 AXON = {msoaxon.Multi(): 2, msoaxon.Two(): 1}  # node 3's column

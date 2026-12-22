@@ -27,7 +27,6 @@ import msoaxon
 from msoaxon import (
     Multi,
     Two,
-    _deprecate,
     _dispatch,
     _fast,
     coincidence as co,
@@ -297,11 +296,7 @@ def resolve(name):
 
 
 # not the spies; a removed old name's body under its own name
-OLD = {name: resolve(name) for name in _deprecate.RENAMED} | {
-    row.old: resolve(row.old)
-    for row in TABLE.values()
-    if row.old not in _deprecate.RENAMED
-}
+OLD = {row.old: resolve(row.old) for row in TABLE.values()}
 
 
 def parameters(fn):
@@ -555,8 +550,6 @@ def test_none_comes_back_as_none(name, spied):
 @pytest.mark.parametrize("name", TABLE)
 def test_signature(name):
     row, new = TABLE[name], resolve(name)
-    if row.old in _deprecate.RENAMED:
-        assert _deprecate.RENAMED[row.old] == name
     named, stars, _ = row.params.partition("**")
     assert spelled(new) == named + stars
     old = {k: p.default for k, p in parameters(OLD[row.old]).items()}
@@ -575,9 +568,8 @@ def test_every_new_name_has_a_row():
         if inspect.isfunction(f) and f.__module__ == m.__name__
         if not k.startswith("_")
     }
-    renamed = set(_deprecate.RENAMED.values())
     assert public >= OWN
-    assert public - set(OLD) - HELPERS - OWN | renamed == set(TABLE)
+    assert public - set(OLD) - HELPERS - OWN == set(TABLE)
     # the package's own: batch has its test in test_batch.py
     kept = {"map_tasks", "mso_axon", "process_pool", "two_cpt"}
     top = {

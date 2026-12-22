@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _deprecate, _solve, constants as C, synaptic
+from msoaxon import _checks, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -321,7 +321,7 @@ def _outside() -> tuple[int, types.FrameType]:
     stacklevel counts there.
     """
     level, frame = 0, sys._getframe()
-    while frame.f_back is not None and _deprecate.internal(
+    while frame.f_back is not None and _checks.internal(
         frame.f_globals.get("__name__", "")
     ):
         level, frame = level + 1, frame.f_back

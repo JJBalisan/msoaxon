@@ -7,7 +7,15 @@ from typing import NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _dispatch, _keywords, models, synaptic
+from msoaxon import (
+    _bisect,
+    _checks,
+    _dispatch,
+    _keywords,
+    _removed,
+    models,
+    synaptic,
+)
 
 
 class SomaGrid(NamedTuple):
@@ -336,3 +344,6 @@ def train_resistance(
         change=rin_train / rin_rest - 1,
         depolarisation=float(np.mean(v_train - v_rest)),
     )
+
+
+__getattr__ = _removed.hook(__name__)

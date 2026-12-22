@@ -109,12 +109,12 @@ jobs:
           SCRIPT: |
             import sys
 
+            # msoaxon does not import without msoaxon_core (#321)
             import msoaxon
-            from msoaxon import _fast, coincidence
+            from msoaxon import coincidence
 
 
             def main():
-                assert _fast.available(), "msoaxon_core did not import"
                 # one threshold search, as test.yml's pytest
                 cell = msoaxon.Multi()
                 th = coincidence.coincident_threshold(cell, 0.1)

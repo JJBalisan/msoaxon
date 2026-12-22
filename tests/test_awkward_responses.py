@@ -17,6 +17,7 @@ import math
 import pkgutil
 import re
 
+import msoaxon_core as ext
 import numpy as np
 import pytest
 
@@ -25,7 +26,6 @@ from msoaxon import (
     Event,
     Multi,
     Two,
-    _deprecate,
     _dispatch,
     coincidence as C,
     resonance as Q,
@@ -35,7 +35,6 @@ from msoaxon import (
     threshold,
 )
 
-ext = pytest.importorskip("msoaxon_core")
 LEVEL = 10.0  # mV, the default criterion
 CELL = Two()
 TINY = 1e-300  # a tolerance far below the spacing of floats (#337)
@@ -478,7 +477,7 @@ def test_the_halving_search_against_whole_runs(max_i, zoom):
 
 
 def public_searches():
-    """Every public function of a new name that takes a search's tolerance.
+    """Every public function that takes a search's tolerance.
 
     The scans pass theirs on, so only their docstrings name it.
     """
@@ -488,8 +487,6 @@ def public_searches():
         module = importlib.import_module(f"msoaxon.{info.name}")
         for name, fn in inspect.getmembers(module, inspect.isfunction):
             if fn.__module__ != module.__name__ or name.startswith("_"):
-                continue
-            if f"{info.name}.{name}" in _deprecate.RENAMED:  # deprecated
                 continue
             words = {*inspect.signature(fn).parameters}
             words |= set(re.findall(r"\w+", fn.__doc__ or ""))

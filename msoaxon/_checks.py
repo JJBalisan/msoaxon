@@ -17,6 +17,11 @@ def scalar(value: Any) -> Any:
     return value
 
 
+def internal(module: str) -> bool:
+    """Returns whether a module name is msoaxon's own."""
+    return module == "msoaxon" or module.startswith("msoaxon.")
+
+
 def check_whole_run(
     fn: str, kw: Mapping[str, Any], t: np.ndarray, t_end: float
 ) -> None:

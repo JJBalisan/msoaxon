@@ -49,7 +49,16 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from msoaxon import _checks, _common, _fast, _keywords, models, multi, synaptic
+from msoaxon import (
+    _checks,
+    _common,
+    _fast,
+    _keywords,
+    _removed,
+    models,
+    multi,
+    synaptic,
+)
 
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
@@ -310,3 +319,6 @@ def initiation_fractions(
     )
     _checks.check_whole_run("initiation_fractions", kw, t, t_end)
     return site_fractions(spike_sites(t, x, morph), morph)
+
+
+__getattr__ = _removed.hook(__name__)

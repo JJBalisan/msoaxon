@@ -6,7 +6,7 @@
 Parts: results (traces, rest, thresholds, rheobase, Synaptic), accuracy
 (against a much tighter tolerance) and speed (one round; also one core against
 all cores and a fresh process's start-up). Inputs are cases.json, shared with
-compare_msoaxon.m. New API names and native mode only; one JSON file per
+compare_msoaxon.m. New API names and the Rust integrator only; one JSON file per
 part, so a part that fails loses nothing else. Three cells are run: multi,
 two (as shipped) and two_compat, the 2-CPT cell with TwoCpt.m's own gKHT and
 solver tolerance,
@@ -37,7 +37,7 @@ from msoaxon import coincidence, synaptic, threshold
 warnings.filterwarnings("ignore", message=".*Rust.*")  # the drift note
 # Only public names are used. The workflow sets MSOAXON_MODE=native (a version
 # without modes ignores it); check_run_clean stops if that run warns of
-# anything but the drift note of native mode.
+# anything but 1.x's drift note.
 CASES = json.loads((pathlib.Path(__file__).parent / "cases.json").read_text())
 T_END, V0, FACTOR = CASES["t_end"], CASES["v0"], CASES["factor"]
 DELAYS = [(i - 1) / 25 for i in range(1, CASES["sweep_big"] + 1)]
@@ -95,7 +95,7 @@ def trace(
 
 
 def check_run_clean() -> None:
-    """Stops if a run warns of anything but native mode's drift note.
+    """Stops if a run warns of anything but 1.x's drift note.
 
     In a process of its own, so that this process is not warmed up before the
     speed part, which warms both models alike.
@@ -112,7 +112,7 @@ def check_run_clean() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     ).stdout.strip()
     if out:
-        sys.exit(f"the check run warned (is native mode available?): {out}")
+        sys.exit(f"the check run warned (is msoaxon-core installed?): {out}")
 
 
 def timed(fn: Any, reps: int) -> tuple[list[float], Any]:

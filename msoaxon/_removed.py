@@ -1,0 +1,120 @@
+"""The names msoaxon 2.0.0 removed, each with what replaces it (#323).
+
+1.x kept them for one release with a DeprecationWarning. Each module that
+had one hands an unknown attribute to `attribute`, which names the
+replacement: `somatic.spike_amplitude was removed in msoaxon 2.0; use
+somatic.ap_amplitude (see ...)`, as an AttributeError (so hasattr stays
+False) or, for `from msoaxon.somatic import spike_amplitude`, an ImportError
+with the same text. Any other name gets Python's own message. Not public:
+the reference lists none of these (docs/_ext/public_api.py).
+"""
+
+import dis
+import sys
+from collections.abc import Callable
+from typing import NoReturn
+
+# where the old names and their new calls are listed
+GUIDE = "the migration guide, docs/migration-2.0.md"
+
+# old name, as "module.name" -> its new name, as a user calls it
+REMOVED: dict[str, str] = {
+    "_dispatch.run_model": "msoaxon.run",
+    "resonance.sample_times": "resonance.impedance_times",
+    "resonance.impedance": "resonance.soma_impedance",
+    "resonance.sine_threshold": "resonance.sine_threshold_current",
+    "resonance.epsg_train": "resonance.epsg_train_events",
+    "resonance.epsg_train_threshold": (
+        "resonance.epsg_train_threshold_conductance"
+    ),
+    "resonance.scan": "resonance.best_frequency",
+    "resonance.subthreshold": "resonance.subthreshold_resonance_scan",
+    "resonance.spike_resonance": "resonance.spike_resonance_scan",
+    "resonance.epsg_resonance": "resonance.epsg_resonance_scan",
+    "threshold.binary_search": "threshold.halving_threshold",
+    "somatic.fires": "somatic.step_fires",
+    "somatic.response": "somatic.step_response",
+    "somatic.rheobase": "somatic.rheobase_current",
+    "somatic.spike_amplitude": "somatic.ap_amplitude",
+    "measure.passive_step": "measure.passive_response",
+    "measure.soma_on_grid": "measure.soma_voltage",
+    "measure.curve_summary": "measure.tuning_summary",
+    "measure.train_rin": "measure.train_resistance",
+    "initiation.find_spikes": "initiation.spike_sites",
+    "initiation.group_fractions": "initiation.site_fractions",
+    "initiation.sustained_input": "initiation.initiation_fractions",
+    "coincidence.threshold": "coincidence.coincident_threshold",
+    "coincidence.calibrate_gna2": "coincidence.calibrated_gna2",
+    "coincidence.threshold_curve": "coincidence.coincident_threshold_curve",
+    "coincidence.half_width": "coincidence.threshold_curve_width",
+    "coincidence.window": "coincidence.coincidence_window",
+    "coincidence.best_delay": "coincidence.lowest_threshold",
+    "coincidence.window_edges": "coincidence.coincidence_window_edges",
+    "coincidence.trial_spikes": "coincidence.spiking_trials",
+    "coincidence.probability_trials": "coincidence.spike_probability",
+    "coincidence.spike_height": "coincidence.axon_spike_height",
+    "coincidence.resolve_criterion": "coincidence.spike_criterion",
+    "coincidence.bilateral_probability": (
+        "coincidence.bilateral_spike_probability"
+    ),
+    "coincidence.fibre_window_trials": "coincidence.fibre_window",
+    "coincidence.itd_sweep": "coincidence.itd_tuning",
+    "coincidence.prepulse_thresholds": (
+        "coincidence.prepulse_coincident_thresholds"
+    ),
+}
+
+# 1.x exported these from msoaxon itself too
+PACKAGE = {
+    "find_spikes": "initiation.find_spikes",
+    "group_fractions": "initiation.group_fractions",
+    "sustained_input": "initiation.sustained_input",
+}
+
+_IMPORT_FROM = dis.opmap["IMPORT_FROM"]
+
+
+def message(old: str) -> str:
+    """The error's text for an old name of REMOVED."""
+    return f"{old} was removed in msoaxon 2.0; use {REMOVED[old]} (see {GUIDE})"
+
+
+def attribute(module: str, name: str) -> NoReturn:
+    """Raises for a name `module` (msoaxon.x) lacks, as a module __getattr__.
+
+    Args:
+        module: The module's __name__.
+        name: The attribute asked for.
+
+    Raises:
+        AttributeError: Naming the replacement of a removed name, or
+            Python's own text for any other name.
+        ImportError: The same text for a removed name, when the caller is a
+            `from module import name` (Python would replace an
+            AttributeError there with its own text).
+    """
+    short = module.removeprefix("msoaxon.").removeprefix("msoaxon")
+    old = f"{short}.{name}" if short else PACKAGE.get(name, "")
+    if old not in REMOVED:
+        raise AttributeError(f"module {module!r} has no attribute {name!r}")
+    text = message(old)
+    if not short:
+        text = f"msoaxon.{name}" + text.removeprefix(old)
+    caller = sys._getframe(2)  # the line that asked, past __getattr__
+    if caller.f_code.co_code[caller.f_lasti] == _IMPORT_FROM:
+        raise ImportError(text, name=module)
+    raise AttributeError(text)
+
+
+def hook(module: str) -> Callable[[str], NoReturn]:
+    """Returns the __getattr__ of `module` (msoaxon.x), which calls attribute.
+
+    Made here, so that the module needs no import of its own for it, and
+    `from msoaxon.x import *` gives the names it gave before.
+    """
+
+    def getattr_hook(name: str) -> NoReturn:
+        """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""
+        attribute(module, name)
+
+    return getattr_hook

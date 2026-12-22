@@ -17,6 +17,7 @@ from msoaxon import (
     _checks,
     _common,
     _keywords,
+    _removed,
     _solve,
     models,
     multi,
@@ -788,3 +789,6 @@ def named(
             "your own)"
         )
     return f"{function}({config}){note}: {error}"
+
+
+__getattr__ = _removed.hook(__name__)

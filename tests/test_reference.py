@@ -58,9 +58,6 @@ TRACE = test_parity.TOLERANCES["P1"]  # mV
 THRESHOLD = test_parity.TOLERANCES["P3a"]["rtol"]
 CROSSING_MS = 1e-4  # when a spike begins or ends; JJ, 17 Dec 2026
 
-NEEDS_EXT = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
 SAME_LIBM = pytest.mark.skipif(
     sys.platform == "linux"
     and platform.machine() == "x86_64"
@@ -135,7 +132,6 @@ def apart(got, want):
 # --- what has to be identical ------------------------------------------------
 
 
-@NEEDS_EXT
 @SAME_LIBM
 def test_rates_are_identical():
     here = {k: rates(c.rhs(), c) for k, c in CASES.items()}
@@ -198,7 +194,6 @@ STABILITY = ("default", "everything", "unstable", "node 5", "-60 mV", "m", "gm")
 STABILITY += ("khurana 2011 h", "ko 2016 h", "two h gates, kht and m")
 
 
-@NEEDS_EXT
 @SAME_LIBM
 @pytest.mark.parametrize("kind", ["the crate's rates", "the package's own"])
 def test_leading_eigenvalues_are_identical(kind):
@@ -272,14 +267,12 @@ def compare(case, got, want):
         assert [f.compartment for f in found] == [c for c, _ in sites]
 
 
-@NEEDS_EXT
 @pytest.mark.parametrize("name", CASES)
 def test_native_runs_match(name):
     case = CASES[name]
     compare(case, package_run(case), case.reference())
 
 
-@NEEDS_EXT
 @pytest.mark.parametrize("name", ["multi/solver", "two/solver"])
 def test_the_crates_solver_gets_both_tolerances(name, monkeypatch):
     # the trace hardly shows them, so: what the package hands over, and that
@@ -343,7 +336,6 @@ def same_sites(t, x, morph):
     return len(sites)
 
 
-@NEEDS_EXT
 def test_spike_sites_are_identical_on_one_trace():
     count = 0
     for case in CASES.values():
@@ -408,7 +400,6 @@ def test_the_last_rise_half_as_steep_is_the_upstroke(share, at):
     assert (site, time) == (3, pytest.approx(at, abs=1e-3))
 
 
-@NEEDS_EXT
 @pytest.mark.parametrize(
     "name",
     [
@@ -792,7 +783,6 @@ def test_a_fault_is_seen(file, right, wrong, monkeypatch):
     assert far({k: rates(c.rhs(), c) for k, c in CASES.items()}, other())
 
 
-@NEEDS_EXT
 def test_every_number_the_crate_is_given_matters(monkeypatch):
     # each constant of the gates, off by 1e-6, has to show in the rates
     right, gating = package_rates(), _fast._gating
@@ -816,7 +806,6 @@ def test_every_number_the_crate_is_given_matters(monkeypatch):
     assert unseen == ["kht_power"]
 
 
-@NEEDS_EXT
 @pytest.mark.parametrize(
     "build,names",
     [

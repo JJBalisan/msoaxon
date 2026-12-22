@@ -10,6 +10,7 @@ import subprocess
 import sys
 import warnings
 
+import msoaxon_core
 import numpy as np
 import pytest
 
@@ -566,7 +567,7 @@ def rust_or_skip(python):
     """The extension's search of that name, for python=False."""
     if python:
         return _bisect.lowest_crossing
-    return pytest.importorskip("msoaxon_core").lowest_crossing
+    return msoaxon_core.lowest_crossing
 
 
 class Flat(Ranges):
@@ -612,7 +613,7 @@ def test_a_wide_range_just_below_a_silent_ceiling_is_found():
 @pytest.mark.parametrize("rust", [False, True])
 def test_a_tolerance_below_the_spacing_of_floats_ends(rust):
     """The middle of the bracket was one of its ends, for ever."""
-    search = pytest.importorskip("msoaxon_core") if rust else _bisect
+    search = msoaxon_core if rust else _bisect
     runs = []
 
     def respond(x):
@@ -671,7 +672,7 @@ def test_public_searches_end_at_any_tolerance(call):
 )
 def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     """What the scan below a silent ceiling adds where nothing spikes."""
-    search = pytest.importorskip("msoaxon_core") if rust else _bisect
+    search = msoaxon_core if rust else _bisect
     runs = []
 
     def respond(x):
@@ -690,7 +691,7 @@ SEARCHES = ["smallest_crossing", "lowest_crossing"]
 
 
 def module(rust):
-    return pytest.importorskip("msoaxon_core") if rust else _bisect
+    return msoaxon_core if rust else _bisect
 
 
 @pytest.mark.parametrize("rust", [False, True])

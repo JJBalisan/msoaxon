@@ -26,10 +26,6 @@ from msoaxon import (
     two,
 )
 
-needs_ext = pytest.mark.skipif(
-    not _fast.available(), reason="needs the msoaxon-core extension"
-)
-
 H = ("BAUMANN_2013_VENTRAL_H", "KHURANA_2012_H", "KO_2016_H")
 PRESETS = (*H, "NABEL_2019_KHT")
 V = np.array([-110.0, -80.0, -68.0, -58.0, -30.0])
@@ -308,7 +304,6 @@ def test_two_preset_holds_rest(name):
     assert np.abs(d).max() < 1e-9
 
 
-@needs_ext
 @pytest.mark.parametrize("name", PRESETS)
 def test_the_rates_are_the_references(name):
     rng = np.random.default_rng(246)
@@ -341,7 +336,6 @@ def test_the_rates_are_the_references(name):
         )
 
 
-@needs_ext
 @pytest.mark.parametrize("name", PRESETS)
 @pytest.mark.parametrize("model", [multi, two])
 def test_a_run_matches_the_reference(model, name):

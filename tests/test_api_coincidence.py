@@ -2,7 +2,7 @@
 
 Each must return exactly what its body returns on the old functions'
 arguments, as a models._Resolved: the old names, gone in 2.0.0 (#323), were
-that body, and test_deprecated's GONE says what replaced them.
+that body, and msoaxon._removed.REMOVED says what replaced them.
 """
 
 import numpy as np

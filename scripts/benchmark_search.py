@@ -12,7 +12,7 @@ methods that don't. --check makes every spikes() call run with and without the
 settled stop, which is off by default (#363), and counts the decisions that
 differ (0 for these searches); response()
 calls, which the EPSG-pair searches use, are compared on the spiked flag only.
-In native mode the EPSG-pair searches run whole in Rust (_dispatch.search), so
+The EPSG-pair searches run whole in Rust (_dispatch.search), so
 their runs and simulated time are not counted; --check searches from Python.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m

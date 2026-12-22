@@ -12,10 +12,6 @@ from scipy import interpolate
 
 from msoaxon import Two, _dispatch, _fast, models, somatic
 
-pytestmark = pytest.mark.skipif(
-    not _fast.available(), reason="needs the fast extra (msoaxon_core)"
-)
-
 
 def same(x, y, at, nus=(0, 1, 2, 3), rtol3=1e-12):
     """Holds the port to scipy at `at`, per derivative, to rel 1e-12 of
