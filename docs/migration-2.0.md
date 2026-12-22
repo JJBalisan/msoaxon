@@ -79,10 +79,10 @@ two-compartment one. `node` is where the spike is detected.
 ## Run options
 
 `max_step` (the solver's largest step, in ms) and `stop_on_spike` (end the run
-as soon as the axon, at the cell's `node`, is this many mV above the soma) were
-keys of `model_kw`. Now they are keywords of the functions that take them.
-Leaving one out, or giving `None`, means the function's own default, as leaving
-the key out did.
+as soon as the axon compartment, `node` for `Multi`, the second compartment for
+`Two`, rises this many mV above the soma) were keys of `model_kw`. Now they are
+keywords of the functions that take them. Leaving one out, or giving `None`,
+means the function's own default, as leaving the key out did.
 
 | Function | `max_step=` | `stop_on_spike=` |
 |---|---|---|
