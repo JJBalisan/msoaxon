@@ -48,8 +48,10 @@ def soma_voltage(
 
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
-            is before t0, t is empty or falls anywhere, or x is not one
-            row per time.
+            is before t0, t is empty or falls anywhere, x is not one
+            row per time, or the grid has a time before the run's first
+            or after its last (a run that stopped on a spike ends there:
+            np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
@@ -58,6 +60,12 @@ def soma_voltage(
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     _checks.check_run(t, x)
     g = np.arange(t0, t1, dt)
+    g = g[g < t1]  # arange's length can round up to include t1
+    if len(g) and (g[0] < t[0] or g[-1] > t[-1]):
+        raise ValueError(
+            f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
+            f"has {t[0]!r} to {t[-1]!r} ms"
+        )
     return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
 
 
