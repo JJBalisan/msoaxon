@@ -60,7 +60,8 @@ class Multi:
         V, *gates = x.reshape(-1, self.n)
         total, m_type = self.currents(V, gates)
         total = total + mem.g_lk * (V - mem.vlk) + m_type
-        total = total + self.stimulus.density(t, V, morph.sa)
+        for part in self.stimulus.densities(t, V, morph.sa):
+            total = total + part
         flow = morph.g_ax * (V[morph.parent] - V[morph.child])  # [mA]
         axial = np.zeros(self.n)
         np.subtract.at(axial, morph.parent, flow)

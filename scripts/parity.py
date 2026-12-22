@@ -5,8 +5,9 @@
 This makes P1 again, whose reference is the model in tests/reference with
 scipy's solver (#321), and keeps the rest of --out. P2 to P4 are searches of
 the package in msoaxon 1.x's exact mode (docs/design/rust-port.md, section 3),
-so nothing can make them again: they stay as committed. The P1 now committed
-came from exact mode as well; tests/test_golden.py holds the reference to it.
+so nothing can make them again: they stay as committed. tests/test_golden.py
+holds the reference to the committed P1, which the workflow made with numpy and
+OpenBLAS held to settings that give the same bits on any x86-64 runner.
 The fixtures are generated only by the "parity fixtures"
 workflow_dispatch job (.github/workflows/parity-fixtures.yml) on ubuntu-24.04
 with Python 3.13 and the uv.lock set, then committed from its artifact (Q4).
@@ -35,6 +36,9 @@ P2 here covers only the values of benchmark_search.py's 20 searches (rel
 2e-4). Its other half, "0 flipped spike decisions", stays with
 `uv run python scripts/benchmark_search.py --check`, which this harness
 does not run.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

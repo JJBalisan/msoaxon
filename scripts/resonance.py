@@ -9,6 +9,9 @@ KLT dependent. This measures the same three in the 45-compartment model, with
 KLT replaced by a leak (multi.membrane's klt_to_leak) and in the two-compartment
 model, with and without the same replacement (two_cpt's klt_to_leak). See
 msoaxon/resonance.py for the protocols and how they differ from the paper's.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse

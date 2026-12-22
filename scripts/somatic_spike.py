@@ -5,6 +5,9 @@
 100 ms somatic steps at multiples of rheobase; amplitude from the inflection
 point. Includes the dendrotoxin control: KLT removed at soma and AIS, with rest
 rebalanced so the cell doesn't fire spontaneously.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
