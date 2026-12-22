@@ -1448,8 +1448,9 @@ def membrane(
             msoAxon.m's, at 35 C, so 35 changes nothing, bit for bit.
             The leak and the synaptic kinetics take no Q10.
         q10: The Q10 of every rate (default 3, the value constants.py
-            already uses; Rothman & Manis 2003's). No MSO Q10 has been
-            measured, so it is an assumption, not data.
+            already uses; Rothman & Manis 2003's). One Q10 for every
+            channel is an assumption: the one MSO measurement is Mathews
+            et al 2010's 3.3, for KLT activation alone.
         q10_conductance: The Q10 of the voltage-gated densities (default
             2, Rothman & Manis 2003's suggestion for scaling their
             conductances; also an assumption).

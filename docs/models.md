@@ -107,7 +107,7 @@ to this model; the two-compartment model reads them (below).
 | `ih_axon_curve` | None | The h activation midpoint and slope factor [mV] in the axon, in place of `ih_vhalf` and `ih_slope` (#246; `KO_2016_H` sets -64.4, 10.0). Compartments 2 to 45, of which only the AIS's two have h; the soma and the dendrites keep theirs |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
 | `dendrite_kht_scale` | 0.0 | Dendritic g_KHT as a multiple of 0.1 nS/µm², the default soma's, whatever `soma_kht_density` is (`with_dendrites` only); Nabel et al. 2019 suggests about 0.054 |
-| `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003), no MSO Q10 has been measured |
+| `temperature`, `q10`, `q10_conductance` | 35 °C, 3, 2 | Every τ divided by q10^((T - 35)/10), every voltage-gated density multiplied by q10_conductance^((T - 35)/10); both Q10s are assumptions (Rothman & Manis 2003): one rate Q10 for every channel and one for every density. The one MSO measurement is channel-specific: Mathews et al. 2010 measured a Q10 of 3.3 for KLT activation in MSO patches |
 | `soma_m_density`, `ais_m_density`, `node_m_density` | 0 nS/µm² | M-type K density; any > 0 adds the gate u as an eighth state block (#85) |
 | `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
 | `morph` | `LUMPED` | The geometry: `with_dendrites`, or the axon builder under "Axon geometry" |

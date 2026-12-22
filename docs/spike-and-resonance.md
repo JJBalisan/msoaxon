@@ -220,8 +220,9 @@ than the spike.
     by Manis & Campagnola 2018, who add that no data directly support them;
     applying the second to every voltage-gated density is this repo's reading.
     35 °C is `msoAxon.m`'s, so it changes no bit whatever the Q10s. The leak and
-    the synaptic kinetics take no Q10. No MSO Q10 has been measured, so both are
-    assumptions, not data. Slower conduction also takes spike-site search past
+    the synaptic kinetics take no Q10. One rate Q10 for every channel and one for
+    every density are assumptions, not data: the one MSO measurement is
+    Mathews et al. 2010's Q10 of 3.3 for KLT activation, a single channel. Slower conduction also takes spike-site search past
     `initiation.py`'s `LEAD`, tuned to the default 0.35-0.4 ms: below about 30 °C
     the reported sites are wrong unless `lead` is raised to match.
 
