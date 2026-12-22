@@ -4,12 +4,12 @@ python ctrl_c_pool_child.py HOW KIND METHOD DIR
 
 HOW is how the interrupt comes: "main" (_thread.interrupt_main: the script
 alone, its workers see nothing), "console" (Windows: a real Ctrl-C to this
-process's console, which reaches the workers too) or "group" (POSIX: SIGINT
-to the process group, as a terminal sends it). KIND is the call: map_tasks
-or batch, on a pool they make, or slow_result: map_tasks whose tasks end at
-once and whose results take TASK seconds to send. METHOD is a multiprocessing
-start method or "default". Each task notes its start and its end as files in DIR. Prints one
-JSON line.
+process's console, which reaches the workers too) or "group" (POSIX: SIGINT to
+the process group, as a terminal sends it). KIND is the call: map_tasks or
+batch, on a pool they make, or slow_result: map_tasks whose tasks end at once
+and whose results take TASK seconds to send. METHOD is a multiprocessing start
+method or "default". Each task notes its start and its end as files in DIR.
+Prints one JSON line.
 """
 
 import _thread
