@@ -77,6 +77,9 @@ Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
 morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
 Both are frozen and hashable, and equal when their settings are; two
 morphologies are equal when their contents are, whatever their `key` (#322).
+A list or array among `membrane` or `params` is kept as a tuple, so editing it
+later does not change the cell, and what a cell cannot keep unchanged (a dict,
+a set) is a `ValueError`.
 Their defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8).
 `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
