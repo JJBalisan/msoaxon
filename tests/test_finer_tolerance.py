@@ -35,6 +35,7 @@ LIMITS = {
     "peak resistance": 4e-3,
     "steady resistance": 1e-4,
     "impedance at 350 Hz": 2e-3,
+    "resistance to a slow probe": 1e-5,
     "resistance in a train": 1e-5,
 }
 
@@ -42,6 +43,7 @@ LIMITS = {
 def readouts(cell, rheobase):
     """The values of LIMITS, the spikes at multiples of the given rheobase."""
     passive = measure.passive_response(cell)
+    train = measure.train_resistance(cell)
     return dict(
         zip(
             LIMITS,
@@ -57,7 +59,8 @@ def readouts(cell, rheobase):
                 passive.rin_peak,
                 passive.rin_steady,
                 abs(resonance.soma_impedance(cell, 350.0)),
-                measure.train_resistance(cell)[0],
+                train.rin_rest,
+                train.rin_train,
             ),
             strict=True,
         )

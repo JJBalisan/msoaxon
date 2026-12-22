@@ -244,31 +244,33 @@ def test_inh_jitter_moves_only_the_inhibitory_onsets(monkeypatch):
 
 
 def test_the_equal_leak_columns_come_from_the_klt_to_leak_knobs(load_script):
-    cfgs = load_script("inhibition_window").configs(-68.0)
-    model, v0, kw = cfgs["45-compartment, KLT replaced by equal leak"]
-    mem, base = kw["mem"], multi.LUMPED
-    assert (model, v0, set(kw)) == ("multi", -68.0, {"mem"})
+    cells = load_script("inhibition_window").cells(-68.0)
+    cell, base = (
+        cells["45-compartment, KLT replaced by equal leak"],
+        multi.LUMPED,
+    )
+    assert cell == models.Multi(
+        -68.0, membrane={"rebalance_rest": True, "klt_to_leak": "chord"}
+    )
+    mem = models._resolve(cell).kw["mem"]
     assert not mem.g_klt.any() and mem.morph is base
     v = np.full(base.n, -68.0)
     chord = base.g_klt * constants.winf(v) ** 4 * constants.zinf(v)
     np.testing.assert_allclose(mem.g_lk, base.g_lk + chord, rtol=1e-12)
     assert mem.y0_gates is not None  # rest rebalanced, as the control's
-    assert cfgs["2-cpt, KLT replaced by equal leak"] == (
-        "two",
-        -68.0,
-        {"klt_to_leak": "chord"},
+    assert cells["2-cpt, KLT replaced by equal leak"] == models.Two(
+        -68.0, params={"klt_to_leak": "chord"}
     )
 
 
 def test_taking_klt_out_halves_the_pair_threshold(load_script):
-    kw = load_script("inhibition_window").configs(-68.0)[
-        "45-compartment, KLT replaced by equal leak"
-    ][2]
-    keep = coincidence._threshold(
-        models._Resolved("multi", -68.0, 3, {}), 0.0, rel_tol=1e-2
-    )
-    out = coincidence._threshold(
-        models._Resolved("multi", -68.0, 3, kw), 0.0, rel_tol=1e-2
+    cells = load_script("inhibition_window").cells(-68.0)
+    keep, out = (
+        coincidence.coincident_threshold(cells[name], rel_tol=1e-2)
+        for name in (
+            "45-compartment, KLT present",
+            "45-compartment, KLT replaced by equal leak",
+        )
     )
     assert out < 0.7 * keep  # 22 against 48 nS: the Kv1 history is gone
 
@@ -276,13 +278,13 @@ def test_taking_klt_out_halves_the_pair_threshold(load_script):
 def test_taking_klt_out_of_the_two_compartment_model_lowers_its_threshold(
     load_script,
 ):
-    cfgs = load_script("inhibition_window").configs(-68.0)
-    kw = cfgs["2-cpt, KLT replaced by equal leak"][2]
-    keep = coincidence._threshold(
-        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-2
-    )
-    out = coincidence._threshold(
-        models._Resolved("two", -68.0, 3, kw), 0.0, rel_tol=1e-2
+    cells = load_script("inhibition_window").cells(-68.0)
+    keep, out = (
+        coincidence.coincident_threshold(cells[name], rel_tol=1e-2)
+        for name in (
+            "2-cpt, TwoCpt.m, KLT present",
+            "2-cpt, KLT replaced by equal leak",
+        )
     )
     assert out < 0.8 * keep  # 29 against 48 nS
 

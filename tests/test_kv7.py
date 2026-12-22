@@ -413,6 +413,15 @@ def test_runs_with_m_match_the_reference_in_both_models():
     assert_same_run(run(cell, *step), want, (0, 1), np.linspace(0, 50, 1000))
 
 
+@pytest.mark.parametrize(
+    ("axon", "want"),
+    [([10], []), ([11, 0, 11], [0]), ([11, -1, 11], [0, 2])],
+    ids=["at the criterion", "back at the soma", "below the soma"],
+)
+def test_spike_indices_at_the_two_limits(axon, want):
+    assert spiking.spike_indices([0] * len(axon), axon, 10) == want
+
+
 def test_spike_indices_is_count_spikes_rule():
     # count_spikes is now len(spike_indices); the BinarySearch.m rule (count
     # above factor, re-arm once axon < soma) on traces that cross often

@@ -142,6 +142,13 @@ def test_spiking_reset_carries_across_columns_mult():
     np.testing.assert_array_equal(s[:, 2], [0, 0, 0, 1])
 
 
+def test_spiking_is_above_the_criterion_not_at_it():
+    x = np.array([[0.0, 10.0], [0.0, 10.5], [0.0, 0.0], [0.0, 11.0]])
+    # 0 above the soma resets the marker (spike_indices needs below it)
+    want = [[0, 0], [0, 1], [0, 0], [0, 1]]
+    np.testing.assert_array_equal(spiking.spiking(x, 10, "two"), want)
+
+
 @pytest.mark.parametrize(
     ("model", "ncols"),
     [("two", 2), ("Two", 2), ("multi", 45), ("Mult", 45)],
