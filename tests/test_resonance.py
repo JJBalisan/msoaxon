@@ -6,7 +6,6 @@ import pytest
 
 import msoaxon
 from msoaxon import (
-    Two,
     _bisect,
     _dispatch,
     _fast,
@@ -18,6 +17,8 @@ from msoaxon import (
 )
 
 REBALANCED = {"rebalance_rest": True}
+TWO, MULTI = models.Two(), models.Multi()
+REB = models.Multi(membrane=REBALANCED)  # the rebalanced cell of #305
 # a coarse grid: the two-compartment model peaks at ~350 Hz
 COARSE = (20.0, 200.0, 350.0, 500.0, 700.0)
 
@@ -26,13 +27,13 @@ COARSE = (20.0, 200.0, 350.0, 500.0, 700.0)
 
 
 def _production_phase(f=350.0):
-    g = R.sample_times(f)
+    g = R.impedance_times(f)
     return 2 * np.pi * f * (g - R.START) / 1000.0
 
 
 def test_sample_times_hold_whole_cycles_at_every_frequency():
     for f in (*R.IMPEDANCE_FREQS, *np.arange(20.0, 800.0, 3.7)):
-        g = R.sample_times(f)
+        g = R.impedance_times(f)
         assert len(g) == R.CYCLES * R.STEPS_PER_CYCLE  # not one more
         assert g[0] == R.START + R.SETTLE
         assert g[-1] < g[0] + R.CYCLES * 1000.0 / f
@@ -64,41 +65,41 @@ def test_vertex_of_a_parabola():
 
 
 def test_passive_impedance_is_low_pass_and_matches_the_step_resistance():
-    kw = {"model_type": "passive"}
-    r = R.subthreshold("two", COARSE, kw, workers=1, n_fine=3)
-    assert not r["resonant"]
-    assert np.isnan(r["f_res"])
-    assert r["q"] == pytest.approx(1.0)
-    assert np.all(np.diff(r["z"]) < 0)
-    rin = measure.passive_response(Two(model_type="passive")).rin_steady
-    assert r["z_low"] == pytest.approx(rin, rel=0.03)
+    cell = models.Two(model_type="passive")
+    r = R.subthreshold_resonance_scan(cell, freqs=COARSE, workers=1, n_fine=3)
+    assert not r.resonant
+    assert np.isnan(r.f_res)
+    assert r.q == pytest.approx(1.0)
+    assert np.all(np.diff(r.z) < 0)
+    rin = measure.passive_response(cell).rin_steady
+    assert r.z_low == pytest.approx(rin, rel=0.03)
 
 
 def test_impedance_is_linear_in_the_amplitude():
-    z20 = R.impedance("two", 350.0, amp=20.0)
-    z40 = R.impedance("two", 350.0, amp=40.0)
+    z20 = R.soma_impedance(TWO, 350.0, amp=20.0)
+    z40 = R.soma_impedance(TWO, 350.0, amp=40.0)
     assert abs(z40) == pytest.approx(abs(z20), rel=0.02)
 
 
 def test_impedance_checks_its_arguments():
     with pytest.raises(ValueError, match="f"):
-        R.impedance("two", 0.0)
+        R.soma_impedance(TWO, 0.0)
     with pytest.raises(ValueError, match="cycles"):
-        R.impedance("two", 100.0, cycles=0)
+        R.soma_impedance(TWO, 100.0, cycles=0)
 
 
 def test_two_compartment_model_resonates_in_the_subthreshold_range():
-    r = R.subthreshold("two", COARSE, workers=1, n_fine=3)
-    assert r["resonant"]
-    assert 250 < r["f_res"] < 450
-    assert r["q"] > 1.5
-    assert r["z_peak"] == pytest.approx(max(r["z"]), rel=0.02)
-    assert r["f_low"] == COARSE[0]
+    r = R.subthreshold_resonance_scan(TWO, freqs=COARSE, workers=1, n_fine=3)
+    assert r.resonant
+    assert 250 < r.f_res < 450
+    assert r.q > 1.5
+    assert r.z_peak == pytest.approx(max(r.z), rel=0.02)
+    assert r.f_low == COARSE[0]
 
 
 def test_multi_compartment_model_resonates_too():
     f = np.array([20.0, 350.0, 800.0])
-    z = [abs(R.impedance("multi", x)) for x in f]
+    z = [abs(R.soma_impedance(MULTI, x)) for x in f]
     assert z[1] > 1.5 * z[0]
     assert z[1] > 1.5 * z[2]
 
@@ -107,28 +108,30 @@ def test_multi_compartment_model_resonates_too():
 
 
 def test_epsg_train_has_one_event_per_period():
-    ev = R.epsg_train(250.0, dur=100.0)
+    ev = R.epsg_train_events(250.0, dur=100.0)
     assert len(ev) == 25
     assert [e.t for e in ev[:3]] == pytest.approx(
         [R.START, R.START + 4.0, R.START + 8.0]
     )
-    assert len(R.epsg_train(10.0, dur=20.0)) == 1  # at least one
-    assert {e.node for e in R.epsg_train(100.0, node=2)} == {2}
+    assert len(R.epsg_train_events(10.0, dur=20.0)) == 1  # at least one
+    assert {e.node for e in R.epsg_train_events(100.0, input_node=2)} == {2}
 
 
 def test_epsg_train_lasts_up_to_dur_whatever_the_rate():
     for rate in np.arange(100.0, 801.0, 12.5):
-        ev = R.epsg_train(rate)
+        ev = R.epsg_train_events(rate)
         last = ev[-1].t - R.START
         assert last < R.DUR  # every event that starts before dur is in
         assert last + 1000.0 / rate >= R.DUR  # and no later one would be
-    assert len(R.epsg_train(450.0)) == 23  # 22.5 events: not rounded down
+    assert (
+        len(R.epsg_train_events(450.0)) == 23
+    )  # 22.5 events: not rounded down
 
 
 @pytest.mark.slow  # it was over 30 s (#305)
 def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
     kw = {"rel_tol": 1e-2, "dur": 40.0}
-    th = [R.sine_threshold("two", f, **kw) for f in (100.0, 350.0, 800.0)]
+    th = [R.sine_threshold_current(TWO, f, **kw) for f in (100.0, 350.0, 800.0)]
     assert np.all(np.isfinite(th))
     assert th[1] < th[0]
     assert th[1] < th[2]
@@ -137,70 +140,73 @@ def test_sine_threshold_is_a_minimum_in_the_middle_of_the_range():
 @pytest.mark.slow  # it was over 30 s (#305)
 def test_epsg_train_threshold_dips_where_the_period_matches_the_ring():
     kw = {"rel_tol": 1e-2}
-    one = R.epsg_train_threshold("two", 400.0, dur=1.0, **kw)  # one event
-    ring = R.epsg_train_threshold("two", 400.0, dur=20.0, **kw)
-    off = R.epsg_train_threshold("two", 300.0, dur=20.0, **kw)
+    th = R.epsg_train_threshold_conductance
+    one = th(TWO, 400.0, dur=1.0, **kw)  # one event
+    ring = th(TWO, 400.0, dur=20.0, **kw)
+    off = th(TWO, 300.0, dur=20.0, **kw)
     assert ring < 0.95 * one
     assert off == pytest.approx(one, rel=0.01)  # no summation at 300 Hz
 
 
 def test_threshold_functions_check_their_arguments():
     with pytest.raises(ValueError, match="dur"):
-        R.sine_threshold("two", 300.0, dur=0.0)
+        R.sine_threshold_current(TWO, 300.0, dur=0.0)
     with pytest.raises(ValueError, match="rate"):
-        R.epsg_train_threshold("two", -1.0)
+        R.epsg_train_threshold_conductance(TWO, -1.0)
 
 
 def test_a_curve_that_never_fires_is_not_resonant():
     freqs = (1.0, 2.0, 3.0)
-    never = R.scan(
-        lambda model, f: float("inf"), "two", freqs, False, workers=1
+    never = R.best_frequency(
+        lambda cell, f: float("inf"), TWO, freqs, maximum=False, workers=1
     )
-    assert never["at_edge"]
-    assert np.isnan(never["f_best"])
-    assert not R._dip(never)["resonant"]
+    assert never.at_edge
+    assert np.isnan(never.f_best)
+    assert not R._dip(never).resonant
     # nothing fires at the lowest frequency up to the ceiling: no reference
     th = [float("inf"), 5.0, 9.0]
-    r = R.scan(lambda model, f: th[int(f) - 1], "two", freqs, False, workers=1)
-    assert r["f_best"] == 2.0
-    assert not R._dip(r)["resonant"]
+    r = R.best_frequency(
+        lambda cell, f: th[int(f) - 1], TWO, freqs, maximum=False, workers=1
+    )
+    assert r.f_best == 2.0
+    assert not R._dip(r).resonant
 
 
 @pytest.mark.slow  # it was over 30 s (#305)
 def test_scan_reports_an_extremum_at_the_edge():
-    r = R.spike_resonance(
-        "two",
-        (400.0, 600.0, 800.0),  # beyond the minimum, which is ~350
+    r = R.spike_resonance_scan(
+        TWO,
+        freqs=(400.0, 600.0, 800.0),  # beyond the minimum, which is ~350
         workers=1,
         dur=40.0,
         rel_tol=2e-2,
     )
-    assert r["at_edge"]
-    assert r["f_best"] == 400.0
-    assert r["freqs"] == [400.0, 600.0, 800.0]  # no second pass
-    assert not r["resonant"]
-    assert r["dip"] == 1.0  # the lowest frequency is the minimum
+    assert r.at_edge
+    assert r.f_best == 400.0
+    assert r.freqs == [400.0, 600.0, 800.0]  # no second pass
+    assert not r.resonant
+    assert r.dip == 1.0  # the lowest frequency is the minimum
 
 
 @pytest.mark.slow  # it was over 30 s (#305)
 @pytest.mark.parametrize(
     ("scan", "freqs", "highest"),
     [
-        (R.spike_resonance, (200.0, 500.0, 800.0), 700),
-        (R.epsg_resonance, (300.0, 400.0, 600.0), 450),
+        (R.spike_resonance_scan, (200.0, 500.0, 800.0), 700),
+        (R.epsg_resonance_scan, (300.0, 400.0, 600.0), 450),
     ],
     ids=["sine", "epsg"],
 )
 def test_spike_and_epsg_resonance_find_an_interior_minimum(
     scan, freqs, highest
 ):
-    r = scan("two", freqs, workers=1, n_fine=3, dur=20.0, rel_tol=1e-2)
-    assert not r["at_edge"]
-    assert r["resonant"]
-    assert r["dip"] > R.MIN_RATIO
-    assert r["threshold"] == pytest.approx(min(r["thresholds"]))
-    assert r["freqs"] == sorted(r["freqs"])
-    assert 350 < r["f_best"] < highest
+    r = scan(TWO, freqs=freqs, workers=1, n_fine=3, dur=20.0, rel_tol=1e-2)
+    assert not r.at_edge
+    assert r.resonant
+    assert r.dip > R.MIN_RATIO
+    assert r.threshold == pytest.approx(min(r.thresholds))
+    assert r.freqs == sorted(r.freqs)
+    assert 350 < r.f_best < highest
 
 
 # --- membrane(klt_to_leak=...) ----------------------------------------------
@@ -307,18 +313,18 @@ def test_mem_carries_the_leak_into_the_run():
 
 
 def test_the_leak_substitution_removes_the_subthreshold_resonance():
-    mem = multi.membrane(-68.0, klt_to_leak="slope", **REBALANCED)
-    r = R.subthreshold("multi", COARSE, {"mem": mem}, workers=1, n_fine=3)
-    assert not r["resonant"]  # flat to 1%, then falling: Q 1.001, no peak
-    assert r["q"] < R.MIN_RATIO
-    assert r["z"][-1] < 0.8 * r["z"][0]
+    cell = models.Multi(membrane={"klt_to_leak": "slope", **REBALANCED})
+    r = R.subthreshold_resonance_scan(cell, freqs=COARSE, workers=1, n_fine=3)
+    assert not r.resonant  # flat to 1%, then falling: Q 1.001, no peak
+    assert r.q < R.MIN_RATIO
+    assert r.z[-1] < 0.8 * r.z[0]
 
 
 def test_the_leak_substitution_removes_the_two_compartment_resonance_too():
-    kw = {"klt_to_leak": "slope"}
-    r = R.subthreshold("two", COARSE, kw, workers=1, n_fine=3)
-    assert not r["resonant"]  # a leak is low-pass
-    assert r["z"][-1] < 0.8 * r["z"][0]
+    cell = models.Two(params={"klt_to_leak": "slope"})
+    r = R.subthreshold_resonance_scan(cell, freqs=COARSE, workers=1, n_fine=3)
+    assert not r.resonant  # a leak is low-pass
+    assert r.z[-1] < 0.8 * r.z[0]
 
 
 def test_the_script_has_both_substitutions_for_both_models_not_in_quick(
@@ -395,8 +401,8 @@ def test_the_script_hands_two_compartment_knobs_to_the_model_not_membrane(
 
 
 def test_a_flat_response_is_not_called_resonant():
-    flat = {"at_edge": False, "value": 1.0, "values": [1.02, 1.0, 1.02]}
-    assert not R._dip({**flat, "freqs": [1, 2, 3], "f_best": 2.0})["resonant"]
+    flat = R.Scan(2.0, 1.0, False, [1.0, 2.0, 3.0], [1.02, 1.0, 1.02])
+    assert not R._dip(flat).resonant
 
 
 # --- the ceiling -------------------------------------------------------------
@@ -412,17 +418,12 @@ def test_a_threshold_just_below_the_ceiling_is_found():
 # --- several firing ranges (#305) ---------------------------------------------
 
 
-def _rebalanced():
-    return {"mem": multi.membrane(-68.0, rebalance_rest=True)}
-
-
-def _fires(g, f, kw):
+def _fires(g, f):
     """Whether the rebalanced cell fires to an EPSG train of g nS at f Hz."""
-    ev = R.epsg_train(f)
+    ev = R.epsg_train_events(f)
     t_end = ev[-1].t + R.TAIL
     syn = synaptic.SynParams(t_end=t_end, events=ev)
-    cell = models._Resolved("multi", -68.0, 3, kw)
-    run = (cell, "Events", R.START, t_end, g, t_end)
+    run = (REB, "Events", R.START, t_end, g, t_end)
     return bool(_dispatch.spikes(*run, syn=syn, factor=R.FACTOR))
 
 
@@ -442,16 +443,15 @@ TRAINS = {
 )
 def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
     """420, 425: narrow ranges are left out. 430: a wide one is kept."""
-    kw = _rebalanced()
     want, narrow, silent = TRAINS[f]
-    th = R.epsg_train_threshold("multi", f, model_kw=kw)
+    th = R.epsg_train_threshold_conductance(REB, f)
     assert th == pytest.approx(want, rel=2e-4)
     width = th * _bisect.MIN_WIDTH
-    assert all(_fires(th + j / 5 * width, f, kw) for j in range(6))
-    assert not _fires(th * (1 - 1.1 * _bisect.EDGE_TOL), f, kw)
-    assert not _fires(silent, f, kw)
+    assert all(_fires(th + j / 5 * width, f) for j in range(6))
+    assert not _fires(th * (1 - 1.1 * _bisect.EDGE_TOL), f)
+    assert not _fires(silent, f)
     if narrow:
-        assert _fires(narrow, f, kw)
+        assert _fires(narrow, f)
 
 
 @pytest.mark.slow
@@ -459,9 +459,7 @@ def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
 def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
     """rel_tol=1e-4 gave 82.99 nS, the default 82.53, guess=82.33 that."""
     for kw in ({"rel_tol": 1e-4}, {"guess": 82.33}, {"rel_tol": 1e-2}):
-        th = R.epsg_train_threshold(
-            "multi", 420.0, model_kw=_rebalanced(), **kw
-        )
+        th = R.epsg_train_threshold_conductance(REB, 420.0, **kw)
         assert th == pytest.approx(TRAINS[420.0][0], rel=2e-4), kw
 
 
@@ -469,20 +467,19 @@ def test_neither_rel_tol_nor_guess_picks_a_trains_range(monkeypatch):
 @pytest.mark.skipif(not _fast.available(), reason="needs the fast extra")
 def test_a_strict_threshold_passes_the_width_test_itself(monkeypatch):
     """It gave 83.284 nS, which fires, but 0.04% above it the cell is silent."""
-    kw = _rebalanced()
-    th = R.epsg_train_threshold(
-        "multi", 425.0, model_kw=kw, guess=83.32861797371534, rel_tol=1e-6
+    th = R.epsg_train_threshold_conductance(
+        REB, 425.0, guess=83.32861797371534, rel_tol=1e-6
     )
     assert th == pytest.approx(TRAINS[425.0][0], rel=2e-4)
     width = th * _bisect.MIN_WIDTH
-    assert all(_fires(th + j / 5 * width, 425.0, kw) for j in range(6))
+    assert all(_fires(th + j / 5 * width, 425.0) for j in range(6))
 
 
 @pytest.mark.slow
 def test_the_reference_has_the_same_ranges_of_a_train():
     """Scipy's solver over numpy's equations, around the edges at 425 Hz."""
-    mem = _rebalanced()["mem"]
-    ev = R.epsg_train(425.0)
+    mem = multi.membrane(-68.0, **REBALANCED)
+    ev = R.epsg_train_events(425.0)
     t_end = ev[-1].t + R.TAIL
     syn = synaptic.SynParams(t_end=t_end, events=ev)
 
@@ -502,14 +499,16 @@ def test_the_reference_has_the_same_ranges_of_a_train():
 @pytest.mark.parametrize(
     ("model", "threshold", "f"),
     [
-        ("two", R.epsg_train_threshold, 430.0),
-        ("two", R.sine_threshold, 430.0),
+        ("two", R.epsg_train_threshold_conductance, 430.0),
+        ("two", R.sine_threshold_current, 430.0),
         # 26 s alone, too near CI's limit of 30
         pytest.param(
-            *("multi", R.epsg_train_threshold, 430.0), marks=pytest.mark.slow
+            *("multi", R.epsg_train_threshold_conductance, 430.0),
+            marks=pytest.mark.slow,
         ),
         pytest.param(
-            *("multi", R.epsg_train_threshold, 425.0), marks=pytest.mark.slow
+            *("multi", R.epsg_train_threshold_conductance, 425.0),
+            marks=pytest.mark.slow,
         ),
     ],
 )
@@ -517,13 +516,11 @@ def test_the_rust_scan_gives_the_python_one_to_the_bit(
     model, threshold, f, monkeypatch
 ):
     """On "multi" the plain smallest_crossing gives another value."""
-    kw = _rebalanced() if model == "multi" else {}
-    whole = threshold(model, f, model_kw=kw)
+    cell = REB if model == "multi" else TWO
+    whole = threshold(cell, f)
     monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)
-    assert threshold(model, f, model_kw=kw) == whole
+    assert threshold(cell, f) == whole
     if model == "multi":
         plain = _bisect.smallest_crossing
         monkeypatch.setattr(_bisect, "lowest_crossing", plain)
-        assert threshold(model, f, model_kw=kw) != pytest.approx(
-            whole, rel=2e-4
-        )
+        assert threshold(cell, f) != pytest.approx(whole, rel=2e-4)

@@ -647,7 +647,7 @@ for tol in (1e-4, 1e-20):
         "coincidence.coincident_threshold(Two(), 0.1, rel_tol=tol)",
         "somatic.rheobase_current(somatic.models.Two(), rel_tol=tol)",
         "coincidence.coincidence_window(Two(), 0.2, delay_tol=tol)[0]",
-        "resonance.sine_threshold('two', 1e3, 1, rel_tol=tol)",
+        "resonance.sine_threshold_current(Two(), 1e3, dur=1, rel_tol=tol)",
     ],
 )
 def test_public_searches_end_at_any_tolerance(call):

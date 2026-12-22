@@ -112,21 +112,21 @@ the model's `(t, x)`. Also gone: `somatic.fires` (now `step_fires`),
 `initiation.sustained_input` (`initiation_fractions`, a `Multi` only),
 `find_spikes` (`spike_sites`) and `group_fractions` (`site_fractions`; `Spike`
 lists and `Fractions`, as before), the last three also from `msoaxon` itself.
-The new names sit beside the old ones in the other modules. In `resonance`: `impedance` → `soma_impedance`, `sine_threshold` →
-`sine_threshold_current`, `epsg_train_threshold` →
+In `resonance` the old names are gone too: `impedance` → `soma_impedance`,
+`sine_threshold` → `sine_threshold_current`, `epsg_train_threshold` →
 `epsg_train_threshold_conductance`, `scan` → `best_frequency` (`Scan`),
 `subthreshold` → `subthreshold_resonance_scan` (`SubthresholdResonance`),
 `spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
-`epsg_resonance_scan` (both `ThresholdResonance`),
-`sample_times` → `impedance_times`, `epsg_train` → `epsg_train_events`.
-They take no `mode`: native is the only one since 2.0.0. `threshold.binary_search` (`BinarySearch.m`) →
-`halving_threshold` keeps its old arguments, `model_kw` included: it runs
-both models, so it takes no cell.
-Each returns exactly what its old function returns. The other old
-names still work until 2.0.0, and a call from outside msoaxon warns
-`DeprecationWarning` naming the new one. `_dispatch.run_model`,
-`msoaxon.run`'s old name, is gone in 2.0.0 (#323): msoaxon's own functions
-hand on a cell too, and `_dispatch` takes nothing else.
+`epsg_resonance_scan` (both `ThresholdResonance`), `sample_times` →
+`impedance_times`, `epsg_train` → `epsg_train_events`. `threshold.binary_search`
+(`BinarySearch.m`) is `halving_threshold`, with its old arguments, `model_kw`
+included: it runs both models, so it takes no cell. None of the new names
+takes `mode`: native is the only one since 2.0.0. 1.x kept the old names for
+one release with a `DeprecationWarning`; before they went, each new name gave
+what its old one did, to the bit, as a NamedTuple where the old one gave a
+dict (with the same keys, in order). `_dispatch.run_model`, `msoaxon.run`'s
+old name, is gone too: msoaxon's own functions hand on a cell, and `_dispatch`
+takes nothing else.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,

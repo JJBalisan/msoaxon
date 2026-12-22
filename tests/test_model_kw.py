@@ -187,7 +187,7 @@ def test_model_kw_distinguishes_spike_height_cache_entries():
 
 
 def test_binary_search_model_kw_reaches_the_model(seen):
-    threshold.binary_search(
+    threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 10.0, zoom=1.0, workers=1, model_kw=KW
     )
     assert len(seen) >= 2  # both models
@@ -195,14 +195,14 @@ def test_binary_search_model_kw_reaches_the_model(seen):
 
 
 def test_binary_search_defaults_are_unchanged(seen):
-    threshold.binary_search("EPSGpair", 1, 3, 10.0, 10.0, workers=1)
+    threshold.halving_threshold("EPSGpair", 1, 3, 10.0, 10.0, workers=1)
     assert seen and all(
         kw == {"model_type": threshold.MODEL_TYPE} for kw in seen
     )
 
 
 def test_binary_search_model_kw_overrides_model_type(seen):
-    threshold.binary_search(
+    threshold.halving_threshold(
         "EPSGpair",
         1,
         3,

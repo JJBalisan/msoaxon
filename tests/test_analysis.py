@@ -107,7 +107,7 @@ def test_sweep_settings_follow_binarysearch_m():
         with pytest.raises(ValueError, match="not supported"):
             threshold.sweep_setting(stim, 1)
         with pytest.raises(ValueError, match="not supported"):
-            threshold.binary_search(stim, 1, 3, 10.0, 15000.0)
+            threshold.halving_threshold(stim, 1, 3, 10.0, 15000.0)
     with pytest.raises(ValueError, match="no x-axis"):
         threshold.sweep_x("step", 1)
 
@@ -119,7 +119,7 @@ def test_sine_sweep_point_regression():
     # platform solver drift could do, so rel 2e-4 allows that one step and
     # nothing more
 
-    multi, two = threshold.binary_search(
+    multi, two = threshold.halving_threshold(
         "sine", 1, 3, 30, 15000, workers=1, rounded=False
     )
     assert multi == pytest.approx([11054.0771484375], rel=2e-4)

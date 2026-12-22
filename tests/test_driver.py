@@ -430,17 +430,19 @@ def test_the_rust_halving_is_pythons_to_the_bit(stim, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "halving", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = threshold.binary_search(*args, **kw)
+        got = threshold.halving_threshold(*args, **kw)
     assert len(halvings) == 4  # two points, two models
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *a, **k: None)
-        assert threshold.binary_search(*args, **kw) == got
+        assert threshold.halving_threshold(*args, **kw) == got
 
 
 def test_a_halving_that_tests_nothing_runs_nothing(monkeypatch):
     # zoom >= max_I: the loop never runs, so neither does a native setup
     monkeypatch.setattr(_dispatch, "search", None)  # calling it would fail
-    assert threshold.binary_search("step", 1, 3, 10.0, 5.0, 5.0, workers=1) == (
+    assert threshold.halving_threshold(
+        "step", 1, 3, 10.0, 5.0, 5.0, workers=1
+    ) == (
         [0.0],
         [0.0],
     )
@@ -531,12 +533,12 @@ def test_a_rust_search_that_fires_without_input_names_the_call(monkeypatch):
 
 
 RESONANCE = [
-    ("sine_threshold", "two", 300.0, {}),
-    ("sine_threshold", "multi", 600.0, {"dur": 20.0}),
-    ("epsg_train_threshold", "two", 400.0, {}),
-    ("epsg_train_threshold", "multi", 250.0, {"dur": 20.0}),
-    ("epsg_train_threshold", "two", 800.0, {"guess": 1.0}),  # steps up
-]
+    ("sine_threshold_current", "two", 300.0, {}),
+    ("sine_threshold_current", "multi", 600.0, {"dur": 20.0}),
+    ("epsg_train_threshold_conductance", "two", 400.0, {}),
+    ("epsg_train_threshold_conductance", "multi", 250.0, {"dur": 20.0}),
+    ("epsg_train_threshold_conductance", "two", 800.0, {"guess": 1.0}),
+]  # the last steps up
 
 
 @pytest.mark.parametrize(("fn", "model", "f", "kw"), RESONANCE)
@@ -555,14 +557,15 @@ def test_the_rust_resonance_thresholds_are_pythons_to_the_bit(
         raise AssertionError("a probe crossed the binding")
 
     threshold = getattr(resonance, fn)
+    cell = models.Multi() if model == "multi" else models.Two()
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "__call__", spy)
         m.setattr(_fast.Native, "decide_segments", no_decision)
-        got = threshold(model, f, **kw)
+        got = threshold(cell, f, **kw)
     assert len(searches) == 1 and np.isfinite(got)
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        assert threshold(model, f, **kw) == got
+        assert threshold(cell, f, **kw) == got
 
 
 PREPULSES = [
