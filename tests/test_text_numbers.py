@@ -651,8 +651,8 @@ SLOW_TO_COMPUTE = {
     "detector_choices",
 }
 # these take minutes (`--only` in the script): their numbers are stored and
-# changed in the page here like the others', but they are computed again only
-# by hand or by a nightly run that sets this variable
+# changed in the page here like the others', but computed again only with this
+# variable set: by hand, or by nightly.yml's text-numbers-full job
 BY_HAND = {"train_length", "random_sweep"}
 FULL = "MSOAXON_TEXT_NUMBERS_FULL"
 
