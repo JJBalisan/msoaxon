@@ -67,12 +67,12 @@ wheel or source package of the same release:
 
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
 `import msoaxon` fails and says how to repair that. The whole integration is in
-Rust ("native mode", the only one since 2.0.0). The threshold searches of
-`scripts/benchmark_search.py` take 1.5 s, against 46 s in the numpy and scipy
-code of 1.x (PYTHON.md has the table). The two agree closely, but not digit for
-digit: PYTHON.md gives the limits, the measured differences and the exceptions
-under "Native mode". Under "Fast mode" there is how to install without cargo: check out a
-release's tag and install the prebuilt wheel of the same release.
+Rust. The threshold searches of `scripts/benchmark_search.py` take 1.5 s,
+against 46 s in the numpy and scipy code of 1.x (PYTHON.md has the table). The
+two agree closely, but not digit for digit: PYTHON.md gives the limits, the
+measured differences and the exceptions under "The BDF integrator in Rust".
+Under "The Rust right-hand sides" there is how to install without cargo: check
+out a release's tag and install the prebuilt wheel of the same release.
 
 | Script | Produces |
 |---|---|

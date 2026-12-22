@@ -121,7 +121,7 @@ In `resonance` the old names are gone too: `impedance` → `soma_impedance`,
 `impedance_times`, `epsg_train` → `epsg_train_events`. `threshold.binary_search`
 (`BinarySearch.m`) is `halving_threshold`, with its old arguments, `model_kw`
 included: it runs both models, so it takes no cell. None of the new names
-takes `mode`: native is the only one since 2.0.0. 1.x kept the old names for
+takes `mode`. 1.x kept the old names for
 one release with a `DeprecationWarning`; before they went, each new name gave
 what its old one did, to the bit, as a NamedTuple where the old one gave a
 dict (with the same keys, in order). `_dispatch.run_model`, `msoaxon.run`'s
@@ -181,7 +181,7 @@ Hodgkin-Huxley network at double precision: no two implementations matched
 across operating systems and languages, and only builds with the same compiler
 reproduced each other. Bit-identity is therefore a single-platform test, not a
 contract: the Rust right-hand side equals numpy's bit for bit on darwin-arm64
-only (`tests/test_fast.py`), and `"native"`, whose steps are its own, is
+only (`tests/test_fast.py`), and the integrator, whose steps are its own, is
 judged by the golden traces and by `scripts/benchmark_search.py --check` (0
 flipped spike decisions).
 Moving a published number beyond the golden tolerance is a new minor version
@@ -517,7 +517,7 @@ repository's cell, not a reproduction: their AIS is a much larger compartment
 | `klt_density` | 88.2 nS | 1.55 nS/µm² | The removed KLT's density, as in `scripts/kv7_deprivation.py` | +292.5 mV | 3763 pA |
 | `jing_21.9nS` | 21.9 nS | 0.385 nS/µm² | Jing et al. 2025, Table 1 | -201.4 mV | 3686 pA |
 
-The rebalanced control has -206.5 mV and 3793 pA (native mode, 45 compartments,
+The rebalanced control has -206.5 mV and 3793 pA (45 compartments,
 without dendrites). The leak reversals follow from rebalancing and are not
 measured values. The two-compartment `klt_to_m` variants only swap the channel.
 Channel shifts, temperatures, a rest that is not uniform and the whole-cell h
@@ -629,13 +629,13 @@ is measured with the pair. `dt_inh` and `inh` run
 that pair in place of `stim`, so any `stim` but `"EPSGpair"`, the default,
 raises with them.
 
-## Fast mode: the 45-compartment right-hand side in Rust
+## The Rust right-hand sides
 
 In msoaxon 1.x the 45-compartment model's equations were also a numpy
 function, `multi._rhs`, which spent nearly all of its time in numpy's per-call
 overhead on 45-element arrays. `rust/` began as a port of that one function,
-under scipy's BDF solver ("fast mode"). Since 2.0.0 the Rust code is the only
-one ("Native mode" below), and this section says how the port was made.
+under scipy's BDF solver. Since 2.0.0 Rust runs every model whole ("The BDF
+integrator in Rust" below), and this section says how the port was made.
 
 msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
@@ -733,11 +733,13 @@ lag behind an upload for some minutes. A retry in that time may offer a file
 that is there already; PyPI refuses it, the job fails and nothing is harmed:
 wait 15 minutes and re-run the failed jobs again.
 
-Native is the only mode since 2.0.0 (#321). 1.x had two more: `"exact"`, the
-numpy equations under scipy's BDF, and `"fast"`, the Rust port under scipy's BDF.
-Passing `mode=` to `mso_axon`, `two_cpt` or an old name (also in `model_kw`)
-raises a `TypeError`, and a run with `MSOAXON_MODE` set to anything but
-`native` or nothing raises a `ValueError`; both say to leave it out. For results of the
+**Modes of 1.x.** Up to 1.x msoaxon had three modes: `"exact"`, the numpy
+equations under scipy's BDF; `"fast"`, the Rust port under scipy's BDF; and
+`"native"`, the default, the Rust equations under the Rust integrator below.
+2.0.0 kept only the last, which is how every run is made now (#321). Passing
+`mode=` to `mso_axon`, `two_cpt` or an old name (also in `model_kw`) raises a
+`TypeError`, and a run with `MSOAXON_MODE` set to anything but `native` or
+nothing raises a `ValueError`; both say to leave it out. For results of the
 other modes use msoaxon 1.x. The model with numpy's equations and scipy's
 solver that the tests compare with is in `tests/reference/` ("Port contract").
 
@@ -749,7 +751,7 @@ Elsewhere it agrees to the golden tolerance ("Agreement contract").
 Everything `multi._rhs` handled is
 ported: every stimulus (Synaptic, SynapticPair and Events included), the
 lumped chain and `with_dendrites()` trees, `membrane()` overrides and every model type.
-2.0.0 removed `msoaxon.DriftWarning` with the other modes.
+2.0.0 removed `msoaxon.DriftWarning` with the numpy equations.
 
 1.x's `two._rhs` is ported the same way, every stimulus and every `get_params` knob.
 The quirks `TwoCpt.m` settles in its parameters (`'Active-sodium'`, the frozen
@@ -774,7 +776,7 @@ Every value above came out identical in both modes, and `benchmark_search.py
 --check` reported the same values, run counts and 0 mismatches in each. The rest
 of a run is scipy's own Python (step control, the sparse finite-difference
 Jacobian, LU), which caps the gain near 3×; these numbers predate the
-two-compartment port (#108, timings under "Native mode").
+two-compartment port (#108, timings under "The BDF integrator in Rust").
 
 `tests/test_fast.py` compares the right-hand sides with the reference's on
 sampled states across every covered configuration (to 1e-12 relative, and bit
@@ -784,16 +786,16 @@ pull request runs on the Macs only if it changes the crate, the locked
 dependencies or one of the few other files that `changes` in
 `.github/workflows/test.yml` lists; main's own runs always include them.
 
-### Native mode: the BDF integrator in Rust
+### The BDF integrator in Rust
 
 It takes the rest of the time loop out
 of Python: the same Rust right-hand side, integrated by a Rust BDF solver
 ([diffsol](https://github.com/martinjrobins/diffsol) 0.18.0, pure Rust, no
-SUNDIALS or SuiteSparse) instead of scipy's. It has been the default since
-#106 and the only mode since 2.0.0. A diffsol failure raises `RuntimeError("integration failed on
+SUNDIALS or SuiteSparse) instead of scipy's. It was the default from
+#106 and is the only integrator since 2.0.0. A diffsol failure raises `RuntimeError("integration failed on
 [a, b]: diffsol: ...")`, as scipy's does. diffsol gives up on the 51st Newton
 failure of a whole solve, which a long run can reach although every step
-recovers (#245), so native applies that limit to each step instead.
+recovers (#245), so msoaxon applies that limit to each step instead.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and describes the two stops; `_solve.integrate` hands every segment after
@@ -841,7 +843,7 @@ error) for a float margin and one-dimensional curves; any other input stays in
 numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
 
-**Agreement.** Native's steps are diffsol's, not scipy's, so it is not bit for
+**Agreement.** The integrator's steps are diffsol's, not scipy's, so it is not bit for
 bit the reference. It is judged as the contract says: `tests/test_golden.py`
 runs every case, dendrite trees included, and
 `uv run scripts/benchmark_search.py --check` flips 0 spike decisions.
@@ -872,7 +874,7 @@ length diffsol's initial-step heuristic picks, so a small cap can be shorter
 than it (the heuristic picks about 1e-4 ms from `two_cpt`'s exact rest). Only
 the step length is bounded; the tolerances are never changed.
 
-**Events.** `spike_event` and `settled_event` carry a `spec` the native segment
+**Events.** `spike_event` and `settled_event` carry a `spec` the Rust segment
 reads; Rust evaluates the same functions as root functions, stops on a rising
 crossing only (solve_ivp's `direction = 1`) and returns the state interpolated
 at the root, which lies inside the last accepted step (that step's end is not
@@ -882,7 +884,7 @@ and asks that axon − soma does not grow (#279) and that every voltage is below
 With no input it can therefore fire right at `t_off` in a run that scipy
 integrated to `t_end`: the same answer, an earlier stop.
 
-`"Events"` runs under native like every other stimulus: its event table goes
+`"Events"` runs in Rust like every other stimulus: its event table goes
 to Rust whole and each event is evaluated at its own compartment, so the
 Jacobian pattern above is unchanged.
 
@@ -892,46 +894,46 @@ have an analytic Jacobian on a fixed pattern (`two::jac_sparsity`; both
 voltages couple, since an input into the axon is driven by the soma voltage)
 and the Newton matrix goes to faer's sparse LU, the tree solver's shape being
 the 45-compartment model's. `two_cpt` used to integrate at `TwoCpt.m`'s
-`RTOL = ATOL = 1e-6`, where native and exact differed by about the golden
+`RTOL = ATOL = 1e-6`, where Rust's and 1.x's exact runs differed by about the golden
 tolerance (rtol 1e-4 / atol 5e-3 mV) at one point on an upstroke, and which runs
 crossed it depended on the platform: a synaptic input was at 0.99 of it on
 darwin-arm64 and 1.09 on Linux x86-64. At 1e-8, as for the 45-compartment model,
 every run in `tests/test_fast.py` is at 0.59 of it or under on darwin-arm64, and
-native is the default, also as for that model.
+1e-8 is the default, as for that model.
 
-The numbers published here are native mode's. Native is held to the golden
+The numbers published here are the Rust integrator's, held to the golden
 traces, and at the printed precision 1.x's exact mode can differ from these numbers
 in the last digit. Windows move by up to 0.3 µs, which is enough to change how
-they round: exact and native give 199.05 and 199.07 µs for the 3% window, 167.38 and
+they round: exact and Rust give 199.05 and 199.07 µs for the 3% window, 167.38 and
 167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10 with both searches at 1e-6) and 215.26 and 215.53 for the
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
 pA, and the passive-step peak (`passive_response`'s default −2 pA step) is 4.8690
 and 4.8711 MΩ; both give 4.8697 at rtol 1e-10, so only its first three digits
 are settled. The tighter tolerance also corrected the passive-step `tau`, in
-both modes: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
+both integrators: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_response`'s default grid 0.1135, 0.1187 and
 0.1189.
 
 The golden tolerance holds for the golden runs, not for every input. In a random
 sweep of 400 runs over stimuli, nodes and knobs (`scripts/random_sweep.py`), 4 of
 the 364 from a stable rest went past it at a sample point, by at most 2.9 times,
-and none failed in either mode. All 4 are of the 2-compartment model, and at a
-solver tolerance of 1e-12 the two modes agree on them to under 0.1 times it.
+and none failed in either integrator. All 4 are of the 2-compartment model, and at a
+solver tolerance of 1e-12 the two integrators agree on them to under 0.1 times it.
 
-An unstable rest is where the two modes part. With `active-full`, only node 45
+An unstable rest is where the two integrators part. With `active-full`, only node 45
 has a positive leading eigenvalue at −68 mV (0.08 /ms). More nodes join as the
 rest rises: from node 17, with gaps, at −65 mV, from node 7 at −62 mV and from
 node 6 at −60 and −58 mV (1.7 /ms at node 6, 38 at node 13, 57 at node 45). Nodes
 3 and 5 stay stable at all of these and at −50 mV; node 4 does not, at −55 mV
 (1.4 /ms) and −50 mV (3.9 /ms). Stable rests lead with a slow mode at −0.0028 to
 −0.0033 /ms, and the least unstable rest found, node 32 at −65 mV, at +0.0088 /ms.
-Exact mode starts exactly on that fixed
-point and can hold it, and native falls off it, sometimes before any input
+1.x's exact mode starts exactly on that fixed
+point and can hold it, and Rust's integrator falls off it, sometimes before any input
 arrives: with no input at node 13 at −58 mV, exact stays at −58 mV, while
-native can fall off it: on Windows it is at −71.7 mV by 15 ms, on Linux it
+Rust's can fall off it: on Windows it is at −71.7 mV by 15 ms, on Linux it
 stays, and a 100 nS EPSG at node 9 at −50 mV peaks at 45.1 mV in exact mode
-and never rises in native. Neither is a resting cell's response, so
+and never rises in Rust. Neither is a resting cell's response, so
 `two_cpt` issues `UnstableRestWarning`, as `multi.membrane` does
 for a rest it rebalances. A function that takes a `Two` warns for each of its
 runs, and one that takes a `Multi` once a call, at the line that calls it. The
@@ -947,11 +949,11 @@ running at a load average of 20 to 46, so compare within the table):
 
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
 |---|---|---|---|
-| native, the only mode since 2.0.0 | 0.09 s | 1.38 s | 1.47 s |
+| 2.0.0 | 0.09 s | 1.38 s | 1.47 s |
 | fast mode of 1.x | 3.57 s | 15.67 s | 19.24 s |
 | exact mode of 1.x | 5.80 s | 40.29 s | 46.09 s |
 
-Native takes the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
+Rust's integrator takes the two-compartment runs from 5.80 s to 0.09 s. `--check` finds no
 search decision that the settled stop changes.
 
 ## Port contract
@@ -981,19 +983,19 @@ only reads finished runs (row 13, dropped); and the event-source searches
 `lowest_threshold` and `coincidence_window_edges`, whose probes call a
 Python callable (row 10b, skipped).
 
-**Parity.** Native mode, the crate, is held to the reference by the checks
+**Parity.** The crate is held to the reference by the checks
 P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in
 `tests/reference`, which gives the golden traces (`tests/test_golden.py`); P2 to
 P4 were made by 1.x's exact mode and stay as they are.
-`tests/test_parity.py` checks native against them (`uv run pytest
+`tests/test_parity.py` checks the crate against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
-the solver to rtol = atol 1e-11, where both modes agree (JJ, 7 Dec 2026): P2
+the solver to rtol = atol 1e-11, where the crate and 1.x's exact mode agree (JJ, 7 Dec 2026): P2
 for the two-compartment model only (the 45-compartment one stays at 1e-8),
 and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
-reference is `scripts/publish_tables.py`'s native run.
+reference is `scripts/publish_tables.py`'s own run.
 
 **Survive any integrator**: the step-time prefix checks in
 `tests/test_analysis.py` and `tests/test_coverage.py` (events must never
@@ -1011,12 +1013,12 @@ difference of two runs, and at 1e-8 the solver's steps move `rin_peak` by 1e-3.
 
 **Moved** with the exact paths (D3a): the bitwise tests in
 `tests/test_fast.py` compare the Rust right-hand sides with the reference's;
-`tests/test_golden.py`'s exact `t_last ==` holds because native lands on
+`tests/test_golden.py`'s exact `t_last ==` holds because the integrator lands on
 `t_end`.
 
 **The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays now that the
 exact paths are gone: both models' equations in numpy and a short scipy loop, for the
-tests alone. `tests/test_reference.py` compares native mode with it: rates,
+tests alone. `tests/test_reference.py` compares the crate with it: rates,
 rests, leaks and eigenvalues to the last bit, runs and thresholds within the
 tolerances above. A new model setting is written in both; a test names any
 setting that the reference lacks. On Linux x86_64 the bitwise tests need
@@ -1045,7 +1047,7 @@ There is no MATLAB here, so nothing was compared run-for-run. What was checked:
 - **Constants:** `Area.mat`, `Fractions.mat` and `Coupling.mat` match the Python
   values to 1e-12 (`tests/`).
 - **Rest:** with no input the 2-CPT model stays at `v0` to 1e-6 mV, at a stable
-  rest (see "The two-compartment model" under "Native mode" for an unstable
+  rest (see "The two-compartment model" under "The BDF integrator in Rust" for an unstable
   one). The 45-CPT
   model's far axon (compartment 45) settles about 0.9 mV away from it, the soma under 0.3 mV. The same happens in MATLAB, since
   `msoAxon.m` starts from rounded gating values and doesn't subtract resting
@@ -1153,10 +1155,10 @@ reference these are history; they are not reverted.
   tolerance below.
 
 - **The 2-CPT solver tolerance:** `TwoCpt.m`'s ode15s has `RTOL = ATOL = 1e-6`;
-  `two.py` uses the 45-compartment model's 1e-8. At 1e-6 native and exact differ
+  `two.py` uses the 45-compartment model's 1e-8. At 1e-6 Rust's and 1.x's exact runs differ
   by about the golden tolerance, which of them crosses it depends on the
   platform, and the passive-step `tau` is 5% off (see "The two-compartment model"
-  under "Native mode").
+  under "The BDF integrator in Rust").
 
 ## Quirks kept on purpose
 
@@ -1231,11 +1233,11 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   coincidence.calibrated_gna2(target, Two(v0=-58.0)).gNa2  # 62.76
   ```
 
-  The table is native mode, the default (targets and
+  The table is the Rust integrator's (targets and
   calibration both). 1.x's `mode="exact"` gave the same values to the digits shown
   except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the
-  search within one mode, not the agreement between modes.
+  search within one integrator, not the agreement between them.
 
   | Node | `v0` | Target (45-compartment) | Calibrated `gNa2` | Lookup's `gNa2` |
   |---|---|---|---|---|
@@ -1251,7 +1253,7 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   only to show the spread: the 45-compartment threshold is read at node 3
   (the AIS), so matching it at another node is a choice of what to match, not
   a calibration of that node. Each call is up to `samples` threshold searches
-  and then about ten more, a few seconds in native mode. `UnstableRestWarning`
+  and then about ten more, a few seconds. `UnstableRestWarning`
   is silenced while the bracket is searched (at −58 mV its 1000 nS end has an
   unstable rest) and comes, if
   it applies, from the last run, at the value returned.
@@ -1394,7 +1396,7 @@ with their literal reference input and `TwoCpt.m`'s cell.
   window at it, with the 30 mV spike-height check above;
 - the 45-compartment model is placed by its window alone (201.1 µs).
 
-Native mode, grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
+Grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
 (provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
 the 3% window [µs]:
 
@@ -1423,7 +1425,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   ("few sodium channels needed" for forward coupling).
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
-  search stops at 1e4 nS. The row above is native mode, where no point
+  search stops at 1e4 nS. In the row above no point
   fails. `mode="exact"` failed at 8 of the 46 points with the bracket's
   upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
   (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
@@ -1477,7 +1479,7 @@ How the widths are computed:
   Linear interpolation across a curve that bends upward read 0.1–4 µs low, most
   at the 0.5% margin.
 - Noisy trials check this (`scripts/coincidence_window.py`'s noisy checks:
-  `TwoCpt.m`, model EPSG, 3% margin, 200 trials per delay, native mode): 1%
+  `TwoCpt.m`, model EPSG, 3% margin, 200 trials per delay): 1%
   amplitude jitter plus 5 µs onset jitter per EPSG keep the peak probability
   at 99.5% and give 200 µs against `coincidence_window()`'s 199 µs. With
   `spike_probability`'s default noise (3% amplitude CV, 15 µs onset jitter)
@@ -1534,8 +1536,8 @@ measured rests) node 3 rests 0.170 mV below the soma, 1.7% of the 10 mV, and
 node 45 rests 9.87 mV below it, so a spike recorded at node 45 has to rise
 about 20 mV above that node's own rest to count. Removing node 3's offset from
 the criterion (9.83 mV instead of 10) would lower the −58 mV rheobase by about
-0.25% (5602 → 5588 pA at V½ −62.5) and 0.28% (6835 → 6816 pA at −77), native
-mode, `rel_tol` 1e-4; the windows were not re-measured. The 45-compartment
+0.25% (5602 → 5588 pA at V½ −62.5) and 0.28% (6835 → 6816 pA at −77),
+`rel_tol` 1e-4; the windows were not re-measured. The 45-compartment
 −58 mV rows of the Na availability table ("Somatic spike" below) were measured
 this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
@@ -1738,9 +1740,9 @@ than the spike.
   1.05× to 10× is distinct.
 - **How stable the numbers are:** the start is placed between the solver's
   samples, so it still moves a little with them. Rerunning this table with
-  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV in
-  native mode and 0.0001 mV in exact mode. Over every amplitude on this page,
-  native, fast and exact mode at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
+  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV
+  (0.0001 mV in 1.x's exact mode). Over every amplitude on this page, 1.x's
+  three modes at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
   to 0.0017 mV. At much looser tolerances the start can come out before the
   search window; it is then the sharpest point of a 1 µs grid, as it was for
   every spike until #28's change. The soma rises by up to 0.5 mV per µs there:
@@ -1789,7 +1791,7 @@ than the spike.
   rests about 92% inactivated at −58 mV in both models.
 
   **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
-  both models, V½ at the soma only, native mode: `uv run
+  both models, V½ at the soma only: `uv run
   scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
   tree and every run's command under "Provenance of the #77, #78 and #79
   tables" below). It matches the earlier exact-mode run on 1.12.1 to the
@@ -1975,7 +1977,7 @@ width against a resonance, a mismatch of measure.
   frequency to the next, by up to 1.4% in the 45-compartment cells. The result
   is inf where only narrower ranges fire up to the search's ceiling.
   `_bisect.lowest_crossing` defines the width and says what the search can miss.
-  The thresholds below follow this rule. They are native mode's; checked in exact
+  The thresholds below follow this rule. Checked in 1.x's exact
   mode, the printed values are the same.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
@@ -2030,14 +2032,13 @@ What it shows:
   3.0× in `TwoCpt.m`. These are the `dip` of `resonance.epsg_resonance_scan` and
   `spike_resonance_scan` (the threshold at the lowest frequency over the minimum,
   1.16, 1.14, 2.79 and 3.01), which `scripts/resonance.py` saves in its JSON
-  and prints in each arm's summary line; measured in native mode. Away from
+  and prints in each arm's summary line. Away from
   the dip a train needs the single-event threshold, so the membrane does not
   sum EPSGs at rates that do not match its ring.
 - **Train length:** from 50 to 500 ms (the paper's) the 45-compartment thresholds
   fall 0–12% (sine, most at 100 Hz) and 0–4% (EPSG); the 2-compartment ones do
   not move, except the sines at 100 Hz (down 5%) and 150 Hz (down 3%). The
-  45-compartment minima move from 428 to 424 Hz (sine) and 427 to 424 Hz (EPSG),
-  measured in native mode.
+  45-compartment minima move from 428 to 424 Hz (sine) and 427 to 424 Hz (EPSG).
 - **Not done:** the paper's dV/dt criterion, hyperpolarising half-cycle scaling
   (0.5) and 0.3 ms EPSC are not reproduced; the repo's criterion, a rectified
   sine and the repo's EPSG are used. The two-compartment model has the same
@@ -2088,7 +2089,7 @@ and any other node to the axon. Two things it does differently, on purpose:
 (`Stim::Events`, #107): the event arrays of `synaptic.event_arrays` are handed
 over once, and each call adds the events' currents per compartment in list
 order, as `np.bincount` does, so the rates are bit-identical to numpy's on
-darwin-arm64 (`tests/test_fast.py`). Native agrees with the reference to the
+darwin-arm64 (`tests/test_fast.py`). The integrator agrees with the reference to the
 golden tolerance (`tests/test_events.py`); there is no Events golden trace.
 
 Breakpoint policy (#78, decided 30 Nov 2026): one solver restart per onset,
@@ -2154,7 +2155,7 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 `scripts/event_protocols.py` runs all four and prints the tables.
 
 **Published tables (#78, decided 30 Nov 2026).** Both models, one solver
-restart per onset, native mode: `uv run scripts/event_protocols.py`
+restart per onset: `uv run scripts/event_protocols.py`
 at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
 below, after #77's table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
@@ -2273,7 +2274,7 @@ excitation 3% above the lowest threshold over delay with the IPSG present,
 search tolerances 1e-4. Width and centre of the window on the signed delay
 (the second EPSG's onset after the first) in µs; the centre is given as its
 shift from the same configuration without inhibition (`none`, whose centre is
-0). Native mode: `uv run scripts/inhibition_window.py`, 18.8 s
+0). `uv run scripts/inhibition_window.py`, 18.8 s
 wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
 below (provenance after this section).
 
@@ -2344,7 +2345,7 @@ from phasic to tonic (repetitive above about 1250 pA).
   the spike counts at their steps (400 to 2200 pA by 300 pA) and at 1.25,
   1.5 and 2 times the cell's own single-spike threshold.
 
-Native mode, 0.9 s wall on 4 vCPUs (provenance below):
+0.9 s wall on 4 vCPUs (provenance below):
 
 | Cell | gKHT2 [nS] | Single spike [pA] | Repetitive [pA] | Spikes, 400 to 2200 pA | Spikes, 1.25 / 1.5 / 2 × single | Type | Jing et al.: single / repetitive / type |
 |---|---|---|---|---|---|---|---|
@@ -2369,7 +2370,7 @@ Native mode, 0.9 s wall on 4 vCPUs (provenance below):
   +50%, their own conductances, capacitances and reversal potentials) is
   not part of this scenario, so this table is not a reproduction of their
   model; it is their deprivation changes applied to this repository's cell.
-- Exact mode gives the control's threshold as 5091.6 pA, the same to the
+- 1.x's exact mode gives the control's threshold as 5091.6 pA, the same to the
   1 pA resolution.
 
 ### Provenance of the #77, #78 and #79 tables
@@ -2478,7 +2479,7 @@ sweeps below do. Axial resistivity stays 100 Ω·cm.
 `axon_geometry`) varies the 45-compartment model's axon with `with_axon` and
 measures where spikes start, the thresholds, the somatic spike, the coincidence
 window and conduction. `--rows` picks a part and `--quick` is a smoke test. The
-tables are native mode, 56 s wall with 3 workers (provenance at the end of this
+tables took 56 s wall with 3 workers (provenance at the end of this
 section).
 
 In short:

@@ -1101,7 +1101,7 @@ TWO_RUNS = [
 @pytest.mark.parametrize(("stim_name", "input_node"), TWO_RUNS)
 def test_two_native_matches_the_reference(stim_name, input_node):
     # the golden traces' tolerance (tests/test_golden.py), as multi's
-    # native mode is held to
+    # integrator is held to
     stim, start, stop, amp, syn_kw = TWO_STIMULI[stim_name]
     given = (stim, start, stop, amp, 15.0)
     kw = {"input_node": input_node}

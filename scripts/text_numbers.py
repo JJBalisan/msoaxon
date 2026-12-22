@@ -142,7 +142,8 @@ GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 CELLS = (Multi(), Two(), Two(-58.0, params=GOLDWYN))
 HALF = co.Relative(0.5)
 # the searches of the windows that the page gives at several rtol: the
-# default 1e-4 moves a window by up to 0.2 us ("Native mode", solver jitter)
+# default 1e-4 moves a window by up to 0.2 us (solver jitter: "The BDF
+# integrator in Rust")
 FINE_SEARCH = {"rel_tol": 1e-6, "delay_tol": 1e-6}
 MYOGA = (0.1, 0.3)  # ms
 # run only if --only names them
@@ -298,7 +299,7 @@ def cell_values() -> Numbers:
 @quotes(
     "as in `scripts/kv7_deprivation.py` | +{=} mV | {pA} pA |",
     "Jing et al. 2025, Table 1 | {=} mV | {pA} pA |",
-    "The rebalanced control has {=} mV and {pA} pA (native mode",
+    "The rebalanced control has {=} mV and {pA} pA (45 compartments",
     count=6,
 )
 def deprived_ais() -> Numbers:
@@ -317,7 +318,7 @@ def deprived_ais() -> Numbers:
 
 
 @quotes(
-    "exact and native give 199.05 and {us} µs for the 3% window, 167.38 and "
+    "exact and Rust give 199.05 and {us} µs for the 3% window, 167.38 and "
     "{us} for `GOLDWYN_2019`'s ({us} at rtol 1e-10 with both searches at "
     "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
     "`GOLDWYN_2019`'s rheobase is 2069.6 "
@@ -330,7 +331,7 @@ def deprived_ais() -> Numbers:
     count=13,
 )
 def native_digits() -> Numbers:
-    """Native mode's side of the comparison with exact mode."""
+    """The Rust side of the comparison with 1.x's exact mode."""
     _, cell, goldwyn = CELLS
 
     def passive(tol: float, n: int = 200001) -> measure.Passive:
@@ -1229,8 +1230,7 @@ def falls(short: Any, long: Any, coarse: Sequence[float]) -> dict[float, float]:
     "the 45-compartment thresholds fall {=}–{=}% (sine, most at 100 Hz) and "
     "{=}–{=}% (EPSG); the 2-compartment ones do not move, except the sines at "
     "100 Hz (down {=}%) and 150 Hz (down {=}%). The 45-compartment minima "
-    "move from {Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG), "
-    "measured in native mode",
+    "move from {Hz} to {Hz} Hz (sine) and {train Hz} to {train Hz} Hz (EPSG).",
     count=129,
 )
 def train_length() -> Numbers:
@@ -1286,8 +1286,9 @@ def train_length() -> Numbers:
     "sweep of {=} runs over stimuli, nodes and knobs",
     "(`scripts/random_sweep.py`), {=} of the {=} from a stable rest went past "
     "it at a sample point, by at "
-    "most {<=} times, and none failed in either mode. All {=} are of the "
-    "2-compartment model, and at a solver tolerance of 1e-12 the two modes "
+    "most {<=} times, and none failed in either integrator. All {=} are of "
+    "the 2-compartment model, and at a solver tolerance of 1e-12 the two "
+    "integrators "
     "agree on them to under {<} times it",
     count=7,
 )

@@ -54,8 +54,8 @@ RUNS_NOTE = (
 NOTES = (
     "- **Model runs per threshold** (BinarySearch.m, from MATLAB's "
     "profiler, over a sweep of the first delays): {per0} (45 compartments) "
-    "and {per1} (2 compartments). msoaxon's count: not measured; native "
-    "mode runs the search inside Rust.\n"
+    "and {per1} (2 compartments). msoaxon's count: not measured; the "
+    "search runs inside Rust.\n"
     "- **End times:** BinarySearch.m's own inner runs cannot be checked for "
     "reaching their end time without changing the file.{checked} "
     "`MATLAB:ode15s:IntegrationTolNotMet` is an error.\n"
@@ -573,7 +573,7 @@ def speed_section(D: dict, cj: dict) -> str:
                     med(ratio, 1, "×"),
                 ]
             )
-    head = ["one run", "model", "MATLAB", "msoaxon, native", "ratio"]
+    head = ["one run", "model", "MATLAB", "msoaxon", "ratio"]
     text += table(head, rows)
     rows = []
     for key, n in (("sweep5", cj["sweep_small"]), ("sweep25", cj["sweep_big"])):
@@ -591,7 +591,7 @@ def speed_section(D: dict, cj: dict) -> str:
             f"sweep of {cj['sweep_big']} delays, msoaxon's own search, {what}"
         )
         rows.append([name, "not measured", med(b, 1, " s"), "-"])
-    text += table(["sweep", "MATLAB", "msoaxon, native", "ratio"], rows)
+    text += table(["sweep", "MATLAB", "msoaxon", "ratio"], rows)
     mr = D["matlab_results.json"]
     per = [mr["runs"][k] / mr["runs"]["points"] for k in BOTH]
     small, big = cj["sweep_small"], cj["sweep_big"]
