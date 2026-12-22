@@ -208,6 +208,7 @@ def soma_impedance(
         cycles: Whole cycles in the window.
         max_step: The solver's largest step [ms]; None: the function's default.
         stop_on_spike: As msoaxon.run's; None: the function's default.
+            A run it ends early is an error (ValueError).
 
     Returns:
         The impedance [MOhm]; angle() is the voltage's lead over the
@@ -216,6 +217,7 @@ def soma_impedance(
     Raises:
         ValueError: If f, amp or settle is not positive and finite, or
             cycles is not a whole number >= 1.
+        ValueError: If stop_on_spike ends the run early.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -241,6 +243,7 @@ def soma_impedance(
         input_node=1,
         syn=synaptic.SynParams(t_end=t_end, f=f),
     )
+    _checks.check_whole_run("soma_impedance", run_kw, t, t_end)
     g = _times(f, settle, cycles)
     phase = 2 * np.pi * f * (g - START) / 1000.0
     current = amp * np.maximum(np.sin(phase), 0.0)
@@ -729,6 +732,7 @@ def subthreshold_resonance_scan(
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
         stop_on_spike: As msoaxon.run's; None: the function's default.
+            A run it ends early is an error (ValueError).
         **kw: amp, settle or cycles for soma_impedance().
 
     Returns:
