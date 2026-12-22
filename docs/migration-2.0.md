@@ -307,8 +307,11 @@ number:
   With the default `epsg_tau`, or another criterion, nothing changes.
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, the default 1e-3 too, acts
-  as 1e-4. That finer tolerance is what moves the `Two()` rows above; the
-  change of name did not. So calls that give no `rel_tol` change a little as well.
+  as 1e-4. That finer tolerance is the main reason why the `Two()` rows above
+  move; the change of name is none. A small difference stays when 1.14.0 gets
+  `rel_tol=1e-4` too, since the search itself changed: 4485.04 against
+  4484.92 pA (300 Hz) and 84.1402 against 84.1396 nS (400 Hz), inside the
+  tolerance. So calls that give no `rel_tol` change a little as well.
   With the defaults, the sine threshold of `Two()` at 300 Hz goes from 4486.32
   to 4484.96 pA, and the EPSG-train threshold at 400 Hz from 84.161 to
   84.140 nS.
@@ -317,3 +320,22 @@ number:
   wide. There the threshold can move by more than the tolerance, and at the
   same `rel_tol` too: for `Multi()` with a rebalanced membrane, the 420 Hz
   EPSG-train threshold at `rel_tol=1e-4` goes from 82.99 to 83.43 nS.
+
+Two more changes show only in some cells. The first cell here is
+`late = Two(params={"couple12": 0.1, "couple21": 0.1, "gNa2": 2e4})`; 1.14.0
+took the same settings as `model_kw=`:
+
+| Call | 1.14.0 | 2.0 |
+|---|---|---|
+| `coincidence.coincident_threshold(late, 0.0)` | 9.5519 nS | 9.1549 nS |
+| `coincidence.coincidence_window(late, 0.03)` | width 0.14020 ms, th0 9.5519 nS | 0.13641 ms, 9.1549 nS |
+| `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
+| `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
+
+- **Late spikes (#363):** near an unstable rest a cell can hesitate for
+  milliseconds and then fire. In the run of the third row the axon first rises
+  10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
+  1.14.0's searches ended a run early when it looked settled, before that spike,
+  so they called it silent and gave a threshold that is too high. 2.0 runs it to
+  its end ([Validation](validation.md), "Settled stop, off"). This can
+  change any threshold, window or spike count of a cell with changed settings.
