@@ -24,7 +24,8 @@ from pathlib import Path
 
 import msoaxon
 
-PRESS = 2.0  # s after the call starts
+PRESS = 1.0  # s after both workers have started a task
+START = 60.0  # s to wait for that: a slow machine takes seconds
 TASK = 4.0  # s that a task takes
 N = 12  # tasks, on 2 workers
 
@@ -65,6 +66,15 @@ def square(i: int) -> int:
     return i * i
 
 
+def wait_for_workers() -> None:
+    """Waits until both workers run a task, then PRESS seconds."""
+    notes = Path(os.environ["CTRL_C_DIR"])
+    end = time.monotonic() + START
+    while len(list(notes.glob("start-*"))) < 2 and time.monotonic() < end:
+        time.sleep(0.01)
+    time.sleep(PRESS)
+
+
 def press(how: str) -> None:
     """Sends the interrupt."""
     if how == "main":
@@ -99,16 +109,20 @@ def main(how: str, kind: str, method: str) -> dict:
         ),
     }
     pressed = []
-    timer = threading.Timer(
-        PRESS, lambda: (pressed.append(time.monotonic()), press(how))
-    )
-    timer.start()
+
+    def interrupt() -> None:
+        wait_for_workers()
+        pressed.append(time.monotonic())
+        press(how)
+
+    presser = threading.Thread(target=interrupt, daemon=True)
+    presser.start()
     try:
         out = calls[kind]()
         return {"error": f"the call returned {out!r}"}
     except KeyboardInterrupt:
         raised = time.monotonic()
-    timer.join()
+    presser.join()
     report = {"latency": raised - pressed[0]}
     time.sleep(2 * TASK)  # a task that went on has ended by now
     report["children"] = len(multiprocessing.active_children())

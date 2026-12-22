@@ -1,11 +1,11 @@
 """Ctrl-C during a call on a worker pool it made (C4 of the deep review, #349).
 
 Each test runs ctrl_c_pool_child.py: 12 tasks of 4 s on 2 workers,
-interrupted 2 s in. A terminal's Ctrl-C reaches the workers too: each
-running task raises KeyboardInterrupt, every later task of that worker
-raises it without running, and the script gets it at once, with no worker
-left and the next call working. Before, the workers ran every task the
-pool had queued for them: the script waited 12 s.
+interrupted 1 s after both have started one. A terminal's Ctrl-C reaches
+the workers too: each running task raises KeyboardInterrupt, every later
+task of that worker raises it without running, and the script gets it at
+once, with no worker left and the next call working. Before, the workers
+ran every task the pool had queued for them: the script waited 12 s.
 
 An interrupt of the script alone (Jupyter's, or a signal to its process)
 is the limit, as before: the tasks already handed to the workers when the
@@ -73,8 +73,8 @@ def test_an_interrupt_of_the_script_alone_starts_no_more(
 ):
     # the workers see nothing. On Windows the script sees it once its task
     # ends: by then each worker has taken one more, and the pool's queue
-    # holds 3 (workers + 1), which run too: 7 tasks, ending 14 s after the
-    # interrupt (12 for the 3 rounds after the 2 s the first task had left)
+    # holds 3 (workers + 1), which run too: 7 tasks, ending 15 s after the
+    # interrupt (12 for the 3 rounds after the 3 s the first task had left)
     report = interrupted("main", kind, method, tmp_path)
     assert report["latency"] < 4 * TASK + 1.0  # s
     assert report["children"] == 0
