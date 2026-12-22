@@ -12,6 +12,9 @@ repeats, every field the runners write, and that every number is finite.
 `validate` never raises; it returns the good data and the gaps. With any gap
 (or a section that fails to build) the page still appears, opens with
 INCOMPLETE and the gaps, and the script exits with 1.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import json

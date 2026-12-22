@@ -30,6 +30,9 @@ Reported:
   lie below it here), and the firing type over all of them: "phasic" (at
   most one spike at every step), "tonic" (two or more at some step) or
   "silent" (none).
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
