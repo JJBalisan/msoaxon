@@ -76,7 +76,6 @@ def passive_response(
     amp: float = -2.0,
     n_grid: int = 200001,
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
 ) -> Passive:
     """Measures soma input resistance and time constant from a current step.
 
@@ -104,8 +103,6 @@ def passive_response(
         amp: The step's amplitude [pA], nonzero.
         n_grid: Points of the analysis grid.
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
-            A run it ends early is an error (ValueError).
 
     Returns:
         Passive(rin_steady, rin_peak [MOhm], tau [ms]); tau is the time
@@ -113,12 +110,11 @@ def passive_response(
 
     Raises:
         ValueError: If amp is zero, or n_grid is not a whole number >= 2.
-        ValueError: If stop_on_spike ends a run early.
     """
     cell = models._enter(
         cell,
         fn="passive_response",
-        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
+        run={"max_step": max_step},
     )
     _checks.refuse_mode(cell.kw)
     if amp == 0:
@@ -130,7 +126,6 @@ def passive_response(
         t, x = _dispatch._run(
             cell, "step", start, 45, current, 50, input_node=1
         )
-        _checks.check_whole_run("passive_response", cell.kw, t, 50)
         return np.interp(g, t, x[:, 0])
 
     g = np.linspace(start, 44.9, n_grid)
@@ -232,7 +227,6 @@ def train_resistance(
     probe: float = -100.0,
     probe_tau: tuple[float, float] = (2.0, 4.0),
     max_step: float | None = None,
-    stop_on_spike: float | None = None,
 ) -> TrainResistance:
     """Measures the soma input resistance during an EPSC train.
 
@@ -266,8 +260,6 @@ def train_resistance(
         probe: The probe's peak current [pA], nonzero.
         probe_tau: The probe's (rise, decay) time constants [ms].
         max_step: The solver's largest step [ms]; None: the function's default.
-        stop_on_spike: As msoaxon.run's; None: the function's default.
-            A run it ends early is an error (ValueError).
 
     Returns:
         TrainResistance(rin_rest, rin_train [MOhm], change = rin_train /
@@ -279,12 +271,11 @@ def train_resistance(
             the probe's peak, rate, amp, probe or probe_tau is not
             finite, rate is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
-        ValueError: If stop_on_spike ends a run early.
     """
     cell = models._enter(
         cell,
         fn="train_resistance",
-        run={"max_step": max_step, "stop_on_spike": stop_on_spike},
+        run={"max_step": max_step},
     )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
@@ -328,7 +319,6 @@ def train_resistance(
             input_node=1,
             syn=synaptic.SynParams(t_end=t_end, events=events),
         )
-        _checks.check_whole_run("train_resistance", cell.kw, t, t_end)
         return np.interp(grid, t, x[:, 0])
 
     def resistance(dv: np.ndarray) -> float:

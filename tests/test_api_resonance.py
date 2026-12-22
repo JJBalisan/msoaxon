@@ -177,14 +177,14 @@ def test_the_scans_refuse_a_mode():
 # the signatures 2.0.0 has; the old names' arguments reached the same runs
 SIGNATURES = {
     R.impedance_times: "f * settle cycles",
-    R.soma_impedance: "cell f * amp settle cycles max_step stop_on_spike",
+    R.soma_impedance: "cell f * amp settle cycles max_step",
     R.sine_threshold_current: "cell f * dur rel_tol guess ceiling max_step",
     R.epsg_train_events: "rate * dur input_node",
     R.epsg_train_threshold_conductance: "cell rate * dur rel_tol guess ceiling "
     "max_step",
     R.best_frequency: "fn cell freqs * maximum kw workers executor key n_fine",
     R.subthreshold_resonance_scan: "cell * freqs workers executor n_fine "
-    "max_step stop_on_spike **",
+    "max_step **",
     R.spike_resonance_scan: "cell * freqs workers executor n_fine max_step **",
     R.epsg_resonance_scan: "cell * freqs workers executor n_fine max_step **",
     threshold.halving_threshold: "stim_type n_points node factor max_I zoom "
@@ -208,7 +208,6 @@ DEFAULTS = {
     "rounded": True,
     "model_kw": None,
     "max_step": None,
-    "stop_on_spike": None,
 }
 
 
@@ -368,11 +367,11 @@ def test_best_frequency_runs_on_a_copy_of_kw():
 
 # what each new name takes of the run options the old ones took in model_kw
 OPTIONS = {
-    R.soma_impedance: ("max_step", "stop_on_spike"),
+    R.soma_impedance: ("max_step",),
     R.sine_threshold_current: ("max_step",),
     R.epsg_train_threshold_conductance: ("max_step",),
 }
-GIVEN = {"max_step": 0.02, "stop_on_spike": 5.0}
+GIVEN = {"max_step": 0.02}
 
 
 @pytest.mark.parametrize("fn", OPTIONS, ids=lambda f: f.__name__)
