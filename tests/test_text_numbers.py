@@ -743,9 +743,14 @@ def _with(page, slot, text):
 # a window moves by up to 0.3 us between platforms ("The BDF integrator in
 # Rust"), which is 0.2 points of the 0.5% windows' change against another
 PLATFORM = {"% us": 0.3}
+# (section, number) of the numbers that are a solver's own error: the largest
+# of 400 runs' differences between two solvers. Another computer's rounding
+# moves the steps, and the error with them: the 0.0846 of "below 0.1" is
+# 0.0851 on GitHub's Linux machines. The page's bound is still checked.
+SOLVER_ERRORS = {("random_sweep", 4), ("random_sweep", 6)}
 
 
-def _close(tn, row, new):
+def _close(tn, row, new, name=""):
     """Whether a value computed again is the stored one, as far as a platform
     and a solver can move it: the kind's tolerance, or half a percent; for a
     number in % or points (a difference of two computed quantities), also
@@ -757,7 +762,8 @@ def _close(tn, row, new):
     absolute = max(absolute, PLATFORM.get(kind, 0.0))
     if row.get("difference"):
         absolute = max(absolute, tn.DIFFERENCE_ALLOWANCE)
-    limit = max(relative * abs(old), absolute, 5e-3 * abs(old)) + 1e-9
+    share = 5e-2 if (name, row.get("number")) in SOLVER_ERRORS else 5e-3
+    limit = max(relative * abs(old), absolute, share * abs(old)) + 1e-9
     return abs(new - old) <= limit
 
 
@@ -787,7 +793,7 @@ def _recompute(tn, name):
             wrong.append((name, i, "points", sorted(now), sorted(rows)))
             continue
         for point, row in rows.items():
-            if not _close(tn, row, now[point]):
+            if not _close(tn, row, now[point], name):
                 wrong.append((name, i, point, row["computed"], now[point]))
     assert not wrong, f"stored values are stale; run {STORE}: {wrong}"
     # and what was computed now must be what the page prints: a stored value
@@ -1062,3 +1068,16 @@ def test_without_the_pages_it_says_what_it_needs(tn, monkeypatch, tmp_path):
     monkeypatch.setattr(tn.msoaxon, "map_tasks", runs)
     with pytest.raises(SystemExit, match="needs a checkout of the repository"):
         tn.main(["--quick", "--out-dir", str(tmp_path / "out")])
+
+
+def test_only_a_solvers_own_error_may_move_by_more_than_half_a_percent(tn):
+    rows = {
+        r["number"]: r for (r,) in map(dict.values, _stored(tn)["random_sweep"])
+    }
+    for number in (4, 6):
+        row = rows[number]
+        assert _close(tn, row, row["computed"] * 1.04, "random_sweep")
+        assert not _close(tn, row, row["computed"] * 1.06, "random_sweep")
+        assert not _close(tn, row, row["computed"] * 1.04, "another section")
+    assert _close(tn, rows[6], 0.08507719670405531, "random_sweep")  # Linux
+    assert not _close(tn, rows[3], 363.0 - 2, "random_sweep")  # a count
