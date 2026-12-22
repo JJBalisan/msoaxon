@@ -11,12 +11,45 @@ differ the code is described. Source "code" means the value is in the code with
 no citation; "derived" means the code computes it from the rows above it.
 Units are mV, ms, nS, pF, µm, µF/cm² and Ω·cm unless a row says otherwise.
 Compartments are 1-indexed, as in the MATLAB.
-The values are module constants of `constants`, `multi` and `two`. A script
-may rebind one between runs (`multi.V_NA = 74.0`), and the cached membranes,
-stability verdicts, pre-stimulus runs and spike heights follow (#321); not while
-a run is going on in another thread. A container in one, such as a dict, must
-not be changed in place, and `importlib.reload` of an msoaxon module is
-unsupported.
+The values are module constants of `constants`, `multi`, `two` and `synaptic`.
+A script may rebind the ones listed below between runs (`multi.V_NA = 74.0`),
+but not while a run is going on in another thread. The cached membranes,
+stability verdicts, pre-stimulus runs and spike heights follow (#321). So does
+every run: in this process, in the workers of `batch`, `map_tasks` and
+`process_pool` (each task carries the constants that differ from the import, so
+a pool that you use again follows them too), and in the default morphology of a
+cell that gives none (it follows `multi.R_AXIAL`; the fresh builder
+`multi.with_axon()` gives the same cell). A morphology or membrane that you
+give stays as it was built.
+
+Any other constant is refused with an error that says why. The import has put
+its value into a function's default, a preset, a derived array or the Rust side
+(for example `constants.G_NA` into the default morphology and into `Two`'s
+fractions), and a new value would change one part of the model only. Give such
+a value as an argument instead, or build the morphology or membrane with it
+(`multi.with_axon()`, `multi.membrane()`). A container in a constant, such as a
+dict, must not be changed in place, and `importlib.reload` of an msoaxon module
+is unsupported.
+
+The constants that can be rebound:
+
+- Na inactivation slope and temperature factors: `constants.NA_H_SLOPE`,
+  `constants._P_TEMP`, `constants._A_TEMP`, `constants._U_TEMP`.
+- Reversal potentials: `multi.V_NA`, `multi.V_K`, `multi.V_H`.
+- Axial resistivity and the default morphology: `multi.R_AXIAL`,
+  `multi.LUMPED` (rebinding it replaces the default morphology).
+- Rest and solver: `multi.AXON_REST`, `multi.ACTIVE_GATES`,
+  `multi.MAX_STEP_FRACTION`, `multi._STABILITY_SIZE`, `two._STABILITY_SIZE`.
+- What `two.get_params` reads: `constants.AREA_RATIO`, `constants.COUPLING1`,
+  `constants.COUPLING2`, `constants.H_FRAC`, `constants.KHT_FRAC`,
+  `constants.KLT_FRAC`, `constants.NA_FRAC`.
+- The presets that you pass on as settings (`multi.membrane(**preset)`):
+  `multi.BAUMANN_2013_VENTRAL_H`, `multi.KHURANA_2011_H`,
+  `multi.KHURANA_2012_H`, `multi.KO_2016_H`, `multi.NABEL_2019_KHT`,
+  `multi.SCOTT_2010_NA`, `two.BAUMANN_2013_VENTRAL_H`, `two.KHURANA_2011_H`,
+  `two.KHURANA_2012_H`, `two.KO_2016_H`, `two.NABEL_2019_KHT`,
+  `two.SCOTT_2010_NA`, and `two.GOLDWYN_2019`.
+- `synaptic.CURRENT_E_REV`.
 
 ### Shared channels and gates
 

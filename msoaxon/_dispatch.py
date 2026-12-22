@@ -676,8 +676,10 @@ def event_trials(
     if not callable(run):
         return None
     given = {**cell.kw, **kw}
-    morph = given.get("morph") or getattr(
-        given.get("mem"), "morph", multi.LUMPED
+    morph = (
+        given.get("morph")
+        or getattr(given.get("mem"), "morph", None)
+        or multi._default_morph()
     )
     n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 

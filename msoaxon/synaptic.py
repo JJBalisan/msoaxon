@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks
+from msoaxon import _checks, _watch
 
 EPSG_TAU = (
     0.1,
@@ -693,3 +693,6 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         The conductance at t as a float.
     """
     return float(np.interp(t, t_syn, g_syn, left=0.0, right=0.0))
+
+
+_watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

@@ -7,9 +7,11 @@ from data/coupling.json (extracted from Coupling.mat).
 All arrays are 0-indexed numpy arrays of length N_CPT. Compartment k in the
 MATLAB code (1-indexed) is index k-1 here.
 
-Its constants (the names in capitals) may be rebound between runs, as in
-`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
-on in another thread. A container in one must not be changed in place, and
+Some of its constants (the names in capitals) may be rebound between runs, as
+in `multi.V_NA = 74.0`, and the runs, the workers and the caches follow (#321);
+not while a run is going on in another thread. The others are refused with an
+error that says why. docs/models.md lists both (_watch.SUPPORTED and
+_watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Constants.m

@@ -17,9 +17,11 @@ eighth block, its activation u, after a; without it the layout is unchanged.
 With the two-gate h current (membrane(ih_two_gate=...), #248) a is the fast
 gate, and the slow gate b is one more block, the last.
 
-Its constants (the names in capitals) may be rebound between runs, as in
-`multi.V_NA = 74.0`, and the caches follow (#321); not while a run is going
-on in another thread. A container in one must not be changed in place, and
+Some of its constants (the names in capitals) may be rebound between runs, as
+in `multi.V_NA = 74.0`, and the runs, the workers and the caches follow (#321);
+not while a run is going on in another thread. The others are refused with an
+error that says why. docs/models.md lists both (_watch.SUPPORTED and
+_watch.REFUSED). A container in one must not be changed in place, and
 importlib.reload of an msoaxon module is unsupported.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
@@ -52,8 +54,9 @@ N = C.N_CPT
 
 # specific capacitance, uF/cm^2 converted to ms*nS/um^2
 CAP = np.concatenate([[0.8, 0.8, 0.8], np.tile([0.01, 0.8], 21)]) * 1e6 * 1e-8
-# These, and every other constant of this module, constants and two, may be
-# changed between runs, not while a run is going on in another thread (_watch).
+# Those of _watch.SUPPORTED, in this module, constants and two, may be changed
+# between runs, not while a run is going on in another thread (_watch); the
+# others are refused.
 V_NA, V_K, V_H = 69.0, -90.0, C.E_H
 R_AXIAL = 100.0  # specific axial resistivity [Ohm cm]
 
@@ -1082,6 +1085,30 @@ def with_axon(
     )
 
 
+# What LUMPED was built with. A default morphology, one that is asked for
+# with morph=None, follows a rebound R_AXIAL (#A18): with_axon() at its
+# defaults builds LUMPED to the bit, and reads the constants now. An
+# explicit LUMPED stays as built, and rebinding LUMPED itself replaces the
+# default. G_NA and the other arrays that LUMPED holds are not rebindable
+# (_watch.REFUSED): Two's fractions were computed from them at the import.
+_built_lumped = LUMPED
+_built_r_axial = R_AXIAL
+
+
+@functools.lru_cache(maxsize=4)
+def _rebuilt(r_axial: float) -> Morphology:
+    """Returns with_axon() at the defaults, for R_AXIAL == r_axial."""
+    _ = r_axial  # the cache's key: with_axon() reads R_AXIAL itself
+    return with_axon()
+
+
+def _default_morph() -> Morphology:
+    """Returns the morphology of a cell that gives none (see above)."""
+    if LUMPED is not _built_lumped or _built_r_axial == R_AXIAL:
+        return LUMPED
+    return _rebuilt(R_AXIAL)
+
+
 def _klt_to_leak(
     kind: str,
     d: _Densities,
@@ -1525,7 +1552,7 @@ def membrane(
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
     given = dict(locals())  # first, so that it is the arguments alone
-    morph = morph or LUMPED
+    morph = morph or _default_morph()
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -2003,7 +2030,8 @@ def mso_axon(
         mem: Channel overrides from membrane() (default: msoAxon.m's
             own).
         morph: LUMPED, with_dendrites() or with_axon(); defaults to
-            mem's morphology, else LUMPED.
+            mem's morphology, else the default one (_default_morph(): LUMPED,
+            or what with_axon() builds if R_AXIAL has been rebound).
         input_node2: Second input site for "EPSGbilateral" (first EPSG
             at input_node at `start`, second at input_node2 at `stop`),
             e.g. the middle compartment of each dendrite; an error with
@@ -2039,7 +2067,7 @@ def mso_axon(
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
     """
-    morph = morph or (mem.morph if mem is not None else LUMPED)
+    morph = morph or (mem.morph if mem is not None else _default_morph())
     node, input_node = _common.check_args(
         stim_type,
         model_type,
@@ -2105,7 +2133,7 @@ def mso_axon(
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = (
-            ("mso", model_type, float(v0), _contents(mem)),
+            ("mso", model_type, active, float(v0), _contents(mem)),
             quiet_rhs,
         )
     return _solve.integrate(

@@ -88,7 +88,8 @@ def test_the_key_holds_every_constant(monkeypatch, name):
     found = list(numbers_of(module))
     assert found
     for attr, value in found:
-        with monkeypatch.context() as m:
+        # also the constants that are refused: the key holds them regardless
+        with _watch.unlocked(), monkeypatch.context() as m:
             m.setattr(module, attr, value + 1)
             assert _watch.key() != before, attr
     assert _watch.key() == before
@@ -104,7 +105,7 @@ def test_the_key_holds_arrays_and_frozen_values(monkeypatch):
         (_fast, "_GATING", {**_fast._GATING, "taum_a": 0.2}),
     ]
     for module, attr, value in changes:
-        with monkeypatch.context() as m:
+        with _watch.unlocked(), monkeypatch.context() as m:
             m.setattr(module, attr, value)
             assert _watch.key() != before, attr
     assert _watch.key() == before
@@ -227,7 +228,9 @@ def test_every_constant_is_digested():
     [object(), np.ma.masked_array([1.0, 2.0], mask=[False, True])],
     ids=["object", "masked array"],
 )
-def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch, value):
+def test_a_constant_of_an_unknown_kind_is_an_error(
+    unlocked, monkeypatch, value
+):
     monkeypatch.setattr(multi, "_NEW_THING", value, raising=False)
     with pytest.raises(TypeError, match="msoaxon.multi._NEW_THING"):
         _watch.key()
@@ -243,7 +246,7 @@ def test_a_constant_of_an_unknown_kind_is_an_error(monkeypatch, value):
     ],
     ids=["list", "set", "nested", "array of str"],
 )
-def test_containers_count_in_the_key(fresh, monkeypatch, first, then):
+def test_containers_count_in_the_key(unlocked, fresh, monkeypatch, first, then):
     monkeypatch.setattr(multi, "_AXON_LABELS", first)
     before = _watch.key()
     # at -65 mV the axon's rest differs from the soma's, so the labels count

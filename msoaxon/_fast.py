@@ -232,7 +232,8 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
     """Returns every constant the Rust right-hand side takes from Python.
 
     Read when a run is built, not at import, so a change to multi's
-    reversal potentials or constants' Q10 factors reaches the Rust side.
+    reversal potentials, constants' Q10 factors or the slope of constants'
+    Na inactivation (NA_H_SLOPE, #A1) reaches the Rust side.
 
     The membrane's Na activation, h and rate settings (multi.membrane's
     na_act_*, ih_* and temperature knobs) are numbers `Gating` already
@@ -257,6 +258,8 @@ def _gating(mem: 'multi.Membrane | None' = None) -> dict[str, float]:
         "taua_temp": float(constants._A_TEMP),
         "tauu_temp": float(constants._U_TEMP),
         **_GATING,
+        # constants.hinf's slope, which the Python side reads at each call
+        "hinf_k": float(constants.NA_H_SLOPE),
     }
     if mem is None:
         return gating

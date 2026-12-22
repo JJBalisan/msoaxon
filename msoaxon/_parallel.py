@@ -4,13 +4,14 @@ import contextvars
 import dataclasses
 import multiprocessing
 import os
+import pickle
 import sys
 import warnings
 from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any
 
-from msoaxon import _checks, _common
+from msoaxon import _checks, _common, _watch
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -187,9 +188,16 @@ class _Deferred:
 
     fn: Callable[[Any], Any]
     error: bool = False
+    constants: tuple[tuple[str, str, Any], ...] = ()
 
     def __call__(self, task: Any) -> tuple[Any, bool]:
-        """Returns (fn(task), whether a ShortInputWarning was due)."""
+        """Returns (fn(task), whether a ShortInputWarning was due).
+
+        The worker first takes the constants of the process that sent the
+        task (_watch.adopt), whatever it ran before: a worker imports the
+        defaults, and a reused pool outlives a rebinding (#A2).
+        """
+        _watch.adopt(self.constants)
         outer = getattr(_common._deferred, "noted", None)
         noted: list[bool] = []
         _common._deferred.noted = "raise" if self.error else noted
@@ -197,6 +205,24 @@ class _Deferred:
             return self.fn(task), bool(noted)
         finally:
             _common._deferred.noted = outer
+
+
+def _sendable() -> tuple[tuple[str, str, Any], ...]:
+    """Returns _watch.delta(), checked to go to a worker.
+
+    Raises:
+        TypeError: If a rebound constant cannot be pickled, with its name.
+    """
+    wanted = _watch.delta()
+    for module, name, value in wanted:
+        try:
+            pickle.dumps(value)
+        except Exception as e:
+            raise TypeError(
+                f"{module}.{name} was rebound to a value that cannot go to "
+                f"a worker process: {e}"
+            ) from e
+    return wanted
 
 
 def _map(
@@ -215,7 +241,9 @@ def _map(
     things in-process runs follow are not known here: a filter for the
     module or line of fn's own code, and one that fn sets itself.
     """
-    call = _Deferred(fn, error=_common.short_input_is_error())
+    call = _Deferred(
+        fn, error=_common.short_input_is_error(), constants=_sendable()
+    )
     done = list(pool.map(call, tasks, chunksize=chunksize))
     if any(due for _, due in done):
         _common.issue_short_input()

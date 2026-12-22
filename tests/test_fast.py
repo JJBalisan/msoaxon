@@ -395,7 +395,9 @@ def test_a_quiet_prefix_is_kept_under_the_constants_it_was_built_with(
 
 
 @pytest.mark.parametrize("change", ["unknown", "missing"])
-def test_rust_rhs_rejects_a_mismatched_gating_dict(monkeypatch, change):
+def test_rust_rhs_rejects_a_mismatched_gating_dict(
+    unlocked, monkeypatch, change
+):
     args, _ = setup("EPSGpair")
     gating = dict(_fast._GATING)
     if change == "unknown":
