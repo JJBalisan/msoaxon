@@ -67,6 +67,9 @@ pub const LOG_SLOPE: f64 = 6.0;
 /// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
 pub const MIN_STEP_UP: f64 = 1.01;
+/// `_bisect.BELOW_STEPS`: where nothing spikes from its guess up to the
+/// ceiling, `smallest_crossing` halves the guess at most this many times.
+pub const BELOW_STEPS: usize = 10;
 /// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
 /// prefixes, the oldest dropped first.
 pub const QUIET_CACHE_SIZE: usize = 64;

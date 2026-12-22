@@ -39,6 +39,10 @@ PEAK_FLOOR = 1e-3
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
+# where nothing spikes from its guess up to the ceiling, smallest_crossing
+# halves the guess at most this many times before it gives inf (deep review
+# B3): a firing range can lie wholly below a guess that does not fire
+BELOW_STEPS = 10
 # the searches try no input outside this range (by more than a few percent):
 # in it no step, sum or product of theirs overflows or underflows
 LEAST = 1e-300
@@ -259,6 +263,7 @@ def smallest_crossing(
     level: float,
     *,
     descent: float = 1.25,
+    below: bool = True,
 ) -> float:
     """Does smallest_firing with the bisection replaced by prediction.
 
@@ -269,9 +274,16 @@ def smallest_crossing(
     guess, then 2x per step), while nothing does it steps up (to the
     prediction, at most 2x per step). A step past `ceiling` tries the
     ceiling itself, and only if that does not spike gives up with inf
-    (#299); a `guess` above the ceiling starts at the ceiling. The search
-    assumes that more input keeps firing: where only a range between two
-    values tried fires, it gives inf or another range's edge. It keeps
+    (#299); a `guess` above the ceiling starts at the ceiling. Where
+    nothing fires from the guess up to the ceiling, it halves the guess
+    (BELOW_STEPS times at most) and, at the first value that fires, comes
+    down to one that does not, then closes that bracket (deep review B3):
+    a cell whose steps stop firing above some amplitude, or an EPSG pair
+    whose spike shrinks again, can fire only below the guess. Only a
+    search that gave inf before runs more. The search assumes otherwise
+    that more input keeps firing: where only a range between two values
+    tried fires, it gives that range's edge, another range's, or inf. It
+    keeps
     the same guarantee as smallest_firing; the value differs from
     smallest_firing's within the tolerance. Like smallest_firing, it
     tests zero once if `guess` spikes; that run is not used for
@@ -286,10 +298,13 @@ def smallest_crossing(
         descent: The first step down when `guess` spikes, as a ratio.
             With 2.0 a response with nothing to predict from (an
             all-or-none spike) gets exactly smallest_firing's runs.
+        below: Whether to look below a guess that fires nowhere up to
+            the ceiling (lowest_crossing scans down itself).
 
     Returns:
         A value that spikes, with a non-spiking one within rel_tol of
-        it, or inf if the ceiling does not spike.
+        it, or inf if neither the ceiling nor the values below the guess
+        that it tried spike.
 
     Raises:
         ValueError: See _limits; or if `descent` is not > 1.
@@ -304,6 +319,8 @@ def smallest_crossing(
     lo = hi = None
     while lo is None or hi is None:
         if x > ceiling:
+            if lo is not None and lo >= ceiling and hi is None and below:
+                return _below(respond, guess, rel_tol, level)
             if lo is None or lo >= ceiling:
                 return math.inf
             x = ceiling  # the threshold may lie between lo and it (#299)
@@ -330,6 +347,38 @@ def smallest_crossing(
             _check_quiet(x < LEAST)
     _, hi = crossing(
         respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True
+    )
+    return hi
+
+
+def _below(
+    respond: Response, guess: float, rel_tol: float, level: float
+) -> float:
+    """smallest_crossing below a guess that fires nowhere up to the ceiling.
+
+    Halves from the guess, but not below LEAST, until a value spikes (inf
+    after BELOW_STEPS), then halves on from there until one does not, and
+    closes that bracket.
+    """
+    x, hi = guess, None
+    for _ in range(BELOW_STEPS):
+        if x / 2 < LEAST:
+            break
+        x /= 2
+        if respond(x)[0]:
+            hi = x
+            break
+    if hi is None:
+        return math.inf
+    while True:
+        x = hi / 2
+        _check_quiet(x < LEAST)
+        spiked, peak = respond(x)
+        if not spiked:
+            break
+        hi = x
+    _, hi = crossing(
+        respond, x, hi, lambda _, y: rel_tol * y, level, [(x, peak)], log=True
     )
     return hi
 
@@ -530,7 +579,9 @@ def lowest_crossing(
     floor = 0.0  # silent, and no range below it is wide
     while guess <= ceiling:
         known = min(fires(floor, ceiling), default=ceiling)
-        found = smallest_crossing(probe, guess, known, MIN_WIDTH, level)
+        found = smallest_crossing(
+            probe, guess, known, MIN_WIDTH, level, below=False
+        )
         if found == math.inf:  # so the ceiling is silent
             top = found = ceiling
         else:

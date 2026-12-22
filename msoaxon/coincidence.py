@@ -383,46 +383,23 @@ def _threshold(
     )
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    search = None
     try:
-        if not guess > ceiling:  # a ceiling below: no run
-            search = _respond(
-                model,
-                guess,
-                delay,
-                node,
-                v0,
-                epsg_tau,
-                site,
-                model_kw,
-                factor=factor,
-                source=source,
-                search=True,
+        found = _search_threshold(
+            model, guess, ceiling, rel_tol, delay, node, v0, epsg_tau, site,
+            model_kw, factor, source,
+        )  # fmt: skip
+        if found == math.inf:
+            # deep review B3: the reference spike's own drive fires at
+            # `known`, whatever the search missed on its way
+            known = _known_firing(
+                criterion, cell, delay, epsg_tau, site, source
             )
-        if callable(search):  # not a _respond stand-in's (spiked, peak)
-            return search(guess, ceiling, rel_tol)
-        return _bisect.smallest_crossing(
-            lambda I: _respond(
-                model,
-                I,
-                delay,
-                node,
-                v0,
-                epsg_tau,
-                site,
-                model_kw,
-                factor=factor,
-                source=source,
-                # a source's first onset may move with I; a pair's does not,
-                # nor a PairSource's: the search above has checked it
-                check_quiet=source is not None
-                and type(source) is not synaptic.PairSource,
-            ),
-            guess,
-            ceiling,
-            rel_tol,
-            factor,
-        )
+            if known is not None and known <= ceiling:
+                found = _search_threshold(
+                    model, known, ceiling, rel_tol, delay, node, v0, epsg_tau,
+                    site, model_kw, factor, source,
+                )  # fmt: skip
+        return found
     except _bisect.FiresWithoutInputError as e:
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
@@ -436,6 +413,99 @@ def _threshold(
                 **({} if source is None else {"events": type(source).__name__}),
             )
         ) from e
+
+
+def _known_firing(
+    criterion: Criterion,
+    cell: models._Resolved,
+    delay: float,
+    epsg_tau: tuple[float, float],
+    site: tuple[str, int, int | None],
+    source: synaptic.Source | None,
+) -> float | None:
+    """An amplitude known to fire by a Relative criterion, or None.
+
+    The reference spike's run (_spike_height): HEIGHT_AT times the plain
+    pair's threshold, at delay 0, with these time constants and sites. Its
+    peak is the height, above any fraction of it, so a search over the same
+    drive fires there. None for a float criterion, another delay, or an
+    event source. The pair's threshold is searched again, as
+    _spike_height's own run is not kept: only when a search gave inf.
+    """
+    if (
+        not isinstance(criterion, Relative)
+        or delay != 0.0
+        or source is not None
+    ):
+        return None
+    stim, input_node, input_node2 = site
+    th = _threshold(
+        cell,
+        0.0,
+        epsg_tau,
+        HEIGHT_REL_TOL,
+        stim=stim,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=FACTOR,
+    )
+    return HEIGHT_AT * th if math.isfinite(th) else None
+
+
+def _search_threshold(
+    model: str,
+    guess: float,
+    ceiling: float,
+    rel_tol: float,
+    delay: float,
+    node: int,
+    v0: float,
+    epsg_tau: tuple[float, float],
+    site: tuple[str, int, int | None],
+    model_kw: dict[str, Any],
+    factor: float,
+    source: synaptic.Source | None,
+) -> float:
+    """_threshold's search from `guess`, whole in Rust where it can be."""
+    search = None
+    if not guess > ceiling:  # a ceiling below LEAST: no run
+        search = _respond(
+            model,
+            guess,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            source=source,
+            search=True,
+        )
+    if callable(search):  # not a _respond stand-in's (spiked, peak)
+        return search(guess, ceiling, rel_tol)
+    return _bisect.smallest_crossing(
+        lambda I: _respond(
+            model,
+            I,
+            delay,
+            node,
+            v0,
+            epsg_tau,
+            site,
+            model_kw,
+            factor=factor,
+            source=source,
+            # a source's first onset may move with I; a pair's does not,
+            # nor a PairSource's: the search above has checked it
+            check_quiet=source is not None
+            and type(source) is not synaptic.PairSource,
+        ),
+        guess,
+        ceiling,
+        rel_tol,
+        factor,
+    )
 
 
 class GNa2Calibration(NamedTuple):
@@ -1629,8 +1699,11 @@ def coincident_threshold(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        The threshold amplitude, to rel_tol, or inf if nothing up to
-        `ceiling` spikes.
+        The threshold amplitude, to rel_tol, or inf if none is found: the
+        search steps up from `guess` to `ceiling`, then halves down from
+        `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
+        at delay 0 starts again from the amplitude its spike-height
+        reference fired at.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0

@@ -8,7 +8,7 @@
 //! arithmetic follows Python's order and its `min`/`max` tie rules, so the
 //! probes agree to the bit.
 
-use crate::consts::{EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
+use crate::consts::{BELOW_STEPS, EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
 use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
 
@@ -82,7 +82,11 @@ fn limits<E>(guess: f64, ceiling: f64, rel_tol: f64) -> Result<(f64, f64), Searc
     let (guess, ceiling) = (guess.clamp(LEAST, MOST), ceiling.min(MOST));
     // a guess above the ceiling starts at it (deep review B4); a ceiling
     // below LEAST, which no search reaches, still gives inf with no run
-    let guess = if ceiling >= LEAST { py_min(guess, ceiling) } else { guess };
+    let guess = if ceiling >= LEAST {
+        py_min(guess, ceiling)
+    } else {
+        guess
+    };
     Ok((guess, ceiling))
 }
 
@@ -231,14 +235,30 @@ pub fn crossing<E>(
 /// `MIN_STEP_UP` and 2x) while nothing does, trying `ceiling` itself before
 /// giving up with inf (#299; a `guess` above it starts at it), then
 /// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
-/// spikes.
+/// spikes. Where nothing spikes up to the ceiling it looks below the
+/// guess first ([`below`], deep review B3).
 pub fn smallest_crossing<E>(
+    respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    guess: f64,
+    ceiling: f64,
+    rel_tol: f64,
+    level: f64,
+    descent: f64,
+) -> Result<f64, SearchError<E>> {
+    search_crossing(respond, guess, ceiling, rel_tol, level, descent, true)
+}
+
+/// [`smallest_crossing`] with `below` as `_bisect.smallest_crossing`'s:
+/// [`lowest_crossing`] does not look below the guess, it scans down itself.
+#[allow(clippy::too_many_arguments)]
+fn search_crossing<E>(
     mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
     guess: f64,
     ceiling: f64,
     rel_tol: f64,
     level: f64,
     descent: f64,
+    look_below: bool,
 ) -> Result<f64, SearchError<E>> {
     let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     // `not descent > 1`, so NaN is refused too
@@ -253,6 +273,10 @@ pub fn smallest_crossing<E>(
             _ if x > ceiling => match lo {
                 // the threshold may lie between lo and the ceiling
                 Some(l) if l < ceiling => x = ceiling,
+                // nothing spiked up to the ceiling: below the guess
+                Some(_) if hi.is_none() && look_below => {
+                    return below(respond, guess, rel_tol, level);
+                }
                 _ => return Ok(f64::INFINITY),
             },
             _ => {}
@@ -284,6 +308,43 @@ pub fn smallest_crossing<E>(
     };
     let tol = |_: f64, y: f64| Ok(rel_tol * y);
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
+}
+
+/// `_bisect._below`: [`smallest_crossing`] below a guess that fires nowhere
+/// up to the ceiling. Halves from the guess until a value spikes (inf after
+/// `BELOW_STEPS`), then on from there until one does not, and closes that
+/// bracket with [`crossing`].
+fn below<E>(
+    mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
+    guess: f64,
+    rel_tol: f64,
+    level: f64,
+) -> Result<f64, SearchError<E>> {
+    let (mut x, mut hi) = (guess, None);
+    for _ in 0..BELOW_STEPS {
+        if x / 2.0 < LEAST {
+            break;
+        }
+        x /= 2.0;
+        if respond(x)?.0 {
+            hi = Some(x);
+            break;
+        }
+    }
+    let Some(mut hi) = hi else {
+        return Ok(f64::INFINITY);
+    };
+    let peak = loop {
+        x = hi / 2.0;
+        check_quiet(x < LEAST)?;
+        let (spiked, peak) = respond(x)?;
+        if !spiked {
+            break peak;
+        }
+        hi = x;
+    };
+    let tol = |_: f64, y: f64| Ok(rel_tol * y);
+    Ok(crossing(respond, x, hi, tol, level, &[(x, peak)], true)?.1)
 }
 
 /// `lowest_crossing`'s probes: the response, and every answer so far.
@@ -435,7 +496,7 @@ pub fn lowest_crossing<E>(
     while guess <= ceiling {
         let known = probes.lowest(floor, ceiling).unwrap_or(ceiling);
         let probe = |x: f64| probes.at(x);
-        let mut found = smallest_crossing(probe, guess, known, MIN_WIDTH, level, DESCENT)?;
+        let mut found = search_crossing(probe, guess, known, MIN_WIDTH, level, DESCENT, false)?;
         let top = if found == f64::INFINITY {
             found = ceiling; // it is silent
             ceiling
