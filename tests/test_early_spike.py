@@ -206,7 +206,7 @@ def test_a_delay_only_the_grid_tries_is_checked(monkeypatch):
         return (synaptic.ipsg(0.0, 100.0, 3), synaptic.Event(5.0, 1, amp))
 
     # a threshold for every delay: only the probes run
-    monkeypatch.setattr(coincidence, "threshold", lambda *a, **kw: 106.3)
+    monkeypatch.setattr(coincidence, "_threshold", lambda *a, **kw: 106.3)
     monkeypatch.setattr(coincidence, "GRID_DELAYS", 3)
     with pytest.raises(_bisect.FiresWithoutInputError):
         coincidence.lowest_threshold(

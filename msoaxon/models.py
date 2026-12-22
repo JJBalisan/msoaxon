@@ -209,3 +209,58 @@ def _kind(cell: AnyCell) -> str:
     if isinstance(cell, Two):
         return "two"
     raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+
+
+def _enter(
+    cell: AnyCell,
+    given: Mapping[str, Any] | None = None,
+    *,
+    fn: str = "",
+    early: tuple[str, ...] = (),
+    late: tuple[str, ...] = (),
+    run: Mapping[str, Any] | None = None,
+) -> _Resolved:
+    """Resolves a public function's cell, then refuses what 2.0.0 removed.
+
+    These are the checks the old names' wrapper made, in its order, after
+    the cell was resolved: MSOAXON_MODE (_checks.check_environment), then
+    a mode= among the call's further keywords, `given` (#323).
+
+    A new name that took a ** handed the cell's parts on as the old
+    function's arguments, so a part among `given` was a TypeError: one
+    the new name passed by keyword (`early`) before these checks, at its
+    call, and one it passed by position (`late`) after them, as the old
+    function bound it. The first such keyword in given's order is named,
+    with fn, the new name, as the function.
+
+    `run` holds the run options the new name takes itself (max_step,
+    stop_on_spike): each one not None joins the cell's keywords, as the
+    old name's model_kw={"max_step": ...} did, and so every cache key its
+    runs make (#323, briefs/run-options-323.md).
+
+    Raises:
+        TypeError: As _resolve, for a mode= in given, for a keyword of
+            given in early or late, or for a run option the cell's
+            keywords already hold.
+        ValueError: For an MSOAXON_MODE other than "native".
+    """
+    resolved = _resolve(cell)
+    given = given or {}
+    _twice(fn, given, early, "keyword argument")
+    _checks.check_environment()
+    _checks.refuse_mode(given)
+    _twice(fn, given, late, "argument")
+    options = {k: v for k, v in (run or {}).items() if v is not None}
+    _twice(fn, options, tuple(resolved.kw), "argument")
+    if options:
+        resolved = resolved._replace(kw={**resolved.kw, **options})
+    return resolved
+
+
+def _twice(
+    fn: str, given: Mapping[str, Any], names: tuple[str, ...], what: str
+) -> None:
+    """Raises Python's TypeError for the first of names among given."""
+    for name in given:
+        if name in names:
+            raise TypeError(f"{fn}() got multiple values for {what} {name!r}")

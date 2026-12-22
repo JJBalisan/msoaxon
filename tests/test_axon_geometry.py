@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import coincidence, multi
+from msoaxon import coincidence, models, multi
 
 ARRAYS = (
     "sa",
@@ -336,8 +336,8 @@ def test_hillock_klt_off_lowers_the_threshold():
         morph = multi.with_axon(ais_start=4.0, hillock_klt=klt)
         assert morph.labels[3] == "AIS"
         mem = multi.membrane(-68.0, morph=morph, rebalance_rest=True)
-        th[klt] = coincidence.threshold(
-            "multi", 0.0, node=4, model_kw={"mem": mem}
+        th[klt] = coincidence._threshold(
+            models._Resolved("multi", -68.0, 4, {"mem": mem}), 0.0
         )
     # 46.24 against 46.32 nS at 4 um: small, but past rel_tol 1e-4
     assert th[False] < th[True]

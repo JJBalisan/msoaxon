@@ -167,7 +167,9 @@ def test_a_search_from_python_is_counted_by_its_probes(monkeypatch):
         monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
     stats = collections.defaultdict(float)
     _load_benchmark().instrument(stats, False)
-    coincidence.threshold("two", 0.1, events=_source)
+    coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.1, events=_source
+    )
     assert "search" not in calls  # its first run checks the cell
     assert stats["runs"] == len(calls) > 1
     assert stats["sim_ms"] > 0

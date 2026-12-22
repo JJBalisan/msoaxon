@@ -683,8 +683,8 @@ class NativeSearch:
 
     Called as (guess, ceiling, rel_tol), it is _bisect.smallest_crossing
     over the run's amplitude; halving() is threshold._search over it, and
-    delay() coincidence.window's search over an EPSG pair's delay. Each
-    raises as _bisect's searches do, and as run_segments() for a failed
+    delay() coincidence.coincidence_window's search over an EPSG pair's delay.
+    Each raises as _bisect's searches do, and as run_segments() for a failed
     run.
     """
 

@@ -1606,8 +1606,8 @@ default):
   `somatic` functions take the same cell as `coincidence`'s, so the 2069 pA is
   `somatic.rheobase_current(Two(v0=-58, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0}))`.
 - The searches take more simulations at 50%: the interpolation still converges
-  on the upstroke, a little less efficiently. Counted through
-  `_dispatch._run`, as `scripts/benchmark_search.py` counts (exact mode),
+  on the upstroke, a little less efficiently. Counted run by run in 1.x's
+  exact mode (`scripts/benchmark_search.py --check` counts today's searches),
   the table's coincident threshold, 3% window and rheobase searches take 10 +
   14 + 10 = 34 → 12 + 11 + 12 = 35 simulations (45-compartment), 9 + 11 + 10 =
   30 → 14 + 12 + 13 = 39 (`TwoCpt.m`) and 12 + 11 + 8 = 31 → 12 + 12 + 8 = 32

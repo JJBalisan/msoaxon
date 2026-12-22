@@ -396,8 +396,8 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         "both at the soma, dendritic model": th_job(0.0, **dend),
         "both at the soma, lumped model": th_job(0.0),
     }
-    # E's widths come from window() (fixed input, bisection over delay); its
-    # curves are only drawn, so they use a 50 us grid
+    # E's widths come from coincidence_window() (fixed input, bisection over
+    # delay); its curves are only drawn, so they use a 50 us grid
     th0_vals = {kname: j.result() for kname, j in th0_E.items()}
     W_jobs = {
         (kname, m): pool.submit(

@@ -5,8 +5,8 @@
 Runs three models (45-compartment; two-compartment as in TwoCpt.m; two-compartment
 recalibrated to Goldwyn et al 2019's passive targets) with the model's EPSG
 (decay 0.18 ms) and Myoga's (0.3 ms), finds each spike-probability half-width
-directly (coincidence.window: fixed input, bisection over delay), and checks it
-against noisy trials. Threshold curves are drawn on a 50 us grid.
+directly (coincidence.coincidence_window: fixed input, threshold crossing over delay),
+and checks it against noisy trials. Threshold curves are drawn on a 50 us grid.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
@@ -35,7 +35,7 @@ KINETICS = {
 }
 # the noisy-trial check's (amplitude CV, onset jitter [ms]) per EPSG: small
 # noise keeps the peak probability near 100%, as in Myoga's protocol;
-# probability_trials' defaults (3%, 15 us) keep it well below (PYTHON.md
+# spike_probability's defaults (3%, 15 us) keep it well below (PYTHON.md
 # "Coincidence window")
 NOISE = {"small": (0.01, 0.005), "default": (0.03, 0.015)}
 _goldwyn = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
@@ -96,7 +96,8 @@ def strip_rows(
     """Returns the bars of the window strip: each model's 3% window.
 
     Args:
-        direct: window()'s half-widths [us] by (model, kinetics) and margin.
+        direct: coincidence_window()'s half-widths [us] by (model, kinetics) and
+            margin.
         colours: One colour per model, in CONFIGS order.
 
     Returns:
@@ -218,10 +219,11 @@ def draw(summary: dict[str, Any]) -> Any:
         title="Coincidence window at half maximum (model EPSG)",
     )
     a2.tick_params(labelbottom=False)
-    # window()'s widths in their own strip: a bar's height carries no data
+    # coincidence_window()'s widths in their own strip: a bar's height carries
+    # no data
     plotting.width_strip(strip, strip_rows(direct, colours))
     strip.set_xlabel(plotting.units("Delay between EPSGs", "us"))
-    strip.set_title("window(), 3% margin", fontsize=7, loc="left")
+    strip.set_title("coincidence_window(), 3% margin", fontsize=7, loc="left")
     # below the strip, as panel A's is below A
     strip.legend(
         *a2.get_legend_handles_labels(),
@@ -285,12 +287,12 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     delay_tol = 1e-3 if a.quick else 1e-4  # window boundary tolerance [ms]
     combos = [(c, k) for c in CONFIGS for k in KINETICS]
 
-    # The widths come from window() and the curves are only drawn, so each
-    # combination needs the delay-0 threshold exactly once: it goes to the pool
-    # first, and then feeds both the windows (threshold0=) and the curve. The
-    # windows are submitted before the curve points so that their chain (delay
-    # 0, then the bisection over delay) starts early; the pool is never left
-    # waiting on one combination at a time.
+    # The widths come from coincidence_window() and the curves are only drawn,
+    # so each combination needs the delay-0 threshold exactly once: it goes to
+    # the pool first, and then feeds both the windows (threshold0=) and the
+    # curve. The windows are submitted before the curve points so that their
+    # chain (delay 0, then the bisection over delay) starts early; the pool is
+    # never left waiting on one combination at a time.
     def th_job(cname: str, kname: str, delay: float) -> futures.Future:
         return pool.submit(
             coincidence.coincident_threshold,
@@ -341,10 +343,10 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
             flush=True,
         )
 
-    # check window() against real noisy trials (2-cpt TwoCpt.m, model EPSG, 3%
-    # margin), at two noise levels: small noise, so probability peaks near
-    # 100% as in Myoga's protocol, and probability_trials' default, which
-    # keeps the peak well below 100% (PYTHON.md "Coincidence window")
+    # check coincidence_window() against real noisy trials (2-cpt TwoCpt.m,
+    # model EPSG, 3% margin), at two noise levels: small noise, so probability
+    # peaks near 100% as in Myoga's protocol, and spike_probability's default,
+    # which keeps the peak well below 100% (PYTHON.md "Coincidence window")
     cname, kname = list(CONFIGS)[1], list(KINETICS)[0]
     amp = (1 + 0.03) * rows[combos.index((cname, kname))][2]
     mc_delays = np.round(np.arange(0, 0.3001, 0.1 if a.quick else 0.02), 4)
@@ -366,7 +368,8 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
             f"noisy-trial check ({cname}, {kname}, 3%, {amp_cv:.0%} amplitude "
             f"CV, {jitter * 1e3:.0f} us jitter): "
             f"peak probability {prob.max():.2f}, "
-            f"half-width {mc_width:.0f} us vs window() {direct_us:.0f} us",
+            f"half-width {mc_width:.0f} us vs coincidence_window() "
+            f"{direct_us:.0f} us",
             flush=True,
         )
         noisy_checks[key] = {
@@ -385,7 +388,8 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         "margins": MARGINS,
         "myoga_half_width_us": MYOGA_US,
         "half_width_method": (
-            "coincidence.window: fixed input, bisection over delay"
+            "coincidence.coincidence_window: fixed input, "
+            "threshold crossing over delay"
         ),
         "curves": {f"{c} | {k}": v.tolist() for (c, k), v in curves.items()},
         "half_widths_us": [

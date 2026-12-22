@@ -471,7 +471,9 @@ def test_parallel_runs_match_serial():
         )
         == serial
     )
-    curve = coincidence.threshold_curve("two", [0.0, 0.2], workers=1)
+    curve = coincidence._threshold_curve(
+        models._Resolved("two", -68.0, 3, {}), [0.0, 0.2], workers=1
+    )
     with _parallel.process_pool(2) as pool:  # one pool reused across calls
         assert (
             threshold_mod.binary_search(
@@ -480,7 +482,10 @@ def test_parallel_runs_match_serial():
             == serial
         )
         np.testing.assert_array_equal(
-            coincidence.threshold_curve("two", [0.0, 0.2], executor=pool), curve
+            coincidence._threshold_curve(
+                models._Resolved("two", -68.0, 3, {}), [0.0, 0.2], executor=pool
+            ),
+            curve,
         )
 
 

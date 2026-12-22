@@ -342,16 +342,14 @@ def test_a_search_still_takes_an_infinite_ceiling():
 
 @pytest.mark.parametrize("three", [3.0, np.int64(3), np.array(3)], ids=repr)
 def test_searches_take_any_whole_number(three):
-    """The old names take the node itself, and a site that enters a key."""
+    """The bodies take the node itself, and a site that enters a key."""
     sites = {"stim": "EPSGbilateral", "input_node": 1, "input_node2": 3}
     for kw in ({}, {"criterion": HALF, **sites}):
         want, got = (
-            coincidence.threshold.__wrapped__(
-                "multi",
+            coincidence._threshold(
+                models._Resolved("multi", -68.0, n, {"tol": 1e-3}),
                 0.0,
-                node=n,
                 rel_tol=1e-2,
-                model_kw={"tol": 1e-3},
                 **(kw | ({"input_node2": n} if kw else {})),
             )
             for n in (3, three)
@@ -402,7 +400,7 @@ def test_a_search_over_a_pair_of_epsgs_needs_one(no_solver, cell, stim):
         lambda: coincidence.coincident_threshold(cell, **kw),
         lambda: coincidence.coincident_threshold_curve(cell, [0.0], **kw),
         lambda: coincidence.coincidence_window(cell, 0.1, **kw),
-        lambda: coincidence.spike_height(cell, **kw),
+        lambda: coincidence.axon_spike_height(cell, **kw),
         lambda: coincidence.spike_probability(cell, [0.0], 60.0, **ONE, **kw),
     ):
         with pytest.raises(ValueError, match='^stim must be "EPSGpair" or '):

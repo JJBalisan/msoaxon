@@ -56,12 +56,15 @@ def test_pair_source_puts_the_ipsg_against_the_first_epsg():
 
 def test_events_and_dt_inh_are_exclusive():
     with pytest.raises(ValueError, match="not both"):
-        coincidence.window(
-            "two", 0.03, events=synaptic.PairSource(), dt_inh=0.0
+        coincidence._window(
+            models._Resolved("two", -68.0, 3, {}),
+            0.03,
+            events=synaptic.PairSource(),
+            dt_inh=0.0,
         )
     with pytest.raises(ValueError, match="not both"):
-        coincidence.probability_trials(
-            "two",
+        coincidence._probability_trials(
+            models._Resolved("two", -68.0, 3, {}),
             [0.0],
             50.0,
             n_trials=1,
@@ -73,17 +76,19 @@ def test_events_and_dt_inh_are_exclusive():
 
 def test_a_leading_ipsg_raises_the_threshold_and_a_late_one_does_not():
     kw = {"rel_tol": 1e-3, "epsg_tau": MYOGA}
-    plain = coincidence.threshold("two", 0.0, **kw)
-    led = coincidence.threshold(
-        "two",
+    plain = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, **kw
+    )
+    led = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
         0.0,
         events=synaptic.PairSource(
             tau=MYOGA, inh=synaptic.Inhibition(-0.2, 40.0)
         ),
         **kw,
     )
-    late = coincidence.threshold(
-        "two",
+    late = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}),
         0.0,
         events=synaptic.PairSource(
             tau=MYOGA, inh=synaptic.Inhibition(1.5, 40.0)
@@ -101,9 +106,11 @@ def test_window_with_dt_inh_returns_the_window_edges_width():
         "delay_tol": 1e-3,
         "dt_inh": -0.2,
     }
-    width, th0 = coincidence.window("two", 0.03, **kw)
-    edges = coincidence.window_edges(
-        "two",
+    width, th0 = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}), 0.03, **kw
+    )
+    edges = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         epsg_tau=MYOGA,
         rel_tol=1e-3,
@@ -117,12 +124,16 @@ def test_window_with_dt_inh_returns_the_window_edges_width():
 
 
 def test_a_late_ipsg_leaves_the_window_where_it_was():
-    plain = coincidence.window(
-        "two", 0.03, epsg_tau=MYOGA, rel_tol=1e-3, delay_tol=1e-3
+    plain = coincidence._window(
+        models._Resolved("two", -68.0, 3, {}),
+        0.03,
+        epsg_tau=MYOGA,
+        rel_tol=1e-3,
+        delay_tol=1e-3,
     )[0]
     kw = {"epsg_tau": MYOGA, "rel_tol": 1e-3, "delay_tol": 1e-3}
-    far = coincidence.window_edges(
-        "two",
+    far = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         events=synaptic.PairSource(
             tau=MYOGA, inh=synaptic.Inhibition(1.5, 40.0)
@@ -141,8 +152,8 @@ def test_a_late_ipsg_leaves_the_window_where_it_was():
 def test_the_window_centre_moves_with_the_ipsg_timing(dt_inh, low, high):
     # the optimum shifts towards the later-arriving inhibition's blind side:
     # the sign flips between an IPSG that leads by 0.6 ms and one that lags
-    edges = coincidence.window_edges(
-        "two",
+    edges = coincidence._window_edges(
+        models._Resolved("two", -68.0, 3, {}),
         0.03,
         events=synaptic.PairSource(
             tau=MYOGA, inh=synaptic.Inhibition(dt_inh, 40.0)
@@ -155,15 +166,25 @@ def test_the_window_centre_moves_with_the_ipsg_timing(dt_inh, low, high):
 
 
 def test_probability_trials_with_dt_inh():
-    th = coincidence.threshold("two", 0.0, epsg_tau=MYOGA, rel_tol=1e-3)
+    th = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, epsg_tau=MYOGA, rel_tol=1e-3
+    )
     kw = dict(n_trials=5, amp_cv=0.0, jitter=0.005, epsg_tau=MYOGA, **TWO)
     # excitation 3% above the threshold without inhibition: a 40 nS IPSG
     # leading by 0.2 ms stops it spiking, one 1.5 ms late does not
-    led = coincidence.probability_trials(
-        "two", [0.0], 1.03 * th, dt_inh=-0.2, **kw
+    led = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0],
+        1.03 * th,
+        dt_inh=-0.2,
+        **kw,
     )
-    late = coincidence.probability_trials(
-        "two", [0.0], 1.03 * th, dt_inh=1.5, **kw
+    late = coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0],
+        1.03 * th,
+        dt_inh=1.5,
+        **kw,
     )
     assert led.tolist() == [0.0] and late.tolist() == [1.0]
 
@@ -172,14 +193,20 @@ def test_an_ipsg_in_an_event_list_jitters_like_the_excitation(monkeypatch):
     seen = []
     monkeypatch.setattr(
         coincidence,
-        "trial_spikes",
-        lambda model, trials, *a, **k: (
+        "_trial_spikes",
+        lambda cell, trials, *a, **k: (
             seen.extend(trials) or np.zeros(len(trials), bool)
         ),
     )
     events = (synaptic.ipsg(4.8), synaptic.Event(5.0, 1, 1.0))
-    coincidence.probability_trials(
-        "two", [0.0], 50.0, n_trials=5, jitter=0.1, events=events, **TWO
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}),
+        [0.0],
+        50.0,
+        n_trials=5,
+        jitter=0.1,
+        events=events,
+        **TWO,
     )
     assert len({next(e for e in tr if e.e_rev < 0).t for tr in seen}) == 5
 
@@ -187,23 +214,29 @@ def test_an_ipsg_in_an_event_list_jitters_like_the_excitation(monkeypatch):
 def test_inh_jitter_moves_only_the_inhibitory_onsets(monkeypatch):
     seen = []
 
-    def fake(model, trials, *args, **kw):
+    def fake(cell, trials, *args, **kw):
         seen.extend(trials)
         return np.zeros(len(trials), bool)
 
-    monkeypatch.setattr(coincidence, "trial_spikes", fake)
+    monkeypatch.setattr(coincidence, "_trial_spikes", fake)
     kw = dict(n_trials=6, jitter=0.1, dt_inh=-0.2, **TWO)
-    coincidence.probability_trials("two", [0.0], 50.0, inh_jitter=0.0, **kw)
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0], 50.0, inh_jitter=0.0, **kw
+    )
     ipsg = {next(e for e in tr if e.e_rev < 0).t for tr in seen}
     epsg = {next(e for e in tr if e.e_rev == 0).t for tr in seen}
     assert ipsg == {5.0 - 0.2} and len(epsg) == 6
     seen.clear()
-    coincidence.probability_trials("two", [0.0], 50.0, inh_jitter=0.1, **kw)
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0], 50.0, inh_jitter=0.1, **kw
+    )
     assert len({next(e for e in tr if e.e_rev < 0).t for tr in seen}) == 6
     # left at None, the IPSG jitters like the excitation (as for an event
     # list that holds one before the change)
     seen.clear()
-    coincidence.probability_trials("two", [0.0], 50.0, **kw)
+    coincidence._probability_trials(
+        models._Resolved("two", -68.0, 3, {}), [0.0], 50.0, **kw
+    )
     assert len({next(e for e in tr if e.e_rev < 0).t for tr in seen}) == 6
 
 
@@ -231,8 +264,12 @@ def test_taking_klt_out_halves_the_pair_threshold(load_script):
     kw = load_script("inhibition_window").configs(-68.0)[
         "45-compartment, KLT replaced by equal leak"
     ][2]
-    keep = coincidence.threshold("multi", 0.0, rel_tol=1e-2)
-    out = coincidence.threshold("multi", 0.0, model_kw=kw, rel_tol=1e-2)
+    keep = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, {}), 0.0, rel_tol=1e-2
+    )
+    out = coincidence._threshold(
+        models._Resolved("multi", -68.0, 3, kw), 0.0, rel_tol=1e-2
+    )
     assert out < 0.7 * keep  # 22 against 48 nS: the Kv1 history is gone
 
 
@@ -241,8 +278,12 @@ def test_taking_klt_out_of_the_two_compartment_model_lowers_its_threshold(
 ):
     cfgs = load_script("inhibition_window").configs(-68.0)
     kw = cfgs["2-cpt, KLT replaced by equal leak"][2]
-    keep = coincidence.threshold("two", 0.0, rel_tol=1e-2)
-    out = coincidence.threshold("two", 0.0, model_kw=kw, rel_tol=1e-2)
+    keep = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, {}), 0.0, rel_tol=1e-2
+    )
+    out = coincidence._threshold(
+        models._Resolved("two", -68.0, 3, kw), 0.0, rel_tol=1e-2
+    )
     assert out < 0.8 * keep  # 29 against 48 nS
 
 

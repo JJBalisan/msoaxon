@@ -89,7 +89,7 @@ def cheap(monkeypatch):
     """Puts made-up values in place of what the caches keep."""
     t = np.zeros(2)
     x = np.array([[0.0, 0.0], [1.0, 31.0]])
-    monkeypatch.setattr(coincidence, "threshold", lambda *a, **k: 10.0)
+    monkeypatch.setattr(coincidence, "_threshold", lambda *a, **k: 10.0)
     monkeypatch.setattr(_dispatch, "_run", lambda *a, **k: (t, x))
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: -1.0)
     monkeypatch.setattr(multi, "_instability", lambda mem, *a: mem.tag)
@@ -218,15 +218,15 @@ def unstable(monkeypatch):
     """
     hooks = {}
 
-    def threshold(model, delay, node, v0, *, model_kw, **kw):
+    def threshold(cell, delay, **kw):
         name = threading.current_thread().name.partition("_")[0]
         hooks.get(name, lambda: None)()
-        _dispatch.warn_again(models._Resolved(model, v0, node, model_kw), 1)
-        return 100.0 * (model_kw["gNa2"] / 300.0) ** -1.5
+        _dispatch.warn_again(cell, 1)
+        return 100.0 * (cell.kw["gNa2"] / 300.0) ** -1.5
 
     monkeypatch.setattr(two, "_leading_eigenvalue", lambda *a: 1.0)
     monkeypatch.setattr(two, "_STABILITY", {})
-    monkeypatch.setattr(coincidence, "threshold", threshold)
+    monkeypatch.setattr(coincidence, "_threshold", threshold)
     return hooks
 
 

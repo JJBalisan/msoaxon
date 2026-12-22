@@ -12,7 +12,7 @@ the charging transient and shortly before the axonal spike.
 
 A step fires when the axon rises `criterion` above the soma: 10 mV (FACTOR) by
 default, or coincidence.Relative(f), a fraction f of the model's spike height
-(coincidence.spike_height, measured with a coincident EPSG pair on the same
+(coincidence.axon_spike_height, measured with a coincident EPSG pair on the same
 membrane).
 """
 
@@ -83,8 +83,8 @@ def _factor(
     model_kw: dict[str, Any],
 ) -> float:
     """Resolves a criterion to mV, a Relative one on this configuration."""
-    return coincidence.resolve_criterion(
-        criterion, model, node, v0, model_kw=model_kw
+    return coincidence._resolve_criterion(
+        criterion, models._Resolved(model, v0, node, model_kw)
     )
 
 
@@ -96,8 +96,8 @@ def _run_args(
     Returns:
         (stim, start, stop), I and syn for _dispatch: the 100 ms step of
         amplitude I, or, with events, the "Events" stimulus of
-        events scaled by I (events as in coincidence.threshold(), with
-        delay 0), run for T_END ms.
+        events scaled by I (events as in coincidence.coincident_threshold(),
+        with delay 0), run for T_END ms.
 
     Raises:
         ValueError: If I is not finite, or the models would refuse the
@@ -134,13 +134,14 @@ def fires(
             shorthand for model_kw={"mem": mem}.
         criterion: The spike criterion: axon - soma [mV], or a
             coincidence.Relative fraction of the spike height.
-        model_kw: Further model keywords, as in coincidence.threshold():
-            morph, model_type, max_step, or r1/tau_est for "two"
-            (Goldwyn 2019: v0=-58, r1=8.5, tau_est=0.34, gKHT=0).
+        model_kw: Further model keywords, as in
+            coincidence.coincident_threshold(): morph, model_type, max_step, or
+            r1/tau_est for "two" (Goldwyn 2019: v0=-58, r1=8.5, tau_est=0.34,
+            gKHT=0).
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
-            coincidence.threshold()), its peaks scaled by `I`: a train
-            of EPSGs over the run's 110 ms, say. I is then a scale, not
+            coincidence.coincident_threshold()), its peaks scaled by `I`: a
+            train of EPSGs over the run's 110 ms, say. I is then a scale, not
             a current.
 
     Returns:

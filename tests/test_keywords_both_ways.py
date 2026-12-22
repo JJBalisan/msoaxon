@@ -112,10 +112,11 @@ def test_the_calls_input_node2_wins_over_the_model_keywords(fn):
     kw = {"stim": "EPSGbilateral", "input_node2": 2}
     if fn == "threshold":
         kw |= {"delay": 0.1, "rel_tol": 1e-2}
-    f = getattr(coincidence, fn)
-    want = f("multi", **kw)
+    f = getattr(coincidence, f"_{fn}")  # the old names' bodies (#323)
+    want = f(models._Resolved("multi", -68.0, 3, {}), **kw)
     for other in (2, 5):
-        assert f("multi", **kw, model_kw={"input_node2": other}) == want
+        cell = models._Resolved("multi", -68.0, 3, {"input_node2": other})
+        assert f(cell, **kw) == want
 
 
 @pytest.mark.parametrize("syn", [None, SYN])
@@ -137,3 +138,138 @@ def test_a_bad_cell_is_named_before_the_environment(monkeypatch):
         _dispatch.run(None, "step", 1.0, 2.0, 1.0, 3.0)
     with pytest.raises(ValueError, match="MSOAXON_MODE=exact"):
         _dispatch.run(models.Two(), "step", 1.0, 2.0, 1.0, 3.0)
+
+
+# --- coincidence's new names, whose old names 2.0.0 removed (#323) -----------
+
+CELLS = [models.Two(), models.Multi()]
+# a call of each, cheap; none may run before its arguments are checked
+NEW = {
+    "coincident_threshold": lambda c, **k: coincidence.coincident_threshold(
+        c, 0.1, **k
+    ),
+    "coincident_threshold_curve": lambda c, **k: (
+        coincidence.coincident_threshold_curve(c, [0.0], **k)
+    ),
+    "threshold_curve_width": lambda c, **k: coincidence.threshold_curve_width(
+        [0.0, 0.1], [50.0, 60.0], 0.1, **k
+    ),
+    "coincidence_window": lambda c, **k: coincidence.coincidence_window(
+        c, 0.1, **k
+    ),
+    "lowest_threshold": coincidence.lowest_threshold,
+    "coincidence_window_edges": lambda c, **k: (
+        coincidence.coincidence_window_edges(c, 0.1, events=None, **k)
+    ),
+    "axon_spike_height": coincidence.axon_spike_height,
+    "spike_criterion": lambda c, **k: coincidence.spike_criterion(10.0, c, **k),
+    "calibrated_gna2": lambda c, **k: coincidence.calibrated_gna2(
+        45.0, models.Two(), **k
+    ),
+    "spike_probability": lambda c, **k: coincidence.spike_probability(
+        c, [0.0], 50.0, **k
+    ),
+    "spiking_trials": lambda c, **k: coincidence.spiking_trials(c, [], **k),
+    "bilateral_spike_probability": lambda c, **k: (
+        coincidence.bilateral_spike_probability(c, [0.0], n_trials=1, **k)
+    ),
+    "fibre_window": lambda c, **k: coincidence.fibre_window(
+        c, [0.0], n_trials=1, **k
+    ),
+    "itd_tuning": lambda c, **k: coincidence.itd_tuning(
+        c, [0.0], n_trials=1, **k
+    ),
+    "prepulse_coincident_thresholds": (
+        coincidence.prepulse_coincident_thresholds
+    ),
+}
+STARS = ("bilateral_spike_probability", "fibre_window", "itd_tuning")
+PARTS = ("model", "node", "v0", "model_kw")
+MODE = "^mode='exact': native is the only mode"
+ENV = "^MSOAXON_MODE=exact: native is"
+
+
+def twice(part):
+    return f"multiple values for (keyword )?argument {part!r}"
+
+
+@pytest.fixture
+def no_runs(monkeypatch):
+    def run(*_a, **_kw):
+        pytest.fail("a model ran before the arguments were checked")
+
+    for name in ("_run", "response", "search", "event_trials"):
+        monkeypatch.setattr(_dispatch, name, run)
+
+
+def test_every_new_coincidence_name_is_here():
+    public = {
+        k
+        for k, f in vars(coincidence).items()
+        if callable(f)
+        and getattr(f, "__module__", "") == coincidence.__name__
+        and not k.startswith("_")
+        and not isinstance(f, type)
+    }
+    assert public == set(NEW)
+
+
+@pytest.mark.parametrize("cell", CELLS, ids=["two", "multi"])
+@pytest.mark.parametrize("name", NEW)
+def test_a_part_of_the_cell_given_again_is_an_error(name, cell, no_runs):
+    # a ** took them, and handed them on next to the cell's own: TypeError
+    for part in PARTS:
+        with pytest.raises(
+            TypeError, match=twice(part) if name in STARS else part
+        ):
+            NEW[name](cell, **{part: 4})
+
+
+@pytest.mark.parametrize("cell", CELLS, ids=["two", "multi"])
+@pytest.mark.parametrize("name", NEW)
+def test_the_old_modes_are_refused_before_a_run(
+    name, cell, no_runs, monkeypatch
+):
+    with pytest.raises(TypeError, match=MODE if name in STARS else "mode"):
+        NEW[name](cell, mode="exact")
+    monkeypatch.setenv(_checks.MODE_ENV, "exact")
+    with pytest.raises(ValueError, match=ENV):
+        NEW[name](cell)
+
+
+@pytest.mark.parametrize(
+    ("name", "kw", "env", "error"),
+    [
+        # bilateral_spike_probability bound them by position: after the modes
+        (
+            "bilateral_spike_probability",
+            {"node": 4, "mode": "exact"},
+            False,
+            MODE,
+        ),
+        ("bilateral_spike_probability", {"node": 4}, True, ENV),
+        (
+            "bilateral_spike_probability",
+            {"v0": 1, "node": 4},
+            False,
+            twice("v0"),
+        ),
+        # fibre_window and itd_tuning passed node, v0 and model_kw by keyword,
+        # before the modes, and the model by position, after them
+        ("fibre_window", {"mode": "exact", "node": 4}, False, twice("node")),
+        ("fibre_window", {"node": 4}, True, twice("node")),
+        ("fibre_window", {"model": "two"}, True, ENV),
+        ("fibre_window", {"model": "two", "mode": "exact"}, False, MODE),
+        ("fibre_window", {"model": "two", "node": 4}, False, twice("node")),
+        ("itd_tuning", {"mode": "exact", "v0": 1}, True, twice("v0")),
+        ("itd_tuning", {"model_kw": {}, "node": 4}, False, twice("model_kw")),
+        ("itd_tuning", {"model": "two"}, False, twice("model")),
+    ],
+)
+def test_which_error_comes_first_is_the_old_ones(
+    name, kw, env, error, no_runs, monkeypatch
+):
+    if env:
+        monkeypatch.setenv(_checks.MODE_ENV, "exact")
+    with pytest.raises(ValueError if error == ENV else TypeError, match=error):
+        NEW[name](models.Two(), **kw)
