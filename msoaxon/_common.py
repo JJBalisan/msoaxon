@@ -6,6 +6,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 
 import contextlib
 import dataclasses
+import decimal
 import math
 import sys
 import threading
@@ -37,8 +38,9 @@ class NotAtRestWarning(UserWarning):
     other than -68 mV, it goes back to about -68 mV within a few ms, and
     from a v0 of about -62 mV up that start fires a spike in the far axon.
     The results are those of that start, as in msoAxon.m. Every function
-    that takes a models.Multi issues this once a call, and multi.mso_axon,
-    called directly, once a run.
+    that takes a models.Multi issues this once a call (batch once a cell;
+    with worker processes, once for equal cells), and multi.mso_axon, called
+    directly, once a run.
     """
 
 
@@ -398,15 +400,21 @@ def not_at_rest(v0: float, paste: str) -> str:
 
     Args:
         v0: The starting potential.
-        paste: Code to paste that starts at rest at v0 instead.
+        paste: Code to paste that starts at rest at v0 instead. A part in
+            <angle brackets> (models._code) is not code, and the text says so.
     """
+    note = (
+        ", with your own value in place of each part in <angle brackets>"
+        if "<" in paste
+        else ""
+    )
     return (
         f"the 45-compartment cell starts at {v0:g} mV, but without "
         "rebalance_rest only its leak reversal is v0, and the leak is too "
         "small to hold the cell there: it goes back toward about -68 mV, "
         "where its gates start, within a few ms, and from a v0 of about "
         "-62 mV up that start fires a spike in the far axon. To start at "
-        f"rest at {v0:g} mV, use {paste} (or "
+        f"rest at {v0:g} mV, use {paste}{note} (or "
         'silence this with warnings.simplefilter("ignore", '
         "msoaxon.NotAtRestWarning))."
     )
@@ -427,10 +435,10 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
         t: Time since onset [ms], >= 0.
         tau: The (rise, decay) time constants [ms].
     """
-    rise, decay = tau
-    return float(
-        (decay * np.exp(-t / decay) - rise * np.exp(-t / rise)) / (decay - rise)
-    )
+    # math.exp: NumPy's follows the caller's errstate where it underflows
+    rise, decay = map(float, tau)
+    late = decay * math.exp(-t / decay) - rise * math.exp(-t / rise)
+    return late / (decay - rise)
 
 
 def _epsg_keeps(tau: tuple[float, float]) -> float:
@@ -442,6 +450,12 @@ def _epsg_keeps(tau: tuple[float, float]) -> float:
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if epsg_after(mid, tau) > EPSG_CUT else (lo, mid)
     return hi
+
+
+def _epsg_stop(tau: tuple[float, float]) -> str:
+    """Returns _epsg_keeps to two digits, rounded up: a stop to recommend."""
+    up = decimal.Context(prec=2, rounding=decimal.ROUND_CEILING)
+    return f"{float(up.create_decimal_from_float(_epsg_keeps(tau))):g}"
 
 
 def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
@@ -460,6 +474,7 @@ def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
         stop: Stimulus stop [ms].
         syn: The run's SynParams (f, epsg_tau).
     """
+    start, stop = float(start), float(stop)  # NumPy's unsigned ones wrap
     rise = _solve.RAMP_RISE
     if stim_type == "sine" and syn.f == 0:
         return (
@@ -472,7 +487,7 @@ def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
                 f"the EPSG gives no input: the 45-compartment model (as "
                 f"msoAxon.m) cuts it off at stop, and stop={stop:g} is not "
                 f"after start={start:g} ms. For one whole EPSG pass a stop "
-                f"at least {_epsg_keeps(syn.epsg_tau):.2g} ms after start "
+                f"at least {_epsg_stop(syn.epsg_tau)} ms after start "
                 f"(two_cpt ignores stop)."
             )
         cut = epsg_after(stop - start, syn.epsg_tau)
@@ -481,7 +496,7 @@ def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
                 f"the EPSG is cut off {stop - start:g} ms after its onset: "
                 f"the 45-compartment model (as msoAxon.m) ends it at stop, "
                 f"which removes {cut:.1%} of its conductance. A stop at "
-                f"least {_epsg_keeps(syn.epsg_tau):.2g} ms after start "
+                f"least {_epsg_stop(syn.epsg_tau)} ms after start "
                 f"keeps 99% (two_cpt ignores stop)."
             )
     if model == "multi" and stim_type == "ramp" and start < rise:

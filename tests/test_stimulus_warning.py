@@ -21,6 +21,7 @@ from msoaxon import (
     two,
 )
 
+TAU = (0.1, 0.3)
 F0 = SynParams(f=0.0, t_end=12.0)
 
 
@@ -166,3 +167,29 @@ def test_the_warning_is_re_exported_and_reaches_pool_workers():
     assert msoaxon.StimulusWarning is _common.StimulusWarning
     assert "StimulusWarning" in msoaxon.__all__
     assert msoaxon.StimulusWarning in _parallel._OURS
+
+
+@pytest.mark.parametrize("tau", [(0.1, 0.18), TAU])
+def test_the_recommended_stop_does_not_warn(tau):
+    syn = SynParams(epsg_tau=tau)
+    text = _common.stimulus_quirk("multi", "EPSG", 5.0, 5.0, syn)
+    least = float(text.split("at least ")[1].split(" ms")[0])
+    assert least < 1.1 * _common._epsg_keeps(tau)
+    for start in (0.0, 5.0, 7.3):
+        stop = start + least
+        assert _common.stimulus_quirk("multi", "EPSG", start, stop, syn) is None
+
+
+def test_it_follows_neither_errstate_nor_the_type_of_the_times():
+    syn = SynParams(epsg_tau=TAU)
+    with np.errstate(all="raise"):
+        assert (
+            _common.stimulus_quirk("multi", "EPSG", 5, 1000, SynParams())
+            is None
+        )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        text = _common.stimulus_quirk(
+            "multi", "EPSG", np.uint64(5), np.uint64(6), syn
+        )
+    assert "removes 5.3%" in text
