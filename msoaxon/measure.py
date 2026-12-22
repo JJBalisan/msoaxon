@@ -62,7 +62,10 @@ def soma_voltage(
     _checks.check_run(t, x)
     # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
     # up along the grid, or make one more step of it
-    t0, t1, dt = (float(str(np.asarray(v)[()])) for v in (t0, t1, dt))
+    t0, t1, dt = (
+        float(str(v) if isinstance(v, np.float32 | np.float16) else v)
+        for v in (np.asarray(v)[()] for v in (t0, t1, dt))
+    )
     # np.arange's length is rounded up where (t1 - t0) / dt is a whole number
     # plus a rounding error, so it can hold t1; the count is of the steps
     # that are short of t1 by more than that

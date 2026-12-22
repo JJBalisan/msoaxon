@@ -1,6 +1,7 @@
 """Wrong input that gave a wrong number without an error (deep review B)."""
 
 import re
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -253,6 +254,8 @@ def test_a_float32_grid_does_not_run_past_the_run():
     assert abs(grid.t[-1] - 5.19) < 1e-9
     t = np.array([0.0, 0.99])
     x = np.zeros((2, 1))
-    for end in (1, np.float32(1.0), np.array(1.0)):
-        grid = measure.soma_voltage(t, x, 0.0, 0, end, np.float32(0.01))
+    for step in (np.float32(0.01), np.array(0.01, np.float32), 0.01):
+        grid = measure.soma_voltage(t, x, 0.0, 0, np.float32(1.0), step)
         assert len(grid.t) == 100
+    for start, step in ((False, 0.01), (0, Fraction(1, 100))):
+        assert len(measure.soma_voltage(t, x, 0.0, start, 1, step).t) == 100
