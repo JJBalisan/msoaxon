@@ -14,6 +14,7 @@ import subprocess
 import sys
 import textwrap
 import traceback
+import typing
 
 import numpy as np
 import pytest
@@ -322,6 +323,19 @@ def test_run_lists_the_keywords_a_run_takes(cell):
     assert not [n for n in names if n.startswith("_")]
 
 
+def takes_cell(fn) -> bool:
+    """Whether fn has a parameter for a cell, under any name or place.
+
+    By its annotation: a Multi, a Two or either (models.Cell).
+    """
+    cells = {models.Multi, models.Two}
+    for p in inspect.signature(inspect.unwrap(fn)).parameters.values():
+        hint = p.annotation
+        if hint in cells or set(typing.get_args(hint)) & cells:
+            return True
+    return False
+
+
 def cell_functions() -> list[tuple[str, object]]:
     found = []
     for module in (somatic, measure, initiation, coincidence, resonance):
@@ -333,7 +347,7 @@ def cell_functions() -> list[tuple[str, object]]:
                 or fn.__module__ != module.__name__
             ):
                 continue
-            if next(iter(inspect.signature(wrapped).parameters)) == "cell":
+            if takes_cell(wrapped):
                 found.append((f"{module.__name__}.{name}", fn))
     return found
 
@@ -376,13 +390,15 @@ def test_every_public_function_that_takes_a_cell_is_checked():
         "msoaxon.resonance.soma_impedance",
         "msoaxon.resonance.sine_threshold_current",
         "msoaxon.resonance.epsg_train_threshold_conductance",
+        # the cell is not their first argument
+        "msoaxon.coincidence.spike_criterion",
+        "msoaxon.coincidence.calibrated_gna2",
     } <= names
     for module in (somatic, measure, initiation, coincidence, resonance):
         for name, fn in vars(module).items():
             if name[0] == "_" or not inspect.isfunction(fn):
                 continue
-            params = list(inspect.signature(fn).parameters)
-            if params[:1] == ["cell"] and fn.__module__ == module.__name__:
+            if takes_cell(fn) and fn.__module__ == module.__name__:
                 assert (f"{module.__name__}.{name}", fn) in ALL_FUNCTIONS, name
 
 
@@ -783,6 +799,35 @@ def test_a_drive_keeps_any_other_error():
     assert (
         coincidence._drive_refusal(worded, "fibre_window", {"x": 1}, ()) is None
     )
-    # a keyword the drive takes twice stays Python's
-    e = refused(lambda: coincidence.fibre_window(Two(), [0.0], n_trials=1, n=3))
-    assert "multiple values for keyword argument 'n'" in str(e)
+    twice = TypeError("bilateral_events() got multiple values for argument 'x'")
+    # not given, or raised by another call than the drive's
+    assert coincidence._drive_refusal(twice, "fibre_window", {}, ()) is None
+    assert (
+        coincidence._drive_refusal(twice, "fibre_window", {"x": 1}, ()) is None
+    )
+
+
+# what each sets itself, in the drive below it: given, it is "got multiple
+# values" in the public name, as for the cell's keywords (models._enter)
+SETS = [
+    (name, key)
+    for name, keys in (
+        ("bilateral_spike_probability", ("delay", "rng")),
+        ("fibre_window", ("n", "delay", "rng")),
+        ("itd_tuning", ("n", "delay", "rng", "delays")),
+    )
+    for key in keys
+]
+
+
+@pytest.mark.parametrize(("name", "key"), SETS)
+def test_a_drive_names_a_keyword_it_sets_itself(name, key, monkeypatch):
+    def ran(*_a, **_kw):
+        pytest.fail("a model ran before the keyword was refused")
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", ran)
+    e = refused(lambda: DRIVES[name][0](**{key: 1}))
+    assert type(e) is TypeError
+    assert str(e) == (
+        f"{name}() got multiple values for keyword argument {key!r}"
+    )

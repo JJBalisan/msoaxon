@@ -23,6 +23,12 @@ _UNEXPECTED = re.compile(
     r"^(?P<fn>\S+)\(\) got an unexpected keyword argument '(?P<name>.*?)'"
     r"(?:\. Did you mean .*)?$"
 )
+# CPython's: "f() got multiple values for argument 'x'" (or "keyword
+# argument")
+_TWICE = re.compile(
+    r"^(?P<fn>\S+)\(\) got multiple values for (?:keyword )?argument "
+    r"'(?P<name>.*?)'$"
+)
 _KEYWORD = (
     inspect.Parameter.POSITIONAL_OR_KEYWORD,
     inspect.Parameter.KEYWORD_ONLY,
@@ -139,6 +145,17 @@ def unexpected(error: Exception) -> tuple[str, str] | None:
     The function as Python names it, without its class or module.
     """
     found = _UNEXPECTED.match(str(error))
+    if found is None:
+        return None
+    return found["fn"].split(".")[-1], found["name"]
+
+
+def twice(error: Exception) -> tuple[str, str] | None:
+    """Returns (function, keyword) of Python's "got multiple values", or None.
+
+    The function as Python names it, without its class or module.
+    """
+    found = _TWICE.match(str(error))
     if found is None:
         return None
     return found["fn"].split(".")[-1], found["name"]

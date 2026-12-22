@@ -1375,17 +1375,29 @@ def _drive_refusal(
     synaptic.fibre_events, whose call refuses a wrong keyword in its own name
     (#345). For that refusal of a keyword the public name was given, the
     name says it, listing its own keywords and then those it hands on, but
-    not `sets`, which it gives itself. None for any other error, which
-    stays as it was.
+    not `sets`, which it gives itself. A keyword it was given that the
+    drive sets itself (`sets`, a delay, the rng, itd_tuning's delays) was
+    "got multiple values" in the name of a function the user did not call:
+    the public name now says it in its own, as it does for the cell's.
+    None for any other error, which stays as it was.
     """
-    found = _keywords.unexpected(error)
-    if found is None or found[0] != "fibre_events" or found[1] not in given:
-        return None
     frame = error.__traceback__
     while frame is not None and frame.tb_next is not None:
         frame = frame.tb_next
-    # a refused keyword is raised in the frame that calls fibre_events
-    if frame is None or frame.tb_frame.f_code is not _BILATERAL_CODE:
+    # Python raises both in the frame that makes the call
+    code = None if frame is None else frame.tb_frame.f_code
+    twice = _keywords.twice(error)
+    if twice is not None:
+        ours = (_bilateral_probability, _fibre_window_trials, _itd_sweep)
+        if twice[1] not in given or code not in {f.__code__ for f in ours}:
+            return None
+        return TypeError(
+            f"{name}() got multiple values for keyword argument {twice[1]!r}"
+        )
+    found = _keywords.unexpected(error)
+    if found is None or found[0] != "fibre_events" or found[1] not in given:
+        return None
+    if code is not _BILATERAL_CODE:
         return None
     own = _keywords.keywords(globals()[name])
     # what _bilateral_probability takes beyond the cell, the delays and
@@ -2051,6 +2063,7 @@ def spike_criterion(
     )
 
 
+@_keywords.checked
 def calibrated_gna2(
     target: float,
     cell: models.Two,
