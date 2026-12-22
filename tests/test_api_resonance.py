@@ -179,14 +179,16 @@ def test_the_scans_refuse_a_mode():
 # the signatures 2.0.0 has; the old names' arguments reached the same runs
 SIGNATURES = {
     R.impedance_times: "f * settle cycles",
-    R.soma_impedance: "cell f * amp settle cycles",
-    R.sine_threshold_current: "cell f * dur rel_tol guess ceiling",
+    R.soma_impedance: "cell f * amp settle cycles max_step stop_on_spike",
+    R.sine_threshold_current: "cell f * dur rel_tol guess ceiling max_step",
     R.epsg_train_events: "rate * dur input_node",
-    R.epsg_train_threshold_conductance: "cell rate * dur rel_tol guess ceiling",
+    R.epsg_train_threshold_conductance: "cell rate * dur rel_tol guess ceiling "
+    "max_step",
     R.best_frequency: "fn cell freqs * maximum kw workers executor key n_fine",
-    R.subthreshold_resonance_scan: "cell * freqs workers executor n_fine **",
-    R.spike_resonance_scan: "cell * freqs workers executor n_fine **",
-    R.epsg_resonance_scan: "cell * freqs workers executor n_fine **",
+    R.subthreshold_resonance_scan: "cell * freqs workers executor n_fine "
+    "max_step stop_on_spike **",
+    R.spike_resonance_scan: "cell * freqs workers executor n_fine max_step **",
+    R.epsg_resonance_scan: "cell * freqs workers executor n_fine max_step **",
     threshold.halving_threshold: "stim_type n_points node factor max_I zoom "
     "epsg_pair_dt rounded workers executor * model_kw",
 }
@@ -207,6 +209,8 @@ DEFAULTS = {
     "epsg_pair_dt": 1 / 25,
     "rounded": True,
     "model_kw": None,
+    "max_step": None,
+    "stop_on_spike": None,
 }
 
 
@@ -362,3 +366,81 @@ def test_best_frequency_runs_on_a_copy_of_kw():
     )
     assert got.f_best == want.f_best
     assert got.values == want.values
+
+
+# what each new name takes of the run options the old ones took in model_kw
+OPTIONS = {
+    R.soma_impedance: ("max_step", "stop_on_spike"),
+    R.sine_threshold_current: ("max_step",),
+    R.epsg_train_threshold_conductance: ("max_step",),
+}
+GIVEN = {"max_step": 0.02, "stop_on_spike": 5.0}
+
+
+@pytest.mark.parametrize("fn", OPTIONS, ids=lambda f: f.__name__)
+def test_a_run_option_reaches_the_run_as_a_cells_keyword(fn, monkeypatch):
+    """max_step= is a run keyword, as model_kw={"max_step": ...} was."""
+    seen = []
+    real = R._dispatch._run
+
+    def spy(cell, *args, **kw):
+        seen.append(dict(cell.kw))
+        return real(cell, *args, **kw)
+
+    monkeypatch.setattr(R._dispatch, "_run", spy)
+    kw = {} if fn is R.soma_impedance else FAST
+    for name in OPTIONS[fn]:
+        seen.clear()
+        fn(Two(), 350.0, **{name: GIVEN[name]}, **kw)
+        assert seen, "no run"
+        assert all(s[name] == GIVEN[name] for s in seen)
+        seen.clear()
+        fn(Two(), 350.0, **{name: None}, **kw)
+        default = 1000.0 / 350.0 / R.STEPS_PER_CYCLE
+        if name == "max_step" and fn is R.soma_impedance:
+            assert all(s[name] == default for s in seen)
+        else:
+            assert all(name not in s for s in seen)
+
+
+@pytest.mark.parametrize("fn", OPTIONS, ids=lambda f: f.__name__)
+def test_a_run_option_the_cell_gives_too_is_refused(fn):
+    cell = models._Resolved("two", -68.0, 3, {"max_step": 0.02})
+    with pytest.raises(TypeError, match=f"{fn.__name__}.*'max_step'"):
+        fn(cell, 350.0, max_step=0.01)
+
+
+def test_a_threshold_with_another_step_is_not_the_cached_default():
+    plain = R.sine_threshold_current(Two(), 350.0, **FAST)
+    fine = R.sine_threshold_current(Two(), 350.0, max_step=0.005, **FAST)
+    assert fine != plain
+    assert R.sine_threshold_current(Two(), 350.0, **FAST) == plain
+    again = R.sine_threshold_current(Two(), 350.0, max_step=0.005, **FAST)
+    assert again == fine
+
+
+@pytest.mark.parametrize(
+    "scan, fn, names",
+    [
+        (R.subthreshold_resonance_scan, R.soma_impedance, GIVEN),
+        (R.spike_resonance_scan, R.sine_threshold_current, ["max_step"]),
+        (
+            R.epsg_resonance_scan,
+            R.epsg_train_threshold_conductance,
+            ["max_step"],
+        ),
+    ],
+)
+def test_a_scan_hands_its_run_options_to_its_function(
+    scan, fn, names, monkeypatch
+):
+    seen = []
+    monkeypatch.setattr(
+        R, "best_frequency", lambda *a, kw, **k: seen.append(kw) or 1 / 0
+    )
+    for name in names:
+        with pytest.raises(ZeroDivisionError):
+            scan(Two(), **{name: GIVEN[name]})
+        with pytest.raises(ZeroDivisionError):
+            scan(Two(), **{name: None})
+    assert seen == [x for n in names for x in ({n: GIVEN[n]}, {})]

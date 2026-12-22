@@ -23,7 +23,6 @@ from msoaxon import (
     _fast,
     _solve,
     coincidence,
-    models,
     resonance,
     somatic,
     synaptic,
@@ -74,9 +73,8 @@ CALLS = {
         msoaxon.Two(), 20000.0, 20001.0, max_step=0.01
     ),
     "search": lambda: somatic.rheobase("multi", model_kw=TINY),
-    # a cell as msoaxon's own functions hand it on: a cell has no max_step
     "train search": lambda: resonance.epsg_train_threshold_conductance(
-        models._Resolved("multi", -68.0, 3, TINY), 430.0
+        msoaxon.Multi(), 430.0, **TINY
     ),
     "halving": lambda: threshold.halving_threshold(
         "EPSGpair", 1, 3, 10.0, 200.0, zoom=1e-9, workers=1, model_kw=TINY

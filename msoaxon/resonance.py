@@ -145,6 +145,30 @@ class ThresholdResonance(NamedTuple):
     thresholds: list[float]
 
 
+def _options(
+    name: str,
+    kw: dict[str, Any],
+    max_step: float | None,
+    stop_on_spike: float | None = None,
+) -> dict[str, Any]:
+    """A cell's run keywords with the run options given (not None) added.
+
+    These are what the old names took in model_kw (#323): one given that
+    the run keywords already give is a TypeError, as a keyword given twice
+    was. With none given, kw itself.
+    """
+    given = {"max_step": max_step, "stop_on_spike": stop_on_spike}
+    given = {k: v for k, v in given.items() if v is not None}
+    if not given:
+        return kw
+    for k in given:
+        if k in kw:
+            raise TypeError(
+                f"{name}() got multiple values for keyword argument {k!r}"
+            )
+    return {**kw, **given}
+
+
 def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     """impedance_times without the check of the environment."""
     _checks.check_finite(f=f, settle=settle)
@@ -188,6 +212,8 @@ def soma_impedance(
     amp: float = AMP,
     settle: float = SETTLE,
     cycles: int = CYCLES,
+    max_step: float | None = None,
+    stop_on_spike: float | None = None,
 ) -> complex:
     """Returns the soma's impedance at f from a small rectified-sine run.
 
@@ -204,6 +230,8 @@ def soma_impedance(
             moves by 1% from 20 to 80 pA).
         settle: Time from the onset to the analysed window [ms].
         cycles: Whole cycles in the window.
+        max_step: The solver's largest step [ms]; None: the function's default.
+        stop_on_spike: As msoaxon.run's; None: the function's default.
 
     Returns:
         The impedance [MOhm]; angle() is the voltage's lead over the
@@ -214,6 +242,7 @@ def soma_impedance(
             cycles is not a whole number >= 1.
     """
     model, v0, node, kw = models._enter(cell)
+    kw = _options("soma_impedance", kw, max_step, stop_on_spike)
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles)
@@ -252,6 +281,7 @@ def sine_threshold_current(
     rel_tol: float = REL_TOL,
     guess: float = SINE_GUESS,
     ceiling: float = SINE_CEILING,
+    max_step: float | None = None,
 ) -> float:
     """Finds the smallest rectified-sine train that fires [pA].
 
@@ -272,6 +302,7 @@ def sine_threshold_current(
             0.1% wide counts, and so which range is found.
         guess: The first amplitude tried [pA].
         ceiling: The largest amplitude worth trying [pA].
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The threshold peak current [pA], or inf if no range at least 0.1%
@@ -283,6 +314,9 @@ def sine_threshold_current(
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     cell = models._enter(cell)
+    cell = cell._replace(
+        kw=_options("sine_threshold_current", cell.kw, max_step)
+    )
     _bisect.check_positive("f", f)
     if not dur > 0:  # an infinite one is an infinite t_end to the model
         raise ValueError(f"dur must be > 0, got {dur!r}")
@@ -391,6 +425,7 @@ def epsg_train_threshold_conductance(
     rel_tol: float = REL_TOL,
     guess: float = EPSG_GUESS,
     ceiling: float = EPSG_CEILING,
+    max_step: float | None = None,
 ) -> float:
     """Finds the smallest EPSG train at one rate that fires [nS per event].
 
@@ -413,6 +448,7 @@ def epsg_train_threshold_conductance(
             0.1% wide counts, and so which range is found.
         guess: The first peak conductance tried [nS].
         ceiling: The largest peak conductance worth trying [nS].
+        max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
         The threshold peak conductance per event [nS], or inf if no range
@@ -425,6 +461,9 @@ def epsg_train_threshold_conductance(
         _bisect.FiresWithoutInputError: If the cell fires with no input.
     """
     cell = models._enter(cell)
+    cell = cell._replace(
+        kw=_options("epsg_train_threshold_conductance", cell.kw, max_step)
+    )
     _bisect.check_positive("rate", rate)
     _bisect.check_positive("dur", dur)
     events = _train(rate, dur, 1)
@@ -645,16 +684,13 @@ def _scan_on(
     rates=).
     """
     name, grid = names
-    on = models._resolve(cell)
-    for k in kw:
-        if k in ("model_kw", "workers", "executor", "n_fine", "v0", "node"):
-            raise TypeError(
-                f"{name}() got multiple values for keyword argument {k!r}"
-            )
-    models._enter(on, kw)
-    for k in kw:  # bound to the old function's own arguments after those
-        if k == "model" or (k == grid and freqs is not None):
-            raise TypeError(f"{name}() got multiple values for argument {k!r}")
+    on = models._enter(
+        cell,
+        kw,
+        fn=name,
+        early=("model_kw", "workers", "executor", "n_fine", "v0", "node"),
+        late=("model", grid) if freqs is not None else ("model",),
+    )
     kw = dict(kw)
     if freqs is None:
         freqs = kw.pop(grid, _GRIDS[fn])
@@ -672,6 +708,11 @@ def _scan_on(
     )
 
 
+def _given(kw: dict[str, Any], **options: float | None) -> dict[str, Any]:
+    """Adds a scan's run options that are not None to its function's kw."""
+    return {**kw, **{k: v for k, v in options.items() if v is not None}}
+
+
 # each scan's coarse grid when freqs is None
 _GRIDS: dict[Callable[..., Any], tuple[float, ...]] = {
     soma_impedance: IMPEDANCE_FREQS,
@@ -687,6 +728,8 @@ def subthreshold_resonance_scan(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     n_fine: int = N_FINE,
+    max_step: float | None = None,
+    stop_on_spike: float | None = None,
     **kw: Any,
 ) -> SubthresholdResonance:
     """Measures the soma's resonance: where `|Z|` peaks, and how sharply.
@@ -705,6 +748,8 @@ def subthreshold_resonance_scan(
         workers: Processes (see best_frequency).
         executor: An existing process pool.
         n_fine: Points of the second pass (see best_frequency).
+        max_step: The solver's largest step [ms]; None: the function's default.
+        stop_on_spike: As msoaxon.run's; None: the function's default.
         **kw: amp, settle or cycles for soma_impedance().
 
     Returns:
@@ -719,7 +764,7 @@ def subthreshold_resonance_scan(
         freqs,
         True,
         (workers, executor, n_fine),
-        kw,
+        _given(kw, max_step=max_step, stop_on_spike=stop_on_spike),
         key=abs,
     )
     z = np.array([abs(v) for v in r.values])
@@ -746,6 +791,7 @@ def spike_resonance_scan(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     n_fine: int = N_FINE,
+    max_step: float | None = None,
     **kw: Any,
 ) -> ThresholdResonance:
     """Finds the sine frequency with the lowest firing threshold.
@@ -760,6 +806,7 @@ def spike_resonance_scan(
         workers: Processes (see best_frequency).
         executor: An existing process pool.
         n_fine: Points of the second pass (see best_frequency).
+        max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for sine_threshold_current().
 
     Returns:
@@ -777,7 +824,7 @@ def spike_resonance_scan(
             freqs,
             False,
             (workers, executor, n_fine),
-            kw,
+            _given(kw, max_step=max_step),
         )
     )
 
@@ -789,6 +836,7 @@ def epsg_resonance_scan(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     n_fine: int = N_FINE,
+    max_step: float | None = None,
     **kw: Any,
 ) -> ThresholdResonance:
     """Finds the EPSG-train rate with the lowest firing threshold.
@@ -802,6 +850,7 @@ def epsg_resonance_scan(
         workers: Processes (see best_frequency).
         executor: An existing process pool.
         n_fine: Points of the second pass (see best_frequency).
+        max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for
             epsg_train_threshold_conductance(); with freqs None, also
             rates, 1.x's name of the rates.
@@ -821,6 +870,6 @@ def epsg_resonance_scan(
             freqs,
             False,
             (workers, executor, n_fine),
-            kw,
+            _given(kw, max_step=max_step),
         )
     )
