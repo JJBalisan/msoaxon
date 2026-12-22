@@ -76,9 +76,15 @@ def _kept(name: str, value: Any) -> Any:
         value = value.item()
         if isinstance(value, np.longdouble):  # is its own item
             value = float(value)
-    for plain in (int, float, str):  # an enum, or a class that can change
+    # an enum, or a class that can change: the plain value it holds, whatever
+    # its own conversions say (str() of a text enum is its member's name)
+    for plain, own in (
+        (int, int.__int__),
+        (float, float.__float__),
+        (str, str.__str__),
+    ):
         if isinstance(value, plain) and type(value) is not bool:
-            value = plain(value)
+            value = own(value)
     if type(value) not in _FIXED:
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
