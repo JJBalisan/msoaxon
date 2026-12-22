@@ -249,7 +249,7 @@ def check_times(
 ) -> None:
     """Rejects a run length, solver step or tolerance no run could have.
 
-    Without it t_end <= 0 fails deep inside scipy or returns a
+    Without it t_end <= 0 fails deep inside the solver or returns a
     two-point trace, and mso_axon's max_step=0 silently became its
     default. An infinite t_end allocated until memory ran out (native)
     or never returned (exact), and a negative tol gave wrong numbers in

@@ -60,6 +60,9 @@ from msoaxon import (
     synaptic,
 )
 
+# REACH, LAG, PEAK_FRAC, PAD, STAND_OUT and SPACING are copies, to read here:
+# the detector is in Rust and uses the same numbers of its own (consts.rs), so
+# setting one of these changes nothing.
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # A spike's wide window reaches this far [ms] either side of the reference's
