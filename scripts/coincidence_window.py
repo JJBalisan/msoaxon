@@ -5,7 +5,7 @@
 Runs three models (45-compartment; two-compartment as in TwoCpt.m; two-compartment
 recalibrated to Goldwyn et al 2019's passive targets) with the model's EPSG
 (decay 0.18 ms) and Myoga's (0.3 ms), finds each spike-probability half-width
-directly (coincidence.coincidence_window: fixed input, bisection over delay),
+directly (coincidence.coincidence_window: fixed input, threshold crossing over delay),
 and checks it against noisy trials. Threshold curves are drawn on a 50 us grid.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
@@ -388,7 +388,8 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         "margins": MARGINS,
         "myoga_half_width_us": MYOGA_US,
         "half_width_method": (
-            "coincidence.coincidence_window: fixed input, bisection over delay"
+            "coincidence.coincidence_window: fixed input, "
+            "threshold crossing over delay"
         ),
         "curves": {f"{c} | {k}": v.tolist() for (c, k), v in curves.items()},
         "half_widths_us": [
