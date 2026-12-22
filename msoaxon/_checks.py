@@ -151,6 +151,22 @@ def check_resolved(
     )
 
 
+def check_seed(name: str, value: Any) -> None:
+    """Raises ValueError naming the argument for a seed below 0.
+
+    NumPy's own message ("expected non-negative integer") does not say which
+    argument. Anything it takes but a negative integer (None, a Generator,
+    a SeedSequence, a sequence of integers) is left to it.
+    """
+    held = scalar(value)
+    if (
+        isinstance(held, int | np.integer)
+        and not isinstance(held, bool | np.bool_)
+        and held < 0
+    ):
+        raise ValueError(f"{name} must be >= 0, got {value!r}")
+
+
 def check_finite(**values: float | None) -> None:
     """Raises ValueError unless every value is finite (None is skipped).
 

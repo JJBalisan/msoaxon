@@ -175,6 +175,27 @@ of one of the row's own names, such as `node`, `seed` or `error`. That field
 replaced the cell's `node` or the row's `seed`, or was lost. Now the row holds
 the whole tuple as `row["value"]`; rename the field to get a column for each.
 
+## Wrong input that now raises
+
+These calls gave a number without an error in 1.x and in the first 2.0
+builds; they now raise a `ValueError` that names the argument. `itd_tuning`
+takes `repeats=1` only (it returned the first repeat of several: use
+`bilateral_spike_probability` for separate repeats). `klt_to_m` and
+`soma_klt_to_m` must be `True` or `False` (a NumPy bool too), not a text, `nan`,
+`None` or a number. The spike counters in `spiking` need traces of one length,
+finite values and criterion, and the columns of the model, and they subtract in
+floating point. `initiation.spike_sites` takes a `lead` of 0 or more. A
+threshold curve for `threshold_curve_width` starts at delay 0 and has no
+negative threshold; `tuning_summary` takes probabilities in [0, 1].
+`measure.soma_voltage` refuses a grid outside the run's times (a run that
+stopped on a spike has no later voltage) and leaves `t1` out, as documented.
+`synaptic.interp_g`, `synaptic.event_currents` and `plotting.threshold_residual`
+need arrays of matching shape, increasing times, and one voltage per event.
+`passive_response` and `soma_impedance` refuse a test current whose response
+is below what the solver resolves (1e-9 mV and 1e-6 mV), and say what amp to
+use. A `delay_tol` above `span` in `lowest_threshold`, a negative seed and a
+negative `syn.t_end` also raise, naming the argument.
+
 ## Names that are gone
 
 Each old function name is gone in 2.0. Using one raises an error that names

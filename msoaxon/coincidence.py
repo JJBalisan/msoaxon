@@ -936,6 +936,11 @@ def _best_delay(
     _checks.check_finite(span=span)
     _checks.check_not_negative(span=span)
     _bisect.check_positive("delay_tol", delay_tol)
+    if 0 < span < delay_tol:  # the search then ends where it starts
+        raise ValueError(
+            f"delay_tol must not be above span, got delay_tol={delay_tol!r} "
+            f"and span={span!r}"
+        )
     _bisect.check_positive("rel_tol", rel_tol)
     source = _source(events)
     _check_source(source)
@@ -1242,6 +1247,7 @@ def _probability_trials(
         input_node=input_node,
         input_node2=input_node2,
     )
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     draws = []
     for d in delays:
@@ -1281,6 +1287,7 @@ def _probability_events(
 
     `site` and `epsg_tau`: see _trial_spikes.
     """
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     trials = []
     for d in delays:
@@ -1504,6 +1511,7 @@ def _bilateral_probability(
     n_trials = _checks.count("n_trials", n_trials)
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
+    _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = []

@@ -343,6 +343,7 @@ def fibre_events(
             f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
             f"{n}, {release_p}"
         )
+    _checks.check_seed("rng", rng)
     rng = np.random.default_rng(rng)
     if rate is None:
         times = (
@@ -402,6 +403,7 @@ def bilateral_events(
     if np.shape(nodes) != (2,):
         raise ValueError(f"nodes must be two compartments, got {nodes!r}")
     nodes = [_checks.whole("nodes", node) for node in nodes]
+    _checks.check_seed("rng", rng)
     rng = np.random.default_rng(rng)
     first = fibre_events(n, rng, t0, node=nodes[0], **kw)
     second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
@@ -711,11 +713,15 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         read-only.
 
     Raises:
-        ValueError: If t_end, freq or gE is not a number, or random_in not a
+        ValueError: If t_end, freq or gE is not a number, t_end is not finite
+            and >= 0, or random_in not a
             whole one.
     """
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)
+    t_end = float(given["syn.t_end"])
+    if not 0 <= t_end < float("inf"):
+        raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
     # Python's floats: a float32 equals its double, so it finds the same entry,
     # but the table computed from it differs
     return _table(
