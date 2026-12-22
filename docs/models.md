@@ -61,7 +61,7 @@ channel has conductance 0 (`two.get_params`).
 | Type | Conductance-based, unbranched cable, Hodgkin-Huxley-style channels | Lehnert et al. 2014 (equations, unless the code notes otherwise) |
 | Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
 | State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
-| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), the steady state at -68 mV rounded to two decimals, so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
+| Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), `msoAxon.m`'s values, near the steady state at -68 mV (0.1192, 0.6699, 0.0006, 0.2868, 0.6646, 0.2244: w and z are 0.01 off two-decimal rounding), so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
 | Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
 | Default analysis v0 | -68 mV | code |
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
@@ -83,7 +83,9 @@ densities are in nS/µm²:
 | g_lk | 0.0005 | 0.0005 | 0.0002 | 0.05 | Lehnert et al. 2014 Table 2 |
 
 Between neighbours i and i + 1 the axial conductance is
-(2 / R_a) / (L_i / XA_i + L_{i+1} / XA_{i+1}) with R_a = 100 Ω·cm (code). The
+(2 / R_a) / (L_i / XA_i + L_{i+1} / XA_{i+1}) with R_a = 100 Ω·cm (code), in
+siemens with the lengths L in cm and the cross-sections XA in cm², so × 10⁹
+for nS (the tables give µm and µm²: then × 10⁵). The
 fractions of the resting conductance that are KLT, h and Na
 (`constants.KLT_FRAC`, `H_FRAC`, `NA_FRAC`, computed at -68 mV) are not inputs
 to this model; the two-compartment model reads them (below).
@@ -130,7 +132,7 @@ is what the golden traces and the analyses use for nodes 3 and 5.
 | couple12 (soma to axon) | 0.9762 | 0.779 | `Coupling.mat` (`data/coupling.json`, by node) |
 | couple21 (axon to soma) | 0.2931 | 0.029 | `Coupling.mat` |
 | area ratio, axon / soma | 0.002370 | 0.0002370 | derived: SA(node) / SA(1) |
-| g_C, coupling [nS] | 41.06 | 2.967 | derived: (1 / r1) couple21 / (1 - couple12 couple21) |
+| g_C, coupling [nS] | 41.06 | 2.967 | derived: (1000 / r1) couple21 / (1 - couple12 couple21), r1 in MΩ |
 | g_tot1, g_tot2 [nS] | 99.02, 1.001 | 99.34, 0.8417 | derived: g_C (1 / couple21 - 1), g_C (1 / couple12 - 1) |
 | τ1, τ2 [ms] | 0.5069, 0.004000 | 0.6940, 0.004417 | derived: τ_est (1 - couple12 couple21); τ1 · area ratio · couple12 / couple21 |
 | C1, C2 [pF] | 71.0, 0.1682 | 71.0, 0.01682 | derived: τ (g_tot + g_C) |
