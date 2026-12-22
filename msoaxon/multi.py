@@ -42,11 +42,14 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
+    _removed,
     _solve,
     _watch,
     constants as C,
     synaptic,
 )
+
+__getattr__ = _removed.hook(__name__)
 
 N = C.N_CPT
 

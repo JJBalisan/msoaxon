@@ -121,7 +121,19 @@ AttributeError: somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.
 ```
 
 `from msoaxon.somatic import spike_amplitude` raises an `ImportError` with the
-same text. The tables below give every old name with its new call.
+same text. The tables below give each of these with its new call.
+
+That is for the functions of 1.x's public API. Some lower-level helpers went
+too, and the error for them says so:
+
+- `multi.axial_current`, `multi.external_current`, `multi.bilateral_current`,
+  `multi.events_current` and `two.event_currents`: nothing replaces them. The
+  compiled package `msoaxon-core` computes these currents inside a run;
+- `multi.Applied` and `multi.warn_if_unknown`: see "Membranes".
+
+`plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
+`mode` now, only `script`, `args` and `version`. A script that reads old and
+new files can use `meta.get("mode")`.
 
 ## Running a model
 

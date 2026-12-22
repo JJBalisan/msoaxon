@@ -56,9 +56,4 @@ def __getattr__(name: str) -> NoReturn:
     DriftWarning, whose filter 1.x told users to add, and the initiation
     names it exported (msoaxon._removed).
     """
-    if name == "DriftWarning":
-        raise AttributeError(
-            "msoaxon.DriftWarning is gone: msoaxon 2.0.0 never issues it. "
-            "Remove the warnings filter that names it"
-        )
     _removed.attribute(__name__, name)
