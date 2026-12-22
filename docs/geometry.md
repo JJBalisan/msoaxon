@@ -445,15 +445,22 @@ How to use it:
 - `membrane(..., morph=D, dendrite_klt_scale=...)` scales dendritic KLT.
 - `uv run scripts/dendrites.py` runs every check below.
 
-Two things the paper doesn't state:
+One thing the paper doesn't state, and one it states that neither variant
+does:
 
 - **Axial resistivity.** The model's 100 Ω·cm is kept by default; Mathews
   used 200. `with_dendrites(dendrite_ra=200)` (script: `--dendrite-ra 200`)
   changes it for the dendrites only, and the results are in the section after
   this one.
-- **Whether total KLT and h were conserved.** `conserve_totals=True` (default)
-  keeps soma + dendrite totals equal to the lumped model's. `False` starts the
-  gradient at the soma's Table 2 density, halving total KLT.
+- **KLT and h.** Lehnert et al. kept the soma's KLT ("The peak conductance at
+  the somatic compartment was thereby identical to that of the simpler
+  model"), gave h the same gradient, and then matched the input resistance and
+  rest to the simpler model "by adjusting the peak conductances of the h
+  current and the passive leak current". `conserve_totals=True` (default)
+  keeps soma + dendrite totals equal to the lumped model's instead, which
+  raises the soma's KLT. `False` starts the gradient at the soma's Table 2
+  density, as the paper does, but halves total KLT and fits nothing to the
+  input resistance (twice the lumped one, below).
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
@@ -473,10 +480,12 @@ takes about a second to settle: with the step held for 3 s the three cells
 read 2.13, 2.33 and 4.28 MΩ, 12% lower. Experiments also read the end of a
 short step.
 
-Conserving the totals is the default because it reproduces what Lehnert et al.
-reported for their own dendritic variant: tuning almost identical to the lumped
-model. It also fixes the EPSP width and keeps the somatic spike near mature
-size.
+Conserving the totals is this package's default, not the paper's
+construction. With it the somatic EPSG-pair threshold curve stays within 12% of
+the lumped model's, a comparison within this package: Lehnert et al. found
+their variant's tuning curves and distal AP fractions "almost identical" to the
+simpler model's, which this table does not measure. It also fixes the EPSP width
+and keeps the somatic spike near mature size.
 
 Neither variant matches everything:
 

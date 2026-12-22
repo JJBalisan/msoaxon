@@ -760,8 +760,11 @@ def with_dendrites(
     and capacitance as at the soma. The paper doesn't give axial
     resistivity, so the model's 100 Ohm cm is the default.
 
-    The paper doesn't say whether total KLT and h were kept when they
-    were spread along the dendrites; it does say so for Na.
+    The paper keeps the soma's KLT, gives h the same gradient, and then
+    matches the input resistance and rest to the simpler model by adjusting
+    the peak h and leak conductances; neither conserve_totals option takes
+    that last step, and True raises the soma's KLT. For Na it keeps the
+    total.
 
     Compartments (1-indexed, as for input_node): 46..45+n_seg lateral
     dendrite, proximal to distal; the next n_seg the medial dendrite.
@@ -771,13 +774,15 @@ def with_dendrites(
         diameter: Dendrite diameter [um].
         n_seg: Compartments per dendrite.
         klt_lambda: Length constant of the KLT and h decay [um].
-        conserve_totals: True (default) scales soma + dendrite KLT and h
-            so their totals equal the lumped model's; it reproduces the
-            paper's finding that this variant tunes "almost identically"
-            to the lumped model (EPSG-pair thresholds within 12%). False
-            starts the gradient at the soma's Table 2 density, which
-            halves total KLT (thresholds up to 50% lower, somatic spike
-            21-30 mV).
+        conserve_totals: True (default, this package's choice) scales
+            soma + dendrite KLT and h so their totals equal the lumped
+            model's: the somatic EPSG-pair thresholds then stay within
+            12% of the lumped model's (Lehnert et al found their
+            variant's tuning "almost identical"). False starts the
+            gradient at the soma's Table 2 density, as the paper does,
+            which halves total KLT (thresholds up to 50% lower, somatic
+            spike 21-30 mV); the paper then refits h and leak, which
+            neither option does.
         dendrite_ra: Axial resistivity of the dendrite compartments only
             [Ohm cm] (Mathews et al 2010 used 200 Ohm cm for soma and
             dendrites). The soma and axon keep 100.
