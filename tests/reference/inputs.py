@@ -7,20 +7,39 @@ from msoaxon.synaptic import synaptic as noise_table
 RAMP = 5.0  # [ms], hardcoded in the ramps of msoAxon.m and TwoCptODE.m
 
 
+def near(rise, decay):
+    """Time constants within a quarter of the shorter: the difference of
+    the two exponentials cancels there, so it is taken with expm1."""
+    return np.abs(decay - rise) < 0.25 * np.minimum(rise, decay)
+
+
+def difference(t, rise, decay):
+    """exp(-t / decay) - exp(-t / rise), with expm1 for near pairs."""
+    plain = np.exp(-t / decay) - np.exp(-t / rise)
+    if not np.any(near(rise, decay)):
+        return plain
+    factored = -np.exp(-t / decay) * np.expm1(-t * (1 / rise - 1 / decay))
+    return np.where(near(rise, decay), factored, plain)
+
+
 def peak_factor(tau):
     """What makes the EPSG's peak 1; MATLAB's number for its own kinetics."""
     if tuple(tau) == (0.1, 0.18):
         return 1 / 0.21317
     rise, decay = tau
-    t = np.log(decay / rise) * rise * decay / (decay - rise)
-    return float(1 / (np.exp(-t / decay) - np.exp(-t / rise)))
+    if near(rise, decay):  # log(decay / rise) cancels too
+        t = np.log1p((decay - rise) / rise) * rise * decay / (decay - rise)
+    else:
+        t = np.log(decay / rise) * rise * decay / (decay - rise)
+    return float(1 / difference(t, rise, decay))
 
 
 def epsg(t, tau, factor):
     """The unitary EPSG, t ms after its onset."""
     rise, decay = tau
-    late = np.maximum(t, -1.0)  # exp(-t / rise) overflows long before onset
-    return factor * (t > 0) * (np.exp(-late / decay) - np.exp(-late / rise))
+    # exp(-t / rise) overflows long before onset: no exponential above e
+    late = np.maximum(t, np.maximum(-1.0, -np.minimum(rise, decay)))
+    return factor * (t > 0) * difference(late, rise, decay)
 
 
 class Input:
@@ -117,7 +136,8 @@ class Input:
                 return -(up * I * late * self.slope / 1000) * 1e3 / soma
             case "ramp2":
                 up = (t >= start) * I * late * self.slope / 1000
-                return -min(up, I / 1000) * 1e3 / soma
+                # a negative ramp falls to I and holds there
+                return -(max if I < 0 else min)(up, I / 1000) * 1e3 / soma
             case "sine":
                 wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
                 return -(I * max(wave, 0.0)) / soma if on else 0.0
@@ -152,7 +172,8 @@ class Input:
                 up = start <= t <= start + 1 / self.slope
                 return up * I * late * self.slope
             case "ramp2":  # from 5 ms, whatever start is
-                return min(I, (t >= RAMP) * I * (t - RAMP) * self.slope)
+                ramp = (t >= RAMP) * I * (t - RAMP) * self.slope
+                return (max if I < 0 else min)(I, ramp)
             case "sine":
                 wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
                 return on * I * max(wave, 0.0)

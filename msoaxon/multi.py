@@ -31,6 +31,7 @@ import functools
 import inspect
 import math
 import numbers
+import sys
 import types
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
@@ -65,6 +66,10 @@ MSO_STIM_TYPES = _common.STIM_TYPES + ("EPSGbilateral",)
 # msoAxon.m's resting potential [mV]: where membrane(rebalance_rest=True)
 # holds the axon (internodes and nodes) unless axon_rest says otherwise
 AXON_REST = -68.0
+
+# msoAxon.m's v0 [mV]: membrane(v0) without rebalance_rest rests near it
+# whatever v0 is, as its gates start at the steady state there (_GATE0)
+_V0 = -68.0
 
 # The Scott et al 2010 Na inactivation setting (#79): their somatic midpoint,
 # -77 mV, at the soma only, with the rest rebalanced so the soma still rests
@@ -143,8 +148,8 @@ _AXON_LABELS = ("internode", "node")
 # steady state it root-finds for a rebalanced rest
 _REST_RESIDUAL = 1e-9
 # _unstable_rest's verdicts, (None or the warning's message,), by the axon's
-# rest, the membrane's _contents and the module constants (_watch.key()),
-# oldest dropped first
+# rest, the membrane's _contents, the evolving gates and the module constants
+# (_watch.key()), oldest dropped first
 _STABILITY: dict[tuple[Any, ...], tuple[str | None]] = {}
 _STABILITY_SIZE = 64
 
@@ -165,6 +170,8 @@ ACTIVE_GATES = {
     "active-full": (1, 1, 1, 1, 1, 1),
     "active-KHT": (0, 0, 1, 0, 0, 0),
 }
+# every gate evolving: what membrane(rebalance_rest=True) judges its rest by
+ALL_GATES = (True,) * 6
 
 # BDF solver settings of mso_axon (msoAxon.m's ode15s options). max_step is
 # MAX_STEP_FRACTION * t_end unless given: ode15s's default MaxStep.
@@ -1351,14 +1358,16 @@ def membrane(
             root-found: the soma's leak reversal is solved to hold it at
             v0 exactly, and V starts from the solved profile
             (Membrane.v_rest). The model is then linearised at the rest
-            (rest_jacobian: active-full, every gate evolving, whatever
-            model_type a run later uses), and an UnstableRestWarning is
-            issued when its leading eigenvalue has a positive real part:
+            (rest_jacobian: active-full, every gate evolving), and an
+            UnstableRestWarning is issued when its leading eigenvalue has
+            a positive real part: a small disturbance can then grow, and
             the nodes of Ranvier fire on their own once they rest above
             about -60.5 mV (#128), which is why the axon is not moved to
-            v0 by default. The check is linear only: a rest that is
-            linearly stable but fires after a large enough kick is not
-            caught.
+            v0 by default. A run of a Multi with another model_type judges
+            the rest again with its own channels, the other gates held at
+            rest. The check is linear only: a rest that is linearly
+            stable but fires after a large enough kick is not caught, and
+            a run started exactly on an unstable rest can stay there.
         morph: The morphology these arrays are for (default: msoAxon.m's
             chain).
         dendrite_klt_scale: Multiplies gKLT in the dendrite compartments
@@ -1853,34 +1862,65 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     return J, x
 
 
-def _unstable_rest(mem: Membrane) -> str | None:
+def _unstable_rest(
+    mem: Membrane, active: tuple[bool, ...] = ALL_GATES
+) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if none is due.
 
-    The verdict is cached by the membrane's contents and the module
-    constants (_watch.key()), so rebuilding a membrane skips the eigenvalue
-    problem; an unstable rest still warns every time.
+    `active` is the evolving gates (m, h, p, w, z, a), as ACTIVE_GATES gives
+    them for the run's model_type; the gates of the others stay at their
+    rest, so the rest is judged with those alone (A23). The membrane builder
+    judges every gate evolving (active-full).
+
+    The verdict is cached by the membrane's contents, the gates and the
+    module constants (_watch.key()), so rebuilding a membrane skips the
+    eigenvalue problem; an unstable rest still warns every time.
     A verdict reached while a constant changed is not stored (#321).
     """
     if mem.y0_gates is None:  # not rebalanced
         return None
     axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
-    key = axon_rest, _contents(mem), _watch.key()
+    active = tuple(bool(g) for g in active)
+    key = axon_rest, _contents(mem), active, _watch.key()
     hit = _STABILITY.get(key)
     if hit is None:
-        hit = (_instability(mem, axon_rest),)
-        if key[2] == _watch.key():
+        hit = (_instability(mem, axon_rest, active),)
+        if key[3] == _watch.key():
             _solve.store(_STABILITY, _STABILITY_SIZE, key, hit)
     return hit[0]
 
 
-def _instability(mem: Membrane, axon_rest: float) -> str | None:
+def _evolving(mem: Membrane, active: tuple[bool, ...]) -> np.ndarray:
+    """Returns the state's indices that evolve with these gates.
+
+    V always; each gate block of (m, h, p, w, z, a) that is active; the M
+    gate u with w, as the KLT gates it joins, and the slow h gate b with a.
+    """
+    n = mem.morph.n
+    on = [True, *active]
+    if mem.g_m is not None:
+        on.append(active[3])
+    if mem.fits.two_gate is not None:
+        on.append(active[5])
+    return np.concatenate(
+        [np.arange(b * n, (b + 1) * n) for b, o in enumerate(on) if o]
+    )
+
+
+def _instability(
+    mem: Membrane, axon_rest: float, active: tuple[bool, ...] = ALL_GATES
+) -> str | None:
     """Returns UnstableRestWarning's message for mem, or None if stable.
 
     Args:
         mem: A membrane built with rebalance_rest.
         axon_rest: The axon's [mV].
+        active: The evolving gates (see _unstable_rest).
     """
     J, x = rest_jacobian(mem)
+    if not all(active):  # the frozen gates hold: the block of the rest
+        keep = _evolving(mem, active)
+        J = J[np.ix_(keep, keep)]
     # eigenvalues alone cost a sixteenth of eig: vectors only if unstable
     if np.linalg.eigvals(J).real.max() <= 0:
         return None
@@ -1890,14 +1930,63 @@ def _instability(mem: Membrane, axon_rest: float) -> str | None:
     k = int(np.argmax(np.abs(vec[:n, i])))  # where the growing mode lives
     family = mem.morph.labels[k]
     rests = x[:n][np.array(mem.morph.labels) == family]
+    channels = next(
+        (
+            name
+            for name, g in ACTIVE_GATES.items()
+            if tuple(map(bool, g)) == active
+        ),
+        str(active),
+    )
     return (
         f"the rebalanced rest (soma {mem.v0} mV, axon {axon_rest} mV) is "
-        f"unstable: the leading eigenvalue is {lam[i].real:+.3f} "
-        f"+/- {abs(lam[i].imag):.3f}j /ms, and its mode is largest in "
-        f"the {family} compartments (most at compartment {k + 1}), which "
-        f"rest at {rests.min():.1f} to {rests.max():.1f} mV. The cell will "
-        f"fire with no input; nodes of Ranvier rebalanced above about "
-        f"-60.5 mV do (#128)."
+        f"unstable with the channels of {channels}: the leading eigenvalue "
+        f"is {lam[i].real:+.3f} +/- {abs(lam[i].imag):.3f}j /ms, and its "
+        f"mode is largest in the {family} compartments (most at compartment "
+        f"{k + 1}), which rest at {rests.min():.1f} to {rests.max():.1f} mV. "
+        f"A small disturbance can grow away from it, and the cell then fire "
+        f"with no input; with every channel active, nodes of Ranvier "
+        f"rebalanced above about -60.5 mV do (#128)."
+    )
+
+
+def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
+    """Returns whether a run of mem from v0 starts at the cell's rest.
+
+    It does if mem is rebalanced (rebalance_rest) and starts at its own
+    rest, or if v0 and the potential mem was built at are -68 mV, where
+    msoAxon.m starts. Otherwise the cell drifts first (NotAtRestWarning).
+
+    Args:
+        v0: The run's v0 [mV].
+        mem: The run's membrane; None is membrane(v0).
+    """
+    if mem is not None and mem.y0_gates is not None:
+        return mem.v_rest is not None or float(v0) == float(mem.v0)
+    built = float(v0) if mem is None else float(mem.v0)
+    return float(v0) == _V0 and built == _V0
+
+
+def _warn_not_at_rest(
+    v0: float, mem: Membrane | None, morph: Morphology
+) -> None:
+    """Issues NotAtRestWarning for mso_axon called from outside msoaxon.
+
+    A call from msoaxon itself has warned already, once for its cell
+    (models._resolve). The text names the membrane to pass instead.
+    """
+    from msoaxon import models  # noqa: PLC0415  (imports multi)
+
+    kw = {} if mem is None else dict(mem.settings)
+    kw.pop("v0", None)
+    kw["rebalance_rest"] = True
+    args = [models._code(float(v0))]
+    args += [f"{name}={models._code(value)}" for name, value in kw.items()]
+    if morph is not LUMPED and _contents(morph) != _contents(LUMPED):
+        args.append("morph=<your morphology>")
+    paste = f"mem=multi.membrane({', '.join(args)})"
+    _common.warn_deferred(
+        _common.not_at_rest(float(v0), paste), _common.NotAtRestWarning
     )
 
 
@@ -1965,9 +2054,12 @@ def mso_axon(
 
             - step, sine: current [pA] on from start to stop (step always
               into the soma);
-            - ramp: rises from 0 at start to I [pA] at stop, then off;
+            - ramp: rises from 0 at start to I [pA] at stop, then off,
+              and only after t = 5 ms (msoAxon.m's hardcoded 5): one that
+              starts earlier is off until 5 ms and then jumps on, and one
+              that ends by 5 ms gives no input (StimulusWarning);
             - ramp2: rises with slope I/(stop - start) from start, then
-              holds at I [pA];
+              holds at I [pA] (a negative I falls to I and holds there);
             - EPSG: peak conductance [nS] of the unitary EPSG waveform,
               onset at start (in this model it is also cut off at
               stop);
@@ -2038,6 +2130,13 @@ def mso_axon(
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        msoaxon.StimulusWarning: If the stimulus gives no input or another
+            one than its arguments say: an EPSG cut off by a stop that
+            removes more than 1% of it, a ramp that starts before 5 ms, a
+            sine of f = 0.
+        msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
+            other than -68 mV and a mem that is not rebalanced
+            (starts_at_rest): the cell is then not at rest at v0.
     """
     morph = morph or (mem.morph if mem is not None else LUMPED)
     node, input_node = _common.check_args(
@@ -2077,6 +2176,11 @@ def mso_axon(
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
     _common.warn_short_input(stim_type, stop, t_end, syn)
+    _common.warn_stimulus("multi", stim_type, start, stop, syn)
+    # frame 1 is no_mode's wrapper, 2 the caller
+    caller = sys._getframe(2).f_globals.get("__name__", "")
+    if not _checks.internal(caller) and not starts_at_rest(v0, mem):
+        _warn_not_at_rest(v0, mem, morph)
     s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset

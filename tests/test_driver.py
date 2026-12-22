@@ -13,7 +13,9 @@ import numpy as np
 import pytest
 import test_golden
 
+import msoaxon
 from msoaxon import (
+    Multi,
     _bisect,
     _common,
     _dispatch,
@@ -275,19 +277,67 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
         delays.append(real(self, *args))
         return delays[-1]
 
-    def no_decision(*args):
-        raise AssertionError("a probe crossed the binding")
+    decided = []
+    decide = _fast.Native.decide_segments
+
+    def counted(*args, **kwargs):
+        decided.append(args)
+        return decide(*args, **kwargs)
 
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
-        m.setattr(_fast.Native, "decide_segments", no_decision)
+        m.setattr(_fast.Native, "decide_segments", counted)
         got = coincidence._window(cell, margin, threshold0=th0, **kw)
-    assert len(delays) == 1
+    # two different sites: the other edge with the other site first (B1)
+    two_sites = kw.get("input_node2") not in (None, kw.get("input_node"))
+    assert len(delays) == (2 if two_sites else 1)
+    # the given threshold0's one run at delay 0 (B7); no probe crosses the
+    # binding
+    assert len(decided) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
         want = coincidence._window(cell, margin, threshold0=th0, **kw)
     np.testing.assert_array_equal(got, want)  # nan == nan here
     assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
+
+
+def test_the_rust_delay_search_counts_the_quiet_prefixs_peak(monkeypatch):
+    # Planted fault R09: the peak of each delay probe folds in the peak of
+    # the quiet prefix, as Python's runs do ("the prefix's rows count towards
+    # the peak too"). The search takes the peak at max_delay as its first
+    # point. This cell starts away from its rest: axon - soma falls from
+    # 5 mV during the prefix, above anything the runs after it reach, so a
+    # probe that drops the prefix's peak moves the window in its 5th digit.
+    # off rest on purpose, which NotAtRestWarning says (deep review B2)
+    with pytest.warns(msoaxon.NotAtRestWarning):
+        off = Multi(-58.0, membrane={"soma_na_vhalf": -62.5})
+        cell = models._resolve(off)
+    th0 = coincidence._threshold(cell, 0.0)
+    prefix_peaks = []
+    real = _fast.NativeSearch.delay
+
+    def spy(self, *args):
+        prefix_peaks.append(self._prefix_peak)
+        return real(self, *args)
+
+    decided = []
+    decide = _fast.Native.decide_segments
+
+    def counted(*args, **kwargs):
+        decided.append(args)
+        return decide(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.NativeSearch, "delay", spy)
+        m.setattr(_fast.Native, "decide_segments", counted)
+        got = coincidence._window(cell, 0.03, threshold0=th0)
+    assert len(prefix_peaks) == 1 and prefix_peaks[0] > 5.0  # mV
+    # the given threshold0's one run at delay 0 (B7); no probe crosses
+    assert len(decided) == 1
+    with monkeypatch.context() as m:  # every probe from Python
+        m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
+        want = coincidence._window(cell, 0.03, threshold0=th0)
+    np.testing.assert_array_equal(got, want)
 
 
 # (model, threshold keywords, amp_cv, jitter, seed): pairs into each model at

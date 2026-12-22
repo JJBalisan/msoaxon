@@ -78,6 +78,14 @@ pair it reproduces `coincidence_window`'s width to a few µs.
 A call with `events=`, `dt_inh=` or `inh=` measures the window about the delay
 with the lowest threshold, and one with a plain pair about delay 0, so the two
 can differ slightly.
+With two input sites (`input_node2`), a plain pair's window adds its two
+edges, each with the earlier EPSG at the fixed onset, so the width does not
+depend on which site is named first. A `PairSource` with a negative delay
+moves the first onset instead (the second EPSG comes before `start`). For a
+cell that is not at rest at its start the two can then differ slightly:
+`Multi()` with sites 1 and 2 gives 0.77071 ms by `coincidence_window` and
+0.77043 ms from the edges of `PairSource(node=2, node2=1)`; a rebalanced cell
+gives the same width both ways.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):
