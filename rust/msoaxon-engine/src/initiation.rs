@@ -201,6 +201,14 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_at_the_level_is_crossed_once() {
+        // the rise ends on the level: there, and not again as it goes on
+        let t = [0.0, 1.0, 2.0, 3.0];
+        assert_eq!(crossings(&t, &[0.0, 60.0, 0.0, 0.0], 60.0), vec![1.0]);
+        assert_eq!(crossings(&t, &[0.0, 60.0, 70.0, 0.0], 60.0), vec![1.0]);
+    }
+
+    #[test]
     fn close_samples_are_left_out_after_the_one_kept() {
         // repeated, close, and a run of close ones that adds up
         let t = [
