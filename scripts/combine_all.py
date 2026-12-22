@@ -38,20 +38,23 @@ def syn_params(t_end: float) -> msoaxon.SynParams:
 
 
 def draw(d: dict[str, Any]) -> Any:
-    """Draws the figure from its data (or its JSON).
+    """Draws the figure from its JSON.
 
     Args:
         d: The graph settings (without Syn, rebuilt from tEnd), the time
             window drawn, and the runs' times and states as drawn: t1, y
-            (the 45 compartments' voltages), t2, x and t3, z (soma and
-            axon).
+            (the 45 compartments' voltages; for TwoCompartment the run of
+            t2, x), t2, x and t3, z (soma and axon).
 
     Returns:
         The figure.
     """
     graph = {**d["graph"], "Syn": syn_params(d["graph"]["tEnd"])}
-    runs = (np.asarray(d[k]) for k in ("t1", "y", "t2", "x", "t3", "z"))
-    return plotting.graphing(graph, *runs, window=d.get("window", "event"))
+    t1, y, t2, x, t3, z = (
+        np.asarray(d[k]) for k in ("t1", "y", "t2", "x", "t3", "z")
+    )
+    window = d.get("window", "event")
+    return plotting.graphing(graph, t1, y, t2, x, t3, z, window=window)
 
 
 def main() -> None:
@@ -91,7 +94,8 @@ def main() -> None:
         "--graph",
         default="ModelComparison",
         help="ModelComparison, NodeComparison, MultiCompartment, Contour, "
-        "Input, Multigraph, ModelComparison2",
+        "Input, Multigraph, ModelComparison2 (the "
+        "two-compartment model at --node and at node 5)",
     )
     ap.add_argument(
         "--window",
@@ -138,7 +142,7 @@ def main() -> None:
     )
     # Combine_all.m ran TwoCpt twice with identical arguments for the
     # node-3/node-5 panels; here the second run uses node 5 so those panels mean
-    # what they say.
+    # what they say (the first is at --node, and named so).
     t3, z = msoaxon.two_cpt(*args, 5, a.type, a.t_end, a.v0, a.input_node, syn)
 
     # Combine_all.m counted column 1 of the 2-CPT markers (soma minus soma,
@@ -155,8 +159,8 @@ def main() -> None:
     )
 
     # what the figure draws, thinned to what a 7 in figure shows and rounded
-    # to 6 significant digits: the 45 compartments' voltages (Contour and
-    # Multigraph), and the two-compartment soma and axon
+    # to 6 significant digits: the 45 compartments' voltages (Contour and Multigraph), and the two-compartment
+    # soma and axon
     s1, s2, s3 = (plotting.thin(len(t)) for t in (t1, t2, t3))
     graph = {
         "Type": a.graph,

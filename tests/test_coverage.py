@@ -417,6 +417,62 @@ def test_combine_all_script(tmp_path):
     assert shapes[0] == shapes[1]
 
 
+@pytest.fixture
+def combine_all(load_script, monkeypatch, tmp_path):
+    """Runs combine_all.py here, then its --replot; returns both figures.
+
+    A figure is its title and {panel title: (lines' data, legend, x limits)}.
+    The JSON can be changed in between.
+    """
+    script, seen, real = load_script("combine_all"), [], plotting.save
+
+    def save(fig, *args, **kw):
+        panels = {
+            ax.get_title(): (
+                [line.get_data() for line in ax.lines],
+                [t.get_text() for t in getattr(ax.get_legend(), "texts", ())],
+                ax.get_xlim(),
+            )
+            for ax in fig.axes
+        }
+        title = fig.get_suptitle()
+        seen.append((title, panels))
+        return real(fig, *args, **kw)
+
+    def run(*args, change=lambda data: data):
+        out = tmp_path / "fig.json"
+        for argv in ([*args, "--out", str(out)], ["--replot", str(out)]):
+            monkeypatch.setattr(sys, "argv", ["combine_all.py", *argv])
+            script.main()
+            out.write_text(json.dumps(change(json.loads(out.read_text()))))
+        return seen[-2:]
+
+    monkeypatch.setattr(plotting, "save", save)
+    return run
+
+
+def two_at(node):
+    return msoaxon.two_cpt(
+        "EPSGpair", 5.0, 5.0, 60.0, node, "active-full", 20.0, -68.0, 1
+    )
+
+
+@pytest.mark.parametrize("kind", ["ModelComparison2", "Multigraph"])
+def test_the_two_compartment_panels_name_their_node(combine_all, kind):
+    """The first said node 3 whatever --node was."""
+    for title, panels in combine_all(
+        "--graph", kind, "--node", "7", "--I", "60"
+    ):
+        if kind == "ModelComparison2":
+            assert title == "2-compartment model at node 7 and node 5"
+        for node in (7, 5):
+            lines, legend, _ = panels[f"2-compartment model, node {node}"]
+            assert legend == ["Soma", f"Node {node}"]
+            assert lines[1][1].max() == pytest.approx(
+                two_at(node)[1][:, 1].max(), rel=1e-5
+            )
+
+
 @pytest.mark.parametrize("model", [msoaxon.two_cpt, msoaxon.mso_axon])
 def test_pre_stimulus_cache_does_not_change_results(model, fresh_quiet_cache):
     t1, x1 = model("EPSGpair", 5, 5.3, 70, 3, "active-full", 20, -68, 1)
