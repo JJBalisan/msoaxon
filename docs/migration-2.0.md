@@ -149,7 +149,7 @@ digit.
 | any other `stim=` | none: `stim=` is a `TypeError` that names this page and the keywords the function takes |
 | `events=e, input_node=a`, `a` other than 1: `input_node` was ignored | `events=e`: the events bring their own compartments, and an `input_node` other than 1 is a `ValueError` now. `input_node=1`, the default, is still taken |
 | `events=e, input_node2=b` | the same `ValueError` as in 1.x |
-| `coincidence.threshold(..., events=e, criterion=Relative(f), stim="EPSGbilateral", input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there |
+| `coincidence.threshold(..., events=e, criterion=Relative(f), stim="EPSGbilateral", input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name, without `stim=`: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there |
 
 `coincidence_window` measures its window about one of two delays, as in 1.x:
 
