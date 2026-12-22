@@ -1,4 +1,8 @@
-"""ode15s stand-in: Rust's BDF, split at the stimulus breakpoints."""
+"""ode15s stand-in: Rust's BDF, split at the stimulus breakpoints.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
+(the other MATLAB files: the same address with their name)
+"""
 
 from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any, NamedTuple

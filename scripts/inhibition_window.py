@@ -32,6 +32,9 @@ shifted -73 us with inhibition leading by 0.1 ms and +41 us lagging by 0.6 ms.
 Roberts et al 2013, Franken et al 2015 and Casarez et al 2026: narrowing without
 a shift of the centre. In vivo IPSG kinetics are not in the literature: the
 kinetics here are slice values.
+
+MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
+(the other MATLAB files: the same address with their name)
 """
 
 import argparse
