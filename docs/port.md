@@ -138,8 +138,10 @@ the cell's fields, `seed`, the result's fields (or `value` for a float) and
 `error`, None unless that cell's run raised. Row i's seed is
 `np.random.SeedSequence(seed).spawn(len(cells))[i]` as an int, passed as
 the quantity's `seed=` when it takes one (None in the row otherwise), so
-the rows do not depend on `workers` and `quantity(cells[i],
-seed=rows[i]["seed"], **kw)` reruns row i. Inside a worker process a
+the rows do not depend on `workers`. To rerun row i, call `quantity(cells[i],
+**kw)` with the same keywords, and add `seed=rows[i]["seed"]` only if that is
+not None: `rheobase_current` below takes no seed. Only a named tuple becomes
+fields; the `Fractions` of `initiation_fractions` are whole under `value`. Inside a worker process a
 quantity that has `workers` of its own (`spike_probability`) runs
 in-process by default, so `batch` starts one pool, not one more per worker;
 with `workers=1` the rows run in-process, and so do the quantity's own trials
