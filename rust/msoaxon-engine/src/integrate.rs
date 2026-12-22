@@ -2431,6 +2431,47 @@ mod tests {
         assert_eq!(tree, faer);
     }
 
+    #[test]
+    fn a_tree_pivot_that_cancels_below_the_floor_goes_to_faer() {
+        // leaf 44's pivot is its V diagonal less its gates' share
+        // sum_g a[44,g] a[g,44] / a[g,g]; with the diagonal set to that share
+        // times (1 + r), the pivot keeps a fraction ~r of the diagonal. Under
+        // the floor (r = 1e-6) most of its digits are lost to cancellation and
+        // the solve goes to faer; above it (r = 1e-2) the tree keeps it.
+        let base = newton_matrix(model(), &state(), 1.0, 1e-2, &[]);
+        let (idx, vals) = base.0.triplet_iter();
+        let pairs: Vec<(usize, usize)> = idx.collect();
+        let vals: Vec<f64> = vals.collect();
+        let at = |r: usize, c: usize| {
+            pairs
+                .iter()
+                .position(|&p| p == (r, c))
+                .map_or(0.0, |e| vals[e])
+        };
+        let gates: Vec<usize> = (45..N).filter(|c| c % 45 == 44).collect();
+        let share: f64 = gates
+            .iter()
+            .map(|&g| at(44, g) * at(g, 44) / at(g, g))
+            .sum();
+        assert!(share.abs() > 1e-3, "leaf 44's gates share {share:e}");
+        for (r, want_faer) in [(1e-6, true), (1e-2, false)] {
+            let mut op = newton_matrix(model(), &state(), 1.0, 1e-2, &[]);
+            let values: Vec<f64> = pairs
+                .iter()
+                .zip(&vals)
+                .map(|(&p, &v)| if p == (44, 44) { share * (1.0 + r) } else { v })
+                .collect();
+            op.0 = M::try_from_triplets(N, N, pairs.clone(), values, op.2).unwrap();
+            let ([tree, faer, tree_t, faer_t], used_faer) = both_solves(&op);
+            assert_eq!(used_faer, want_faer, "pivot fraction {r:e}");
+            if want_faer {
+                assert_eq!((tree, tree_t), (faer, faer_t));
+            } else {
+                assert!(rel_diff(&tree, &faer) < 1e-9 && rel_diff(&tree_t, &faer_t) < 1e-9);
+            }
+        }
+    }
+
     // --- the two-compartment model -------------------------------------------
 
     use crate::core::tests::gating;
