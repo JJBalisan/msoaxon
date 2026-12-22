@@ -298,7 +298,12 @@ number:
 | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
+| `synaptic.synaptic(SynParams(t_end=20.006))`: an end between two points of the 0.01 ms grid | last point 20.01 ms, 6.4775 at 20.008 ms | last point 20.00 ms, 0 at 20.008 ms |
 
+- The `synaptic` row: the noise table of `Synaptic` and `SynapticPair` keeps
+  the grid points up to `t_end`, as MATLAB's `0:dt:t_end` does; 1.x rounded an
+  end between two points to the nearer one, up to 5 µs after `t_end`. Ends on
+  the grid, which every published number uses, keep their table to the bit.
 - The mode rows: 2.0 gives 1.14.0's `"native"` numbers. Exact and fast mode
   always differed from those a little.
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the

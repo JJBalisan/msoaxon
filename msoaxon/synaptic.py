@@ -26,6 +26,9 @@ EPSG_NORM = 0.21317
 # minus the shorter time constant if that is higher (see epsg_floor); below
 # onset the waveform is masked to zero whatever they hold.
 EPSG_T_FLOOR = -1.0
+# synaptic()'s table keeps a grid point this share of a step (relative to the
+# step count) after t_end, which is t_end itself but for rounding
+GRID_ALLOWANCE = 1e-9
 # Time constants closer than this share of the shorter one are "near"
 # (epsg_near): there the two exponentials of the waveform agree in their
 # leading bits, and their difference is taken with expm1 instead (with
@@ -697,8 +700,14 @@ def _table(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Computes synaptic()'s tables, cached on the fields that fix them."""
     dt = 0.01
-    t = np.arange(0, t_end + dt / 2, dt)
-    nt = len(t)
+    # MATLAB's 0:dt:t_end: the grid points up to t_end, and none after it.
+    # A t_end on the grid but for rounding (0.3 / dt is 29.999999999999996)
+    # keeps its point. The arange is the one an end on the grid always had,
+    # so such ends keep their bits; one off the grid used to round to the
+    # nearest point, up to half a step after t_end (A13).
+    steps = t_end / dt
+    nt = int(np.floor(steps + GRID_ALLOWANCE * max(1.0, steps))) + 1
+    t = np.arange(0, t_end + dt / 2, dt)[:nt]
     n = np.random.default_rng(random_in).standard_normal(nt)
 
     wc = freq * 2 * np.pi / 1000  # center frequency

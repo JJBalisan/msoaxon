@@ -426,7 +426,10 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
-`SynParams.t_end`, with no input after it. Left out, that is 20 ms, whatever the
+`SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
+points up to `t_end`, as MATLAB's `0:dt:t_end` does, so an end between two
+points ends the input at the one before (until 2.0.0 it ended at the nearest,
+up to 5 µs after `t_end`). Left out, that is 20 ms, whatever the
 run's length: if it then ends before both the stimulus and the run, the run
 issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
 for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
