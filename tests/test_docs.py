@@ -205,15 +205,24 @@ def manual():
     return module
 
 
+def slug(heading: str) -> str:
+    """A heading's anchor, as GitHub and MyST make it (before -1, -2)."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
 def anchors(page: pathlib.Path) -> set[str]:
-    """The anchors of a page's headings, as GitHub and MyST make them."""
+    """The anchors of a page's headings, as GitHub and MyST make them: a
+    repeated one gets -1, -2, ..."""
     text, code, out = page.read_text(encoding="utf-8"), False, set()
+    seen: dict[str, int] = {}
     for line in text.splitlines():
         if line.startswith("```"):
             code = not code
         elif not code and (m := re.match(r"#{1,6} (.*)", line)):
-            slug = re.sub(r"[^\w\- ]", "", m[1].strip().lower())
-            out.add(slug.replace(" ", "-"))
+            base = slug(m[1])
+            n = seen.get(base, 0)
+            seen[base] = n + 1
+            out.add(base if not n else f"{base}-{n}")
     return out
 
 
@@ -246,3 +255,24 @@ def test_python_md_points_at_sections_that_exist():
         assert anchor in anchors(ROOT / "docs" / page), (page, anchor)
     for page in manual().paths(ROOT):
         assert f"docs/{page.name}" in text, page.name
+
+
+def test_python_md_keeps_the_anchors_of_its_old_sections():
+    # each old ### and #### heading of PYTHON.md is now an <a id> with its
+    # old anchor (GitHub serves it as user-content-<id> and finds #<id>),
+    # beside a link to the same heading on its new page
+    text = (ROOT / "PYTHON.md").read_text(encoding="utf-8")
+    items = re.findall(
+        r'^( *)- <a id="([^"]+)"></a>\[(.+)\]\(docs/([\w.-]+\.md)#([\w-]+)\)$',
+        text,
+        re.M,
+    )
+    assert len(items) >= 27
+    ids = [i for _, i, _, _, _ in items]
+    assert len(ids) == len(set(ids))
+    assert not set(ids) & anchors(ROOT / "PYTHON.md")
+    for indent, id_, heading, page, anchor in items:
+        assert indent in ("", "  "), heading
+        assert re.fullmatch(re.escape(slug(heading)) + r"(-\d+)?", id_), heading
+        assert anchor in anchors(ROOT / "docs" / page), (page, anchor)
+    assert {"resonance", "somatic-spike", "spike-criterion"} <= set(ids)
