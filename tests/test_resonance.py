@@ -87,6 +87,36 @@ def test_impedance_checks_its_arguments():
         R.soma_impedance(TWO, 100.0, cycles=0)
 
 
+@pytest.mark.parametrize("cycles", [1, 1.0])
+def test_one_cycle_is_refused(cycles, monkeypatch):
+    """Over one cycle the detrend takes up part of the sine (deep review B6).
+
+    |Z| of Two() at 300 Hz was 4.80 MOhm with one cycle, 6.57 with ten.
+    """
+
+    def no_run(*a, **kw):
+        raise AssertionError("ran")
+
+    monkeypatch.setattr(R._dispatch, "_run", no_run)
+    monkeypatch.setattr(R._parallel, "map_tasks", no_run)
+    with pytest.raises(ValueError, match="cycles must be >= 2"):
+        R.soma_impedance(TWO, 300.0, cycles=cycles)
+    with pytest.raises(ValueError, match="cycles must be >= 2"):
+        R.impedance_times(300.0, cycles=cycles)
+    # before the pool gets work
+    with pytest.raises(ValueError, match="cycles must be >= 2"):
+        R.subthreshold_resonance_scan(TWO, cycles=cycles)
+    with pytest.raises(ValueError, match="cycles must be >= 2"):
+        R.best_frequency(
+            R.soma_impedance, TWO, [100.0], maximum=True, kw={"cycles": cycles}
+        )
+
+
+def test_two_cycles_are_enough():
+    z2, z10 = (abs(R.soma_impedance(TWO, 300.0, cycles=c)) for c in (2, 10))
+    assert z2 == pytest.approx(z10, rel=0.02)
+
+
 def test_two_compartment_model_resonates_in_the_subthreshold_range():
     r = R.subthreshold_resonance_scan(TWO, freqs=COARSE, workers=1, n_fine=3)
     assert r.resonant

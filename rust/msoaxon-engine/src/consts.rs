@@ -13,6 +13,13 @@ pub const T_END: f64 = 20.0;
 /// soma [mV].
 pub const FACTOR: f64 = 10.0;
 
+/// `synaptic.EPSG_T_FLOOR`: the unitary EPSG's exponentials see t no lower
+/// than this, or than minus the shorter time constant if that is higher [ms].
+pub const EPSG_T_FLOOR: f64 = -1.0;
+/// `synaptic.EPSG_NEAR`: time constants closer than this share of the
+/// shorter take the waveform's difference from `exp_m1`.
+pub const EPSG_NEAR: f64 = 0.25;
+
 /// `_solve.RAMP_RISE`: the 5 ms msoAxon.m and TwoCptODE.m hardcode in the
 /// ramp stimuli [ms].
 pub const RAMP_RISE: f64 = 5.0;
@@ -91,10 +98,12 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 31] = [
+pub const ALL: [(&str, f64); 33] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
+    ("synaptic.EPSG_T_FLOOR", EPSG_T_FLOOR),
+    ("synaptic.EPSG_NEAR", EPSG_NEAR),
     ("_solve.RAMP_RISE", RAMP_RISE),
     ("_solve.EPSG_TAIL", EPSG_TAIL),
     ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),
