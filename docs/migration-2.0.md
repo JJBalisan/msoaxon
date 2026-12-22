@@ -111,6 +111,45 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+## Constants that a script sets
+
+1.x let a script rebind any module constant (`constants.G_NA = ...`), and half
+of them changed the model in part only: a copy made at the import kept the old
+value, and a worker process read the defaults again. In 2.0 a constant is
+either followed completely (one process, workers, a reused pool, every cache)
+or refused with an `AttributeError` that names what to use. Setting the very
+same object is still allowed.
+
+**Still work** (`docs/models.md` has the list): `multi.V_NA`, `V_K`, `V_H`,
+`R_AXIAL`, `AXON_REST`, `LUMPED`, `ACTIVE_GATES`, `MAX_STEP_FRACTION`;
+`constants.NA_H_SLOPE`, `AREA_RATIO`, `COUPLING1`, `COUPLING2`, the `*_FRAC`
+ratios and the temperature constants; the literature presets; and
+`synaptic.CURRENT_E_REV`. With `R_AXIAL` or `LUMPED` changed, `Multi()` is the
+cell `multi.with_axon()` builds now; a morphology you give stays as built.
+
+**Raise now**, with the call to use (each of these ran):
+
+| 1.x script | 2.0 |
+|---|---|
+| `constants.G_NA[0] *= 1.2` (same for `G_KLT`, `G_KHT`, `G_H`, `G_LK`) | `m = multi.with_axon(); g = m.g_na.copy(); g[0] *= 1.2; Multi(morph=dataclasses.replace(m, g_na=g))`, with `g_klt`, `g_kht`, `g_h`, `g_lk`. As a scale: `Multi(membrane={"soma_klt_scale": 1.2})`, `{"soma_kht_density": 0.2}`, `{"ih_density_scale": 1.2}`, `{"ais_leak_scale": 1.2}` |
+| the same for a `Two` cell | `Two(params={"gNa2": 5.0})`, `{"klt1": 0.3}`, `{"h1": 0.05}`, `{"gKHT": 0.2}` (the soma's `klt1`, `h1` and `na1` are fractions that sum to at most 1) |
+| `constants.SA[0] *= 1.2`, `multi.CAP[0] *= 1.2` | `dataclasses.replace(m, sa=a)` or `cap=a` as above; `Multi(membrane={"ais_cap_scale": 1.2})`; `Two(params={"area_ratio": 0.003})` |
+| axon geometry (`multi._AXON_DIAM`, `_NODE_LEN`, `_INTERNODE_LEN`, `_AIS_LEN`, `_MYELIN_CM`) | `Multi(morph=multi.with_axon(diameter=1.0, node_length=2.0, internode_length=120.0, ais_length=40.0, myelin_cap=0.02))` |
+| `multi.RTOL = 1e-8`, `two.ATOL = ...` | `Multi(tol=1e-8)`, `Two(tol=1e-8)`, or the call's `tol=` |
+| `synaptic.EPSG_TAU = (0.2, 0.6)` | `syn=synaptic.SynParams(epsg_tau=(0.2, 0.6))`, or `synaptic.Event(t, tau=(0.2, 0.6))` |
+| `synaptic.IPSG_G`, `IPSG_TAU`, `IPSG_E_REV` | `synaptic.Inhibition(g=..., tau=..., e_rev=...)` |
+| `constants.E_H = -40.0` | `Multi(membrane={"ih_reversal": -40.0})`, `Two(params={"ih_reversal": -40.0})` |
+| `constants.IH_TAU_DORSAL_BAUMANN_2013 = ...` | `Multi(membrane={"ih_tau_fit": (79.0, 417.0, -61.5, 900.0)})` |
+| `two.R1_DEFAULT`, `two.NA_VHALF` | `Two(params={"r1": 3.0})`, `Two(params={"soma_na_vhalf": -60.0, "axon_na_vhalf": -60.0})` |
+
+**No replacement argument** (so there is none to use; the constants stay as they
+are): the soma's length and cross-section (`constants.L`, `L_CM`, `XA`, `XA_CM`,
+`R_CYL`), which fix the axial coupling: only the whole coupling array can be
+given, `dataclasses.replace(m, g_ax=...)`; `constants.V_REST_REF`;
+`synaptic.T0`, `EPSG_NORM` and `EPSG_T_FLOOR`; `two.MAX_STEP` on a `Two` cell
+(`two.two_cpt(max_step=...)` takes it); and the structure constants (`N_CPT`,
+`_PARENT`, ...), which are not settings.
+
 ## Names that are gone
 
 Each old function name is gone in 2.0. Using one raises an error that names

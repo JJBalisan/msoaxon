@@ -190,6 +190,77 @@ class _Watched(types.ModuleType):
         super().__delattr__(name)
 
 
+_ARR = (
+    "give the array: `m = multi.with_axon(); g = m.{f}.copy(); g[0] *= 1.2; "
+    "Multi(morph=dataclasses.replace(m, {f}=g))`"
+)
+_TOL = "give `tol=`: `Multi(tol=1e-8)`, `Two(tol=1e-8)`, or the call's `tol=`"
+_NONE = "No argument replaces it"
+_SOMA = (
+    _NONE + ": the soma's length and cross-section fix its axial coupling, "
+    "and only the whole array can be given "
+    "(`dataclasses.replace(morph, g_ax=...)`)"
+)
+_NA_VHALF = "give `Two(params={'soma_na_vhalf': ..., 'axon_na_vhalf': ...})`"
+# What to use in place of a refused constant, by name. A name that is not here
+# gets its kind's text (_USE_KIND). A test pins that each one is stated.
+USE: dict[str, str] = {
+    "constants.G_NA": _ARR.format(f="g_na")
+    + "; for Two, `Two(params={'gNa2': ...})`",
+    "constants.G_KLT": _ARR.format(f="g_klt")
+    + "; or `membrane={'soma_klt_scale': ...}`; for Two, "
+    "`params={'klt1': ...}`",
+    "constants.G_KHT": _ARR.format(f="g_kht")
+    + "; or `membrane={'soma_kht_density': ...}`; for Two, "
+    "`params={'gKHT': ...}`",
+    "constants.G_H": _ARR.format(f="g_h")
+    + "; or `membrane={'ih_density_scale': ...}`; for Two, "
+    "`params={'h1': ...}`",
+    "constants.G_LK": _ARR.format(f="g_lk")
+    + "; or `membrane={'ais_leak_scale': ...}`",
+    "constants.SA": _ARR.format(f="sa"),
+    "constants.SA_CM": _ARR.format(f="sa"),
+    "multi.CAP": _ARR.format(f="cap")
+    + "; or `membrane={'ais_cap_scale': ...}`",
+    "multi._SOMA_CM": _ARR.format(f="cap"),
+    "multi._G_AX": _ARR.format(f="g_ax"),
+    "multi._AIS_LEN": "give `multi.with_axon(ais_length=...)`",
+    "multi._AXON_DIAM": "give `multi.with_axon(diameter=...)`",
+    "multi._INTERNODE_LEN": "give `multi.with_axon(internode_length=...)`",
+    "multi._NODE_LEN": "give `multi.with_axon(node_length=...)`",
+    "multi._MYELIN_CM": "give `multi.with_axon(myelin_cap=...)`",
+    "multi.RTOL": _TOL,
+    "multi.ATOL": _TOL,
+    "two.RTOL": _TOL,
+    "two.ATOL": _TOL,
+    "two.MAX_STEP": "give `max_step=` to `two.two_cpt`; a `Two` cell has none",
+    "two.R1_DEFAULT": "give `Two(params={'r1': ...})`",
+    "two.NA_VHALF": _NA_VHALF,
+    "two.NA_VHALF_NEG": _NA_VHALF,
+    "constants.E_H": "give `membrane={'ih_reversal': ...}` or "
+    "`Two(params={'ih_reversal': ...})`",
+    "constants.IH_TAU_DORSAL_BAUMANN_2013": (
+        "give `membrane={'ih_tau_fit': ...}`"
+    ),
+    "constants.GATE_FITS": "give `fits=` to `multi.membrane`",
+    "synaptic.EPSG_TAU": "give `syn=SynParams(epsg_tau=(rise, decay))`, or "
+    "`tau=` to the `Event`",
+    "synaptic.IPSG_TAU": "give `tau=` to `synaptic.Inhibition`",
+    "synaptic.IPSG_G": "give `g=` to `synaptic.Inhibition`",
+    "synaptic.IPSG_E_REV": "give `e_rev=` to `synaptic.Inhibition`",
+    "constants.L": _SOMA,
+    "constants.L_CM": _SOMA,
+    "constants.R_CYL": _SOMA,
+    "constants.XA": _SOMA,
+    "constants.XA_CM": _SOMA,
+}
+_USE_KIND = {
+    "preset": (
+        "give the setting itself: `membrane={...}` or `Two(params={...})`"
+    ),
+    "structure": _NONE + ": it is the model's structure, not a setting",
+}
+
 _MISSING = object()
 
 
@@ -201,9 +272,11 @@ def _check(module: str, name: str, same: bool) -> None:
         return
     kind = REFUSED.get(full)
     reason = BOUND[kind] if kind else "it is not a constant that msoaxon lists"
+    use = USE.get(full) or _USE_KIND.get(kind or "", _NONE)
     raise AttributeError(
-        f"{module}.{name} cannot be rebound: {reason}. The constants that "
-        "can are listed in docs/models.md"
+        f"{module}.{name} cannot be rebound: {reason}. "
+        + (f"Instead: {use}" if not use.startswith(_NONE) else use)
+        + ". The constants that can be rebound are listed in docs/models.md"
     )
 
 

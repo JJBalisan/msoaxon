@@ -27,6 +27,7 @@ from msoaxon import (
     _parallel,
     _solve,
     _watch,
+    coincidence,
     constants,
     models,
     multi,
@@ -72,10 +73,62 @@ def test_a_refused_constant_says_why_and_keeps_its_value(full):
         setattr(module, name, object())
     assert f"{module.__name__}.{name}" in str(e.value)
     assert _watch.BOUND[_watch.REFUSED[full]] in str(e.value)
+    # it names what to use, or says that nothing replaces it
+    assert "Instead: " in str(e.value) or "No argument replaces it" in str(
+        e.value
+    )
+    if full in _watch.USE:
+        assert _watch.USE[full] in str(e.value)
     with pytest.raises(AttributeError, match="cannot be rebound"):
         delattr(module, name)
     assert getattr(module, name) is value
     setattr(module, name, value)  # the very object: nothing changes
+
+
+def test_every_replacement_is_for_a_refused_constant():
+    assert set(_watch.USE) <= set(REFUSED)
+
+
+def test_the_replacements_the_page_gives_work():
+    """The calls of docs/migration-2.0.md, section "Constants"."""
+    import dataclasses  # noqa: PLC0415
+
+    def peak(cell, **kw):
+        stim = ("step", 5.0, 8.0, 1500.0, 12.0)
+        return float(np.max(run(cell, *stim, **kw)[1]))
+
+    base = peak(Multi())
+    m = multi.with_axon()
+    for field in ("g_na", "g_klt", "g_kht", "g_h", "g_lk", "sa", "cap"):
+        a = getattr(m, field).copy()
+        a[0] *= 1.2
+        cell = Multi(morph=dataclasses.replace(m, **{field: a}))
+        assert peak(cell) != base, field
+    for knob in ("soma_klt_scale", "ih_density_scale", "ais_cap_scale"):
+        assert peak(Multi(membrane={knob: 1.2})) != base, knob
+    for kw in (
+        {"diameter": 1.0},
+        {"internode_length": 120.0},
+        {"node_length": 2.0},
+        {"ais_length": 40.0},
+        {"myelin_cap": 0.02},
+    ):
+        assert peak(Multi(morph=multi.with_axon(**kw))) != base, kw
+    assert peak(Multi(tol=1e-4)) != base
+    two_base = peak(Two())
+    for kw in (
+        {"h1": 0.05},
+        {"gNa2": 5.0},
+        {"gKHT": 0.2},
+        {"area_ratio": 0.003},
+    ):
+        assert peak(Two(params=kw)) != two_base, kw
+    stim = ("EPSG", 1.0, 5.0, 1.3e7, 12.0)
+    plain = synaptic.SynParams(t_end=12.0)
+    slow = synaptic.SynParams(t_end=12.0, epsg_tau=(0.2, 0.6))
+    assert not np.array_equal(
+        run(Multi(), *stim, syn=plain)[1], run(Multi(), *stim, syn=slow)[1]
+    )
 
 
 def perturbed(full: str):
@@ -169,6 +222,14 @@ def probes(_=None) -> dict:
                 for v in (-70.0, -50.0)
             )
         ),
+        "height multi": coincidence.axon_spike_height(Multi()),
+        "height two": coincidence.axon_spike_height(Two()),
+        "relative multi": coincidence.coincident_threshold(
+            Multi(), 0.0, criterion=coincidence.Relative(0.5), rel_tol=1e-3
+        ),
+        "relative two": coincidence.coincident_threshold(
+            Two(), 0.0, criterion=coincidence.Relative(0.5), rel_tol=1e-3
+        ),
         "current event": repr(synaptic.current_event(1.0, 3, 100.0)),
         "default morph": digest(multi._default_morph().g_ax),
     }
@@ -195,6 +256,13 @@ def probes(_=None) -> dict:
     return out
 
 
+def cold() -> None:
+    """Empties every cache that holds a result of a run."""
+    _solve.clear_quiet_cache()
+    models._membrane.cache_clear()
+    coincidence._HEIGHTS.clear()  # (the deep review's C2)
+
+
 def rest_residuals() -> tuple[bool, bool]:
     """Whether every derivative vanishes at each model's starting rest."""
     mem = multi.membrane(-68.0, rebalance_rest=True)
@@ -218,8 +286,7 @@ def test_a_supported_constant_is_followed_in_this_process(full, monkeypatch):
     monkeypatch.setattr(module, name, perturbed(full))
     now = probes()
     # what is cached is what a cold run gives: no stale prefix (#A2's kin)
-    _solve.clear_quiet_cache()
-    models._membrane.cache_clear()
+    cold()
     assert probes() == now, "a cache holds a result of the old constants"
     if full in NO_RESULT:
         assert now == before
@@ -250,7 +317,7 @@ def test_workers_follow_every_constant_and_come_back(pool):
         old = getattr(module, name)
         setattr(module, name, perturbed(full))
         try:
-            _solve.clear_quiet_cache()
+            cold()
             now = probes()  # the parent's, cold: what a worker must give
             assert in_workers(pool) == [now, now], full
         finally:

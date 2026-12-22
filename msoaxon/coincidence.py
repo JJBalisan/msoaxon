@@ -56,6 +56,7 @@ from msoaxon import (
     _parallel,
     _removed,
     _solve,
+    _watch,
     measure,
     models,
     multi,
@@ -1250,6 +1251,7 @@ def _height_key(
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
         tuple(_fast._gating().items()),  # multi's and constants' own (#321)
+        _watch.key(),  # every other constant: the height is of that model (C2)
     )
 
 
