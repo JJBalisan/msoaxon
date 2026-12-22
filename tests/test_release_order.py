@@ -174,6 +174,16 @@ def test_a_tag_must_be_on_main():
     assert "needs: [build, macos, sdist, release]" in text
 
 
+def test_the_website_of_a_tag_must_be_on_main_too():
+    found = steps("docs.yml", "build")
+    check = place(found, "merge-base --is-ancestor", "origin/main", "exit 1")
+    assert "if: startsWith(github.ref, 'refs/tags/')\n" in found[check]
+    assert place(found, "actions/checkout", "fetch-depth: 0") < check
+    assert check < place(found, "upload-pages-artifact")
+    text = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
+    assert "  deploy:\n    needs: build\n" in text
+
+
 def test_a_release_candidate_does_not_publish_the_website():
     text = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
     for sign in ("a", "b", "rc"):
