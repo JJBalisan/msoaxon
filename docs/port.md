@@ -245,7 +245,8 @@ These are no numbers, and stay as they are:
   function that is given one checks it again before it computes);
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
-- a `Morphology`;
+- a `Morphology` and a `Membrane` (their own fields are not checked in 2.0:
+  see the limit below);
 - option names, such as `"active-full"` or `klt_to_leak="chord"`;
 - `None` where it is a default, as the whole argument. Inside a list or a
   tuple of numbers it is refused: write `float("nan")` where a `nan` is a
@@ -310,12 +311,35 @@ error is written or an input is read (nothing of it reaches a result):
 - An array of bools, complex numbers or text is shown as NumPy writes it,
   unless NumPy's print options name a `formatter` or an `override_repr`: then
   only its dtype and shape are shown.
-- A `Morphology` or a `Membrane` of a class derived from msoaxon's is not read
-  once into msoaxon's own class: its arrays are checked by the run (they must
-  hold float64 values), as they are read.
 - A list or an array that your own function changes in place while a search
   that was given it is running, and a change to msoaxon's own classes, are
   outside all of this.
+
+One limit of 2.0 does reach results. **The fields of a `Membrane` and of a
+`Morphology` are not checked as plain numbers**, in any object of these
+classes, not only in one of a class derived from them. `multi.membrane()`,
+`with_dendrites()` and `with_axon()` check their arguments, so a membrane or a
+morphology that they made holds plain values. But one that is made or changed
+by hand, with `dataclasses.replace` or the class itself, is taken as it is:
+
+- a number field (`rate`, `ih_rate`, `v0`, `na_act_vhalf`, `na_act_k`,
+  `ih_vhalf`) is converted with `float()` where it is used, and the numbers in
+  `fits` are not checked either. `dataclasses.replace(mem, rate="2")` and
+  `rate=Fraction(2)` run, and give the result of `rate=2.0`; so do `True` (as
+  1.0) and an object with `__float__`;
+- an array field is converted with `np.asarray`, and only its dtype is checked
+  (float64, or integers for `parent`, `child`, `lateral` and `medial`). A masked
+  array loses its mask: `dataclasses.replace(multi.LUMPED, g_klt=masked)` with
+  every value masked and 0.0 underneath gives the morphology with no KLT. An
+  array of a class derived from `numpy.ndarray` is copied into a plain one;
+- an object of a class derived from `Membrane` or `Morphology` is read where
+  its fields are used, each time: a property of it runs, and may give another
+  value at each reading.
+
+msoaxon 1.x did not check these fields either, and 2.0 before #431 behaves the
+same: nothing here is new, and nothing here is fixed. Until it is (planned for 2.1, with these classes in
+`tests/test_field_reads.py`), give `float(...)` values and plain float64 arrays
+when you make one by hand.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the

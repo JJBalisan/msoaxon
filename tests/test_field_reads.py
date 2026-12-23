@@ -15,6 +15,13 @@ function. Each entry says why the reads in that function are safe. A new
 read, in a new function or an old one, fails this test until it is put in
 the table with its reason. Reads by name through `_checks.fields_read`
 are the rule itself and need no entry.
+
+Not covered, a listed limit of 2.0 (docs/port.md): the fields of a
+multi.Membrane and of a multi.Morphology. Their names (rate, ih_rate,
+g_klt and the others) are not in FIELDS below, their reads are not
+listed, and their values are not checked as plain: a membrane made by
+hand with rate="2" runs as rate=2.0, as on `main`. Only `morph` and
+`v0`, which a Multi has too, are found here (reason BUNDLE).
 """
 
 import ast
@@ -62,8 +69,9 @@ SELF_CHECK = (
 )
 TEXT = "for the text of a message, or the names of keywords, only"
 BUNDLE = (
-    "a Membrane or a Morphology: known by isinstance, its arrays checked by "
-    "the run (float64). Not read once into its own class: a listed limit"
+    "a Membrane or a Morphology: known by isinstance. Its fields are not "
+    "checked as plain and not read once, in any object of these classes: a "
+    "listed limit of 2.0"
 )
 OTHER = "no input object: a module, a NumPy function, a range, a result"
 
