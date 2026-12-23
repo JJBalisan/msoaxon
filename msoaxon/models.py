@@ -465,9 +465,13 @@ def _code(value: object) -> str:
     morphology>" or "<a ...>": that is not code, and the message that holds
     it says so (_dispatch.named).
     """
-    text = _scalar(value) or _constant_name(value)
-    if text is None:
-        text = _container(value)
+    try:
+        text = _scalar(value) or _constant_name(value)
+        if text is None:
+            text = _container(value)
+    except Exception:  # noqa: BLE001  (a message's text must not fail)
+        # an int too long for Python to print (#460): no short form either
+        text = None
     if text is None:
         shown = (
             "your morphology"

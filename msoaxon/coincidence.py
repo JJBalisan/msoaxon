@@ -37,12 +37,14 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextvars
 import dataclasses
+import functools
 import inspect
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent import futures
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 import numpy as np
 from scipy import optimize
@@ -475,14 +477,111 @@ def _plain(value: object) -> bool:
     """Whether a number computes as Python's own of the same value.
 
     np.float16(0.1) == 0.1 is True to NumPy, which compares in the
-    narrower type, and a run with it is still another run.
+    narrower type, and a run with it is still another run. So for an array
+    of such numbers: np.array(1e-4, dtype=np.float32) is 9.99999975e-05.
     """
+    if isinstance(value, np.ndarray):
+        return value.dtype.kind != "f" or value.dtype == np.float64
     return not isinstance(value, np.floating) or isinstance(value, np.float64)
 
 
 # for _threshold's `named`: leave the error of a cell that fires alone as it
 # is, for a caller that names the call itself
 _UNNAMED: Named = ("", {})
+# a setting of a Named that is no argument: words to end the message with
+_NOTE = "_note"
+# what a call's result does not depend on, which no message shows
+_NO_RESULT = ("workers", "executor")
+# the public call that is running, where the arguments of its body do not
+# carry it (_names_call)
+_CALL: contextvars.ContextVar[Callable[[], Named] | None] = (
+    contextvars.ContextVar("_CALL", default=None)
+)
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+class _Yours:
+    """An argument that a message shows as <your ...>: it has no short form."""
+
+    def __init__(self, what: str) -> None:
+        self.what = what
+
+
+def _names_call(fn: _F) -> _F:
+    """Lets an error of fn's body name fn's own call (#460).
+
+    For the public functions whose body is not handed the call (it takes
+    the old function's arguments, no more): the body's search for a
+    Relative criterion's spike (_source_height) reads the call here, and
+    builds it only when it fails.
+    """
+    signature = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        token = _CALL.set(
+            lambda: _call_of(fn.__name__, signature, args, kwargs)
+        )
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _CALL.reset(token)
+
+    return wrapper  # type: ignore[return-value]
+
+
+def _call_of(
+    fn: str,
+    signature: inspect.Signature,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> Named:
+    """A public call as _given shows it, read from the call itself.
+
+    Every argument that was given and is not the default, but the cell and
+    its run options (the message's cell holds them) and what changes no
+    result. Sequences of numbers are shown as lists, and the trials' event
+    lists, which have no short form, as a part to replace.
+    """
+    given = dict(signature.bind(*args, **kwargs).arguments)
+    for name, p in signature.parameters.items():
+        if p.kind is p.VAR_KEYWORD:
+            given |= given.pop(name, {})
+    shown: dict[str, Any] = {}
+    for name, value in given.items():
+        if name in ("cell", *_RUN_OPTIONS, *_NO_RESULT):
+            continue
+        p = signature.parameters.get(name)
+        if p is not None and p.default is not p.empty:
+            try:
+                if _is_default(value, p.default):
+                    continue
+            except Exception:  # noqa: BLE001, S110  (then it is no default)
+                pass
+        shown[name] = value
+        if name == "event_lists":
+            shown[name] = _Yours("event lists")
+        elif (
+            isinstance(value, np.ndarray) and value.ndim == 1 and _plain(value)
+        ):
+            shown[name] = value.tolist()
+    return fn, shown
+
+
+def _own_call(named: Named | None, source: synaptic.PairSource) -> Named:
+    """The call that _source_height's error names."""
+    if named:
+        return named
+    running = _CALL.get()
+    if running is not None:
+        return running()
+    return _given(
+        "coincident_threshold",
+        ("delay",),
+        delay=0.0,
+        rel_tol=HEIGHT_REL_TOL,
+        events=source,
+    )
 
 
 def _fires_alone(
@@ -501,6 +600,7 @@ def _fires_alone(
     """
     fn, settings = named
     settings = dict(settings)
+    note = settings.pop(_NOTE, "")
     kw = dict(cell.kw or {})
     settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
     cell = cell._replace(kw=kw)
@@ -509,8 +609,12 @@ def _fires_alone(
         del settings["criterion"]
         shown = models._code(criterion.fraction)
         more = f", criterion=coincidence.Relative({shown})"
+    for name, value in list(settings.items()):
+        if isinstance(value, _Yours):
+            del settings[name]
+            more = f", {name}=<your {value.what}>{more}"
     text = _dispatch.named(
-        f"coincidence.{fn}", cell, error, more=more, **settings
+        f"coincidence.{fn}", cell, f"{error}{note}", more=more, **settings
     )
     return kind(text)
 
@@ -895,6 +999,13 @@ def _calibrate_gna2(
     return GNa2Calibration(g, th)
 
 
+# what the error of one delay of a curve ends with (#460)
+_ONE_DELAY = (
+    " (of the delays of the call, the message shows the one that this "
+    "error is of, alone)"
+)
+
+
 def _threshold_task(task: tuple[tuple[Any, ...], dict[str, Any]]) -> float:
     args, kw = task
     return _threshold(*args, **kw)
@@ -961,10 +1072,11 @@ def _threshold_curve(
             (cell, float(d), tuple(epsg_tau), rel_tol),
             {
                 **site,
-                # a message shows the curve's call with this delay alone
+                # a message shows the curve's call with this delay alone,
+                # and says so: that call fails as the whole one does
                 "named": (
                     "coincident_threshold_curve",
-                    {"delays": [float(d)], **shown},
+                    {"delays": [float(d)], **shown, _NOTE: _ONE_DELAY},
                 ),
             },
         )
@@ -1112,6 +1224,7 @@ def _window(
         stim=stim,
         input_node=input_node,
         input_node2=input_node2,
+        named=named,
     )
     th0 = (
         threshold0
@@ -2221,7 +2334,8 @@ def _source_height(
 
     `source` is a reference's (_reference), in Python's numbers. `named`
     is the call this is part of, for the message of a cell that fires with
-    no pair; None: a coincident_threshold of the source.
+    no pair; None: the public call that is running (_names_call) or, with
+    none, a coincident_threshold of the source.
 
     As _spike_height, for the pair as an event source: the largest
     axon - soma of the source at delay 0 and HEIGHT_AT times its own 10 mV
@@ -2260,24 +2374,11 @@ def _source_height(
             named=_UNNAMED,
         )
     except _bisect.FiresWithoutInputError as e:
-        named = named or _given(
-            "coincident_threshold",
-            ("delay",),
-            delay=0.0,
-            rel_tol=HEIGHT_REL_TOL,
-            events=source,
-        )
+        named = _own_call(named, source)
         raise _fires_alone(named, cell, f"{e} {_fired_by(source)}") from e
     if not np.isfinite(th):
-        named = named or _given(
-            "coincident_threshold",
-            ("delay",),
-            delay=0.0,
-            rel_tol=HEIGHT_REL_TOL,
-            events=source,
-        )
         raise _fires_alone(
-            named,
+            _own_call(named, source),
             cell,
             "no EPSG pair up to the ceiling spikes with these "
             "pre-pulses or this inhibition, so there is no spike "
@@ -3166,6 +3267,7 @@ def axon_spike_height(
 
 
 @_keywords.checked
+@_names_call
 def spike_criterion(
     cell: models.Cell,
     criterion: Criterion,
@@ -3311,6 +3413,7 @@ def calibrated_gna2(
 
 
 @_keywords.checked
+@_names_call
 def spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -3432,6 +3535,7 @@ def spike_probability(
 
 
 @_keywords.checked
+@_names_call
 def spiking_trials(
     cell: models.Cell,
     event_lists: Sequence[Sequence[synaptic.Event]],
@@ -3481,6 +3585,7 @@ def spiking_trials(
 
 
 @_keywords.checked
+@_names_call
 def bilateral_spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -3567,6 +3672,7 @@ class FibreWindow(NamedTuple):
 
 
 @_keywords.checked
+@_names_call
 def fibre_window(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
@@ -3641,6 +3747,7 @@ class ItdTuning(NamedTuple):
 
 
 @_keywords.checked
+@_names_call
 def itd_tuning(
     cell: models.Cell,
     itds: Sequence[float] | np.ndarray | None = None,
