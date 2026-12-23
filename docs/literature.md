@@ -306,7 +306,8 @@ searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
 −60 mV, where no compartment rises and no spike is fired). This is a
 criterion on voltages, not a test for a spike: it can refuse a cell in which
 a compartment drifts up by more than the criterion without a spike, and it
-can miss a spike where the soma rises with the axon. The stretch that is read
+can miss a spike where the soma rises with the axon (a test for the spike
+itself is #476). The stretch that is read
 ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
 is read to the end of the run. Each run of a search at an amplitude that is

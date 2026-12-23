@@ -203,7 +203,7 @@ than the spike.
   starting voltage, and above the soma by more than it stood above it at the
   start, both by more than the criterion (a criterion on voltages: a slow
   drift that large is refused too, and a spike with which the soma rises can
-  be missed). A cell at rest whose far axon rests above its soma is not
+  be missed; a test for the spike itself is #476). A cell at rest whose far axon rests above its soma is not
   refused by this, nor one whose soma only falls; the older check at the
   cell's own `node` has no such allowance, and refuses
   `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
