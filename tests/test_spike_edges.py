@@ -23,12 +23,28 @@ def run(model, start, input_node, **stop):
     )  # fmt: skip
 
 
+def refused(model, start, input_node, factor):
+    """Whether the margin there is that of a criterion of 0, refused (#431).
+
+    It is where the compartments are level: at the start of every run, and in
+    the two-compartment cell for as long as it rests.
+    """
+    assert factor >= 0.0
+    assert (factor == 0.0) == (start == 0.0 or model is two.two_cpt)
+    if factor == 0.0:
+        with pytest.raises(ValueError, match="^stop_on_spike must be > 0"):
+            run(model, start, input_node, stop_on_spike=factor)
+    return factor == 0.0
+
+
 @pytest.mark.parametrize("model", AXON)
 @pytest.mark.parametrize("start", [0.0, 5.0])
 def test_a_margin_at_zero_at_the_onset(model, start):
     t, x = run(model, start, 3)
     i = int(np.flatnonzero(t == start)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
+    if refused(model, start, 3, factor):
+        return
     # an EPSG into the axon raises the margin: the run stops on the onset
     got, y = run(model, start, 3, stop_on_spike=factor)
     assert got[-1] == start
@@ -44,6 +60,8 @@ def test_a_margin_that_falls_from_zero_runs_on(model):
     t, x = run(model, 5.0, 1)
     i = int(np.flatnonzero(t == 5.0)[0])
     factor = float(x[i, AXON[model]] - x[i, 0])
+    if refused(model, 5.0, 1, factor):
+        return
     got, _ = run(model, 5.0, 1, stop_on_spike=factor)
     assert 5.1 < got[-1] < T_END
 

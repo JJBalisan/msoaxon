@@ -107,49 +107,34 @@ FACTOR = 10.0
 V0_RANGE = (-150.0, 50.0)
 
 
-def check_v0(v0: float, where: str = "", read: bool = True) -> None:
+def check_v0(v0: float, where: str = "") -> None:
     """Raises ValueError unless v0 is finite and within V0_RANGE.
 
     The range is of what is taken, not of what runs: a Two at -150 mV
     still fails get_params' check of its KHT gate.
 
-    A number of a class of the caller's own (_checks.own) is converted
-    once here, where a run always read it, and that float is checked.
-
     Args:
         v0: The potential [mV].
         where: The function or cell it is an argument of, for the message.
-        read: False where nothing read v0 before #431 (a cell that is
-            made): a number of the caller's own is then left to the run.
 
     Raises:
-        ValueError: If v0 is no number (None too), not finite or outside
-            the range.
-        TypeError: If it is True or False.
+        ValueError: If v0 is None, not finite or outside the range.
+        TypeError: If it is no plain number (_checks.only_plain).
     """
     low, high = V0_RANGE
     if type(v0) is float and low <= v0 <= high:  # nearly every call
         return
-    if _checks.own(v0):
-        if not read:
-            return
-        number = float(v0)  # the one reading: it may not compare either
-        if not math.isfinite(number):
-            raise _checks.fault(
-                ValueError, f"v0 must be finite, got {number!r}", "v0", where
-            )
-    else:
-        try:
-            _checks.refuse_imaginary("v0", v0)  # float() drops that part
-            _checks.check_number(v0=v0)
-            _checks.check_finite(v0=v0)
-        except (ValueError, TypeError) as error:
-            text = getattr(error, "msoaxon_fault", (str(error),))[0]
-            raise _checks.fault(type(error), text, "v0", where) from None
-        try:
-            number = float(v0)
-        except OverflowError:  # an int past any float
-            number = math.inf if v0 > 0 else -math.inf
+    try:
+        _checks.check_number(v0=v0)
+        _checks.check_finite(v0=v0)
+    except (ValueError, TypeError) as error:
+        text = getattr(error, "msoaxon_fault", (str(error),))[0]
+        kind = "bool" if _checks.is_bool(error) else type(error)
+        raise _checks.fault(kind, text, "v0", where) from None
+    try:
+        number = float(v0)
+    except OverflowError:  # an int past any float
+        number = math.inf if v0 > 0 else -math.inf
     if not low <= number <= high:
         raise _checks.fault(
             ValueError,
@@ -266,28 +251,26 @@ def check_stimulus(
     EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
     stays on, except for the ramps, whose slope it sets. A stop before
     start gave a resting run too; for the pairs these are the two onsets,
-    in either order. stop_on_spike may be 0, a level the margin can start
-    at (a Two, whose compartments start equal, then stops at 0 ms), but not
-    below: there the two models stopped on different things (#431).
+    in either order. stop_on_spike must be above 0: at 0 a Two, whose
+    compartments start equal, stopped at 0 ms and a Multi at 5.16 ms, and
+    below 0 the two models stopped on different things (#431).
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
             +inf in stop and stop_on_spike, if v0 is outside V0_RANGE, if
-            stop_on_spike is below 0, if stop is before start, or see
+            stop_on_spike is not above 0, if stop is before start, or see
             synaptic.check_epsg_tau.
-        TypeError: For True or False as one of these numbers.
+        TypeError: For one of these numbers that is not plain.
     """
     check_v0(v0, where)
     if stop_on_spike is not None:
-        # read once, as check_finite_or_inf read it, and that float's
-        # sign is looked at: the caller's number may have no "<"
-        level = _checks.number("stop_on_spike", stop_on_spike)
-        if stop_on_spike < 0 if level is None else level < 0:  # -inf too
+        _checks.check_number(stop_on_spike=stop_on_spike)
+        if stop_on_spike <= 0:  # -inf too
             raise _checks.fault(
                 ValueError,
-                f"stop_on_spike must be >= 0, got {stop_on_spike!r}: it is "
+                f"stop_on_spike must be > 0, got {stop_on_spike!r}: it is "
                 "how far the compared compartment must rise above the soma "
-                "[mV] to end the run",
+                "[mV] to end the run. Give a positive criterion, such as 10",
                 "stop_on_spike",
                 where,
             )
@@ -303,7 +286,7 @@ def check_stimulus(
     if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
         check_span(start, stop)
     if isinstance(syn, synaptic.SynParams):
-        syn.refuse_bools()  # a field may have been set since it was made
+        syn.only_plain()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
         # it may have been set since
         synaptic.check_epsg_tau(syn.epsg_tau, "SynParams")
@@ -318,12 +301,9 @@ def check_stimulus(
         except ValueError as error:
             # the caller of msoaxon.run gave it as amp (_dispatch.run)
             raise _checks.fault(ValueError, str(error), "I", where) from None
-    used = {f"syn.{name}": getattr(syn, name) for name in fields}
-    any(  # a conversion drops an imaginary part: looked at first
-        _checks.refuse_imaginary(name, value, where)
-        for name, value in used.items()
+    _checks.check_finite(
+        **{f"syn.{name}": getattr(syn, name) for name in fields}
     )
-    _checks.check_finite(**used)
 
 
 def check_span(start: float, stop: float) -> None:
@@ -337,16 +317,8 @@ def check_span(start: float, stop: float) -> None:
 def _one_number(**value: Any) -> None:
     """Raises ValueError unless the one value given is a single number."""
     ((name, held),) = value.items()
-    if _checks.own(held):
-        # a number of the caller's own class: np.ndim would make an array
-        # of it and check_number a float, and each is a reading of it
-        return
-    if np.ndim(held) != 0 and not (
-        # one masked number ran as that number, and still does
-        isinstance(held, np.ma.MaskedArray) and held.size == 1
-    ):  # an empty array has no truth value
+    if np.ndim(held) != 0:  # an empty array has no truth value
         raise ValueError(f"{name} must be one number, got {held!r}")
-    _checks.refuse_imaginary(name, held)  # a comparison drops that part
     _checks.check_number(**value)
 
 

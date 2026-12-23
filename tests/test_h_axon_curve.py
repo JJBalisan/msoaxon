@@ -181,7 +181,7 @@ def test_the_stability_check_sees_it(monkeypatch):
 @pytest.mark.parametrize(
     "curve",
     [
-        *("12", b"12", ("-64", "10"), -64.4, (None, 2), (-64.4, None)),
+        *(-64.4, (None, 2), (-64.4, None)),
         *((-64.4,), (-64.4, 10.0, 1.0), (np.nan, 10.0), (-64.4, np.inf)),
         *((-64.4, 0.0), (-64.4, -10.0), (-64.4, 1e-320), (10**400, 10.0)),
     ],
@@ -190,6 +190,14 @@ def test_the_stability_check_sees_it(monkeypatch):
 def test_anything_but_two_numbers_is_refused(curve):
     for build in (multi.membrane, params):
         with pytest.raises(ValueError, match="ih_axon_curve must be two fin"):
+            build(-68.0, ih_axon_curve=curve)
+
+
+@pytest.mark.parametrize("curve", ["12", b"12", ("-64", "10")], ids=repr)
+def test_text_for_the_two_numbers_is_refused(curve):
+    told = "^ih_axon_curve must be a number, got .*: text is not taken"
+    for build in (multi.membrane, params):
+        with pytest.raises(TypeError, match=told):
             build(-68.0, ih_axon_curve=curve)
 
 

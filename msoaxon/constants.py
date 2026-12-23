@@ -241,8 +241,8 @@ def _floats(values: Iterable[Any], name: str = "value") -> tuple[float, ...]:
     """
     if isinstance(values, str | bytes):
         raise TypeError("a string")
+    _checks.only_plain(name, values)
     values = tuple(map(_checks.scalar, values))
-    _checks.refuse_bool(name, values)
     if any(isinstance(x, str | bytes) for x in values):
         raise TypeError("a string among the values")
     return tuple(map(float, values))
@@ -295,7 +295,7 @@ def h_axon_curve(
     try:
         curve = _floats(ih_axon_curve, "ih_axon_curve")
     except (TypeError, OverflowError) as error:
-        if _checks.is_bool(error):
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise  # not a pair, or not of numbers
         curve = ()
     if (
@@ -401,7 +401,7 @@ def gate_fits(
     try:
         fit = _floats(ih_tau_fit, "ih_tau_fit")
     except (TypeError, OverflowError) as error:
-        if _checks.is_bool(error):
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise  # not four values, or not numbers
         fit = ()
     if (
@@ -485,7 +485,7 @@ def two_gate_h(
         fast, slow = (HTau(*_floats(tau, "ih_two_gate")) for tau in taus)
         out = TwoGateH(*_floats([share], "ih_two_gate"), fast, slow)
     except (TypeError, ValueError, OverflowError) as error:
-        if _checks.is_bool(error):
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "

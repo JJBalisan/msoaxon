@@ -24,9 +24,8 @@ def _floats(
 ) -> np.ndarray:
     """Returns values as an array of ndim dimensions, all finite.
 
-    True or False among them is refused, in the values as given and in
-    the array that NumPy makes of them, unless `bools` says that they are
-    markers, which may be bools.
+    Only plain numbers are taken (_checks.only_plain). True and False are
+    among them if `bools` says that the values are markers.
 
     Whole numbers become float64, so that a difference of two cannot wrap
     round (uint8 10 - 2 is 8, and 2 - 10 is 248); floats keep their type.
@@ -35,28 +34,13 @@ def _floats(
         ValueError: If values are not numbers, have another number of
             dimensions or are not all finite.
     """
-    if not bools:
-        _checks.refuse_bool(name, values)
+    _checks.only_plain(name, values, bools=bools)
     try:
-        array = made = np.asarray(values)
-    except (TypeError, ValueError):
-        raise ValueError(f"{name} must be numbers, got {values!r}") from None
-    if made.dtype.kind == "c":
-        # before the cast, which drops the imaginary parts with a warning;
-        # in markers too, where a bool is a value
-        _checks.refuse_imaginary(name, made)
-    try:
+        array = np.asarray(values)
         if not np.issubdtype(array.dtype, np.floating):
             array = array.astype(float)
     except (TypeError, ValueError):
         raise ValueError(f"{name} must be numbers, got {values!r}") from None
-    if not bools and made.dtype.kind in "bO":
-        # what NumPy made of a holder that was not looked into
-        _checks.refuse_bool(name, made)
-    elif made.dtype.kind == "O":
-        _checks.refuse_imaginary(name, made)  # in markers too
-    if made.dtype.kind in "mMO":
-        _checks.all_finite(name, made)  # NaT: the cast made a number of it
     if array.ndim != ndim:
         raise ValueError(
             f"{name} must be {ndim}-dimensional, got shape {array.shape}"

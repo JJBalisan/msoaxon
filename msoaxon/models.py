@@ -103,9 +103,10 @@ def _frozen(
 ) -> tuple[tuple[str, Any], ...] | None:
     """Returns knobs as sorted (name, value) pairs, checked against allowed.
 
-    Each value is the cell's own (_kept). True or False for one of the
-    `numeric` names is refused here, as an argument of `cell`, and not at
-    the first run, in the builder's name (#431).
+    Each value is the cell's own (_kept). A value of one of the `numeric`
+    names that is not plain (_checks.only_plain) is refused here, as an
+    argument of `cell`, and not at the first run, in the builder's name
+    (#431).
     """
     if knobs is None:
         return None
@@ -117,23 +118,20 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
+    for k, v in pairs:
+        if k in numeric:
+            try:
+                _checks.only_plain(k, v, cell)
+            except (TypeError, ValueError) as error:
+                _checks.settle(error)
+                raise
     try:
-        kept = tuple((k, _kept(k, v)) for k, v in pairs)
+        return tuple((k, _kept(k, v)) for k, v in pairs)
     except RecursionError:
         raise ValueError(
             f"a {what} keyword must not contain itself, got "
             f"{', '.join(sorted(k for k, _ in pairs))}"
         ) from None
-    # what the cell keeps, and so what its runs read: an iterator is a
-    # tuple by now, read once
-    for k, v in kept:
-        if k in numeric:
-            try:
-                _checks.refuse_bool(k, v, cell)
-            except TypeError as error:
-                _checks.settle(error)
-                raise
-    return kept
 
 
 def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:
@@ -203,7 +201,7 @@ class Multi:
             and _V0_LOW <= v0 <= _V0_HIGH
         )
         if not usual:
-            _checks.refuse_bool_fields(self)
+            _checks.plain_fields(self)
         if self.morph is not None and not isinstance(
             self.morph, multi.Morphology
         ):
@@ -226,7 +224,7 @@ class Multi:
             self, "node", _checks.whole("node", self.node, "Multi")
         )
         if not usual:
-            _common.check_v0(self.v0, "Multi", read=False)
+            _common.check_v0(self.v0, "Multi")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -272,7 +270,7 @@ class Two:
             and _V0_LOW <= v0 <= _V0_HIGH
         )
         if not usual:
-            _checks.refuse_bool_fields(self)
+            _checks.plain_fields(self)
         params = _frozen(
             self.params, _PARAMS_KW, "two.get_params", _PARAMS_NUMBERS, "Two"
         )
@@ -283,7 +281,7 @@ class Two:
             self, "node", _checks.whole("node", self.node, "Two")
         )
         if not usual:
-            _common.check_v0(self.v0, "Two", read=False)
+            _common.check_v0(self.v0, "Two")
 
 
 def _names_keywords(cls: type) -> None:

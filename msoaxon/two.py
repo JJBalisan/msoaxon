@@ -1513,7 +1513,7 @@ def two_cpt(
         v0: Initial and leak reversal potential [mV].
         input_node: 1 for the soma; anything else means the axon.
         syn: Synaptic waveform settings (SynParams).
-        stop_on_spike: If given (mV, not below 0), stop as soon as the axon
+        stop_on_spike: If given (mV, above 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
             t_end, at the crossing to within rounding (see mso_axon).
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:

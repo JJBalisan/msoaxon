@@ -625,7 +625,7 @@ def best_frequency(
         # does not reach the runs still to come
         kw = dict(kw)
     _checks.check_environment()  # before the arguments, as since #321
-    _checks.refuse_bool("freqs", freqs)
+    _checks.only_plain("freqs", freqs)
     freqs = np.asarray(freqs, dtype=float)
     _checks.check_all_finite("freqs", freqs)  # before the first run
     _checks.check_increasing("freqs", freqs)

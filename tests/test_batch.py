@@ -154,7 +154,7 @@ def test_the_pool_arguments_reach_map_tasks(seeded, base, given, monkeypatch):
     seeds = [int(s.generate_state(1)[0]) if seeded else None for s in spawned]
     for value, workers, executor, n in itertools.product(
         (sentinel.value, 0.0, 1),
-        (None, 0, 1, 2, sentinel.workers),
+        (None, 0, 1, 2, 1000),  # a plain number that no default is
         (None, sentinel.executor),
         (0, 1, 5),
     ):

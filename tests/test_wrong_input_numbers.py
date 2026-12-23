@@ -257,5 +257,7 @@ def test_a_float32_grid_does_not_run_past_the_run():
     for step in (np.float32(0.01), np.array(0.01, np.float32), 0.01):
         grid = measure.soma_voltage(t, x, 0.0, 0, np.float32(1.0), step)
         assert len(grid.t) == 100
-    for start, step in ((False, 0.01), (0, Fraction(1, 100))):
-        assert len(measure.soma_voltage(t, x, 0.0, start, 1, step).t) == 100
+    with pytest.raises(TypeError, match="^t0 must be a number, not a bool"):
+        measure.soma_voltage(t, x, 0.0, False, 1, 0.01)
+    with pytest.raises(TypeError, match="^dt must be a number.*is not taken"):
+        measure.soma_voltage(t, x, 0.0, 0, 1, Fraction(1, 100))

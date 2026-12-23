@@ -192,17 +192,57 @@ a meaning is refused as well: a `stop` before `start`, a count below 1, a
 negative scale or spread, or delays, frequencies or times that fall where a
 curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
 
-**`True` and `False` are not numbers** here: a bool where a number is expected
-raises a `TypeError` that names the argument. The refusal of a bool, and of a
-value that is not finite, is guaranteed for numbers, lists, tuples and arrays;
-other containers are converted as before and checked only where that needs no
-second reading. The same holds for a number of a class of your own that has
-only `__float__`: it is read no more often than before, and checked where
-the function has converted it (a cell does not read its `v0`; the run does).
-What is promised about readings is this: an object that worked before, gives
-the same value at every reading and may be read any number of times gives
-the same result. An object that fails or changes when it is read more often
-than it was is outside that promise.
+**Only plain numbers are taken.** Where a number or numbers are expected,
+msoaxon takes:
+
+- a number: a Python `int` or `float`, or a NumPy integer or floating scalar
+  (`np.float64`, `np.float32`, `np.int64`);
+- a NumPy array (`numpy.ndarray` itself) of a whole or real dtype, 0-d too;
+- a list or a tuple of these, nested to any depth.
+
+Everything else is refused with a `TypeError` that names the argument and the
+function and says what to write instead, before anything runs:
+
+```text
+delays must be a number, or a list, a tuple or an array of numbers, got range(0, 3): range is not taken. Pass list(...) of it (delays of coincident_threshold_curve())
+```
+
+Refused are `True` and `False` (Python took them as 1 and 0), a `range`, a
+generator or an iterator (`list(...)` of it is taken), a set, a dict and its
+views, a `deque`, a `UserList`, a memoryview, an `array.array`, a sequence class
+of your own, an object that only has `__float__`, `__index__` or `__array__`
+(for a pandas Series or data frame pass `.to_numpy()`), a `Fraction`, a
+`Decimal`, a complex number (a finite one too), text and bytes (`"0.2"`), a date
+or a time span, and a subclass of `list`, `tuple`, `float`, `int`, a NumPy scalar
+type or `numpy.ndarray` that msoaxon did not make: a masked array (pass
+`.filled(...)` or `.compressed()`), a record array, a matrix, an `IntEnum`, a
+named tuple of your own. An array of bools, objects, complex numbers, dates,
+text or records is refused too. The error is a `msoaxon._checks.NotPlainError`,
+which is a `TypeError` and also a `ValueError`, as text for a number was
+before. A `nan` or an `inf` in a plain number is a `ValueError` where it has no
+meaning.
+
+These are no numbers, and stay as they are:
+
+- `events`: a callable or a `PairSource`, or a list, a tuple or an iterator of
+  `Event` objects;
+- `Event`, `Inhibition`, `Relative` and `SynParams` objects (their numbers follow
+  the rule, also when a field is set later: a run checks again);
+- the dict given as `membrane=` or `params=` (its numbers follow the rule) and
+  the dict that `event_arrays` returns;
+- a `Morphology`;
+- option names, such as `"active-full"` or `klt_to_leak="chord"`;
+- `None` where it is a default;
+- a seed that is a NumPy `Generator`, `SeedSequence`, `BitGenerator` or
+  `RandomState`;
+- the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
+  given to the window functions;
+- flags such as `rebalance_rest=True`, and the markers of
+  `spiking.count_rising_edges`, which may be bools.
+
+What msoaxon hands out is taken back where it holds numbers: its named tuples
+(`constants.TwoGateH` and `HTau`, a `Window`, a `SomaGrid` and the other
+results), its arrays, its `np.float64` results and `synaptic.DefaultTEnd`.
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing

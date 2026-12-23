@@ -1,20 +1,31 @@
 """Unusual inputs that were accepted, or refused with an unclear message (#431).
 
 A v0 far from any cell, a stop_on_spike at or below 0, a negative pre-pulse,
-True or False for a number, a margin inside its threshold's tolerance, a grid
-too coarse for the time constant, and a state that is no run on the given
-morphology are refused. Four errors name what the caller gave. The default
-calls run as before.
+a margin inside its threshold's tolerance, a grid too coarse for the time
+constant, and a state that is no run on the given morphology are refused.
+Four errors name what the caller gave. The default calls run as before.
+
+Where a number or numbers are expected, only plain ones are taken (the
+owner's decision of 23 December 2026): an int or a float (NumPy's too), and
+a list, a tuple or a NumPy array of them. True and False, and every other
+kind of number or holder, are refused by name. The tests here try that for
+every number of every public function; that the plain ones give what they
+gave is tests/test_holder_values.py.
 """
 
+import array
 import collections
 import collections.abc
 import dataclasses
+import datetime
 import decimal
 import enum
+import fractions
 import inspect
+import math
 import pathlib
 import re
+import sys
 import types
 import typing
 import warnings
@@ -104,30 +115,42 @@ def test_soma_voltage_keeps_any_baseline():
     assert got.v.max() == -1000.0
 
 
-# --- stop_on_spike: not below 0 -----------------------------------------------
+# --- stop_on_spike: above 0 ---------------------------------------------------
 
 
 @CELLS
-@pytest.mark.parametrize("level", [-5.0, -1e-9, float("nan"), -float("inf")])
-def test_a_run_refuses_a_stop_on_spike_below_0(cell, level, no_run):
+@pytest.mark.parametrize(
+    "level", [-5.0, -1e-9, -0.0, 0.0, 0, float("nan"), -float("inf")]
+)
+def test_a_run_refuses_a_stop_on_spike_of_0_or_below(cell, level, no_run):
+    # at 0 a Two stopped at 0 ms, before its input, and a Multi at 5.16 ms
     with pytest.raises(ValueError, match="stop_on_spike must be") as e:
         msoaxon.run(cell, *RUN, stop_on_spike=level)
     if level == level:  # -inf too: it is below 0, not only "not finite"
-        assert "must be >= 0" in str(e.value)
+        assert "must be > 0" in str(e.value)
         assert "rise above the soma" in str(e.value)
+        assert "Give a positive criterion" in str(e.value)
         assert str(e.value).endswith(" (stop_on_spike of msoaxon.run())")
 
 
+@pytest.mark.parametrize("model", [msoaxon.mso_axon, msoaxon.two_cpt])
+def test_the_models_refuse_a_stop_on_spike_of_0_too(model, no_run):
+    with pytest.raises(ValueError, match="^stop_on_spike must be > 0, got 0"):
+        model(
+            "step", 5.0, 10.0, 100.0, 3, "active-full", 12.0, -68.0, 1,
+            stop_on_spike=0,
+        )  # fmt: skip
+
+
 @CELLS
-@pytest.mark.parametrize("level", [0.0, -0.0, 1e-9, 10.0, float("inf"), None])
-def test_a_run_takes_a_stop_on_spike_of_0_or_more(cell, level, no_run):
+@pytest.mark.parametrize("level", [1e-9, 10.0, 10, float("inf"), None])
+def test_a_run_takes_a_stop_on_spike_above_0(cell, level, no_run):
     with pytest.raises(RunReachedError):
         msoaxon.run(cell, *RUN, stop_on_spike=level)
 
 
 @CELLS
 def test_a_stop_just_above_0_stops_after_the_step_in_both_models(cell):
-    # at 0 a Two stops at 0 ms, before its input: tests/test_spike_edges.py
     t, _ = msoaxon.run(
         cell, "step", 5.0, 30.0, 8000.0, 30.0, stop_on_spike=1e-9
     )
@@ -365,8 +388,8 @@ def numeric_cases():
     return [case for case in cases if case.id not in NOT_TRIED]
 
 
-# soma_voltage's t0 alone takes False (tried below): a stored test gives it
-NOT_TRIED = ("soma_voltage-t0",)
+# no number of a public function is left out
+NOT_TRIED = ()
 NUMERIC = numeric_cases()
 
 
@@ -447,6 +470,9 @@ def is_one_number(hint):
     return members <= {float, int, types.NoneType, np.random.Generator}
 
 
+# --- only plain numbers are taken (the owner's decision of 23 December) ------
+
+
 class Items:
     """A sequence class of the caller's: items and a length, no more."""
 
@@ -469,19 +495,6 @@ class Held:
     def __array__(self, dtype=None, copy=None):
         return np.asarray(self.values, dtype=dtype)
 
-    def __iter__(self):
-        raise TypeError("no iteration")
-
-
-class Once:
-    """Numbers that can be read once: every reading uses the same iterator."""
-
-    def __init__(self, items):
-        self.left = iter(items)
-
-    def __iter__(self):
-        return self.left
-
 
 class OwnList(list):
     """A list of the caller's own kind."""
@@ -493,40 +506,117 @@ class OwnTuple(tuple):
     __slots__ = ()
 
 
-# The holders in which a bool is refused for certain: a list, a tuple, an
-# array, and what is made of these (a named tuple, a plain subclass), at
-# any depth. Python's own set and deque are looked into as well.
-HOLDERS = {
+class OwnArray(np.ndarray):
+    """An array of the caller's own kind."""
+
+
+class Millivolts(float):
+    """A float of the caller's own kind."""
+
+
+class Site(enum.IntEnum):
+    NODE = 3
+
+
+class OnlyFloat:
+    """A number to float() and to nothing else."""
+
+    def __float__(self):
+        return 1.0
+
+
+class OnlyIndex:
+    """A whole number to operator.index() and to nothing else."""
+
+    def __index__(self):
+        return 1
+
+
+def floats(items):
+    return [float(i) for i in np.ravel(items)]
+
+
+# What holds numbers and is plain: taken, and read as a for loop reads it.
+PLAIN_HOLDERS = {
     "list": list,
     "tuple": tuple,
+    "array of floats": lambda items: np.array(floats(items)),
+    "array of float32": lambda items: np.array(floats(items), np.float32),
+    "list of NumPy's numbers": lambda items: list(np.array(floats(items))),
+}
+# Every other holder is refused, by name: the function never reads it.
+OTHER_HOLDERS = {
+    "range": lambda items: range(len(items)),
+    "generator": lambda items: (i for i in items),
+    "iterator": iter,
+    "map": lambda items: map(float, floats(items)),
+    "set": lambda items: set(floats(items)),
+    "frozenset": lambda items: frozenset(floats(items)),
+    "dict": lambda items: dict.fromkeys(floats(items)),
+    "dict values": lambda items: dict(enumerate(floats(items))).values(),
+    "deque": collections.deque,
+    "UserList": collections.UserList,
+    "memoryview": lambda items: memoryview(np.array(floats(items))),
+    "array.array": lambda items: array.array("d", floats(items)),
+    "bytearray": lambda items: bytearray(len(items)),
+    "sequence class": Items,
+    "array giver": Held,
     "list subclass": OwnList,
     "tuple subclass": OwnTuple,
-    "named tuple": lambda items: collections.namedtuple(
-        "Held", [f"item{at}" for at in range(len(items))]
+    "named tuple of the caller's": lambda items: collections.namedtuple(
+        "Mine", [f"item{at}" for at in range(len(items))]
     )(*items),
-    "deque": collections.deque,
-    "array of objects": lambda items: np.array(list(items), dtype=object),
-    "array of bools": lambda items: np.array([bool(i) for i in items]),
-    "masked objects": lambda items: np.ma.array(
-        list(items), mask=[type(i) is bool for i in items], dtype=object
-    ),
+    "array subclass": lambda items: np.array(floats(items)).view(OwnArray),
+    "matrix": lambda items: np.asmatrix(floats(items)),
+    "masked array": lambda items: np.ma.array(floats(items)),
     "record array": lambda items: np.array(
-        [(bool(i),) for i in items], dtype=[("value", "?")]
+        [(i,) for i in floats(items)], dtype=[("value", "f8")]
     ),
+    "array of objects": lambda items: np.array(floats(items), dtype=object),
+    "array of complex": lambda items: np.array(floats(items), dtype=complex),
+    "array of dates": lambda items: np.array(floats(items)).astype("M8[ms]"),
+    "array of time spans": lambda items: np.array(floats(items)).astype(
+        "m8[ms]"
+    ),
+    "array of text": lambda items: np.array([repr(i) for i in floats(items)]),
+    "text": lambda items: "0.1 0.2",
+    "bytes": lambda items: b"\x01\x02",
 }
-# Any other holder (a UserList, a memoryview, an array.array, a sequence
-# class or an iterator of the caller's) is converted by the function as it
-# always was, and a bool in it is refused only where the function can see
-# it in what it converted, without a second reading. The refusal is
-# promised for numbers, lists, tuples and arrays; that every such holder
-# still gives the values it gave is tests/test_holder_values.py.
-OTHER_HOLDERS = {
-    "UserList": collections.UserList,
-    "sequence class": Items,
-    "memoryview": lambda items: memoryview(np.array([float(i) for i in items])),
-    "array giver": lambda items: Held([float(i) for i in items]),
-    "iterator": iter,
-    "one reading": Once,
+# What is one number and plain.
+PLAIN_NUMBERS = {
+    "float": float,
+    "np.float64": np.float64,
+    "np.float32": np.float32,
+    "0-d array": lambda x: np.array(float(x)),
+    "0-d float32 array": lambda x: np.array(x, np.float32),
+}
+PLAIN_WHOLE = {
+    "int": int,
+    "np.int64": np.int64,
+    "np.uint8": np.uint8,
+    "0-d array of int": lambda x: np.array(int(x)),
+}
+# Every other kind of number is refused, by name.
+OTHER_NUMBERS = {
+    "Fraction": fractions.Fraction,
+    "Decimal": lambda x: decimal.Decimal(repr(float(x))),
+    "complex": complex,
+    "np.complex128": np.complex128,
+    "text": lambda x: repr(float(x)),
+    "bytes": lambda x: repr(float(x)).encode(),
+    "time span": lambda x: np.timedelta64(int(x), "ms"),
+    "date": lambda x: np.datetime64(int(x), "ms"),
+    "datetime.timedelta": lambda x: datetime.timedelta(milliseconds=float(x)),
+    "float subclass": Millivolts,
+    "int subclass": lambda x: Site.NODE,
+    "only __float__": lambda x: OnlyFloat(),
+    "only __index__": lambda x: OnlyIndex(),
+    "array giver": lambda x: Held(float(x)),
+    "0-d array of objects": lambda x: np.array(float(x), dtype=object),
+    "0-d masked array": lambda x: np.ma.array(float(x)),
+    "0-d complex array": lambda x: np.array(complex(x)),
+    "masked constant": lambda x: np.ma.masked,
+    "np.float64 subclass": type("Long", (np.float64,), {}),
 }
 
 
@@ -539,6 +629,32 @@ def like(fn, base, arg):
     if given is None or np.ndim(given) != 1:
         return (0.1, 0.18)  # (rise, decay) and the like
     return tuple(given)
+
+
+def one_like(fn, base, arg):
+    """Returns a valid number for fn's arg, or 1.0 where none is known."""
+    default = inspect.signature(fn).parameters[arg].default
+    for value in (base.get(arg), default):
+        if type(value) in (int, float) and math.isfinite(value):
+            return value
+    return 1.0
+
+
+def names_text(hint):
+    """Whether an annotation takes text beside numbers (an option's name)."""
+    return str in typing.get_args(hint) or hint is str
+
+
+def assert_not_taken(error, arg, where=None):
+    """The refusal of what is not plain: its type and what its text says."""
+    assert isinstance(error, _checks.NotPlainError), repr(error)
+    assert isinstance(error, TypeError)
+    text = str(error)
+    assert text.startswith(f"{arg} must be "), text
+    assert " is not taken" in text, text
+    assert "\n" not in text and len(text) < 400, text
+    if where is not None:
+        assert text.endswith(f" ({arg} of {where}())"), text
 
 
 BOOL_MESSAGE = r"{} must be (a number, not a bool|numbers, not bools), got "
@@ -560,16 +676,90 @@ def test_a_bool_is_refused_where_a_number_is_expected(
 SEQUENCES = [case for case in NUMERIC if not is_one_number(case.values[3])]
 
 
+BOOL_HOLDERS = {
+    "list": list,
+    "tuple": tuple,
+    "array of bools": lambda items: np.array([bool(i) for i in items]),
+}
+
+
 @pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
-@pytest.mark.parametrize("holder", HOLDERS)
+@pytest.mark.parametrize("holder", BOOL_HOLDERS)
 @pytest.mark.parametrize("at", [0, -1], ids=["first", "last"])
 def test_a_bool_is_refused_in_whatever_holds_the_numbers(
     fn, base, arg, hint, holder, at, no_run
 ):
     items = list(like(fn, base, arg))
     items[at] = True
-    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)):
-        fn(**{**base, arg: HOLDERS[holder](items)})
+    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)) as e:
+        fn(**{**base, arg: BOOL_HOLDERS[holder](items)})
+    assert _checks.is_bool(e.value)
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+@pytest.mark.parametrize("kind", OTHER_NUMBERS)
+def test_a_number_that_is_not_plain_is_refused_by_name(
+    fn, base, arg, hint, kind, no_run
+):
+    if kind == "text" and names_text(hint):
+        return  # an option's name is text: the function's own check has it
+    given = OTHER_NUMBERS[kind](one_like(fn, base, arg))
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given})
+    assert_not_taken(e.value, arg)
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+@pytest.mark.parametrize("holder", OTHER_HOLDERS)
+def test_a_holder_that_is_not_plain_is_refused_by_name(
+    fn, base, arg, hint, holder, no_run
+):
+    # where one number is expected too: no holder is one
+    if holder == "text" and names_text(hint):
+        return
+    given = OTHER_HOLDERS[holder](list(like(fn, base, arg)))
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given})
+    assert_not_taken(e.value, arg)
+    if holder in ("range", "generator", "iterator", "map", "set", "deque"):
+        assert "Pass list(...) of it" in str(e.value)
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
+@pytest.mark.parametrize("kind", OTHER_NUMBERS)
+@pytest.mark.parametrize("holder", ["list", "tuple", "nested"])
+def test_a_number_that_is_not_plain_is_refused_in_a_plain_holder(
+    fn, base, arg, hint, kind, holder, no_run
+):
+    items = list(like(fn, base, arg))
+    items[-1] = OTHER_NUMBERS[kind](items[-1])
+    given = {"list": items, "tuple": tuple(items), "nested": [0.1, [items]]}
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given[holder]})
+    assert_not_taken(e.value, arg)
+
+
+def plain_values(fn, base, arg, hint):
+    """A valid value for fn's arg as every plain kind of number or holder."""
+    if is_one_number(hint):
+        value = one_like(fn, base, arg)
+        kinds = dict(PLAIN_NUMBERS)
+        if float(value) == int(value) and 0 <= value < 256:
+            kinds.update(PLAIN_WHOLE)
+        return {kind: make(value) for kind, make in kinds.items()}
+    items = list(like(fn, base, arg))
+    return {kind: make(items) for kind, make in PLAIN_HOLDERS.items()}
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+def test_every_plain_kind_is_let_by(fn, base, arg, hint, no_run):
+    # what the function then makes of the value is its own: a run, a
+    # result, or its own refusal (an n that must be whole, say). That each
+    # gives what it gave before #431 is tests/test_holder_values.py
+    for kind, given in plain_values(fn, base, arg, hint).items():
+        got = outcome(lambda given=given: fn(**{**base, arg: given}))
+        assert not isinstance(got, _checks.NotPlainError), (kind, got)
+        assert not (isinstance(got, Exception) and _checks.is_bool(got)), kind
 
 
 def outcome(call):
@@ -584,53 +774,6 @@ def outcome(call):
 
 
 FUNCTIONS = [case for case in SEQUENCES if not inspect.isclass(case.values[0])]
-
-
-class Watched:
-    """Numbers whose every reading is counted."""
-
-    def __init__(self, items):
-        self.items = list(items)
-        self.readings = 0
-
-    def __iter__(self):
-        self.readings += 1
-        return iter(self.items)
-
-    def __len__(self):
-        return len(self.items)
-
-    def __getitem__(self, at):
-        return self.items[at]
-
-
-@pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
-@pytest.mark.parametrize("holder", OTHER_HOLDERS)
-def test_another_holder_is_left_to_the_function(
-    fn, base, arg, hint, holder, monkeypatch
-):
-    # the check of the arguments, on its own: it gives the function every
-    # other holder as it is, unread (what the function then makes of it is
-    # the function's, as before: tests/test_holder_values.py)
-    given = OTHER_HOLDERS[holder](like(fn, base, arg))
-    watched = Watched(like(fn, base, arg))
-    seen = {}
-
-    def body(*args, **kw):
-        seen.update(inspect.signature(fn).bind(*args, **kw).arguments)
-        raise RunReachedError
-
-    numbers = getattr(fn, "msoaxon_numbers", None)
-    if numbers is None or inspect.isclass(fn):
-        # a class, or a function that checks in its own body: the look alone
-        _checks.refuse_bool(arg, given)
-        _checks.refuse_bool(arg, watched)
-    else:
-        _checks.refuse_bools(numbers, (), {arg: given, "other": watched})
-        _checks.refuse_bools(numbers, (), {arg: watched})
-    assert watched.readings == 0
-    if holder in ("iterator", "one reading"):
-        assert list(given) == list(like(fn, base, arg))  # still whole
 
 
 def test_there_are_sequences_among_the_numbers():
@@ -734,7 +877,7 @@ BY_HAND = [
     ),
     (lambda: synaptic.ipsg(True), "t", "ipsg"),
     # an iterator is read by ipsg, and the Event checks what it read
-    (lambda: synaptic.ipsg(5.0, tau=(v for v in (True, 1.5))), "tau", "ipsg"),
+    (lambda: synaptic.ipsg(5.0, tau=[True, 1.5]), "tau", "ipsg"),
     (
         lambda: synaptic.event_syn(synaptic.PairSource(), True, 1.0, 20.0),
         "delay",
@@ -835,14 +978,14 @@ BY_HAND = [
     ),
     (
         lambda: coincidence.coincident_threshold_curve(
-            Two(), np.array([True], dtype=object), workers=1
+            Two(), (0.0, np.True_), workers=1
         ),
         "delays",
         "coincident_threshold_curve",
     ),
     (
         lambda: coincidence.coincident_threshold_curve(
-            Two(), np.array([0.0, 0.1, np.False_], dtype=object), workers=1
+            Two(), [0.0, 0.1, np.False_], workers=1
         ),
         "delays",
         "coincident_threshold_curve",
@@ -891,24 +1034,6 @@ def test_a_bool_is_refused_in_the_calls_written_by_hand(
     assert text.endswith(f" ({arg} of {where}())"), text
 
 
-class Millivolts(float):
-    """A float of the caller's own kind."""
-
-
-class Site(enum.IntEnum):
-    NODE = 3
-
-
-def test_a_number_of_another_kind_is_still_a_number():
-    assert Multi(v0=Millivolts(-60.0)).v0 == -60.0
-    assert Two(v0=np.float64(-60.0)).v0 == -60.0
-    assert Two(v0=np.float32(-60.0)).v0 == -60.0
-    assert Multi(node=np.int64(3)).node == 3
-    assert Multi(node=Site.NODE).node == 3
-    assert Event(Millivolts(5.0), g=np.float64(2.0)).g == 2.0
-    assert synaptic.PairSource(pre=((0.5, 1.0), (1.0, np.float64(2.0)))).pre
-
-
 def test_a_0_d_array_of_a_number_is_a_number(no_run):
     assert Multi(node=np.array(3)).node == 3
     assert Two(v0=np.array(-60.0)).v0 == -60.0
@@ -916,19 +1041,6 @@ def test_a_0_d_array_of_a_number_is_a_number(no_run):
         msoaxon.run(Two(), "step", 5.0, 10.0, np.array(100.0), 12.0)
     with pytest.raises(RunReachedError):
         somatic.step_fires(Two(), np.array(100.0))
-
-
-def test_numbers_in_an_array_of_objects_or_nested_are_taken(no_run):
-    with pytest.raises(RunReachedError):
-        coincidence.coincident_threshold_curve(
-            Two(), np.array([0.0, 0.1], dtype=object), workers=1
-        )
-    with pytest.raises(RunReachedError):
-        coincidence.coincident_threshold_curve(
-            Two(), [0.0, np.float64(0.1)], workers=1
-        )
-    source = synaptic.PairSource(pre=[[0.5, 1.0], [1.0, 2]])
-    assert len(source(0.1, 10.0)) == 4
 
 
 def test_none_is_still_taken_where_it_is_the_default(no_run):
@@ -995,18 +1107,19 @@ def test_the_annotation_forms_that_are_read():
     assert numbers.numeric == {"a", "b", "c", "d", "e", "f", "g", "m"}
     assert numbers.takes >= {"a", "h", "k", "_p"} and not numbers.open
     with pytest.raises(TypeError, match=r"c must be .* \(c of here\(\)\)"):
-        _checks.refuse_bools(numbers, (1.0, None, ((0.0, True),)), {})
+        _checks.plain_arguments(numbers, (1.0, None, ((0.0, True),)), {})
     with pytest.raises(TypeError, match=r"g must be .* \(g of here\(\)\)"):
-        _checks.refuse_bools(numbers, (1.0,), {"g": np.True_})
+        _checks.plain_arguments(numbers, (1.0,), {"g": np.True_})
     with pytest.raises(TypeError, match=r"m must be numbers, not bools"):
-        _checks.refuse_bools(numbers, (1.0,), {"m": np.array([True])})
+        _checks.plain_arguments(numbers, (1.0,), {"m": np.array([True])})
     # Any, no annotation, a bare tuple: not said to be numbers
-    _checks.refuse_bools(
+    _checks.plain_arguments(
         numbers, (1.0,), {"h": True, "i": True, "j": True, "k": True}
     )
-    # it only looks: an iterator is left whole for the function
+    # it only looks: what is not plain is refused unread
     left = iter([(0.0, True)])
-    assert _checks.refuse_bools(numbers, (1.0, None, left), {}) is None
+    with pytest.raises(TypeError, match="^c must be .* is not taken"):
+        _checks.plain_arguments(numbers, (1.0, None, left), {})
     assert list(left) == [(0.0, True)]
 
 
@@ -1082,166 +1195,7 @@ def test_the_arguments_that_no_annotation_covers_have_their_own_check(
 
 # --- by hand: every holder of numbers, and arrays of bools as a run ----------
 
-Pre = collections.namedtuple("Pre", ["dt", "g"])
 CURVE = coincidence.coincident_threshold_curve
-
-
-@pytest.mark.parametrize(
-    "delays",
-    [
-        collections.deque([True]),
-        collections.deque([0.0, False]),
-        OwnList([True]),
-        OwnTuple([0.0, True]),
-        Pre(0.0, True),
-        {True},
-        frozenset({0.5, True}),
-        [[0.0, True]],
-        [collections.deque([True])],
-        np.array([True]),
-        np.array([[0.0, True]], dtype=object),
-        np.ma.array([True, False]),
-    ],
-    ids=lambda d: type(d).__name__,
-)
-def test_delays_with_a_bool_never_reach_a_run(delays, no_run):
-    # UserList([True]) gave the threshold at a delay of 1 ms: [95.515]
-    with pytest.raises(TypeError, match=BOOL_MESSAGE.format("delays")) as e:
-        CURVE(Two(), delays, workers=1)
-    assert str(e.value).endswith(" (delays of coincident_threshold_curve())")
-
-
-@pytest.mark.parametrize(
-    "delays",
-    [
-        collections.UserList([0.0, 0.1]),
-        collections.deque([0.0, 0.1]),
-        OwnList([0.0, 0.1]),
-        OwnTuple([0.0, 0.1]),
-        Pre(0.0, 0.1),
-        range(2),
-        np.array([0, 1]),
-        np.array([0.0, 0.1], dtype=np.float32),
-    ],
-    ids=lambda d: type(d).__name__,
-)
-def test_delays_without_a_bool_reach_the_runs(delays, no_run):
-    with pytest.raises(RunReachedError):
-        CURVE(Two(), delays, workers=1)
-
-
-@pytest.mark.parametrize(
-    "pre",
-    [
-        (Pre(True, 1.0),),
-        [Pre(0.5, np.True_)],
-        collections.deque([(0.5, True)]),
-        (OwnList([0.5, 1.0]), OwnList([1.0, True])),
-        np.array([[0.5, True]], dtype=object),
-    ],
-    ids=["named", "named in list", "deque", "lists", "objects"],
-)
-def test_a_pre_pulse_with_a_bool_is_refused_whatever_holds_it(pre):
-    with pytest.raises(TypeError) as e:
-        synaptic.PairSource(pre=pre)
-    assert str(e.value).startswith("pre must be a number, not a bool, got ")
-    assert str(e.value).endswith(" (pre of PairSource())")
-
-
-def test_a_pre_pulse_in_a_named_tuple_is_taken():
-    source = synaptic.PairSource(pre=(Pre(0.5, 1.0), Pre(1.0, 2.0)))
-    assert [e.g for e in source(0.1, 10.0)] == [1.0, 2.0, 10.0, 10.0]
-
-
-class Untouchable:
-    """One number that fails if anything but float() is asked of it."""
-
-    value = 2.0
-
-    @classmethod
-    def of(cls, value):
-        number = cls()
-        number.value = value
-        return number
-
-    def __float__(self):
-        return self.value
-
-    def __iter__(self):
-        raise AssertionError("a number was iterated")
-
-    def __len__(self):
-        raise AssertionError("a number was measured")
-
-    def __getitem__(self, at):
-        raise AssertionError("a number was indexed")
-
-    def __bool__(self):
-        raise AssertionError("a number was asked for its truth")
-
-
-def test_looking_for_a_bool_reads_nothing():
-    # the look runs no code of the caller's: an iterator is left whole, one
-    # number is not iterated, and a class of the caller's is not read
-    for value in ("True", b"\x01", range(2), {"a": True}, iter([True])):
-        _checks.refuse_bool("value", value)
-    left = iter([True, 2.0])
-    _checks.refuse_bool("value", left)
-    _checks.all_finite("value", left)
-    assert list(left) == [True, 2.0]
-    for value in (
-        Untouchable(),
-        Once([True]),
-        Held([True]),
-        Items([True]),
-        collections.UserList([True]),
-        memoryview(np.array([True])),
-    ):
-        _checks.refuse_bool("value", value)
-        _checks.all_finite("value", value)
-
-
-def test_a_number_with_only_float_runs_as_before():
-    # this gave "scalar has no components": the check iterated the amp
-    t, x = msoaxon.run(Two(), "step", 0.0, 1.0, Untouchable(), 0.1)
-    same = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1)
-    assert np.array_equal(t, same[0]) and np.array_equal(x, same[1])
-
-
-def test_what_is_not_finite_is_looked_for_as_a_bool_is():
-    # all_finite: one number, an array (under a mask too), and Python's
-    # own containers at any depth; nothing else is read
-    for fine in (
-        1.0,
-        3,
-        None,
-        "nan",
-        np.float32(2.0),
-        [1.0, (2.0, [3])],
-        np.array([[1.0, 2.0]]),
-        np.array([1, 2]),
-        np.array([1.0, "a"], dtype=object),
-        10**400,
-    ):
-        _checks.all_finite("value", fine)
-    for bad in (
-        NAN,
-        INF,
-        -INF,
-        np.float32("nan"),
-        np.array(INF),
-        [1.0, (2.0, [NAN])],
-        collections.deque([INF]),
-        np.array([[1.0, NAN]]),
-        np.array([1.0, NAN], dtype=np.float32),
-        np.array([1.0, INF], dtype=object),
-        np.ma.array([1.0, NAN], mask=[False, True]),
-        np.array([complex(NAN, 0.0)]),
-    ):
-        with pytest.raises(ValueError, match="^value must be finite, got "):
-            _checks.all_finite("value", bad)
-    with pytest.raises(ValueError, match=r"got nan \(value of fn\(\)\)$"):
-        _checks.all_finite("value", [NAN], "fn")
 
 
 def test_a_container_that_contains_itself_is_refused_by_name():
@@ -1251,10 +1205,10 @@ def test_a_container_that_contains_itself_is_refused_by_name():
     with pytest.raises(ValueError, match="soma must not contain itself") as e:
         spiking.spike_indices(cyclic, [0], 1)
     assert str(e.value).endswith(" (soma of spike_indices())")
-    array = np.empty(1, object)
-    array[0] = array
+    pair = [0.5, 1.0]
+    pair[1] = (pair,)
     with pytest.raises(ValueError, match="pre must not contain itself") as e:
-        synaptic.PairSource(pre=array)
+        synaptic.PairSource(pre=(pair,))
     assert str(e.value).endswith(" (pre of PairSource())")
     with pytest.raises(ValueError, match="ih_tau_fit") as e:
         Two(params={"ih_tau_fit": cyclic})
@@ -1263,48 +1217,10 @@ def test_a_container_that_contains_itself_is_refused_by_name():
     for _ in range(100):
         deep = [deep]
     with pytest.raises(ValueError, match="nested more than 64 deep"):
-        _checks.refuse_bool("value", deep)
+        _checks.only_plain("value", deep)
 
 
 # --- the third review: valid calls that the check had changed ---------------
-
-
-def test_pre_pulses_that_can_be_read_once_are_still_given():
-    # the check read them first, and the source then had none
-    source = synaptic.PairSource(pre=Once([(-0.5, 37.0)]))
-    assert [(e.t, e.g) for e in source(0.1, 10.0)] == [
-        (4.5, 37.0),
-        (5.0, 10.0),
-        (5.1, 10.0),
-    ]
-
-
-def test_time_constants_that_can_be_read_once_are_still_given():
-    assert synaptic.ipsg(1.0, tau=Once([0.2, 1.5])).tau == (0.2, 1.5)
-    assert synaptic.current_event(1.0, 2.0, tau=iter([0.2, 1.5])).tau == (
-        0.2,
-        1.5,
-    )
-    train = synaptic.epsc_train(3, 100.0, 2.0, tau=Once([0.2, 1.5]))
-    assert [e.tau for e in train] == [(0.2, 1.5)] * 3
-    assert synaptic.epsg_inv_peak(iter([0.2, 1.5])) == synaptic.epsg_inv_peak(
-        (0.2, 1.5)
-    )
-    # an array's numbers stay NumPy's, as they were
-    tau = synaptic.ipsg(1.0, tau=(x for x in np.array([1.0, 2.0]))).tau
-    assert [type(x) for x in tau] == [np.float64, np.float64]
-
-
-def test_what_gives_its_own_array_is_not_iterated():
-    # a data frame iterates over its column names; np.asarray is its values
-    class Frame(Held):
-        def __iter__(self):
-            return iter(("soma", "axon"))
-
-    marks = spiking.spiking(Frame([[0.0, 1.0], [1.0, 1.0]]), 0.5, "two")
-    assert marks.tolist() == [[0.0, 1.0], [0.0, 0.0]]
-    with pytest.raises(TypeError, match="x must be numbers, not bools"):
-        spiking.spiking(Frame([[False, True], [True, True]]), 0.5, "two")
 
 
 # --- the third review: bools that still reached a calculation ---------------
@@ -1362,54 +1278,12 @@ def test_the_two_gate_setting_itself_is_taken(no_run):
         msoaxon.run(Two(params={"ih_two_gate": GATE}), *RUN)
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda fit: Two(params={"ih_tau_fit": fit}),
-        lambda fit: Multi(membrane={"ih_tau_fit": fit}),
-        lambda fit: multi.membrane(-68.0, ih_tau_fit=fit),
-        lambda fit: two.get_params(-68.0, 3, 1, "active-full", ih_tau_fit=fit),
-        lambda fit: constants.gate_fits(4.0, fit),
-    ],
-    ids=["Two", "Multi", "membrane", "get_params", "constants"],
-)
-@pytest.mark.parametrize("holder", ["iterator", "generator", "list"])
-def test_a_bool_in_a_fit_that_is_read_once_is_refused(call, holder):
-    # a generator with True gave the coefficient 1.0
-    make = {
-        "iterator": iter,
-        "generator": lambda items: (item for item in items),
-        "list": list,
-    }[holder]
-    with pytest.raises(TypeError, match="ih_tau_fit must be a number, not a"):
-        call(make([True, 2.0, 3.0, 4.0]))
-    call(make(list(constants.IH_TAU_DORSAL_BAUMANN_2013)))
-
-
 def test_a_curve_of_the_axon_with_a_bool_is_refused():
     with pytest.raises(TypeError, match="ih_axon_curve must be a number"):
-        constants.h_axon_curve(iter([True, 8.0]))
-    assert constants.h_axon_curve(iter([-80.0, 8.0])) == (-80.0, 8.0)
-
-
-@pytest.mark.parametrize(
-    "pre",
-    [
-        iter([(True, 2.0)]),
-        ((dt, 2.0) for dt in [True]),
-        Once([(0.5, np.True_)]),
-        {(True, 2.0): 0},
-        [iter([True, 2.0])],
-    ],
-    ids=["iterator", "generator", "one reading", "dict", "inner iterator"],
-)
-def test_a_pre_pulse_read_at_the_call_is_checked_at_the_call(pre):
-    # nothing reads these when the source is made; the event was at 6 ms
-    source = synaptic.PairSource(pre=pre)
-    with pytest.raises(TypeError) as e:
-        source(0.0, 1.0)
-    assert str(e.value).startswith("pre must be a number, not a bool, got ")
-    assert str(e.value).endswith(" (pre of PairSource())")
+        constants.h_axon_curve([True, 8.0])
+    assert constants.h_axon_curve([-80.0, 8.0]) == (-80.0, 8.0)
+    with pytest.raises(TypeError, match="^ih_axon_curve must be .* not taken"):
+        constants.h_axon_curve(iter([-80.0, 8.0]))
 
 
 def test_a_pre_pulse_changed_after_the_source_was_made_is_checked():
@@ -1430,22 +1304,13 @@ def test_time_constants_changed_after_the_source_was_made_are_checked():
         source(0.0, 1.0)
 
 
-@pytest.mark.parametrize(
-    "event",
-    [
-        Event(5.0, tau=[0.1, 0.18]),
-        Event(5.0, tau=Items([0.1, 0.18])),
-    ],
-    ids=["list", "sequence class"],
-)
 @CELLS
-def test_an_events_numbers_are_checked_as_the_run_reads_them(
-    cell, event, no_run
-):
+def test_an_events_numbers_are_checked_as_the_run_reads_them(cell, no_run):
+    event = Event(5.0, tau=[0.1, 0.18])
     syn = msoaxon.SynParams(t_end=12.0, events=(event,))
     with pytest.raises(RunReachedError):
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
-    holder = event.tau.items if isinstance(event.tau, Items) else event.tau
+    holder = event.tau
     holder[0] = True
     try:
         with pytest.raises(TypeError, match=r"events\[0\]\.tau must be a num"):
@@ -1513,55 +1378,6 @@ def test_the_two_helpers_of_the_waveform_refuse_a_bool(fn):
             fn(*given)
         assert str(e.value).endswith(f" of {fn.__name__}())")
     assert fn(0.1, 0.18) == fn(np.array([0.1]), np.array([0.18]))[0]
-
-
-@pytest.mark.parametrize(
-    ("call", "arg"),
-    [
-        (
-            # not looked into, but refused in the array NumPy makes of it
-            lambda: spiking.spiking(
-                memoryview(np.zeros((2, 45), bool)), 1, "multi"
-            ),
-            "x",
-        ),
-        (
-            lambda: spiking.spiking([Held([False, True])], 0.5, "two"),
-            "x",
-        ),
-        (
-            lambda: spiking.spike_indices(
-                np.array([(True,), (False,)], dtype=[("b", "?")]), [1, 3], 1
-            ),
-            "soma",
-        ),
-        (
-            lambda: spiking.spike_indices(
-                np.ma.array([True, 0.0], mask=[True, False], dtype=object),
-                [1.0, 2.0],
-                0.5,
-            ),
-            "soma",
-        ),
-    ],
-    ids=["memoryview", "array giver in a list", "record array", "masked"],
-)
-def test_bools_that_numpy_reads_without_a_loop_are_no_run(call, arg):
-    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)) as e:
-        call()
-    assert f" ({arg} of " in str(e.value)
-
-
-def test_a_record_array_of_numbers_is_not_looked_into_further():
-    # only its bools are refused: what NumPy then makes of it is NumPy's
-    record = np.array([(1.0,), (2.0,)], dtype=[("v", "f8")])
-    _checks.refuse_bool("value", record)
-    nested = np.array([((True,),)], dtype=[("a", [("b", "?")])])
-    with pytest.raises(TypeError, match="value must be numbers, not bools"):
-        _checks.refuse_bool("value", nested)
-    sub = np.zeros(1, dtype=[("a", "?", (2,))])
-    with pytest.raises(TypeError, match="value must be numbers, not bools"):
-        _checks.refuse_bool("value", sub)
 
 
 @pytest.mark.parametrize(
@@ -1672,7 +1488,6 @@ def test_a_run_of_whole_numbers_or_of_floats_is_still_read():
         np.longdouble(np.inf),
         np.array(np.nan),
         np.array(np.inf, dtype=np.float32),
-        Millivolts(np.inf),
         float("nan"),
         -np.inf,
     ],
@@ -1690,7 +1505,7 @@ def test_an_amp_that_is_not_finite_is_named_for_every_kind_of_number(
 
 
 @pytest.mark.parametrize(
-    "amp", [np.float32(10.0), np.array(-10.0), np.int64(10), Millivolts(10.0)]
+    "amp", [np.float32(10.0), np.array(-10.0), np.int64(10), 10]
 )
 def test_a_finite_amp_of_any_kind_reaches_the_runs(amp, no_run):
     with pytest.raises(RunReachedError):
@@ -1947,18 +1762,6 @@ def test_a_number_of_workers_is_finite(workers):
     assert msoaxon.map_tasks(abs, [-1, 2], workers=1.0) == [1, 2]
 
 
-def test_a_number_of_the_callers_own_kind_is_taken_as_before():
-    # float() is all that these give; a comparison with one raised
-    assert Two(v0=Untouchable.of(-60.0)).v0 is not None
-    assert Multi(v0=Untouchable.of(-60.0)).v0 is not None
-    # nothing read such a number when a cell was made: the run reads it
-    assert Two(v0=Untouchable.of(60.0)).node == 3
-    with pytest.raises(ValueError, match="v0 must be from -150 to 50 mV"):
-        msoaxon.run(Two(v0=Untouchable.of(60.0)), *RUN)
-    masked = np.ma.array([0.5], mask=False)  # one masked number ran, too
-    assert msoaxon.run(Two(), "step", 0.0, 1.0, 100.0, masked)[0][-1] == 0.5
-
-
 # --- nan and inf that came out as a result (third review) --------------------
 
 NOT_FINITE = [
@@ -1971,7 +1774,7 @@ NOT_FINITE = [
     (lambda: synaptic.ipsg(INF), "t", "ipsg"),
     (lambda: synaptic.ipsg(1.0, g=NAN), "g", "ipsg"),
     (lambda: synaptic.ipsg(1.0, e_rev=INF), "e_rev", "ipsg"),
-    (lambda: synaptic.ipsg(1.0, tau=iter([0.2, NAN])), "tau", "ipsg"),
+    (lambda: synaptic.ipsg(1.0, tau=[0.2, NAN]), "tau", "ipsg"),
     (lambda: synaptic.PairSource()(INF, 1.0), "delay", "PairSource.__call__"),
     (lambda: synaptic.PairSource()(0.1, NAN), "amp", "PairSource.__call__"),
     (
@@ -1990,7 +1793,7 @@ NOT_FINITE = [
         "event_syn",
     ),
     (lambda: synaptic.epsg_inv_peak((0.1, INF)), "tau", "epsg_inv_peak"),
-    (lambda: synaptic.epsg_inv_peak(iter([NAN, 1.0])), "tau", "epsg_inv_peak"),
+    (lambda: synaptic.epsg_inv_peak([NAN, 1.0]), "tau", "epsg_inv_peak"),
     (lambda: synaptic.epsg_unitary(0.3, (0.1, INF)), "tau", "epsg_"),
     (
         lambda: synaptic.epsg_unitary(0.3, (0.1, 0.18), inv_peak=NAN),
@@ -2465,12 +2268,12 @@ def test_two_morphologies_of_one_width_cannot_be_told_apart():
     assert "so give the morph that the run used" in public
 
 
-def test_soma_voltage_takes_false_for_t0_and_no_other_bool():
-    # tests/test_wrong_input_numbers.py gives t0=False: that one case stays
+def test_soma_voltage_takes_no_bool_for_t0():
+    # False was taken as 0 until the owner's decision of 23 December
     t = np.array([0.0, 0.99])
-    grid = measure.soma_voltage(t, np.zeros((2, 1)), 0.0, False, 1, 0.01)
+    grid = measure.soma_voltage(t, np.zeros((2, 1)), 0.0, 0, 1, 0.01)
     assert len(grid.t) == 100
-    for bad in (True, np.False_, np.True_):
+    for bad in (False, True, np.False_, np.True_):
         with pytest.raises(TypeError, match=r"t0 must be a number, not a bool"):
             measure.soma_voltage(t, np.zeros((2, 1)), 0.0, bad, 1, 0.01)
 
@@ -2726,150 +2529,6 @@ def test_a_negative_seed_names_batch():
 # every number that Python and NumPy have.
 
 
-class ReadSoOften:
-    """A number of the caller's own class, with a float for each reading."""
-
-    def __init__(self, *values):
-        self.values = iter(values)
-
-    def __float__(self):
-        return next(self.values)
-
-
-class NoArray:
-    """A number that compares and has a float, and that is no array."""
-
-    def __init__(self, value):
-        self.value = value
-
-    def __float__(self):
-        return self.value
-
-    def __lt__(self, other):
-        return self.value < other
-
-    def __le__(self, other):
-        return self.value <= other
-
-    def __gt__(self, other):
-        return self.value > other
-
-    def __ge__(self, other):
-        return self.value >= other
-
-    def __array__(self, dtype=None, copy=None):
-        raise AssertionError("made an array of one number")
-
-
-def test_a_cell_does_not_read_a_number_of_the_callers_own_class():
-    # nothing read v0 when a cell was made, so nothing does now: the run
-    # converts it, and checks what it converted
-    assert Two(v0=ReadSoOften()).node == 3
-    assert Multi(v0=ReadSoOften()).node == 3
-    with pytest.raises(ValueError, match=r"^v0 must be finite, got nan"):
-        msoaxon.run(Two(v0=ReadSoOften(NAN, NAN, NAN)), *RUN)
-    with pytest.raises(ValueError, match=r"^v0 must be from -150 to 50 mV"):
-        msoaxon.run(Two(v0=ReadSoOften(60.0, 60.0, 60.0)), *RUN)
-
-
-def test_a_number_read_once_is_read_once():
-    mem = multi.membrane(-68.0)
-    assert synaptic.interp_g(
-        [-70.0, -64.0], [1.0, 2.0], ReadSoOften(-68.0)
-    ) == (pytest.approx(4 / 3))
-    assert multi.starts_at_rest(ReadSoOften(-68.0, -68.0), mem) is True
-    assert (
-        multi.initial_state(multi.LUMPED, mem, ReadSoOften(-68.0))[0] == -68.0
-    )
-    held = ReadSoOften()  # an event keeps the number and reads nothing
-    assert synaptic.current_event(held, 1.0).t is held
-    assert synaptic.ipsg(held).t is held
-
-
-@pytest.mark.parametrize("name", ["t_end", "max_step"])
-def test_no_array_is_made_of_one_number(name, no_run):
-    kw = {"t_end": 0.1, name: NoArray(0.1)}
-    with pytest.raises(RunReachedError):
-        msoaxon.run(Two(), "step", 0.0, 1.0, 10.0, **kw)
-
-
-def test_soma_voltage_makes_one_array_of_the_column():
-    class Column:
-        def __init__(self):
-            self.left = 1
-
-        def __array__(self, dtype=None, copy=None):
-            self.left -= 1
-            assert self.left >= 0, "the column was read again"
-            return np.asarray([-68.0, -68.0], dtype=dtype)
-
-    class State:
-        shape = (2, 1)
-
-        def __getitem__(self, key):
-            return Column()
-
-    got = measure.soma_voltage(np.arange(2.0), State(), 0.0, 0.0, 1.0, 0.5)
-    assert np.array_equal(got.v, [-68.0, -68.0])
-
-
-def test_spike_sites_reads_the_shape_of_a_run_once():
-    class Run:
-        def __init__(self):
-            self.left = 1
-
-        @property
-        def shape(self):
-            self.left -= 1
-            assert self.left >= 0, "the shape was read again"
-            return (2, 45)
-
-        def __array__(self, dtype=None, copy=None):
-            return np.zeros((2, 45), dtype=dtype)
-
-    assert initiation.spike_sites([0.0, 1.0], Run()) == []
-
-
-ODD_NUMBERS = [
-    decimal.Decimal("NaN"),
-    decimal.Decimal("Infinity"),
-    np.array(decimal.Decimal("NaN")),
-    complex(INF),
-    np.complex128(NAN),
-    np.array([(0.1,), (INF,)], dtype=[("field", "f8")])[1],
-]
-
-
-@pytest.mark.parametrize("bad", ODD_NUMBERS, ids=repr)
-def test_every_kind_of_number_that_is_not_finite_is_refused(bad):
-    for holder in (tuple, list):
-        tau = holder((0.1, bad))
-        with pytest.raises(ValueError, match=r"^tau must be finite, got "):
-            synaptic.ipsg(1.0, tau=tau)
-        with pytest.raises(ValueError, match=r"^tau must be finite, got "):
-            synaptic.epsg_unitary(0.3, tau=tau)
-
-
-def test_what_is_not_finite_is_refused_in_a_record_and_as_a_complex_time():
-    record = np.array([(0.1,), (INF,)], dtype=[("field", "f8")])
-    with pytest.raises(ValueError, match=r"^tau must be finite, got inf"):
-        synaptic.ipsg(1.0, tau=record)
-    flags = np.array([(True,), (False,)], dtype=[("field", "?")])
-    with pytest.raises(TypeError, match=r"^tau must be a number, not a bool"):
-        synaptic.ipsg(1.0, tau=tuple(flags))
-    with pytest.raises(ValueError, match=r"^t must be finite, got "):
-        synaptic.epsg_unitary(np.complex128(NAN))
-    with pytest.raises(ValueError, match=r"^g_syn must be finite, got "):
-        synaptic.interp_g([0.0, 1.0], [1, decimal.Decimal("NaN")], 0.5)
-    # a time under a mask is the number that it was, as before
-    masked = np.ma.array(0.5, mask=True)
-    assert synaptic.interp_g([0.0, 1.0], [1.0, 2.0], masked) == 1.5
-    # and a finite complex time gives what it gave
-    assert synaptic.epsg_unitary(np.complex128(0.3)) == pytest.approx(
-        synaptic.epsg_unitary(0.3)
-    )
-
-
 def test_a_seed_that_is_a_float_is_named(no_run):
     said = r"^{} must be an integer >= 0, a sequence of integers.*got nan"
     with pytest.raises(TypeError, match=said.format("seed")) as info:
@@ -2899,113 +2558,6 @@ def test_a_seed_message_says_what_the_function_takes():
     with pytest.raises(TypeError, match="a Generator, a SeedSequence or None"):
         synaptic.fibre_events(1, 1.0)
     assert len(synaptic.fibre_events(1, np.random.default_rng(1))) == 1
-
-
-class OnlyAbove:
-    """A number with a float and ">", and no other comparison."""
-
-    def __float__(self):
-        return 10.0
-
-    def __gt__(self, other):
-        return other < 10.0
-
-
-def test_a_stop_level_needs_no_other_comparison_than_it_did():
-    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1, stop_on_spike=10.0)
-    own = msoaxon.run(
-        Two(), "step", 0.0, 1.0, 2.0, 0.1, stop_on_spike=OnlyAbove()
-    )
-    assert np.array_equal(plain[1], own[1])
-
-
-class OneReading(float):
-    """A float of the caller's own that can be converted once."""
-
-    def __float__(self):
-        assert not hasattr(self, "seen"), "converted again"
-        self.seen = True
-        return super().__float__()
-
-
-def test_a_float_of_the_callers_own_is_converted_as_often_as_before():
-    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1, max_step=0.1)
-    own = msoaxon.run(
-        Two(), "step", 0.0, 1.0, 2.0, 0.1, max_step=OneReading(0.1)
-    )
-    assert np.array_equal(plain[1], own[1])
-    assert Two(v0=OneReading(-68.0)).node == 3  # a cell reads nothing
-    assert _checks.own(OneReading(1.0))
-    assert not _checks.own(1.0)
-    assert not _checks.own(np.float64(1.0))
-    assert not _checks.own(OwnedFloat(1.0))  # no conversion of its own
-
-
-class OwnedFloat(float):
-    """A float of another name, converted as a float is."""
-
-
-IMAGINARY = [
-    np.complex128(complex(2.0, INF)),
-    np.complex64(complex(2.0, NAN)),
-    np.clongdouble(complex(2.0, NAN)),
-    np.array(complex(2.0, INF)),
-    complex(2.0, INF),
-]
-
-
-@pytest.mark.parametrize("bad", IMAGINARY, ids=repr)
-def test_an_imaginary_part_that_is_not_finite_is_refused(bad, no_run):
-    calls = {
-        "amp": lambda: msoaxon.run(Two(), "step", 0.0, 1.0, bad, 0.1),
-        "t_end": lambda: msoaxon.run(Two(), "step", 0.0, 0.05, 1.0, bad),
-        "gE": lambda: synaptic.synaptic(msoaxon.SynParams(t_end=0.1, gE=bad)),
-        "t": lambda: synaptic.interp_g([0.0, 3.0], [0.0, 1.0], bad),
-        "tau": lambda: synaptic.epsg_inv_peak((0.1, bad)),
-        "v0": lambda: measure.soma_voltage(
-            [0.0, 1.0], np.array([[0.0], [2.0]]), bad, 0.0, 1.0, 0.5
-        ),
-        "x": lambda: spiking.spiking([[0.1, bad], [0.1, bad]], 1.0, "two"),
-    }
-    for name, call in calls.items():
-        with pytest.raises(ValueError, match=rf"^{name} must be finite, got "):
-            call()
-    with pytest.raises(ValueError, match=r"^v0 must be finite, got "):
-        Two(v0=bad)
-    with pytest.raises(ValueError, match=r"^v0 must be finite, got "):
-        multi.membrane(bad)
-
-
-def test_a_finite_complex_number_is_taken_as_before():
-    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # NumPy says that it drops the part
-        own = msoaxon.run(Two(), "step", 0.0, 1.0, np.complex128(2.0), 0.1)
-    assert np.array_equal(plain[1], own[1])
-
-
-@pytest.mark.parametrize("row", [np.void, np.record], ids=["void", "record"])
-def test_a_row_of_a_record_array_is_looked_into(row):
-    def records(values, kind):
-        made = np.array([(v,) for v in values], dtype=[("f", kind)])
-        return made.view(np.recarray) if row is np.record else made
-
-    for holder in (lambda made: made, tuple):
-        with pytest.raises(ValueError, match=r"^tau must be finite, got nan"):
-            synaptic.ipsg(1.0, tau=holder(records([0.1, NAN], "f8")))
-        with pytest.raises(TypeError, match=r"^tau must be .*not a? ?bools?"):
-            synaptic.ipsg(1.0, tau=holder(records([True, False], "?")))
-        assert (
-            len(synaptic.ipsg(1.0, tau=holder(records([0.1, 1.5], "f8"))).tau)
-            == 2
-        )
-    assert isinstance(tuple(records([0.1, 1.5], "f8"))[0], row)
-
-
-def test_a_time_constant_under_a_mask_is_looked_at():
-    masked = np.ma.array([0.1, NAN], mask=[False, True])
-    with pytest.raises(ValueError, match=r"^tau must be finite, got nan"):
-        synaptic.ipsg(1.0, tau=masked)
 
 
 def test_a_chunksize_that_is_not_finite_is_named():
@@ -3103,66 +2655,6 @@ def test_the_texts_that_stored_tests_hold_whole_stay_whole(no_run):
 # --- an imaginary part that is not finite, in every number --------------------
 
 
-def real_part(fn, base, arg):
-    """A valid real number for fn's arg: what the part beside it is."""
-    for given in (base.get(arg), inspect.signature(fn).parameters[arg].default):
-        if type(given) in (float, int):
-            return float(given)
-    return 1.0
-
-
-def with_imaginary(fn, base, arg, hint, kind, holder, part):
-    """fn's arg with a complex number of this kind, alone or in a tuple."""
-    bad = kind(complex(real_part(fn, base, arg), part))
-    if holder == "alone":
-        return bad
-    if is_one_number(hint):
-        return (bad,)
-    return (*like(fn, base, arg)[:-1], bad)
-
-
-EVERY_NUMBER = pytest.mark.parametrize(
-    ("fn", "base", "arg", "hint", "case_id"),
-    [pytest.param(*case.values, case.id, id=case.id) for case in NUMERIC],
-)
-EVERY_COMPLEX = [
-    pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"]),
-    pytest.mark.parametrize(
-        "kind", [np.complex128, complex], ids=["numpy", "python"]
-    ),
-    pytest.mark.parametrize("holder", ["alone", "tuple"]),
-]
-
-
-def every_complex(test):
-    """Gives a test both parts, both kinds and both holders."""
-    for mark in EVERY_COMPLEX:
-        test = mark(test)
-    return test
-
-
-@EVERY_NUMBER
-@every_complex
-def test_every_number_refuses_an_imaginary_part_that_is_not_finite(
-    fn, base, arg, hint, case_id, part, kind, holder, no_run
-):
-    # also where +inf is a real value with a meaning (KEPT), in an input
-    # class and in an argument that the call does not use: nothing takes
-    # such a number
-    given = with_imaginary(fn, base, arg, hint, kind, holder, part)
-    if "workers" in inspect.signature(fn).parameters and arg != "workers":
-        base = {**base, "workers": 1}
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # NumPy warns when it drops the part
-        out = outcome(lambda: fn(**{**base, arg: given}))
-    assert isinstance(out, ValueError | TypeError), (
-        f"{case_id} takes {given!r}: {out!r}"
-    )
-    own = re.match(rf"{re.escape(arg)}\b", str(out))
-    listed = case_id in SAYS and re.search(SAYS[case_id], str(out))
-    assert own or listed, f"{case_id}, {given!r}: {out}"
-
-
 EVENT_FIELDS = ("t", "node", "g", "e_rev", "rise", "decay")
 
 
@@ -3174,19 +2666,44 @@ def event_with(field, bad):
     return event
 
 
+LATER = ["Fraction", "complex", "text", "float subclass", "only __float__"]
+
+
 @CELLS
 @pytest.mark.parametrize("field", EVENT_FIELDS)
-@every_complex
-def test_a_run_refuses_such_a_part_in_an_event_changed_later(
-    cell, field, part, kind, holder, no_run
+@pytest.mark.parametrize("kind", LATER)
+def test_a_run_refuses_what_is_not_plain_in_an_event_changed_later(
+    cell, field, kind, no_run
 ):
     # an Event checks itself when it is made; the run checks what it reads
-    bad = kind(complex(0.1, part))
-    event = event_with(field, bad if holder == "alone" else (bad,))
+    event = event_with(field, OTHER_NUMBERS[kind](1.0))
     syn = msoaxon.SynParams(t_end=12.0, events=(event,))
     name = "tau" if field in ("rise", "decay") else field
-    with pytest.raises((ValueError, TypeError), match=rf"^events\[0\]\.{name}"):
+    with pytest.raises(TypeError, match=rf"^events\[0\]\.{name} must be ") as e:
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+    assert isinstance(e.value, _checks.NotPlainError)
+    assert " is not taken" in str(e.value)
+
+
+@CELLS
+@pytest.mark.parametrize("holder", ["generator", "deque", "array of objects"])
+def test_a_run_refuses_another_holder_in_an_event_changed_later(
+    cell, holder, no_run
+):
+    event = Event(5.0)
+    object.__setattr__(event, "tau", OTHER_HOLDERS[holder]([0.1, 0.18]))
+    syn = msoaxon.SynParams(t_end=12.0, events=(event,))
+    with pytest.raises(TypeError, match=r"^events\[0\]\.tau must be ") as e:
+        msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+    assert " is not taken" in str(e.value)
+
+
+@CELLS
+def test_events_themselves_are_read_from_any_holder_as_before(cell, no_run):
+    # the events are objects, not numbers: a sequence or an iterator of them
+    for events in ([Event(5.0)], (Event(5.0),), iter([Event(5.0)])):
+        with pytest.raises(RunReachedError):
+            coincidence.coincident_threshold(cell, events=events)
 
 
 SYN_FIELDS = ("t_end", "freq", "gE", "VsynE", "random_in", "diff", "f")
@@ -3195,16 +2712,17 @@ SYN_FIELDS = ("t_end", "freq", "gE", "VsynE", "random_in", "diff", "f")
 @CELLS
 @pytest.mark.parametrize("field", [*SYN_FIELDS, "epsg_tau"])
 @pytest.mark.parametrize("stim", ["step", "Synaptic", "EPSG", "sine"])
-@every_complex
-def test_a_run_refuses_such_a_part_in_a_synparams_changed_later(
-    cell, field, stim, part, kind, holder, no_run
+@pytest.mark.parametrize("kind", LATER)
+def test_a_run_refuses_what_is_not_plain_in_a_synparams_changed_later(
+    cell, field, stim, kind, no_run
 ):
-    bad = kind(complex(0.1, part))
+    bad = OTHER_NUMBERS[kind](1.0)
     if field == "epsg_tau":
         bad = (0.1, bad)
-    syn = later(**{field: bad if holder == "alone" else (bad,)})
-    with pytest.raises((ValueError, TypeError), match=rf"^{field} must be "):
+    syn = later(**{field: bad})
+    with pytest.raises(TypeError, match=rf"^{field} must be ") as e:
         msoaxon.run(cell, stim, 5.0, 10.0, 1.0, 12.0, syn=syn)
+    assert isinstance(e.value, _checks.NotPlainError)
 
 
 def test_the_fields_tried_are_the_fields_of_numbers():
@@ -3233,7 +2751,7 @@ BESIDE_THE_TABLE = {
         inh=synaptic.Inhibition(tau=(0.1, bad))
     )(0.5, 1.0),
     "ev['g']": lambda bad: synaptic.event_currents(
-        6.0, np.zeros(1), {**EV, "g": np.array([bad])}, 1.0
+        6.0, np.zeros(1), {**EV, "g": [bad]}, 1.0
     ),
     "workers": lambda bad: msoaxon.batch(
         measure.passive_response, [Two()], workers=bad
@@ -3250,15 +2768,15 @@ BESIDE_THE_TABLE = {
 
 
 @pytest.mark.parametrize("name", BESIDE_THE_TABLE)
-@pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"])
-@pytest.mark.parametrize(
-    "kind", [np.complex128, complex], ids=["numpy", "python"]
-)
-def test_such_a_part_is_refused_beside_the_table_too(name, part, kind, no_run):
+@pytest.mark.parametrize("kind", OTHER_NUMBERS)
+def test_what_is_not_plain_is_refused_beside_the_table_too(name, kind, no_run):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with pytest.raises(ValueError, match=rf"^{re.escape(name)} must be "):
-            BESIDE_THE_TABLE[name](kind(complex(1.0, part)))
+        told = rf"^{re.escape(name)} must be "
+        with pytest.raises(TypeError, match=told) as e:
+            BESIDE_THE_TABLE[name](OTHER_NUMBERS[kind](1.0))
+    assert isinstance(e.value, _checks.NotPlainError)
+    assert " is not taken" in str(e.value)
 
 
 # --- the last points of the eighth check --------------------------------------
@@ -3274,60 +2792,55 @@ def test_a_run_refuses_a_bool_as_the_node_of_an_event_changed_later(
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
 
 
-@pytest.mark.parametrize("holder", [list, np.asarray])
-@pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"])
-@pytest.mark.parametrize("low", [0.0, False], ids=["floats", "bools"])
-def test_markers_with_such_an_imaginary_part_are_refused(holder, part, low):
-    col = holder([low, complex(1.0, part), low])
-    with warnings.catch_warnings():
-        # NumPy warns when it drops the part: the refusal comes first
-        warnings.simplefilter("error")
-        with pytest.raises(ValueError, match=r"^col must be finite, got "):
-            spiking.count_rising_edges(col)
-
-
 def test_markers_that_are_bools_are_still_counted():
     assert spiking.count_rising_edges([False, True, False, True]) == 2
     assert spiking.count_rising_edges(np.array([0.0, 1.0, 0.0])) == 1
 
 
-def test_a_row_of_a_record_that_holds_itself_is_refused_by_name():
-    row = np.zeros(1, dtype=[("v", "O")])[0]
-    row["v"] = row
-    try:
-        with pytest.raises(ValueError, match=r"^tau must not contain itself"):
-            synaptic.ipsg(1.0, tau=(0.1, row))
-    finally:
-        row["v"] = None
+# --- what msoaxon hands out is taken back -------------------------------------
+
+# every class of msoaxon's that is a tuple, a float, an int, a list or an
+# array: these, and no class of the caller's, pass the gate
+OWN_CLASSES = {
+    "Numbers", "Decision", "SpikeStop", "SettledStop", "GNa2Calibration",
+    "WindowEdges", "Window", "LowestThreshold", "FibreWindow", "ItdTuning",
+    "PrepulseThresholds", "HTau", "TwoGateH", "GateFits", "SomaGrid",
+    "Passive", "Tuning", "TrainResistance", "_Resolved", "_Densities",
+    "Scan", "SubthresholdResonance", "ThresholdResonance", "Response",
+    "SpikeAmplitude", "DefaultTEnd",
+}  # fmt: skip
 
 
-NOT_A_TIME = [np.datetime64("NaT", "ms"), np.timedelta64("NaT", "ms")]
-
-
-@pytest.mark.parametrize("bad", NOT_A_TIME, ids=["datetime", "timedelta"])
-def test_not_a_time_is_refused_where_a_date_was_taken(bad):
-    # NaT is what is not finite among NumPy's dates and time spans
-    calls = {
-        "t": lambda: synaptic.interp_g([0.0, 3.0], [0.0, 1.0], bad),
-        "t ": lambda: synaptic.current_event(bad, 1.0),
-        "tau": lambda: synaptic.ipsg(1.0, tau=(bad, bad)),
-        "tau ": lambda: synaptic.ipsg(1.0, tau=np.array([bad, bad])),
-        "x": lambda: spiking.spiking([[bad, bad], [bad, bad]], 1.0, "two"),
-        "x ": lambda: spiking.spiking(np.array([[bad, bad]] * 2), 1.0, "two"),
+def test_the_classes_of_numbers_that_msoaxon_makes_are_the_ones_listed():
+    found = {
+        obj.__name__
+        for name, module in sys.modules.items()
+        if name == "msoaxon" or name.startswith("msoaxon.")
+        for obj in vars(module).values()
+        if inspect.isclass(obj)
+        and issubclass(obj, tuple | float | int | list | np.ndarray)
+        and obj.__module__.startswith("msoaxon")
     }
-    for name, call in calls.items():
-        with pytest.raises(
-            ValueError, match=rf"^{name.strip()} must be finite, got "
-        ) as info:
-            call()
-        # NumPy's own value, and not the None that its item() gives
-        assert "('NaT'" in str(info.value), name
+    assert found == OWN_CLASSES
+    assert not issubclass(synaptic.DefaultTEnd, tuple)
 
 
-def test_a_date_or_a_time_span_that_is_one_is_taken_as_before():
-    # as on main: these two functions never asked for a number here
-    span = np.timedelta64(2, "ms")
-    assert synaptic.interp_g([0.0, 3.0], [0.0, 1.0], span) == 2 / 3
-    assert synaptic.current_event(span, 1.0).t == span
-    with pytest.raises(ValueError, match=r"^v0 must be a number, got "):
-        Two(v0=span)
+def test_a_result_is_taken_where_numbers_are_expected(no_run):
+    grid = measure.soma_voltage(T, np.zeros((10, 45)), 0.0, 0.0, 1.0, 0.1)
+    assert isinstance(grid, measure.SomaGrid)
+    _checks.only_plain("grid", grid)  # a named tuple of msoaxon's, of arrays
+    again = measure.soma_voltage(grid.t, grid.v[:, None], 0.0, 0.0, 0.5, 0.1)
+    assert again.v.shape == (5,)
+    gate = constants.IH_TWO_GATE_KHURANA_2011
+    assert multi.membrane(-68.0, ih_two_gate=gate) is not None
+    mine = collections.namedtuple("TwoGateH", gate._fields)(*gate)
+    with pytest.raises(TypeError, match="^ih_two_gate must be .* not taken"):
+        multi.membrane(-68.0, ih_two_gate=mine)
+    syn = msoaxon.SynParams()
+    assert type(syn.t_end) is synaptic.DefaultTEnd
+    assert msoaxon.SynParams(t_end=syn.t_end).t_end == syn.t_end
+    v0 = np.float64(-68.0) + np.float32(0.0)  # what NumPy's arithmetic gives
+    assert Two(v0=v0).v0 == -68.0
+    morph = multi.with_dendrites()
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Multi(morph=morph), *RUN)

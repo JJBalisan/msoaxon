@@ -1,10 +1,17 @@
-"""Valid calls with every kind of holder and of number, and what they give.
+"""Calls with every kind of holder and of number, and what they give.
 
-For tests/test_holder_values.py (#431): a call that worked before the
-checks of #431 gives the same values after them, whatever holds its numbers.
+For tests/test_holder_values.py (#431). Where the package expects a
+number or numbers it takes plain ones only: an int or a float (NumPy's
+too), a list, a tuple and a NumPy array of whole or real numbers.
+
+- A call with plain inputs gives what it gave before #431.
+- A call with anything else (PLAIN_HOLDERS and PLAIN_NUMBERS say what is
+  plain) is refused.
+
 This module uses the public functions only, so the same file runs on the
 code before #431: `python tests/holder_values.py out.json` writes what
-every call gives there, and tests/holder_values_main.json is that record.
+every plain call gives there, and tests/holder_values_main.json is that
+record.
 """
 
 import array
@@ -15,7 +22,6 @@ import decimal
 import fractions
 import hashlib
 import json
-import numbers
 import sys
 import warnings
 
@@ -109,126 +115,6 @@ class OwnFloat(float):
     """A float of the caller's own kind."""
 
 
-class Counted:
-    """Counts how often it is read, each way of reading apart."""
-
-    def __init__(self, value):
-        self.value = value
-        self.reads = collections.Counter()
-
-
-class CountedFloat(Counted):
-    """One number with only __float__, which counts its readings."""
-
-    def __float__(self):
-        self.reads["float"] += 1
-        return float(self.value)
-
-
-class CountedNumber(Counted):
-    """One number that can be compared, made a float or made an array."""
-
-    def __float__(self):
-        self.reads["float"] += 1
-        return float(self.value)
-
-    def __array__(self, dtype=None, copy=None):
-        self.reads["array"] += 1
-        return np.asarray(self.value, dtype=dtype)
-
-    def __lt__(self, other):
-        return self.value < other
-
-    def __le__(self, other):
-        return self.value <= other
-
-    def __gt__(self, other):
-        return self.value > other
-
-    def __ge__(self, other):
-        return self.value >= other
-
-
-class CountedFloatKind(float):
-    """A float of the caller's own kind that counts its conversions."""
-
-    def __new__(cls, value):
-        made = super().__new__(cls, value)
-        made.reads = collections.Counter()
-        return made
-
-    def __float__(self):
-        self.reads["float"] += 1
-        return super().__float__()
-
-
-class CountedIntKind(int):
-    """An int of the caller's own kind that counts its conversions."""
-
-    def __new__(cls, value):
-        made = super().__new__(cls, value)
-        made.reads = collections.Counter()
-        return made
-
-    def __float__(self):
-        self.reads["float"] += 1
-        return float(int(self))
-
-
-class CountedFraction(fractions.Fraction):
-    """A Fraction of the caller's own kind that counts its conversions.
-
-    Made of one value or of a numerator and a denominator, as a Fraction
-    is: Python 3.11 compares one with a float by making a second one of
-    its class from two whole numbers (Fraction.from_float).
-    """
-
-    def __new__(cls, numerator=0, denominator=None):
-        made = super().__new__(cls, numerator, denominator)
-        made.reads = collections.Counter()
-        return made
-
-    def __float__(self):
-        self.reads["float"] += 1
-        return super().__float__()
-
-
-class CountedReal(CountedNumber):
-    """A class of the caller's that is registered as a real number."""
-
-
-numbers.Real.register(CountedReal)
-
-
-class CountedArray(Counted):
-    """Something NumPy makes an array of, with a shape; it counts both."""
-
-    def __array__(self, dtype=None, copy=None):
-        self.reads["array"] += 1
-        return np.asarray(self.value, dtype=dtype)
-
-    @property
-    def shape(self):
-        self.reads["shape"] += 1
-        return np.shape(self.value)
-
-
-class CountedSequence(Counted, collections.abc.Sequence):
-    """A sequence that counts each way it is read."""
-
-    def __len__(self):
-        self.reads["len"] += 1
-        return len(self.value)
-
-    def __getitem__(self, at):
-        self.reads["item"] += 1
-        return self.value[at]
-
-    def __iter__(self):
-        self.reads["iter"] += 1
-        return iter(list(self.value))
-
-
 def _whole(make):
     """A holder of whole numbers only: it would change the others."""
 
@@ -273,22 +159,15 @@ HOLDERS = {
     "generator": lambda v: (item for item in v),
     "iterator": iter,
     "array giver": Given,
-    "counted array": CountedArray,
-    "counted sequence": CountedSequence,
+    "set": _flat(set),
+    "dict": _flat(dict.fromkeys),
+    "record array": _flat(
+        lambda v: np.array([(x,) for x in v], dtype=[("f", "f8")])
+    ),
+    "complex array": lambda v: np.array(v, dtype=complex),
 }
-# What the holders are compared with: the plain ones, and the same numbers
-# in the order or the precision that a holder gives them in
-PLAIN = {
-    "tuple": tuple,
-    "list": list,
-    "float64": HOLDERS["float64"],
-    "tuple, reversed": lambda v: tuple(reversed(v)),
-    "list, reversed": lambda v: list(reversed(v)),
-    "float32": HOLDERS["float32"],
-    # what is left of a holder that was read once already
-    "nothing": lambda v: (),
-}
-
+# the holders that are plain: every other one is refused
+PLAIN_HOLDERS = ("list", "tuple", "float64", "float32", "int")
 KINDS = {
     "float": float,
     "int": _whole(int),
@@ -303,19 +182,14 @@ KINDS = {
     "Decimal": lambda v: decimal.Decimal(repr(v)),
     "only __float__": FloatOnly,
     "__float__ and __array__": NamedArray,
-    "counted __float__": CountedFloat,
-    "counted number": CountedNumber,
-    "counted float subclass": CountedFloatKind,
-    "counted int subclass": _whole(CountedIntKind),
-    "counted Fraction subclass": CountedFraction,
-    "counted registered Real": CountedReal,
+    "complex": complex,
+    "np.complex128": np.complex128,
+    "text": repr,
+    "bytes": lambda v: repr(v).encode(),
+    "time span": _whole(lambda v: np.timedelta64(int(v), "ms")),
 }
-PLAIN_KINDS = {
-    "float": float,
-    "np.float64": np.float64,
-    "int": KINDS["int"],
-    "np.float32": np.float32,
-}
+# the numbers that are plain: every other kind is refused
+PLAIN_NUMBERS = ("float", "int", "np.float64", "np.float32", "np.int64", "0-d")
 
 T3 = [0.0, 1.0, 2.0]
 X3 = np.full((3, 45), -68.0)
@@ -345,7 +219,7 @@ def _pairs(h, pairs):
     """pairs in the holder, and each pair in it too where it can be."""
     try:
         return h([h(pair) for pair in pairs])
-    except UnfitError:
+    except (UnfitError, TypeError):  # a set of sets is none
         return h(pairs)
 
 
@@ -823,133 +697,83 @@ def _run_event(event):
     return run(_cell(), "Events", 0.0, 1.0, 1.0, 6.0, syn=syn)
 
 
-def _number(x, view, kind=None):
-    """One number in a view: its type and value, its value, or its type."""
-    kind = kind or type(x).__name__
-    if view == "kinds":
-        return kind
-    if isinstance(x, complex | np.complexfloating):
-        value = [float(x.real).hex(), float(x.imag).hex()]
-    else:
-        value = float(x).hex()
-    return ["number", value] if view == "values" else [kind, value]
+def _number(x):
+    """One number: its type and its value, a float as hex."""
+    return [type(x).__name__, float(x).hex()]
 
 
-def _array(x, view):
-    """An array of numbers in a view."""
-    data = np.ma.getdata(x)
-    if view == "values":
-        if data.ndim == 0:
-            return _number(data[()], view)
-        if data.size <= 64:
-            return ["items", [_array(row, view) for row in data]]
-        raw = np.ascontiguousarray(data, dtype=complex).tobytes()
-        return ["numbers", list(data.shape), hashlib.sha256(raw).hexdigest()]
-    kind = [type(x).__name__, str(x.dtype), list(x.shape)]
-    if view == "kinds":
-        return kind
-    raw = np.ascontiguousarray(data).tobytes()
-    return [
-        *kind,
-        raw.hex() if len(raw) <= 256 else hashlib.sha256(raw).hexdigest(),
-    ]
+def encode(x):
+    """Returns a result as text and lists, bit for bit.
 
-
-def encode(x, view="exact"):  # noqa: PLR0911  (one return for each kind)
-    """Returns a result as text and lists.
-
-    Args:
-        x: The result.
-        view: "exact" for types and values, floats as hex and a long array
-            as the hash of its bytes: bit for bit. "values" for the numbers
-            alone, whatever holds them and whatever their type. "kinds" for
-            the types alone.
+    Types and values, floats as hex and a long array as the hash of its
+    bytes.
     """
     if isinstance(x, np.ndarray):
-        if not x.dtype.hasobject:
-            return _array(x, view)
-        if x.ndim == 0:
-            return encode(x[()], view)
-        items = [encode(item, view) for item in np.ma.getdata(x)]
-        if view == "values":
-            return ["items", items]
-        return [type(x).__name__, str(x.dtype), list(x.shape), items]
-    if isinstance(x, int | float | complex | np.number | np.bool_):
-        return _number(x, view)
+        raw = np.ascontiguousarray(x).tobytes()
+        return [
+            type(x).__name__,
+            str(x.dtype),
+            list(x.shape),
+            raw.hex() if len(raw) <= 256 else hashlib.sha256(raw).hexdigest(),
+        ]
+    if isinstance(x, int | float | np.number | np.bool_):
+        return _number(x)
     if x is None or isinstance(x, str):
         return x
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         fields = {
-            f.name: encode(getattr(x, f.name), view)
-            for f in dataclasses.fields(x)
+            f.name: encode(getattr(x, f.name)) for f in dataclasses.fields(x)
         }
         return [type(x).__name__, fields]
     if isinstance(x, dict):
-        return ["dict", {str(k): encode(v, view) for k, v in x.items()}]
-    if isinstance(
-        x, collections.abc.Sequence | collections.deque | array.array
-    ):
-        items = [encode(x[at], view) for at in range(len(x))]
-        return ["items" if view == "values" else type(x).__name__, items]
-    if isinstance(x, collections.abc.Set):
-        return [type(x).__name__, sorted(map(repr, x))]
-    if hasattr(type(x), "__float__"):
-        return _number(x, view, "object " + type(x).__name__)
+        return ["dict", {str(k): encode(v) for k, v in x.items()}]
+    if isinstance(x, list | tuple):
+        return [type(x).__name__, [encode(item) for item in x]]
     return ["object", type(x).__name__]
 
 
-VIEWS = ("exact", "values", "kinds")
+# the calls whose holder holds no numbers: Event objects, which a run reads
+# from any sequence or iterator, as before #431
+NOT_NUMBERS = ("coincident_threshold events",)
 
 
-def cases():
-    """Returns every case's name: "holder | call | holder's kind"."""
-    return [
-        f"holder | {call} | {holder}" for call in CALLS for holder in HOLDERS
-    ] + [f"number | {call} | {kind}" for call in NUMBERS for kind in KINDS]
+def cases(plain=None):
+    """Returns the cases' names: "holder | call | holder's kind".
+
+    Args:
+        plain: True for the cases with plain inputs only, False for the
+            others, None for all.
+    """
+    found = [
+        (f"holder | {call} | {holder}", holder in PLAIN_HOLDERS)
+        for call in CALLS
+        for holder in HOLDERS
+        if holder in PLAIN_HOLDERS or call not in NOT_NUMBERS
+    ] + [
+        (f"number | {call} | {kind}", kind in PLAIN_NUMBERS)
+        for call in NUMBERS
+        for kind in KINDS
+    ]
+    return [case for case, is_plain in found if plain in (None, is_plain)]
 
 
 def outcome(case):
-    """Returns what a case gives, in every view.
+    """Returns what a case gives.
 
-    {"exact": ..., "values": ..., "kinds": ...} for a call that works,
+    The result as encode() writes it for a call that works,
     ["error", type, text] for one that is refused, and "unfit" where the
-    holder cannot hold the call's numbers. With a holder or a number that
-    counts its readings, a call that works also has "reads": how often it
-    was read, each way apart.
+    holder cannot hold the call's numbers.
     """
     table, call, how = case.split(" | ")
-    if table == "holder":
-        calls, makers = CALLS, HOLDERS | PLAIN
-    else:
-        calls, makers = NUMBERS, KINDS | PLAIN_KINDS
+    calls, makers = (CALLS, HOLDERS) if table == "holder" else (NUMBERS, KINDS)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            made = []
-
-            def make(value):
-                made.append(makers[how](value))
-                return made[-1]
-
-            result = calls[call](make)
-            reads = collections.Counter()  # before the result is read
-            for held in made:
-                reads.update(getattr(held, "reads", {}))
-            got = {view: encode(result, view) for view in VIEWS}
-            if any(hasattr(held, "reads") for held in made):
-                got["reads"] = dict(sorted(reads.items()))
-            return got
+            return {"result": encode(calls[call](makers[how]))}
         except UnfitError:
             return "unfit"
         except Exception as error:  # noqa: BLE001  (any refusal is an outcome)
             return ["error", type(error).__name__, str(error)[:200]]
-
-
-def reference(case):
-    """Returns the plain cases that a case can be compared with."""
-    table, call, how = case.split(" | ")
-    plain = PLAIN if table == "holder" else PLAIN_KINDS
-    return [f"{table} | {call} | {other}" for other in plain if other != how]
 
 
 def worked(got):
@@ -958,43 +782,27 @@ def worked(got):
 
 
 def record():
-    """Returns what the valid cases give here, for the test to hold.
+    """Returns what the plain cases that work give here, for the test.
 
-    For each case that works, the first of these that holds:
-    "same": the plain case that gives the same, bit for bit.
-    "alike": the plain case that gives the same numbers, where the result
-    keeps the caller's own holder or number; "kinds" is then the types of
-    the result.
-    "plain": it is a plain case itself, which the others are compared with.
-    "value": the result itself, where no plain case gives it.
-    With a holder or number that counts its readings, also "reads".
+    For each, "same": the plain cases that give the same, bit for bit.
+    No number is in the record, so it does not depend on the machine; the
+    second value returned is every outcome, to compare two versions with
+    on one machine.
     """
-    found = {case: outcome(case) for case in cases()}
-    plain = {}
-
-    def given(case):
-        if case not in found and case not in plain:
-            plain[case] = outcome(case)
-        return found.get(case) or plain[case]
-
+    found = {case: outcome(case) for case in cases(plain=True)}
     out = {}
     for case, got in found.items():
-        if not worked(got):
-            continue
-        how = case.split(" | ")[2]
-        others = [o for o in reference(case) if worked(given(o))]
-        same = [o for o in others if given(o)["exact"] == got["exact"]]
-        alike = [o for o in others if given(o)["values"] == got["values"]]
-        if same:
-            out[case] = {"same": same[0]}
-        elif alike:
-            out[case] = {"alike": alike[0], "kinds": got["kinds"]}
-        elif how in PLAIN or how in PLAIN_KINDS:
-            out[case] = {"plain": True}
-        else:
-            out[case] = {"value": got["exact"]}
-        if "reads" in got:
-            out[case]["reads"] = got["reads"]
+        if worked(got):
+            table, call, _ = case.split(" | ")
+            out[case] = {
+                "same": [
+                    other
+                    for other, gave in found.items()
+                    if other != case
+                    and other.split(" | ")[:2] == [table, call]
+                    and gave == got
+                ]
+            }
     return out, found
 
 
@@ -1005,4 +813,4 @@ if __name__ == "__main__":
     if len(sys.argv) > 2:  # every outcome, to compare two versions with
         with open(sys.argv[2], "w", encoding="utf-8") as file:
             json.dump(everything, file, indent=0, sort_keys=True)
-    print(len(everything), "cases,", len(kept), "valid")
+    print(len(everything), "plain cases,", len(kept), "valid")

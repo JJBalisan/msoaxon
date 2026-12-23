@@ -85,7 +85,7 @@ class Event:
                 )
             )
         ):  # floats hold no bool: many events are made in a search
-            _checks.refuse_bool_fields(self)
+            _checks.plain_fields(self)
         if type(self.node) is not int:
             object.__setattr__(
                 self, "node", _checks.whole("node", self.node, "Event")
@@ -169,21 +169,17 @@ def current_event(
 
 
 def _pair(name: str, tau: Any) -> tuple[Any, ...]:
-    """Returns tuple(tau), finite and without bools.
+    """Returns tuple(tau), plain numbers and finite.
 
     tuple(tau) is what every builder of events always made of its tau,
-    whatever holds it. It is made once, here, and what is checked is that
-    tuple, which the Event then holds. The default is known and costs one
+    and what the Event then holds. The default is known and costs one
     look.
     """
     if tau is EPSG_TAU or tau is IPSG_TAU:
         return tau
-    if isinstance(tau, np.ndarray):
-        _checks.all_finite(name, tau)  # under a mask too: tuple() hides it
-    tau = tuple(tau)
-    _checks.refuse_bool(name, tau)
+    _checks.only_plain(name, tau)
     _checks.all_finite(name, tau)
-    return tau
+    return tuple(tau)
 
 
 @_checks.numbers_first
@@ -244,7 +240,7 @@ class Inhibition:
 
     def __post_init__(self) -> None:
         """Refuses True or False as one of its numbers (#431)."""
-        _checks.refuse_bool_fields(self)
+        _checks.plain_fields(self)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -301,34 +297,29 @@ class PairSource:
 
     def __post_init__(self) -> None:
         """Refuses True or False as one of its numbers (#431)."""
-        _checks.refuse_bool_fields(self)
+        _checks.plain_fields(self)
 
     @_checks.numbers_first
     def __call__(self, delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events of one trial at this delay and amplitude.
 
-        The pre-pulses and the time constants are read as they always
-        were, once each, and checked as read: a list may have changed
-        since the source was made.
+        The pre-pulses and the time constants are checked again here: a
+        list may have changed since the source was made.
 
         Raises:
             ValueError: If delay, amp or a time constant is not finite.
-            TypeError: For True or False as a number that is used.
+            TypeError: For a number that is used and is not plain.
         """
         _checks.finite(delay=delay, amp=amp)
         tau = _pair("tau", self.tau)
-        out = []
-        for dt, g in self.pre:
-            if type(dt) is not float or type(g) is not float:
-                _checks.refuse_bool("pre", dt, "PairSource")
-                _checks.refuse_bool("pre", g, "PairSource")
-            out.append(Event(self.start + dt, self.node, g, tau))
+        _checks.only_plain("pre", self.pre, "PairSource")
+        out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
         if self.inh is not None:
             i = self.inh
             # as ipsg, without its refusal of what is not finite: a run
             # refuses that in its own words (check_events)
+            _checks.only_plain("inh.tau", i.tau, "PairSource")
             inh_tau = tuple(i.tau)
-            _checks.refuse_bool("inh.tau", inh_tau, "PairSource")
             out.append(Event(self.start + i.dt, i.node, i.g, inh_tau, i.e_rev))
         out.append(Event(self.start, self.node, amp, tau))
         node2 = self.node if self.node2 is None else self.node2
@@ -415,7 +406,7 @@ def fibre_events(
             number (also when nothing is released).
     """
     try:  # in the body: the function has no wrapper (see below)
-        _checks.refuse_bools(
+        _checks.plain_arguments(
             fibre_events.numbers,  # type: ignore[attr-defined]
             (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
             _checks.NO_KEYWORDS,
@@ -499,7 +490,7 @@ def bilateral_events(
             numbers, or see fibre_events.
     """
     try:  # in the body: the function has no wrapper (see below)
-        _checks.refuse_bools(
+        _checks.plain_arguments(
             bilateral_events.numbers,  # type: ignore[attr-defined]
             (delay, rng, n, nodes, t0),
             _checks.NO_KEYWORDS,
@@ -546,6 +537,8 @@ def check_events(
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
     for i, e in enumerate(events):
+        if type(e.tau) is not tuple:  # the pair itself, before it is read
+            _checks.only_plain(f"events[{i}].tau", e.tau)
         rise, decay = e.tau
         if not (
             type(e.t) is float
@@ -563,7 +556,7 @@ def check_events(
                 ("tau", decay),
                 ("e_rev", e.e_rev),
             ):
-                _checks.refuse_bool(f"events[{i}].{name}", value)
+                _checks.only_plain(f"events[{i}].{name}", value)
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
@@ -647,7 +640,7 @@ def event_currents(
     keys = ("t", "g", "rise", "decay", "inv_peak", "e_rev")
     onset, g, rise, decay, inv_peak, e_rev = read = [ev[key] for key in keys]
     for key, value in zip(keys, read, strict=True):
-        _checks.refuse_bool(f"ev[{key!r}]", value, "event_currents")
+        _checks.only_plain(f"ev[{key!r}]", value, "event_currents")
         _checks.all_finite(f"ev[{key!r}]", value, "event_currents")
     if np.shape(v) != np.shape(onset):
         raise ValueError(
@@ -676,7 +669,7 @@ def epsg_near(rise: Any, decay: Any) -> Any:
         ValueError: For nan or inf as either, or among either's values.
     """
     for name, value in (("rise", rise), ("decay", decay)):
-        _checks.refuse_bool(name, value, "epsg_near")
+        _checks.only_plain(name, value, "epsg_near")
         _checks.all_finite(name, value, "epsg_near")
     return _near(rise, decay)
 
@@ -700,7 +693,7 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
         ValueError: For nan or inf as either, or among either's values.
     """
     for name, value in (("rise", rise), ("decay", decay)):
-        _checks.refuse_bool(name, value, "epsg_floor")
+        _checks.only_plain(name, value, "epsg_floor")
         _checks.all_finite(name, value, "epsg_floor")
     return _floor(rise, decay)
 
@@ -867,11 +860,11 @@ class SynParams:
         Raises:
             TypeError: For True or False as one of its numbers (#431).
         """
-        self.refuse_bools()
+        self.only_plain()
         check_epsg_tau(self.epsg_tau, "SynParams")
 
-    def refuse_bools(self) -> None:
-        """Raises TypeError for True or False as one of its numbers (#431).
+    def only_plain(self) -> None:
+        """Raises TypeError for one of its numbers that is not plain (#431).
 
         When it is made, and again before a run: a field can be set later.
         """
@@ -883,12 +876,12 @@ class SynParams:
             and type(self.random_in) is int
             and type(self.diff) is float
             and type(self.f) is float
-        ):  # floats hold no bool
-            _checks.refuse_bool_fields(self)
+        ):  # what nearly every one is
+            _checks.plain_fields(self)
         if self.epsg_tau is not EPSG_TAU:
             # looked at for every run, also one that does not read it
             try:
-                _checks.refuse_bool("epsg_tau", self.epsg_tau, "SynParams")
+                _checks.only_plain("epsg_tau", self.epsg_tau, "SynParams")
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
@@ -914,11 +907,11 @@ def check_epsg_tau(
     if epsg_tau is EPSG_TAU:
         return
     try:
-        _checks.refuse_bool("epsg_tau", epsg_tau, where)
+        _checks.only_plain("epsg_tau", epsg_tau, where)
         rise, decay = epsg_tau
         if type(rise) is not float or type(decay) is not float:
-            _checks.refuse_bool("epsg_tau", rise, where)
-            _checks.refuse_bool("epsg_tau", decay, where)
+            _checks.only_plain("epsg_tau", rise, where)
+            _checks.only_plain("epsg_tau", decay, where)
     except (TypeError, ValueError) as error:
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
@@ -951,8 +944,7 @@ def event_syn(
             -inf.
     """
     _checks.finite(delay=delay, amp=amp)
-    if not _checks.own(t_end):  # the caller's own number: SynParams reads it
-        _checks.check_finite_or_inf(t_end=t_end)
+    _checks.check_finite_or_inf(t_end=t_end)
     return SynParams(t_end=t_end, events=tuple(source(delay, amp)))
 
 
@@ -979,8 +971,6 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
             and >= 0, or random_in not a whole number >= 0.
     """
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
-    for name, value in given.items():  # float() drops an imaginary part
-        _checks.refuse_imaginary(name, value, "synaptic")
     _checks.check_number(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):

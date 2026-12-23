@@ -99,7 +99,7 @@ class Relative:
             ValueError: If the fraction is not strictly between 0 and 1.
             TypeError: If it is True or False (#431).
         """
-        _checks.refuse_bool_fields(self)
+        _checks.plain_fields(self)
         if not 0 < self.fraction < 1:
             raise _checks.fault(
                 ValueError,
@@ -665,7 +665,7 @@ def _calibrate_gna2(
             "ceiling",
         )
     lo, hi = bracket
-    _checks.refuse_bool("bracket", (lo, hi))
+    _checks.only_plain("bracket", (lo, hi))
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
@@ -849,7 +849,7 @@ def _half_width(
     threshold has no meaning; nan (nothing found) and inf pass. The tests
     of the Rust arithmetic against NumPy's pass False.
     """
-    _checks.refuse_bool("margin", margin)
+    _checks.only_plain("margin", margin)
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -1715,7 +1715,7 @@ def _spike_height(
     # read once, as it always was, and by iteration alone: tuple() of the
     # holder itself would ask for its length too
     v0, taus = float(v0), tuple(x for x in epsg_tau)  # noqa: C400
-    _checks.refuse_bool("epsg_tau", taus)
+    _checks.only_plain("epsg_tau", taus)
     epsg_tau = tuple(float(x) for x in taus)
     node = _checks.whole("node", node)
     site |= {

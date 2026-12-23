@@ -210,6 +210,15 @@ use; below 1 pA `soma_impedance` also runs the membrane's drift without the
 sine and wants a response ten times it. A `delay_tol` above a `span` that is not 0 in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
+From 2.1 on, only plain numbers are taken where a number or numbers are
+expected: an `int` or a `float` (NumPy's too), a NumPy array of whole or real
+numbers, and a list or a tuple of these. `True` and `False`, a `range`, a
+generator, a `Fraction`, a masked array, text and every other holder or kind of
+number are a `TypeError` that names the argument and says what to pass instead
+(`list(range(...))`, `float(...)`). `stop_on_spike` must be above 0. The whole
+rule, with what is refused and what stays as it is, is in
+[the notes on the port](port.md).
+
 Four more, in the coincidence searches and the cells:
 
 | 1.x | 2.0 |

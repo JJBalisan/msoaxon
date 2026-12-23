@@ -477,7 +477,7 @@ def run(
         _removed_keyword(cell, kw)
         _cells_own(cell, kw)
     # here, and not only in the model: that calls amp I, and itself two_cpt
-    _checks.refuse_bools(
+    _checks.plain_arguments(
         _RUN_NUMBERS,
         (start, stop, amp, t_end, input_node, input_node2),
         _checks.NO_KEYWORDS,

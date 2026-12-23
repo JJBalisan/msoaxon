@@ -798,11 +798,11 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     double, under the same key, so the two shared a pre-stimulus cache
     entry (#282). Python numbers are passed on untouched.
 
-    True or False for a number is refused first (_checks.refuse_bools, #431).
+    True or False for a number is refused first (_checks.plain_arguments, #431).
     """
     numbers = _checks.numeric_arguments(build)
     where, _, numeric = numbers[:3]
-    plain = _checks.PLAIN
+    also = numbers.also
     _checks.FORWARDED.update(numbers.takes)
 
     @functools.wraps(build)
@@ -811,23 +811,17 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
         # here, all of them, already checked
         for k, v in kw.items():
             kind = type(v)
-            if kind in plain:
+            if kind is float or kind is int or v is None:
                 continue
-            if k in numeric:
-                _checks.refuse_bool(k, v, where)  # it only looks
+            if k in numeric and not isinstance(v, also.get(k, ())):
+                _checks.only_plain(k, v, where)
             if kind not in _as_they_are:
-                # an iterator is read once, here, as it always was, and
-                # the tuple of it is what is checked and what the builder
-                # gets
                 kw[k] = _plain(v)
-                if k in numeric and kw[k] is not v:
-                    _checks.refuse_bool(k, kw[k], where)
         if args:
-            _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
+            _checks.plain_arguments(numbers, args, _checks.NO_KEYWORDS)
             args = tuple(
                 a if type(a) in _as_they_are else _plain(a) for a in args
             )
-            _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
         try:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -2247,7 +2241,7 @@ def mso_axon(
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
             default MaxStep. The cost of a run grows about as
             t_end / max_step, and nothing limits it.
-        stop_on_spike: If given (mV, not below 0), stop as soon as compartment
+        stop_on_spike: If given (mV, above 0), stop as soon as compartment
             `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
             difference can be a hair under the criterion.

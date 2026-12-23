@@ -741,12 +741,17 @@ def test_get_params_names_an_ih_reversal_that_is_not_a_number(bad):
         two.get_params(-68.0, 3, 1, "active-full", ih_reversal=bad)
 
 
-@pytest.mark.parametrize(
-    "bad", ["79", None, 79.0, ("79", "417", "-61.5", "800")]
-)
+@pytest.mark.parametrize("bad", [None, 79.0])
 def test_ih_tau_fit_takes_numbers_only(bad):
-    """The strings were accepted."""
     with pytest.raises(ValueError, match="^ih_tau_fit must be four finite"):
+        multi.membrane(-68.0, ih_tau_fit=bad)
+
+
+@pytest.mark.parametrize("bad", ["79", ("79", "417", "-61.5", "800")])
+def test_ih_tau_fit_takes_no_text(bad):
+    """The strings were accepted. Since #431 text is refused as text."""
+    told = "^ih_tau_fit must be a number, got '79': text is not taken"
+    with pytest.raises(TypeError, match=told):
         multi.membrane(-68.0, ih_tau_fit=bad)
 
 
@@ -822,7 +827,8 @@ ZERO_D = [np.array("4000"), np.array(None)]
 @pytest.mark.parametrize("bad", ZERO_D)
 @pytest.mark.parametrize("name", ["ceiling", "guess", "rel_tol"])
 def test_searches_look_into_a_0_d_array(no_simulation, name, bad):
-    with pytest.raises(ValueError, match=f"^{name} must be a number, got arr"):
+    told = f"^{name} must be a plain array of whole or real numbers, got arr"
+    with pytest.raises(TypeError, match=told):
         coincidence.coincident_threshold(Two(), **{name: bad})
 
 
@@ -834,7 +840,7 @@ def test_fits_look_into_a_0_d_array():
             -68.0, ih_two_gate=gate._replace(fast_share=np.array("0.5"))
         )
     fit = (np.array("79"), 417.0, -61.5, 800.0)
-    with pytest.raises(ValueError, match="^ih_tau_fit must be four finite"):
+    with pytest.raises(TypeError, match="^ih_tau_fit must be a plain array"):
         multi.membrane(-68.0, ih_tau_fit=fit)
     number = gate._replace(fast_share=np.array(gate.fast_share))
     assert constants._floats((np.array(0.5), 1)) == (0.5, 1.0)
@@ -855,5 +861,6 @@ def test_membrane_names_every_setting_that_is_not_a_number(name, bad):
     kw = {"v0": -68.0, "morph": multi.with_dendrites(), name: bad}
     if name == "axon_rest":
         kw["rebalance_rest"] = True
-    with pytest.raises(ValueError, match=f"^{name} must be a number, got"):
+    told = f"^{name} must be (a number|a plain array of whole or real numbers)"
+    with pytest.raises(ValueError, match=told + ", got"):
         multi.membrane(**kw)

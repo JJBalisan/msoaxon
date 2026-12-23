@@ -56,11 +56,7 @@ def soma_voltage(
             np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
-    # One bool is still a number, unlike everywhere else (#431): a stored
-    # test gives t0=False (tests/test_wrong_input_numbers.py)
-    if t0 is False:
-        t0 = 0
-    _checks.refuse_bools(
+    _checks.plain_arguments(
         _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
     )
     try:
@@ -92,7 +88,7 @@ def soma_voltage(
     # the array that np.interp would make of the column, made here once;
     # it hands a nan on, one under a mask too
     soma = np.asarray(x[:, 0])
-    if soma.dtype.kind in "fc" and not np.isfinite(soma).all():
+    if soma.dtype.kind == "f" and not np.isfinite(soma).all():
         raise _checks.fault(
             ValueError,
             "x must be finite in column 0, the soma's voltage: no run gives "
@@ -103,7 +99,7 @@ def soma_voltage(
     return SomaGrid(g, np.interp(g, t, soma) - v0)
 
 
-# soma_voltage's numbers: it checks them itself, after its one exception
+# soma_voltage's numbers: it checks them itself
 _SOMA_VOLTAGE = _checks.numeric_arguments(soma_voltage)
 
 
@@ -193,7 +189,7 @@ def passive_response(
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
     try:  # a float of any kind, or a 0-d array of one
-        finite = _checks.own(amp) or math.isfinite(_checks.scalar(amp))
+        finite = math.isfinite(_checks.scalar(amp))
     except (TypeError, ValueError):
         finite = True  # no number: the model says so
     if not finite:

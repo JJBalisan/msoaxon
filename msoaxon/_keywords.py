@@ -182,14 +182,14 @@ def checked(fn: F) -> F:
     moment it comes and every other error stay Python's.
 
     It also refuses True or False for a number of fn, before fn runs
-    (_checks.refuse_bools, #431). Which arguments are numbers is read here,
+    (_checks.plain_arguments, #431). Which arguments are numbers is read here,
     once.
     """
     numbers = _checks.numeric_arguments(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        _checks.refuse_bools(numbers, args, kwargs)
+        _checks.plain_arguments(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
         except TypeError as error:

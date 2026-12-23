@@ -43,14 +43,20 @@ def test_a_synaptic_table_is_the_one_of_python_numbers(name, value):
             np.testing.assert_array_equal(a, b)
 
 
-@pytest.mark.parametrize("seed", [None, 1.5, (1, 2), "1396"])
+@pytest.mark.parametrize("seed", [None, 1.5, (1, 2)])
 def test_a_seed_is_a_whole_number(seed):
     with pytest.raises(ValueError, match=r"syn\.random_in must be a whole"):
         synaptic.synaptic(SynParams(random_in=seed))
 
 
+def test_a_seed_is_no_text():
+    told = "^random_in must be a number, got '1396': text is not taken"
+    with pytest.raises(TypeError, match=told):
+        synaptic.synaptic(SynParams(random_in="1396"))
+
+
 def test_a_table_needs_numbers():
-    with pytest.raises(ValueError, match=r"syn\.gE must be a number, got '1'"):
+    with pytest.raises(TypeError, match="^gE must be a number, got '1'"):
         synaptic.synaptic(SynParams(gE="1"))
 
 
