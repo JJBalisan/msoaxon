@@ -308,13 +308,15 @@ criterion on voltages, not a test for a spike: it can refuse a cell in which
 a compartment drifts up by more than the criterion without a spike, and it
 can miss a spike where the soma rises with the axon. The stretch that is read
 ends at the first event with a conductance, as the events are given: events
-of zero conductance do not shorten it, a list with no conductance at all is
-read to the end of the run, and it is the same for every amplitude a search
-tries. A stretch too short to show the crossing is not checked: the default
-cell started at −60 mV crosses at about 0.3 ms, so an input from about 0.2 ms
-on is checked there and an earlier one is not; a cell started higher crosses
-sooner (from −55 mV an input at 0.15 ms is refused, from −50 mV one at
-0.1 ms).
+of zero conductance do not shorten it, and a list with no conductance at all
+is read to the end of the run. For events at fixed times it is the same for
+every amplitude a search tries; a source that moves its onsets with the
+amplitude is checked up to the first input of each amplitude tried. The
+stretch is read whenever there is one, and it may end before the crossing:
+the default cell started at −60 mV has passed the criterion by 0.27 ms
+(11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
+started higher crosses sooner (from −55 mV an input at 0.15 ms is refused,
+from −50 mV one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak

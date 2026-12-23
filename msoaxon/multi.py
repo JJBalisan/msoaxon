@@ -2152,7 +2152,7 @@ def _first_input(
     crosses the criterion before its input (_solve.integrate's `lead`)
     reads up to the first event that has one, and the whole run if none
     has (synaptic.first_input). `until`, given, is that stretch as the
-    search fixed it for all its probes (_dispatch.Stretch): this run's own
+    search gives it for this probe (_dispatch.Stretch): this run's own
     events then do not count, which at an amplitude of zero have no
     conductance where the protocol's have. None for another stimulus and
     for a run that is no search's.
@@ -2270,7 +2270,8 @@ def mso_axon(
         _until: Private, for a search over an event source's amplitude
             (_dispatch.Stretch): the end of the stretch without input
             that this probe checks [ms], in place of the one its own
-            events give. A float or None.
+            events give. A float from 0 up, finite, or None; msoaxon.run
+            does not take it.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for
@@ -2301,7 +2302,9 @@ def mso_axon(
             (starts_at_rest): the cell is then not at rest at v0.
     """
     _own = _bisect.own_or_none("mso_axon", _own)  # nothing of a caller's
-    if _until is not None and type(_until) is not float:
+    if _until is not None and not (
+        type(_until) is float and 0 <= _until < math.inf
+    ):
         raise TypeError(
             "mso_axon() got an unexpected keyword argument '_until'"
         )

@@ -722,17 +722,20 @@ class FiresWithoutInputError(ValueError):
     Its scope: only the stretch before the input is read. In a Multi's
     search over events that is the stretch up to the first event with a
     conductance, as the events are given (events of zero conductance do
-    not shorten it; a list with no conductance at all is read to the end
-    of the run), and it is the same for every amplitude the search tries
-    and for a source and a list of the same events (a source that moves
-    its onsets with the amplitude is checked up to each first onset it
-    gives as well, #280). A stretch too short
-    to show the start's crossing is not checked: the default cell started
-    at -60 mV crosses at about 0.3 ms, so its input from about 0.2 ms on
-    is checked and an earlier one is not; a cell started higher crosses
-    sooner (from -55 mV an input at 0.15 ms is refused, from -50 mV one
-    at 0.1 ms). Single runs and trials (step_fires, spiking_trials,
-    spike_probability) are not searches and do not check.
+    not shorten it, wherever they are listed; a list with no conductance
+    at all is read to the end of the run). For events at fixed times it
+    is one stretch for every amplitude the search tries, zero included,
+    and for a source, a list and a PairSource of the same events. A
+    source that moves its onsets with the amplitude has no one stretch:
+    each of its probes is checked up to its own first event with a
+    conductance (#280), and the probe at zero up to that of the guess.
+    The stretch is read whenever there is one, and it may end before the
+    crossing: the default cell started at -60 mV has passed the
+    criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that
+    input is searched). A cell started higher
+    crosses sooner (from -55 mV an input at 0.15 ms is refused, from
+    -50 mV one at 0.1 ms). Single runs and trials (step_fires,
+    spiking_trials, spike_probability) are not searches and do not check.
     """
 
 
