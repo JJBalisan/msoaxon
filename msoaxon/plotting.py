@@ -16,6 +16,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m
 
 import functools
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -106,6 +107,21 @@ def _is_checkout(folder: pathlib.Path) -> bool:
     return 'name = "msoaxon"' in text.splitlines()
 
 
+# what points git at a repository other than the one around the working
+# directory, or stops its search for one
+_GIT_SELECTORS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+)
+
+
 @functools.lru_cache(maxsize=1)
 def version() -> str:
     """Returns `git describe` of the checkout, else the package version.
@@ -113,7 +129,9 @@ def version() -> str:
     The scripts run from a checkout; an installed package, a missing git
     (the tests run scripts with PATH="") or a failing git falls back to
     this source's version. A repository above an installed package is
-    somebody else's project, whose tag says nothing about msoaxon.
+    somebody else's project, whose tag says nothing about msoaxon. So
+    does a repository that GIT_DIR, GIT_WORK_TREE and the like name: git
+    is asked without them.
     """
     git = shutil.which("git")
     if git is not None and _is_checkout(pathlib.Path(__file__).parents[1]):
@@ -121,6 +139,11 @@ def version() -> str:
             r = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
                 [git, "describe", "--tags", "--always", "--dirty"],
                 cwd=pathlib.Path(__file__).parent,
+                env={
+                    k: v
+                    for k, v in os.environ.items()
+                    if k not in _GIT_SELECTORS
+                },
                 capture_output=True,
                 text=True,
                 check=True,

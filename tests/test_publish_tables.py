@@ -231,6 +231,7 @@ def _another_repository(folder):
             "-m",
             "another project",
         ],
+        ["git", "tag", "--no-sign", "v1.1.1"],
         ["git", "rev-parse", "HEAD"],
     ):
         done = subprocess.run(  # noqa: S603
@@ -307,3 +308,43 @@ def test_a_git_folder_that_git_does_not_take_is_refused(
     assert not out.exists()
     top = pt.git_top()  # the repository around it, or none
     assert top is None or os.path.samefile(top, outer)
+
+
+@pytest.mark.repository("its git history")
+def test_a_table_s_own_version_is_not_another_checkout_s(
+    pt, tmp_path, monkeypatch
+):
+    # re-check of #480: the commit recorded was ours, but the table script
+    # was started with GIT_DIR and GIT_WORK_TREE as they were, and the
+    # "version" in its own JSON was the other checkout's
+    other = tmp_path / "other"
+    _another_repository(other)  # tagged v1.1.1
+    ours = pt.git("describe", "--tags", "--always", "--dirty")
+    for name, value in (
+        ("GIT_DIR", other / ".git"),
+        ("GIT_WORK_TREE", other),
+        ("GIT_INDEX_FILE", other / ".git" / "index"),
+        ("GIT_COMMON_DIR", other / ".git"),
+    ):
+        monkeypatch.setenv(name, str(value))
+    child = _child(
+        tmp_path,
+        """\
+        import json, os
+        from msoaxon import plotting
+        (out / "t.json").write_text(json.dumps({
+            "meta": plotting.meta(vars(a)),
+            "git": sorted(k for k in os.environ if k.startswith("GIT_")),
+        }))
+        """,
+    )
+    monkeypatch.setattr(pt, "TABLES", {"t": str(child)})
+    out = tmp_path / "out"
+    pt.main(["--out-dir", str(out)])
+    table = json.loads((out / "t" / "t.json").read_text())
+    assert not set(table["git"]) & set(pt.GIT_SELECTORS)
+    assert table["meta"]["version"] == ours
+    assert "v1.1.1" not in table["meta"]["version"]
+    rec = json.loads((out / "provenance.json").read_text())["t"]
+    assert rec["exit_status"] == 0
+    assert rec["commit"] == pt.git("rev-parse", "HEAD")

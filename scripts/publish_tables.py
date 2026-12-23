@@ -39,7 +39,7 @@ package unpacked inside another repository is not a checkout: that
 repository's commit would say nothing of these files. git is asked without
 the environment variables that point it at a repository (GIT_DIR,
 GIT_WORK_TREE and the like), and the checkout it finds must be this
-folder.
+folder. The table scripts are started without those variables too.
 """
 
 import argparse
@@ -217,6 +217,7 @@ def run_one(
         status = subprocess.run(  # noqa: S603
             cmd,
             cwd=REPO,
+            env=git_env(),  # the table's own "version" asks git too
             stdout=log,
             stderr=subprocess.STDOUT,
             check=False,

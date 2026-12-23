@@ -920,6 +920,53 @@ def test_version_is_not_that_of_a_project_around_msoaxon(
         plotting.version.cache_clear()
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_version_is_not_that_of_a_checkout_named_in_the_environment(
+    tmp_path, monkeypatch
+):
+    # re-check of #480: with GIT_DIR and GIT_WORK_TREE at another checkout,
+    # a script's "meta" took that checkout's version
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for folder, tag in (("ours", "v9.9.9"), ("theirs", "v1.1.1")):
+        top = tmp_path / folder
+        (top / "msoaxon").mkdir(parents=True)
+        (top / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+        (top / "tag.txt").write_text(tag)
+        for command in (
+            ["init", "-q"],
+            ["add", "pyproject.toml", "tag.txt"],
+            [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+            [*who, "tag", "--no-sign", tag],
+        ):
+            subprocess.run([shutil.which("git"), *command], cwd=top, check=True)
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    monkeypatch.setattr(
+        plotting, "__file__", str(ours / "msoaxon" / "plotting.py")
+    )
+    for name, value in (
+        ("GIT_DIR", theirs / ".git"),
+        ("GIT_WORK_TREE", theirs),
+        ("GIT_INDEX_FILE", theirs / ".git" / "index"),
+        ("GIT_COMMON_DIR", theirs / ".git"),
+    ):
+        monkeypatch.setenv(name, str(value))
+    # git itself, asked plainly from ours, answers for theirs
+    plain = subprocess.run(
+        [shutil.which("git"), "describe", "--tags"],
+        cwd=ours,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert plain.stdout.strip() == "v1.1.1"
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == "v9.9.9"
+        assert plotting.meta()["version"] == "v9.9.9"
+    finally:
+        plotting.version.cache_clear()
+
+
 def test_version_falls_back_without_git(monkeypatch):
     plotting.version.cache_clear()
     monkeypatch.setattr(plotting.shutil, "which", lambda _: None)
