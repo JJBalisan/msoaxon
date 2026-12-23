@@ -345,6 +345,58 @@ def panel_label(ax: matplotlib.axes.Axes, letter: str) -> None:
     )
 
 
+# a point without a finite value: its mark, the panel's edge that carries
+# it (0 the lower, 1 the upper) and its entry in the legend
+_NO_VALUE = (
+    (np.isnan, "x", 0.0, "no value (nan)"),
+    (np.isposinf, "^", 1.0, "infinite"),
+    (np.isneginf, "v", 0.0, "minus infinite"),
+)
+
+
+def _mark_missing(
+    ax: matplotlib.axes.Axes,
+    x: np.ndarray | Sequence[float],
+    values: np.ndarray | Sequence[float],
+    **kw: Any,
+) -> np.ndarray:
+    """Marks the points of a curve that have no finite value.
+
+    A line leaves such a point out, and the curve looks as if nothing had
+    been asked there. Here a nan gets a cross on the panel's lower edge,
+    an inf a triangle on its upper edge and a -inf one on its lower edge,
+    at the point's x. Each kind gets one entry in the panel's legend. The
+    marks do not change the y limits. A curve of finite values gets
+    nothing.
+
+    Args:
+        ax: The panel.
+        x: The points' x.
+        values: Their values.
+        **kw: Passed to ax.plot for the marks (their colour).
+
+    Returns:
+        A boolean array, True where a value is not finite.
+    """
+    x, v = np.asarray(x, dtype=float), np.asarray(values, dtype=float)
+    named = set(ax.get_legend_handles_labels()[1])
+    for test, marker, edge, label in _NO_VALUE:
+        at = test(v)
+        if at.any():
+            ax.plot(
+                x[at],
+                np.full(at.sum(), edge),
+                transform=ax.get_xaxis_transform(),  # x in data, y in panel
+                ls="none",
+                marker=marker,
+                ms=5,
+                clip_on=False,
+                label="_nolegend_" if label in named else label,
+                **kw,
+            )
+    return ~np.isfinite(v)
+
+
 def threshold_ratio_panel(
     ax: matplotlib.axes.Axes,
     delays_ms: np.ndarray | Sequence[float],
@@ -357,6 +409,11 @@ def threshold_ratio_panel(
     curve divided by its zero-delay threshold, with a dotted line at
     1 + margin for each input margin.
 
+    A curve whose zero-delay threshold is not a finite number above 0 has
+    no ratio: none of it is drawn, every delay gets the mark of a missing
+    value and its label says so. Elsewhere a point without a finite
+    threshold gets its mark (see _mark_missing).
+
     Args:
         ax: The panel.
         delays_ms: The delays between the EPSGs [ms]; the first is 0.
@@ -367,8 +424,16 @@ def threshold_ratio_panel(
     """
     x = np.asarray(delays_ms) * 1e3
     for curve, kw in curves:
-        th = np.asarray(curve)
-        ax.plot(x, th / th[0], **kw)
+        th = np.asarray(curve, dtype=float)
+        style = dict(kw)
+        if np.isfinite(th[0]) and th[0] > 0:
+            ratio = th / th[0]
+        else:  # inf / inf and x / 0 are no ratios
+            ratio = np.full(th.shape, np.nan)
+            if "label" in style:
+                style["label"] += " (no coincident threshold)"
+        (line,) = ax.plot(x, ratio, **style)
+        _mark_missing(ax, x, ratio, color=line.get_color())
     for m in margins:
         ax.axhline(1 + m, color="0.5", lw=0.8, ls=":")
     ax.set(
@@ -462,7 +527,9 @@ def plot_thresholds(
     Every point gets a marker, so the search's rounding reads as a
     resolution rather than as structure. A point at the ceiling (see
     ceiling_mask) is a hollow marker on the ceiling and the line breaks
-    there instead of joining it to its neighbours.
+    there instead of joining it to its neighbours. A nan, and an inf where
+    no ceiling is given, gets the mark of a missing value on the panel's
+    edge (see _mark_missing).
 
     Args:
         ax: The panel.
@@ -491,6 +558,7 @@ def plot_thresholds(
             mfc="none",
             color=line.get_color(),  # not the next colour in the cycle
         )
+    _mark_missing(ax, x, np.where(hit, 0.0, v), color=line.get_color())
     return hit
 
 

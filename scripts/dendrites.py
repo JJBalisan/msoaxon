@@ -267,7 +267,8 @@ def draw(res: dict[str, Any], args: dict[str, Any]) -> Any:
     )
     # the whole of each curve: the shared panel stops at 2.05, and these
     # go on to the search's ceiling, near 2.8
-    ratios = np.concatenate([th / th[0] for th in curves.values()])
+    with np.errstate(divide="ignore", invalid="ignore"):  # a first of 0
+        ratios = np.concatenate([th / th[0] for th in curves.values()])
     ratios = ratios[np.isfinite(ratios)]
     top = ax[1].get_ylim()[1]
     if ratios.size and ratios.max() > top:
