@@ -2722,16 +2722,21 @@ def spike_probability(
     jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
     was always at input_node, so the sign of a delay was lost). This
     holds for any two different sites. For mirror-image sites it is the
-    same cell seen in a mirror, so the results are those of 2.0.0rc1 but
-    for a trial within rounding (about 1e-10 nS) of its threshold.
+    same cell seen in a mirror, so with delays given as Python floats or
+    float64 the results are those of 2.0.0rc1 but for a trial within
+    rounding (about 1e-10 nS) of its threshold. With two different sites
+    a delay of a narrower type (float32, float16) is now read as that
+    same number in double precision; 2.0.0rc1 added it to the onset in
+    the narrow type, which rounded the onset: a float16 delay of 0.2 ms
+    at mirror-image sites has its threshold about 0.06 nS higher now.
 
     The first onset is 5 ms before jitter, and the second is 5 ms plus the
     delay. At delay 0 the two coincide before jitter, and jitter can make
     either lead (a delay of -0.0 is 0.0). A pair with a negative delay
     therefore starts earlier in the run than its mirror with a positive
     one. So exchanging the sites and negating the delay need not give the
-    same result: with one site too, the thresholds at -0.2 and +0.2 ms
-    differ by about 0.006 nS.
+    same result: with one site too, the thresholds of a Multi() at -0.2
+    and +0.2 ms differ by about 0.006 nS (a Two() has the same for both).
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:

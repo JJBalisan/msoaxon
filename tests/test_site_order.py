@@ -1,11 +1,12 @@
 """spike_probability with two input sites keeps each EPSG at its own (#443).
 
-The earlier EPSG was always at input_node, so a negative delay gave the
-positive delay's result, and jitter exchanged the sites in about half of
-the trials near delay 0. For one site that made no difference. For
-mirror-image sites it made none beyond rounding (a trial within about
-1e-10 nS of its threshold can fall the other way now). For other sites it
-did.
+The earlier EPSG was always at input_node, whatever the sign of the
+delay, and jitter exchanged the sites in about half of the trials near
+delay 0. For one site that made no difference. For mirror-image sites and
+float64 delays it made none beyond rounding (a trial within about 1e-10 nS
+of its threshold can fall the other way now). For other sites it did. A
+delay of a narrower type at two different sites is read in double
+precision now, which moves its result at mirror-image sites too.
 """
 
 import numpy as np
@@ -297,3 +298,29 @@ def test_one_site_passes_its_trials_on_untouched(monkeypatch):
         chunk(site, trials)
     assert seen[0] is trials
     assert seen[1] is trials
+
+
+def test_a_narrow_positive_delay_at_mirror_sites_is_read_in_double():
+    """float16(0.2) is 0.19995: its threshold is 52.981 nS, not 52.925.
+
+    2.0.0rc1 added the delay to the onset in float16, which rounded the
+    onset; 52.95 nS fired there. The pair as events never did.
+    """
+    mirror = {"input_node": 46, "input_node2": 51}
+    narrow = np.array([0.2], dtype=np.float16)
+    got = coincidence.spike_probability(
+        CELL, narrow, 52.95, **mirror, **NO_NOISE
+    )
+    assert got.tolist() == [0.0]  # was [1]
+    wide = coincidence.spike_probability(
+        CELL, [float(narrow[0])], 52.95, **mirror, **NO_NOISE
+    )
+    assert np.array_equal(got, wide)
+    same = coincidence.spike_probability(
+        CELL,
+        narrow,
+        52.95,
+        events=synaptic.PairSource(node=46, node2=51),
+        **NO_NOISE,
+    )
+    assert np.array_equal(got, same)
