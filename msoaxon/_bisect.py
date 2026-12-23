@@ -664,6 +664,27 @@ class FiresWithoutInputError(ValueError):
     or the cell is spontaneously active. It is a ValueError, and
     msoaxon.FiresWithoutInputError, so that a scan over many cells can
     catch this case alone.
+
+    What counts before the input, in the stretch from t = 0 to the first
+    onset:
+
+    - At the cell's node, in both models: axon - soma reaches the
+      criterion (#280).
+    - In a Multi, at any compartment (#430): at one moment the compartment
+      stands more than the criterion above its own starting voltage, and
+      its voltage less the soma's has grown by more than the criterion
+      since the start. Both are needed. A Multi that rests with its far
+      axon above its soma (one rebalanced at -80 mV: 11.8 mV, and nothing
+      moves) is not refused by this, nor one whose soma only falls. A
+      compartment that drifts up by more than the criterion without a
+      spike is: the criterion is what the search takes for a spike.
+
+    Its scope: only the stretch before the input is read. Events of zero
+    conductance do not shorten it in a Multi. An input that starts within
+    about 0.2 ms of t = 0 leaves no stretch long enough to show the spike
+    of a start (which takes about 0.3 ms to pass the criterion), so such
+    a call is not checked. Single runs and trials (step_fires,
+    spiking_trials, spike_probability) are not searches and do not check.
     """
 
 
@@ -671,7 +692,7 @@ def check_quiet_prefix(
     peak: float,
     criterion: float,
     onset: float,
-    anywhere: tuple[float, int] | None = None,
+    start_up: tuple[int, float, float, float] | None = None,
 ) -> None:
     """Raises FiresWithoutInputError if the cell fires before its input.
 
@@ -679,15 +700,17 @@ def check_quiet_prefix(
     input, and shared by every probe), so a search would answer for the
     cell as that spike left it (#280). A spike there need not reach the
     cell's node: a 45-compartment cell started away from its rest fires in
-    the far axon only. So every compartment is looked at (#430).
+    the far axon only. So every compartment is looked at (#430), by the
+    rule of _solve.start_up_spike.
 
     Args:
         peak: The largest axon - soma before the first onset [mV], at
             the cell's node.
         criterion: The spike criterion [mV].
         onset: The first onset [ms].
-        anywhere: The largest of that over every compartment, and the
-            compartment, 1-indexed; None: only the node is known.
+        start_up: _solve.start_up_spike's StartUp, if a compartment fired
+            before the input by its rule: (compartment, t, rise,
+            over_soma). None: none did, or only the node is known.
     """
     if peak >= criterion:
         raise FiresWithoutInputError(
@@ -697,15 +720,19 @@ def check_quiet_prefix(
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
         )
-    if anywhere is not None and anywhere[0] >= criterion:
+    if start_up is not None:
+        where, when, rise, over_soma = start_up
         raise FiresWithoutInputError(
             "the cell fires with no input: before the input starts, at "
-            f"t = {onset:g} ms, compartment {anywhere[1]} has already risen "
-            f"{anywhere[0]:.4g} mV above the soma (the criterion is "
-            f"{criterion:.4g} mV; at the cell's node, where a spike is "
-            f"looked for, axon - soma reached only {peak:.4g} mV), so there "
-            "is no smallest input that fires. v0 is not a resting potential "
-            "of this cell, or the cell is spontaneously active. " + REST_HINT
+            f"t = {onset:g} ms, compartment {where} has already fired. At "
+            f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
+            f"starting voltage, and its voltage less the soma's had grown "
+            f"by {over_soma:.4g} mV since the start (the criterion is "
+            f"{criterion:.4g} mV, and both are above it; at the cell's "
+            f"node, where a spike is looked for, axon - soma reached only "
+            f"{peak:.4g} mV), so there is no smallest input that fires. v0 "
+            "is not a resting potential of this cell, or the cell is "
+            "spontaneously active. " + REST_HINT
         )
 
 

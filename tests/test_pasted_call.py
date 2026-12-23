@@ -14,9 +14,10 @@ from msoaxon import Multi, Two, _bisect, coincidence, constants, multi, synaptic
 
 # axon - soma reaches 108.7 mV at 1 ms, the input is at 5 (#280)
 EARLY = Multi(v0=-63.0, node=10, model_type="active-sodium")
-# 6.9 mV before the input, in compartment 45: fires by a criterion of 6 mV
-# only. (It was Multi(v0=-55.0), 6.5 mV at its node, whose far axon fires at
-# the start: a search refuses that cell by any criterion since #430.)
+# compartment 45 rises 2.0 mV before the input, 6.4 mV more than the soma:
+# fires by a criterion of 1.5 mV only. (It was Multi(v0=-55.0), 6.5 mV at its
+# node, whose far axon fires at the start: a search refuses that cell by any
+# criterion since #430.)
 BY_6_MV = Multi(v0=-63.0)
 NAMES = {
     "coincidence": coincidence,
@@ -65,7 +66,7 @@ CALLS = {
     ),
     "threshold, criterion": (
         "coincident_threshold",
-        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=6.0),
+        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=1.5),
         False,
     ),
     "curve": (
@@ -239,9 +240,9 @@ def test_the_printed_call_runs_in_2_0_and_gives_the_same_error(name):
 def test_a_criterion_that_alone_makes_the_cell_fire_is_shown():
     """Pasted without it, the call would find a threshold."""
     message = raised(
-        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=6.0)
+        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=1.5)
     )
-    assert "criterion=6.0" in head(message)
+    assert "criterion=1.5" in head(message)
     assert "criterion" not in head(
         raised(lambda: coincidence.coincident_threshold(EARLY))
     )
@@ -308,7 +309,7 @@ def test_a_relative_criterion_names_the_height_it_measures_first():
     assert raised(lambda: eval(shown, dict(NAMES))) == message  # noqa: S307
 
 
-# 6.9 mV before the input: 1% of the spike height is less
+# 2.0 mV before the input: 1% of the spike height is less
 RELATIVE = {
     "threshold": lambda source: coincidence.coincident_threshold(
         BY_6_MV,

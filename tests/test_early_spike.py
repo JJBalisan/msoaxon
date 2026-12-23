@@ -105,17 +105,19 @@ def test_single_runs_and_trials_do_not_raise():
 
 def test_the_criterion_decides_what_counts_as_an_early_spike():
     """The default cell settles by a fraction of a mV, as any other may."""
-    # the far axon rises 6.9 mV above the soma before the input, and the
-    # cell's node 0.2 mV: every compartment counts (#430). Until then the
-    # cell here was Multi(v0=-55.0), 6.5 mV at its node, whose far axon
-    # fires a spike at the start: every search refuses it now
+    # the far axon rises 2.0 mV before the input, 6.4 mV more than the soma,
+    # and the cell's node 0.2 mV: every compartment counts, by its own rise
+    # and by its rise over the soma (#430). Until then the cell here was
+    # Multi(v0=-55.0), 6.5 mV at its node, whose far axon fires a spike at
+    # the start: every search refuses it now
     cell = models.Multi(v0=-63.0)
     assert np.isfinite(coincidence.coincident_threshold(cell, rel_tol=0.01))
+    assert np.isfinite(coincidence.coincident_threshold(cell, criterion=6.0))
     with pytest.raises(
-        _bisect.FiresWithoutInputError, match="compartment 45 .* risen 6.9"
+        _bisect.FiresWithoutInputError, match="compartment 45 .* stood 2.03"
     ):
-        coincidence.coincident_threshold(cell, criterion=6.0)
-    with pytest.raises(_bisect.FiresWithoutInputError, match="risen 112.4"):
+        coincidence.coincident_threshold(cell, criterion=1.5)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="grown by 112.4"):
         coincidence.coincident_threshold(models.Multi(v0=-55.0))
 
 

@@ -385,6 +385,15 @@ class SpikeAmplitude(NamedTuple):
     and no rebalance_rest, see msoaxon.NotAtRestWarning) has left v0 when
     the step starts: its peak is measured from the soma's voltage just
     before the step.
+
+    In a sweep over v0 the value jumps at -68 mV, where the reference
+    changes from v0 to the soma before the step: the default cell gives
+    33.766 mV at -68 mV and 33.894 mV just beside it (the soma of a cell
+    at rest settles 0.13 mV before the step). With membrane settings that
+    move the rest away from -68 mV without rebalance_rest the cell at
+    -68 mV counts as at rest though it is not, and the jump is larger:
+    2.24 mV with soma_klt_scale=2, 4.89 mV with 5. Use rebalance_rest
+    for such a sweep.
     """
 
     amplitude: float | None
@@ -458,7 +467,9 @@ def ap_amplitude(
         a Multi at -68 mV or with rebalance_rest. A Multi that starts away
         from its rest (msoaxon.NotAtRestWarning) drifts before the step,
         so there it is the peak above the soma's voltage just before the
-        step, at 5 ms (#430).
+        step, at 5 ms (#430). In a sweep over v0 it therefore jumps at
+        -68 mV (0.13 mV for the default cell; more with membrane settings
+        that move the rest, see SpikeAmplitude).
 
     Raises:
         ValueError: If amp is not finite.

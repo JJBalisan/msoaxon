@@ -351,7 +351,7 @@ def test_the_input_graphs_event_window_is_the_two_compartment_runs():
 def test_the_rust_search_is_pythons_where_the_quiet_prefix_holds_the_peak(
     monkeypatch,
 ):
-    monkeypatch.setattr(_solve, "_highest", lambda *_: None)
+    monkeypatch.setattr(_solve, "start_up_spike", lambda *_: None)
     cell = models._Resolved("multi", -58.0, 3, {})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
