@@ -1348,7 +1348,41 @@ def _event_trial(args: tuple[Any, ...]) -> bool:
     )
 
 
+def _swapped(
+    site: tuple[str, int, int | None],
+) -> tuple[str, int, int | None] | None:
+    """A pair's site with its two compartments exchanged, or None (#443).
+
+    None where both EPSGs enter one compartment: their order is then all
+    the same.
+    """
+    stim, input_node, input_node2 = site
+    if input_node2 is None or input_node2 == input_node:
+        return None
+    return stim, input_node2, input_node
+
+
 def _trial(args: tuple[Any, ...]) -> bool:
+    """One (amp, t1, t2) trial: t1 is input_node's onset, t2 input_node2's.
+
+    A run has its earlier EPSG at the first site. So where the second
+    site's EPSG comes first (a negative delay, or jitter), the sites are
+    exchanged for that trial, and each EPSG stays at its own (#443).
+    """
+    model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
+    swapped = _swapped(site)
+    if swapped is not None:
+        # as doubles, which is how the run takes them: see _trial_chunk
+        t1, t2 = float(t1), float(t2)
+        if t2 < t1:
+            site = swapped
+    return _ordered_trial(
+        (model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor)
+    )
+
+
+def _ordered_trial(args: tuple[Any, ...]) -> bool:
+    """_trial with the earlier EPSG at the site's first compartment."""
     model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
     first, second = min(t1, t2), max(t1, t2)
     return _spikes(
@@ -1366,13 +1400,59 @@ def _trial(args: tuple[Any, ...]) -> bool:
 
 
 def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """_trial over (amp, t1, t2) trials, in one Rust call."""
+    """_trial over (amp, t1, t2) trials, in one Rust call, or two.
+
+    With two sites, the trials whose second site's EPSG comes first are
+    run apart, with the sites exchanged (see _trial): a second Rust call.
+    """
     model, trials, *run = args
+    swapped = _swapped(run[3])
+    if swapped is None:
+        return _ordered_trials(model, trials, run)
+    # The onsets as Python floats, and these very trials go on to the run:
+    # Rust takes each onset as the same double and orders the pair with
+    # the same `t2 < t1`, so the two cannot disagree. A narrow NumPy onset
+    # would be compared in its own type, where 5.0 is not before
+    # 5.00000003. A plain bool per trial, so each trial is in the one
+    # group or the other
+    trials = [(amp, float(t1), float(t2)) for amp, t1, t2 in trials]
+    late = [t2 < t1 for _, t1, t2 in trials]
+    groups = (
+        ([i for i, second_first in enumerate(late) if not second_first], run),
+        (
+            [i for i, second_first in enumerate(late) if second_first],
+            [*run[:3], swapped, *run[4:]],
+        ),
+    )
+    hits: list[bool | None] = [None] * len(trials)
+    for chosen, group_run in groups:
+        if not chosen:
+            continue
+        group = [trials[i] for i in chosen]
+        try:
+            done = _ordered_trials(model, group, group_run)
+        except ValueError:
+            if group_run is not run and not groups[0][0]:
+                # no trial has run with the sites as the caller gave them:
+                # if a site is wrong, that run names the caller's argument
+                _ordered_trials(model, group[:1], run)
+            raise
+        for i, hit in zip(chosen, done, strict=True):
+            hits[i] = hit
+    if None in hits:
+        raise RuntimeError("spike_probability left a trial out")
+    return hits  # type: ignore[return-value]
+
+
+def _ordered_trials(
+    model: str, trials: list[tuple[float, float, float]], run: Sequence[Any]
+) -> list[bool]:
+    """_ordered_trial over (amp, t1, t2) trials, in one Rust call."""
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a _run stand-in
-        return [_trial((model, *trial, *run)) for trial in trials]
+        return [_ordered_trial((model, *trial, *run)) for trial in trials]
     done = search.pair_trials(run[2], trials, _dispatch.STOP_WHEN_SETTLED)
     return [spiked for spiked, _ in done]
 
@@ -1448,14 +1528,20 @@ def _probability_trials(
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     draws = []
-    for d in delays:
+    two_sites = _swapped(site) is not None
+    for given in delays:
+        # two sites: a double before the onsets are made. A float32 delay
+        # would round the second onset, and so could change the pair's
+        # order. One site keeps its arithmetic as it was
+        d = float(given) if two_sites else given
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
-    # 16 trials a task: one pair run's setup, all in Rust
+    # up to 16 trials a task, all in Rust: one pair run's setup, or two
+    # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
     done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
@@ -2630,8 +2716,28 @@ def spike_probability(
 
     This checks threshold_curve_width's shortcut. Noise per trial: the pair's
     amplitude scaled by N(1, amp_cv), and each EPSG's onset jittered by
-    N(0, jitter) ms independently. For EPSGbilateral the earlier EPSG is
-    always at input_node.
+    N(0, jitter) ms independently. With input_node2 each EPSG stays at
+    its own site: the one at input_node2 comes `delay` after the one at
+    input_node, so before it for a negative delay, and also where the
+    jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
+    was always at input_node, so the sign of a delay was lost). This
+    holds for any two different sites. For mirror-image sites it is the
+    same cell seen in a mirror, so with delays given as Python floats or
+    float64 the results are those of 2.0.0rc1 but for a trial within
+    rounding (about 1e-10 nS) of its threshold. With two different sites
+    a delay of a narrower type (float32, float16) is now read as that
+    same number in double precision; 2.0.0rc1 added it to the onset in
+    the narrow type, which rounded the onset: a float16 delay of 0.2 ms
+    at the mirror-image sites 46 and 51 of multi.with_dendrites() has
+    its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).
+
+    The first onset is 5 ms before jitter, and the second is 5 ms plus the
+    delay. At delay 0 the two coincide before jitter, and jitter can make
+    either lead (a delay of -0.0 is 0.0). A pair with a negative delay
+    therefore starts earlier in the run than its mirror with a positive
+    one. So exchanging the sites and negating the delay need not give the
+    same result: with one site too, the thresholds of a Multi() at -0.2
+    and +0.2 ms differ by about 0.006 nS (a Two() has the same for both).
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:
