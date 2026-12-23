@@ -562,12 +562,14 @@ class Stretch:
             return kept
         try:  # synaptic.first_input, without the arrays
             real = [float(e.t) for e in events if e.g != 0]
-            inert = tuple(dataclasses.replace(e, g=0.0) for e in events)
+            own = min(real) if real else float(t_end)
+            if self.until is None:  # the first such probe: the protocol
+                self.inert = tuple(
+                    dataclasses.replace(e, g=0.0) for e in events
+                )
+                self.until = own
         except (AttributeError, TypeError, ValueError):
             return True  # the run refuses such events itself
-        own = min(real) if real else float(t_end)
-        if self.until is None:
-            self.until, self.inert = own, inert
         return own
 
 

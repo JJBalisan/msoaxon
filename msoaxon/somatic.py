@@ -57,7 +57,9 @@ def _factor(criterion: coincidence.Criterion, cell: models._Resolved) -> float:
 
 
 def _run_args(
-    I: float, events: synaptic.EventsLike | None
+    I: float,
+    events: synaptic.EventsLike | None,
+    kept: tuple[Any, ...] = (),
 ) -> tuple[tuple[Any, ...], float, synaptic.SynParams | None]:
     """Returns the stimulus arguments of one run: the step, or the events.
 
@@ -65,7 +67,10 @@ def _run_args(
         (stim, start, stop), I and syn for _dispatch: the 100 ms step of
         amplitude I, or, with events, the "Events" stimulus of
         events scaled by I (events as in coincidence.coincident_threshold(),
-        with delay 0), run for T_END ms.
+        with delay 0), run for T_END ms. kept: events that the run
+        will have besides (a search's probe at zero: the protocol's, at
+        no conductance, _dispatch.Stretch), so a source that gives no
+        event at zero is no empty list there.
 
     Raises:
         ValueError: If I is not finite, or the models would refuse the
@@ -75,7 +80,7 @@ def _run_args(
     if events is None:
         return ("step", START, STOP), I, None
     syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
-    synaptic.check_events(syn.events, None, T_END)
+    synaptic.check_events((*syn.events, *kept), None, T_END)
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
@@ -147,8 +152,11 @@ def _response(
     a _dispatch.Stretch with events, whose probes all check the stretch
     of the list as given, not of the list scaled by this probe's amp.
     """
-    scale = amp
-    (stim, start, stop), amp, syn = _run_args(amp, events)
+    scale, kept = amp, ()
+    protocol = type(check_quiet) is _dispatch.Stretch
+    if protocol and amp == 0 and models._kind(cell) == "multi":
+        kept = check_quiet.inert  # response() adds them to this run
+    (stim, start, stop), amp, syn = _run_args(amp, events, kept)
     if type(check_quiet) is _dispatch.Stretch:
         check_quiet = syn is None or check_quiet.of(syn.events, scale, T_END)
     return _dispatch.response(

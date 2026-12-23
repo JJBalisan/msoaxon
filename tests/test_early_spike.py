@@ -456,6 +456,43 @@ def test_the_probe_at_zero_keeps_every_onset_of_the_protocol():
             somatic.rheobase_current(TWO_ONSETS, events=at_delay, guess=50.0)
 
 
+def _nothing_at_zero(delay, g):
+    if not g:
+        return ()
+    return (synaptic.Event(5.0, 1, g), synaptic.Event(5.0 + delay, 1, g))
+
+
+def _silent_at_zero(delay, g):
+    return (synaptic.Event(5.0, 1, g), synaptic.Event(5.0 + delay, 1, g))
+
+
+def test_a_source_that_gives_no_event_at_zero_is_searched_by_both():
+    # seventh review of #468: the event rheobase checked the empty list of
+    # the probe at zero before the protocol's events were back in it
+    cell = models.Multi()
+    for search, value in (
+        (coincidence.coincident_threshold, 48.005992),
+        (somatic.rheobase_current, 48.005980),
+    ):
+        want = search(cell, events=_silent_at_zero, guess=150.0)
+        assert want == pytest.approx(value, abs=2e-6)
+        assert search(cell, events=_nothing_at_zero, guess=150.0) == want
+
+
+def test_an_empty_list_with_no_protocol_is_refused_as_before():
+    def never(delay, g):  # noqa: ARG001
+        return ()
+
+    for search in (coincidence.coincident_threshold, somatic.rheobase_current):
+        with pytest.raises(ValueError, match="at least one Event"):
+            search(models.Multi(), events=never, guess=150.0)
+    with pytest.raises(ValueError, match="at least one Event"):
+        somatic.step_response(models.Multi(), 0.0, events=_nothing_at_zero)
+    for search in (coincidence.coincident_threshold, somatic.rheobase_current):
+        with pytest.raises(ValueError, match="at least one Event"):
+            search(models.Two(), events=_nothing_at_zero, guess=150.0)
+
+
 def test_the_probe_at_zero_has_the_protocols_events_at_no_conductance():
     _, exact, compact, _ = _sources(0.04, 2.0)
     stretch = _dispatch.Stretch()
