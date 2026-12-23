@@ -86,7 +86,7 @@ shows which.
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
 | `"two"` | `Two()` |
-| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0, goes back to about −68 mV within 5 ms, and from about −62 mV up fires a spike in its far axon at the start, in 1.x too. With `klt_to_leak` it leaves v0 for another voltage, which the warning does not name: with `"chord"` from −60 mV the soma is at −81.7 mV at 5 ms. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
+| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
@@ -214,9 +214,9 @@ Four more, in the coincidence searches and the cells:
 
 | 1.x | 2.0 |
 |---|---|
-| a search or a spike test on a 45-compartment cell with `node=1`, as `coincidence.threshold("multi", 0.0, node=1)`: `inf`, since the spike test compared the soma with itself | `coincidence.coincident_threshold(Multi(node=1), 0.0)` is a `ValueError` that says so. Give a `node` from 2 up. `msoaxon.run` and the measures that test no spike still take `Multi(node=1)` |
+| a search or a spike test on a 45-compartment cell with `node=1`, as `coincidence.threshold("multi", 0.0, node=1)`: the ordinary pair threshold and the rheobase were `inf`, since the spike test compared the soma with itself | `coincidence.coincident_threshold(Multi(node=1), 0.0)` is a `ValueError` that says so. Give a `node` from 2 up. `msoaxon.run` and the measures that test no spike still take `Multi(node=1)` |
 | `multi.membrane(-60.0, rebalance_rest="False")`: any value that Python takes as true rebalanced the cell, this text too | a `ValueError`: `rebalance_rest` must be `True` or `False`. It is raised when the membrane is built: by `multi.membrane`, or by the first run or search of `Multi(membrane={"rebalance_rest": "False"})` |
-| `coincidence.threshold("two", -6.0)`, a plain pair with a delay below −5 ms: 95.515 nS, with the second EPSG starting before the run | `coincidence.coincident_threshold(Two(), -6.0)` is a `ValueError`; a delay of exactly −5 ms is taken. The same in `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`. The threshold searches with `events=synaptic.PairSource()` refused such an onset already; the event trials of `spike_probability` still move it to 0 ms |
+| `coincidence.threshold("two", -6.0)`, a plain pair with a delay below −5 ms: 95.5 nS, with the second EPSG starting before the run | `coincidence.coincident_threshold(Two(), -6.0)` is a `ValueError`; a delay of exactly −5 ms is taken. The same in `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`. The threshold searches with `events=synaptic.PairSource()` refused such an onset already; the event trials of `spike_probability` still move it to 0 ms |
 | `coincidence.best_delay("two", span=5.5)`, which searches such delays | `coincidence.lowest_threshold(Two(), span=5.5)` is a `ValueError`: without `events` the `span` is 5 ms at most |
 
 ## Names that are gone
@@ -251,7 +251,7 @@ new files can use `meta.get("mode")`.
 | `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
 | `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
 | `multi.mso_axon(..., mem=m)` with a membrane built by `multi.membrane` | the same, and `msoaxon.run(Multi(v0), ..., mem=m)`: of the functions that take a cell, `msoaxon.run` alone still takes `mem=`, for a `Multi`. `NotAtRestWarning` goes by that membrane |
-| a `"sine"`, `"ramp"` or `"ramp2"` in the 45-compartment model at an `input_node` other than 1, as `_dispatch.run_model("multi", "sine", ..., input_node=3)` | the same result, and a `msoaxon.StimulusWarning` that says what enters: the amplitude times that compartment's area over the soma's (1/422 at compartment 3 of the default morphology, 1/4220 at a node of Ranvier), with the number to multiply by. For `"Synaptic"` and `"SynapticPair"` the same factor applies to the conductance set by `SynParams.gE`, and a `"step"` enters the soma whatever `input_node` is. EPSGs, `Events` and the two-compartment model do not warn about the site |
+| a `"sine"`, `"ramp"` or `"ramp2"` in the 45-compartment model at an `input_node` other than 1, as `_dispatch.run_model("multi", "sine", ..., input_node=3)` | the same result, and, when that compartment's area differs from the soma's, a `msoaxon.StimulusWarning` that says what enters: the amplitude times that compartment's area over the soma's (1/422 at compartment 3 of the default morphology, 1/4220 at a node of Ranvier), with the number to multiply by. For `"Synaptic"` and `"SynapticPair"`, `amp` is required but ignored, and the same factor applies to the conductance set by `SynParams.gE`. A `"step"` enters the soma whatever `input_node` is, and always warns there. EPSGs, `Events` and the two-compartment model do not warn about the site |
 | `two.get_params(v0, 1, ...)`, node 0 or −1: the coupling of node 45, 44 or 43, with the soma's area for node 1; `two.get_params(v0, 3, 1, "active-ful")`: no channels at all | a `ValueError`, as `two_cpt` gives: `node` must be 2..45, `input_node` 1..45 and `model_type` one of the model types. Valid calls give the same parameters, to the bit |
 
 ## Events and input sites
@@ -260,8 +260,9 @@ The coincidence functions that took `stim=` (`coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window`, `axon_spike_height`,
 `spike_criterion` and `spike_probability`) take none now: the input sites say
 which pair runs. `input_node=` and `input_node2=` stay, for calls without
-`events=`. No function took `source=`. The results are the same, to the last
-digit.
+`events=`. No function took `source=`. This change of keywords alone gives the
+same results, to the last digit. `spike_probability` with two different sites
+has changed for another reason (see "Numbers that change").
 
 | 1.x | 2.0 |
 |---|---|
@@ -429,22 +430,32 @@ number:
 - The `lowest_threshold` rows: with a `span` above the default 0.5 ms the
   search of a plain pair could miss the dip near delay 0 and end on a side dip
   or on the flat part of the curve. It now checks a grid of delays at most
-  0.05 ms apart, and keeps the threshold at delay 0 if that is lower. The
-  default call gives the same value as before, with 21 more runs. A search
-  with inhibition or a pre-pulse and a `span` above 0.5 ms is checked at more
-  delays, and can find a lower minimum. A dip narrower than the grid can still
-  be missed. The 1.14.0 numbers of these two rows and of the next two are from
-  its exact mode.
+  0.05 ms apart, and keeps the threshold at delay 0 if that is lower. For
+  `Two()` and `Multi()` the default call gives the same result as before this
+  correction, to the bit, with 21 more runs. Other cells can give a lower
+  threshold even at the default span: `Multi(node=2)` gives 53.18964 nS,
+  where 2.0's code before the correction gave 53.18978 nS. This also changes
+  `coincidence_window` and `coincidence_window_edges` where they take their
+  reference threshold from a `PairSource` without inhibition or a pre-pulse
+  (`coincidence_window(Multi(node=2), 0.03, events=synaptic.PairSource())`:
+  0.191271 ms, was 0.191279 ms). A search with
+  inhibition or a pre-pulse is as before at the default span; with a `span`
+  above 0.5 ms it is checked at more delays, and can find a lower minimum. A
+  dip narrower than the grid can still be missed. The 1.14.0 numbers of these
+  two rows and of the next two are from its exact mode.
 - The `spike_probability` rows: with two different sites and without `events`,
   `dt_inh` or `inh`, 1.x always put the earlier EPSG at `input_node`, so a
   negative delay put the EPSGs at the wrong sites, and near delay 0 the jitter
   exchanged the sites in about half of the trials. Each EPSG now stays at its
-  own site, as with `events=synaptic.PairSource(node=..., node2=...)`. With
-  delays given as Python floats or float64, mirror-image sites change only
-  within about 1e-10 nS of a threshold. A float32 or float16 delay at two
-  different sites is now computed in double precision, which can change
-  results at positive delays too, also at mirror-image sites (the last row).
-  Calls with one site give the same results.
+  own site, as with `events=synaptic.PairSource(node=..., node2=...)`. The
+  site-order fix alone leaves one-site and event calls unchanged. In
+  native-mode comparisons before and after it, mirror-image sites with Python
+  float or float64 delays differed only within rounding, about 1e-10 nS in
+  the cases measured. A float32 or float16 delay at two different sites is
+  now computed in double precision, which can change results at positive
+  delays too, also at mirror-image sites (the last row). Changing from 1.x's
+  exact mode can move a threshold further, as for any call (see the mode
+  rows).
 - The `synaptic` row: the noise table of `Synaptic` and `SynapticPair` keeps
   the grid points up to `t_end`, as MATLAB's `0:dt:t_end` does; 1.x rounded an
   end between two points to the nearer one, up to 5 µs after `t_end`. Ends on
