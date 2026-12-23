@@ -179,6 +179,14 @@ is -68.12 mV instead of -66.83 mV.
   default 0.5 ms** returns the minimum, not a side dip of the curve:
   `lowest_threshold(Two(), span=3.0)` gives 47.76 nS near delay 0, not 84.1 nS
   at 2.35 ms. The default call gives the same value, to the bit (#442).
+- **`coincidence.spike_probability` with `input_node2` at another site than
+  `input_node`**, and without `events`, `dt_inh` or `inh`, keeps each EPSG at
+  its own site; the earlier EPSG was always at `input_node`. Any such call can
+  change, at negative delays and at delays within the jitter of 0: for
+  `Multi(morph=multi.with_dendrites())` with sites 50 and 51 at 65 nS and no
+  noise, delays of -0.2 and +0.2 ms give 0 and 1, where both gave 1. With
+  mirror-image sites only a trial within rounding of its threshold can change.
+  Calls with one site are the same to the bit (#443).
 - **`morph.jac * other`** multiplies entry by entry: `Morphology.jac` is a
   `scipy.sparse.csc_array` now. Write `morph.jac @ other` for the matrix
   product (#445).
@@ -455,6 +463,31 @@ tables; the nightly check accepts either set as a whole (#318).
     the function that was called. A part that has no short form is shown in
     angle brackets, to replace: `events=<a PairSource>`, and `<a float32>` for
     a NumPy number narrower than a double.
+- `coincidence.spike_probability` with `input_node2` at another site than
+  `input_node`, and without `dt_inh`, `inh` or `events`, always put the earlier
+  EPSG at `input_node`. So a negative delay gave the result of the positive
+  one, and near delay 0 the jitter exchanged the two sites in about half of
+  the trials. Each EPSG now stays at its own site, as with
+  `events=synaptic.PairSource(node=..., node2=...)`: for
+  `Multi(morph=multi.with_dendrites())` with sites 50 and 51 at 65 nS and no
+  noise, delays of -0.2 and +0.2 ms give 0 and 1 (the thresholds there are
+  72.7 and 57.9 nS), where both gave 1. Every call with two different sites
+  and without `events`, `dt_inh` or `inh` is computed this way, so any of them
+  can change:
+  - Sites that are not mirror images of each other: results change at negative
+    delays and at delays within the jitter of 0.
+  - Mirror-image sites, such as the two dendrites' matching compartments: it
+    is the same cell seen in a mirror, so the results are equal, except for a
+    trial within rounding (about 1e-10 nS) of its threshold, which can fall
+    the other way. With delay -0.2 ms, one trial and no noise, sites 46 and 51
+    at 52.98955833560825 nS gave 1 and now give 0.
+  - A float32 or float16 delay with two different sites is read in double
+    precision. Before, the second onset was rounded to the delay's type, so a
+    trial near its threshold can change.
+
+  Calls with one site, with `input_node2` equal to `input_node`, or with
+  `events`, `dt_inh` or `inh` are the same to the bit. No published number
+  uses a call with two different sites (#443).
 - msoaxon no longer uses scipy's sparse matrix classes, which scipy 2.0
   deprecates: with scipy 2.0.0rc1, `python -W error -c "import msoaxon"`
   failed. The Jacobian patterns (`Morphology.jac`, `multi.jac_sparsity`) are
@@ -522,11 +555,6 @@ tables; the nightly check accepts either set as a whole (#318).
   docstrings say what enters, but the default stays: an option for the whole
   current is planned for 2.1. EPSGs and events are right, and no analysis
   function uses a current away from the soma (#441).
-- `coincidence.spike_probability` with `input_node2` at a site that is not the
-  mirror image of `input_node`, and without `dt_inh` or `inh`, ignores the
-  sign of a delay: the earlier EPSG is always at `input_node`.
-  `events=synaptic.PairSource(node=..., node2=...)` keeps each EPSG at its own
-  site (#443).
 - `initiation.initiation_fractions` looks back 0.6 ms from the last node's
   spike. On an axon that conducts more slowly (for example
   `multi.with_axon(internode_length=150)`) it can name a later compartment
