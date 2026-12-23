@@ -33,3 +33,5 @@ The Synaptic run on MATLAB's saved noise trace. MATLAB's tight run is at 1e-11 t
 | two compartments, TwoCpt.m's gKHT and TwoCptODE.m's resting KHT | from MATLAB's tight run | 5.037e-06 | 5.522e-07 | 1.106e-06 |
 | two compartments, TwoCpt.m's gKHT and TwoCptODE.m's resting KHT | from msoaxon at 1e-13 | 6.142e-06 | 5.539e-07 | 0 |
 
+This machine against the run's: msoaxon's runs at 1e-11 made here differ from msoaxon's own runs in the run's files, made on its machine, by 2.809e-06 mV (45 compartments) and 6.907e-07 mV (two compartments, TwoCpt.m's gKHT).
+

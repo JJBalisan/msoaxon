@@ -3,7 +3,8 @@
     uv run scripts/compare_matlab/residuals.py RESULTS_DIR OUT.md [RUN_ID]
 
 Reads MATLAB's tight runs from a run's files (matlab_results.json and
-matlab_accuracy.json) and runs msoaxon again beside them. It needs no MATLAB.
+matlab_accuracy.json; python_results.json for msoaxon's own runs on the
+run's machine) and runs msoaxon again beside them. It needs no MATLAB.
 Two questions that report.py's page leaves open are answered:
 
 1. The two-compartment model with TwoCpt.m's gKHT still differs from MATLAB
@@ -113,8 +114,12 @@ def rest_and_inputs(mr: dict, ma: dict) -> str:
     )
 
 
-def synaptic_runs(mr: dict, ma: dict) -> str:
-    """Returns the table of the Synaptic runs at tighter tolerances."""
+def synaptic_runs(mr: dict, ma: dict, pr: dict) -> str:
+    """Returns the table of the Synaptic runs at tighter tolerances.
+
+    And how far this machine's runs at the tight tolerance are from the
+    run's own (python_results.json), which were made on its machine.
+    """
     saved = mr["synaptic"]
     tt = np.asarray(saved["noise_t"], float)
     gg = np.asarray(saved["noise_g"], float)
@@ -128,7 +133,7 @@ def synaptic_runs(mr: dict, ma: dict) -> str:
         ("two compartments, TwoCpt.m's gKHT and TwoCptODE.m's resting KHT",
          "two", matlab_way, lambda tol: compat(node, g, tol)),
     )  # fmt: skip
-    rows = []
+    rows, there = [], []
     for label, model, fn, make in kinds:
         ref = ma["tight_synaptic"][model]
         runs = [
@@ -136,6 +141,10 @@ def synaptic_runs(mr: dict, ma: dict) -> str:
             for tol in FINER
         ]
         gaps = [report.max_diff(ref, r, report.REST_KNOTS) for r in runs]
+        if fn is SHIPPED:  # the run has these two, at the same tolerance
+            key = "multi" if model == "multi" else "two_compat"
+            theirs = pr["tight"]["synaptic"][key]
+            there.append(report.max_diff(theirs, runs[0], report.REST_KNOTS))
         own = [report.max_diff(runs[-1], r, report.REST_KNOTS) for r in runs]
         rows.append([label, "from MATLAB's tight run", *report.fmt(*gaps)])
         rows.append(
@@ -148,7 +157,12 @@ def synaptic_runs(mr: dict, ma: dict) -> str:
         f"is at {TIGHT:g} throughout (the artifact has no tighter one); "
         "msoaxon runs at that tolerance and at two tighter ones. The second "
         "row of each model is msoaxon's own change from its tightest run: "
-        "its solver's error at that tolerance.\n\n" + report.table(head, rows)
+        "its solver's error at that tolerance.\n\n"
+        + report.table(head, rows)
+        + f"This machine against the run's: msoaxon's runs at {TIGHT:g} made "
+        "here differ from msoaxon's own runs in the run's files, made on "
+        f"its machine, by {there[0]:.4g} mV (45 compartments) and "
+        f"{there[1]:.4g} mV (two compartments, TwoCpt.m's gKHT).\n\n"
     )
 
 
@@ -158,6 +172,7 @@ def main() -> None:
     run = sys.argv[3] if len(sys.argv) > 3 else ""
     mr = json.loads((src / "matlab_results.json").read_text())
     ma = json.loads((src / "matlab_accuracy.json").read_text())
+    pr = json.loads((src / "python_results.json").read_text())
     if ma["tight_tol"] != TIGHT:
         raise SystemExit("the run's tight tolerance is not cases.json's")
     title = f": run {run}" if run else ""
@@ -175,7 +190,7 @@ def main() -> None:
         "## The two-compartment model with TwoCpt.m's gKHT\n\n"
         + rest_and_inputs(mr, ma)
         + "## Synaptic at tighter tolerances\n\n"
-        + synaptic_runs(mr, ma)
+        + synaptic_runs(mr, ma, pr)
     )
     out.write_text(page, encoding="utf-8", newline="\n")
     print(f"written: {out}")

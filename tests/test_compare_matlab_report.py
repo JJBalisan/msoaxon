@@ -1003,6 +1003,18 @@ def test_every_round_of_the_job_gives_the_same_thresholds(tmp_path, name):
     assert "the results differ by round" in gaps_of(text)
 
 
+def test_the_thresholds_with_twocpt_s_gkht_are_those_of_every_round(tmp_path):
+    # old code: complete, "0 of 100" from round 1, with round 2 another value
+    content = files()
+    content["python_job_r2.json"]["two_compat"][56] += 1
+    text, complete = page(tmp_path, content)
+    assert not complete
+    gap = "python_job_r1.json and python_job_r2.json: the results differ"
+    assert gap in gaps_of(text)
+    title = "A larger job, one core and all cores"
+    assert body_of(text, title).startswith("Not shown: ")
+
+
 def test_processors_that_change_between_rounds_are_a_gap(tmp_path):
     content = files()
     content["python_job_r3.json"]["cores"] = 2
@@ -1019,6 +1031,7 @@ def test_the_speed_section_says_the_work_is_not_the_same(tmp_path):
     assert note < body.index("| one run |") < body.index("| sweep |")
     assert "stops a trial at its first spike" in body
     assert "does not integrate it again" in body
+    assert "keeps nothing for a step or a Synaptic input" in body
     rows = [r for r in body.splitlines() if r.startswith("| sweep of")]
     assert len(rows) == 6
     assert all("MATLAB serial, msoaxon on" in r for r in rows[:4])

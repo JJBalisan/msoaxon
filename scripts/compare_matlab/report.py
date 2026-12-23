@@ -76,11 +76,15 @@ WORK = (
     "scans the saved trace for a spike (BinarySearch.m); msoaxon stops a "
     "trial at its first spike. Equal numbers of model runs per threshold "
     "(below) are therefore not equal amounts of integration. (2) msoaxon "
-    "keeps the stretch before the input starts, which is the same for every "
-    "run of one cell, and does not integrate it again: in the trials of a "
-    "search, and in the repeats of a single run, which follow a warm-up "
-    "run of the same cell. MATLAB integrates it every time. How much of "
-    "each ratio comes from these two was not measured.\n\n"
+    "keeps the stretch before the input starts, which is the same for "
+    "every run of one cell with the same settings, and does not integrate "
+    "it again; MATLAB integrates it every time. That holds for the trials "
+    "of a search with an EPSG pair, and for the timed repeats of a single "
+    "run after the first of them (a round's time is the median of its "
+    "repeats). It does not hold everywhere: the two-compartment model "
+    "keeps nothing for a step or a Synaptic input, and so not for the "
+    "rheobase search either. How much of each ratio comes from these two "
+    "was not measured.\n\n"
 )
 NOTES = (
     "- **End times:** BinarySearch.m's own inner runs cannot be checked for "
@@ -537,8 +541,10 @@ def job_settings(name: str, x: dict) -> tuple[list, list]:
     if name.startswith("matlab"):
         keys = ("default_threads", "processors")
         threads = [x["one"]["threads"], x["all"]["threads"]]
-        return [*(x[k] for k in keys), *threads], [x["one"]]
-    return [x["cores"]], [x["halving"]["one"], x["search"]["one"]]
+        return [*(x[k] for k in keys), *threads], [x["one"][k] for k in BOTH]
+    runs = [x[s]["one"][k] for s in ("halving", "search") for k in BOTH]
+    # two_compat is not timed and is run once a round
+    return [x["cores"]], [*runs, x["two_compat"]]
 
 
 def job_mismatch(data: dict, cj: dict) -> list[tuple[list[str], str]]:
@@ -572,11 +578,7 @@ def job_mismatch(data: dict, cj: dict) -> list[tuple[list[str], str]]:
             out.append(
                 ([name1, name], "the threads or processors differ by round")
             )
-        if any(
-            a[k] != b[k]
-            for a, b in zip(results, results1, strict=True)
-            for k in BOTH
-        ):
+        if results != results1:
             out.append(([name1, name], "the results differ by round"))
         if x["points"] != cj["sweep_job"]:
             out.append(([name], f"not cases.json's {cj['sweep_job']} delays"))
