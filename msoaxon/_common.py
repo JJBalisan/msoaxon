@@ -125,17 +125,18 @@ def check_v0(v0: float, where: str = "") -> None:
     low, high = V0_RANGE
     if type(v0) is float and low <= v0 <= high:  # nearly every call
         return
-    of = f" (v0 of {where}())" if where else ""
     try:
         _checks.check_number(v0=v0)
         _checks.check_finite(v0=v0)
     except (ValueError, TypeError) as error:
-        if not of or str(error).endswith(of):
-            raise
-        raise type(error)(f"{error}{of}") from None
+        text = getattr(error, "msoaxon_fault", (str(error),))[0]
+        raise _checks.fault(type(error), text, "v0", where) from None
     if not low <= v0 <= high:
-        raise ValueError(
-            f"v0 must be from {low:g} to {high:g} mV, got {v0!r}{of}"
+        raise _checks.fault(
+            ValueError,
+            f"v0 must be from {low:g} to {high:g} mV, got {v0!r}",
+            "v0",
+            where,
         )
 
 
@@ -261,10 +262,13 @@ def check_stimulus(
     if stop_on_spike is not None:
         _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
         if stop_on_spike < 0:
-            raise ValueError(
+            raise _checks.fault(
+                ValueError,
                 f"stop_on_spike must be >= 0, got {stop_on_spike!r}: it is "
                 "how far the compared compartment must rise above the soma "
-                "[mV] to end the run"
+                "[mV] to end the run",
+                "stop_on_spike",
+                where,
             )
     if stim_type != "Events":
         _checks.check_finite(start=start)
@@ -273,6 +277,8 @@ def check_stimulus(
         _checks.check_finite(stop=stop)
     if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
         check_span(start, stop)
+    if isinstance(syn, synaptic.SynParams):
+        syn.refuse_bools()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
         synaptic.check_epsg_tau(syn.epsg_tau)  # it may have been set since
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()

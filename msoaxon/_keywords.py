@@ -195,7 +195,14 @@ def checked(fn: F) -> F:
         except TypeError as error:
             better = explain(error, fn)
             if better is None:
+                _checks.name_caller(error, numbers)
                 raise
             raise better from None
+        except ValueError as error:
+            # an error about an argument names this function, the one the
+            # caller used, and not the one inside that found it (#431)
+            _checks.name_caller(error, numbers)
+            raise
 
+    wrapper.msoaxon_numbers = numbers  # type: ignore[attr-defined]
     return wrapper  # type: ignore[return-value]

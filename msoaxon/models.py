@@ -98,10 +98,14 @@ def _frozen(
     knobs: Mapping[str, Any] | Iterable[tuple[str, Any]] | None,
     allowed: frozenset[str],
     what: str,
+    numeric: frozenset[str] = frozenset(),
+    cell: str = "",
 ) -> tuple[tuple[str, Any], ...] | None:
     """Returns knobs as sorted (name, value) pairs, checked against allowed.
 
-    Each value is the cell's own (_kept).
+    Each value is the cell's own (_kept). True or False for one of the
+    `numeric` names is refused here, as an argument of `cell`, and not at
+    the first run, in the builder's name (#431).
     """
     if knobs is None:
         return None
@@ -113,6 +117,13 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
+    for k, v in pairs:
+        if k in numeric:
+            try:
+                _checks.refuse_bool(k, v, cell)
+            except TypeError as error:
+                _checks.settle(error)
+                raise
     return tuple((k, _kept(k, v)) for k, v in pairs)
 
 
@@ -124,6 +135,11 @@ _MEMBRANE_KW = _keyword_names(multi.membrane, {"v0", "morph"})
 _PARAMS_KW = _keyword_names(
     two.get_params, {"v0", "node", "input_node", "model_type"}
 )
+
+
+# the builders' numbers: a flag among the keywords stays a bool
+_MEMBRANE_NUMBERS = _checks.numeric_arguments(multi.membrane).numeric
+_PARAMS_NUMBERS = _checks.numeric_arguments(two.get_params).numeric
 
 
 _V0_LOW, _V0_HIGH = _common.V0_RANGE
@@ -187,7 +203,13 @@ class Multi:
                 "multi.with_dendrites() or multi.with_axon(); None is "
                 f"multi.LUMPED. Got {self.morph!r}"
             )
-        mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
+        mem = _frozen(
+            self.membrane,
+            _MEMBRANE_KW,
+            "multi.membrane",
+            _MEMBRANE_NUMBERS,
+            "Multi",
+        )
         object.__setattr__(self, "membrane", mem)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
@@ -240,7 +262,9 @@ class Two:
         )
         if not usual:
             _checks.refuse_bool_fields(self)
-        params = _frozen(self.params, _PARAMS_KW, "two.get_params")
+        params = _frozen(
+            self.params, _PARAMS_KW, "two.get_params", _PARAMS_NUMBERS, "Two"
+        )
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))

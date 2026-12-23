@@ -169,6 +169,7 @@ def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
+@_checks.numbers_first
 def impedance_times(
     f: float, *, settle: float = SETTLE, cycles: int = CYCLES
 ) -> np.ndarray:
@@ -407,6 +408,7 @@ def _train(rate: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
     )
 
 
+@_checks.numbers_first
 def epsg_train_events(
     rate: float, *, dur: float = DUR, input_node: int = 1
 ) -> tuple[synaptic.Event, ...]:

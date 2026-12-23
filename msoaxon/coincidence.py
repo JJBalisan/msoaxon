@@ -883,10 +883,12 @@ def _check_margin(margin: float, rel_tol: float) -> None:
     Only where the threshold is searched for: a given one has no rel_tol.
     """
     if margin < rel_tol:
-        raise ValueError(
+        raise _checks.fault(
+            ValueError,
             f"margin must be at least rel_tol, got margin={margin!r} with "
             f"rel_tol={rel_tol!r}: the threshold that the margin is above is "
-            "found to within rel_tol only. Lower rel_tol or raise the margin"
+            "found to within rel_tol only. Lower rel_tol or raise the margin",
+            "margin",
         )
 
 
@@ -1974,7 +1976,10 @@ def _prepulse_thresholds(
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("pre_dts", pre_dts)
     _checks.check_finite(g_pre=g_pre, delay=delay)
-    _checks.check_not_negative(g_pre=g_pre)  # as fibre_events' g (#431)
+    if not g_pre >= 0:  # as fibre_events' g (#431)
+        raise _checks.fault(
+            ValueError, f"g_pre must be >= 0, got {g_pre!r}", "g_pre"
+        )
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
         for dt in pre_dts
@@ -2193,6 +2198,7 @@ def coincident_threshold_curve(
     )
 
 
+@_checks.numbers_first
 def threshold_curve_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,

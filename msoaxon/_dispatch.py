@@ -359,10 +359,14 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
         )
 
 
+_RUN_NAMES = ("start", "stop", "amp", "t_end", "input_node", "input_node2")
+# run's numbers; it takes further keywords, which it hands to the model
 _RUN_NUMBERS = _checks.Numbers(
     "msoaxon.run",
-    ("start", "stop", "amp", "t_end", "input_node", "input_node2"),
-    frozenset(("start", "stop", "amp", "t_end", "input_node", "input_node2")),
+    _RUN_NAMES,
+    frozenset(_RUN_NAMES),
+    frozenset(("cell", "stim", "syn", *_RUN_NAMES)),
+    open=True,
 )
 
 
@@ -476,18 +480,23 @@ def run(
         (start, stop, amp, t_end, input_node, input_node2),
         _checks.NO_KEYWORDS,
     )
-    return _run(
-        cell,
-        stim,
-        start,
-        stop,
-        amp,
-        t_end,
-        input_node=input_node,
-        syn=syn,
-        input_node2=input_node2,
-        **kw,
-    )
+    try:
+        return _run(
+            cell,
+            stim,
+            start,
+            stop,
+            amp,
+            t_end,
+            input_node=input_node,
+            syn=syn,
+            input_node2=input_node2,
+            **kw,
+        )
+    except (TypeError, ValueError) as error:
+        # "(max_step of msoaxon.run())", not "of two_cpt()"
+        _checks.name_caller(error, _RUN_NUMBERS)
+        raise
 
 
 # True: spikes() stops runs once the input is over and the run has settled (A1

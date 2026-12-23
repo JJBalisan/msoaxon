@@ -59,8 +59,9 @@ def soma_voltage(
     # test gives t0=False (tests/test_wrong_input_numbers.py)
     if t0 is False:
         t0 = 0
-    for name, value in (("v0", v0), ("t0", t0), ("t1", t1), ("dt", dt)):
-        _checks.refuse_bool(name, value, "soma_voltage")
+    _checks.refuse_bools(
+        _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
+    )
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     _bisect.check_positive("dt", dt)
     if t1 < t0:
@@ -84,6 +85,10 @@ def soma_voltage(
             f"has {t[0]!r} to {t[-1]!r} ms"
         )
     return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
+
+
+# soma_voltage's numbers: it checks them itself, after its one exception
+_SOMA_VOLTAGE = _checks.numeric_arguments(soma_voltage)
 
 
 # The smallest response [mV] that passive_response divides by its step: the
@@ -171,12 +176,26 @@ def passive_response(
     _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
-    if isinstance(amp, float) and not math.isfinite(amp):
+    try:  # a float of any kind, or a 0-d array of one
+        finite = math.isfinite(_checks.scalar(amp))
+    except (TypeError, ValueError):
+        finite = True  # no number: the model says so
+    if not finite:
         # the model's words, which call it I, and then whose it is
-        raise ValueError(
-            f"I must be finite, got {amp!r} (amp of passive_response())"
+        raise _checks.fault(
+            ValueError,
+            f"I must be finite, got {amp!r}",
+            "amp",
+            "passive_response",
         )
-    n_grid = _checks.count("n_grid", n_grid, MIN_GRID)
+    n_grid = _checks.count("n_grid", n_grid)
+    if n_grid < MIN_GRID:
+        raise _checks.fault(
+            ValueError,
+            f"n_grid must be >= {MIN_GRID}, got {n_grid!r}",
+            "n_grid",
+            "passive_response",
+        )
     start = 5
 
     def soma(current: float) -> np.ndarray:
@@ -210,6 +229,7 @@ class Tuning(NamedTuple):
     hi: float
 
 
+@_checks.numbers_first
 def tuning_summary(
     x: np.ndarray | list[float], p: np.ndarray | list[float]
 ) -> Tuning:

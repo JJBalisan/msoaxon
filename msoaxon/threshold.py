@@ -27,6 +27,7 @@ MODEL_TYPE = "active-full"
 INPUT_NODE = 1
 
 
+@_checks.numbers_first
 def sweep_setting(
     stim_type: str, i: int, epsg_pair_dt: float = 1 / 25
 ) -> tuple[float, synaptic.SynParams, float | None]:
@@ -67,6 +68,7 @@ def sweep_setting(
     )
 
 
+@_checks.numbers_first
 def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     """Returns what sweep point i varies, for plotting.
 
@@ -177,6 +179,7 @@ def _point(
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
 
 
+@_checks.numbers_first
 def halving_threshold(
     stim_type: str,
     n_points: int,

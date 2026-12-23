@@ -7,6 +7,7 @@ morphology are refused. Four errors name what the caller gave. The default
 calls run as before.
 """
 
+import collections
 import dataclasses
 import enum
 import inspect
@@ -32,6 +33,7 @@ from msoaxon import (
     multi,
     resonance,
     somatic,
+    spiking,
     synaptic,
     threshold,
     two,
@@ -134,10 +136,13 @@ def test_a_stop_just_above_0_stops_after_the_step_in_both_models(cell):
 def test_a_negative_pre_pulse_is_refused_as_a_negative_fibre_is(cell, no_run):
     with pytest.raises(ValueError) as e:
         coincidence.prepulse_coincident_thresholds(cell, g_pre=-37.0)
-    assert str(e.value) == "g_pre must be >= 0, got -37.0"
+    assert str(e.value) == (
+        "g_pre must be >= 0, got -37.0 "
+        "(g_pre of prepulse_coincident_thresholds())"
+    )
     with pytest.raises(ValueError) as fibre:
         synaptic.fibre_events(2, np.random.default_rng(0), g=-37.0)
-    assert str(fibre.value) == str(e.value).replace("g_pre", "g")
+    assert str(fibre.value) == "g must be >= 0, got -37.0"
 
 
 @pytest.mark.parametrize("g_pre", [0.0, 37.0])
@@ -190,42 +195,94 @@ BASE = {
     "spikes": [],
     "fraction": 0.5,
     "events": synaptic.PairSource(),
+    "n": 2,
+    "rng": 1,
+    "delay": 0.1,
+    "source": synaptic.PairSource(),
+    "model": "two",
+    "soma": [0.0, 1.0],
+    "axon": [0.0, 1.0],
+    "i": 1,
+    "t_syn": T,
+    "g_syn": T,
+    "v": np.zeros(1),
+    "ev": synaptic.event_arrays((Event(5.0),)),
+    "scale": 1.0,
+    "mem": multi.membrane(-68.0),
+    "morph": multi.LUMPED,
+    "epsg_tau": (0.1, 0.18),
 }
 OWN = {
     "tuning_summary": {"x": [0.0, 1.0, 2.0]},
     "initiation_fractions": {"cell": Multi()},
     "Event": {"t": 5.0},
+    "ipsg": {"t": 5.0},
+    "current_event": {"t": 5.0},
+    "matlab_round": {"x": 0.25},
+    "event_currents": {"t": 6.0},
+    "interp_g": {"t": 0.5},
+    "epsg_unitary": {"t": 0.5},
+    "Fixed.__call__": {"self": synaptic.Fixed((Event(5.0),))},
+    "PairSource.__call__": {"self": synaptic.PairSource()},
 }
-# results, errors and warnings, and the pool helpers (tried below)
-NOT_CALLED = ("Spike", "Fractions", "map_tasks", "process_pool")
-# soma_voltage's t0 alone takes False (tried below): a stored test gives it
-NOT_TRIED = ("soma_voltage-t0",)
+# The modules whose public functions and classes take the inputs of a run
+# or read its result. constants (the gates' formulas) and plotting (the
+# figures' helpers) take what msoaxon made, and are not looked at.
+SCOPE = (
+    somatic,
+    measure,
+    coincidence,
+    resonance,
+    initiation,
+    synaptic,
+    spiking,
+    threshold,
+    multi,
+    two,
+)
+# Public names of those modules that have numbers and are left out, each
+# with the reason. A new public function is tried unless it is added here.
+OUTSIDE = {
+    "Spike": "a result of spike_sites",
+    "Fractions": "a result of site_fractions",
+    "Morphology": "made by with_dendrites and with_axon, which check",
+    "Membrane": "made by membrane, which checks",
+    "TwoCptParams": "made by get_params, which checks",
+    "TwoGateParams": "made by get_params, which checks",
+    "applied_current": "the model's own input term, at the solver's t and V",
+    "warn_rest": "the model's own warning, after its checks",
+    "check_events": "a run's own check of its events, after its t_end",
+    "count_rising_edges": "takes markers, and a marker may be a bool",
+    "DefaultTEnd": "a float that marks SynParams' default t_end",
+    "map_tasks": "tried below: it needs a pool",
+    "process_pool": "tried below: it needs a pool",
+}
 
 
 def public_callables():
-    """Every public function and input class, as (name, callable)."""
-    found = [(name, getattr(msoaxon, name)) for name in msoaxon.__all__]
-    for module in (somatic, measure, coincidence, resonance, initiation):
-        found += [
-            (name, obj)
-            for name, obj in vars(module).items()
-            if name[0] != "_"
-            and getattr(obj, "__module__", "") == module.__name__
-        ]
-    found += [
-        ("halving_threshold", threshold.halving_threshold),
-        ("membrane", multi.membrane),
-        ("with_axon", multi.with_axon),
-        ("with_dendrites", multi.with_dendrites),
-        ("get_params", two.get_params),
-        ("PairSource", synaptic.PairSource),
-        ("Inhibition", synaptic.Inhibition),
-    ]
+    """Every public function and input class, as (name, callable).
+
+    Also the __call__ of a class that has one: an event source is called
+    with numbers too.
+    """
+    found = {name: getattr(msoaxon, name) for name in msoaxon.__all__}
+    for module in SCOPE:
+        short = module.__name__.split(".")[-1]
+        for name, obj in vars(module).items():
+            if name[0] == "_" or getattr(obj, "__module__", "") != (
+                module.__name__
+            ):
+                continue
+            # two modules may have the name
+            key = name if found.get(name, obj) is obj else f"{short}.{name}"
+            found[key] = obj
+            if inspect.isclass(obj) and "__call__" in vars(obj):
+                found[f"{key}.__call__"] = vars(obj)["__call__"]
     return [
         (name, obj)
-        for name, obj in found
+        for name, obj in found.items()
         if callable(obj)
-        and name not in NOT_CALLED
+        and name not in OUTSIDE
         and not (
             inspect.isclass(obj)
             and issubclass(obj, tuple | BaseException | Warning)
@@ -238,23 +295,37 @@ def numeric_cases():
     cases = []
     for name, fn in public_callables():
         parameters = inspect.signature(fn).parameters
+        hints = typing.get_type_hints(fn)
         base = {
             p.name: OWN.get(name, {}).get(p.name, BASE.get(p.name))
             for p in parameters.values()
-            if p.default is p.empty and p.kind not in (p.VAR_KEYWORD,)
+            if p.default is p.empty
+            and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)
         }
         for arg, p in parameters.items():
-            if arg[0] != "_" and _checks._is_number(p.annotation):
-                cases.append(pytest.param(fn, base, arg, id=f"{name}-{arg}"))
+            hint = hints.get(arg, p.annotation)
+            if arg[0] != "_" and arg != "self" and _checks._is_number(hint):
+                cases.append(
+                    pytest.param(fn, base, arg, hint, id=f"{name}-{arg}")
+                )
     return [case for case in cases if case.id not in NOT_TRIED]
 
 
+# soma_voltage's t0 alone takes False (tried below): a stored test gives it
+NOT_TRIED = ("soma_voltage-t0",)
 NUMERIC = numeric_cases()
+
+
+def test_the_names_left_out_are_public_and_have_numbers():
+    names = {name for module in SCOPE for name in vars(module)}
+    names |= set(msoaxon.__all__)
+    assert set(OUTSIDE) <= names
+    assert not {case.id.split("-")[0] for case in NUMERIC} & set(OUTSIDE)
 
 
 def test_the_numbers_of_the_public_functions_are_found():
     ids = {case.id for case in NUMERIC}
-    assert len(ids) > 250
+    assert len(ids) > 300
     assert {
         "Multi-v0",
         "Multi-node",
@@ -272,13 +343,32 @@ def test_the_numbers_of_the_public_functions_are_found():
         "soma_impedance-amp",
         "coincidence_window-margin",
         "coincidence_window-epsg_tau",
+        "coincident_threshold_curve-delays",
         "spike_sites-reference",
+        "spike_sites-t",
+        "spike_sites-x",
+        "soma_voltage-x",
         "initiation_fractions-random_in",
         "batch-workers",
         "Event-g",
         "SynParams-gE",
         "Inhibition-g",
         "Relative-fraction",
+        "PairSource-pre",
+        "PairSource.__call__-delay",
+        "PairSource.__call__-amp",
+        "Fixed.__call__-amp",
+        "current_event-amp",
+        "epsc_train-amp",
+        "ipsg-g",
+        "fibre_events-g",
+        "bilateral_events-delay",
+        "event_syn-amp",
+        "epsg_inv_peak-tau",
+        "spike_indices-soma",
+        "starts_at_rest-v0",
+        "initial_state-v0",
+        "sweep_x-epsg_pair_dt",
     } <= ids
     # a flag is no number: these stay as they are
     assert (
@@ -293,31 +383,96 @@ def test_the_numbers_of_the_public_functions_are_found():
     )
 
 
-def bool_for(fn, base, arg, flag):
-    """Returns flag as fn's arg takes it: alone, or first of a sequence."""
-    p = inspect.signature(fn).parameters[arg]
-    hint = p.annotation
+def is_one_number(hint):
+    """Whether an annotation is of one number, and of no sequence or array."""
     union = typing.get_origin(hint) in (types.UnionType, typing.Union)
-    if hint in (float, int) or (
-        union and {float, int} & set(typing.get_args(hint))
-    ):
-        return flag
-    like = p.default if isinstance(p.default, tuple) and p.default else None
-    if like is None:
-        like = base.get(arg) or (0.1, 0.18)  # (rise, decay) and the like
-    return type(like)((flag, *like[1:]))
+    members = set(typing.get_args(hint)) if union else {hint}
+    return members <= {float, int, types.NoneType, np.random.Generator}
 
 
-@pytest.mark.parametrize(("fn", "base", "arg"), NUMERIC)
+class OwnList(list):
+    """A list of the caller's own kind."""
+
+
+class OwnTuple(tuple):
+    """A tuple of the caller's own kind."""
+
+    __slots__ = ()
+
+
+# every way to hold numbers that np.asarray, tuple() or a loop then reads
+HOLDERS = {
+    "list": list,
+    "tuple": tuple,
+    "list subclass": OwnList,
+    "tuple subclass": OwnTuple,
+    "named tuple": lambda items: collections.namedtuple(
+        "Held", [f"item{at}" for at in range(len(items))]
+    )(*items),
+    "UserList": collections.UserList,
+    "deque": collections.deque,
+    "array of objects": lambda items: np.array(list(items), dtype=object),
+    "array of bools": lambda items: np.array([bool(i) for i in items]),
+}
+
+
+def like(fn, base, arg):
+    """Returns a valid sequence for fn's arg, to put a bool into."""
+    default = inspect.signature(fn).parameters[arg].default
+    if isinstance(default, tuple) and default:
+        return default
+    given = base.get(arg)
+    if given is None or np.ndim(given) != 1:
+        return (0.1, 0.18)  # (rise, decay) and the like
+    return tuple(given)
+
+
+BOOL_MESSAGE = r"{} must be (a number, not a bool|numbers, not bools), got "
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
 @pytest.mark.parametrize("flag", [True, np.False_], ids=["True", "np.False_"])
 def test_a_bool_is_refused_where_a_number_is_expected(
-    fn, base, arg, flag, no_run
+    fn, base, arg, hint, flag, no_run
 ):
-    with pytest.raises(TypeError) as e:
-        fn(**{**base, arg: bool_for(fn, base, arg, flag)})
-    text = str(e.value)
-    assert text.startswith(f"{arg} must be a number, not a bool, got "), text
-    assert repr(flag) in text
+    given = flag
+    if not is_one_number(hint) and hint is not np.ndarray:
+        given = (flag, *like(fn, base, arg)[1:])
+    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)) as e:
+        fn(**{**base, arg: given})
+    assert repr(flag) in str(e.value)
+
+
+SEQUENCES = [case for case in NUMERIC if not is_one_number(case.values[3])]
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
+@pytest.mark.parametrize("holder", HOLDERS)
+@pytest.mark.parametrize("at", [0, -1], ids=["first", "last"])
+def test_a_bool_is_refused_in_whatever_holds_the_numbers(
+    fn, base, arg, hint, holder, at, no_run
+):
+    items = list(like(fn, base, arg))
+    items[at] = True
+    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)):
+        fn(**{**base, arg: HOLDERS[holder](items)})
+
+
+def test_there_are_sequences_among_the_numbers():
+    ids = {case.id for case in SEQUENCES}
+    assert len(ids) > 40
+    assert {
+        "coincident_threshold_curve-delays",
+        "PairSource-pre",
+        "PairSource-tau",
+        "Event-tau",
+        "ipsg-tau",
+        "spike_sites-x",
+        "soma_voltage-t",
+        "best_frequency-freqs",
+        "threshold_curve_width-thresholds",
+        "bilateral_events-nodes",
+    } <= ids
 
 
 # The cases above are found by the code's own reading of the annotations
@@ -356,11 +511,85 @@ BY_HAND = [
         "input_node",
         "msoaxon.run",
     ),
-    (lambda: msoaxon.run(Two(), *RUN, max_step=True), "max_step", "two_cpt"),
+    # a keyword that run hands to the model is run's, as the caller sees it
+    (
+        lambda: msoaxon.run(Two(), *RUN, max_step=True),
+        "max_step",
+        "msoaxon.run",
+    ),
     (
         lambda: msoaxon.run(Multi(), *RUN, stop_on_spike=True),
         "stop_on_spike",
-        "mso_axon",
+        "msoaxon.run",
+    ),
+    (
+        lambda: msoaxon.two_cpt(
+            "step",
+            5.0,
+            10.0,
+            100.0,
+            3,
+            "active-full",
+            12.0,
+            -68.0,
+            1,
+            max_step=True,
+        ),  # fmt: skip
+        "max_step",
+        "two_cpt",
+    ),
+    (lambda: synaptic.current_event(5.0, True), "amp", "current_event"),
+    (lambda: synaptic.current_event(True, 1.0), "t", "current_event"),
+    (lambda: synaptic.epsc_train(2, 100, True), "amp", "epsc_train"),
+    (lambda: synaptic.epsc_train(2, True, 1.0), "rate", "epsc_train"),
+    (lambda: synaptic.epsc_train(2, 100, 1.0, t0=True), "t0", "epsc_train"),
+    (
+        lambda: synaptic.PairSource()(True, 1.0),
+        "delay",
+        "PairSource.__call__",
+    ),
+    (
+        lambda: synaptic.PairSource()(0.1, np.True_),
+        "amp",
+        "PairSource.__call__",
+    ),
+    (
+        lambda: synaptic.Fixed((Event(5.0),))(0.0, True),
+        "amp",
+        "Fixed.__call__",
+    ),
+    (lambda: synaptic.ipsg(True), "t", "ipsg"),
+    # an iterator is read by ipsg, and the Event checks what it read
+    (lambda: synaptic.ipsg(5.0, tau=(v for v in (True, 1.5))), "tau", "Event"),
+    (
+        lambda: synaptic.event_syn(synaptic.PairSource(), True, 1.0, 20.0),
+        "delay",
+        "event_syn",
+    ),
+    (lambda: synaptic.fibre_events(2, 1, g=True), "g", "fibre_events"),
+    (
+        lambda: synaptic.bilateral_events(True, 1),
+        "delay",
+        "bilateral_events",
+    ),
+    (
+        lambda: synaptic.bilateral_events(0.1, 1, jitter=True),
+        "jitter",
+        "fibre_events",
+    ),
+    (lambda: synaptic.epsg_inv_peak((True, 0.18)), "tau", "epsg_inv_peak"),
+    (lambda: spiking.matlab_round(True), "x", "matlab_round"),
+    (lambda: multi.starts_at_rest(True, None), "v0", "starts_at_rest"),
+    (lambda: Two(params={"r1": True}), "r1", "Two"),
+    (
+        lambda: Multi(membrane={"soma_klt_scale": np.True_}),
+        "soma_klt_scale",
+        "Multi",
+    ),
+    (
+        lambda: coincidence.coincident_threshold(Two(), max_step=True),
+        "max_step",
+        "coincident_threshold",
     ),
     (
         lambda: msoaxon.mso_axon(
@@ -549,10 +778,17 @@ def test_none_is_still_taken_where_it_is_the_default(no_run):
 def test_a_two_needs_a_number_for_max_step(no_run):
     with pytest.raises(ValueError) as e:
         msoaxon.run(Two(), "step", 0, 1, 100, 0.1, max_step=None)
-    assert str(e.value) == (
+    text = (
         "max_step must be a number, got None: a Two has no default step "
-        "taken from t_end. Leave it out for 0.1 ms (max_step of two_cpt())"
+        "taken from t_end. Leave it out for 0.1 ms"
     )
+    # the function the caller used, not the one that found it
+    assert str(e.value) == f"{text} (max_step of msoaxon.run())"
+    with pytest.raises(ValueError) as e:
+        msoaxon.two_cpt(
+            "step", 0, 1, 100, 3, "active-full", 0.1, -68.0, 1, max_step=None
+        )
+    assert str(e.value) == f"{text} (max_step of two_cpt())"
 
 
 # --- which annotations are read ----------------------------------------------
@@ -582,12 +818,15 @@ def test_the_annotation_forms_that_are_read():
     numbers = _checks.numeric_arguments(fn, "here")
     assert numbers.where == "here"
     assert numbers.names == ("a", "b", "c", "d", "e", "f")
-    assert numbers.numeric == {"a", "b", "c", "d", "e", "f", "g"}
+    assert numbers.numeric == {"a", "b", "c", "d", "e", "f", "g", "m"}
+    assert numbers.takes >= {"a", "h", "k", "_p"} and not numbers.open
     with pytest.raises(TypeError, match=r"c must be .* \(c of here\(\)\)"):
         _checks.refuse_bools(numbers, (1.0, None, ((0.0, True),)), {})
     with pytest.raises(TypeError, match=r"g must be .* \(g of here\(\)\)"):
         _checks.refuse_bools(numbers, (1.0,), {"g": np.True_})
-    # Any, no annotation, a bare array or tuple: not said to be numbers
+    with pytest.raises(TypeError, match=r"m must be numbers, not bools"):
+        _checks.refuse_bools(numbers, (1.0,), {"m": np.array([True])})
+    # Any, no annotation, a bare tuple: not said to be numbers
     _checks.refuse_bools(
         numbers, (1.0,), {"h": True, "i": True, "j": True, "k": True}
     )
@@ -605,17 +844,20 @@ def test_every_public_annotation_is_one_of_the_forms_read():
     for name, fn in public_callables():
         hints = typing.get_type_hints(fn)  # every one resolves
         for arg, p in inspect.signature(fn).parameters.items():
-            if p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL):
+            if p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL) or arg == "self":
                 continue
             assert arg in hints, f"{name}({arg}) has no annotation"
-            if hints[arg] in (typing.Any, tuple, list, np.ndarray):
+            if hints[arg] in (typing.Any, tuple, list):
                 unread.add(f"{name}-{arg}")
-    # these three say nothing of numbers, and each has a check of its own
-    assert unread >= {"Multi-membrane", "Two-params", "SynParams-epsg_tau"}
-    assert {id_ for id_ in unread if not id_.endswith(("-t", "-x"))} == {
+    # these say nothing of numbers, and each has a check of its own
+    assert unread == {
         "Multi-membrane",
         "Two-params",
         "SynParams-epsg_tau",
+        "epsg_near-rise",
+        "epsg_near-decay",
+        "epsg_floor-rise",
+        "epsg_floor-decay",
     }
 
 
@@ -638,6 +880,377 @@ def test_the_arguments_that_no_annotation_covers_have_their_own_check(
 ):
     with pytest.raises(TypeError, match=f"{arg} must be a number, not a bool"):
         call()
+
+
+# --- by hand: every holder of numbers, and arrays of bools as a run ----------
+
+Pre = collections.namedtuple("Pre", ["dt", "g"])
+CURVE = coincidence.coincident_threshold_curve
+
+
+@pytest.mark.parametrize(
+    "delays",
+    [
+        collections.UserList([True]),
+        collections.UserList([0.0, 0.1, np.True_]),
+        collections.deque([True]),
+        collections.deque([0.0, False]),
+        OwnList([True]),
+        OwnTuple([0.0, True]),
+        Pre(0.0, True),
+        {True},
+        frozenset({0.5, True}),
+        [[0.0, True]],
+        [collections.deque([True])],
+        np.array([True]),
+        np.array([[0.0, True]], dtype=object),
+        np.ma.array([True, False]),
+    ],
+    ids=lambda d: type(d).__name__,
+)
+def test_delays_with_a_bool_never_reach_a_run(delays, no_run):
+    # UserList([True]) gave the threshold at a delay of 1 ms: [95.515]
+    with pytest.raises(TypeError, match=BOOL_MESSAGE.format("delays")) as e:
+        CURVE(Two(), delays, workers=1)
+    assert str(e.value).endswith(" (delays of coincident_threshold_curve())")
+
+
+@pytest.mark.parametrize(
+    "delays",
+    [
+        collections.UserList([0.0, 0.1]),
+        collections.deque([0.0, 0.1]),
+        OwnList([0.0, 0.1]),
+        OwnTuple([0.0, 0.1]),
+        Pre(0.0, 0.1),
+        range(2),
+        np.array([0, 1]),
+        np.array([0.0, 0.1], dtype=np.float32),
+    ],
+    ids=lambda d: type(d).__name__,
+)
+def test_delays_without_a_bool_reach_the_runs(delays, no_run):
+    with pytest.raises(RunReachedError):
+        CURVE(Two(), delays, workers=1)
+
+
+@pytest.mark.parametrize(
+    "pre",
+    [
+        (Pre(True, 1.0),),
+        [Pre(0.5, np.True_)],
+        collections.deque([(0.5, True)]),
+        collections.UserList([OwnTuple((False, 1.0))]),
+        (OwnList([0.5, 1.0]), OwnList([1.0, True])),
+        np.array([[0.5, True]], dtype=object),
+    ],
+    ids=["named", "named in list", "deque", "UserList", "lists", "objects"],
+)
+def test_a_pre_pulse_with_a_bool_is_refused_whatever_holds_it(pre):
+    with pytest.raises(TypeError) as e:
+        synaptic.PairSource(pre=pre)
+    assert str(e.value).startswith("pre must be a number, not a bool, got ")
+    assert str(e.value).endswith(" (pre of PairSource())")
+
+
+def test_a_pre_pulse_in_a_named_tuple_is_taken():
+    source = synaptic.PairSource(pre=(Pre(0.5, 1.0), Pre(1.0, 2.0)))
+    assert [e.g for e in source(0.1, 10.0)] == [1.0, 2.0, 10.0, 10.0]
+
+
+def test_what_cannot_hold_a_bool_is_not_read():
+    # text, bytes, a range and a mapping hold none; an iterator would be
+    # used up, so the function that reads it checks what it read
+    for value in ("True", b"\x01", range(2), {"a": True}, iter([True])):
+        _checks.refuse_bool("value", value)
+    left = iter([1.0, 2.0])
+    _checks.refuse_bool("value", left)
+    assert list(left) == [1.0, 2.0]
+
+
+class Held:
+    """Something NumPy can make an array of, and that cannot be iterated."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def __array__(self, dtype=None, copy=None):
+        return np.asarray(self.values, dtype=dtype)
+
+
+def test_what_numpy_can_make_an_array_of_is_read():
+    with pytest.raises(TypeError, match="value must be numbers, not bools"):
+        _checks.refuse_bool("value", Held([True, False]))
+    _checks.refuse_bool("value", Held([1.0, 0.0]))
+
+
+T2 = np.array([0.0, 1.0])
+
+
+@pytest.mark.parametrize(
+    ("call", "arg", "where"),
+    [
+        # these two gave [] and a trace of 1 mV
+        (
+            lambda: initiation.spike_sites(T2, np.ones((2, 45), bool)),
+            "x",
+            "spike_sites",
+        ),
+        (
+            lambda: measure.soma_voltage(
+                T2, np.ones((2, 45), bool), -68, False, 1
+            ),
+            "x",
+            "soma_voltage",
+        ),
+        (
+            lambda: initiation.spike_sites(
+                np.array([False, True]), np.zeros((2, 45))
+            ),
+            "t",
+            "spike_sites",
+        ),
+        (
+            lambda: measure.soma_voltage(
+                np.array([False, True]), np.zeros((2, 45)), -68, 0, 1
+            ),
+            "t",
+            "soma_voltage",
+        ),
+        (
+            lambda: initiation.spike_sites(
+                T2, np.broadcast_to(np.ones((2, 1), bool), (2, 1000))
+            ),
+            "x",
+            "spike_sites",
+        ),
+        (
+            lambda: initiation.spike_sites(
+                T2, np.zeros((2, 45)).astype(object) > 1
+            ),
+            "x",
+            "spike_sites",
+        ),
+        (
+            lambda: initiation.spike_sites(T2, [[True] * 45, [False] * 45]),
+            "x",
+            "spike_sites",
+        ),
+        (
+            lambda: spiking.spiking(np.ones((2, 2), bool), 10.0, "two"),
+            "x",
+            "spiking",
+        ),
+        (
+            lambda: spiking.spike_indices([0.0, 1.0], [True, False], 10.0),
+            "axon",
+            "spike_indices",
+        ),
+        (
+            lambda: spiking.count_spikes(
+                np.zeros(2), np.array([True, False]), 10.0
+            ),
+            "axon",
+            "count_spikes",
+        ),
+    ],
+    ids=[
+        "sites x",
+        "soma x",
+        "sites t",
+        "soma t",
+        "broadcast",
+        "from objects",
+        "lists",
+        "spiking",
+        "indices",
+        "count",
+    ],
+)
+def test_an_array_of_bools_is_no_run(call, arg, where):
+    with pytest.raises(TypeError) as e:
+        call()
+    text = str(e.value)
+    assert text.startswith(f"{arg} must be numbers, not bools, got ") or (
+        text.startswith(f"{arg} must be a number, not a bool, got ")
+    )
+    assert text.endswith(f" ({arg} of {where}())")
+
+
+def test_a_run_of_whole_numbers_or_of_floats_is_still_read():
+    for kind in (float, np.float32, int, np.int16):
+        x = np.full((10, 45), -68, dtype=kind)
+        assert initiation.spike_sites(T, x) == []
+        assert len(measure.soma_voltage(T, x, -68, 0, 1, 0.1).t) == 10
+    assert initiation.spike_sites(T.tolist(), np.full((10, 45), -68.0)) == []
+    assert spiking.count_rising_edges(np.array([False, True, False])) == 1
+
+
+@pytest.mark.parametrize(
+    "amp",
+    [
+        np.float32(np.inf),
+        np.float16(-np.inf),
+        np.float64(np.nan),
+        np.longdouble(np.inf),
+        np.array(np.nan),
+        np.array(np.inf, dtype=np.float32),
+        Millivolts(np.inf),
+        float("nan"),
+        -np.inf,
+    ],
+    ids=repr,
+)
+def test_an_amp_that_is_not_finite_is_named_for_every_kind_of_number(
+    amp, no_run
+):
+    # np.float32(inf) and a 0-d array said "I must be finite" and no more
+    with pytest.raises(ValueError) as e:
+        measure.passive_response(Two(), amp=amp)
+    assert str(e.value) == (
+        f"I must be finite, got {amp!r} (amp of passive_response())"
+    )
+
+
+@pytest.mark.parametrize(
+    "amp", [np.float32(10.0), np.array(-10.0), np.int64(10), Millivolts(10.0)]
+)
+def test_a_finite_amp_of_any_kind_reaches_the_runs(amp, no_run):
+    with pytest.raises(RunReachedError):
+        measure.passive_response(Two(), amp=amp)
+
+
+# --- the message names the function that the caller used ---------------------
+
+
+@pytest.mark.parametrize(
+    ("call", "end"),
+    [
+        (
+            lambda: msoaxon.run(Two(), *RUN, stop_on_spike=-1.0),
+            "(stop_on_spike of msoaxon.run())",
+        ),
+        (
+            lambda: msoaxon.run(Multi(), *RUN, stop_on_spike=-1.0),
+            "(stop_on_spike of msoaxon.run())",
+        ),
+        (
+            lambda: msoaxon.two_cpt(
+                "step",
+                5.0,
+                10.0,
+                100.0,
+                3,
+                "active-full",
+                12.0,
+                -68.0,
+                1,
+                stop_on_spike=-1.0,
+            ),  # fmt: skip
+            "(stop_on_spike of two_cpt())",
+        ),
+        (
+            lambda: coincidence.prepulse_coincident_thresholds(
+                Two(), g_pre=-37.0, workers=1
+            ),
+            "(g_pre of prepulse_coincident_thresholds())",
+        ),
+        (
+            lambda: coincidence.coincidence_window(Two(), 1e-9),
+            "(margin of coincidence_window())",
+        ),
+        (
+            lambda: measure.passive_response(Two(), n_grid=399),
+            "(n_grid of passive_response())",
+        ),
+        (
+            lambda: msoaxon.run(Two(), "step", 0, 1, 100, 0.1, max_step=None),
+            "(max_step of msoaxon.run())",
+        ),
+        (
+            lambda: coincidence.coincident_threshold(Two(params={"r1": True})),
+            "(r1 of Two())",
+        ),
+        (
+            lambda: msoaxon.run(Two(), *RUN, r1=True),
+            "(r1 of msoaxon.run())",
+        ),
+        (
+            lambda: coincidence.coincident_threshold(Two(), max_step=True),
+            "(max_step of coincident_threshold())",
+        ),
+    ],
+    ids=[
+        "stop two",
+        "stop multi",
+        "stop model",
+        "g_pre",
+        "margin",
+        "n_grid",
+        "max_step None",
+        "params",
+        "r1",
+        "max_step",
+    ],
+)
+def test_a_refusal_names_the_function_that_the_caller_used(call, end, no_run):
+    with pytest.raises((TypeError, ValueError)) as e:
+        call()
+    assert str(e.value).endswith(" " + end), str(e.value)
+    assert "two_cpt" not in end or "two_cpt" in str(e.value)
+    assert str(e.value).count("(") == str(e.value).count(")")
+
+
+def later(**fields):
+    """A SynParams with fields set after it was made."""
+    syn = msoaxon.SynParams(t_end=12.0)
+    for name, value in fields.items():
+        setattr(syn, name, value)
+    return syn
+
+
+@CELLS
+@pytest.mark.parametrize(
+    ("stim", "field"),
+    [
+        ("Synaptic", "gE"),
+        ("Synaptic", "freq"),
+        ("Synaptic", "t_end"),
+        ("Synaptic", "random_in"),
+        ("EPSG", "VsynE"),
+        ("EPSGpair", "diff"),
+        ("sine", "f"),
+        ("step", "gE"),
+    ],
+)
+def test_a_bool_set_on_a_synparams_later_is_refused_by_the_run(
+    cell, stim, field, no_run
+):
+    # VsynE with an EPSG and diff with a pair ran: a run looked only at
+    # the fields that it thought its stimulus read
+    with pytest.raises(TypeError) as e:
+        msoaxon.run(
+            cell, stim, 5.0, 10.0, 1.0, 12.0, syn=later(**{field: True})
+        )
+    # t_end of SynParams, and not the t_end that run takes itself
+    assert str(e.value) == (
+        f"{field} must be a number, not a bool, got True "
+        f"({field} of SynParams())"
+    )
+
+
+def test_an_error_about_another_name_keeps_its_function():
+    # name_caller changes the function only where the name is its own
+    error = _checks.fault(ValueError, "g must be >= 0, got -1", "g", "Event")
+    numbers = _checks.numeric_arguments(lambda a, b=1.0: a, "outer")
+    _checks.name_caller(error, numbers)
+    assert str(error) == "g must be >= 0, got -1 (g of Event())"
+    error = _checks.fault(ValueError, "b must be >= 0, got -1", "b", "inner")
+    _checks.name_caller(error, numbers)
+    assert str(error) == "b must be >= 0, got -1 (b of outer())"
+    plain = ValueError("b must be >= 0")
+    _checks.name_caller(plain, numbers)
+    assert str(plain) == "b must be >= 0"
 
 
 def test_an_array_of_bools_is_refused():
@@ -683,8 +1296,14 @@ def test_a_window_refuses_a_margin_below_rel_tol(no_run):
     assert str(e.value) == (
         "margin must be at least rel_tol, got margin=1e-09 with "
         "rel_tol=0.0001: the threshold that the margin is above is found to "
-        "within rel_tol only. Lower rel_tol or raise the margin"
+        "within rel_tol only. Lower rel_tol or raise the margin "
+        "(margin of coincidence_window())"
     )
+    with pytest.raises(ValueError) as e:
+        coincidence.coincidence_window_edges(
+            Two(), 1e-9, events=synaptic.PairSource()
+        )
+    assert str(e.value).endswith(" (margin of coincidence_window_edges())")
 
 
 @pytest.mark.parametrize(
@@ -748,7 +1367,9 @@ def test_passive_response_refuses_an_amp_that_is_not_finite(amp, no_run):
 def test_passive_response_refuses_a_grid_too_coarse_for_tau(n_grid, no_run):
     with pytest.raises(ValueError) as e:
         measure.passive_response(Two(), n_grid=n_grid)
-    assert str(e.value) == f"n_grid must be >= 400, got {n_grid}"
+    assert str(e.value) == (
+        f"n_grid must be >= 400, got {n_grid} (n_grid of passive_response())"
+    )
 
 
 def test_the_smallest_grid_has_a_step_of_a_tenth_of_a_millisecond():

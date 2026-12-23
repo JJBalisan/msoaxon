@@ -107,6 +107,7 @@ CURRENT_E_REV = 1e5  # [mV]
 T0 = 5.0
 
 
+@_checks.numbers_first
 def ipsg(
     t: float,
     g: float = IPSG_G,
@@ -129,6 +130,7 @@ def ipsg(
     return Event(t, node, g, tuple(tau), e_rev)
 
 
+@_checks.numbers_first
 def current_event(
     t: float,
     amp: float,
@@ -154,6 +156,7 @@ def current_event(
     return Event(t, node, amp / CURRENT_E_REV, tuple(tau), CURRENT_E_REV)
 
 
+@_checks.numbers_first
 def epsc_train(
     n: int,
     rate: float,
@@ -226,6 +229,7 @@ class Fixed:
 
     events: tuple[Event, ...]
 
+    @_checks.numbers_first
     def __call__(self, _delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events with every peak multiplied by amp."""
         return tuple(dataclasses.replace(e, g=e.g * amp) for e in self.events)
@@ -262,6 +266,7 @@ class PairSource:
         """Refuses True or False as one of its numbers (#431)."""
         _checks.refuse_bool_fields(self)
 
+    @_checks.numbers_first
     def __call__(self, delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events of one trial at this delay and amplitude."""
         tau = tuple(self.tau)
@@ -355,6 +360,11 @@ def fibre_events(
             tau is not 0 < rise < decay, or n or node is not a whole
             number (also when nothing is released).
     """
+    _checks.refuse_bools(
+        fibre_events.numbers,  # type: ignore[attr-defined]
+        (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
+        _checks.NO_KEYWORDS,
+    )
     node = _checks.whole("node", node)
     n = _checks.whole("n", n)
     # before the onsets are clipped at 0, which makes one at -inf valid
@@ -424,6 +434,11 @@ def bilateral_events(
         ValueError: If delay is not finite or nodes is not two whole
             numbers, or see fibre_events.
     """
+    _checks.refuse_bools(
+        bilateral_events.numbers,  # type: ignore[attr-defined]
+        (delay, rng, n, nodes, t0),
+        _checks.NO_KEYWORDS,
+    )
     _checks.check_finite(delay=delay)
     if np.shape(nodes) != (2,):
         raise ValueError(f"nodes must be two compartments, got {nodes!r}")
@@ -433,6 +448,14 @@ def bilateral_events(
     first = fibre_events(n, rng, t0, node=nodes[0], **kw)
     second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
     return tuple(sorted(first + second, key=lambda e: e.t))
+
+
+# The numbers of the two drives. They check them in their own bodies and
+# have no wrapper: coincidence tells by their code objects whose call
+# refused a keyword (_BILATERAL_CODE). Kept on the functions: a constant of
+# this module is one that a script may rebind (_watch).
+fibre_events.numbers = _checks.numeric_arguments(fibre_events)  # type: ignore[attr-defined]
+bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: ignore[attr-defined]
 
 
 def check_events(
@@ -502,6 +525,7 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     return out
 
 
+@_checks.numbers_first
 def event_currents(
     t: float, v: np.ndarray, ev: dict[str, np.ndarray], scale: float
 ) -> np.ndarray:
@@ -575,6 +599,7 @@ def _near_diff(t: Any, rise: Any, decay: Any) -> Any:
     return -np.exp(-t / slow) * np.expm1(-t * rate) * sign
 
 
+@_checks.numbers_first
 def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     """Returns the factor that makes epsg_unitary's peak 1.
 
@@ -600,6 +625,7 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     return float(1 / peak)
 
 
+@_checks.numbers_first
 def epsg_unitary(
     t: float | np.ndarray,
     tau: tuple[float, float] = EPSG_TAU,
@@ -683,6 +709,14 @@ class SynParams:
         Raises:
             TypeError: For True or False as one of its numbers (#431).
         """
+        self.refuse_bools()
+        check_epsg_tau(self.epsg_tau)
+
+    def refuse_bools(self) -> None:
+        """Raises TypeError for True or False as one of its numbers (#431).
+
+        When it is made, and again before a run: a field can be set later.
+        """
         if not (
             type(self.t_end) is float
             and type(self.freq) is float
@@ -693,7 +727,6 @@ class SynParams:
             and type(self.f) is float
         ):  # floats hold no bool
             _checks.refuse_bool_fields(self)
-        check_epsg_tau(self.epsg_tau)
 
 
 def check_epsg_tau(epsg_tau: tuple[float, float]) -> None:
@@ -718,6 +751,7 @@ def check_epsg_tau(epsg_tau: tuple[float, float]) -> None:
         raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
 
 
+@_checks.numbers_first
 def event_syn(
     source: Source, delay: float, amp: float, t_end: float
 ) -> SynParams:
@@ -806,6 +840,7 @@ def _table(
     return t, g
 
 
+@_checks.numbers_first
 def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
     """Interpolates the conductance table like interp1q, but 0 outside it.
 

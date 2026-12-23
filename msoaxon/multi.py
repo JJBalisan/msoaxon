@@ -801,8 +801,9 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     True or False for a number is refused first (_checks.refuse_bools, #431).
     """
     numbers = _checks.numeric_arguments(build)
-    where, _, numeric = numbers
+    where, _, numeric = numbers[:3]
     plain = _checks.PLAIN
+    _checks.FORWARDED.update(numbers.takes)
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
@@ -813,14 +814,19 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             if kind in plain:
                 continue
             if k in numeric:
-                _checks.refuse_bool_in(k, v, where)
+                _checks.refuse_bool(k, v, where)
             if kind not in _as_they_are:
                 kw[k] = _plain(v)
         if args:
             _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
         args = (a if type(a) in _as_they_are else _plain(a) for a in args)
-        return build(*args, **kw)
+        try:
+            return build(*args, **kw)
+        except (TypeError, ValueError) as error:
+            _checks.name_caller(error, numbers)
+            raise
 
+    wrapper.msoaxon_numbers = numbers  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -2085,6 +2091,7 @@ def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
         v0: The run's v0 [mV].
         mem: The run's membrane; None is membrane(v0).
     """
+    _checks.refuse_bool("v0", v0, "starts_at_rest")
     if mem is not None and mem.y0_gates is not None:
         return mem.v_rest is not None or float(v0) == float(mem.v0)
     built = float(v0) if mem is None else float(mem.v0)
@@ -2138,6 +2145,7 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
         The state vector, mem.blocks * morph.n long, in the module
         docstring's layout.
     """
+    _checks.refuse_bool("v0", v0, "initial_state")
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0

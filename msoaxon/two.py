@@ -1616,10 +1616,12 @@ def two_cpt(
             rises from 5 ms whatever start is, or a sine of f = 0.
     """
     if max_step is None:  # mso_axon's default; here the step is a number
-        raise ValueError(
+        raise _checks.fault(
+            ValueError,
             "max_step must be a number, got None: a Two has no default step "
-            "taken from t_end. Leave it out for 0.1 ms (max_step of "
-            "two_cpt())"
+            "taken from t_end. Leave it out for 0.1 ms",
+            "max_step",
+            "two_cpt",
         )
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(

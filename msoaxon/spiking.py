@@ -43,6 +43,7 @@ def _floats(name: str, values: Any, ndim: int) -> np.ndarray:
     return array
 
 
+@_checks.numbers_first
 def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
     """Marks where each compartment first exceeds the soma by `factor`.
 
@@ -107,6 +108,7 @@ def count_rising_edges(col: np.ndarray | Sequence[float]) -> int:
     return int(np.sum((col[1:] > 0) & (col[:-1] <= 0)))
 
 
+@_checks.numbers_first
 def spike_indices(
     soma: np.ndarray | Sequence[float],
     axon: np.ndarray | Sequence[float],
@@ -147,6 +149,7 @@ def spike_indices(
     return out
 
 
+@_checks.numbers_first
 def count_spikes(soma: np.ndarray, axon: np.ndarray, factor: float) -> int:
     """Counts spikes the way BinarySearch.m does (spike_indices).
 
@@ -161,6 +164,7 @@ def count_spikes(soma: np.ndarray, axon: np.ndarray, factor: float) -> int:
     return len(spike_indices(soma, axon, factor))
 
 
+@_checks.numbers_first
 def matlab_round(x: float, digits: int = 0) -> float:
     """Rounds like MATLAB's round(x, n): half away from zero.
 

@@ -195,6 +195,7 @@ def _check_columns(x: object, morph: multi.Morphology) -> None:
     )
 
 
+@_checks.numbers_first
 def spike_sites(
     t: np.ndarray,
     x: np.ndarray,
@@ -244,12 +245,6 @@ def spike_sites(
     n = morph.n
     _checks.check_run(t, x, n)
     _check_columns(x, morph)
-    for name, value in (
-        ("reference", reference),
-        ("rise", rise),
-        ("lead", lead),
-    ):
-        _checks.refuse_bool(name, value, "spike_sites")
     _checks.check_finite_or_inf(rise=rise, lead=lead)
     _checks.check_not_negative(lead=lead)  # else a window may be backwards
     if reference is not None:
