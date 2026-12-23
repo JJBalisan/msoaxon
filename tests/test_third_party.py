@@ -45,7 +45,7 @@ def test_the_notice_lists_crates_of_the_lock_file():
     assert len(listed) > 80
     assert set(listed) <= locked
     # the one whose licence asks for its text beside a binary
-    assert "numpy 0.25.0" in listed
+    assert "numpy 0.30.0" in listed
     text = " ".join(notice.split())
     assert "Copyright (c) 2017, Toshiki Teramura" in text
     assert "Redistributions in binary form must reproduce" in text
@@ -130,7 +130,7 @@ def sbom(folder):
     """A bill of materials as maturin writes it, for a build in `folder`."""
     core = f"path+file://{folder}/rust#msoaxon-core@2.0.0"
     engine = f"path+file://{folder}/rust/msoaxon-engine#0.0.0"
-    numpy = "registry+https://github.com/rust-lang/crates.io-index#numpy@0.25.0"
+    numpy = "registry+https://github.com/rust-lang/crates.io-index#numpy@0.30.0"
     parts = [{"bom-ref": f"{core} bin-target-0"}]
     return json.dumps(
         {
@@ -179,7 +179,7 @@ def test_a_wheel_without_the_notice_fails(tmp_path, change):
     name = f"{DIST}/licenses/THIRD-PARTY-LICENSES.txt"
     data = inside.pop(name)
     if change == "older":
-        inside[name] = data.replace(b"numpy 0.25.0", b"numpy 0.24.0")
+        inside[name] = data.replace(b"numpy 0.30.0", b"numpy 0.29.0")
     with pytest.raises(ValueError, match="THIRD-PARTY-LICENSES.txt is missing"):
         wheel_contents.check(wheel(tmp_path, inside))
 

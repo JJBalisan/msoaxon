@@ -100,23 +100,21 @@ matrixmultiply 0.3.11: MIT (text 27)
     https://crates.io/crates/matrixmultiply/0.3.11
 memchr 2.8.3: MIT (text 5)
     https://crates.io/crates/memchr/2.8.3
-memoffset 0.9.1: MIT (text 28)
-    https://crates.io/crates/memoffset/0.9.1
-nalgebra 0.35.0: Apache-2.0 (text 29)
+nalgebra 0.35.0: Apache-2.0 (text 28)
     https://crates.io/crates/nalgebra/0.35.0
-nano-gemm 0.2.2: MIT (text 30)
+nano-gemm 0.2.2: MIT (text 29)
     https://crates.io/crates/nano-gemm/0.2.2
-nano-gemm-c32 0.2.1: MIT (text 30)
+nano-gemm-c32 0.2.1: MIT (text 29)
     https://crates.io/crates/nano-gemm-c32/0.2.1
-nano-gemm-c64 0.2.1: MIT (text 30)
+nano-gemm-c64 0.2.1: MIT (text 29)
     https://crates.io/crates/nano-gemm-c64/0.2.1
-nano-gemm-core 0.2.1: MIT (text 30)
+nano-gemm-core 0.2.1: MIT (text 29)
     https://crates.io/crates/nano-gemm-core/0.2.1
-nano-gemm-f32 0.2.1: MIT (text 30)
+nano-gemm-f32 0.2.1: MIT (text 29)
     https://crates.io/crates/nano-gemm-f32/0.2.1
-nano-gemm-f64 0.2.1: MIT (text 30)
+nano-gemm-f64 0.2.1: MIT (text 29)
     https://crates.io/crates/nano-gemm-f64/0.2.1
-ndarray 0.16.1: MIT (text 31)
+ndarray 0.16.1: MIT (text 30)
     https://crates.io/crates/ndarray/0.16.1
 num-complex 0.4.6: MIT (text 3)
     https://crates.io/crates/num-complex/0.4.6
@@ -126,55 +124,55 @@ num-rational 0.4.2: MIT (text 3)
     https://crates.io/crates/num-rational/0.4.2
 num-traits 0.2.19: MIT (text 3)
     https://crates.io/crates/num-traits/0.2.19
-num_cpus 1.17.0: MIT (text 32)
+num_cpus 1.17.0: MIT (text 31)
     https://crates.io/crates/num_cpus/1.17.0
     only in: linux-x86_64, windows-x86_64, macos-x86_64
-numpy 0.25.0: BSD-2-Clause (text 33)
-    https://crates.io/crates/numpy/0.25.0
+numpy 0.30.0: BSD-2-Clause (text 32)
+    https://crates.io/crates/numpy/0.30.0
 once_cell 1.21.4: MIT (text 24)
     https://crates.io/crates/once_cell/1.21.4
 petgraph 0.8.3: MIT (text 10)
     https://crates.io/crates/petgraph/0.8.3
-private-gemm-x86 0.1.22: MIT (text 34)
+private-gemm-x86 0.1.22: MIT (text 33)
     https://crates.io/crates/private-gemm-x86/0.1.22
     only in: linux-x86_64, windows-x86_64, macos-x86_64
 pulp 0.22.3: MIT (text 20)
     https://crates.io/crates/pulp/0.22.3
 pulp-wasm-simd-flag 0.1.1: MIT (text 20)
     https://crates.io/crates/pulp-wasm-simd-flag/0.1.1
-pyo3 0.25.1: MIT (text 35)
-    https://crates.io/crates/pyo3/0.25.1
-    with the buffer module, by Daniel Grunwald: MIT (text 36)
-pyo3-ffi 0.25.1: MIT (text 35)
-    https://crates.io/crates/pyo3-ffi/0.25.1
-qd 0.8.0: MIT (text 34)
+pyo3 0.30.1: MIT (text 34)
+    https://crates.io/crates/pyo3/0.30.1
+    with the buffer module, by Daniel Grunwald: MIT (text 35)
+pyo3-ffi 0.30.1: MIT (text 34)
+    https://crates.io/crates/pyo3-ffi/0.30.1
+qd 0.8.0: MIT (text 33)
     https://crates.io/crates/qd/0.8.0
-raw-cpuid 11.6.0: MIT (text 37)
+raw-cpuid 11.6.0: MIT (text 36)
     https://crates.io/crates/raw-cpuid/11.6.0
 rawpointer 0.2.1: MIT (text 10)
     https://crates.io/crates/rawpointer/0.2.1
-rayon 1.12.0: MIT (text 38)
+rayon 1.12.0: MIT (text 37)
     https://crates.io/crates/rayon/1.12.0
-rayon-core 1.13.0: MIT (text 38)
+rayon-core 1.13.0: MIT (text 37)
     https://crates.io/crates/rayon-core/1.13.0
 reborrow 0.5.5: MIT (text 9)
     https://crates.io/crates/reborrow/0.5.5
 rustc-hash 2.1.3: MIT (text 24)
     https://crates.io/crates/rustc-hash/2.1.3
-safe_arch 1.2.0: MIT (text 39)
+safe_arch 1.2.0: MIT (text 38)
     https://crates.io/crates/safe_arch/1.2.0
     only in: linux-x86_64, windows-x86_64, macos-x86_64
-serde 1.0.229: MIT (text 24)
-    https://crates.io/crates/serde/1.0.229
-serde_core 1.0.229: MIT (text 24)
-    https://crates.io/crates/serde_core/1.0.229
-serde_json 1.0.154: MIT (text 24)
-    https://crates.io/crates/serde_json/1.0.154
-simba 0.10.2: Apache-2.0 (text 29)
+serde 1.0.230: MIT (text 24)
+    https://crates.io/crates/serde/1.0.230
+serde_core 1.0.230: MIT (text 24)
+    https://crates.io/crates/serde_core/1.0.230
+serde_json 1.0.157: MIT (text 24)
+    https://crates.io/crates/serde_json/1.0.157
+simba 0.10.2: Apache-2.0 (text 28)
     https://crates.io/crates/simba/0.10.2
-spindle 0.2.6: MIT (text 34)
+spindle 0.2.6: MIT (text 33)
     https://crates.io/crates/spindle/0.2.6
-sysctl 0.6.0: MIT (text 40)
+sysctl 0.6.0: MIT (text 39)
     https://crates.io/crates/sysctl/0.6.0
     only in: macos-arm64, macos-x86_64
 thiserror 1.0.69: MIT (text 24)
@@ -182,17 +180,15 @@ thiserror 1.0.69: MIT (text 24)
     only in: macos-arm64, macos-x86_64
 thiserror 2.0.21: MIT (text 24)
     https://crates.io/crates/thiserror/2.0.21
-typenum 1.20.1: MIT (text 41)
+typenum 1.20.1: MIT (text 40)
     https://crates.io/crates/typenum/1.20.1
-unindent 0.2.4: MIT (text 24)
-    https://crates.io/crates/unindent/0.2.4
-wide 1.7.1: MIT (text 42)
+wide 1.7.1: MIT (text 41)
     https://crates.io/crates/wide/1.7.1
-    with functions from Agner Fog's vector class library: Apache-2.0 (text 43)
-windows-sys 0.42.0: MIT (text 44)
+    with functions from Agner Fog's vector class library: Apache-2.0 (text 42)
+windows-sys 0.42.0: MIT (text 43)
     https://crates.io/crates/windows-sys/0.42.0
     only in: windows-x86_64
-windows_x86_64_msvc 0.42.2: MIT (text 44)
+windows_x86_64_msvc 0.42.2: MIT (text 43)
     https://crates.io/crates/windows_x86_64_msvc/0.42.2
     only in: windows-x86_64
 zmij 1.0.23: MIT (text 24)
@@ -201,21 +197,21 @@ zmij 1.0.23: MIT (text 24)
 The Rust standard library, 1.99.1
 ---------------------------------
 
-std, core, alloc, std_detect, panic_unwind, unwind, windows-link: MIT (text 45)
+std, core, alloc, std_detect, panic_unwind, unwind, windows-link: MIT (text 44)
     https://github.com/rust-lang/rust/blob/1.99.1/LICENSE-MIT
 std's backtrace module: MIT (text 6)
     https://github.com/rust-lang/backtrace-rs/blob/d902726a1dcdc1e1c66f73d1162181b5423c645b/LICENSE-MIT
-core::unicode: Unicode-3.0 (text 46)
+core::unicode: Unicode-3.0 (text 45)
     https://github.com/rust-lang/rust/blob/1.99.1/LICENSES/Unicode-3.0.txt
-compiler_builtins 0.1.160: MIT AND Apache-2.0 WITH LLVM-exception (text 47)
+compiler_builtins 0.1.160: MIT AND Apache-2.0 WITH LLVM-exception (text 46)
     https://github.com/rust-lang/rust/blob/1.99.1/library/compiler-builtins/LICENSE.txt
-addr2line 0.27.1: MIT (text 48)
+addr2line 0.27.1: MIT (text 47)
     https://crates.io/crates/addr2line/0.27.1
 adler2 2.0.1: MIT (text 24)
     https://crates.io/crates/adler2/2.0.1
 cfg-if 1.0.4: MIT (text 6)
     https://crates.io/crates/cfg-if/1.0.4
-gimli 0.34.0: MIT (text 49)
+gimli 0.34.0: MIT (text 48)
     https://crates.io/crates/gimli/0.34.0
 hashbrown 0.17.1: MIT (text 22)
     https://crates.io/crates/hashbrown/0.17.1
@@ -223,9 +219,9 @@ libc 0.2.189: MIT (text 25)
     https://crates.io/crates/libc/0.2.189
 memchr 2.8.3: MIT (text 5)
     https://crates.io/crates/memchr/2.8.3
-miniz_oxide 0.9.1: MIT (text 50)
+miniz_oxide 0.9.1: MIT (text 49)
     https://crates.io/crates/miniz_oxide/0.9.1
-object 0.39.1: MIT (text 51)
+object 0.39.1: MIT (text 50)
     https://crates.io/crates/object/0.39.1
 rustc-demangle 0.1.28: MIT (text 6)
     https://crates.io/crates/rustc-demangle/0.1.28
@@ -1444,7 +1440,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 24: itoa 1.0.18, once_cell 1.21.4, rustc-hash 2.1.3, serde 1.0.229, serde_core 1.0.229, serde_json 1.0.154, thiserror 1.0.69, thiserror 2.0.21, unindent 0.2.4, zmij 1.0.23, adler2 2.0.1
+Text 24: itoa 1.0.18, once_cell 1.21.4, rustc-hash 2.1.3, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157, thiserror 1.0.69, thiserror 2.0.21, zmij 1.0.23, adler2 2.0.1
 ==============================================================================
 
 Permission is hereby granted, free of charge, to any
@@ -1797,31 +1793,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 28: memoffset 0.9.1
-==============================================================================
-
-Copyright (c) 2017 Gilad Naaman
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
-Text 29: nalgebra 0.35.0, simba 0.10.2
+Text 28: nalgebra 0.35.0, simba 0.10.2
 ==============================================================================
 
                                  Apache License
@@ -2027,7 +1999,7 @@ Text 29: nalgebra 0.35.0, simba 0.10.2
    limitations under the License.
 
 ==============================================================================
-Text 30: nano-gemm 0.2.2, nano-gemm-c32 0.2.1, nano-gemm-c64 0.2.1, nano-gemm-core 0.2.1, nano-gemm-f32 0.2.1, nano-gemm-f64 0.2.1
+Text 29: nano-gemm 0.2.2, nano-gemm-c32 0.2.1, nano-gemm-c64 0.2.1, nano-gemm-core 0.2.1, nano-gemm-f32 0.2.1, nano-gemm-f64 0.2.1
 ==============================================================================
 
 MIT License
@@ -2053,7 +2025,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Text 31: ndarray 0.16.1
+Text 30: ndarray 0.16.1
 ==============================================================================
 
 Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
@@ -2085,7 +2057,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 32: num_cpus 1.17.0
+Text 31: num_cpus 1.17.0
 ==============================================================================
 
 Copyright (c) 2015-2025 Sean McArthur
@@ -2109,7 +2081,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-Text 33: numpy 0.25.0
+Text 32: numpy 0.30.0
 ==============================================================================
 
 BSD 2-Clause License
@@ -2139,7 +2111,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-Text 34: private-gemm-x86 0.1.22, qd 0.8.0, spindle 0.2.6
+Text 33: private-gemm-x86 0.1.22, qd 0.8.0, spindle 0.2.6
 ==============================================================================
 
 MIT License
@@ -2165,7 +2137,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Text 35: pyo3 0.25.1, pyo3-ffi 0.25.1
+Text 34: pyo3 0.30.1, pyo3-ffi 0.30.1
 ==============================================================================
 
 Copyright (c) 2023-present PyO3 Project and Contributors.  https://github.com/PyO3
@@ -2195,7 +2167,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 36: pyo3 0.25.1
+Text 35: pyo3 0.30.1
 ==============================================================================
 
 Copyright (c) 2017 Daniel Grunwald
@@ -2217,7 +2189,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 37: raw-cpuid 11.6.0
+Text 36: raw-cpuid 11.6.0
 ==============================================================================
 
 The MIT License (MIT)
@@ -2243,7 +2215,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-Text 38: rayon 1.12.0, rayon-core 1.13.0
+Text 37: rayon 1.12.0, rayon-core 1.13.0
 ==============================================================================
 
 Copyright (c) 2010 The Rust Project Developers
@@ -2273,7 +2245,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 39: safe_arch 1.2.0
+Text 38: safe_arch 1.2.0
 ==============================================================================
 
 MIT License
@@ -2287,7 +2259,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 40: sysctl 0.6.0
+Text 39: sysctl 0.6.0
 ==============================================================================
 
 The MIT License (MIT)
@@ -2313,7 +2285,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-Text 41: typenum 1.20.1
+Text 40: typenum 1.20.1
 ==============================================================================
 
 The MIT License (MIT)
@@ -2339,7 +2311,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Text 42: wide 1.7.1
+Text 41: wide 1.7.1
 ==============================================================================
 
 MIT License
@@ -2365,7 +2337,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Text 43: wide 1.7.1
+Text 42: wide 1.7.1
 ==============================================================================
 
                                  Apache License
@@ -2571,7 +2543,7 @@ Text 43: wide 1.7.1
    limitations under the License.
 
 ==============================================================================
-Text 44: windows-sys 0.42.0, windows_x86_64_msvc 0.42.2
+Text 43: windows-sys 0.42.0, windows_x86_64_msvc 0.42.2
 ==============================================================================
 
     MIT License
@@ -2597,7 +2569,7 @@ Text 44: windows-sys 0.42.0, windows_x86_64_msvc 0.42.2
     SOFTWARE
 
 ==============================================================================
-Text 45: std, core, alloc, std_detect, panic_unwind, unwind, windows-link
+Text 44: std, core, alloc, std_detect, panic_unwind, unwind, windows-link
 ==============================================================================
 
 Copyright (c) The Rust Project Contributors
@@ -2627,7 +2599,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 46: core::unicode
+Text 45: core::unicode
 ==============================================================================
 
 UNICODE LICENSE V3
@@ -2671,7 +2643,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ==============================================================================
-Text 47: compiler_builtins 0.1.160
+Text 46: compiler_builtins 0.1.160
 ==============================================================================
 
 The compiler-builtins crate is available for use under both the MIT license
@@ -2951,7 +2923,7 @@ Additionally, some source files may contain comments with specific copyrights
 or licenses.
 
 ==============================================================================
-Text 48: addr2line 0.27.1
+Text 47: addr2line 0.27.1
 ==============================================================================
 
 Copyright (c) 2016-2018 The gimli Developers
@@ -2981,7 +2953,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 49: gimli 0.34.0
+Text 48: gimli 0.34.0
 ==============================================================================
 
 Copyright (c) 2015 The Rust Project Developers
@@ -3011,7 +2983,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Text 50: miniz_oxide 0.9.1
+Text 49: miniz_oxide 0.9.1
 ==============================================================================
 
 MIT License
@@ -3040,7 +3012,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Text 51: object 0.39.1
+Text 50: object 0.39.1
 ==============================================================================
 
 Copyright (c) 2015 The Gimli Developers
