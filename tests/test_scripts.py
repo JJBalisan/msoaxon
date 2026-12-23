@@ -41,6 +41,14 @@ def run_script(name, *args):
     return r.stdout
 
 
+def assert_says_its_run(res, script, seeds, **args):
+    """448: a table's JSON names its script, version, arguments and seeds."""
+    meta = res["meta"]
+    assert meta["script"] == script and meta["version"]
+    assert meta["seeds"] == seeds
+    assert args.items() <= meta["args"].items()
+
+
 def assert_replots(script, json_path):
     """--replot redraws a figure from a copy of its JSON (#139).
 
@@ -209,7 +217,9 @@ def test_na_availability_script(tmp_path):
     run_script("na_availability.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "na_availability.json").read_text())
 
-    assert set(res) == {"45-compartment", "2-compartment"}
+    assert_says_its_run(res, "na_availability.py", [], quick=True)
+    assert set(res) == {"45-compartment", "2-compartment", "meta"}
+    del res["meta"]
     for cells in res.values():
         assert [(c["rest_mV"], c["vhalf_mV"]) for c in cells] == [
             (-68.0, -62.5),
@@ -300,6 +310,8 @@ def test_phase0_harness_script(tmp_path):
 def test_event_protocols_script(tmp_path):
     out = run_script("event_protocols.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "event_protocols.json").read_text())
+    seeds = {"fibres": 0, "itd": 0}
+    assert_says_its_run(res, "event_protocols.py", seeds, quick=True, trials=30)
     for heading in (
         "1. Fibre drive",
         "2. Pre-pulse",
@@ -327,6 +339,7 @@ def test_inhibition_window_script(tmp_path):
     out = run_script("inhibition_window.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "inhibition_window.json").read_text())
     assert "noisy-trial check" in out and res["g_inh"] == 40.0
+    assert_says_its_run(res, "inhibition_window.py", [0], quick=True)
 
     case = res["2-cpt, TwoCpt.m, KLT present"]
     # an IPSG that lags by 0.2 ms raises the threshold, and the optimum moves
@@ -343,8 +356,20 @@ def test_inhibition_window_script_with_myogas_ipsg(tmp_path):
     res = json.loads((tmp_path / "inhibition_window.json").read_text())
     assert "IPSG 60 nS" in out and "reversal -90 mV" in out
     assert (res["g_inh"], res["inh_reversal"]) == (60.0, -90.0)
+    assert_says_its_run(res, "inhibition_window.py", [0], g_inh=60.0)
     case = res["2-cpt, TwoCpt.m, KLT present"]
     assert case["+0.2"]["th0"] > 1.1 * case["none"]["th0"]
+
+
+def test_initiation_site_script_says_which_run_its_json_is_from(tmp_path):
+    path = tmp_path / "sites.json"
+    run_script("initiation_site.py", "--quick", "--json", path)
+    res = json.loads(path.read_text())
+    assert set(res) == {"sustained", "pair", "meta"}
+    # --quick runs the first seed only, and the file says so
+    assert_says_its_run(res, "initiation_site.py", [1396], quick=True)
+    assert res["meta"]["args"]["seeds"] == [1396, 1, 2]
+    assert len(res["sustained"]) == 1 and res["pair"] == []
 
 
 def test_franken_prepulse_script(tmp_path):

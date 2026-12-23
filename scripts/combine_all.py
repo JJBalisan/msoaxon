@@ -8,6 +8,8 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Combine_all.m
 # (the docstring is argparse's --help text, so the formatter leaves it as is)
 
 import argparse
+import math
+import pathlib
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -30,6 +32,17 @@ DEFAULTS = {
     "Synaptic": (15.0, 0.0),
     "SynapticPair": (15.0, 0.0),
 }
+# the figures plotting.graphing draws
+GRAPHS = (
+    "ModelComparison",
+    "NodeComparison",
+    "MultiCompartment",
+    "Contour",
+    "TwoCompartment",
+    "Input",
+    "Multigraph",
+    "ModelComparison2",
+)
 
 
 def syn_params(t_end: float) -> msoaxon.SynParams:
@@ -86,8 +99,22 @@ def draw(d: dict[str, Any]) -> Any:
     return plotting.graphing(graph, t1, y, t2, x, t3, z, window=window)
 
 
-def main() -> None:
-    """Parses the command line, runs both models and draws the figure."""
+def arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parses the command line and refuses what cannot be drawn.
+
+    The three runs take a while. So a wrong --graph, an output folder that
+    is missing, a --window that is not T0 < T1 and a --factor below 0 are
+    refused here, before them.
+
+    Args:
+        argv: The arguments, or None for sys.argv.
+
+    Returns:
+        The parsed arguments.
+
+    Raises:
+        SystemExit: 2, with argparse's message, for an argument refused.
+    """
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -117,11 +144,13 @@ def main() -> None:
         "--factor",
         type=float,
         default=30.0,
-        help="mV above soma counted as a spike",
+        help="mV above soma counted as a spike (0 or more)",
     )
     ap.add_argument(
         "--graph",
         default="ModelComparison",
+        choices=GRAPHS,
+        metavar="GRAPH",
         help="ModelComparison, NodeComparison, MultiCompartment, Contour, "
         "TwoCompartment, Input, Multigraph, ModelComparison2 (the "
         "two-compartment model at --node and at node 5)",
@@ -131,8 +160,8 @@ def main() -> None:
         type=float,
         nargs=2,
         metavar=("T0", "T1"),
-        help="time axis [ms] (default: a few ms around the first trace to "
-        "rise 10 mV, see plotting.event_window)",
+        help="time axis [ms], T0 < T1 (default: a few ms around the first "
+        "trace to rise 10 mV, see plotting.event_window)",
     )
     ap.add_argument(
         "--full",
@@ -150,7 +179,34 @@ def main() -> None:
         help="redraw the figure from a previous run's JSON, beside it, "
         "without simulating",
     )
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.replot:
+        return a
+    if not (math.isfinite(a.factor) and a.factor >= 0):
+        ap.error(f"--factor must be a number of 0 or more, got {a.factor!r}")
+    if a.window is not None:
+        t0, t1 = a.window
+        if not (math.isfinite(t0) and math.isfinite(t1) and t0 < t1):
+            ap.error(
+                f"--window needs two times with T0 < T1, got {t0!r} {t1!r}"
+            )
+    if a.out is not None:
+        folder = pathlib.Path(a.out).resolve().parent
+        if not folder.is_dir():
+            ap.error(
+                f"--out {a.out}: the folder {folder} does not exist. "
+                f"Make it first, or name another."
+            )
+    return a
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parses the command line, runs both models and draws the figure.
+
+    Args:
+        argv: The arguments, or None for sys.argv.
+    """
+    a = arguments(argv)
     if a.replot:
         plotting.agg()
         for path in plotting.save(draw(plotting.load(a.replot)), a.replot):

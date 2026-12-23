@@ -48,6 +48,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import argparse
+import inspect
 import json
 import pathlib
 from concurrent import futures
@@ -281,6 +282,7 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="two-compartment model, one dt_inh, 1%% tolerances, no fixed-"
         "excitation block: a smoke test, not results",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     return ap.parse_args(argv)
 
 
@@ -291,7 +293,7 @@ def main(argv: list[str] | None = None) -> None:
         argv: The arguments, or None for sys.argv.
     """
     a = arguments(argv)
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 
@@ -395,6 +397,13 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
             )
             res[name][f"{dt:+g}"]["fixed_excitation"] = {"lo": lo, "hi": hi}
     res["noisy_check"] = noisy_check(a, pool, cfgs, jobs, dts)
+    # which run this file is from (448): a --quick file had no mark. The
+    # noisy check draws its trials with spike_probability's default seed
+    seed = inspect.signature(coincidence.spike_probability).parameters["seed"]
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
+    res["meta"] = {**plotting.meta(vars(a)), "seeds": [seed.default]}
     (out / "inhibition_window.json").write_text(json.dumps(res, indent=1))
     print(f"\nsaved {out}/inhibition_window.json")
 
