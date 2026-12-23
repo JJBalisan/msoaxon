@@ -9,8 +9,9 @@ import pickle
 import signal
 import sys
 import threading
+import types
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
@@ -406,8 +407,8 @@ def _sendable() -> tuple[tuple[str, str, Any], ...]:
 def _whole(workers: Any) -> int | None:
     """Returns workers as an int, or None for the default.
 
-    A whole number of any type, as the other counts of the package: 2.0 and
-    numpy.int64(2) are 2.
+    An int, or a float or NumPy number that is whole, as the other counts
+    of the package: 2.0 and numpy.int64(2) are 2.
 
     Raises:
         ValueError: If it is no whole number, or below 1.
@@ -428,33 +429,54 @@ def _whole(workers: Any) -> int | None:
     return number
 
 
-def _importable(fn: Any) -> None:
-    """Raises TypeError unless a worker process can find fn.
+@dataclasses.dataclass(frozen=True)
+class About:
+    """A function of msoaxon's own that works on a function of the caller's.
 
-    Before the pool starts: the standard library finds it out in the pool,
-    once the workers are running, and names pickle and not the cause. Only
-    what pickle says of a function it cannot look up is taken for that: any
-    other error of sending fn is the pool's to report, as before.
+    map_tasks' function, when what goes to the workers with every task is
+    an argument of the caller's: batch's quantity. So that _unfindable can
+    look at that, and name it.
 
-    Args:
-        fn: map_tasks' function. If it has `sent_as`, a (name, value), the
-            message is about that: the caller's own argument that goes
-            with every task (batch's quantity).
+    Attributes:
+        fn: msoaxon's function of one task.
+        name: The caller's argument.
+        value: Its value.
     """
-    name, value = getattr(fn, "sent_as", ("fn", fn))
-    try:
-        pickle.dumps(fn)
-    except (pickle.PicklingError, AttributeError) as e:
-        shown = getattr(value, "__qualname__", type(value).__name__)
-        raise TypeError(
-            f"{name} must be a function at the top level of a module, so "
-            f"that a worker process can import it, got {shown}. A lambda "
-            "or a function defined inside another function cannot be "
-            "sent to a worker. workers=1 runs any function, in this "
-            f"process ({type(e).__name__}: {e})"
-        ) from e
-    except Exception:  # noqa: BLE001, S110  (the pool says it, as before)
-        pass
+
+    fn: Callable[[Any], Any]
+    name: str
+    value: Any
+
+    def __call__(self, task: Any) -> Any:
+        """Returns fn(task)."""
+        return self.fn(task)
+
+
+def _unfindable(fn: Any) -> str | None:
+    """The error for a function that no worker process can find, or None.
+
+    Two cases only, which are known by the function's name, without sending
+    anything: a lambda, and a function defined inside another function.
+    pickle refuses both, in the pool, once the workers are running, and
+    names neither the argument nor the cause. Nothing is pickled here, and
+    every other callable (a partial, a method, an object with __call__ or
+    __reduce__) is left to the pool, as before. So is a function that is
+    defined under `if __name__ == "__main__":` only: it has an ordinary
+    name, and a spawned worker, which does not run that part of the script,
+    still fails to find it.
+    """
+    name, value = (fn.name, fn.value) if type(fn) is About else ("fn", fn)
+    if type(value) is not types.FunctionType:
+        return None
+    where = value.__qualname__
+    if "<lambda>" not in where and "<locals>" not in where:
+        return None
+    return (
+        f"{name} must be a function at the top level of a module, so that a "
+        f"worker process can import it, got {where}. A lambda or a function "
+        "defined inside another function cannot be sent to a worker. "
+        "workers=1 runs any function, in this process"
+    )
 
 
 def _thread_share(pool: futures.Executor) -> int:
@@ -542,12 +564,15 @@ def map_tasks(
     Args:
         fn: The function to apply; for worker processes it must be a
             function at the top level of a module, so that they can import
-            it (no lambda, no function defined inside another).
+            it. A lambda and a function defined inside another are refused
+            by name before a pool starts; what else cannot be sent, the
+            pool reports.
         tasks: The arguments, one per call: a list, or anything a for loop
-            reads (a generator too). They are all read before the first
-            call.
+            reads (a generator too). In-process each is read when its turn
+            comes; for a pool they are all read before the first call.
         workers: Without an executor, the size of a pool made for this
-            call: a whole number of at least 1, of any type (2.0 is 2), or
+            call: a whole number of at least 1 (an int, or a float or NumPy
+            number that is whole: 2.0 is 2), or
             None (default: all CPUs, or 1 in a process that
             multiprocessing started or under another call's workers=1); 1
             (or a single task) runs in-process.
@@ -561,8 +586,8 @@ def map_tasks(
         The results, in the order of `tasks`.
 
     Raises:
-        TypeError: If fn cannot be sent to a worker process: before any
-            process starts.
+        TypeError: If fn is a lambda or a function defined inside another
+            and would go to a worker process: before any process starts.
         ValueError: If workers is no whole number or is below 1 (0 and
             negative numbers too), or if MSOAXON_MODE asks for a mode that
             is gone: here, once, and not in each task or in a worker of the
@@ -576,12 +601,16 @@ def map_tasks(
     """
     _checks.check_environment()
     if executor is not None:
-        _whole(workers)  # checked, though the executor has its own size
+        _whole(workers)  # refused, though the executor has its own size
+        problem = None
         if isinstance(executor, futures.ProcessPoolExecutor):
-            _importable(fn)
-        return _map(executor, fn, list(tasks), chunksize)
+            problem = _unfindable(fn)
+        if problem:
+            tasks = list(tasks)  # the pool's map would read them all too
+            if tasks:  # with none, nothing is sent
+                raise TypeError(problem)
+        return _map(executor, fn, tasks, chunksize)
     workers = _whole(workers)
-    tasks = list(tasks)  # a generator has no length, and is read once
     if workers is None:
         # parent_process() is None in the main process, and in a spawned
         # child still importing the main script, where starting a pool must
@@ -595,12 +624,18 @@ def map_tasks(
             return [fn(t) for t in tasks]
         finally:
             _one_worker.reset(token)
-    workers = min(workers, len(tasks))
+    if workers > 1:
+        if not isinstance(tasks, Sized):
+            # a pool needs their number, and its map reads them all at once:
+            # a generator is read whole here, before the first call
+            tasks = list(tasks)
+        workers = min(workers, len(tasks))
     if (
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject
-        return [fn(t) for t in tasks]
-    _importable(fn)
+        return [fn(t) for t in tasks]  # each task read at its turn
+    if problem := _unfindable(fn):
+        raise TypeError(problem)
     pool = process_pool(workers)
     try:
         done = _map(pool, fn, tasks, chunksize, own=True)

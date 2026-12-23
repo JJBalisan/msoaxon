@@ -1,8 +1,13 @@
 """map_tasks and batch: their rules for workers, tasks and functions (#434),
 and the pools and limits that threads share (#433)."""
 
+import functools
+import json
 import multiprocessing
+import os
+import subprocess
 import sys
+import textwrap
 import threading
 from concurrent import futures
 
@@ -142,6 +147,65 @@ def test_a_generator_of_cells_makes_its_rows():
     assert rows == msoaxon.batch(rest, cells, workers=1)
 
 
+def reused():
+    """A generator that yields one list, changed between its yields."""
+    row = []
+    for x in (1, 2, 3):
+        row[:] = [x]
+        yield row
+
+
+def test_one_worker_reads_each_task_at_its_turn():
+    """As before: a list of them all would hold the last one three times."""
+    assert msoaxon.map_tasks(sum, reused(), workers=1) == [1, 2, 3]
+
+
+def test_one_worker_stops_an_endless_generator_at_the_first_error():
+    def endless():
+        n = 0
+        while True:
+            n += 1
+            yield n
+
+    def third(n):
+        if n == 3:
+            raise KeyError(n)
+        return n
+
+    with pytest.raises(KeyError):
+        msoaxon.map_tasks(third, endless(), workers=1)
+
+
+def test_a_generator_that_maps_tasks_itself_starts_no_pool(no_pool):
+    """It is read under workers=1, whose default for such calls is 1 too."""
+
+    def tasks():
+        for n in (3, 4):
+            yield sum(msoaxon.map_tasks(double, range(n)))
+
+    assert msoaxon.map_tasks(double, tasks(), workers=1) == [12, 24]
+
+
+def test_a_pool_gets_the_very_list_it_was_given(monkeypatch):
+    """Only what has no length is made a list, and only for a pool."""
+    seen = []
+
+    class Pool(futures.ThreadPoolExecutor):
+        def map(self, fn, tasks, **kw):
+            seen.append(tasks)
+            return super().map(fn, tasks, **kw)
+
+    monkeypatch.setattr(_parallel, "process_pool", Pool)
+    given = [1, 2, 3]
+    assert msoaxon.map_tasks(double, given, workers=2) == [2, 4, 6]
+    assert msoaxon.map_tasks(double, iter(given), workers=2) == [2, 4, 6]
+    assert seen[0] is given and seen[1] == given and type(seen[1]) is list
+    with Pool(2) as pool:
+        tasks = (x for x in given)
+        assert msoaxon.map_tasks(double, tasks, executor=pool) == [2, 4, 6]
+    assert seen[2] is tasks  # an executor's map reads it, as before
+
+
 # --- #434: the function ----------------------------------------------------
 
 
@@ -151,6 +215,9 @@ def test_a_lambda_is_refused_before_the_pool_starts(no_pool):
     text = str(e.value)
     assert text.startswith("fn must be a function at the top level of a module")
     assert "<lambda>" in text and "workers=1" in text
+    named = lambda x: x  # noqa: E731  (a lambda under a name is one still)
+    with pytest.raises(TypeError, match="top level of a module"):
+        msoaxon.map_tasks(named, [1, 2], workers=2)
 
 
 def test_a_function_inside_a_function_is_refused_too(no_pool):
@@ -190,6 +257,87 @@ def test_a_lambda_runs_where_nothing_is_sent(no_pool):
         ]
     rows = msoaxon.batch(lambda cell: cell.v0, [Two()], workers=1)
     assert rows[0]["value"] == Two().v0
+
+
+class Counted:
+    """A callable that counts how often it is pickled."""
+
+    sent = 0
+
+    def __call__(self, x):
+        return x
+
+    def __reduce__(self):
+        type(self).sent += 1
+        return (Counted, ())
+
+
+class OwnError:
+    def __call__(self, x):
+        return x
+
+    def __reduce__(self):
+        raise AttributeError("the callable's own")
+
+
+def test_nothing_of_the_callers_is_pickled_to_decide(monkeypatch):
+    """Only the pool pickles: once per task, as before."""
+    sent = []
+
+    class Pool(futures.ThreadPoolExecutor):
+        def map(self, fn, tasks, **kw):
+            sent.append(Counted.sent)
+            return super().map(fn, tasks, **kw)
+
+    monkeypatch.setattr(_parallel, "process_pool", Pool)
+    Counted.sent = 0
+    assert msoaxon.map_tasks(Counted(), [1, 2], workers=2) == [1, 2]
+    assert sent == [0]
+
+
+def test_other_callables_are_left_to_the_pool():
+    """A partial with a lambda on it worked, and works; an error of the
+    callable's own pickling is the callable's, and not a lookup's."""
+    with_extra = functools.partial(pow, 2)
+    with_extra.diagnostic = lambda: None
+    named = functools.partial(pow, 2)
+    named.sent_as = "json"
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(AttributeError, match="the callable's own"):
+            msoaxon.map_tasks(OwnError(), [1, 2], executor=pool)
+        assert msoaxon.map_tasks(named, [1, 2], executor=pool) == [2, 4]
+        try:
+            done = msoaxon.map_tasks(with_extra, [1, 2], executor=pool)
+        except Exception as e:  # noqa: BLE001  (Python's pickle, not ours)
+            assert "top level of a module" not in str(e)
+        else:
+            assert done == [2, 4]
+
+
+def test_a_lambda_with_no_task_is_not_refused():
+    """Nothing is sent, so nothing can fail to arrive."""
+    with _parallel.process_pool(1) as pool:
+        assert msoaxon.map_tasks(lambda x: x, [], executor=pool) == []
+        assert msoaxon.map_tasks(lambda x: x, iter([]), executor=pool) == []
+        with pytest.raises(TypeError, match="top level of a module"):
+            msoaxon.map_tasks(lambda x: x, iter([1]), executor=pool)
+    assert msoaxon.map_tasks(lambda x: x, [], workers=4) == []
+
+
+def test_only_plain_functions_are_judged_by_their_name():
+    class Inner:  # its __qualname__ has "<locals>" too, but it is a class
+        def __call__(self, x):
+            return x
+
+    assert _parallel._unfindable(Inner()) is None
+    assert _parallel._unfindable(Inner) is None
+    assert _parallel._unfindable(functools.partial(lambda x: x)) is None
+    assert _parallel._unfindable(double) is None
+    assert _parallel._unfindable(abs) is None
+    assert _parallel._unfindable([].append) is None
+    about = _parallel.About(double, "quantity", lambda cell: 0)
+    assert _parallel._unfindable(about).startswith("quantity must be")
+    assert _parallel._unfindable(_parallel.About(double, "q", rest)) is None
 
 
 # --- #433: a quantity's own pool in the caller's threads -------------------
@@ -266,30 +414,128 @@ def cells_own_pool(cell):
 
 # --- #433: the BLAS thread limit -------------------------------------------
 
+BLAS = """
+    import hashlib, json, sys, threading
+    from concurrent.futures import ThreadPoolExecutor
+    from threadpoolctl import threadpool_info, threadpool_limits
+    from msoaxon import synaptic
 
-class Blas:
-    """A BLAS with a thread count, and threadpoolctl's limit on it."""
+    def counts():
+        return [
+            lib["num_threads"]
+            for lib in threadpool_info()
+            if lib["user_api"] == "blas"
+        ]
 
-    def __init__(self, threads):
-        self.threads = threads
-        blas = self
+    def table(seed, t_end=150.0):
+        syn = synaptic.SynParams(
+            t_end=t_end, freq=350.0, gE=1.0, random_in=seed
+        )
+        return hashlib.sha256(synaptic.synaptic(syn)[1].tobytes()).hexdigest()
+
+    mode, out = sys.argv[1], {"before": counts()}
+    if mode == "after a thread":  # the thread's table first, then this one's
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(table, 433001, 2.0).result()
+        out["between"] = counts()
+    elif mode == "overlapping":  # two threads, twenty tables each, together
+        both = threading.Barrier(2)
+
+        def many(first):
+            both.wait(60)
+            return [table(first + k) for k in range(20)]
+
+        with ThreadPoolExecutor(2) as pool:
+            runs = [pool.submit(many, 434000 + 100 * k) for k in (0, 1)]
+            out["others"] = [run.result(600) for run in runs]
+        out["between"] = counts()
+    elif mode == "others alone":
+        out["others"] = [
+            [table(434000 + 100 * k + n) for n in range(20)] for k in (0, 1)
+        ]
+    out["table"] = table(433000)
+    out["after"] = counts()
+    with threadpool_limits(limits=2, user_api="blas"):
+        out["asked for 2"] = counts()
+    print(json.dumps(out))
+"""
+
+
+def blas(mode):
+    """What BLAS's thread counts and a table are, in a process of 3 threads."""
+    env = dict(os.environ)
+    for name in ("OPENBLAS", "OMP", "MKL", "BLIS", "VECLIB"):
+        env[f"{name}_NUM_THREADS"] = "3"
+    done = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", textwrap.dedent(BLAS), mode],
+        check=True,
+        timeout=600,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def alone():
+    """A table computed by a process that did nothing before."""
+    out = blas("alone")
+    if not out["before"] or max(out["before"]) < 2:
+        pytest.skip(f"this BLAS has one thread only: {out['before']}")
+    return out
+
+
+def test_a_table_alone_leaves_blas_as_it_was(alone):
+    assert alone["after"] == alone["before"]
+    assert alone["asked for 2"] == [2] * len(alone["before"])
+
+
+def test_a_table_after_another_threads_is_the_same_table(alone):
+    """Real threads and the real BLAS, above one thread (#433's review).
+
+    The limit that a worker thread set was put back by none: the next
+    table, in the main thread, was computed with three BLAS threads, and
+    3790 of its 15001 numbers differed in the last bits.
+    """
+    out = blas("after a thread")
+    assert out["table"] == alone["table"]
+    assert out["between"] == out["after"] == alone["before"]
+    assert out["asked for 2"] == alone["asked for 2"]
+
+
+def test_overlapping_tables_are_the_same_tables_and_leave_blas_its_threads(
+    alone,
+):
+    """Forty tables in two threads at once, then one in the main thread."""
+    out = blas("overlapping")
+    assert out["others"] == blas("others alone")["others"]
+    assert out["table"] == alone["table"]
+    assert out["between"] == out["after"] == alone["before"]
+    assert out["asked for 2"] == alone["asked for 2"]
+
+
+class Limits:
+    """threadpoolctl's limit, noting which thread enters and leaves it."""
+
+    def __init__(self):
+        self.log, limits = [], self
 
         class Limit:
             def __init__(self, limits, user_api):
                 assert (limits, user_api) == (1, "blas")
-                self.before = blas.threads
-                blas.threads = limits
-
-            def restore_original_limits(self):
-                blas.threads = self.before
 
             def __enter__(self):
-                return self
+                limits.note("in")
 
             def __exit__(self, *exc):
-                self.restore_original_limits()
+                limits.note("out")
 
         self.limit = Limit
+
+    def note(self, what):
+        name = threading.current_thread().name.partition("_")[0]
+        self.log.append((name, what))
 
 
 class Numpy:
@@ -306,81 +552,60 @@ class Numpy:
         return np.convolve(*args)
 
 
-def test_overlapping_tables_leave_blas_its_threads(monkeypatch):
-    """a begins, b begins, a ends, b ends: 8 threads after, 1 until then.
-
-    Each with a limit of its own, a put back 8 while b still computed, and
-    b then put back the 1 that it had found: one thread from then on.
-    """
-    blas = Blas(8)
-    inside = {name: threading.Event() for name in "ab"}
-    go = {name: threading.Event() for name in "ab"}
-    seen = {}
+def test_one_thread_at_a_time_is_inside_the_limit(monkeypatch):
+    """b begins while a computes: its limit is set after a's is put back,
+    and each thread leaves the limit that it entered."""
+    limits = Limits()
+    inside, go = threading.Event(), threading.Event()
 
     def hook():
-        name = threading.current_thread().name.partition("_")[0]
-        if not inside[name].is_set():  # the first of a table's two
-            inside[name].set()
-            assert go[name].wait(WAIT)
-        seen.setdefault(name, []).append(blas.threads)
+        if threading.current_thread().name.startswith("a"):
+            inside.set()
+            assert go.wait(WAIT)
 
-    monkeypatch.setattr(synaptic, "threadpool_limits", blas.limit)
+    monkeypatch.setattr(synaptic, "threadpool_limits", limits.limit)
     monkeypatch.setattr(synaptic, "np", Numpy(hook))
 
     def table(seed):
-        syn = synaptic.SynParams(t_end=2.0, random_in=seed)
-        return synaptic._table.__wrapped__(
-            float(syn.t_end), float(syn.freq), float(syn.gE), seed
-        )
+        return synaptic._table.__wrapped__(2.0, 350.0, 1.0, seed)
 
     with (
         futures.ThreadPoolExecutor(1, thread_name_prefix="a") as pool_a,
         futures.ThreadPoolExecutor(1, thread_name_prefix="b") as pool_b,
     ):
         a = pool_a.submit(table, 433001)
-        assert inside["a"].wait(WAIT)
+        assert inside.wait(WAIT)
         b = pool_b.submit(table, 433002)
-        assert inside["b"].wait(WAIT)
-        go["a"].set()
+        with pytest.raises(futures.TimeoutError):
+            b.result(0.5)  # it waits for a
+        assert limits.log == [("a", "in")]
+        go.set()
         a.result(WAIT)
-        assert blas.threads == 1  # b is still at its table
-        go["b"].set()
         b.result(WAIT)
-    assert seen == {"a": [1, 1], "b": [1, 1]}
-    assert blas.threads == 8
-    assert synaptic._blas_users == 0 and synaptic._blas_limit is None
+    assert limits.log == [("a", "in"), ("a", "out"), ("b", "in"), ("b", "out")]
 
 
-def test_a_table_that_fails_gives_the_limit_back(monkeypatch):
-    blas = Blas(8)
+def test_a_table_that_fails_gives_the_limit_and_the_lock_back(monkeypatch):
+    limits = Limits()
 
     def hook():
         raise MemoryError
 
-    monkeypatch.setattr(synaptic, "threadpool_limits", blas.limit)
+    monkeypatch.setattr(synaptic, "threadpool_limits", limits.limit)
     monkeypatch.setattr(synaptic, "np", Numpy(hook))
     with pytest.raises(MemoryError):
         synaptic._table.__wrapped__(2.0, 350.0, 1.0, 433003)
-    assert blas.threads == 8 and synaptic._blas_users == 0
+    assert [what for _, what in limits.log] == ["in", "out"]
+    with futures.ThreadPoolExecutor(1) as pool:  # another thread gets it
+        assert pool.submit(synaptic._blas_lock.acquire, timeout=WAIT).result()
+        pool.submit(synaptic._blas_lock.release).result()
 
 
-def test_one_blas_thread_is_the_real_limit():
-    """With threadpoolctl itself: the count is as before, after and inside."""
-    from threadpoolctl import threadpool_info  # noqa: PLC0415
-
-    def counts():
-        return [
-            lib["num_threads"]
-            for lib in threadpool_info()
-            if lib["user_api"] == "blas"
-        ]
-
-    before = counts()
-    with synaptic._one_blas_thread():
-        with synaptic._one_blas_thread():
-            assert counts() == [1] * len(before)
-        assert counts() == [1] * len(before)
-    assert counts() == before
+def test_a_table_inside_a_table_of_the_same_thread_does_not_wait():
+    """A signal's handler, or a finalizer: the lock is the thread's."""
+    with synaptic._blas_lock:
+        syn = synaptic.SynParams(t_end=2.0, random_in=433004)
+        assert len(synaptic.synaptic(syn)[1]) > 0
 
 
 # --- #433: the forkserver's preload list -----------------------------------
