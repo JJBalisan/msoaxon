@@ -649,10 +649,11 @@ def initiation_fractions(
     to that node. On an axon that conducts more slowly than the default
     one, the default may be too short and a later compartment may be
     named: with multi.with_axon(internode_length=150) it is (8 of 25 at
-    the AIS, 25 of 25 with lead=1.5), with internode_length=140 it is
-    not. Give a longer `lead` there, such as 1.5. Much beyond the
-    conduction time, an EPSP's own peak in the AIS
-    can pass for the upstroke, so do not raise it further than needed.
+    the AIS as observed, 0.0006 ms of lead from a change of that count;
+    25 of 25 with lead=1.5), with internode_length=140 it is not. Give
+    a longer `lead` there, such as 1.5. Much beyond the conduction time,
+    an EPSP's own peak in the AIS can pass for the upstroke, so do not
+    raise it further than needed.
 
     A longer `lead` helps only so far. The window never starts earlier
     than 1.5 ms (REACH) before the last node's spike, nor than halfway to

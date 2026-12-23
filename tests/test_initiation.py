@@ -436,11 +436,16 @@ def test_the_readout_is_the_references_on_noisy_uneven_traces():
         assert len(same_spikes(t[keep], x)) > 15
 
 
-# where the default lead names the starts of a slow axon. At 150 um the
-# count of AIS starts climbs from 4 to 23 of 25 between leads 0.59 and
-# 0.61, and at 0.6 it is within 0.001 ms of a change on either side (8
-# of 25 on the machines tried): the test asks for the kind, not the count
-SLOW = {150: "node1", 200: "other"}
+# (AIS, node 1, node 2, other) at the default lead. At 150 um the count of
+# AIS starts climbs from about 4 to more than 20 of 25 between leads 0.59
+# and 0.61, and at 0.6 it is 0.0006 ms from a change on either side (8 of
+# 25 on the machines tried), so None stands for "some": both the AIS and
+# node 1 are named, and nothing else. At 200 um no count changes within
+# 0.06 ms of 0.6 on the five platforms measured
+SLOW = {
+    150: (None, None, 0.0, 0.0),
+    200: (0.0, 0.0, 0.0, 1.0),
+}
 SHORT, CUT = "pass a longer lead", "a longer lead will probably not help"
 
 
@@ -492,8 +497,10 @@ def test_a_slow_axon_warns_that_the_lead_is_too_short(internode):
     # compartment is named, and nothing said so
     morph = multi.with_axon(internode_length=internode)
     short, caught = fractions(morph)
-    assert short.ais < 0.95 and getattr(short, SLOW[internode]) > 0.05
-    assert short.ais + getattr(short, SLOW[internode]) == pytest.approx(1.0)
+    got = (short.ais, short.node1, short.node2, short.other)
+    for share, want in zip(got, SLOW[internode], strict=True):
+        assert (0.0 < share < 1.0) if want is None else share == want
+    assert sum(got) == pytest.approx(1.0)
     (one,) = caught  # once a call, not once a spike
     text = str(one.message)
     assert "lead=0.6 ms" in text and "conduction time" in text
@@ -963,9 +970,14 @@ def test_no_lead_lies_between_a_wrong_count_and_its_warning(case):
         assert found == n, lead
         assert said == ([SHORT] if ais < n else []), (lead, ais)
     assert got[0][0] < n == got[-1][0]
-    # and the function itself says the same at both ends
-    for lead, (ais, _, said) in ((lo, got[0]), (hi, got[-1])):
-        f, caught = fractions(morph, lead=lead, **kw)
+    # the function itself says the same at both ends, and on either side
+    # of the change as this machine has it: the last lead with too few
+    # AIS starts, where it must warn, and the next, where it must not
+    last = max(k for k, (ais, _, _) in enumerate(got) if ais < n)
+    assert got[last][2] == [SHORT] and got[last + 1][::2] == (n, [])
+    for k in (0, last, last + 1, len(got) - 1):
+        ais, _, said = got[k]
+        f, caught = fractions(morph, lead=leads[k], **kw)
         assert (round(f.ais * n), f.n_spikes, kinds(caught)) == (ais, n, said)
 
 
@@ -1212,10 +1224,10 @@ def test_a_first_spike_at_the_start_of_the_trace_is_doubted_too():
 
 
 def test_a_lead_that_loses_every_spike_warns_and_silence_does_not():
-    # lead=0: the window has no width before the last node's rise, so
-    # spikes are lost (all four on most machines; whether a rise at the
-    # window's very start counts is a tie that rounding decides). The
-    # default lead finds four, all in the AIS
+    # lead=0: the search starts at the last node's rise (it can extend
+    # LAG after it), so spikes are lost: all four on three of the five
+    # platforms measured, three of four on the others. The default lead
+    # finds four, all in the AIS
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     f, caught = fractions(**kw)
     assert (f.n_spikes, f.ais, caught) == (4, 1.0, [])

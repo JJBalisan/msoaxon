@@ -35,14 +35,17 @@ default 0.35-0.4 ms conduction. `lead` must cover the conduction time from the
 start site to the reference node: raise it with the conduction time, as the
 sweeps below do. `initiation.spike_sites` and `initiation.initiation_fractions`
 both take `lead`. With too short a `lead` a later compartment is named:
-`with_axon(internode_length=150)` gives 8 of 25 spikes (32%) to the AIS at
-the default 0.6 ms and all of them at 1.5 ms. (That count is steep in `lead`:
-4 of 25 at 0.59 and more than 20 at 0.61.) A longer `lead` helps only so far:
+`with_axon(internode_length=150)` gave 8 of 25 spikes (32%) to the AIS at
+the default 0.6 ms and all of them at 1.5 ms. (The 8 of 25 is an observed
+result, 0.0006 ms from a change on either side: the count is steep in `lead`,
+about 4 of 25 at 0.59 and more than 20 at 0.61.) A longer `lead` helps only
+so far:
 the window never starts earlier than 1.5 ms before the reference's spike, nor
 than halfway to the previous spike. With 400 µm internodes the tested values
 of `lead` (0.02, 0.6, 0.9, 1.5, 2 and `inf`) name nodes outside the AIS for
-all 25 spikes (at `lead=0` the window has no width and most spikes are lost:
-2 to 9 were found, by machine), and with 200 µm
+all 25 spikes. (At `lead=0` the search starts at the reference's rise and
+can extend 0.1 ms after it; the five machines tried found 2 to 9 of the 25
+spikes.) With 200 µm
 internodes, `freq=600` and `g_e=1.04e8` a `lead` of 1.5 ms finds 7 of 41
 starts in the AIS. There, read the run with a nearer reference node (below):
 reference 15 with `lead=1.0` gives 25 of 25 starts to the AIS in the first
