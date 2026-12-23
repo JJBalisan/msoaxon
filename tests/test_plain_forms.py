@@ -291,6 +291,43 @@ def refused(call, name):
     assert re.search(r" \([^()]+ of [\w.]+\(\)\)$", text), text
 
 
+def refused_where_read(call, obj, field):
+    """call() refuses obj's bad field; of a derived class, only if it reads it.
+
+    An object of msoaxon's own class is checked whole when a function is
+    entered. One of a class of the caller's is read field by field, as
+    the function uses it, and nothing else of it is touched (the tenth
+    review of #465): so its field is refused exactly where it is read,
+    and a call that does not read it runs.
+    """
+    if not _derived:
+        refused(call, field)
+        return
+    reads = []
+    value = getattr(obj, field)
+    kind = type(obj)
+
+    def get(self):
+        reads.append(field)
+        return value
+
+    watching = type(kind.__name__, (kind,), {field: property(get)})
+    object.__setattr__(obj, "__class__", watching)
+    try:
+        call()
+    except TypeError as error:
+        caught = error
+    else:
+        assert not reads
+        return
+    assert reads, caught
+
+    def again():
+        raise caught
+
+    refused(again, field)
+
+
 def fields(cls):
     return [
         f.name
@@ -421,7 +458,7 @@ def test_a_synparams_changed_later_is_refused_by_every_reader(
     reader, field, kind
 ):
     syn = changed(make(SynParams, t_end=6.0), field, BAD[kind])
-    refused(lambda: FORMS[reader][1](syn), field)
+    refused_where_read(lambda: FORMS[reader][1](syn), syn, field)
 
 
 @pytest.mark.parametrize("reader", SYN_READERS)
@@ -430,7 +467,7 @@ def test_an_event_changed_later_in_a_synparams_is_refused(reader, field):
     event = make(Event, 5.0, 1, 30.0)
     syn = make(SynParams, t_end=6.0, events=(event,))
     changed(event, field, BAD["Fraction"])
-    refused(lambda: FORMS[reader][1](syn), field)
+    refused_where_read(lambda: FORMS[reader][1](syn), event, field)
 
 
 def test_the_three_calls_of_the_review_are_refused():
@@ -716,7 +753,9 @@ def test_the_calls_of_the_review_that_were_handed_on_are_refused():
         "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw={"max_step": 0.01}
     ) == ([], [])
     # an input object among the keywords is read too
-    syn = changed(make(SynParams, t_end=6.0), "gE", half)
+    # (of msoaxon's own class: this call makes no run, and a syn of a
+    # derived class is read only by a run)
+    syn = changed(SynParams(t_end=6.0), "gE", half)
     with pytest.raises(TypeError, match=r"^model_kw\['syn'\]\.gE must be "):
         threshold.halving_threshold(
             "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw={"syn": syn}

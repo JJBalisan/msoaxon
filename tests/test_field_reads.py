@@ -16,6 +16,14 @@ read, in a new function or an old one, fails this test until it is put in
 the table with its reason. Reads by name through `_checks.fields_read`
 are the rule itself and need no entry.
 
+An object of a class of the caller's reaches these functions behind a view
+(_checks.view_of): an object of msoaxon's own that reads a field of the
+caller's object when it is first asked for, checks it then and keeps it.
+So a read of a field of a view is the kept, checked value at every reading
+but the first, which is the one reading; where a reason below says "a
+SynParams itself" or "Events themselves", a view stands for it.
+tests/test_field_read_counts.py counts the readings.
+
 Not covered, a listed limit of 2.0 (docs/port.md): the fields of a
 multi.Membrane and of a multi.Morphology. Their names (rate, ih_rate,
 g_klt and the others) are not in FIELDS below, their reads are not
@@ -45,19 +53,21 @@ ONCE = (
 )
 MAKES_OWN = (
     "the one reading of an object of the caller's: each field once, into an "
-    "object of msoaxon's own class (Event, Inhibition, SynParams, Multi, Two "
-    "themselves), whose making checks what was read"
+    "object of msoaxon's own class (Inhibition, SynParams, Multi, Two "
+    "themselves), whose making checks what was read; through a view if the "
+    "object is of a class of the caller's"
 )
 OWN_SYN = (
     "the run's syn: a SynParams itself, from _common.own_syn or made by "
     "msoaxon (event_syn, sweep_setting), with events from _own_events; the "
-    "run checks it (only_plain, check_events) and reads the same fields"
+    "run checks it (only_plain, check_events) and reads the same fields; or "
+    "a view of the caller's syn, which checks each field as it is first read"
 )
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
-    "a PairSource or a Fixed of the class itself, with an Inhibition itself "
-    "and Events themselves (as_source, _own_inhibition), checked when the "
-    "call was entered; no code of the caller's runs in a search with one"
+    "a PairSource or a Fixed of the class itself, checked when the call was "
+    "entered, with an Inhibition itself and Events themselves or views of "
+    "the caller's (_checks.taken)"
 )
 REFERENCE = "msoaxon's own _Reference, made of checked numbers"
 STIMULUS = "msoaxon's own Stimulus, made by _common.stimulus of the run's syn"
@@ -272,7 +282,6 @@ READS = {
             "self.t_end",
         ],
     ),
-    "synaptic.py::as_source": (MAKES_OWN, ["events.events", "events.inh"]),
     "synaptic.py::bilateral_events": (OWN_EVENTS, ["e.t"]),
     "synaptic.py::check_events": (
         SELF_CHECK,

@@ -282,11 +282,11 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     events that are not all Events of the class itself (an object of a
     class derived from Event, events in a list) it is given again with
     such events (synaptic._own_events). Anything else, an object of a
-    class derived from SynParams or one that is only like it, is read
-    once, field by field, into a SynParams (synaptic._own_syn). So what
-    the checks of a run read and what the run computes with are the same
-    values: fields of msoaxon's own classes, which no property of a class
-    of the caller's stands before.
+    class derived from SynParams or one that is only like it, is put
+    behind a view (synaptic._own_syn, _checks.view_of), which reads a
+    field of the caller's object once, when the run first uses it. So
+    what the checks of a run read and what the run computes with are the
+    same values, and a field that the stimulus does not use is not read.
     """
     if syn is None:  # None alone: "", {}, 0 and False are no syn
         return synaptic.SynParams(t_end=t_end)

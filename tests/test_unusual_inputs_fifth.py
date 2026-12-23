@@ -164,8 +164,11 @@ class Pulse(Event):
 @pytest.mark.parametrize("value", VALUES)
 def test_a_field_that_the_given_class_adds_is_checked_where_read(value, unused):
     # PairSource reads inh.dt: a Pulse is an Event, and Event has no dt
+    # an object of a class of the caller's is not read when the source is
+    # made (as on main): the call that reads its dt refuses it
+    made = PairSource(inh=Pulse(5.0, dt=VALUES[value]()))
     with pytest.raises(TypeError, match=r"inh\.dt must be"):
-        PairSource(inh=Pulse(5.0, dt=VALUES[value]()))
+        made(0.0, 1.0)
     pulse = Pulse(5.0)
     source = PairSource(inh=pulse)
     object.__setattr__(pulse, "dt", VALUES[value]())

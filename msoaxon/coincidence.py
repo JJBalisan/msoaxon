@@ -211,7 +211,7 @@ def _respond(
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
             return None
-        syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
+        syn = synaptic._event_syn(source, delay, 1.0 if search else I, T_END)
         if stretch is not None and not search:
             extra["check_quiet"] = stretch.of(syn.events, I, T_END)
         out = run(
@@ -2476,7 +2476,7 @@ def _source_height(
         1.0,
         T_END,
         input_node=1,
-        syn=synaptic.event_syn(source, 0.0, HEIGHT_AT * th, T_END),
+        syn=synaptic._event_syn(source, 0.0, HEIGHT_AT * th, T_END),
     )
     axon = _dispatch.axon_column(cell)
     height = float((x[:, axon] - x[:, 0]).max())
