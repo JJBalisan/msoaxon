@@ -311,10 +311,10 @@ def integrate(
             probe at zero it is the protocol's (_dispatch.Stretch).
             Where it is not the quiet prefix it is solved here with no
             stimulus, for the check alone; the run itself is as without
-            `lead`. Where the stretch ends before the quiet prefix does,
-            the watched node is read over the rest of the prefix as the
-            run's spike event reads it (_spike_after): a crossing there
-            is the run's spike. None: the check reads the quiet prefix.
+            `lead`. `until` is never before the quiet prefix's end: the
+            caller makes it a breakpoint of the run (multi.mso_axon), so
+            the run's own spike event watches from there on. None: the
+            check reads the quiet prefix.
         own: The search this run is a probe of, if that search ends at
             its own solver failure (_bisect.Own): handed on to each call
             of the solver here, where alone a failure is claimed for it
@@ -348,7 +348,6 @@ def integrate(
         edges = edges[1:]
     spike = _spike_stop(stop_event) if decide else None
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
-    gap = None
     if decide in ("search", "checked"):
         first = cuts[0] if cuts else t_end
         before, peak = prefix, early
@@ -378,14 +377,6 @@ def integrate(
             start_up_spike(before, n_volt, spike.factor),
             **({"no_input": True} if none else {}),
         )
-        if prefix is not None and first < cuts[0]:
-            # the stretch that was checked ends before this run's quiet
-            # prefix does (a search's probe at zero, whose list has lost
-            # the events that set the stretch). The run's spike event is
-            # watched from the prefix's end on only, so the rest of the
-            # prefix is read here for it: the watched node counts from
-            # the end of the stretch on
-            gap = _spike_after(prefix, spike, first)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -399,8 +390,6 @@ def integrate(
             quiet=None if prefix is None else (quiet[1], np.asarray(y0, float)),
             **mine,
         )
-    if decide and gap is not None:
-        return gap
     if decide:
         spiked, peak, t_last = rhs.decide_segments(
             edges, y, rtol, atol, max_step, stop_event, **mine
@@ -424,23 +413,6 @@ def _prefix_peak(
         return -np.inf
     t, y = prefix
     return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
-
-
-def _spike_after(
-    prefix: tuple[np.ndarray, np.ndarray], spike: SpikeStop, after: float
-) -> Decision | None:
-    """The spike of the watched node in a quiet prefix later than `after`.
-
-    As a run's spike event reads it: axon - soma reaches the criterion.
-    The Decision of a run that stopped there, or None if it does not.
-    """
-    t, y = prefix
-    margin = y[spike.axon_col] - y[0]
-    hit = np.flatnonzero((t > after) & (margin >= spike.factor))
-    if not hit.size:
-        return None
-    i = int(hit[0])
-    return Decision(True, float(margin[: i + 1].max()), float(t[i]))
 
 
 class StartUp(NamedTuple):

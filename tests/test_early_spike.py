@@ -12,8 +12,8 @@ import pytest
 
 from msoaxon import (
     _bisect,
+    _dispatch,
     _fast,
-    _solve,
     coincidence,
     models,
     multi,
@@ -371,12 +371,98 @@ def test_the_same_crossing_in_the_default_morphology():
                 search(cell, events=source, guess=50.0, criterion=4.65)
 
 
-def test_the_watched_node_is_read_from_the_end_of_the_stretch():
-    spike = _solve.SpikeStop(axon_col=2, factor=10.0)
-    t = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
-    y = np.zeros((4, 5))
-    y[2] = [0.0, 12.0, 4.0, 10.0, 3.0]  # axon - soma: the soma stays at 0
-    # the crossing at 0.5 ms is the stretch's; the one at 1.5 ms is the run's
-    assert _solve._spike_after((t, y), spike, 0.5) == (True, 12.0, 1.5)
-    assert _solve._spike_after((t, y), spike, 0.0) == (True, 12.0, 0.5)
-    assert _solve._spike_after((t, y), spike, 1.5) is None
+# fifth review of #468: the probe at zero is the run that the list with its
+# inert events makes, cut at the end of the protocol's stretch and watched
+# from there by the solver's own spike event
+
+RESTS_HIGH = models.Multi(-80.0, node=45, membrane={"rebalance_rest": True})
+
+
+def _sources(start, dt):
+    """A pair with a later IPSG of fixed size, as four sources."""
+    pair = synaptic.PairSource(
+        start=start, inh=synaptic.Inhibition(dt=dt, g=1.0)
+    )
+
+    def exact(delay, g):
+        return pair(delay, g)
+
+    def compact(delay, g):
+        return tuple(e for e in pair(delay, g) if e.g != 0)
+
+    def marked(delay, g):
+        return (synaptic.Event(start, 1, 0.0), *compact(delay, g))
+
+    return pair, exact, compact, marked
+
+
+def test_a_node_that_rests_above_the_criterion_is_no_crossing():
+    # node 45 stands 11.82 mV above the soma and does not move. Read from
+    # the samples of the quiet stretch that was a crossing at once, and
+    # the source that drops its inert events was refused; the solver's
+    # event wants a rising crossing, and the three others were searched
+    pair, exact, compact, marked = _sources(0.0, 2.0)
+    for search, value in (
+        (coincidence.coincident_threshold, 3.618469),
+        (somatic.rheobase_current, 3.618431),
+    ):
+        want = search(RESTS_HIGH, events=exact, guess=50.0)
+        assert want == pytest.approx(value, abs=2e-6)
+        for source in (pair, compact, marked):
+            got = search(RESTS_HIGH, events=source, guess=50.0)
+            if source is pair:  # in Rust: the same search to its tolerance
+                assert got == pytest.approx(want, rel=2e-4)
+            else:
+                assert got == want  # the same runs, to the bit
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_a_crossing_at_the_criterion_itself_is_read_on_one_grid():
+    # the node peaks at 10.79482 mV at 1.27 ms. A criterion of 10.7948 was
+    # passed on the samples of a quiet prefix to 2.1 ms (10.794819) and not
+    # on those of the run cut at 0.1 ms (10.794781): now both are that run
+    _, exact, compact, marked = _sources(0.1, 2.0)
+    for search in (coincidence.coincident_threshold, somatic.rheobase_current):
+        want = search(EDGE, events=exact, guess=50.0, criterion=10.7948)
+        assert 17.0 < want < 18.0
+        for source in (compact, marked):
+            assert (
+                search(EDGE, events=source, guess=50.0, criterion=10.7948)
+                == want
+            )
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("cell", [EDGE, RESTS_HIGH, models.Multi()])
+@pytest.mark.parametrize("start", [0.0, 0.1])
+def test_the_probe_at_zero_is_the_run_of_the_list_with_its_inert_events(
+    cell, start
+):
+    _, exact, compact, _ = _sources(start, 2.0)
+    stretch = _dispatch.Stretch()
+    stretch.of(exact(0.0, 50.0), 50.0, coincidence.T_END)
+    assert stretch.until == start
+    runs = []
+    for source in (exact, compact):
+        syn = synaptic.event_syn(source, 0.0, 0.0, coincidence.T_END)
+        until = stretch.of(syn.events, 0.0, coincidence.T_END)
+        try:
+            runs.append(
+                _dispatch.response(
+                    cell,
+                    "Events",
+                    0.0,
+                    0.0,
+                    1.0,
+                    coincidence.T_END,
+                    syn=syn,
+                    factor=10.0,
+                    check_quiet=until,
+                )  # fmt: skip
+            )
+        except _bisect.FiresWithoutInputError as e:
+            # the node's own check, on the stretch to 0.1 ms: the cell
+            # whose node rests 11.82 mV above its soma (as on main)
+            runs.append(str(e))
+    assert runs[0] == runs[1]  # spiked and peak, to the bit
+    assert isinstance(runs[0], str) == (cell is RESTS_HIGH and start > 0)
