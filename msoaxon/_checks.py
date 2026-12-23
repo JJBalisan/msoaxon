@@ -203,9 +203,10 @@ def refuse_bool(
                 refuse_bool(name, item, where, inner)
     elif isinstance(value, np.void) and value.dtype.names:
         # one row of a record array: an np.void, or the np.record of a
-        # recarray
+        # recarray; an object field may hold the row itself
+        inner = _inside(name, value, where, _path)
         for field in value.dtype.names:
-            refuse_bool(name, value[field], where, _path)
+            refuse_bool(name, value[field], where, inner)
     elif isinstance(value, complex | np.complexfloating) and not math.isfinite(
         value.imag
     ):
@@ -854,6 +855,10 @@ def _finite_number(value: Any) -> bool:
     if own(value):
         return True
     try:
+        if isinstance(value, np.datetime64 | np.timedelta64):
+            # NaT is NumPy's nan of a time; a time span is a whole number
+            # to Python, so this is asked first
+            return not np.isnat(value)
         if isinstance(value, numbers.Real):
             return math.isfinite(value)
         if isinstance(value, numbers.Complex):
@@ -872,8 +877,9 @@ def _not_finite(value: Any, depth: int) -> Any:
         return _FINE if value - value == 0.0 else value
     if isinstance(value, np.ndarray):
         data = np.ma.getdata(value)
-        if data.dtype.kind in "fc":
-            bad = ~np.isfinite(data)
+        if data.dtype.kind in "fcmM":
+            times = data.dtype.kind in "mM"
+            bad = np.isnat(data) if times else ~np.isfinite(data)
             return data[bad].flat[0] if bad.any() else _FINE
         if data.dtype.names:  # a record array: each of its fields
             items: Any = [data[field] for field in data.dtype.names]
@@ -883,7 +889,8 @@ def _not_finite(value: Any, depth: int) -> Any:
         # refuse_bool names what contains itself
         items = value if depth < _DEEPEST else ()
     elif isinstance(value, np.void) and value.dtype.names:  # a record's row
-        items = [value[field] for field in value.dtype.names]
+        names = value.dtype.names if depth < _DEEPEST else ()
+        items = [value[field] for field in names]
     else:
         return _FINE if _finite_number(value) else value
     for item in items:

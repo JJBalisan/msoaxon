@@ -3163,7 +3163,7 @@ def test_every_number_refuses_an_imaginary_part_that_is_not_finite(
     assert own or listed, f"{case_id}, {given!r}: {out}"
 
 
-EVENT_FIELDS = ("t", "g", "e_rev", "rise", "decay")
+EVENT_FIELDS = ("t", "node", "g", "e_rev", "rise", "decay")
 
 
 def event_with(field, bad):
@@ -3259,3 +3259,72 @@ def test_such_a_part_is_refused_beside_the_table_too(name, part, kind, no_run):
         warnings.simplefilter("error")
         with pytest.raises(ValueError, match=rf"^{re.escape(name)} must be "):
             BESIDE_THE_TABLE[name](kind(complex(1.0, part)))
+
+
+# --- the last points of the eighth check --------------------------------------
+
+
+@CELLS
+@pytest.mark.parametrize("flag", [True, np.True_], ids=["True", "np.True_"])
+def test_a_run_refuses_a_bool_as_the_node_of_an_event_changed_later(
+    cell, flag, no_run
+):
+    syn = msoaxon.SynParams(t_end=12.0, events=(event_with("node", flag),))
+    with pytest.raises(TypeError, match=r"^events\[0\]\.node must be a number"):
+        msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+
+
+@pytest.mark.parametrize("holder", [list, np.asarray])
+@pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"])
+@pytest.mark.parametrize("low", [0.0, False], ids=["floats", "bools"])
+def test_markers_with_such_an_imaginary_part_are_refused(holder, part, low):
+    col = holder([low, complex(1.0, part), low])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # NumPy's, before the refusal
+        with pytest.raises(ValueError, match=r"^col must be finite, got "):
+            spiking.count_rising_edges(col)
+
+
+def test_markers_that_are_bools_are_still_counted():
+    assert spiking.count_rising_edges([False, True, False, True]) == 2
+    assert spiking.count_rising_edges(np.array([0.0, 1.0, 0.0])) == 1
+
+
+def test_a_row_of_a_record_that_holds_itself_is_refused_by_name():
+    row = np.zeros(1, dtype=[("v", "O")])[0]
+    row["v"] = row
+    try:
+        with pytest.raises(ValueError, match=r"^tau must not contain itself"):
+            synaptic.ipsg(1.0, tau=(0.1, row))
+    finally:
+        row["v"] = None
+
+
+NOT_A_TIME = [np.datetime64("NaT", "ms"), np.timedelta64("NaT", "ms")]
+
+
+@pytest.mark.parametrize("bad", NOT_A_TIME, ids=["datetime", "timedelta"])
+def test_not_a_time_is_refused_where_a_date_was_taken(bad):
+    # NaT is what is not finite among NumPy's dates and time spans
+    calls = {
+        "t": lambda: synaptic.interp_g([0.0, 3.0], [0.0, 1.0], bad),
+        "t ": lambda: synaptic.current_event(bad, 1.0),
+        "tau": lambda: synaptic.ipsg(1.0, tau=(bad, bad)),
+        "tau ": lambda: synaptic.ipsg(1.0, tau=np.array([bad, bad])),
+        "x": lambda: spiking.spiking([[bad, bad], [bad, bad]], 1.0, "two"),
+        "x ": lambda: spiking.spiking(np.array([[bad, bad]] * 2), 1.0, "two"),
+    }
+    for name, call in calls.items():
+        with pytest.raises(
+            ValueError, match=rf"^{name.strip()} must be finite, got "
+        ):
+            call()
+
+
+def test_a_date_or_a_time_span_that_is_one_is_taken_as_before():
+    # as on main: these two functions never asked for a number here
+    span = np.timedelta64(2, "ms")
+    assert synaptic.interp_g([0.0, 3.0], [0.0, 1.0], span) == 2 / 3
+    assert synaptic.current_event(span, 1.0).t == span
+    with pytest.raises(ValueError, match=r"^v0 must be a number, got "):
+        Two(v0=span)

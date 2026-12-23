@@ -553,9 +553,11 @@ def check_events(
             and type(e.e_rev) is float
             and type(rise) is float
             and type(decay) is float
+            and type(e.node) is int
         ):  # what the run reads, as it is now: floats hold no bool
             for name, value in (
                 ("t", e.t),
+                ("node", e.node),
                 ("g", e.g),
                 ("tau", rise),
                 ("tau", decay),

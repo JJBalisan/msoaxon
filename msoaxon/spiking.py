@@ -46,6 +46,12 @@ def _floats(
     if not bools and made.dtype.kind in "bO":
         # what NumPy made of a holder that was not looked into
         _checks.refuse_bool(name, made)
+    elif made.dtype.kind in "cO":
+        # the cast above dropped the imaginary parts: looked at here, in
+        # markers too, where a bool is a value
+        _checks.refuse_imaginary(name, made)
+    if made.dtype.kind in "mMO":
+        _checks.all_finite(name, made)  # NaT: the cast made a number of it
     if array.ndim != ndim:
         raise ValueError(
             f"{name} must be {ndim}-dimensional, got shape {array.shape}"
