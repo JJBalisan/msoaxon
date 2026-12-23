@@ -192,8 +192,27 @@ than the spike.
   `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
   A `Multi` whose v0 is not −68 mV and whose membrane has no
   `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
-  only starts at v0, goes back to about −68 mV within 5 ms, and from a v0 of
-  about −62 mV up that start fires a spike in its far axon.
+  only starts at v0. With the other membrane settings at their defaults it
+  goes back to about −68 mV within 5 ms, and from a v0 of about −62 mV up
+  that start fires a spike in its far axon; other settings can change both
+  (with `klt_to_leak="chord"` from −60 mV the soma falls to −81.7 mV and no
+  spike is fired). A search (a threshold, a rheobase, a window) refuses a
+  cell that fires so, with `FiresWithoutInputError`: it looks at every
+  compartment before the input starts, not only at the cell's `node`, and
+  counts one as having crossed the criterion if it has risen above its own
+  starting voltage, and above the soma by more than it stood above it at the
+  start, both by more than the criterion (a criterion on voltages: a slow
+  drift that large is refused too, and a spike with which the soma rises can
+  be missed; a test for the spike itself is #476). A cell at rest whose far axon rests above its soma is not
+  refused by this, nor one whose soma only falls; the older check at the
+  cell's own `node` has no such allowance, and refuses
+  `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
+  rests 11.82 mV above its soma. `ap_amplitude` measures a
+  cell off its rest by `peak_above_rest` from the soma's voltage just before
+  the step, since the soma has left v0 by then; where the cell starts at
+  rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:
+  0.13 mV for the default cell, and more where a membrane setting moves the
+  rest without `rebalance_rest` (2.24 mV with `soma_klt_scale=2`).
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
 - Gate knobs (#82), for the cell-to-cell diversity along the frequency map
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.

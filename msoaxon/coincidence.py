@@ -123,7 +123,7 @@ def _respond(
     factor: float = FACTOR,
     source: synaptic.Source | None = None,
     search: bool | str = False,
-    check_quiet: bool = False,
+    check_quiet: bool | _dispatch.Stretch = False,
     own: _bisect.Own | None = None,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
@@ -136,11 +136,14 @@ def _respond(
     its pre-pulses and IPSG held at their peaks; search may also be
     "pairs", _dispatch.search's `decide` for trials. check_quiet as in
     _dispatch.response: the probes of a search whose first onset may move
-    with the delay or the amplitude set it. own: the search this run is
+    with the delay or the amplitude set it; a _dispatch.Stretch for the
+    probes of a search over a source's amplitude, which all check the
+    protocol's stretch. own: the search this run is
     a probe of, if it ends at its own solver failure (_dispatch.unbounded):
     handed down to the call of the solver (_bisect.Own).
     """
-    run, extra = _dispatch.response, {"check_quiet": check_quiet}
+    stretch = check_quiet if type(check_quiet) is _dispatch.Stretch else None
+    run, extra = _dispatch.response, {"check_quiet": bool(check_quiet)}
     if search:
         decide = "search" if search is True else search
         run, extra = _dispatch.search, {"decide": decide}
@@ -153,6 +156,8 @@ def _respond(
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
+        if stretch is not None and not search:
+            extra["check_quiet"] = stretch.of(syn.events, I, T_END)
         out = run(
             cell,
             "Events",
@@ -519,15 +524,19 @@ def _threshold(
             epsg_tau = tuple(epsg_tau)
         source = _held(source)
 
+    # the stretch before the input, one for all probes of this search (#430)
+    stretch = _dispatch.Stretch()
+
     def respond(I: float) -> tuple[bool, float]:
         # one run in Python
         return _respond(
             model, I, delay, node, v0, epsg_tau, site, model_kw,
             factor=factor, source=source, own=own,
-            # a source's first onset may move with I; a pair's does not,
-            # nor a PairSource's: the search in Rust has checked it
+            # a source's events are its own at each amplitude; a pair's
+            # are not, nor a PairSource's: the search in Rust has checked
             check_quiet=source is not None
-            and type(source) is not synaptic.PairSource,
+            and type(source) is not synaptic.PairSource
+            and stretch,
         )  # fmt: skip
 
     probes = None if own is None else _bisect.Probes(respond, own)
@@ -1058,6 +1067,7 @@ def _window(
         delay: float,
         search: bool = False,
         at: tuple[str, int, int | None] = site,
+        check_quiet: bool = False,  # the earlier EPSG stays at START
     ) -> Any:
         return _respond(
             model,
@@ -1070,13 +1080,15 @@ def _window(
             model_kw,
             factor=factor,
             search=search,
-            check_quiet=False,  # the earlier EPSG stays at START
+            check_quiet=check_quiet,
         )
 
     # the searches take it that delay 0 spikes. A computed th0 makes it so;
     # a given one may be below the real threshold, where they would close
     # on any delay that happens to spike (a firing range need not hold 0)
-    if threshold0 is not None and not respond(0.0)[0]:
+    # (with a given th0 no search has looked at the cell before its input:
+    # this run does, as the searches below do for the others, #430)
+    if threshold0 is not None and not respond(0.0, check_quiet=True)[0]:
         return np.nan, th0
 
     def twice_edge(at: tuple[str, int, int | None]) -> float:

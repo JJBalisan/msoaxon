@@ -294,6 +294,50 @@ starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 (#280); they used to return a threshold for the cell as the spike left it.
+In the 45-compartment model they look at every compartment there, not only at
+the cell's `node`: with the other membrane settings at their defaults, a cell
+started above about −62 mV without `rebalance_rest` fires in its far axon,
+5 mV high at the default node (#430). A compartment has crossed the
+criterion before the input if at one moment it stands more than the criterion
+above its own starting voltage, and its voltage less the soma's has grown by
+more than the criterion since the start. Both are needed: a cell that rests
+with its far axon above its soma (one rebalanced at −80 mV, 11.8 mV) is
+searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
+−60 mV, where no compartment rises and no spike is fired). This is a
+criterion on voltages, not a test for a spike: it can refuse a cell in which
+a compartment drifts up by more than the criterion without a spike, and it
+can miss a spike where the soma rises with the axon (a test for the spike
+itself is #476). The stretch that is read
+ends at the first event with a conductance, as the events are given: events
+of zero conductance do not shorten it, and a list with no conductance at all
+is read to the end of the run. Each run of a search at an amplitude that is
+not zero is checked up to its own first event with a conductance; the run at
+zero, which a search makes when its guess fires, has no such event of its own
+and is checked up to that of the guess, and from there on it is watched at
+the cell's `node` like any run. That run has every event of the guess's
+list besides its own, at no conductance: an event shapes how a run is solved
+by its onset, where the run is cut, and by its decay (the slowest sets where
+a run may end as settled), so the run at zero is the same run whether the
+source keeps or drops there the protocol's own events of no conductance.
+That is all it promises: an event of no conductance at a time of its own,
+where the protocol has none, is one more cut, and the solver's steps after
+it are others, as in any run. Where a voltage comes within a few 10⁻⁴ mV
+of the criterion that can decide (a cell with `ais_length=45.73` at
+−62.5 mV, onsets at 0.04 and 0.24 ms: a marker at 0.31 ms moves the node's
+peak with no input from 10.00047 to 9.99999 mV, and the search from refused
+to 23.057696 nS; with `max_step=0.001` both are refused). So for events at
+fixed times the stretch is
+the same for every amplitude, and a source, a list and a `PairSource` of the
+same events are treated alike; a source that moves its onsets with the
+amplitude is checked up to the first input of each amplitude tried. What the
+run at zero finds still depends on the guess, as before: a cell that crosses
+the criterion at its `node` with no input, later than the input starts, is
+refused from a guess that fires and searched from one that does not. The
+stretch is read whenever there is one, and it may end before the crossing:
+the default cell started at −60 mV has passed the criterion by 0.27 ms
+(11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
+started higher crosses sooner (from −55 mV an input at 0.15 ms is refused,
+from −50 mV one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
