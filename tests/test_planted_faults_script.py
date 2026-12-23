@@ -129,6 +129,9 @@ def small(pf, tmp_path, monkeypatch):
     )
     _mark(pf, root)
     monkeypatch.setattr(pf, "table", lambda: TABLE)
+    # as if the copy were installed in the interpreter
+    here = str(root / "msoaxon" / "__init__.py")
+    monkeypatch.setattr(pf, "_probe", lambda *_: here)
     return root
 
 
@@ -172,13 +175,16 @@ def test_a_fault_that_does_not_fit_is_not_counted(pf, small, capsys):
     assert "no such fault: P09" in capsys.readouterr().err
 
 
-def test_another_checkout_s_package_is_refused(pf, small, capsys):
+def test_another_checkout_s_package_is_refused(pf, small, monkeypatch, capsys):
     # without the copy's own msoaxon no test could see a fault, and every
-    # fault would count as one that survived
-    shutil.rmtree(small / "msoaxon")
+    # fault would count as one that survived. The copy's top as the
+    # working folder is not enough: this interpreter has this checkout's
+    monkeypatch.undo()
+    monkeypatch.setattr(pf, "table", lambda: TABLE)
     assert pf.main(["run", str(small), "--python", sys.executable]) == 2
     err = capsys.readouterr().err
     assert "imports msoaxon from" in err and f"not {small}" in err
+    assert "install the copy in it" in err
 
 
 def test_a_rust_fault_needs_its_switch_in_the_copy(

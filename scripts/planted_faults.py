@@ -303,11 +303,16 @@ def switches_in(root: pathlib.Path) -> set[int]:
 
 
 def _probe(python: str, root: pathlib.Path, code: str) -> str:
-    """Returns what `code` prints, run by python in root as pytest is."""
+    """Returns what `code` prints, run by python as a test's child is.
+
+    That is with the run's environment, and from a folder that is not the
+    copy's top: a test that starts a script elsewhere must get the copy's
+    package too, which only an installed one gives.
+    """
     env = {k: v for k, v in os.environ.items() if k not in DROPPED}
     done = subprocess.run(  # noqa: S603
         [python, "-c", code],
-        cwd=root,
+        cwd=root / OWN,
         env=env,
         capture_output=True,
         text=True,
@@ -321,8 +326,11 @@ def _probe(python: str, root: pathlib.Path, code: str) -> str:
 def check_setting(python: str, root: pathlib.Path, switches: set[int]) -> None:
     """Raises PlantError unless faults can be seen from root.
 
-    The interpreter has to import root's msoaxon: with another checkout's,
-    no test could see a fault, and every fault would count as surviving.
+    The interpreter has to import root's msoaxon from any folder, so the
+    copy has to be installed in it (editable): with another checkout's
+    package no test could see a fault, and every fault would count as
+    surviving. From the copy's top alone is not enough, since some tests
+    start their scripts elsewhere.
     For the Rust faults the source and the built extension have to hold
     their switches.
     """
@@ -330,7 +338,10 @@ def check_setting(python: str, root: pathlib.Path, switches: set[int]) -> None:
         _probe(python, root, "import msoaxon; print(msoaxon.__file__)")
     ).resolve()
     if root not in where.parents:
-        raise PlantError(f"{python} imports msoaxon from {where}, not {root}")
+        raise PlantError(
+            f"{python} imports msoaxon from {where}, not {root}: install "
+            f"the copy in it (`uv pip install --no-deps -e {root}`)"
+        )
     if not switches:
         return
     missing = sorted(switches - switches_in(root))
