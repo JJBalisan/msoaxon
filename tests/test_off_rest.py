@@ -67,9 +67,9 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
         coincidence.coincident_threshold(OFF, 0.0)
     text = str(e.value)
     assert text.startswith(
-        "coincidence.coincident_threshold(Multi(v0=-60.0, node=3), delay=0.0, "
-        "input_node=1): the cell fires with no input: before the input "
-        "starts, at t = 5 ms, compartment 45 has already risen 116."
+        "coincidence.coincident_threshold(Multi(v0=-60.0, node=3), delay=0.0): "
+        "the cell fires with no input: before the input starts, at t = 5 ms, "
+        "compartment 45 has already risen 116."
     )
     assert (
         "mV above the soma (the criterion is 10 mV; at the cell's node, "
