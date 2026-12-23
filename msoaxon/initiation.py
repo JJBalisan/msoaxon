@@ -387,11 +387,15 @@ def _doubts(
     (_at_start) is looked at. It is read again with the widest window
     there is (lead = inf: back to REACH or the previous spike):
 
-    - If its site is at the very start of that window too, no lead can
-      show where it starts. It counts as cut.
+    - If its site is at a node at the very start of that window too, the
+      window cannot show where it starts. It counts as cut.
     - Else, if the widest window names a site of another group (GROUPS),
-      it counts as short: a longer lead changes the result.
+      it counts as short: a longer lead changes the result. This holds
+      also where the widest window finds the AIS at its very start.
     - Else it is not counted: the window was tight, but enough.
+
+    Spikes that this lead does not find at all, and the widest window
+    does, count as short too: with a lead near 0 every spike can be lost.
 
     Args:
         t: The run's times [ms].
@@ -409,7 +413,7 @@ def _doubts(
         for s, (k, start, _) in zip(spikes, starts, strict=True)
         if k >= 0 and _at_start(s, start, morph)
     ]
-    if not tight:
+    if not tight and len(spikes) >= _risen(t, x, morph):
         return 0, 0
     wide = spike_sites(t, x, morph, lead=math.inf)
     widest = {
@@ -419,44 +423,60 @@ def _doubts(
         )
     }
     group = _groups(morph)
-    short = cut = 0
+    short = max(len(wide) - len(spikes), 0)
+    cut = 0
     for s, k in tight:
         if k not in widest:
             continue
         w, start = widest[k]
-        if _at_start(w, start, morph):
-            cut += group(w.compartment) != "AIS"
+        if _at_start(w, start, morph) and group(w.compartment) != "AIS":
+            cut += 1
         elif group(w.compartment) != group(s.compartment):
             short += 1
     return short, cut
 
 
-def _short_lead(lead: float) -> str:
-    """Returns ShortLeadWarning's text for a look-back of `lead` [ms]."""
-    return (
-        f"initiation_fractions: the look-back of lead={lead:g} ms may be "
-        "too short for this axon, so some start sites may be wrong. A "
-        "spike's earliest rise is at the very start of its window, and a "
-        "longer look-back names another site. lead must cover the "
-        "conduction time from the start site to the last node: pass a "
-        f"longer lead{_SILENCE}"
+def _risen(t: np.ndarray, x: np.ndarray, morph: multi.Morphology) -> int:
+    """Returns how often the last node rises RISE above its first value."""
+    ref = _sites(morph, SITE_LABELS)[-1]
+    t, v = np.asarray(t, np.float64), np.asarray(x, np.float64)[:, ref]
+    new = np.r_[True, np.diff(t) > 0]  # the solver repeats some times
+    return len(_crossings(t[new], v[new], v[0] + RISE))
+
+
+def _doubt_text(lead: float, short: int, cut: int) -> str:
+    """Returns ShortLeadWarning's text: one text for a call.
+
+    Args:
+        lead: The lead of the call [ms].
+        short: How many spikes a longer lead reads otherwise (_doubts).
+        cut: How many spikes the widest window cannot hold (_doubts).
+    """
+    parts = [
+        f"initiation_fractions: with the look-back of lead={lead:g} ms "
+        "some start sites may be wrong."
+    ]
+    if short:
+        parts.append(
+            "A longer look-back names another site for some spikes, or "
+            "finds spikes that this one loses. lead must cover the "
+            "conduction time from the start site to the last node: pass a "
+            "longer lead."
+        )
+    if cut:
+        parts.append(
+            "The widest window does not seem to hold the start of some "
+            "spikes: a node rises at its very start. It starts no earlier "
+            f"than {REACH:g} ms before the last node's spike, nor than "
+            "halfway to the previous spike, so a longer lead will probably "
+            "not help there. Read the run with initiation.spike_sites and "
+            "a nearer reference node, or lower the input rate."
+        )
+    parts.append(
+        'To silence this: warnings.simplefilter("ignore", '
+        "category=msoaxon.ShortLeadWarning)."
     )
-
-
-_SILENCE = (
-    ' (to silence this: warnings.simplefilter("ignore", '
-    "category=msoaxon.ShortLeadWarning))."
-)
-# ShortLeadWarning's other text: no lead can help
-_CUT_WINDOW = (
-    "initiation_fractions: the look-back window cannot hold the start of "
-    "some spikes, so their start sites may be wrong, and a longer lead "
-    f"does not help. The window starts no earlier than {REACH:g} ms before "
-    "the last node's spike, nor than halfway to the previous spike, and a "
-    "node rises at its very start. Read the run with "
-    "initiation.spike_sites and a nearer reference node, or lower the "
-    f"input rate{_SILENCE}"
-)
+    return " ".join(parts)
 
 
 @_keywords.checked
@@ -550,10 +570,10 @@ def initiation_fractions(
     )
     spikes = spike_sites(t, x, morph, lead=lead)
     short, cut = _doubts(t, x, morph, spikes, lead)
-    if short:
-        _common.warn_deferred(_short_lead(lead), _warn.ShortLeadWarning)
-    if cut:
-        _common.warn_deferred(_CUT_WINDOW, _warn.ShortLeadWarning)
+    if short or cut:
+        _common.warn_deferred(
+            _doubt_text(lead, short, cut), _warn.ShortLeadWarning
+        )
     return site_fractions(spikes, morph)
 
 

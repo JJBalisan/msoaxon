@@ -440,7 +440,7 @@ SLOW = {
     150: (0.32, 0.68, 0.0, 0.0),
     200: (0.0, 0.0, 0.0, 1.0),
 }
-SHORT, CUT = "pass a longer lead", "a longer lead does not help"
+SHORT, CUT = "pass a longer lead", "a longer lead will probably not help"
 
 
 def fractions(morph=None, **kw):
@@ -454,10 +454,9 @@ def fractions(morph=None, **kw):
 
 
 def kinds(caught):
-    """Which of the warning's two texts were issued, in order."""
-    return [
-        next(k for k in (SHORT, CUT) if k in str(w.message)) for w in caught
-    ]
+    """Which of the two reasons the call's one warning gives, in order."""
+    assert len(caught) <= 1  # once a call, whatever it found
+    return [k for w in caught for k in (SHORT, CUT) if k in str(w.message)]
 
 
 @pytest.mark.parametrize("internode", [150, 200])
@@ -601,9 +600,12 @@ def test_spikes_too_close_for_any_lead_warn_of_the_cut_window():
     assert kinds(caught) == [CUT]
     text = str(caught[0].message)
     assert "nearer reference" in text and "input rate" in text
-    assert "1.5 ms" in text and caught[0].filename == __file__
-    # at the default lead both hold: some spikes a longer lead would move
-    assert kinds(fractions(morph, **kw)[1]) == [SHORT, CUT]
+    assert "lead=1.5 ms" in text and caught[0].filename == __file__
+    assert "will probably not help" in text  # a heuristic: no "cannot"
+    # at the default lead both hold: some spikes a longer lead would move.
+    # Still one warning, with both reasons and the lead that was given
+    (both,) = fractions(morph, **kw)[1]
+    assert kinds([both]) == [SHORT, CUT] and "lead=0.6 ms" in str(both.message)
     t, x, _, _ = sustained(morph, freq=600.0, gE=1.04e8)
     near = initiation.spike_sites(t, x, morph, reference=17, lead=1.5)
     assert len(near) == 41
@@ -618,6 +620,7 @@ def test_an_axon_slower_than_the_reach_warns_at_every_lead(lead):
     f, caught = fractions(morph, lead=lead)
     assert (f.n_spikes, f.other) == (25, 1.0)
     assert kinds(caught) == [CUT]
+    assert f"lead={lead:g} ms" in str(caught[0].message)
 
 
 def test_a_nearer_reference_finds_the_starts_of_the_slowest_axon():
@@ -740,7 +743,61 @@ def test_short_and_cut_are_told_apart_on_known_traces():
     spikes = initiation.spike_sites(t, x, lead=1.0)
     assert [s.compartment in AIS for s in spikes] == [True, True]
     assert doubts(t, x, multi.LUMPED, spikes, 1.0) == (0, 0)
-    assert doubts(t, x, multi.LUMPED, [], 1.0) == (0, 0)
+    # spikes that a lead loses, and the widest window finds, are short
+    assert doubts(t, x, multi.LUMPED, spikes[:1], 1.0) == (1, 0)
+    assert doubts(t, x, multi.LUMPED, [], 1.0) == (2, 0)
+    flat = np.full_like(x, -68.0)  # no spike at all: nothing was lost
+    assert doubts(t, flat, multi.LUMPED, [], 1.0) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("lead", "ais", "texts"),
+    [(0.765, 3, [SHORT]), (0.795, 12, [SHORT]), (0.805, 13, [])],
+)
+def test_an_ais_rise_at_the_widest_windows_edge_still_counts(lead, ais, texts):
+    """The second review's case: at 0.795 one start was wrong, in silence.
+
+    Internodes of 151 um at 600 Hz. The widest window finds that spike's
+    AIS rise at its very start, and the changed group was not looked at.
+    A nearer reference shows all 13 starting in the AIS.
+    """
+    morph = multi.with_axon(internode_length=151)
+    f, caught = fractions(morph, freq=600.0, g_e=1.04e8, t_end=40.0, lead=lead)
+    assert (f.n_spikes, round(f.ais * f.n_spikes)) == (13, ais)
+    assert kinds(caught) == texts
+
+
+def test_a_first_spike_at_the_start_of_the_trace_is_short_too():
+    # the AIS rises 0.01 ms into the trace, the last node 0.85 ms later:
+    # the widest window starts with the trace, so the AIS is at its edge
+    onsets = {
+        **dict.fromkeys(AIS, 0.01),
+        **{c: 0.06 + 0.04 * k for k, c in enumerate(NODES)},
+    }
+    t, x = synthetic([onsets])
+    spikes = initiation.spike_sites(t, x, lead=0.59)
+    assert [s.compartment in NODES for s in spikes] == [True]
+    (wide,) = initiation.spike_sites(t, x, lead=math.inf)
+    assert wide.compartment in AIS
+    assert initiation._at_start(wide, t[0], multi.LUMPED)
+    assert initiation._doubts(t, x, multi.LUMPED, spikes, 0.59) == (1, 0)
+    assert initiation._doubts(t, x, multi.LUMPED, [wide], math.inf) == (0, 0)
+
+
+def test_a_lead_that_loses_every_spike_warns_and_silence_does_not():
+    # lead=0: no compartment has its rise in the window, so no spike is
+    # reported. The default lead finds four, all in the AIS
+    kw = {"t_end": 20.0, "g_e": 1.04e8}
+    f, caught = fractions(**kw)
+    assert (f.n_spikes, f.ais, caught) == (4, 1.0, [])
+    f, caught = fractions(lead=0.0, **kw)
+    assert f.n_spikes == 0 and kinds(caught) == [SHORT]
+    text = str(caught[0].message)
+    assert "lead=0 ms" in text and "finds spikes that this one loses" in text
+    # a trace without a spike stays quiet, at any lead
+    for lead in (0.0, 0.6):
+        f, caught = fractions(lead=lead, t_end=20.0, g_e=1e3)
+        assert (f.n_spikes, caught) == (0, [])
 
 
 def test_a_tight_window_with_the_same_site_is_not_doubted():
