@@ -348,6 +348,11 @@ def smallest_crossing(
     return hi
 
 
+# how the message of a run that the solver gave up on starts (lib.rs, and
+# _fast.Native._integrator_for)
+SOLVER_FAILED = "integration failed on ["
+
+
 def solver_failed(e: BaseException) -> bool:
     """Whether `e` is a failure of the solver itself on one run.
 

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, TypeVar
 import numpy as np
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _solve,
@@ -136,10 +137,6 @@ def _import_error(problem: str) -> ImportError:
 
 _ext = _import_ext()
 
-# how the message of a run that the solver gave up on starts (lib.rs, and
-# Native._integrator_for here)
-SOLVER_FAILED = "integration failed on ["
-
 _Got = TypeVar("_Got")
 
 
@@ -147,7 +144,7 @@ def _solver(call: Callable[..., _Got], *args: object, **kw: object) -> _Got:
     """Calls into the Rust solver, and marks a failure of it as its own.
 
     No code of a caller's runs inside these calls, so a RuntimeError that
-    starts as SOLVER_FAILED is the solver's: it gets from_solver = True,
+    starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
     which _bisect.solver_failed reads. A search with ceiling=inf ends at
     such a failure (#429); a RuntimeError of any other origin, an event
     source's own included, has no mark and is never taken for one.
@@ -155,7 +152,7 @@ def _solver(call: Callable[..., _Got], *args: object, **kw: object) -> _Got:
     try:
         return call(*args, **kw)
     except RuntimeError as e:
-        if str(e).startswith(SOLVER_FAILED):
+        if str(e).startswith(_bisect.SOLVER_FAILED):
             e.from_solver = True  # type: ignore[attr-defined]
         raise
 
@@ -704,7 +701,7 @@ class Native:
                 if not str(e).startswith("diffsol:"):
                     raise
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
-                failed = RuntimeError(f"{SOLVER_FAILED}{a}, {b}]: {e}")
+                failed = RuntimeError(f"{_bisect.SOLVER_FAILED}{a}, {b}]: {e}")
                 failed.from_solver = True  # type: ignore[attr-defined]
                 raise failed from e
         return self._integrator
