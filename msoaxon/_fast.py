@@ -20,7 +20,7 @@ import importlib.metadata
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
 
@@ -135,6 +135,30 @@ def _import_error(problem: str) -> ImportError:
 
 
 _ext = _import_ext()
+
+# how the message of a run that the solver gave up on starts (lib.rs, and
+# Native._integrator_for here)
+SOLVER_FAILED = "integration failed on ["
+
+_Got = TypeVar("_Got")
+
+
+def _solver(call: Callable[..., _Got], *args: object, **kw: object) -> _Got:
+    """Calls into the Rust solver, and marks a failure of it as its own.
+
+    No code of a caller's runs inside these calls, so a RuntimeError that
+    starts as SOLVER_FAILED is the solver's: it gets from_solver = True,
+    which _bisect.solver_failed reads. A search with ceiling=inf ends at
+    such a failure (#429); a RuntimeError of any other origin, an event
+    source's own included, has no mark and is never taken for one.
+    """
+    try:
+        return call(*args, **kw)
+    except RuntimeError as e:
+        if str(e).startswith(SOLVER_FAILED):
+            e.from_solver = True  # type: ignore[attr-defined]
+        raise
+
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
@@ -594,7 +618,8 @@ class Native:
         Raises:
             RuntimeError: If diffsol fails, as segment() does.
         """
-        t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
+        t, ys, _ = _solver(
+            self._integrator_for([0.0, b]).quiet_prefix,
             _prefix_key(key, self._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             float(b),
@@ -650,7 +675,8 @@ class Native:
         is the msoaxon_core.Integrator method that solves.
         """
         spike, settled = _specs(events)
-        return getattr(self._integrator_for(edges[:2]), method)(
+        return _solver(
+            getattr(self._integrator_for(edges[:2]), method),
             np.ascontiguousarray(y, dtype=np.float64),
             [float(e) for e in edges],
             float(rtol),
@@ -678,9 +704,9 @@ class Native:
                 if not str(e).startswith("diffsol:"):
                     raise
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
-                raise RuntimeError(
-                    f"integration failed on [{a}, {b}]: {e}"
-                ) from e
+                failed = RuntimeError(f"{SOLVER_FAILED}{a}, {b}]: {e}")
+                failed.from_solver = True  # type: ignore[attr-defined]
+                raise failed from e
         return self._integrator
 
 
@@ -732,7 +758,8 @@ class NativeSearch:
         """
         kw = {"scan": True} if scan else {"descent": float(descent)}
         try:
-            return self._it.smallest_crossing(
+            return _solver(
+                self._it.smallest_crossing,
                 self._y,
                 self._edges,
                 *self._tols,
@@ -772,7 +799,8 @@ class NativeSearch:
         Returns:
             The last amplitude tested.
         """
-        return self._it.halving(
+        return _solver(
+            self._it.halving,
             self._y,
             self._edges,
             *self._tols,
@@ -801,7 +829,8 @@ class NativeSearch:
             (x_no, x_yes) bracket of _bisect.crossing from (max_delay, 0)
             to delay_tol, the max_delay run's peak its first point.
         """
-        return self._it.delay_crossing(
+        return _solver(
+            self._it.delay_crossing,
             self._y,
             (self._edges[0], self._edges[-1]),
             *self._tols,
@@ -833,7 +862,8 @@ class NativeSearch:
         if self.quiet is None:
             raise ValueError("pair_trials needs a run with a quiet prefix")
         quiet, y0 = self.quiet
-        return self._it.pair_trials(
+        return _solver(
+            self._it.pair_trials,
             y0,
             self._edges[-1],
             *self._tols,

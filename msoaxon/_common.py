@@ -12,7 +12,7 @@ import sys
 import threading
 import types
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -70,9 +70,21 @@ class SearchLimitWarning(UserWarning):
     outside any physiological input (about 1e15 nS for an EPSG pair) the
     solver fails. The search then looks below its guess, as one with a
     finite ceiling does, and where that finds nothing either it returns inf
-    and issues this, naming the last amplitude that ran: inf then means "no
-    spike up to it", not "none at any amplitude". A finite ceiling ends the
-    search without it.
+    and issues this. The text gives the amplitudes as the floats they are:
+    the largest that ran and the next, where the solver failed. inf then
+    means "no spike at the amplitudes that ran", not "none at any
+    amplitude"; for a train's threshold, which is the lowest firing range
+    at least 0.1% wide, it means that no such range was found.
+
+    The solver does not fail from one amplitude up only: out there a run
+    can fail between two that run. Where it fails below the guess too,
+    those amplitudes count as not run and the text lists them. Three cases
+    still raise the solver's RuntimeError, as every search did before: the
+    run at the guess itself fails (no amplitude ran, so there is nothing to
+    report: give a smaller guess), something spikes but a failed run keeps
+    the search from its threshold, or the ceiling is finite. A finite
+    ceiling within the range that ran ends the search without this
+    warning.
     """
 
 
@@ -455,22 +467,72 @@ def not_at_rest(v0: float, paste: str, klt_to_leak: bool = False) -> str:
     )
 
 
-def search_limit(last: float, failed: float, unit: str) -> str:
+def search_limit(
+    last: float,
+    failed: float,
+    unit: str,
+    *,
+    guess: float,
+    skipped: Sequence[float] = (),
+    width: float | None = None,
+) -> str:
     """Returns SearchLimitWarning's text.
 
+    Every amplitude is printed as the float it is (repr), so that the text
+    stays true of the number it shows: the solver does not fail from one
+    amplitude up only, and a rounded one may run where the exact one
+    failed, or fail where it ran.
+
     Args:
-        last: The last (largest) amplitude that ran; it did not spike.
+        last: The last (largest) amplitude that ran on the way up from the
+            guess; none of them spiked.
         failed: The next amplitude, where the solver failed.
-        unit: The amplitudes' unit.
+        unit: What the amplitudes are: a unit, or words in brackets.
+        guess: The amplitude the search started from.
+        skipped: The amplitudes below the guess where the solver failed.
+        width: The relative width a firing range needs for a search of the
+            lowest wide range (_bisect.lowest_crossing); None for a search
+            of the smallest amplitude that spikes.
     """
+    last, failed, guess = float(last), float(failed), float(guess)
+    if width is None:
+        none = "found no spike"
+        means = '"no spike at the amplitudes that ran"'
+    else:
+        wide = f"{100 * width:g}%"
+        none = f"found no range of amplitudes at least {wide} wide that fires"
+        means = (
+            f'"no firing range at least {wide} wide among the amplitudes '
+            'that ran" (narrower ones are left out, as with any ceiling)'
+        )
+    advice = (
+        "Pass a finite ceiling within the range that ran, from "
+        f"{guess!r} to {last!r} {unit}, for a search that ends where you "
+        "choose and without this warning; where the solver fails at an "
+        "amplitude inside that range too, such a search raises its error"
+    )
+    below = ""
+    if skipped:
+        some = ", ".join(repr(float(x)) for x in list(skipped)[:3])
+        more = len(skipped) - 3
+        some += f" and {more} more" if more > 0 else ""
+        below = (
+            f" Below the guess the solver failed too, at {some} {unit}: "
+            "these count as not run."
+        )
+        advice = (
+            "A search with a finite ceiling ends where you choose and "
+            "without this warning, but it raises the solver's error where "
+            "it meets an amplitude that fails, as below this guess: pass "
+            "another guess with it"
+        )
     return (
-        f"the search with ceiling=inf found no spike up to {last:.6g} "
-        f"{unit}, the last amplitude that ran: at the next, {failed:.6g} "
-        f"{unit}, the solver failed. inf here means \"no spike up to "
-        f"{last:.6g} {unit}\", not \"none at any amplitude\". Pass a finite "
-        "ceiling, such as ceiling=1e6, for a search that ends where you "
-        "choose and without this warning (or silence it with "
-        'warnings.simplefilter("ignore", msoaxon.SearchLimitWarning)).'
+        f"the search with ceiling=inf {none}. On the way up from the guess, "
+        f"{guess!r} {unit}, no amplitude spiked, and the largest that ran "
+        f"was {last!r} {unit}: at the next, {failed!r} {unit}, the solver "
+        f"failed, which ended the way up.{below} inf here means {means}, "
+        f'not "none at any amplitude". {advice} (or silence this warning '
+        'with warnings.simplefilter("ignore", msoaxon.SearchLimitWarning)).'
     )
 
 
