@@ -19,12 +19,20 @@ NAMES = {
     "Two": Two,
     "multi": multi,
     "constants": constants,
+    "synaptic": synaptic,
 }
 
 
 def head(message: str) -> str:
     """The call that a message starts with."""
     return message.split("): ", maxsplit=1)[0] + ")"
+
+
+def call_with_a_part_to_replace(message: str) -> str:
+    """The call of a message that says a part of it is no code."""
+    start, note = message.split(" (the cell is shown", maxsplit=1)
+    assert note.split("): ", maxsplit=1)[1].startswith("the cell fires")
+    return start
 
 
 def raised(call) -> str:
@@ -96,7 +104,116 @@ CALLS = {
         ),
         False,
     ),
+    # a pre-pulse that fires the cell alone, with these kinetics only: the
+    # pasted call without epsg_tau returned 117.173 nS
+    "pre-pulses, kinetics": (
+        "prepulse_coincident_thresholds",
+        lambda: coincidence.prepulse_coincident_thresholds(
+            Two(), [-0.75], g_pre=90, epsg_tau=(0.1, 0.3), workers=1
+        ),
+        False,
+    ),
+    # a run option of a Two was shown among its params, which refuse it
+    "pre-pulses, Two, max_step": (
+        "prepulse_coincident_thresholds",
+        lambda: coincidence.prepulse_coincident_thresholds(
+            Two(), [-0.75], g_pre=150, max_step=0.01, workers=1
+        ),
+        False,
+    ),
+    "threshold, every setting": (
+        "coincident_threshold",
+        lambda: coincidence.coincident_threshold(
+            EARLY,
+            0.1,
+            epsg_tau=(0.2, 0.3),
+            rel_tol=1e-3,
+            guess=20.0,
+            ceiling=500.0,
+            input_node=2,
+        ),
+        False,
+    ),
+    "curve, every setting": (
+        "coincident_threshold_curve",
+        lambda: coincidence.coincident_threshold_curve(
+            EARLY, [0.1], epsg_tau=(0.2, 0.3), rel_tol=1e-3, workers=1
+        ),
+        False,
+    ),
+    "window, every setting": (
+        "coincidence_window",
+        lambda: coincidence.coincidence_window(
+            EARLY,
+            0.03,
+            epsg_tau=(0.2, 0.3),
+            rel_tol=1e-3,
+            delay_tol=1e-3,
+            max_delay=0.8,
+        ),
+        False,
+    ),
+    "lowest, every setting": (
+        "lowest_threshold",
+        lambda: coincidence.lowest_threshold(
+            EARLY, epsg_tau=(0.2, 0.3), rel_tol=1e-3, span=0.3, delay_tol=1e-2
+        ),
+        False,
+    ),
+    "spike height, kinetics": (
+        "axon_spike_height",
+        lambda: coincidence.axon_spike_height(EARLY, epsg_tau=(0.2, 0.3)),
+        False,
+    ),
 }
+# what each of the calls above was given, and so must show
+SHOWN = {
+    "pre-pulses, kinetics": ["g_pre=90", "epsg_tau=(0.1, 0.3)"],
+    "pre-pulses, Two, max_step": ["g_pre=150", "max_step=0.01"],
+    "threshold, every setting": [
+        "delay=0.1",
+        "epsg_tau=(0.2, 0.3)",
+        "rel_tol=0.001",
+        "guess=20.0",
+        "ceiling=500.0",
+        "input_node=2",
+    ],
+    "curve, every setting": ["epsg_tau=(0.2, 0.3)", "rel_tol=0.001"],
+    "window, every setting": [
+        "epsg_tau=(0.2, 0.3)",
+        "rel_tol=0.001",
+        "delay_tol=0.001",
+        "max_delay=0.8",
+    ],
+    "lowest, every setting": [
+        "epsg_tau=(0.2, 0.3)",
+        "rel_tol=0.001",
+        "span=0.3",
+        "delay_tol=0.01",
+    ],
+    "spike height, kinetics": ["epsg_tau=(0.2, 0.3)"],
+}
+
+
+@pytest.mark.parametrize("name", SHOWN)
+def test_every_setting_that_is_not_the_default_is_shown(name):
+    shown = head(raised(CALLS[name][1]))
+    for setting in SHOWN[name]:
+        assert setting in shown
+
+
+def test_a_run_option_stands_after_the_cell_not_in_it():
+    """Two's params do not take max_step."""
+    for name in ("pre-pulses, Two, max_step",):
+        shown = head(raised(CALLS[name][1]))
+        cell = shown.split("Two(", maxsplit=1)[1].split(")", maxsplit=1)[0]
+        assert "max_step" not in cell
+        assert shown.endswith(", max_step=0.01)")
+
+
+def test_a_default_setting_is_not_shown():
+    shown = head(raised(lambda: coincidence.coincident_threshold(EARLY, 0.1)))
+    assert shown.endswith("model_type='active-sodium'), delay=0.1)")
 
 
 @pytest.mark.parametrize("name", CALLS)
@@ -184,3 +301,50 @@ def test_a_relative_criterion_names_the_height_it_measures_first():
     assert "stim" not in shown
     assert message.count("coincidence.") == 1  # named once, not twice
     assert raised(lambda: eval(shown, dict(NAMES))) == message  # noqa: S307
+
+
+# 6.5 mV before the input: 1% of the spike height is less
+RELATIVE = {
+    "threshold": lambda source: coincidence.coincident_threshold(
+        BY_6_MV,
+        events=source,
+        criterion=coincidence.Relative(0.01),
+        input_node2=2,
+    ),
+    "curve": lambda source: coincidence.coincident_threshold_curve(
+        BY_6_MV,
+        [0.0],
+        events=source,
+        criterion=coincidence.Relative(0.01),
+        input_node2=2,
+        workers=1,
+    ),
+    "lowest": lambda source: coincidence.lowest_threshold(
+        BY_6_MV, events=source, criterion=coincidence.Relative(0.01)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", RELATIVE)
+def test_events_with_a_relative_criterion_replay_once_filled_in(name):
+    """The criterion as a float would make the call refuse its sites."""
+    message = raised(lambda: RELATIVE[name](synaptic.PairSource()))
+    shown = call_with_a_part_to_replace(message)
+    assert "criterion=coincidence.Relative(0.01)" in shown
+    assert ("input_node2=2" in shown) == (name != "lowest")
+    assert shown.count("<") == 1
+    filled = shown.replace("<a PairSource>", "synaptic.PairSource()")
+    again = raised(lambda: eval(filled, dict(NAMES)))  # noqa: S307
+    assert again == message
+
+
+def test_events_without_sites_replay_once_filled_in():
+    message = raised(
+        lambda: coincidence.coincidence_window_edges(
+            EARLY, 0.03, events=synaptic.PairSource(), max_delay=0.5
+        )
+    )
+    shown = call_with_a_part_to_replace(message)
+    assert "max_delay=0.5" in shown
+    filled = shown.replace("<a PairSource>", "synaptic.PairSource()")
+    assert raised(lambda: eval(filled, dict(NAMES))) == message  # noqa: S307

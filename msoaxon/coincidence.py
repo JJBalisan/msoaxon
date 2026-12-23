@@ -38,6 +38,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import dataclasses
+import inspect
 import math
 from collections.abc import Sequence
 from concurrent import futures
@@ -364,34 +365,78 @@ def _check_pair_delay(delay: float, name: str = "delay") -> None:
         )
 
 
-def _shown(
-    input_node: int = 1,
-    input_node2: int | None = None,
-    criterion: float = FACTOR,
-    source: synaptic.Source | None = None,
-) -> dict[str, Any]:
-    """A call's sites, criterion and events as a message shows them (#446).
-
-    The message of a cell that fires with no input gives the call as code
-    to paste. So only keywords that the 2.0 functions take: no stim, an
-    input_node2 only where one was given, a criterion only where it is not
-    the default (the cell may fire by this one alone), and events as a
-    placeholder, which the message then says is not code.
-    """
-    out: dict[str, Any] = {}
-    if source is None or input_node != 1:
-        out["input_node"] = input_node
-    if input_node2 is not None:
-        out["input_node2"] = input_node2
-    if criterion != FACTOR:
-        out["criterion"] = criterion
-    if source is not None:
-        out["events"] = source
-    return out
-
-
 # what a message calls the search: the public function and its settings
 Named = tuple[str, dict[str, Any]]
+# what a public function takes for the run itself (models._enter): a
+# message shows them as the call's keywords, not as the cell's
+_RUN_OPTIONS = ("max_step",)
+
+
+def _given(fn: str, always: tuple[str, ...] = (), **values: object) -> Named:
+    """A public call as the message of a cell that fires alone shows it.
+
+    That message gives the call as code to paste, which must raise the
+    same error (#446). The rule: every argument of the call that can
+    change a result is shown, unless it has the function's own default.
+    So there is no stim (2.0 has none), an input_node2 only where one was
+    given, and the kinetics, tolerances, limits and criterion that are
+    not the defaults. Only workers and executor are left out: they change
+    no result. A function's body passes all the others here.
+
+    Args:
+        fn: The public function's name in this module.
+        always: Arguments to show whatever their value: those without a
+            default, and the delay.
+        **values: The call's arguments, by the public function's names.
+    """
+    defaults = inspect.signature(globals()[fn]).parameters
+    shown = {
+        name: value
+        for name, value in values.items()
+        if name in always or not _is_default(value, defaults[name].default)
+    }
+    return fn, shown
+
+
+def _is_default(value: object, default: object) -> bool:
+    """Whether an argument is its function's default."""
+    if value is default:
+        return True
+    if value is None or default is None or isinstance(value, Relative):
+        return False
+    try:
+        if isinstance(default, tuple):  # time constants, as any sequence
+            return tuple(value) == default  # type: ignore[arg-type]
+        return bool(value == default)
+    except (TypeError, ValueError):
+        return False
+
+
+def _fires_alone(
+    named: Named, cell: models._Resolved, error: object
+) -> _bisect.FiresWithoutInputError:
+    """The error of a cell that fires with no input, with its call (#446).
+
+    The call is code to paste. Its run options stand after the cell, not
+    in it (a Two would show them among its params, which do not take
+    them), and a Relative criterion is shown as its own call, not as the
+    mV it came to: only with a Relative one may events come with sites.
+    """
+    fn, settings = named
+    settings = dict(settings)
+    kw = dict(cell.kw or {})
+    settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
+    cell = cell._replace(kw=kw)
+    criterion = settings.get("criterion")
+    if isinstance(criterion, Relative):
+        del settings["criterion"]
+    function = f"coincidence.{fn}"
+    text = _dispatch.named(function, cell, error, **settings)
+    if isinstance(criterion, Relative):
+        head = f"{function}({_dispatch.describe(cell, **settings)}"
+        shown = f"coincidence.Relative({criterion.fraction!r})"
+        text = f"{head}, criterion={shown}{text[len(head) :]}"
+    return _bisect.FiresWithoutInputError(text)
 
 
 def _threshold(
@@ -432,7 +477,7 @@ def _threshold(
     _check_delay(source, delay)
     if source is None:
         _check_pair_delay(delay)
-    guess = _bisect.start(guess, ceiling)
+    first_guess, guess = guess, _bisect.start(guess, ceiling)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
@@ -461,18 +506,21 @@ def _threshold(
         return found
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
-        fn, settings = named or (
+        named = named or _given(
             "coincident_threshold",
-            {"delay": delay, **_shown(input_node, input_node2, factor, source)},
+            ("delay",),
+            delay=delay,
+            epsg_tau=epsg_tau,
+            rel_tol=rel_tol,
+            guess=first_guess,
+            ceiling=ceiling,
+            input_node=input_node,
+            input_node2=input_node2,
+            criterion=criterion,
+            events=source,
         )
-        raise _bisect.FiresWithoutInputError(
-            _dispatch.named(
-                f"coincidence.{fn}",
-                models._Resolved(model, v0, node, model_kw),
-                e,
-                **settings,
-            )
-        ) from e
+        cell = models._Resolved(model, v0, node, model_kw)
+        raise _fires_alone(named, cell, e) from e
 
 
 def _known_firing(
@@ -737,7 +785,15 @@ def _threshold_curve(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     cell = models._Resolved(model, v0, node, model_kw or {})
     site["criterion"] = _resolve_criterion(criterion, cell, epsg_tau, **site)
-    shown = _shown(input_node, input_node2, site["criterion"], source)
+    shown = _given(
+        "coincident_threshold_curve",
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=source,
+    )[1]
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
     tasks = [
@@ -847,20 +903,29 @@ def _window(
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
+    # the call as the user made it: with events, or with dt_inh / inh
+    named = _given(
+        "coincidence_window",
+        ("margin",),
+        margin=margin,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        delay_tol=delay_tol,
+        max_delay=max_delay,
+        threshold0=threshold0,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=None if events is None else source,
+        dt_inh=dt_inh,
+        inh=inh,
+    )
     if source is not None:
         if threshold0 is not None:
             raise ValueError(
                 "threshold0 does not apply to an event source: the "
                 "reference threshold is the lowest over delay"
             )
-        # the call as the user made it: events, or dt_inh / inh
-        shown: dict[str, Any] = {"margin": margin}
-        if events is not None:
-            shown |= _shown(input_node, input_node2, source=source)
-        else:
-            shown |= _shown(input_node, input_node2)
-            shown |= {} if dt_inh is None else {"dt_inh": dt_inh}
-            shown |= {} if inh is None else {"inh": inh}
         edges = _window_edges(
             models._Resolved(model, v0, node, model_kw),
             margin,
@@ -872,7 +937,7 @@ def _window(
             criterion=criterion,
             # a Relative criterion's spike: the pair at the sites (#323)
             site=(_pair_stim(input_node2), input_node, input_node2),
-            named=("coincidence_window", shown),
+            named=named,
         )
         return edges.width, edges.th0
     if threshold0 is None:
@@ -900,10 +965,7 @@ def _window(
             input_node=input_node,
             input_node2=input_node2,
             criterion=factor,
-            named=(
-                "coincidence_window",
-                {"margin": margin, **_shown(input_node, input_node2, factor)},
-            ),
+            named=named,
         )
     )
     if not np.isfinite(th0):
@@ -1037,10 +1099,15 @@ def _best_delay(
     factor = _resolve_criterion(
         criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
     )
-    if named is None:
-        shown = _shown(criterion=factor, source=source)
-        shown.pop("input_node", None)  # lowest_threshold takes no site
-        named = ("lowest_threshold", shown)
+    named = named or _given(
+        "lowest_threshold",
+        events=source,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        span=span,
+        delay_tol=delay_tol,
+        criterion=criterion,
+    )
 
     def th(d: float) -> float:
         return _threshold(
@@ -1148,11 +1215,18 @@ def _window_edges(
         input_node=input_node,
         input_node2=input_node2,
     )
-    if named is None:
-        shown = {"margin": margin, **_shown(criterion=factor, source=source)}
-        named = ("coincidence_window_edges", shown)
-    elif factor != FACTOR:
-        named = (named[0], {**named[1], "criterion": factor})
+    named = named or _given(
+        "coincidence_window_edges",
+        ("margin",),
+        margin=margin,
+        events=source,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        delay_tol=delay_tol,
+        max_delay=max_delay,
+        reference=reference,
+        criterion=criterion,
+    )
     best, th0 = reference or _best_delay(
         models._Resolved(model, v0, node, model_kw),
         epsg_tau,
@@ -1590,7 +1664,12 @@ def _spike_height(
             HEIGHT_REL_TOL,
             criterion=FACTOR,
             **site,
-            named=("axon_spike_height", _shown(input_node, input_node2)),
+            named=_given(
+                "axon_spike_height",
+                epsg_tau=epsg_tau,
+                input_node=input_node,
+                input_node2=input_node2,
+            ),
         )
     except _bisect.FiresWithoutInputError as e:
         if str(e).startswith("coincidence.axon_spike_height("):
@@ -1845,11 +1924,16 @@ def _prepulse_thresholds(
     factor = _resolve_criterion(
         criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
     )
-    shown: dict[str, Any] = {"pre_dts": [float(dt) for dt in pre_dts]}
-    shown |= {} if g_pre == 37.0 else {"g_pre": g_pre}
-    shown |= {} if delay == 0.0 else {"delay": delay}
-    shown |= _shown(criterion=factor)
-    del shown["input_node"]  # the pair is at the soma: no site to give
+    named = _given(
+        "prepulse_coincident_thresholds",
+        ("pre_dts",),
+        pre_dts=[float(dt) for dt in pre_dts],
+        g_pre=g_pre,
+        delay=delay,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        criterion=criterion,
+    )
     tasks = [
         (
             (
@@ -1861,7 +1945,7 @@ def _prepulse_thresholds(
             {
                 "events": src,
                 "criterion": factor,
-                "named": ("prepulse_coincident_thresholds", shown),
+                "named": named,
             },
         )
         for src in sources
