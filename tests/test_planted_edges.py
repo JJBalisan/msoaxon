@@ -18,6 +18,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _parallel,
+    _solve,
     coincidence,
     constants as C,
     measure,
@@ -345,9 +346,12 @@ def test_the_input_graphs_event_window_is_the_two_compartment_runs():
 # included.
 # At v0 = -58 mV without a rebalanced rest the axon starts above the soma, so
 # the quiet prefix holds the peak of every run that stays below threshold.
+# Its far axon fires at the start, so a search refuses it since #430: that
+# check is taken out here, as the test is about the node's peaks.
 def test_the_rust_search_is_pythons_where_the_quiet_prefix_holds_the_peak(
     monkeypatch,
 ):
+    monkeypatch.setattr(_solve, "_highest", lambda *_: None)
     cell = models._Resolved("multi", -58.0, 3, {})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
