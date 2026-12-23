@@ -798,7 +798,7 @@ tables; the nightly check accepts either set as a whole (#318).
     searches, which run whole in Rust. It now times each search as msoaxon
     makes it. It counts runs and simulated time on a second pass made from
     Python, and reports any difference between the two results. Its help and
-    the README row say so. `--check` with
+    the README row distinguish the two passes. `--check` with
     `--no-settled-stop` is refused: it compared nothing.
   - `na_availability.py`, `inhibition_window.py`, `event_protocols.py` and
     `initiation_site.py` write a `"meta"` entry in their JSON (script,
