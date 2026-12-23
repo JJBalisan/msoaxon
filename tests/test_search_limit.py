@@ -10,6 +10,9 @@ Out there the solver does not fail from one amplitude up only: a run can fail
 between two that run. So the warning prints each amplitude as the float it is,
 a failed run below the guess counts as not run, and only a failure marked
 where the solver is called is taken for the solver's (first review of #467).
+And only one on a run of the search itself: a source of the caller's that
+runs a search of its own, whose solver fails, raises what it raised (second
+review).
 """
 
 import math
@@ -60,8 +63,8 @@ def amplitudes(text):
     """(guess, largest that ran, failed) as the text prints them."""
     guess, last, failed = re.search(
         rf"On the way up from the guess, {NUMBER} .*?, no amplitude spiked, "
-        rf"and the largest that ran was {NUMBER} .*?: at the next, {NUMBER} "
-        r".*?, the solver failed, which ended the way up\.",
+        rf"and the largest that ran there was {NUMBER} .*?: at the next, "
+        rf"{NUMBER} .*?, the solver failed, which ended the way up\.",
         text,
     ).groups()
     return guess, last, failed
@@ -76,10 +79,23 @@ def one_run(cell, amp):
     )
 
 
-def failure(text=FAILED):
-    """A failure as the solver's own, marked as _fast._solver marks it."""
+# the runs of the made-up searches below (a version without Own: no test
+# fails for that at import)
+OWN = getattr(_bisect, "Own", object)()
+
+
+def failure(text=FAILED, own=OWN):
+    """A failure of the solver on a run of the search `own`.
+
+    Marked as _fast._solver marks it, and as leaving `with own:` does;
+    own None: the solver's, on no search's run.
+    """
     e = RuntimeError(text)
     e.from_solver = True
+    if own is not None:
+        with pytest.raises(RuntimeError), own:
+            raise e
+        assert e.search is own
     return e
 
 
@@ -129,16 +145,34 @@ def test_the_printed_amplitudes_do_what_the_text_says(cell):
 
 
 def test_six_digits_would_not_do():
-    """The case of the review: the rounded value is another amplitude."""
-    _, (w,) = caught(
-        lambda: coincidence.coincident_threshold(SILENT, 0.0, ceiling=math.inf)
-    )
-    _, last, _ = (float(x) for x in amplitudes(str(w.message)))
+    """The rounded value is another amplitude, where the solver may fail.
+
+    On a made-up response (second review: what the real solver does at
+    the rounded value hangs on its arithmetic).
+    """
+
+    def way_up(respond):
+        _, (w,) = caught(
+            lambda: _dispatch.unbounded(
+                *searching(respond), 7.0, math.inf, 10.0, "nS", OWN
+            )
+        )
+        return amplitudes(str(w.message))[1]
+
+    last = float(way_up(silent_until(1e15)))
     rounded = float(f"{last:.6g}")
     assert rounded != last
-    assert one_run(SILENT, last)[0] is False
-    with pytest.raises(RuntimeError, match=r"integration failed on \["):
-        one_run(SILENT, rounded)
+
+    def respond(x):  # runs up to `last`, but not at its six digits
+        if x > last or x == rounded:
+            raise failure()
+        return False, 1.0
+
+    shown = way_up(respond)
+    assert float(shown) == last  # the printed one is the one that ran
+    assert respond(float(shown)) == (False, 1.0)
+    with pytest.raises(RuntimeError):
+        respond(float(f"{float(shown):.6g}"))
 
 
 # review 1: the solver fails at 2.5e13 nS and runs at 5e13 and 1.25e13, so the
@@ -160,8 +194,8 @@ def test_a_failed_run_below_the_guess_counts_as_not_run(engine, monkeypatch):
     guess, last, failed = (float(x) for x in amplitudes(text))
     assert guess == 5e13 < last < failed
     below = re.search(
-        r" Below the guess the solver failed too, at (.*?) nS: these count "
-        r"as not run\.",
+        r" The solver failed too at other amplitudes the search tried: "
+        r"(.*?) nS\. These count as not run\.",
         text,
     ).group(1)
     first = [float(x) for x in re.findall(NUMBER, below.split(" and ")[0])]
@@ -172,7 +206,7 @@ def test_a_failed_run_below_the_guess_counts_as_not_run(engine, monkeypatch):
             one_run(SILENT, x)
     # the advice is not a ceiling from this guess: that search raises
     assert "within the range that ran" not in text
-    assert "pass another guess with it" in text
+    assert "where it meets an amplitude that fails, as those did" in text
     with pytest.raises(RuntimeError, match=r"integration failed on \["):
         coincidence.coincident_threshold(SILENT, 0.0, guess=5e13, ceiling=last)
 
@@ -216,6 +250,152 @@ def test_an_error_of_the_callers_source_is_raised_as_it_is(text):
     assert str(e.value) == text
     assert not getattr(e.value, "from_solver", False)
     assert asked == [50.0, 100.0]  # no second way up, none below the guess
+
+
+# second review 1: the mark alone took a failure that came through the
+# caller's source, from a search of the source's own, for the outer search's
+def nested_source(delay, amp):
+    """At 100 it runs a search whose solver fails at its first run."""
+    if amp >= 100.0:
+        coincidence.coincident_threshold(SILENT, 0.0, guess=1e20, ceiling=1e20)
+    return synaptic.PairSource()(delay, amp)
+
+
+def test_a_solver_failure_inside_the_callers_source_is_raised():
+    with pytest.raises(
+        RuntimeError, match=r"integration failed on \["
+    ) as inner:
+        nested_source(0.0, 100.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(RuntimeError) as e:
+            coincidence.coincident_threshold(
+                SILENT, 0.0, events=nested_source, ceiling=math.inf
+            )
+    assert str(e.value) == str(inner.value)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_solver_failure_inside_the_callers_source_in_a_batch(workers):
+    rows, record = caught(
+        lambda: msoaxon.batch(
+            coincidence.coincident_threshold,
+            [SILENT, SILENT],
+            workers=workers,
+            events=nested_source,
+            ceiling=math.inf,
+        )
+    )
+    assert not record
+    for row in rows:
+        assert "value" not in row or row["value"] is None
+        assert "integration failed on [" in str(row["error"])
+
+
+def test_only_a_failure_on_the_searchs_own_run_is_its_own():
+    mine, other = _bisect.Own(), _bisect.Own()
+    for claimed in (
+        failure(own=other),
+        failure(own=None),
+        RuntimeError(FAILED),
+    ):
+        with pytest.raises(RuntimeError), mine:
+            raise claimed  # leaves the block of `mine`
+        # only the solver's, and only if no search had claimed it
+        marked = getattr(claimed, "from_solver", False)
+        was_free = getattr(claimed, "search", None) in (None, mine)
+        assert mine.failed(claimed) == (marked and was_free)
+    theirs = failure(own=other)
+    with pytest.raises(RuntimeError), mine:
+        raise theirs
+    assert other.failed(theirs)
+    assert not mine.failed(theirs)
+
+    def respond(x):  # the failure of another search, from 100 up
+        if x >= 100.0:
+            raise failure(own=other)
+        return False, 1.0
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(RuntimeError, match="integration failed"):
+            _dispatch.unbounded(
+                *searching(respond), 50.0, math.inf, 10.0, "nS", mine
+            )
+
+
+# second review 2: a Relative search also tries the reference's amplitude,
+# above the guess: what failed there is not "below the guess", and what ran
+# there is the largest that ran
+@pytest.mark.parametrize(
+    ("fails_to", "failed_above", "ran_above"),
+    [(math.inf, True, False), (30.0, True, True)],
+)
+def test_a_relative_search_tries_above_the_guess_too(
+    fails_to, failed_above, ran_above
+):
+    asked = []
+
+    def source(delay, amp):  # the solver fails for amp in 10..fails_to
+        asked.append(amp)
+        g = 1e20 if 10.0 <= amp <= fails_to else 1.0
+        return synaptic.PairSource()(delay, g)
+
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            Two(),
+            0.0,
+            criterion=coincidence.Relative(0.5),
+            guess=5.0,
+            events=source,
+            ceiling=math.inf,
+        )
+    )
+    assert found == math.inf
+    text = str(w.message)
+    guess, last, failed = (float(x) for x in amplitudes(text))
+    assert (guess, last, failed) == (5.0, 5.0, 10.0)
+    assert "Below the guess" not in text
+    listed = re.search(
+        r" The solver failed too at other amplitudes the search tried: "
+        r"(.*?) \(the amp given to the event source\)\. These count as not "
+        r"run\.",
+        text,
+    ).group(1)
+    first = [float(x) for x in re.findall(NUMBER, listed.split(" and ")[0])]
+    assert all(10.0 <= x <= fails_to and x in asked for x in first)
+    assert any(x > guess for x in first) == failed_above
+    largest = re.search(
+        rf" The largest amplitude that ran at all was {NUMBER} \(the amp "
+        r"given to the event source\), tried after the way up; it did not "
+        r"spike\.",
+        text,
+    )
+    top = max(x for x in asked if not 10.0 <= x <= fails_to)
+    assert (top > failed) == ran_above
+    assert largest is not None  # above `last` either way
+    assert float(largest.group(1)) == top
+
+
+# second review 4: the search cuts its guess to LEAST, and starts there
+def test_the_guess_in_the_text_is_the_one_the_search_started_from():
+    asked = []
+
+    def source(delay, amp):
+        asked.append(amp)
+        return synaptic.PairSource()(delay, amp * 1e300 * 1e12)
+
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            SILENT, 0.0, guess=1e-310, events=source, ceiling=math.inf
+        )
+    )
+    assert found == math.inf
+    assert min(asked) >= _bisect.LEAST == 1e-300
+    text = str(w.message)
+    assert amplitudes(text)[0] == "1e-300"
+    assert "from 1e-300 to " in text
+    assert "1e-310" not in text
 
 
 def test_the_solvers_failures_are_marked_where_it_is_called():
@@ -292,7 +472,7 @@ def test_every_search_with_a_ceiling_ends_at_the_solvers_failure(name):
     assert found == math.inf
     text = str(w.message)
     guess, last, failed = amplitudes(text)
-    assert f"the largest that ran was {last} {unit}: at" in text
+    assert f"the largest that ran there was {last} {unit}: at" in text
     assert f"at the next, {failed} {unit}, the solver failed" in text
     assert f"from {guess} to {last} {unit}, for a search" in text
     assert text.count(" nS") == (4 if unit == "nS" else 0)
@@ -339,7 +519,8 @@ def test_spikes_in_a_range_too_narrow_are_not_called_no_spike():
 
     found, (w,) = caught(
         lambda: _dispatch.unbounded(
-            find, respond, 50.0, math.inf, 10.0, "pA", width=_bisect.MIN_WIDTH
+            *(find, respond, 50.0, math.inf, 10.0, "pA", OWN),
+            width=_bisect.MIN_WIDTH,
         )
     )
     assert found == math.inf
@@ -410,8 +591,8 @@ def test_the_warning_is_re_exported_and_reaches_pool_workers():
 def test_the_text():
     assert _common.search_limit(1.5e15, 3e15, "nS", guess=50.0) == (
         "the search with ceiling=inf found no spike. On the way up from the "
-        "guess, 50.0 nS, no amplitude spiked, and the largest that ran was "
-        "1500000000000000.0 nS: at the next, 3000000000000000.0 nS, the "
+        "guess, 50.0 nS, no amplitude spiked, and the largest that ran there "
+        "was 1500000000000000.0 nS: at the next, 3000000000000000.0 nS, the "
         "solver failed, which ended the way up. inf here means \"no spike "
         'at the amplitudes that ran", not "none at any amplitude". Pass a '
         "finite ceiling within the range that ran, from 50.0 to "
@@ -423,30 +604,38 @@ def test_the_text():
     )
 
 
-def test_the_text_with_failures_below_the_guess_and_a_width():
+def test_the_text_with_other_failures_a_larger_run_and_a_width():
     text = _common.search_limit(
         2.5,
         5.0,
         "pA",
         guess=1.0,
         skipped=[0.5, 0.25, 0.125, 0.0625, 0.03125],
+        largest=40.0,
         width=0.001,
     )
     assert text == (
         "the search with ceiling=inf found no range of amplitudes at least "
         "0.1% wide that fires. On the way up from the guess, 1.0 pA, no "
-        "amplitude spiked, and the largest that ran was 2.5 pA: at the "
-        "next, 5.0 pA, the solver failed, which ended the way up. Below the "
-        "guess the solver failed too, at 0.5, 0.25, 0.125 and 2 more pA: "
-        'these count as not run. inf here means "no firing range at least '
+        "amplitude spiked, and the largest that ran there was 2.5 pA: at the "
+        "next, 5.0 pA, the solver failed, which ended the way up. The solver "
+        "failed too at other amplitudes the search tried: 0.5, 0.25, 0.125 "
+        "and 2 more pA. These count as not run. The largest amplitude that "
+        "ran at all was 40.0 pA, tried after the way up; it did not spike. "
+        'inf here means "no firing range at least '
         '0.1% wide among the amplitudes that ran" (narrower ones are left '
         'out, as with any ceiling), not "none at any amplitude". A search '
         "with a finite ceiling ends where you choose and without this "
         "warning, but it raises the solver's error where it meets an "
-        "amplitude that fails, as below this guess: pass another guess with "
-        'it (or silence this warning with warnings.simplefilter("ignore", '
+        "amplitude that fails, as those did "
+        '(or silence this warning with warnings.simplefilter("ignore", '
         "msoaxon.SearchLimitWarning))."
     )
+    # a largest run that is the way up's own adds nothing
+    for largest in (None, 2.5, 1.0):
+        assert "at all" not in _common.search_limit(
+            2.5, 5.0, "pA", guess=1.0, largest=largest
+        )
 
 
 # --- the helpers, on made-up responses ----------------------------------------
@@ -473,8 +662,8 @@ def test_last_run_gives_the_last_amplitude_and_the_failed_one():
         tried.append(x)
         return silent_until(1000.0)(x)
 
-    last, failed = _bisect.last_run(respond, 50.0, 10.0)
-    assert tried[0] == 50.0
+    first, last, failed = _bisect.last_run(respond, 50.0, 10.0, OWN)
+    assert tried[0] == first == 50.0
     assert tried == sorted(tried)
     assert (last, failed) == (tried[-2], tried[-1])
     assert last < 1000.0 <= failed <= 2 * last
@@ -486,8 +675,17 @@ def test_last_run_is_none_where_a_run_spikes_or_none_fails():
             raise failure()
         return x > 500.0, 1.0
 
-    assert _bisect.last_run(spikes_late, 50.0, 10.0) is None
-    assert _bisect.last_run(lambda x: (False, 1.0), 50.0, 10.0) is None
+    assert _bisect.last_run(spikes_late, 50.0, 10.0, OWN) is None
+    assert _bisect.last_run(lambda x: (False, 1.0), 50.0, 10.0, OWN) is None
+
+
+def test_last_run_starts_where_the_search_does():
+    """A guess under LEAST is cut to it (second review 4)."""
+    first, last, failed = _bisect.last_run(
+        silent_until(1e-290), 1e-310, 10.0, OWN
+    )
+    assert first == _bisect.LEAST == 1e-300
+    assert first < last < 1e-290 <= failed
 
 
 def test_last_run_raises_another_error_and_a_failed_first_run():
@@ -500,11 +698,13 @@ def test_last_run_raises_another_error_and_a_failed_first_run():
         return False, 1.0
 
     with pytest.raises(RuntimeError, match="the pool is gone"):
-        _bisect.last_run(broken, 50.0, 10.0)
+        _bisect.last_run(broken, 50.0, 10.0, OWN)
     with pytest.raises(RuntimeError, match="integration failed"):
-        _bisect.last_run(unmarked, 50.0, 10.0)
+        _bisect.last_run(unmarked, 50.0, 10.0, OWN)
     with pytest.raises(RuntimeError, match="integration failed"):
-        _bisect.last_run(silent_until(10.0), 50.0, 10.0)
+        _bisect.last_run(silent_until(10.0), 50.0, 10.0, OWN)
+    with pytest.raises(RuntimeError, match="integration failed"):  # not its own
+        _bisect.last_run(silent_until(1000.0), 50.0, 10.0, _bisect.Own())
 
 
 def searching(respond):
@@ -530,7 +730,9 @@ def test_unbounded_looks_below_the_guess_and_names_the_last_amplitude():
         return searching(respond)[0](ceiling)
 
     found, (w,) = caught(
-        lambda: _dispatch.unbounded(find, respond, 50.0, math.inf, 10.0, "nS")
+        lambda: _dispatch.unbounded(
+            find, respond, 50.0, math.inf, 10.0, "nS", OWN
+        )
     )
     assert found == math.inf
     assert seen == [(math.inf, None), (50.0, None)]
@@ -546,13 +748,14 @@ def test_unbounded_goes_on_past_runs_that_fail_below_the_guess():
     holes = (25.0, 6.25)
     found, (w,) = caught(
         lambda: _dispatch.unbounded(
-            *searching(silent_until(1000.0, holes)), 50.0, math.inf, 10.0, "nS"
+            *searching(silent_until(1000.0, holes)),
+            *(50.0, math.inf, 10.0, "nS", OWN),
         )
     )
     assert found == math.inf
     assert (
-        "Below the guess the solver failed too, at 25.0, 6.25 nS: these "
-        "count as not run." in str(w.message)
+        "The solver failed too at other amplitudes the search tried: 25.0, "
+        "6.25 nS. These count as not run. inf here" in str(w.message)
     )
 
 
@@ -567,7 +770,9 @@ def test_unbounded_raises_where_something_spikes_next_to_a_failed_run():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(RuntimeError, match="diffsol: 25"):
-            _dispatch.unbounded(*searching(respond), 50.0, math.inf, 10.0, "nS")
+            _dispatch.unbounded(
+                *searching(respond), 50.0, math.inf, 10.0, "nS", OWN
+            )
 
 
 def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
@@ -578,7 +783,7 @@ def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
 
     found, record = caught(
         lambda: _dispatch.unbounded(
-            *searching(respond), 50.0, math.inf, 10.0, "nS"
+            *searching(respond), 50.0, math.inf, 10.0, "nS", OWN
         )
     )
     assert found == pytest.approx(10.0, rel=1e-4)
@@ -588,14 +793,14 @@ def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
 def test_unbounded_leaves_a_finite_ceiling_and_other_errors_alone():
     with pytest.raises(RuntimeError, match="integration failed"):
         _dispatch.unbounded(
-            *searching(silent_until(1000.0)), 50.0, 1e6, 10.0, "nS"
+            *searching(silent_until(1000.0)), 50.0, 1e6, 10.0, "nS", OWN
         )
 
     def broken(x):
         raise RuntimeError("the pool is gone")
 
     with pytest.raises(RuntimeError, match="the pool is gone"):
-        _dispatch.unbounded(*searching(broken), 50.0, math.inf, 10.0, "nS")
+        _dispatch.unbounded(*searching(broken), 50.0, math.inf, 10.0, "nS", OWN)
 
     def unmarked(x):
         if x >= 1000.0:
@@ -603,4 +808,6 @@ def test_unbounded_leaves_a_finite_ceiling_and_other_errors_alone():
         return False, 1.0
 
     with pytest.raises(RuntimeError, match="integration failed"):
-        _dispatch.unbounded(*searching(unmarked), 50.0, math.inf, 10.0, "nS")
+        _dispatch.unbounded(
+            *searching(unmarked), 50.0, math.inf, 10.0, "nS", OWN
+        )

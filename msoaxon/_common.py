@@ -77,14 +77,18 @@ class SearchLimitWarning(UserWarning):
     at least 0.1% wide, it means that no such range was found.
 
     The solver does not fail from one amplitude up only: out there a run
-    can fail between two that run. Where it fails below the guess too,
-    those amplitudes count as not run and the text lists them. Three cases
+    can fail between two that run. Where it fails at other amplitudes the
+    search tries (below the guess, and for a Relative criterion one above
+    it), those count as not run and the text lists them. Three cases
     still raise the solver's RuntimeError, as every search did before: the
     run at the guess itself fails (no amplitude ran, so there is nothing to
     report: give a smaller guess), something spikes but a failed run keeps
     the search from its threshold, or the ceiling is finite. A finite
     ceiling within the range that ran ends the search without this
-    warning.
+    warning, unless the solver fails at an amplitude that search tries
+    inside the range: then it raises. Only the solver's failure on a run of
+    the search itself ends it this way; an error from an event source of
+    the caller's, whatever it is, is raised.
     """
 
 
@@ -474,6 +478,7 @@ def search_limit(
     *,
     guess: float,
     skipped: Sequence[float] = (),
+    largest: float | None = None,
     width: float | None = None,
 ) -> str:
     """Returns SearchLimitWarning's text.
@@ -488,8 +493,13 @@ def search_limit(
             guess; none of them spiked.
         failed: The next amplitude, where the solver failed.
         unit: What the amplitudes are: a unit, or words in brackets.
-        guess: The amplitude the search started from.
-        skipped: The amplitudes below the guess where the solver failed.
+        guess: The amplitude the search started from: the call's guess
+            as the search cut it to its range.
+        skipped: The other amplitudes the search tried where the solver
+            failed. Most lie below the guess; a search with a Relative
+            criterion also tries one above it.
+        largest: The largest amplitude that ran at all, where that is
+            above `last` (such a further try); None: `last`.
         width: The relative width a firing range needs for a search of the
             lowest wide range (_bisect.lowest_crossing); None for a search
             of the smallest amplitude that spikes.
@@ -517,22 +527,27 @@ def search_limit(
         more = len(skipped) - 3
         some += f" and {more} more" if more > 0 else ""
         below = (
-            f" Below the guess the solver failed too, at {some} {unit}: "
-            "these count as not run."
+            f" The solver failed too at other amplitudes the search tried: "
+            f"{some} {unit}. These count as not run."
         )
         advice = (
             "A search with a finite ceiling ends where you choose and "
             "without this warning, but it raises the solver's error where "
-            "it meets an amplitude that fails, as below this guess: pass "
-            "another guess with it"
+            "it meets an amplitude that fails, as those did"
+        )
+    if largest is not None and float(largest) > last:
+        below += (
+            f" The largest amplitude that ran at all was {float(largest)!r} "
+            f"{unit}, tried after the way up; it did not spike."
         )
     return (
         f"the search with ceiling=inf {none}. On the way up from the guess, "
         f"{guess!r} {unit}, no amplitude spiked, and the largest that ran "
-        f"was {last!r} {unit}: at the next, {failed!r} {unit}, the solver "
-        f"failed, which ended the way up.{below} inf here means {means}, "
-        f'not "none at any amplitude". {advice} (or silence this warning '
-        'with warnings.simplefilter("ignore", msoaxon.SearchLimitWarning)).'
+        f"there was {last!r} {unit}: at the next, {failed!r} {unit}, the "
+        f"solver failed, which ended the way up.{below} inf here means "
+        f'{means}, not "none at any amplitude". {advice} (or silence this '
+        'warning with warnings.simplefilter("ignore", '
+        "msoaxon.SearchLimitWarning))."
     )
 
 
