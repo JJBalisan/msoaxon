@@ -197,7 +197,7 @@ def test_multi_jacobian_pattern_holds_every_m_entry():
     mem = m_membrane(rebalance_rest=True)
     morph = mem.morph
     n = morph.n
-    pattern = sparse.csc_matrix(multi.jac_sparsity(morph, mem)).toarray() != 0
+    pattern = sparse.csc_array(multi.jac_sparsity(morph, mem)).toarray() != 0
     x = states(n, 8, np.random.default_rng(4), 1)[1]
     active = (True,) * 6
     for j in [0, 1, 2, 4, 7 * n + 1, 7 * n + 2, 7 * n + 4, 4 * n + 2]:
