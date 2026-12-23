@@ -246,6 +246,19 @@ SUNDIALS or SuiteSparse) instead of scipy's. It was the default from
 failure of a whole solve, which a long run can reach although every step
 recovers (#245), so msoaxon applies that limit to each step instead.
 
+Memory, for a direct caller of `msoaxon_core` (#435): what the caller sets the
+size of raises `MemoryError` if it does not fit (arrays, sequences, a
+stimulus's table, a prefix's key, a trajectory, the model's copy for an
+integrator or a search, the work space of `f(t, x)`). An array argument is
+read after every argument of the call is converted, as it then is. The
+solver's own matrices and vectors are not covered:
+diffsol and faer build them with no way to fail, and their size is the number
+of compartments. A model with more compartments than memory holds can still end
+the process. Nor are the few small objects of fixed size that every call makes
+for Python (an array's header, a float for an error's text, what is made while
+the arguments are read or an error is raised): pyo3 and numpy's crate panic if
+Python has no memory for one. The module's docstring says both.
+
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and describes the two stops; `_solve.integrate` hands every segment after
 the cached prefix to `_fast.Native.run_segments`, one call to
@@ -255,10 +268,15 @@ before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
 start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_core.Integrator.quiet_prefix`,
-`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, by
+`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes and 256 MiB of buffers at
+most (the fixed bytes of an entry are not counted), the one used longest ago
+dropped first, a larger one not kept, by
 the model's settings, with the key pickled and the floats
-compared by their bits (`_solve.quiet_cache_len()` and
-`_solve.clear_quiet_cache()` read and empty it). The searches' yes/no runs
+compared by their bits. `_solve` is a private interface for diagnosis: after
+`from msoaxon import _solve`, `_solve.quiet_cache_len()` and
+`_solve.quiet_cache_bytes()` read the cache and `_solve.clear_quiet_cache()`
+empties it; a run that a caller still holds stays, and whether the system
+gets the memory back then is the allocator's choice. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
 (spiked, peak, t_last), so no trajectory crosses the binding. The EPSG-pair
@@ -275,8 +293,10 @@ train can fire in several ranges of the amplitude (see "Resonance").
 `coincidence.coincidence_window`'s delay search is run the same way
 (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would, and
-`spike_probability`'s pair trials run 16 to a call (`Integrator.pair_trials`),
-each moving both onsets and solving its own quiet prefix. An event-driven
+`spike_probability`'s pair trials run in tasks of up to 16, each task one call
+of `Integrator.pair_trials`. With two different input sites it is one call per
+order of the sites that occurs among the task's trials, at most two per task.
+Each trial moves both onsets and solves its own quiet prefix. An event-driven
 search (`events=`, `coincidence_window_edges`, `lowest_threshold`) still probes
 from Python, except a `coincident_threshold` over a `synaptic.PairSource` (as
 `prepulse_coincident_thresholds` runs): Rust holds its pre-pulses and IPSG at

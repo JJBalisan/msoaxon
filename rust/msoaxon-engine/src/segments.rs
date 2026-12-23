@@ -8,6 +8,7 @@
 //! whole-run driver (PR 5) is the first Rust caller.
 
 use crate::consts::{EPSG_TAIL, RAMP_RISE};
+use crate::integrate::room;
 
 /// Python's `max(a, b)`: `a` unless `b > a`, so a tie or a NaN `b` keeps `a`.
 fn py_max(a: f64, b: f64) -> f64 {
@@ -32,17 +33,31 @@ fn py_min(a: f64, b: f64) -> f64 {
 ///
 /// `start`, `stop` and `onsets` (every onset of "Events"); "ramp" and
 /// "ramp2" add `RAMP_RISE` and `stop + RAMP_RISE`.
-pub fn breakpoints(stim: &str, start: f64, stop: f64, t_end: f64, onsets: &[f64]) -> Vec<f64> {
-    let mut pts = vec![start, stop];
+///
+/// # Errors
+///
+/// `integrate::no_memory`'s text when the onsets' copy does not fit (#435).
+pub fn breakpoints(
+    stim: &str,
+    start: f64,
+    stop: f64,
+    t_end: f64,
+    onsets: &[f64],
+) -> Result<Vec<f64>, String> {
+    // room for all of them at once: nothing below grows it
+    let mut pts = room(onsets.len().saturating_add(4))?;
+    pts.extend([start, stop]);
     pts.extend_from_slice(onsets);
     if matches!(stim, "ramp" | "ramp2") {
         pts.extend([RAMP_RISE, stop + RAMP_RISE]);
     }
     pts.retain(|&p| 0.0 < p && p < t_end);
-    pts.sort_by(f64::total_cmp);
+    // in place: equal floats under `total_cmp` are the same bits, so the
+    // order is the stable sort's, without its buffer
+    pts.sort_unstable_by(f64::total_cmp);
     // a set in Python: 0.0 and -0.0 are one point, but 0.0 is never kept
     pts.dedup();
-    pts
+    Ok(pts)
 }
 
 /// `_solve.input_end`: the time after which the stimulus no longer drives
@@ -101,19 +116,25 @@ mod tests {
 
     #[test]
     fn breakpoints_are_a_sorted_set_inside_the_run() {
-        assert_eq!(breakpoints("step", 5.0, 5.0, 20.0, &[]), vec![5.0]);
-        assert_eq!(breakpoints("step", 7.0, 5.0, 20.0, &[]), vec![5.0, 7.0]);
-        assert_eq!(breakpoints("step", 0.0, 20.0, 20.0, &[]), Vec::<f64>::new());
+        assert_eq!(breakpoints("step", 5.0, 5.0, 20.0, &[]).unwrap(), vec![5.0]);
         assert_eq!(
-            breakpoints("ramp", 2.0, 4.0, 20.0, &[]),
+            breakpoints("step", 7.0, 5.0, 20.0, &[]).unwrap(),
+            vec![5.0, 7.0]
+        );
+        assert_eq!(
+            breakpoints("step", 0.0, 20.0, 20.0, &[]).unwrap(),
+            Vec::<f64>::new()
+        );
+        assert_eq!(
+            breakpoints("ramp", 2.0, 4.0, 20.0, &[]).unwrap(),
             vec![2.0, 4.0, 5.0, 9.0]
         );
         assert_eq!(
-            breakpoints("ramp2", 2.0, 4.0, 9.0, &[]),
+            breakpoints("ramp2", 2.0, 4.0, 9.0, &[]).unwrap(),
             vec![2.0, 4.0, 5.0]
         );
         assert_eq!(
-            breakpoints("Events", 5.0, 12.5, 20.0, &[7.0, 5.0, 12.5]),
+            breakpoints("Events", 5.0, 12.5, 20.0, &[7.0, 5.0, 12.5]).unwrap(),
             vec![5.0, 7.0, 12.5]
         );
     }

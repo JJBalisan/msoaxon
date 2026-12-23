@@ -336,6 +336,35 @@ def test_inhibition_window_script(tmp_path):
     assert res["noisy_check"]["peak"] > 0
 
 
+def test_inhibition_window_script_with_myogas_ipsg(tmp_path):
+    """#436: 60 nS reversing at -90 mV, as Myoga et al 2014 set it."""
+    args = ("--quick", "--g-inh", 60, "--inh-reversal", -90)
+    out = run_script("inhibition_window.py", *args, "--out-dir", tmp_path)
+    res = json.loads((tmp_path / "inhibition_window.json").read_text())
+    assert "IPSG 60 nS" in out and "reversal -90 mV" in out
+    assert (res["g_inh"], res["inh_reversal"]) == (60.0, -90.0)
+    case = res["2-cpt, TwoCpt.m, KLT present"]
+    assert case["+0.2"]["th0"] > 1.1 * case["none"]["th0"]
+
+
+def test_franken_prepulse_script(tmp_path):
+    args = ("--quick", "--sensitivity", "--out-dir", tmp_path)
+    out = run_script("franken_prepulse.py", *args)
+    res = json.loads((tmp_path / "franken_prepulse.json").read_text())
+    assert "Franken 2015" in out and "Sensitivity" in out
+    assert res["settings"]["trials"] == 8 and res["settings"]["quick"]
+    (model,) = res["models"].values()  # --quick: the two-compartment model
+    assert math.isclose(model["epsp_mV"], 3.0, abs_tol=0.01)
+    assert math.isclose(model["th0"], 95.5, rel_tol=0.02)
+    # a pre-pulse 1.0 or 0.75 ms before raises the threshold more than
+    # Franken et al's 7.2 and 6.6 nS, and one 0.5 ms before by less
+    assert model["rise"][0] > 10 < model["rise"][1] > model["rise"][2] > 0
+    for kind in ("amplitude", "amplitude and onsets"):
+        half = model[f"half, {kind}"]
+        assert math.isclose(half["th0"], model["th0"], rel_tol=0.05)
+        assert all(r > 0 for r in half["rise"])
+
+
 def test_coupling_plane_script(tmp_path):
     out = run_script("coupling_plane.py", "--quick", "--out-dir", tmp_path)
     res = json.loads((tmp_path / "coupling_plane.json").read_text())
