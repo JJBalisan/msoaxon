@@ -332,7 +332,13 @@ def main() -> None:
             )
     print()
     print(table(results))
-    (out / "na_availability.json").write_text(json.dumps(results, indent=1))
+    # which run this file is from (448): a --quick file had no mark. No
+    # seed: nothing here is drawn at random
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
+    record = {**results, "meta": {**plotting.meta(vars(a)), "seeds": []}}
+    (out / "na_availability.json").write_text(json.dumps(record, indent=1))
     print(f"\nsaved {out}/na_availability.json")
 
 

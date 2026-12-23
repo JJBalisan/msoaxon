@@ -2,18 +2,26 @@
 
     uv run scripts/benchmark_search.py                    # with the settled stop
     uv run scripts/benchmark_search.py --no-settled-stop  # every non-spiking run to t_end
-    uv run scripts/benchmark_search.py --check            # also run each yes/no both ways
+    uv run scripts/benchmark_search.py --check            # also run each yes/no without the stop
 
-Runs a fixed set of searches serially in this process, counting every simulation
-through _dispatch._run. Each value is compared with a reference computed at
-rel_tol 1e-7 without the settled stop (cached in figures/benchmark/reference.json;
---reference recomputes it), so methods that change results can be compared with
-methods that don't. --check makes every spikes() call run with and without the
-settled stop, which is off by default (#363), and counts the decisions that
-differ (0 for these searches); response()
-calls, which the EPSG-pair searches use, are compared on the spiked flag only.
-The EPSG-pair searches run whole in Rust (_dispatch.search), so
-their runs and simulated time are not counted; --check searches from Python.
+Runs a fixed set of searches serially in this process, each of them twice.
+The first pass is the search as msoaxon makes it, whole in Rust
+(_dispatch.search): its wall time is the one printed. No run of it comes back
+to Python, so it cannot be counted. The second pass makes the same search from
+Python, one simulation at a time through _dispatch._run, and gives the printed
+runs and simulated time. They are that pass's: the script checks that it
+returns the first pass's value, and says so where it does not.
+
+Each value is compared with a reference computed at rel_tol 1e-7 without the
+settled stop (cached in figures/benchmark/reference.json; --reference
+recomputes it), so methods that change results can be compared with methods
+that don't. --check makes every spikes() call of the second pass run with and
+without the settled stop, and counts the decisions that differ (0 for these
+searches); response() calls, which the EPSG-pair searches use, are compared on
+the spiked flag only. This script runs with the settled stop unless
+--no-settled-stop is given (msoaxon itself has it off by default, #363).
+--check with --no-settled-stop is refused: both runs of a decision would be
+without the stop, and nothing would be compared.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)
@@ -125,10 +133,17 @@ def cases() -> list[tuple[str, str, Callable[[float], Any]]]:
 
 
 def instrument(stats: dict[str, float], check: bool) -> None:
-    """Count runs and simulated time; with check, compare both stop settings."""
+    """Count runs and simulated time; with check, compare both stop settings.
+
+    A search that runs whole in Rust makes no run that can be counted. While
+    stats["from_python"] is set, the searches are made from Python instead,
+    run by run, and counted. It starts set with check and clear without.
+    """
     run = _dispatch._run
     spikes = _dispatch.spikes
     response = _dispatch.response
+    whole = _dispatch.search
+    stats.setdefault("from_python", float(check))
 
     def counted(*a: Any, **kw: Any) -> Any:
         out = run(*a, **kw)  # (t, x), a _solve.Decision or a Search
@@ -179,10 +194,13 @@ def instrument(stats: dict[str, float], check: bool) -> None:
                 _dispatch.STOP_WHEN_SETTLED = saved
         return answer
 
+    def search(*a: Any, **kw: Any) -> Any:
+        """No whole search on the counting pass: the caller makes the runs."""
+        return None if stats["from_python"] else whole(*a, **kw)
+
     # the analysis modules call these through _dispatch, so replacing them
     # there covers every search; response() calls _run, not spikes()
-    if check:  # every yes/no from Python, to run it both ways
-        _dispatch.search = lambda *_, **__: None
+    _dispatch.search = search
     _dispatch._run = counted
     _dispatch.spikes = checked
     _dispatch.response = checked_response
@@ -205,7 +223,10 @@ def main() -> None:
         help="run non-spiking runs to t_end",
     )
     ap.add_argument(
-        "--check", action="store_true", help="run every yes/no both ways"
+        "--check",
+        action="store_true",
+        help="run every yes/no with and without the settled stop "
+        "(not with --no-settled-stop)",
     )
     ap.add_argument("--rel-tol", type=float, default=1e-4)
     ap.add_argument(
@@ -215,6 +236,12 @@ def main() -> None:
     )
     ap.add_argument("--out", default="figures/benchmark")
     a = ap.parse_args()
+    if a.check and a.no_settled_stop:
+        ap.error(
+            "--check compares each decision with and without the settled "
+            "stop. With --no-settled-stop both runs would be without it "
+            "and nothing would be compared: give one of the two."
+        )
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     ref_path = out / "reference.json"
@@ -236,11 +263,16 @@ def main() -> None:
         [],
         collections.defaultdict(lambda: collections.defaultdict(float)),
     )
+    differ = []
     for name, stim, search in todo:
-        before = dict(stats)
+        stats["from_python"] = 0.0  # as msoaxon makes it: timed, not counted
         t0 = time.perf_counter()
         value = as_list(search(a.rel_tol))
         wall = time.perf_counter() - t0
+        stats["from_python"] = 1.0  # the same search run by run: counted
+        before = dict(stats)
+        if as_list(search(a.rel_tol)) != value:
+            differ.append(name)
         err = max(
             abs(v - r) / abs(r)
             for v, r in zip(value, ref[name], strict=False)
@@ -252,6 +284,7 @@ def main() -> None:
             "runs": int(stats["runs"] - before.get("runs", 0)),
             "sim_ms": stats["sim_ms"] - before.get("sim_ms", 0),
             "wall_s": wall,
+            "counted_pass_same_value": name not in differ,
             "max_rel_err": err,
             "mismatches": int(
                 stats["mismatches"] - before.get("mismatches", 0)
@@ -291,6 +324,15 @@ def main() -> None:
             else ""
         )
     )
+    print(
+        "wall: the search as msoaxon makes it, whole in Rust. runs and sim: "
+        "the same search made from Python, which "
+        + (
+            f"returned another value for: {', '.join(differ)}"
+            if differ
+            else "returned the same value each time"
+        )
+    )
     method = "full runs" if a.no_settled_stop else "settled stop"
     tag = method.replace(" ", "-") + f"_tol{a.rel_tol:g}"
     (out / f"{tag}.json").write_text(
@@ -298,6 +340,8 @@ def main() -> None:
             {
                 "method": method,
                 "rel_tol": a.rel_tol,
+                "counted": "runs and sim_ms are of a second pass from "
+                "Python; wall_s is of the search whole in Rust",
                 "rows": rows,
                 "total": total,
             },

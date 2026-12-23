@@ -96,6 +96,45 @@ def test_crate_version_matches_the_package():
     assert [p["version"] for p in crate] == [cargo]
 
 
+@pytest.mark.repository("rust/ and .github")
+def test_maturin_keeps_libpython_out_of_the_wheel_and_not_a_feature():
+    """#464: pyo3's `extension-module` feature is deprecated and gone here.
+
+    maturin sets PYO3_BUILD_EXTENSION_MODULE in its place from 1.9.4, so no
+    older one may build the crate: its wheel would link libpython on Linux.
+    The one that builds the release's files (.github/build-constraints.txt,
+    and the same version in wheel-build.yml) is in the range too.
+    """
+    with (ROOT / "rust" / "pyproject.toml").open("rb") as f:
+        project = tomllib.load(f)
+    (requirement,) = project["build-system"]["requires"]
+    low, high = re.fullmatch(r"maturin>=([\d.]+),<(\d+)", requirement).groups()
+
+    def version(text):
+        return tuple(int(x) for x in text.split("."))
+
+    assert version(low) >= (1, 9, 4)
+    assert "features" not in project["tool"]["maturin"]
+    with (ROOT / "rust" / "Cargo.toml").open("rb") as f:
+        cargo = tomllib.load(f)
+    assert "extension-module" not in cargo["dependencies"]["pyo3"]["features"]
+    assert not any(
+        "extension-module" in str(v) for v in cargo.get("features", {}).values()
+    )
+    files = [
+        *(ROOT / "rust" / n for n in ("pyproject.toml", "Cargo.toml")),
+        ROOT / "rust" / "msoaxon-engine" / "Cargo.toml",
+        *(ROOT / ".github" / "workflows").glob("*.yml"),
+    ]
+    for path in files:  # nor is it turned on from a command line
+        text = path.read_text(encoding="utf-8")
+        assert "pyo3/extension-module" not in text, path
+        assert '"extension-module"' not in text, path
+    pinned = (ROOT / ".github" / "build-constraints.txt").read_text("utf-8")
+    (built,) = re.findall(r"^maturin==(\S+) ", pinned, re.M)
+    assert version(low) <= version(built) < (int(high),)
+
+
 def test_msoaxon_requires_the_crate_of_its_own_version():
     """Always, and not only for the extra `fast`, which is empty now (#321)."""
     with (ROOT / "pyproject.toml").open("rb") as f:
