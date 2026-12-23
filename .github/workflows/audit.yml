@@ -3,9 +3,11 @@ name: audit
 # Every Monday (and by hand): the locked crates (rust/Cargo.lock) and the
 # locked Python packages (uv.lock) against the lists of known faults (#445).
 # A locked build keeps working when a version is withdrawn or gets a security
-# advisory, so nothing else says that the locks have aged. A red run opens an
-# issue (nightly-report.yml), and blocks nothing: it is not a pull request's
-# check and not in the `coverage` gate. Dependabot proposes the updates.
+# advisory, so nothing else says that the locks have aged. A red scheduled run
+# opens an issue (nightly-report.yml; a run by hand does not), and blocks
+# nothing: it is not a pull request's check and not in the `coverage` gate.
+# Dependabot proposes the updates. `uv audit` reports advisories only: a
+# withdrawn Python package is not red.
 on:
   schedule:
     - cron: "23 5 * * 1"  # UTC; off the hour, when the queue is long
