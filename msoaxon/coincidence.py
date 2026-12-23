@@ -517,8 +517,11 @@ def _threshold(
         # Python. Those runs get the inputs that the search is built from
         # here, read once, and not the caller's objects again: time
         # constants that are an iterator, or that read differently a
-        # second time, would make them other runs (fourth review of #467)
-        epsg_tau = tuple(epsg_tau)
+        # second time, would make them other runs (fourth review of #467).
+        # Only what the runs use: with a source, epsg_tau is not theirs
+        # (the source has its own kinetics) and is left as it was given
+        if source is None:
+            epsg_tau = tuple(epsg_tau)
         source = _held(source)
 
     # the stretch before the input, one for all probes of this search (#430)
