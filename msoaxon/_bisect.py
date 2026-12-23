@@ -726,9 +726,10 @@ class FiresWithoutInputError(ValueError):
     at all is read to the end of the run). Each probe at an amplitude
     that is not zero is checked up to its own first event with a
     conductance (#280); the probe at zero, which has none of its own,
-    up to that of the guess, and from there on it is watched at the
-    cell's node like any run, also before the first event it still
-    lists. So for events at fixed times it is one stretch for every
+    up to that of the guess, where its run is cut as if the guess's
+    event were listed there: from there on it is watched at the cell's
+    node by the run's own spike event, also before the first event it
+    still lists. So for events at fixed times it is one stretch for every
     amplitude the search tries, and a source, a list and a PairSource of
     the same events are treated alike; a source that moves its onsets
     with the amplitude has no one stretch. (The probe at zero is made

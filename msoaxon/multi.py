@@ -2164,6 +2164,30 @@ def _first_input(
     return synaptic.first_input(s.events, t_end)
 
 
+def _cut_at_stretch(
+    onsets: Any, start: float, until: float | None, t_end: float
+) -> tuple[Any, float]:
+    """A run's onsets and start with the end of its checked stretch.
+
+    The end of the stretch that a search's run checks (_first_input) is a
+    breakpoint of the run, as an event listed there makes it. It is one
+    already, unless the search gave the stretch (_until: its probe at
+    zero, whose list has lost the events that set it). The run is then
+    the one that the list with those events makes: solved on the same
+    segments, and watched by the solver's own spike event from the
+    stretch's end on, also before the first event still listed (fifth
+    review of #468). No copy of that event reads the stretch's samples.
+
+    Returns:
+        (onsets, start) for _solve.breakpoints and
+        _solve.pre_stimulus_is_quiet; unchanged for no stretch and for
+        one that is the whole run.
+    """
+    if until is None or not until < t_end:
+        return onsets, start
+    return [*onsets, until], min(start, until)
+
+
 @_checks.no_mode
 def mso_axon(
     stim_type: str,
@@ -2367,18 +2391,15 @@ def mso_axon(
             "membrane(), and mem alone or with morph=mem.morph here"
         )
     y0 = initial_state(morph, mem, v0)
-    cuts = _solve.breakpoints(
-        stim_type,
-        start,
-        stop,
-        t_end,
-        onsets=() if s.events is None else s.events["t"],
+    until = _first_input(stim_type, _decide, s, t_end, _until)
+    onsets, start = _cut_at_stretch(
+        () if s.events is None else s.events["t"], start, until, t_end
     )
+    cuts = _solve.breakpoints(stim_type, start, stop, t_end, onsets=onsets)
     build = _fast.build_native
     rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
     quiet_rhs = build("none", s, input_node, active, mem, morph)
     key = ("mso", model_type, float(v0), _contents(mem))
-    until = _first_input(stim_type, _decide, s, t_end, _until)
     quiet = None
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at
