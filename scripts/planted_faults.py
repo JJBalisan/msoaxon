@@ -72,7 +72,7 @@ DROPPED = ("MSOAXON_MODE", "PYTEST_ADDOPTS", "PYTHONPATH", SWITCH_VARIABLE)
 # whatever the fault does
 DESELECTED = (
     "tests/test_fast.py::test_no_shared_constant_literal_outside_consts",
-    "tests/test_planted_faults.py",
+    "tests/test_planted_faults_script.py",
 )
 # pytest's exit status with failed tests, and cargo test's
 FAILED, CARGO_FAILED = 1, 101
