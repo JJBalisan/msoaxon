@@ -216,8 +216,10 @@ static READY: AtomicBool = AtomicBool::new(false);
 /// Threads: `READY` is set only after the crate's own once-locks are
 /// filled, and they stay filled. A thread that finds it unset does the
 /// work itself (it may wait there for another thread, without the GIL);
-/// either way the crate is ready when this returns, and nothing after it
-/// in `Arr::read` lets go of the GIL or runs Python.
+/// either way the crate is ready when this returns. `Arr::read` may still
+/// run Python after it, for the copy of an array that needs one, but that
+/// is before its final checks: from those checks until the borrow is
+/// given back, nothing lets go of the GIL or runs Python.
 fn ready_to_borrow(py: Python<'_>) -> PyResult<()> {
     if READY.load(Relaxed) {
         return Ok(());
