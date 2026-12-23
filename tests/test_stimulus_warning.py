@@ -302,3 +302,18 @@ def test_the_factor_is_that_of_the_cells_own_morphology():
     )
     assert f"puts {share:.4g} times I into compartment {k}" in str(w.message)
     assert _common.site_quirk("sine", k, 1.0) is None  # an equal area
+
+
+@pytest.mark.parametrize(
+    ("stim", "times", "syn"),
+    [
+        ("ramp", (1.0, 3.0), SynParams()),
+        ("sine", (5.0, 8.0), SynParams(f=0.0)),
+    ],
+)
+def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
+    """Found in review of #452: "gives no input" and "puts 0.00237 times I"."""
+    text = _common.stimulus_quirk("multi", stim, *times, syn, 3, 1 / 422)
+    assert "gives no input" in text
+    assert " Also, once it gives an input: the " in text
+    assert " Also: " not in text

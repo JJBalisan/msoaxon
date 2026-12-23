@@ -155,6 +155,9 @@ move the golden traces (`tests/golden_traces.json`) and the numbers here:
   `stop <= start` gives no input in the 45-compartment model, and a stop soon
   after the onset only part of the EPSG.
 - A `sine` of frequency 0 is 0 throughout, in both models.
+- A `sine` is half-wave rectified in both models, as in the MATLAB files:
+  `I` max(0, sin(2π`f`(t − `start`)/1000)), so the half where the sine is
+  negative is zero and the mean over a whole cycle is `I`/π.
 
 The runs that meet one of these stimulus quirks issue `msoaxon.StimulusWarning`
 (a 45-compartment ramp that starts before 5 ms, a 2-CPT `ramp2` whose start is

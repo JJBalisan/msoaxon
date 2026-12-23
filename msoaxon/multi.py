@@ -2124,9 +2124,9 @@ def mso_axon(
 
             - step: current I [pA] on from start to stop, always into the
               soma, whatever input_node is;
-            - sine: I sin(2 pi f (t - start)) [pA] from start to stop,
-              half-wave rectified: the negative half is zero, so its mean
-              is I/pi (f is syn.f);
+            - sine: I max(0, sin(2 pi f (t - start) / 1000)) [pA] from
+              start to stop (t in ms, f = syn.f in Hz): half-wave
+              rectified, so its mean over a whole cycle is I/pi;
             - ramp: rises from 0 at start to I [pA] at stop, then off,
               and only after t = 5 ms (msoAxon.m's hardcoded 5): one that
               starts earlier is off until 5 ms and then jumps on, and one
@@ -2160,8 +2160,9 @@ def mso_axon(
             their arguments say. A ramp, ramp2, sine, Synaptic or
             SynapticPair at another compartment than the soma is that
             compartment's area over the soma's of what I or syn says
-            (1/422 at compartment 3, 1/4220 at a node of Ranvier), and a
-            step enters the soma (msoAxon.m's, kept; StimulusWarning).
+            (in the default morphology 1/422 at compartment 3 and 1/4220
+            at a node of Ranvier), and a step enters the soma (msoAxon.m's,
+            kept; StimulusWarning).
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's

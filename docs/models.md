@@ -449,7 +449,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Events` | The same waveform for each `Event`, with its own peak `g` in nS and time constants; `I` is a number without a unit that multiplies every `g` | as above |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
-| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz, half-wave rectified in both models: `I` sin(2π`f`(t − `start`)) where that is positive and zero in the negative half, so its mean is `I`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
+| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz, half-wave rectified in both models: `I` max(0, sin(2π`f`(t − `start`)/1000)), with t in ms and `f` in Hz, so the half where the sine is negative is zero (for a negative `I` too) and the mean over a whole cycle is `I`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
 `SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
@@ -468,11 +468,13 @@ arguments say. `msoAxon.m` divides the other inputs by the soma's area, and
 that is kept (docs/validation.md, "Quirks kept on purpose"):
 
 - A `ramp`, `ramp2` or `sine` at another `input_node` puts `I` times that
-  compartment's area over the soma's into it: `I`/422 at compartment 3, the
-  distal AIS, and `I`/4220 at a node of Ranvier. For `I` pA there, multiply `I`
-  by that number.
+  compartment's area over the soma's into it: in the default morphology
+  `I`/422 at compartment 3, the distal AIS, and `I`/4220 at a node of Ranvier
+  (another morphology has other areas, and so other factors). For `I` pA
+  there, multiply `I` by that number.
 - A `Synaptic` or `SynapticPair` input away from the soma is scaled the same
-  way: its conductance there is 1/422 of the table's at compartment 3.
+  way: its conductance there is 1/422 of the table's at compartment 3 of the
+  default morphology.
 - A `step` enters the soma, whatever `input_node` is.
 
 Such a run issues `msoaxon.StimulusWarning` with the factor, and its result

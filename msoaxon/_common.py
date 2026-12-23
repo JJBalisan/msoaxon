@@ -561,6 +561,9 @@ def stimulus_quirk(
     if model == "multi":
         texts.append(site_quirk(stim_type, input_node, share))
     texts = [text for text in texts if text is not None]
+    if len(texts) == 2 and "gives no input" in texts[0]:
+        # the factor is of an input, and this run has none
+        return " Also, once it gives an input: ".join(texts)
     return " Also: ".join(texts) if texts else None
 
 

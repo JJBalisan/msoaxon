@@ -301,6 +301,10 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
+    if isinstance(cell, models.Multi) and isinstance(
+        kw.get("mem"), multi.Membrane
+    ):
+        cell = models._resolve(cell, kw["mem"])  # warns for that membrane
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)
@@ -387,8 +391,9 @@ def run(
             only the EPSGs enter another compartment as their arguments
             say. A "ramp", "ramp2", "sine", "Synaptic" or "SynapticPair"
             there is that compartment's area over the soma's of what amp
-            or syn says (1/422 at compartment 3, 1/4220 at a node of
-            Ranvier), and a "step" enters the soma whatever input_node is
+            or syn says (in the default morphology 1/422 at compartment 3
+            and 1/4220 at a node of Ranvier), and a "step" enters the soma
+            whatever input_node is
             (msoAxon.m's behaviour, kept; such a run issues
             StimulusWarning).
         syn: Synaptic waveform settings (SynParams), or None. Give its
@@ -479,7 +484,8 @@ def check_spike_site(cell: models.AnyCell) -> None:
             "rising above the soma by the criterion, and node 1 is the soma "
             "itself, so no input would count as a spike and every threshold "
             "would be inf. Give the cell a node from 2 up (node=3, the "
-            "default, is the distal AIS). msoaxon.run takes a cell with "
+            "default, is the distal AIS of the default morphology). "
+            "msoaxon.run takes a cell with "
             "node=1."
         )
 
