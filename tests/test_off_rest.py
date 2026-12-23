@@ -489,7 +489,7 @@ def test_every_probe_of_a_search_checks_the_protocols_stretch(monkeypatch):
     assert len(seen) > 3
     # the guess sets it (the pair's first EPSG, at 0.5 ms), and the probe
     # at zero, whose first event with a conductance is the IPSG, keeps it
-    assert seen[0][1:] == (None, 0.5) or seen[0][1:] == (0.5, 0.5)
+    assert seen[0][1:] == (0.5, 0.5)
     assert {out for _, _, out in seen} == {0.5}
     assert any(g == 1.0 for g, _, _ in seen)  # the probe at zero: IPSG only
 
@@ -533,17 +533,35 @@ def test_the_first_input_of_a_list():
     assert synaptic.first_input(synaptic.event_arrays((ZERO,)), 110.0) == 110.0
 
 
-def test_a_stretch_is_set_by_the_first_amplitude_that_is_not_zero():
+def test_the_probe_at_zero_keeps_the_stretch_of_the_first_that_is_not():
     s = _dispatch.Stretch()
     pair = (synaptic.Event(2.0, 1, 0.0), synaptic.Event(4.0, 1, 1.0))
+    late = (synaptic.Event(9.0, 1, 1.0),)
     assert s.of(pair, 0.0, 110.0) is True  # nothing to go by yet
     assert s.of(pair, 3.0, 110.0) == 4.0
-    assert s.of((synaptic.Event(9.0, 1, 1.0),), 5.0, 110.0) == 4.0
+    # another amplitude has its own first event with a conductance
+    assert s.of(late, 5.0, 110.0) == 9.0
+    assert s.of((synaptic.Event(1.0, 1, 0.0), *late), 5.0, 110.0) == 9.0
+    # the probe at zero has the protocol's, whatever it lists
+    assert s.of(late, 0.0, 110.0) == 4.0
+    assert s.of((), 0.0, 110.0) == 4.0
     assert _dispatch.Stretch().of(("no event",), 1.0, 110.0) is True
 
 
+def test_run_does_not_take_the_private_stretch():
+    for value in (0.0, 5.0, float("nan")):
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            run(Multi(), "step", 5.0, 105.0, 0.0, 110.0, _until=value)
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            run(
+                OFF, "Events", 0.0, 0.0, 1.0, 110.0,
+                syn=synaptic.SynParams(t_end=110.0, events=(ZERO,)),
+                stop_on_spike=10.0, _decide="search", _until=value,
+            )  # fmt: skip
+
+
 def test_the_models_refuse_an_until_that_is_no_float():
-    for bad in (True, 1, "1.0", np.float32(1.0)):
+    for bad in (True, 1, "1.0", np.float32(1.0), np.nan, np.inf, -1.0):
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             multi.mso_axon(
                 "step", 5.0, 105.0, 0.0, 3, "active-H", 110.0, -68.0, 1,

@@ -170,9 +170,18 @@ def _late(delay, amp):  # noqa: ARG001
     return (synaptic.Event(0.0 if amp == 1 or amp > 100 else 5.0, 1, amp),)
 
 
-@pytest.mark.parametrize("guess", [50.0, 150.0])
-def test_every_onset_a_search_meets_is_checked(guess):
-    """The first probe at 150 nS has no stretch; a later one has."""
+@pytest.mark.parametrize(
+    ("guess", "text"),
+    [(50.0, "at t = 5 ms"), (150.0, r"with no input \(x = 0")],
+)
+def test_every_onset_a_search_meets_is_checked(guess, text):
+    """The first probe at 150 nS has no stretch; a later one has.
+
+    From 150 nS the next probe is the one at zero. It keeps the stretch of
+    the guess (none) and is refused as the run at zero that it is, which
+    fires; it used to be refused by its own listed onset, at 5 ms (third
+    review of #468: what is left of a list at zero sets no stretch).
+    """
     cell = models.Multi(membrane=NO_KLT)
     for search in (
         lambda: coincidence.coincident_threshold(
@@ -180,8 +189,79 @@ def test_every_onset_a_search_meets_is_checked(guess):
         ),
         lambda: somatic.rheobase_current(cell, events=_late, guess=guess),
     ):
-        with pytest.raises(_bisect.FiresWithoutInputError, match="at t = 5 ms"):
+        with pytest.raises(_bisect.FiresWithoutInputError, match=text):
             search()
+
+
+# third review of #468: a Multi off its rest, whose start crosses the
+# criterion in the far axon at 0.4 ms and not at its node
+OFF_REST = models.Multi(v0=-60.0)
+
+
+def _moving(delay, g):  # noqa: ARG001
+    """One EPSG: at 0.1 ms above 100 nS and at zero, else at 5 ms."""
+    return (synaptic.Event(0.1 if g > 100 or g == 0 else 5.0, 1, g),)
+
+
+def _padded(delay, g):
+    """_moving behind an event of no conductance at 0."""
+    return (synaptic.Event(0.0, 1, 0.0), *_moving(delay, g))
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("source", [_moving, _padded])
+@pytest.mark.parametrize("guess", [50.0, 150.0])
+def test_an_inert_event_does_not_hide_a_moving_onset(source, guess):
+    # padded, from 150 nS, returned 93.498 nS and 93.495: the stretch kept
+    # was the guess's 0.1 ms, and the check of each onset took the first
+    # event listed, the inert one at 0
+    for search in (
+        lambda: coincidence.coincident_threshold(
+            OFF_REST, events=source, guess=guess
+        ),
+        lambda: somatic.rheobase_current(OFF_REST, events=source, guess=guess),
+    ):
+        with pytest.raises(
+            _bisect.FiresWithoutInputError,
+            match="at t = 5 ms, compartment 45 has already crossed",
+        ):
+            search()
+
+
+_INHIBITED = synaptic.PairSource(
+    start=0.1, inh=synaptic.Inhibition(dt=1.0, g=1.0)
+)
+
+
+def _exact(delay, g):
+    return _INHIBITED(delay, g)
+
+
+def _compact(delay, g):
+    """_INHIBITED without its events of no conductance (at zero: the IPSG)."""
+    return tuple(e for e in _INHIBITED(delay, g) if e.g != 0)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("guess", [10.0, 50.0])
+def test_a_source_that_drops_inert_events_agrees_at_any_guess(guess):
+    # compact raised from a guess that fires: at zero it lists the IPSG at
+    # 1.1 ms alone, and that stretch shows the start's crossing
+    want = coincidence.coincident_threshold(
+        OFF_REST, 0.1, events=_INHIBITED, guess=guess
+    )
+    for source in (_exact, _compact):
+        got = coincidence.coincident_threshold(
+            OFF_REST, 0.1, events=source, guess=guess
+        )
+        assert got == want
+    assert want == pytest.approx(37.55, abs=2e-3)
+    rheobase = [
+        somatic.rheobase_current(OFF_REST, events=source, guess=guess)
+        for source in (_INHIBITED, _exact, _compact)
+    ]
+    assert rheobase[0] == rheobase[1] == rheobase[2]
+    assert rheobase[0] == pytest.approx(34.125, abs=2e-3)
 
 
 def test_a_window_checks_each_delays_onset():

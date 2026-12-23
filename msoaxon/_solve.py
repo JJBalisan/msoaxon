@@ -302,19 +302,16 @@ def integrate(
             None: only at that.
         lead: (key, rhs_without_stimulus, until) of an "Events" run,
             the first two as in `quiet`: the check of decide="search"
-            and "checked" reads the stretch from 0 to `until` [ms] where
-            that is longer than this run's quiet prefix. It is the
-            protocol's: up to the first event with a conductance (events
-            of zero conductance may start earlier, and they end the
-            quiet prefix or leave none, though the cell has no input
-            yet), the whole run (`until` = t_end) if no event has one,
-            and the same for every probe of one search
-            (_dispatch.Stretch). It is solved here with no stimulus, for
-            the check alone; the run itself is as without `lead`. A run
-            whose own first onset is later than `until` (a source that
-            moves its onsets with the amplitude) is checked up to that
-            onset, by its quiet prefix, as without `lead` (#280). None:
-            the check reads the quiet prefix.
+            and "checked" reads the stretch from 0 to `until` [ms], and
+            that alone, whatever this run lists. It is the time before
+            the first event with a conductance (events of zero
+            conductance may start earlier, and they end the quiet prefix
+            or leave none, though the cell has no input yet), the whole
+            run (`until` = t_end) if no event has one; for a search's
+            probe at zero it is the protocol's (_dispatch.Stretch).
+            Where it is not the quiet prefix it is solved here with no
+            stimulus, for the check alone; the run itself is as without
+            `lead`. None: the check reads the quiet prefix.
         own: The search this run is a probe of, if that search ends at
             its own solver failure (_bisect.Own): handed on to each call
             of the solver here, where alone a failure is claimed for it
@@ -351,22 +348,25 @@ def integrate(
     if decide in ("search", "checked"):
         first = cuts[0] if cuts else t_end
         before, peak = prefix, early
-        if lead is not None and lead[2] > (0.0 if prefix is None else first):
-            # the protocol has no input until lead[2], later than this
-            # run's first onset (events of no conductance came first):
-            # the check reads all of that
+        if lead is not None and not (prefix is not None and lead[2] == first):
+            # the stretch to read is lead's and not this run's quiet
+            # prefix, which ends at the first event listed: events of no
+            # conductance came first, or (a search's probe at zero) the
+            # protocol's stretch ends before what this run lists
             first = min(lead[2], t_end)
-            before = lead[1].quiet_prefix(
-                lead[0],
-                first,
-                np.asarray(y0, float),
-                rtol,
-                atol,
-                max_step,
-                **mine,
-            )
-            peak = _prefix_peak(before, spike, t_end)
-        none = lead is not None and lead[2] >= t_end and first >= t_end
+            before, peak = None, -np.inf
+            if first > 0:
+                before = lead[1].quiet_prefix(
+                    lead[0],
+                    first,
+                    np.asarray(y0, float),
+                    rtol,
+                    atol,
+                    max_step,
+                    **mine,
+                )
+                peak = _prefix_peak(before, spike, t_end)
+        none = lead is not None and lead[2] >= t_end
         _bisect.check_quiet_prefix(
             peak,
             spike.factor,

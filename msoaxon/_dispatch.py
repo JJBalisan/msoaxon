@@ -418,6 +418,8 @@ def run(
             Multi at an input_node other than 1 does.
     """
     _removed_keyword(cell, kw)
+    if "_until" in kw:  # a search's own (Stretch), through response() only
+        raise TypeError("run() got an unexpected keyword argument '_until'")
     return _run(
         cell,
         stim,
@@ -492,21 +494,29 @@ def check_spike_site(cell: models.AnyCell) -> None:
 
 
 class Stretch:
-    """The stretch before the input that all probes of one search check.
+    """The stretch before the input that each probe of one search checks.
 
     For a search over the amplitude of an event source in Python (#430,
-    second review of #468). Each probe has its own events, and at an
-    amplitude of zero the scaled ones have no conductance: read from the
-    probe, the stretch "up to the first event with a conductance" would
-    be another one there, and the search would refuse or accept a cell by
-    the amplitudes it happens to try. So the stretch is that of the
-    protocol: of the events as the source gives them at the first
-    amplitude tried that is not zero (the guess), and every probe checks
-    that one, as a search in Rust does (its stretch is set from the
-    events at amplitude 1).
+    second and third review of #468). The stretch of a probe is the time
+    before its first event with a conductance (synaptic.first_input: an
+    event of none is no input, wherever it is listed, and a list with
+    none at all leaves the whole run). A probe at an amplitude that is
+    not zero has its own: for events at fixed times that is one stretch
+    for the whole search, and a source that moves its onsets with the
+    amplitude is checked up to each first input it gives (#280).
+
+    The probe at an amplitude of zero is apart. The search makes it when
+    its guess fires, to ask whether the cell fires with nothing; the
+    scaled events have no conductance there (or the source leaves them
+    out), so what is left of the list, an IPSG of fixed size, say, would
+    set a later stretch than the protocol has, and the search would
+    refuse a cell by the guess it was given. That probe keeps the
+    protocol's stretch: that of the first probe that was not at zero (the
+    guess), as a search in Rust does, whose stretch is set from the
+    events at amplitude 1.
 
     Attributes:
-        until: The end of the stretch [ms], once a probe has set it.
+        until: The protocol's stretch [ms], once a probe has set it.
     """
 
     def __init__(self) -> None:
@@ -516,13 +526,16 @@ class Stretch:
         self, events: Sequence[Any], amplitude: float, t_end: float
     ) -> bool | float:
         """response()'s check_quiet for a probe with these events."""
-        if self.until is None and amplitude != 0:
-            try:
-                arrays = synaptic.event_arrays(tuple(events))
-            except (AttributeError, TypeError, ValueError):
-                return True  # the run refuses such events itself
-            self.until = synaptic.first_input(arrays, t_end)
-        return True if self.until is None else self.until
+        if amplitude == 0:
+            return True if self.until is None else self.until
+        try:  # synaptic.first_input, without the arrays
+            real = [float(e.t) for e in events if e.g != 0]
+        except (AttributeError, TypeError, ValueError):
+            return True  # the run refuses such events itself
+        own = min(real) if real else float(t_end)
+        if self.until is None:
+            self.until = own
+        return own
 
 
 def _margin_run(
@@ -604,9 +617,9 @@ def response(
         check_quiet: For a search's probe: raise if the cell fires before
             this run's first onset (#280). The run has the peak of that
             stretch at hand, so the check costs nothing. A float (from a
-            Stretch): the end of the stretch to check [ms], the same for
-            every probe of the search, whatever this run's own events
-            are (a Multi's "Events" run; else as True).
+            Stretch): the end of the stretch to check [ms], whatever
+            this run's own events are (a Multi's "Events" run; else as
+            True).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
 
