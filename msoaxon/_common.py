@@ -5,6 +5,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import contextlib
+import copy
 import dataclasses
 import decimal
 import math
@@ -294,7 +295,11 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
         given = syn.events
         events = synaptic._own_events(given, "syn.events")
         if events is not given:
-            syn = dataclasses.replace(syn, events=events)
+            # a copy with these events, and no check of the fields that
+            # this stimulus does not use (dataclasses.replace would make
+            # it as SynParams() does, which checks epsg_tau as an EPSG's)
+            syn = copy.copy(syn)
+            syn.events = events
     return syn
 
 

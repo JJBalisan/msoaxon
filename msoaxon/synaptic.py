@@ -466,17 +466,37 @@ def _own_syn(syn: Any) -> "SynParams":
     A SynParams itself is returned as it is (the run checks it). Of an
     object of a class derived from it, or one that is only like it (a
     SimpleNamespace with an epsg_tau), each field that it has is read
-    once and a SynParams is made of what was read, which checks it; a
-    field that it has not is the default.
+    once into a SynParams, and a field that it has not is the default.
+    Its numbers are checked as plain here; that the EPSG's time constants
+    suit an EPSG is checked by the run that uses them (a SynParams of the
+    class itself may hold any since it was made, and only the fields of
+    the chosen stimulus need to be meaningful).
+
+    Raises:
+        TypeError: For a number that is not plain, and for what has no
+            field of a SynParams at all (text, a dict).
     """
     if type(syn) is SynParams:
         return syn
-    given = {}
+    own = object.__new__(SynParams)  # no check of fields that are not used
+    found = False
     for field in dataclasses.fields(SynParams):
         value = getattr(syn, field.name, _checks._MISSING)
-        if value is not _checks._MISSING:
-            given[field.name] = value
-    return SynParams(**given)
+        if value is _checks._MISSING:
+            value = field.default
+        else:
+            found = True
+        setattr(own, field.name, value)
+    if not found:
+        raise _checks.fault(
+            TypeError,
+            f"syn must be a SynParams, got {_checks.shown(syn)}: it has "
+            "none of a SynParams' fields. Pass synaptic.SynParams(...)",
+            "syn",
+            "",
+        )
+    own.only_plain()
+    return own
 
 
 def fibre_events(

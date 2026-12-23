@@ -331,3 +331,38 @@ def test_no_float_is_advised_for_text_in_any_digits_that_it_would_lose(text):
 def test_float_is_advised_for_text_in_any_digits_that_it_keeps(text):
     with pytest.raises(_checks.NotPlainError, match=r"Pass float\(\.\.\.\)"):
         Two(v0=text)
+
+
+# --- the seventh review: advice that would change the number -----------------
+
+
+def test_no_float_is_advised_for_a_long_decimal_that_underflows():
+    tiny = "0." + "0" * 323 + "1"
+    assert float(tiny) == 0.0
+    with pytest.raises(_checks.NotPlainError) as e:
+        Two(v0=tiny)
+    assert "Pass " not in str(e.value)
+    with pytest.raises(_checks.NotPlainError, match=r"Pass float\(\.\.\.\)"):
+        Two(v0="0." + "0" * 323)  # a zero is a zero
+
+
+@pytest.mark.parametrize(
+    ("node", "advice"), [("2.5", None), (2.5 + 0j, None), ("2", "int")]
+)
+def test_a_compartment_of_an_event_is_never_told_float(node, advice):
+    like = types.SimpleNamespace(
+        t=5.0, node=node, g=1.0, tau=(0.1, 0.18), e_rev=0.0
+    )
+    with pytest.raises(_checks.NotPlainError) as e:
+        synaptic.event_arrays([like])
+    assert "float(...)" not in str(e.value)
+    if advice:
+        assert f"Pass {advice}(...)" in str(e.value)
+        like.node = int(node)
+        assert synaptic.event_arrays([like])["k"].tolist() == [1]
+
+
+def test_a_compartment_that_is_not_whole_counts_as_before():
+    # as on main: 3.5 is no compartment of a group, so it is "other"
+    spike = initiation.Spike(3.5, 1.0, np.zeros(45))
+    assert initiation.site_fractions([spike]).other == 1.0

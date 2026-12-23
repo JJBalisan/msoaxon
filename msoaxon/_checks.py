@@ -541,17 +541,19 @@ def _text_converts(value: Any, whole: bool) -> bool:
 
 def _keeps(text: Any, number: float) -> bool:
     """Whether float(text), which is `number`, is what the text says."""
+    if number != 0.0 and not math.isinf(number):
+        return True
+    import decimal  # noqa: PLC0415  (only for a refusal)
+
     if type(text) is not str:
         text = bytes(text).decode("latin-1")
-    lowered = text.lower()
-    if math.isinf(number):
-        return "inf" in lowered
-    if number != 0.0:
-        return True
-    try:  # a zero is one whose digits before the e are a zero
-        return float(lowered.partition("e")[0]) == 0.0
-    except ValueError:
+    # exactly, as a Decimal reads the same text: a float of a part of it
+    # would underflow again ("0.000...01" with 324 zeros is no zero)
+    try:
+        exact = decimal.Decimal(text.strip())
+    except decimal.InvalidOperation:
         return False
+    return exact.is_infinite() if math.isinf(number) else exact.is_zero()
 
 
 _TO_FLOAT, _TO_INT = ". Pass float(...) of it", ". Pass int(...) of it"
@@ -1347,7 +1349,13 @@ def column(
     if all(map(_is, map(type, values), itertools.repeat(kind))):
         return
     for i, value in enumerate(values):
-        only_plain(f"{name}[{i}].{field}", value, where, single=True)
+        only_plain(
+            f"{name}[{i}].{field}",
+            value,
+            where,
+            whole=kind is int,  # a compartment: the advice is int(...)
+            single=True,
+        )
 
 
 def fields_read(
