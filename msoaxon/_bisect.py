@@ -705,16 +705,32 @@ class FiresWithoutInputError(ValueError):
       its voltage less the soma's has grown by more than the criterion
       since the start. Both are needed. A Multi that rests with its far
       axon above its soma (one rebalanced at -80 mV: 11.8 mV, and nothing
-      moves) is not refused by this, nor one whose soma only falls. A
-      compartment that drifts up by more than the criterion without a
-      spike is: the criterion is what the search takes for a spike.
+      moves) is not refused by this, nor one whose soma only falls. (The
+      check at the node is the older one and has no such allowance: the
+      same cell with node=45 is refused by it.)
 
-    Its scope: only the stretch before the input is read. Events of zero
-    conductance do not shorten it in a Multi. An input that starts within
-    about 0.2 ms of t = 0 leaves no stretch long enough to show the spike
-    of a start (which takes about 0.3 ms to pass the criterion), so such
-    a call is not checked. Single runs and trials (step_fires,
-    spiking_trials, spike_probability) are not searches and do not check.
+    Both are criteria on voltages: "fires" in the message means that a
+    voltage crossed the criterion before the input, and the message gives
+    the numbers. The check at any compartment can so (i) refuse a cell in
+    which a compartment drifts up by more than the criterion with no
+    spike, and (ii) miss a spike where the soma rises with the axon, so
+    that the axon's voltage less the soma's grows by less than the
+    criterion.
+
+    Its scope: only the stretch before the input is read. In a Multi's
+    search over events that is the stretch up to the first event with a
+    conductance, as the events are given (events of zero conductance do
+    not shorten it; a list with no conductance at all is read to the end
+    of the run), and it is the same for every amplitude the search tries
+    and for a source and a list of the same events (a source that moves
+    its onsets with the amplitude is checked up to each first onset it
+    gives as well, #280). A stretch too short
+    to show the start's crossing is not checked: the default cell started
+    at -60 mV crosses at about 0.3 ms, so its input from about 0.2 ms on
+    is checked and an earlier one is not; a cell started higher crosses
+    sooner (from -55 mV an input at 0.15 ms is refused, from -50 mV one
+    at 0.1 ms). Single runs and trials (step_fires, spiking_trials,
+    spike_probability) are not searches and do not check.
     """
 
 
@@ -723,8 +739,9 @@ def check_quiet_prefix(
     criterion: float,
     onset: float,
     start_up: tuple[int, float, float, float] | None = None,
+    no_input: bool = False,
 ) -> None:
-    """Raises FiresWithoutInputError if the cell fires before its input.
+    """Raises FiresWithoutInputError if the cell crosses the criterion early.
 
     No run's spike test looks there (the stretch is solved once, with no
     input, and shared by every probe), so a search would answer for the
@@ -738,14 +755,23 @@ def check_quiet_prefix(
             the cell's node.
         criterion: The spike criterion [mV].
         onset: The first onset [ms].
-        start_up: _solve.start_up_spike's StartUp, if a compartment fired
-            before the input by its rule: (compartment, t, rise,
+        start_up: _solve.start_up_spike's StartUp, if a compartment
+            crossed the criterion before the input by its rule:
+            (compartment, t, rise,
             over_soma). None: none did, or only the node is known.
+        no_input: Whether the run has no input at all (no event has a
+            conductance): `onset` is then the end of the run.
     """
+    before = f"before the input starts, at t = {onset:g} ms,"
+    if no_input:
+        before = (
+            "no event of the input has a conductance, and in the run "
+            f"without input, by t = {onset:g} ms,"
+        )
     if peak >= criterion:
         raise FiresWithoutInputError(
-            "the cell fires with no input: before the input starts, at "
-            f"t = {onset:g} ms, axon - soma has already reached {peak:.4g} "
+            f"the cell fires with no input: {before} "
+            f"axon - soma has already reached {peak:.4g} "
             f"mV (the criterion is {criterion:.4g} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
@@ -753,8 +779,8 @@ def check_quiet_prefix(
     if start_up is not None:
         where, when, rise, over_soma = start_up
         raise FiresWithoutInputError(
-            "the cell fires with no input: before the input starts, at "
-            f"t = {onset:g} ms, compartment {where} has already fired. At "
+            f"the cell fires with no input: {before} "
+            f"compartment {where} has already crossed the criterion. At "
             f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
             f"starting voltage, and its voltage less the soma's had grown "
             f"by {over_soma:.4g} mV since the start (the criterion is "

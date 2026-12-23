@@ -18,7 +18,7 @@ EARLY = Multi(v0=-63.0, node=10, model_type="active-sodium")
 # fires by a criterion of 1.5 mV only. (It was Multi(v0=-55.0), 6.5 mV at its
 # node, whose far axon fires at the start: a search refuses that cell by any
 # criterion since #430.)
-BY_6_MV = Multi(v0=-63.0)
+BY_1_5_MV = Multi(v0=-63.0)
 NAMES = {
     "coincidence": coincidence,
     "Multi": Multi,
@@ -66,7 +66,7 @@ CALLS = {
     ),
     "threshold, criterion": (
         "coincident_threshold",
-        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=1.5),
+        lambda: coincidence.coincident_threshold(BY_1_5_MV, criterion=1.5),
         False,
     ),
     "curve": (
@@ -240,7 +240,7 @@ def test_the_printed_call_runs_in_2_0_and_gives_the_same_error(name):
 def test_a_criterion_that_alone_makes_the_cell_fire_is_shown():
     """Pasted without it, the call would find a threshold."""
     message = raised(
-        lambda: coincidence.coincident_threshold(BY_6_MV, criterion=1.5)
+        lambda: coincidence.coincident_threshold(BY_1_5_MV, criterion=1.5)
     )
     assert "criterion=1.5" in head(message)
     assert "criterion" not in head(
@@ -312,13 +312,13 @@ def test_a_relative_criterion_names_the_height_it_measures_first():
 # 2.0 mV before the input: 1% of the spike height is less
 RELATIVE = {
     "threshold": lambda source: coincidence.coincident_threshold(
-        BY_6_MV,
+        BY_1_5_MV,
         events=source,
         criterion=coincidence.Relative(0.01),
         input_node2=2,
     ),
     "curve": lambda source: coincidence.coincident_threshold_curve(
-        BY_6_MV,
+        BY_1_5_MV,
         [0.0],
         events=source,
         criterion=coincidence.Relative(0.01),
@@ -326,7 +326,7 @@ RELATIVE = {
         workers=1,
     ),
     "lowest": lambda source: coincidence.lowest_threshold(
-        BY_6_MV, events=source, criterion=coincidence.Relative(0.01)
+        BY_1_5_MV, events=source, criterion=coincidence.Relative(0.01)
     ),
 }
 
@@ -382,7 +382,7 @@ def test_a_narrow_numpy_float_is_not_taken_for_the_default():
 def test_a_relative_fraction_of_numpy_is_shown_as_a_plain_number():
     message = raised(
         lambda: coincidence.coincident_threshold(
-            BY_6_MV, criterion=coincidence.Relative(np.float64(0.01))
+            BY_1_5_MV, criterion=coincidence.Relative(np.float64(0.01))
         )
     )
     shown = head(message)
@@ -395,7 +395,7 @@ def test_a_narrow_relative_fraction_is_said_to_be_no_code():
     fraction = np.float32(0.01)
     message = raised(
         lambda: coincidence.coincident_threshold(
-            BY_6_MV, criterion=coincidence.Relative(fraction)
+            BY_1_5_MV, criterion=coincidence.Relative(fraction)
         )
     )
     shown = call_with_a_part_to_replace(message)

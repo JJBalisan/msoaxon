@@ -7,7 +7,7 @@ input" looked only at the cell's node, where that spike is 5 mV high, so a
 search answered for the cell as the spike left it. And ap_amplitude measured
 peak_above_rest from v0, which the soma has left when the step starts.
 
-What counts as fired before the input is _solve.start_up_spike's rule (first
+What crosses the criterion early is set by _solve.start_up_spike (first
 review of #468): a compartment that has risen above its own start, and above
 the soma by more than it stood above it at the start, both by more than the
 criterion. A cell at rest with its far axon above its soma, and one whose
@@ -21,6 +21,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _dispatch,
     _solve,
     coincidence,
     models,
@@ -77,7 +78,8 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
     assert text.startswith(
         "coincidence.coincident_threshold(Multi(v0=-60.0, node=3), delay=0.0): "
         "the cell fires with no input: before the input starts, at t = 5 ms, "
-        "compartment 45 has already fired. At t = 0.395 ms it stood 111.4 mV "
+        "compartment 45 has already crossed the criterion"
+        ". At t = 0.395 ms it stood 111.4 mV "
         "above its own starting voltage, and its voltage less the soma's had "
         "grown by 116.2 mV since the start (the criterion is 10 mV, and both "
         "are above it; at the cell's node, where a spike is looked for, "
@@ -97,7 +99,8 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
 def test_every_search_refuses_a_cell_that_fires_at_its_start(name):
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"compartment 45 has already fired\. At t = 0\.39\d ms it stood",
+        match=r"compartment 45 has already crossed the criterion"
+        r"\. At t = 0\.39\d ms it stood",
     ):
         SEARCHES[name](OFF)
 
@@ -147,7 +150,8 @@ def test_a_start_that_drifts_without_a_spike_is_still_searched():
     # what such a search takes for a spike
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"compartment 45 has already fired\. At t = 0\.6\d* ms it stood "
+        match=r"compartment 45 has already crossed the criterion"
+        r"\. At t = 0\.6\d* ms it stood "
         r"2\.03\d* mV above its own starting voltage",
     ):
         coincidence.coincident_threshold(cell, 0.0, criterion=1.5)
@@ -229,7 +233,8 @@ def test_the_settling_of_a_cell_built_at_rest_counts_below_a_tenth_of_a_mv():
     cell = Multi(morph=multi.with_axon(ais_start=20.0))
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"compartment 4 has already fired\. .* grown by 0\.0718\d* mV",
+        match=r"compartment 4 has already crossed the criterion"
+        r"\. .* grown by 0\.0718\d* mV",
     ):
         coincidence.coincident_threshold(cell, 0.0, criterion=0.06)
     assert coincidence.coincident_threshold(
@@ -348,7 +353,8 @@ def test_the_message_of_each_case():
         _bisect.check_quiet_prefix(4.0, 10.0, 5.0, (45, 0.3951, 111.39, 116.16))
     assert str(e.value) == (
         "the cell fires with no input: before the input starts, at t = 5 ms, "
-        "compartment 45 has already fired. At t = 0.395 ms it stood 111.4 mV "
+        "compartment 45 has already crossed the criterion"
+        ". At t = 0.395 ms it stood 111.4 mV "
         "above its own starting voltage, and its voltage less the soma's had "
         "grown by 116.2 mV since the start (the criterion is 10 mV, and both "
         "are above it; at the cell's node, where a spike is looked for, "
@@ -406,3 +412,140 @@ def test_the_rest_of_a_cell_off_rest_is_the_soma_at_the_steps_start():
     assert somatic._rest(off, t, x) == -68.0  # at 5 ms, between two samples
     assert somatic._rest(models._resolve(Multi()), t, x) == -68.0
     assert somatic._rest(models._resolve(Two(v0=-55.0)), t, x) == -55.0
+
+
+# --- second review of #468: one stretch for one protocol ----------------------
+
+
+def inhibited(start):
+    """A pair from `start` with an IPSG of fixed size 1 ms after it."""
+    return synaptic.PairSource(
+        start=start, inh=synaptic.Inhibition(dt=1.0, g=1.0)
+    )
+
+
+def as_callable(ps):
+    """The same events from a source that is no PairSource (Python search)."""
+
+    def source(delay, g):
+        return ps(delay, g)
+
+    return source
+
+
+@pytest.mark.parametrize("start", [0.0, 0.1, 0.2])
+@pytest.mark.parametrize("guess", [10.0, 50.0])
+def test_a_source_and_a_callable_of_its_events_agree_at_any_guess(start, guess):
+    # the search in Python tries an amplitude of zero when the guess fires:
+    # the EPSGs are then inert and the IPSG at 1 ms was the first input, so
+    # the stretch read reached the start's crossing at 0.395 ms and the
+    # callable was refused where the PairSource (in Rust) was searched
+    ps = inhibited(start)
+    native = coincidence.coincident_threshold(OFF, 0.1, events=ps, guess=guess)
+    python = coincidence.coincident_threshold(
+        OFF, 0.1, events=as_callable(ps), guess=guess
+    )
+    assert python == native
+    assert 30.0 < native < 45.0
+
+
+@pytest.mark.parametrize("guess", [10.0, 50.0])
+def test_a_source_and_a_callable_are_refused_alike_with_a_late_input(guess):
+    ps = inhibited(2.0)
+    for events in (ps, as_callable(ps)):
+        with pytest.raises(
+            _bisect.FiresWithoutInputError,
+            match=r"before the input starts, at t = 2 ms, compartment 45",
+        ):
+            coincidence.coincident_threshold(
+                OFF, 0.1, events=events, guess=guess
+            )
+
+
+@pytest.mark.parametrize("guess", [10.0, 50.0, 2000.0])
+def test_an_event_rheobase_does_not_depend_on_the_guess(guess):
+    # 29.26 from a guess below it; a guess above it tried zero and raised
+    found = somatic.rheobase_current(
+        OFF, events=as_callable(inhibited(0.0)), guess=guess
+    )
+    assert found == pytest.approx(29.263, rel=2e-4)
+
+
+def test_every_probe_of_a_search_checks_the_protocols_stretch(monkeypatch):
+    seen = []
+    real = multi._first_input
+
+    def spy(stim_type, decide, s, t_end, until):
+        out = real(stim_type, decide, s, t_end, until)
+        seen.append((float(s.events["g"].max()), until, out))
+        return out
+
+    monkeypatch.setattr(multi, "_first_input", spy)
+    ps = inhibited(0.5)
+    cell = Multi(membrane=REST)
+    coincidence.coincident_threshold(
+        cell, 0.1, events=as_callable(ps), guess=500.0
+    )
+    assert len(seen) > 3
+    # the guess sets it (the pair's first EPSG, at 0.5 ms), and the probe
+    # at zero, whose first event with a conductance is the IPSG, keeps it
+    assert seen[0][1:] == (None, 0.5) or seen[0][1:] == (0.5, 0.5)
+    assert {out for _, _, out in seen} == {0.5}
+    assert any(g == 1.0 for g, _, _ in seen)  # the probe at zero: IPSG only
+
+
+ZERO = synaptic.Event(0.0, 1, 0.0)
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        (ZERO,),
+        (synaptic.Event(5.0, 1, 0.0),),
+        (ZERO, synaptic.Event(5.0, 1, 0.0)),
+    ],
+    ids=["at 0", "at 5", "at 0 and 5"],
+)
+def test_a_list_with_no_conductance_is_read_to_the_end_of_the_run(events):
+    # there is no input at all: (Event(0.0, 1, 0.0),) gave inf, the same
+    # event at 5 ms raised
+    text = (
+        r"no event of the input has a conductance, and in the run without "
+        r"input, by t = \d+ ms, compartment 45 has already crossed"
+    )
+    with pytest.raises(_bisect.FiresWithoutInputError, match=text):
+        coincidence.coincident_threshold(OFF, events=events)
+    for guess in (10.0, 2000.0):
+        with pytest.raises(_bisect.FiresWithoutInputError, match=text):
+            somatic.rheobase_current(OFF, events=events, guess=guess)
+
+
+def test_a_list_with_no_conductance_on_a_cell_at_rest_finds_nothing():
+    assert coincidence.coincident_threshold(Multi(), events=(ZERO,)) == np.inf
+    assert somatic.rheobase_current(Multi(), events=(ZERO,)) == np.inf
+
+
+def test_the_first_input_of_a_list():
+    ev = synaptic.event_arrays(
+        (ZERO, synaptic.Event(3.0, 1, 2.0), synaptic.Event(1.0, 2, -0.0))
+    )
+    assert synaptic.first_input(ev, 110.0) == 3.0
+    assert synaptic.first_input(synaptic.event_arrays((ZERO,)), 110.0) == 110.0
+
+
+def test_a_stretch_is_set_by_the_first_amplitude_that_is_not_zero():
+    s = _dispatch.Stretch()
+    pair = (synaptic.Event(2.0, 1, 0.0), synaptic.Event(4.0, 1, 1.0))
+    assert s.of(pair, 0.0, 110.0) is True  # nothing to go by yet
+    assert s.of(pair, 3.0, 110.0) == 4.0
+    assert s.of((synaptic.Event(9.0, 1, 1.0),), 5.0, 110.0) == 4.0
+    assert _dispatch.Stretch().of(("no event",), 1.0, 110.0) is True
+
+
+def test_the_models_refuse_an_until_that_is_no_float():
+    for bad in (True, 1, "1.0", np.float32(1.0)):
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            multi.mso_axon(
+                "step", 5.0, 105.0, 0.0, 3, "active-H", 110.0, -68.0, 1,
+                _until=bad,
+            )  # fmt: skip

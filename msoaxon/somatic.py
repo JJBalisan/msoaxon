@@ -139,13 +139,18 @@ def _response(
     amp: float,
     criterion: coincidence.Criterion,
     events: synaptic.EventsLike | None,
-    check_quiet: bool,
+    check_quiet: bool | _dispatch.Stretch,
 ) -> tuple[bool, float]:
     """Runs step_response's run on a resolved cell.
 
-    check_quiet is for rheobase_current's probes: see _dispatch.response.
+    check_quiet is for rheobase_current's probes: see _dispatch.response;
+    a _dispatch.Stretch with events, whose probes all check the stretch
+    of the list as given, not of the list scaled by this probe's amp.
     """
+    scale = amp
     (stim, start, stop), amp, syn = _run_args(amp, events)
+    if type(check_quiet) is _dispatch.Stretch:
+        check_quiet = syn is None or check_quiet.of(syn.events, scale, T_END)
     return _dispatch.response(
         cell,
         stim,
@@ -268,14 +273,16 @@ def rheobase_current(
             )
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
+        # the stretch before the input, one for all probes (#430)
+        stretch = _dispatch.Stretch()
         return _bisect.smallest_crossing(
             lambda I: _response(
                 cell,
                 I,
                 factor,
                 events,
-                # a source's first onset may move with I; the step's does not
-                events is not None,
+                # a list's events are scaled by I; the step's onset is fixed
+                events is not None and stretch,
             ),
             guess,
             ceiling,
