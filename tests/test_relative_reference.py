@@ -1,6 +1,6 @@
 """A Relative criterion's reference spike follows the call (#428).
 
-Relative(f) is a fraction of the spike of an EPSG pair. Up to 2.0 that pair
+Relative(f) is a fraction of the spike of an EPSG pair. Before #428 that pair
 had the call's epsg_tau and sites whatever the call drove the cell with: an
 event source with other time constants or compartments, inhibition, a
 pre-pulse, event lists or a fibre drive were measured against the spike of
@@ -190,7 +190,7 @@ FOLLOWS = {
         ),
         (SLOW, "EPSGpair", 1, None),
     ),
-    # the call names the pair itself: that setting is the call's, as in 2.0
+    # the call names the pair itself: that setting is the call's, as before
     "threshold, epsg_tau given too": (
         lambda c: coincidence.coincident_threshold(
             c, 0.0, events=PS(tau=SLOW), epsg_tau=(0.3, 0.9), criterion=R
@@ -315,7 +315,7 @@ def test_a_source_at_the_ais_is_measured_against_a_spike_from_there():
     assert got == coincidence.coincident_threshold(
         M, 0.0, events=PS(node=3), criterion=at_ais
     )
-    assert got == pytest.approx(3.4547, abs=5e-4)  # 6.9513 nS up to 2.0
+    assert got == pytest.approx(3.4547, abs=5e-4)  # 6.9513 nS before #428
 
 
 @pytest.mark.parametrize("name", ["Multi", "Two"])
@@ -591,7 +591,7 @@ def test_the_thresholds_of_the_table():
     assert th(M, 0.0, events=PS(node=3), criterion=R) == pytest.approx(
         3.454737, abs=2e-6
     )
-    # a setting the call names is the call's: these are 2.0's results
+    # a setting the call names is the call's: these are the results before #428
     assert th(
         M, 0.0, events=PS(tau=SLOW), epsg_tau=(0.3, 0.9), criterion=R
     ) == pytest.approx(37.045041, abs=2e-6)
@@ -637,11 +637,11 @@ def test_the_probabilities_of_the_table():
         M, [0, 0.2], 40.0, events=PS(tau=SLOW), criterion=R,
         n_trials=20, amp_cv=0.1, seed=1, workers=1,
     )  # fmt: skip
-    assert slow.tolist() == [0.8, 0.8]  # 0.75, 0.8 up to 2.0
+    assert slow.tolist() == [0.8, 0.8]  # 0.75, 0.8 before #428
     sides = coincidence.bilateral_spike_probability(
         M, [0.0], nodes=(1, 3), n=1, g=12.68, criterion=R, **FEW
     )
-    assert sides.tolist() == [[1.0]]  # 0 up to 2.0
+    assert sides.tolist() == [[1.0]]  # 0 before #428
 
 
 # 1. One reference for one set of values, whichever call measured it first
@@ -1035,7 +1035,7 @@ def test_the_twelve_jittered_pairs_at_compartment_3():
     lists = jittered(3, 7.0)
     now = coincidence.spiking_trials(M, lists, criterion=R, workers=1)
     assert now.sum() == 12
-    old = 0.5 * coincidence.axon_spike_height(M)  # 2.0's reference
+    old = 0.5 * coincidence.axon_spike_height(M)  # the reference before #428
     before = coincidence.spiking_trials(M, lists, criterion=old, workers=1)
     assert before.sum() == 4
 

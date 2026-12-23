@@ -115,7 +115,7 @@ class Relative:
 
     Where a call with events also names the pair, with an epsg_tau other
     than the default or an input_node other than 1 or an input_node2,
-    that setting of the reference is the call's, as in 2.0. Each setting
+    that setting of the reference is the call's. Each setting
     is taken by itself: a call that names only epsg_tau still has the
     source's sites. Only coincident_threshold() and its curve take sites
     with events; coincidence_window() and spike_probability() refuse an
@@ -1759,7 +1759,7 @@ def _probability_events(
     but the trials keep it: its onset is one more for the solver and its
     jitter one more random draw, so a probability with noise can differ
     (Two(), an axonal PairSource at 6.3 nS, 20 trials, seed 1: 0.45
-    without and 0.50 with a coincident IPSG of 0 nS, as in 2.0).
+    without and 0.50 with a coincident IPSG of 0 nS).
     """
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)

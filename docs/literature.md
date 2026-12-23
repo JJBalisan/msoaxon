@@ -376,17 +376,18 @@ spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
 
 Where a call with `events=` also names the pair, with an `epsg_tau` other than
 the default or an `input_node` other than 1 or an `input_node2`, that setting
-of the reference is the call's, as in 2.0. Each setting is taken by itself: a
+of the reference is the call's. Each setting is taken by itself: a
 call that names only `epsg_tau` still has the source's sites (with
 `PairSource(tau=(0.2, 0.6), node=3)` and the same `epsg_tau` the threshold is
-5.706 nS; 2.0 gave 5.784). Only `coincident_threshold` and its curve take
+5.706 nS; with the plain pair at compartment 1 as the reference it would be
+5.784). Only `coincident_threshold` and its curve take
 sites with `events=`: `coincidence_window` and `spike_probability` refuse an
 `input_node` other than 1 and an `input_node2` there, as before. Only a
 `PairSource` brings its IPSG and pre-pulses into the reference. Events of no
 conductance leave the reference unchanged, but the simulated trials keep their
 onsets and their random draws, so a probability with noise can differ (`Two()`,
 an axonal `PairSource` at 6.3 nS, 20 trials, seed 1, default noise: 0.45
-without and 0.50 with a coincident IPSG of 0 nS, as in 2.0). With the
+without and 0.50 with a coincident IPSG of 0 nS). With the
 default time constants and sites and no inhibition or pre-pulse the reference
 is the plain pair's, and every result is what it was.
 
@@ -398,8 +399,7 @@ and in either order; with both at the soma it is the plain pair's. An
 `input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
 for all its lists, so a list can spike in one batch and not in another: to
 compare batches, give the criterion in mV. The reference is cached, and
-measured with the values given as doubles. Up to 2.0 the reference was the plain pair with the call's
-`epsg_tau` and sites in all these cases. In the 45-compartment model the spike
+measured with the values given as doubles. In the 45-compartment model the spike
 is 38.43 mV for the plain pair, 38.00 mV with `tau=(0.2, 0.6)`, 38.48 mV under
 a 40 nS IPSG 0.2 ms before the pair, 35.51 mV after a 37 nS pre-pulse 0.75 ms
 before it, and 19.61 mV for a pair at compartment 3, so only the last changes a
