@@ -87,15 +87,26 @@ impl QuietCache {
     /// until it fits both limits; a key already held keeps its run (the
     /// first solve wins, as when two threads miss together), and that is a
     /// use of it. A run larger than the limit by itself is handed back and
-    /// not kept, and drops nothing. The key's spare room is given up first.
+    /// not kept, and drops nothing. The key's spare room is given up first, if
+    /// the copy without it fits.
     pub fn insert(&mut self, mut key: Vec<u8>, run: Run) -> Arc<Run> {
         if let Some(held) = self.get(&key) {
             return held;
         }
-        key.shrink_to_fit();
+        if key.capacity() > key.len() {
+            // a copy without the spare room, if it fits (`shrink_to_fit`
+            // ends the process when it does not, #435); else the key as it is
+            let mut exact = Vec::new();
+            if exact.try_reserve_exact(key.len()).is_ok() {
+                exact.extend_from_slice(&key);
+                key = exact;
+            }
+        }
         let new = charge(&run, key.capacity());
         let run = Arc::new(run);
-        if new > self.max_bytes || self.max_count == 0 {
+        // no room for one more entry in the map: not kept either
+        let full = self.runs.try_reserve(1).is_err();
+        if new > self.max_bytes || self.max_count == 0 || full {
             return run;
         }
         while self.runs.len() >= self.max_count || self.bytes > self.max_bytes - new {

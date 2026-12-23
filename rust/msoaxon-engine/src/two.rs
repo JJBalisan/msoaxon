@@ -24,12 +24,13 @@
 //! two-gate h current (#248) adds its slow gates b1 and b2 after all of them.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::consts::RAMP_RISE;
 
 use crate::core::{
-    d_open_p, jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, open_p, rate_h, rate_m, rate_p, rate_u,
-    rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, StepBound, Table,
+    copied, d_open_p, jac_a, jac_h, jac_m, jac_p, jac_u, jac_w, on, open_p, rate_h, rate_m, rate_p,
+    rate_u, rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, StepBound, Table,
 };
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 
@@ -77,11 +78,16 @@ macro_rules! two_params {
         }
 
         impl TwoParams {
+            /// Every name `from_map` reads.
+            pub const NAMES: &'static [&'static str] = &[$($name),*];
+            /// The names it takes and does not read ([`UNREAD`]).
+            pub const UNREAD: &'static [&'static str] = UNREAD;
+
             /// Reads every field from `map`; a missing name, or one that is
             /// neither a field nor in [`UNREAD`], is an error, so a new
             /// knob in `TwoCptParams` cannot be dropped unnoticed.
             pub fn from_map(map: &HashMap<String, f64>) -> Result<Self, CoreError> {
-                const NAMES: &[&str] = &[$($name),*];
+                const NAMES: &[&str] = TwoParams::NAMES;
                 if let Some(name) = map
                     .keys()
                     .find(|k| !NAMES.contains(&k.as_str()) && !UNREAD.contains(&k.as_str()))
@@ -227,7 +233,7 @@ enum Stim {
     Synaptic {
         start: f64,
         stop: f64,
-        table: Table,
+        table: Arc<Table>,
         vsyn: f64,
         pair: Option<(f64, f64)>,
     },
@@ -476,7 +482,35 @@ pub struct TwoCptRhs {
     cols: Vec<usize>,
 }
 
+impl Stim {
+    /// A copy, or `no_memory`'s error where `clone` would end the process:
+    /// only the events are vectors of the caller's size.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(match self {
+            Stim::Events(e) => Stim::Events(e.try_clone()?),
+            other => other.clone(),
+        })
+    }
+}
+
 impl TwoCptRhs {
+    /// A copy, or `no_memory`'s error where `clone` would end the process
+    /// (`integrate::Model::try_clone`).
+    pub fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(TwoCptRhs {
+            p: self.p.clone(),
+            gating: self.gating.clone(),
+            axon_gating: self.axon_gating.clone(),
+            stim: self.stim.try_clone()?,
+            soma_input: self.soma_input,
+            m_on: self.m_on,
+            kht2_on: self.kht2_on,
+            two_gate_h: self.two_gate_h,
+            rows: copied(&self.rows)?,
+            cols: copied(&self.cols)?,
+        })
+    }
+
     /// Builds the right-hand side of one run.
     pub fn new(p: TwoParams, gating: Gating, spec: &TwoStimSpec) -> Result<Self, CoreError> {
         let TwoStimSpec {
@@ -517,7 +551,7 @@ impl TwoCptRhs {
                 two_pi_f,
             },
             "Synaptic" | "SynapticPair" => {
-                let table = Table::from_columns(stim_type, t_syn, g_syn)?;
+                let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let pair = if stim_type == "SynapticPair" {
                     let d = diff.ok_or_else(|| CoreError("SynapticPair needs diff".to_string()))?;
                     Some((d, t_end))
@@ -539,9 +573,10 @@ impl TwoCptRhs {
                 amp,
                 w,
             },
-            "Events" => Stim::Events(EventInputs::new(events, amp, event_cpt)?),
+            "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, event_cpt)?),
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
+        crate::core::check_stim_times(stim_type, start, stop)?;
         let soma_input = p.iapp_loc == 1.0;
         let kht2_on = p.g_kht2 != 0.0;
         let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0 || kht2_on;
