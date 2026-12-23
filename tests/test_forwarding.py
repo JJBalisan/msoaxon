@@ -611,7 +611,8 @@ EXPORTED = {
     *("Event", "Fractions", "Multi", "Spike", "SynParams", "Two"),
     "FiresWithoutInputError",
     *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
-    *("SearchLimitWarning", "UnstableRestWarning", "__version__"),
+    *("SearchLimitWarning", "ShortLeadWarning", "UnstableRestWarning"),
+    "__version__",
     *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
 }
 

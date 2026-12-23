@@ -15,7 +15,7 @@ from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-from msoaxon import _checks, _common, _watch
+from msoaxon import _checks, _common, _warn, _watch
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -25,6 +25,7 @@ _OURS = (
     _common.NotAtRestWarning,
     _common.StimulusWarning,
     _common.SearchLimitWarning,
+    _warn.ShortLeadWarning,
 )
 
 # every module whose functions run in pool workers
@@ -286,9 +287,9 @@ class _Deferred:
     """A pool task's function that notes msoaxon's warnings, not issues them.
 
     Those that _common.warn_deferred issues (ShortInputWarning,
-    NotAtRestWarning, StimulusWarning, SearchLimitWarning): a worker would
-    issue them once per process, at a line of the pool's own code and out
-    of reach of the parent's filters.
+    NotAtRestWarning, StimulusWarning, SearchLimitWarning,
+    ShortLeadWarning): a worker would issue them once per process, at a
+    line of the pool's own code and out of reach of the parent's filters.
 
     Attributes:
         fn: The function to apply.
