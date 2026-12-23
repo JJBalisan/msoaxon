@@ -850,7 +850,9 @@ def unbounded(
     ceiling: float,
     level: float,
     unit: str,
+    own: _bisect.Own,
     width: float | None = None,
+    beyond: list[float] | None = None,
 ) -> float:
     """A threshold search that ends where the solver fails, if ceiling=inf.
 
@@ -864,20 +866,26 @@ def unbounded(
        solver's error is raised as before: a cell that fires has a
        threshold that the search could not reach, and with no run at all
        there is nothing to report.
-    2. find(guess) looks below the guess as a search with a finite ceiling
-       does, without the runs far up again. What it returns is returned.
+    2. find(guess) makes the search's other runs as a search with a finite
+       ceiling does, without the runs far up again: those below the guess
+       and, for some, a further start above it (`beyond`). What it returns
+       is returned.
     3. If the solver fails there too (it does not fail from one amplitude
-       up only), the part below the guess is searched once more in Python,
-       find(guess, run), where a failed run counts as silent and is kept
-       for the warning (_bisect.skipping). A spike found that way raises
-       the error of step 2: no threshold next to failed runs is returned.
+       up only), those runs are made once more in Python, find(guess,
+       run), where a failed run counts as silent and is kept for the
+       warning (_bisect.skipping). A spike found that way raises the
+       error of step 2: no threshold next to failed runs is returned.
 
     Where the result is inf, SearchLimitWarning gives the amplitudes, each
     as the float it is. A search that finds a spike on its way up never
     comes here, and is the one run of find: its value does not change. A
-    finite ceiling that the solver cannot reach still raises. Only errors
-    marked as the solver's own (_bisect.solver_failed) are handled; any
-    other, an event source's included, is raised.
+    finite ceiling that the solver cannot reach still raises.
+
+    Only the solver's failure on a run of this search is handled: one
+    that left a `with own:` block, which holds the call of the solver and
+    no code of a caller's (_bisect.Own). Any other error is raised as it
+    is: an event source's, also where that source ran a search of its own
+    whose solver failed, and one of a search that find makes besides.
 
     Args:
         find: (ceiling) -> the threshold, or inf; (ceiling, run) is the
@@ -888,6 +896,12 @@ def unbounded(
         level: The spike criterion [mV].
         unit: What the amplitudes are, for the warning: a unit, or words
             in brackets where they have none.
+        own: The search's runs: find and respond put each call of the
+            solver for a run of theirs in `with own:`.
+        beyond: A list that find fills, each call anew, with the
+            amplitudes above the guess that it started a further search
+            from; they ran, and did not spike, if that call returned inf
+            without `run`. None: find has none.
         width: For a search that returns the lowest firing range of at
             least this relative width (_bisect.lowest_crossing), the
             width, which the warning then names; None for the others.
@@ -899,23 +913,32 @@ def unbounded(
     try:
         return find(ceiling)
     except RuntimeError as e:
-        if ceiling != np.inf or not _bisect.solver_failed(e):
+        if ceiling != np.inf or not own.failed(e):
             raise
-        ends = _bisect.last_run(respond, guess, level)
+        ends = _bisect.last_run(respond, guess, level, own)
         if ends is None:
             raise
-    last, failed = ends
+    first, last, failed = ends
     skipped: list[float] = []
+    ran: list[float] = []
     try:
-        found = find(guess)
+        found = find(first)
+        ran += beyond or []
     except RuntimeError as e:
-        if not _bisect.solver_failed(e):
+        if not own.failed(e):
             raise
-        found = find(guess, _bisect.skipping(respond, level, skipped, e))
+        run = _bisect.skipping(respond, level, skipped, e, own, ran)
+        found = find(first, run)
     if found == np.inf:
         _common.warn_deferred(
             _common.search_limit(
-                last, failed, unit, guess=guess, skipped=skipped, width=width
+                last,
+                failed,
+                unit,
+                guess=first,
+                skipped=skipped,
+                largest=max([last, *ran]),
+                width=width,
             ),
             _common.SearchLimitWarning,
         )

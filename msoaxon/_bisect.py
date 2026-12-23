@@ -365,13 +365,44 @@ def solver_failed(e: BaseException) -> bool:
     )
 
 
+class Own:
+    """The runs of one search: tells its own solver failures from others.
+
+    A search puts each call of the solver for its own run in `with own:`,
+    and nothing else: not the making of the events, which may call a
+    source of the caller's. A solver failure that leaves such a block is
+    then this search's (`own.failed(e)`). One that came through the
+    caller's code, such as a source that runs a search of its own which
+    fails, never passed through the block: it stays what it was and is
+    raised, as is one that another search has claimed (second review of
+    #467).
+    """
+
+    def __enter__(self) -> "Own":
+        return self
+
+    def __exit__(
+        self, kind: object, e: BaseException | None, tb: object
+    ) -> None:
+        if (
+            e is not None
+            and solver_failed(e)
+            and getattr(e, "search", None) is None
+        ):
+            e.search = self  # type: ignore[attr-defined]
+
+    def failed(self, e: BaseException) -> bool:
+        """Whether `e` is the solver's failure on a run of this search."""
+        return solver_failed(e) and getattr(e, "search", None) is self
+
+
 class _SpikedError(Exception):
     """A probe of last_run spiked: the search is not one that finds nothing."""
 
 
 def last_run(
-    respond: Response, guess: float, level: float
-) -> tuple[float, float] | None:
+    respond: Response, guess: float, level: float, own: Own
+) -> tuple[float, float, float] | None:
     """Where smallest_crossing's way up from `guess` meets a failed run.
 
     For a search with no ceiling on a cell that cannot fire (#429): nothing
@@ -380,14 +411,17 @@ def last_run(
     failure.
 
     Args:
-        respond: As for smallest_crossing; where the solver fails it
-            raises a RuntimeError that solver_failed() knows.
+        respond: As for smallest_crossing; where the solver fails on
+            its run it raises a RuntimeError that `own` knows.
         guess: As for smallest_crossing.
         level: As for smallest_crossing.
+        own: The search's runs (Own).
 
     Returns:
-        (the last amplitude that ran, the next, at which the solver
-        failed), or None if a run spikes or no run fails up to MOST.
+        (the first amplitude that ran: the guess, cut to LEAST..MOST as
+        the search cuts it; the last that ran; the next, at which the
+        solver failed), or None if a run spikes or no run fails up to
+        MOST.
 
     Raises:
         RuntimeError: The solver's, if the first run, at the guess, is the
@@ -410,26 +444,33 @@ def last_run(
     except _SpikedError:
         return None
     except RuntimeError as e:
-        if not solver_failed(e) or not ran:
+        if not own.failed(e) or not ran:
             raise
-        return max(ran), tried[-1]
+        return ran[0], max(ran), tried[-1]
     return None
 
 
 def skipping(
-    respond: Response, level: float, failed: list[float], spiked: Exception
+    respond: Response,
+    level: float,
+    failed: list[float],
+    spiked: Exception,
+    own: Own,
+    ran: list[float],
 ) -> Response:
     """`respond` for a search that goes on past runs the solver fails on.
 
-    For the part below the guess of a search with no ceiling that found no
-    spike on its way up (#429). The solver does not fail from one
-    amplitude up only: far outside any real input a run can fail between
-    two that run. Such a run is put in `failed` and counts as silent, with
-    a peak just under `level`, so that no scan passes over its
-    neighbours as over a quiet stretch.
+    For the runs after the way up (those below the guess, mostly) of a
+    search with no ceiling that found no spike on its way up (#429). The
+    solver does not fail from one amplitude up only: far outside any real
+    input a run can fail between two that run. Such a run is put in
+    `failed` and counts as silent, with a peak just under `level`, so that
+    no scan passes over its neighbours as over a quiet stretch.
 
     A run that spikes raises `spiked` instead: with failed runs about, the
-    search could not close in on a threshold it could vouch for.
+    search could not close in on a threshold it could vouch for. A run
+    that is silent is put in `ran`. Only a failure of the search's `own`
+    run is skipped.
     """
     unknown = math.nextafter(level, 0.0)
 
@@ -437,12 +478,13 @@ def skipping(
         try:
             fired, peak = respond(x)
         except RuntimeError as e:
-            if not solver_failed(e):
+            if not own.failed(e):
                 raise
             failed.append(float(x))
             return False, unknown
         if fired:
             raise spiked
+        ran.append(float(x))
         return fired, peak
 
     return run

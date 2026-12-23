@@ -146,8 +146,9 @@ def _solver(call: Callable[..., _Got], *args: object, **kw: object) -> _Got:
     No code of a caller's runs inside these calls, so a RuntimeError that
     starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
     which _bisect.solver_failed reads. A search with ceiling=inf ends at
-    such a failure (#429); a RuntimeError of any other origin, an event
-    source's own included, has no mark and is never taken for one.
+    such a failure on a run of its own (#429; _bisect.Own tells whose run
+    it was). A RuntimeError of any other origin, an event source's own
+    included, has no mark and is never taken for one.
     """
     try:
         return call(*args, **kw)

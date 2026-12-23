@@ -37,6 +37,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
 import dataclasses
 import inspect
 import math
@@ -124,6 +125,7 @@ def _respond(
     source: synaptic.Source | None = None,
     search: bool | str = False,
     check_quiet: bool = False,
+    own: _bisect.Own | None = None,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -135,8 +137,11 @@ def _respond(
     its pre-pulses and IPSG held at their peaks; search may also be
     "pairs", _dispatch.search's `decide` for trials. check_quiet as in
     _dispatch.response: the probes of a search whose first onset may move
-    with the delay or the amplitude set it.
+    with the delay or the amplitude set it. own: the runs of a search that
+    ends at its own solver failure (_dispatch.unbounded); the call of the
+    solver is inside it, the call of the source is not.
     """
+    mine = own or contextlib.nullcontext()
     run, extra = _dispatch.response, {"check_quiet": check_quiet}
     if search:
         decide = "search" if search is True else search
@@ -148,18 +153,19 @@ def _respond(
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        out = run(
-            cell,
-            "Events",
-            0.0,
-            0.0,
-            1.0,
-            T_END,
-            input_node=1,
-            syn=syn,
-            factor=factor,
-            **extra,
-        )
+        with mine:
+            out = run(
+                cell,
+                "Events",
+                0.0,
+                0.0,
+                1.0,
+                T_END,
+                input_node=1,
+                syn=syn,
+                factor=factor,
+                **extra,
+            )
         if search and out is not None:
             # the probes scale the pair, the last two events, alone
             out = out.hold(len(syn.events) - 2)
@@ -168,18 +174,19 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:  # the site's, over one in model_kw
         cell = cell._replace(kw={**model_kw, "input_node2": input_node2})
-    return run(
-        cell,
-        stim,
-        start,
-        start + delay,
-        I,
-        T_END,
-        input_node=input_node,
-        syn=syn,
-        factor=factor,
-        **extra,
-    )
+    with mine:
+        return run(
+            cell,
+            stim,
+            start,
+            start + delay,
+            I,
+            T_END,
+            input_node=input_node,
+            syn=syn,
+            factor=factor,
+            **extra,
+        )
 
 
 def _spikes(
@@ -499,35 +506,42 @@ def _threshold(
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
+    own, beyond = _bisect.Own(), []
+
     def find(top: float, run: _bisect.Response | None = None) -> float:
         # top is the ceiling, or the guess after a failed search with none;
         # run: that search in Python over it (_dispatch.unbounded)
+        beyond.clear()
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source, run,
+            model_kw, factor, source, run, own,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
             # `known`, whatever the search missed on its way
             known = _known_firing(criterion, cell, delay, epsg_tau, site)
             if known is not None and known <= ceiling:
+                if known > guess:
+                    beyond.append(known)
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
-                    epsg_tau, site, model_kw, factor, source, run,
+                    epsg_tau, site, model_kw, factor, source, run, own,
                 )  # fmt: skip
         return found
 
     def respond(I: float) -> tuple[bool, float]:
         return _respond(
             model, I, delay, node, v0, epsg_tau, site, model_kw,
-            factor=factor, source=source,
+            factor=factor, source=source, own=own,
         )  # fmt: skip
 
     try:
         # with ceiling=inf, a cell that cannot fire is driven until the
         # solver fails: inf then, with a warning (#429)
         return _dispatch.unbounded(
-            find, respond, guess, ceiling, factor, _amplitude_unit(source)
+            *(find, respond, guess, ceiling, factor, _amplitude_unit(source)),
+            own,
+            beyond=beyond,
         )
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
@@ -609,11 +623,14 @@ def _search_threshold(
     factor: float,
     source: synaptic.Source | None,
     run: _bisect.Response | None = None,
+    own: _bisect.Own | None = None,
 ) -> float:
     """_threshold's search from `guess`, whole in Rust where it can be.
 
     `run`: the search in Python over it, amplitude -> (spiked, peak), in
-    place of the search's own runs (_dispatch.unbounded).
+    place of the search's own runs (_dispatch.unbounded). `own`: as for
+    _respond; the search in Rust, which runs no code of a caller's, is
+    inside it.
     """
     if run is not None:
         return _bisect.smallest_crossing(run, guess, ceiling, rel_tol, factor)
@@ -631,9 +648,11 @@ def _search_threshold(
             factor=factor,
             source=source,
             search=True,
+            own=own,
         )
     if callable(search):  # not a _respond stand-in's (spiked, peak)
-        return search(guess, ceiling, rel_tol)
+        with own or contextlib.nullcontext():
+            return search(guess, ceiling, rel_tol)
     return _bisect.smallest_crossing(
         lambda I: _respond(
             model,
@@ -650,6 +669,7 @@ def _search_threshold(
             # nor a PairSource's: the search above has checked it
             check_quiet=source is not None
             and type(source) is not synaptic.PairSource,
+            own=own,
         ),
         guess,
         ceiling,
@@ -2094,9 +2114,10 @@ def coincident_threshold(
             which gives the largest amplitude that ran and the one that
             failed, as the floats they are: inf then means "no spike at
             the amplitudes that ran" (#429). The solver does not fail
-            from one amplitude up only, so a finite ceiling is safe
-            within the range that ran, not at any value below the
-            failure.
+            from one amplitude up only: a finite ceiling within the range
+            the warning gives mostly ends the search with inf and no
+            warning, but where the solver fails at an amplitude that
+            search tries inside the range, it raises (see Raises).
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
@@ -2315,8 +2336,19 @@ def coincidence_window(
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) * th0 it stays
-    above. Every saved curve does (their only dips are <0.1% of th0, on
-    the plateau at about twice th0).
+    above. Up to a delay of 1.5 ms every saved curve does (their only
+    dips there are <0.1% of th0, on the plateau at about twice th0).
+    Beyond 1.5 ms the threshold falls again: for Two() and Multi() it is
+    about 1.83 times th0 at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at
+    3 ms, so about 0.23 to 0.24 th0 below the plateau at its lowest
+    (near 2.3 ms). With the default pair and spike criterion, a margin
+    above about 0.77 but below 1 therefore gives a second range of
+    spiking delays near 2 to 3 ms, which this function does not look
+    for. With the default max_delay of 1 ms it cannot meet it. With a
+    larger one the result depends on where max_delay falls: with
+    margin=0.85, Two() and Multi() give nan for max_delay=2.25 (the
+    input still spikes there) and the first boundary for max_delay=3.0
+    (Two(): 0.8109 ms, as with the default).
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -2769,14 +2801,16 @@ def spike_probability(
     N(0, jitter) ms independently. With input_node2 each EPSG stays at
     its own site: the one at input_node2 comes `delay` after the one at
     input_node, so before it for a negative delay, and also where the
-    jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
-    was always at input_node, so the sign of a delay was lost). This
-    holds for any two different sites. For mirror-image sites it is the
-    same cell seen in a mirror, so with delays given as Python floats or
-    float64 the results are those of 2.0.0rc1 but for a trial within
-    rounding (about 1e-10 nS) of its threshold. With two different sites
-    a delay of a narrower type (float32, float16) is now read as that
-    same number in double precision; 2.0.0rc1 added it to the onset in
+    jitter changes their order (#443; without events, dt_inh or inh, msoaxon
+    1.x always put the earlier EPSG at input_node, so a negative delay put
+    the EPSGs at the wrong sites). This holds for any two different sites. For
+    mirror-image sites it is the same cell seen in a mirror, so with
+    delays given as Python floats or float64 the native-mode results
+    before and after that change agree, but for a trial within rounding
+    (about 1e-10 nS in the cases measured) of its threshold. With two
+    different sites a delay of a narrower type (float32, float16) is now
+    read as that
+    same number in double precision; msoaxon 1.x added it to the onset in
     the narrow type, which rounded the onset: a float16 delay of 0.2 ms
     at the mirror-image sites 46 and 51 of multi.with_dendrites() has
     its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).
