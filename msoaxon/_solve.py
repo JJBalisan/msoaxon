@@ -454,8 +454,9 @@ def start_up_spike(
     where the soma rises with the axon, so that (a) stays under the
     criterion.
 
-    This is the whole rule, and provisional (first review of #468): to
-    change it, change this function.
+    This is the whole rule, as decided for 2.1 (first review of #468);
+    a test for a real spike in its place is #476. To change the rule,
+    change this function.
 
     Args:
         prefix: (t, y) of the stretch before the input, y shaped
