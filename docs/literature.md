@@ -316,9 +316,16 @@ and is checked up to that of the guess, and from there on it is watched at
 the cell's `node` like any run. That run has every event of the guess's
 list besides its own, at no conductance: an event shapes how a run is solved
 by its onset, where the run is cut, and by its decay (the slowest sets where
-a run may end as settled), so the run at zero is the same run whether or not
-the source lists its events of no conductance there. So for events at fixed
-times the stretch is
+a run may end as settled), so the run at zero is the same run whether the
+source keeps or drops there the protocol's own events of no conductance.
+That is all it promises: an event of no conductance at a time of its own,
+where the protocol has none, is one more cut, and the solver's steps after
+it are others, as in any run. Where a voltage comes within a few 10⁻⁴ mV
+of the criterion that can decide (a cell with `ais_length=45.73` at
+−62.5 mV, onsets at 0.04 and 0.24 ms: a marker at 0.31 ms moves the node's
+peak with no input from 10.00047 to 9.99999 mV, and the search from refused
+to 23.057696 nS; with `max_step=0.001` both are refused). So for events at
+fixed times the stretch is
 the same for every amplitude, and a source, a list and a `PairSource` of the
 same events are treated alike; a source that moves its onsets with the
 amplitude is checked up to the first input of each amplitude tried. What the
