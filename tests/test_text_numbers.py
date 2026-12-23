@@ -674,6 +674,7 @@ SLOW_TO_COMPUTE = {
     "detectors",
     "pair_spikes",
     "detector_choices",
+    "myoga_60",
 }
 # these take minutes (`--only` in the script): their numbers are stored and
 # changed in the page here like the others', but computed again only with this
@@ -828,6 +829,8 @@ LIVE = (
     "detector_choices",
     "train_length",
     "random_sweep",
+    "franken_protocol",
+    "myoga_60",
 )
 
 
@@ -1081,3 +1084,69 @@ def test_only_a_solvers_own_error_may_move_by_more_than_half_a_percent(tn):
         assert not _close(tn, row, row["computed"] * 1.04, "another section")
     assert _close(tn, rows[6], 0.08507719670405531, "random_sweep")  # Linux
     assert not _close(tn, rows[3], 363.0 - 2, "random_sweep")  # a count
+
+
+# --- the comparisons of #436 -------------------------------------------------
+
+
+def test_a_rise_has_the_published_tables_tolerance(tn, load_script):
+    """A threshold less another: 0.01 nS, as check_published.py holds it."""
+    check = load_script("check_published")
+    assert tn.KINDS["rise nS"] == check.TOLERANCES["rise"] == (0.0, 0.01)
+    # +15.8 holds from 15.74 to 15.86: the 0.01 and half a digit
+    assert tn.compare("rise nS", "15.8", 15.859) == (False, True)
+    assert tn.compare("rise nS", "15.8", 15.861) == (False, False)
+    assert tn.compare("rise nS", "15.8", 15.739) == (False, False)
+    # as "nS" it would hold to 2e-4 of 15.8 only, tighter than its terms
+    assert tn.compare("nS", "15.8", 15.855) == (False, False)
+
+
+# What a computer may move, and what the page leaves for it. A threshold is
+# searched to 1e-6 here, and "The BDF integrator in Rust" gives 4e-4 of a
+# quantity between platforms at most (ARM Linux, in the fourth digit: see
+# DIFFERENCE_ALLOWANCE in the script), so 0.04 nS near 96 nS would be the
+# worst case for a rise if its two thresholds moved apart, and they move
+# together; a window moves by up to 0.3 us.
+ROOM_436 = {"rise nS": 0.015, "nS": 0.004, "us": 0.4, "=": 0.0}
+
+
+@pytest.mark.parametrize("name", ["franken_protocol", "myoga_60"])
+def test_the_436_numbers_leave_room_for_another_platform(tn, name):
+    """Each stored value is further inside its tolerance than ROOM_436.
+
+    For "=" (a ratio or a share that must print the same) the room is to
+    the next rounding step instead: 1% of the value at least.
+    """
+    for row in _stored(tn)[name]:
+        ((_, x),) = row.items()
+        kind, old, new = x["kind"], x["printed"], x["computed"]
+        digits = len(old.partition(".")[2])
+        half = 0.5 * 10**-digits
+        if kind == "=":
+            room = half - abs(new - float(old))
+            assert room >= 0.01 * abs(new), (name, x)
+            continue
+        relative, absolute = tn.KINDS[kind]
+        limit = max(relative * abs(float(old)), absolute) + half
+        room = limit - abs(new - float(old))
+        assert room >= ROOM_436[kind], (name, x["number"], room)
+
+
+def test_the_436_sections_run_the_scripts_own_code(tn, monkeypatch):
+    """The stored numbers come from the functions that make the tables."""
+    calls = []
+    real = tn.script
+
+    def script(name):
+        calls.append(name)
+        return real(name)
+
+    monkeypatch.setattr(tn, "script", script)
+    new, extra = tn.compute("franken_protocol")
+    assert calls == ["franken_prepulse"] and not extra
+    assert len(new) == tn.COUNTS["franken_protocol"] == 14
+    rises = [x[""] for x in new[:4]]
+    # about twice Franken et al's 7.2 and 6.6 nS, in both models
+    assert all(15 < x < 16.5 for x in rises)
+    assert new[4][""] == pytest.approx(rises[0] / 7.2)
+    assert new[5][""] == pytest.approx(rises[1] / 6.6)

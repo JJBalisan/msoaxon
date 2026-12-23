@@ -74,6 +74,10 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 KINDS = {
     "nS": (2e-4, 0.0),  # P3c
     "pA": (2e-4, 0.0),  # P3a
+    # a threshold less another (check_published.py's "rise"): each term is
+    # near 100 nS, so 2e-4 of the rise itself would be 30 times tighter than
+    # P3c is for the terms
+    "rise nS": (0.0, 0.01),
     "us": (0.0, 0.5),  # P3d
     "mV": (0.0, 0.06),  # P3e: a spike amplitude only; a rest is "="
     "MOhm": (1e-3, 0.0),  # P3f
@@ -1317,6 +1321,96 @@ def random_sweep() -> Numbers:
 
 
 # --- comparing -------------------------------------------------------------
+
+
+@quotes(
+    "the 45-compartment model gives +{rise nS} nS at 1.0 ms and +{rise nS} nS "
+    "at 0.75 ms, the two-compartment model +{rise nS} and +{rise nS} nS: "
+    "{=} and {=} times Franken's",
+    "the soma's KLT conductance is {=} to {=}% above its resting value",
+    "the pre-pulse lowers the threshold instead, by {rise nS} nS at 1.0 ms "
+    "and {rise nS} nS at 0.75 ms",
+    "A 3 mV EPSP needs a pre-pulse of {nS} nS in the 45-compartment model and "
+    "{nS} nS in the two-compartment one; without a pre-pulse the main EPSG "
+    "fires the cell at {nS} and {nS} nS",
+    count=14,
+)
+def franken_protocol() -> Numbers:
+    """Franken et al 2015's pre-pulse in their protocol (#436).
+
+    The searches are 100 times finer than the table's (rel_tol 1e-6), so
+    that a rise, the difference of two thresholds near 100 nS, is known to
+    about 1e-4 nS here and the page's tolerance is left for the platform.
+    """
+    franken = script("franken_prepulse")
+    leads = (1.0, 0.75)
+    rises, sizes, alone, klt = [], [], [], []
+    for cell in CELLS[:2]:
+        g_pre = franken.prepulse_size(cell, 3.0)
+        th0, th = franken.thresholds(cell, g_pre, leads, rel_tol=1e-6)
+        rises.append([x - th0 for x in th])
+        sizes.append(g_pre)
+        alone.append(th0)
+        klt += [
+            100 * (franken.left_at_onset(cell, lead, g_pre)["klt"] - 1)
+            for lead in franken.LEADS
+        ]
+    leak = Multi(membrane={"klt_to_leak": "chord", **REB})
+    g_leak = franken.prepulse_size(leak, 3.0)
+    th0, th = franken.thresholds(leak, g_leak, leads, rel_tol=1e-6)
+    paper = [franken.FRANKEN_NS[lead][0] for lead in leads]
+    return [
+        *rises[0],
+        *rises[1],
+        *(x / y for x, y in zip(rises[0], paper, strict=True)),
+        *(smallest(klt), largest(klt)),
+        *(th0 - x for x in th),  # how far the pre-pulse lowers it
+        *sizes,
+        *alone,
+    ]
+
+
+@quotes(
+    "the 45-compartment model's centre moves by {us} µs with inhibition "
+    "lagging by 0.1 ms and by +{us} µs with it leading by 0.6 ms, against "
+    "Myoga's",
+    "At −0.2 ms it moves by {us} µs; their best delay",
+    "With Myoga's own reversal the same model gives {us} and +{us} µs",
+    "each EPSG then needs {nS} nS with inhibition lagging by 0.1 ms and {nS} "
+    "nS with it leading by 0.6 ms",
+    count=7,
+)
+def myoga_60() -> Numbers:
+    """The window's shift with Myoga et al 2014's 60 nS IPSG (#436).
+
+    The 45-compartment model, at this package's reversal and at Myoga's.
+    The searches are finer than the table's (FINE_SEARCH: 1e-6, and 1e-6 ms
+    for the edges, where the table has 1e-4 and 1e-3 ms): the table's own
+    searches leave a shift 0.3 us of play, most of the page's tolerance.
+    """
+    inhibition = script("inhibition_window")
+    cell = inhibition.cells(-68.0)["45-compartment, KLT present"]
+    tol, delay_tol = FINE_SEARCH["rel_tol"], FINE_SEARCH["delay_tol"]
+
+    def run(dt: float | None, e_rev: float) -> tuple[float, float]:
+        lo, hi, _, th0 = inhibition.edges(
+            cell, dt, 60.0, tol, delay_tol, None, e_rev
+        )
+        return 1e3 * (lo + hi) / 2, th0
+
+    centre0, _ = run(None, synaptic.IPSG_E_REV)
+    ours = {dt: run(dt, synaptic.IPSG_E_REV) for dt in (0.1, -0.2, -0.6)}
+    theirs = {dt: run(dt, -90.0) for dt in (0.1, -0.6)}
+    return [
+        ours[0.1][0] - centre0,
+        ours[-0.6][0] - centre0,
+        ours[-0.2][0] - centre0,
+        theirs[0.1][0] - centre0,
+        theirs[-0.6][0] - centre0,
+        ours[0.1][1],
+        ours[-0.6][1],
+    ]
+
 
 SLOT = re.compile(r"\{(.+?)\}")
 NUMBER = r"([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
