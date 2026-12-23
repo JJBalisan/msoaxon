@@ -10,6 +10,7 @@ the reference lists none of these (docs/_ext/public_api.py).
 """
 
 import dis
+import inspect
 import sys
 from collections.abc import Callable
 from typing import NoReturn
@@ -96,6 +97,19 @@ KEYWORDS.update(
     }
 )
 
+# keywords of 1.x that every function taking a cell lost: the cell holds them
+# now (#323), and native is the only mode (#321)
+CELL_KEYWORDS: dict[str, str] = {
+    "mem": "give the settings to the cell: Multi(membrane={...})",
+    "model_kw": "give the settings to the cell: Two(params={...}) or "
+    "Multi(membrane={...}); max_step is a keyword of this function where it "
+    "takes it",
+    "model": "the cell says which model: Multi(...) or Two(...)",
+    "v0": "it is the cell's: Multi(v0=...) or Two(v0=...)",
+    "node": "it is the cell's: Multi(node=...) or Two(node=...)",
+    "mode": "leave it out: native is the only mode",
+}
+
 # 1.x exported these from msoaxon itself too
 PACKAGE = {
     "find_spikes": "initiation.find_spikes",
@@ -136,6 +150,15 @@ def message(old: str) -> str:
     return f"{old} was removed in msoaxon 2.0; use {REMOVED[old]} (see {GUIDE})"
 
 
+def _takes_a_cell(fn: Callable[..., object]) -> bool:
+    """Whether fn's first argument is a cell (`cell`)."""
+    try:
+        first = next(iter(inspect.signature(fn).parameters), None)
+    except (TypeError, ValueError):
+        return False
+    return first == "cell"
+
+
 def keyword(fn: Callable[..., object], name: str) -> str | None:
     """The sentence for a keyword of fn that 2.0.0 removed, or None.
 
@@ -143,6 +166,8 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     """
     where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
     instead = KEYWORDS.get(where, {}).get(name)
+    if instead is None and _takes_a_cell(fn):
+        instead = CELL_KEYWORDS.get(name)
     if instead is None:
         return None
     return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."

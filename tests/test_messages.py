@@ -28,6 +28,7 @@ from msoaxon import (
     _dispatch,
     _keywords,
     _parallel,
+    _removed,
     coincidence,
     constants,
     initiation,
@@ -401,6 +402,35 @@ def test_every_public_function_that_takes_a_cell_is_checked():
                 continue
             if takes_cell(fn) and fn.__module__ == module.__name__:
                 assert (f"{module.__name__}.{name}", fn) in ALL_FUNCTIONS, name
+
+
+@pytest.mark.parametrize(
+    ("name", "fn"), FUNCTIONS, ids=[n for n, _ in FUNCTIONS]
+)
+def test_a_function_that_takes_a_cell_names_what_replaces_a_1x_keyword(
+    name, fn
+):
+    # the changelog says each of these errors says what to do instead
+    taken = inspect.signature(fn).parameters
+    if next(iter(taken)) != "cell":
+        pytest.skip("its first argument is a function, not the cell")
+    for key, instead in _removed.CELL_KEYWORDS.items():
+        if key in taken:
+            continue
+        e = refused(lambda key=key: fn(Two(), **{key: 1}))
+        assert type(e) is TypeError, key
+        assert (
+            f"{key}= was removed in msoaxon 2.0; {instead} "
+            f"(see {_removed.GUIDE})."
+        ) in str(e), key
+    assert set(_removed.CELL_KEYWORDS) == {
+        "mem",
+        "model_kw",
+        "model",
+        "v0",
+        "node",
+        "mode",
+    }
 
 
 @pytest.mark.parametrize(

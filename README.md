@@ -12,6 +12,19 @@ both on the same stimuli (steps, ramps, sines, EPSGs and EPSG pairs) and compare
 their spiking thresholds.
 
 ```bash
+pip install msoaxon==2.0.0rc1
+```
+
+2.0.0rc1 is a trial version of 2.0.0: please try it and
+[tell us what breaks](https://github.com/JJBalisan/msoaxon/issues). Give the
+version exactly as shown, in a new virtual environment with Python 3.11 or
+newer. For results you publish, keep 1.14.0 until 2.0.0 is out. There are
+wheels for Linux, macOS and Windows, so this needs no compiler there.
+
+To work on the code, or to run the scripts named below (they are in the
+repository and in the source package, not in the wheel):
+
+```bash
 git clone https://github.com/JJBalisan/msoaxon
 cd msoaxon
 uv sync                        # needs uv: https://docs.astral.sh/uv
@@ -136,6 +149,11 @@ Questions, error reports and small fixes are welcome:
   built by JJ Balisanyuka-Smith and Madison Shoraka during a summer research
   internship supervised by Joshua H. Goldwyn.
 - **The Python package** and all work since 2020 are by JJ Balisanyuka-Smith.
+
+msoaxon is the work of JJ Balisanyuka-Smith, who designed it, directed it and
+checked its results. AI tools helped to write and review the code and
+documentation: Anthropic's Claude for both, and OpenAI models for review. The
+author takes full responsibility for the content.
 
 ## Licence
 
