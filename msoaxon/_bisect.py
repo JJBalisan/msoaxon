@@ -17,6 +17,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
 import math
 from collections.abc import Callable, Iterable
 
@@ -368,14 +369,17 @@ def solver_failed(e: BaseException) -> bool:
 class Own:
     """The runs of one search: tells its own solver failures from others.
 
-    A search puts each call of the solver for its own run in `with own:`,
-    and nothing else: not the making of the events, which may call a
-    source of the caller's. A solver failure that leaves such a block is
-    then this search's (`own.failed(e)`). One that came through the
-    caller's code, such as a source that runs a search of its own which
-    fails, never passed through the block: it stays what it was and is
-    raised, as is one that another search has claimed (second review of
-    #467).
+    A search hands its Own down with each run of its own (the private
+    `_own` of the models), and _solve.integrate, which a model calls last,
+    with every input made and checked, puts the calls of the solver in
+    `with own:`; a search in Rust does the same around its one call
+    (_fast.NativeSearch). No code of a caller's runs inside such a block.
+    A solver failure that leaves one is then this search's
+    (`own.failed(e)`). One that came through the caller's code never
+    passed through the block: a source that runs a search of its own which
+    fails, or an event whose time constants run another model when they
+    are read. It stays what it was and is raised, as is one that another
+    search has claimed (second and third review of #467).
     """
 
     def __enter__(self) -> "Own":
@@ -396,6 +400,55 @@ class Own:
         return solver_failed(e) and getattr(e, "search", None) is self
 
 
+def runs_of(own: Own | None) -> contextlib.AbstractContextManager:
+    """The block for a call of the solver: `own`, or one that claims nothing."""
+    return contextlib.nullcontext() if own is None else own
+
+
+class Probes:
+    """A search's runs in Python, with the outcome of each amplitude kept.
+
+    For a search with no ceiling that ends where the solver fails (#429,
+    _dispatch.unbounded). What follows the failure goes over amplitudes
+    the search has tried already, and a run may hold a source of the
+    caller's, which need not give the same events twice (one that draws
+    its peaks at random does not). So no amplitude is run twice: with
+    `reuse` set, one tried before gives what it gave then (ran without a
+    spike, spiked, or the solver failed), and the source is called only
+    for an amplitude that is new (third review of #467).
+
+    Attributes:
+        respond: One run: amplitude -> (spiked, peak).
+        own: The search's runs (Own); only its own solver failure is kept
+            as an outcome, any other error is raised and not kept.
+        seen: Amplitude -> (spiked, peak), or the solver's error.
+        reuse: Whether an amplitude in `seen` is answered from it. Not
+            during the search itself, which runs what it asks for, as it
+            always did.
+    """
+
+    def __init__(self, respond: Response, own: Own) -> None:
+        self.respond, self.own = respond, own
+        self.seen: dict[float, tuple[bool, float] | RuntimeError] = {}
+        self.reuse = False
+
+    def __call__(self, x: float) -> tuple[bool, float]:
+        x = float(x)
+        if self.reuse and x in self.seen:
+            kept = self.seen[x]
+            if isinstance(kept, RuntimeError):
+                raise kept
+            return kept
+        try:
+            spiked, peak = self.respond(x)
+        except RuntimeError as e:
+            if self.own.failed(e):
+                self.seen[x] = e
+            raise
+        self.seen[x] = (spiked, peak)
+        return spiked, peak
+
+
 class _SpikedError(Exception):
     """A probe of last_run spiked: the search is not one that finds nothing."""
 
@@ -408,7 +461,8 @@ def last_run(
     For a search with no ceiling on a cell that cannot fire (#429): nothing
     spikes, each step goes up, and far outside any real input the solver
     fails. This makes those steps again, one run each, and stops at the
-    failure.
+    failure. Over a Probes with `reuse` set, an amplitude the search ran
+    in Python is not run again: its outcome then is the one used.
 
     Args:
         respond: As for smallest_crossing; where the solver fails on
@@ -454,7 +508,6 @@ def skipping(
     respond: Response,
     level: float,
     failed: list[float],
-    spiked: Exception,
     own: Own,
     ran: list[float],
 ) -> Response:
@@ -467,10 +520,10 @@ def skipping(
     `failed` and counts as silent, with a peak just under `level`, so that
     no scan passes over its neighbours as over a quiet stretch.
 
-    A run that spikes raises `spiked` instead: with failed runs about, the
-    search could not close in on a threshold it could vouch for. A run
-    that is silent is put in `ran`. Only a failure of the search's `own`
-    run is skipped.
+    A run that is silent is put in `ran`. Only a failure of the search's
+    `own` run is skipped. A threshold that such a search returns with
+    anything in `failed` is one it could not vouch for: the caller must
+    not return it (_dispatch.unbounded raises the solver's error).
     """
     unknown = math.nextafter(level, 0.0)
 
@@ -482,9 +535,8 @@ def skipping(
                 raise
             failed.append(float(x))
             return False, unknown
-        if fired:
-            raise spiked
-        ran.append(float(x))
+        if not fired:
+            ran.append(float(x))
         return fired, peak
 
     return run

@@ -734,6 +734,9 @@ class NativeSearch:
         self._prefix_peak = prefix_peak
         # (stimulus-free integrator, initial state), for pair_trials
         self.quiet: tuple[object, np.ndarray] | None = None
+        # the search that ends at its own solver failure, if this is its
+        # search (_solve.integrate's own)
+        self.own: _bisect.Own | None = None
 
     def __call__(
         self,
@@ -756,19 +759,20 @@ class NativeSearch:
         """
         kw = {"scan": True} if scan else {"descent": float(descent)}
         try:
-            return _solver(
-                self._it.smallest_crossing,
-                self._y,
-                self._edges,
-                *self._tols,
-                self._spike,
-                self._settled,
-                self._prefix_peak,
-                float(guess),
-                float(ceiling),
-                float(rel_tol),
-                **kw,
-            )
+            with _bisect.runs_of(self.own):
+                return _solver(
+                    self._it.smallest_crossing,
+                    self._y,
+                    self._edges,
+                    *self._tols,
+                    self._spike,
+                    self._settled,
+                    self._prefix_peak,
+                    float(guess),
+                    float(ceiling),
+                    float(rel_tol),
+                    **kw,
+                )
         except TypeError as e:
             if not scan or "scan" not in str(e):
                 raise

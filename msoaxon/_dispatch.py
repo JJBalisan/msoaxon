@@ -845,14 +845,12 @@ def _differing(
 
 def unbounded(
     find: Callable[..., float],
-    respond: Callable[[float], tuple[bool, float]],
+    probes: _bisect.Probes | None,
     guess: float,
     ceiling: float,
     level: float,
     unit: str,
-    own: _bisect.Own,
     width: float | None = None,
-    beyond: list[float] | None = None,
 ) -> float:
     """A threshold search that ends where the solver fails, if ceiling=inf.
 
@@ -860,21 +858,30 @@ def unbounded(
     cannot fire, it steps up until the solver fails, at about 1e15 nS for an
     EPSG pair (#429). What follows then, in this order:
 
-    1. The way up is made again, run by run, to learn the last amplitude
-       that ran and the one that failed (_bisect.last_run). If a run
-       spikes there, or the run at the guess is the one that fails, the
-       solver's error is raised as before: a cell that fires has a
-       threshold that the search could not reach, and with no run at all
-       there is nothing to report.
-    2. find(guess) makes the search's other runs as a search with a finite
-       ceiling does, without the runs far up again: those below the guess
-       and, for some, a further start above it (`beyond`). What it returns
-       is returned.
-    3. If the solver fails there too (it does not fail from one amplitude
-       up only), those runs are made once more in Python, find(guess,
-       run), where a failed run counts as silent and is kept for the
-       warning (_bisect.skipping). A spike found that way raises the
-       error of step 2: no threshold next to failed runs is returned.
+    1. The way up is gone over again, amplitude by amplitude, to learn
+       the last one that ran and the one that failed (_bisect.last_run).
+       If a run spiked there, or the run at the guess is the one that
+       failed, the solver's error is raised as before: a cell that fires
+       has a threshold that the search could not reach, and with no run
+       at all there is nothing to report.
+    2. find(guess, run) makes the search's other runs in Python, as a
+       search with the guess for its ceiling does: those below the guess
+       and, for some, a further start above it. The solver does not fail
+       from one amplitude up only, so a run that fails there counts as
+       silent and is kept for the warning (_bisect.skipping). What the
+       search returns is returned, but a threshold found with failed runs
+       about raises the solver's error: none is returned that the search
+       could not close in on.
+
+    No amplitude is run twice (_bisect.Probes). Where the search itself
+    ran in Python, as every search over a source of the caller's does,
+    each of its runs was kept, and both steps take an amplitude it tried
+    from there: the source, which need not give the same events twice, is
+    called only for an amplitude that is new. Where the search ran in
+    Rust (the pair, a PairSource, a train, a sine), its runs do not come
+    back to Python, and none of them ran any code of a caller's: step 1
+    makes them once more, each from the call's own arguments, and from
+    then on they are kept too.
 
     Where the result is inf, SearchLimitWarning gives the amplitudes, each
     as the float it is. A search that finds a spike on its way up never
@@ -882,26 +889,24 @@ def unbounded(
     finite ceiling that the solver cannot reach still raises.
 
     Only the solver's failure on a run of this search is handled: one
-    that left a `with own:` block, which holds the call of the solver and
-    no code of a caller's (_bisect.Own). Any other error is raised as it
-    is: an event source's, also where that source ran a search of its own
-    whose solver failed, and one of a search that find makes besides.
+    that left a `with own:` block, which is around the call of the solver
+    alone, after every input is made and checked (_bisect.Own). Any other
+    error is raised as it is: an event source's, also where that source,
+    or anything else read to make a run, ran a model or a search of its
+    own whose solver failed, and one of a search that find makes besides.
 
     Args:
         find: (ceiling) -> the threshold, or inf; (ceiling, run) is the
             same search in Python over `run` in place of its own runs.
-        respond: One run of the search: amplitude -> (spiked, peak).
+        probes: One run of the search, amplitude -> (spiked, peak), as
+            the _bisect.Probes that find's own runs in Python go through
+            too; its `own` is the search's. None with a finite ceiling,
+            which is find(ceiling) and no more.
         guess: The first amplitude tried.
         ceiling: The call's.
         level: The spike criterion [mV].
         unit: What the amplitudes are, for the warning: a unit, or words
             in brackets where they have none.
-        own: The search's runs: find and respond put each call of the
-            solver for a run of theirs in `with own:`.
-        beyond: A list that find fills, each call anew, with the
-            amplitudes above the guess that it started a further search
-            from; they ran, and did not spike, if that call returned inf
-            without `run`. None: find has none.
         width: For a search that returns the lowest firing range of at
             least this relative width (_bisect.lowest_crossing), the
             width, which the warning then names; None for the others.
@@ -910,25 +915,25 @@ def unbounded(
         RuntimeError: The solver's failure, if the ceiling is finite, the
             run at the guess fails, or something spikes: see above.
     """
+    if probes is None or ceiling != np.inf:
+        return find(ceiling)
+    own = probes.own
     try:
         return find(ceiling)
     except RuntimeError as e:
-        if ceiling != np.inf or not own.failed(e):
+        if not own.failed(e):
             raise
-        ends = _bisect.last_run(respond, guess, level, own)
-        if ends is None:
-            raise
+        error = e
+    probes.reuse = True  # from here on, no amplitude is run a second time
+    ends = _bisect.last_run(probes, guess, level, own)
+    if ends is None:
+        raise error
     first, last, failed = ends
     skipped: list[float] = []
     ran: list[float] = []
-    try:
-        found = find(first)
-        ran += beyond or []
-    except RuntimeError as e:
-        if not own.failed(e):
-            raise
-        run = _bisect.skipping(respond, level, skipped, e, own, ran)
-        found = find(first, run)
+    found = find(first, _bisect.skipping(probes, level, skipped, own, ran))
+    if found != np.inf and skipped:
+        raise error
     if found == np.inf:
         _common.warn_deferred(
             _common.search_limit(

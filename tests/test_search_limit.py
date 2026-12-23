@@ -12,10 +12,13 @@ a failed run below the guess counts as not run, and only a failure marked
 where the solver is called is taken for the solver's (first review of #467).
 And only one on a run of the search itself: a source of the caller's that
 runs a search of its own, whose solver fails, raises what it raised (second
-review).
+review). And no amplitude is run twice: a source that draws its events at
+random gives others the second time, so what follows the failure takes each
+amplitude the search tried as the search found it (third review).
 """
 
 import math
+import random
 import re
 import warnings
 
@@ -154,7 +157,7 @@ def test_six_digits_would_not_do():
     def way_up(respond):
         _, (w,) = caught(
             lambda: _dispatch.unbounded(
-                *searching(respond), 7.0, math.inf, 10.0, "nS", OWN
+                *searching(respond), 50.0, math.inf, 10.0, "nS"
             )
         )
         return amplitudes(str(w.message))[1]
@@ -320,7 +323,7 @@ def test_only_a_failure_on_the_searchs_own_run_is_its_own():
         warnings.simplefilter("error")
         with pytest.raises(RuntimeError, match="integration failed"):
             _dispatch.unbounded(
-                *searching(respond), 50.0, math.inf, 10.0, "nS", mine
+                *searching(respond, mine), 50.0, math.inf, 10.0, "nS"
             )
 
 
@@ -396,6 +399,175 @@ def test_the_guess_in_the_text_is_the_one_the_search_started_from():
     assert amplitudes(text)[0] == "1e-300"
     assert "from 1e-300 to " in text
     assert "1e-310" not in text
+
+
+# third review 1: what follows the failure called the source again for the
+# amplitudes the search had tried, and a source that draws at random then
+# gave other events: the text named amplitudes the search never ran so
+def drawing(cell, draw):
+    """An event source that makes its pair's peak of each amp with draw.
+
+    Returns (source, asked): asked is every (amp, peak) the source was
+    called for, in order; draw gets the amp and how often it was asked
+    for before.
+    """
+    asked = []
+
+    def source(delay, amp):
+        asked.append((amp, draw(amp, [a for a, _ in asked].count(amp))))
+        return synaptic.PairSource()(delay, asked[-1][1])
+
+    return source, asked
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_text_gives_what_the_search_itself_ran(seed):
+    rng = random.Random(seed)  # noqa: S311
+    source, asked = drawing(
+        SILENT, lambda amp, again: amp * rng.uniform(0.9, 1.1)
+    )
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            SILENT, 0.0, events=source, ceiling=math.inf
+        )
+    )
+    assert found == math.inf
+    amps = [amp for amp, _ in asked]
+    assert len(amps) == len(set(amps))  # the source: once for an amplitude
+    peak = dict(asked)
+    # the way up is the search's own: it ends at the largest amplitude
+    # asked, and the text gives that one and the one before
+    up = amps[: amps.index(max(amps)) + 1]
+    assert up == sorted(up)
+    guess, last, failed = (float(x) for x in amplitudes(str(w.message)))
+    assert (guess, last, failed) == (up[0], up[-2], up[-1])
+    # and with the peaks drawn then, they did what the text says
+    assert one_run(SILENT, peak[last])[0] is False
+    with pytest.raises(RuntimeError, match=r"integration failed on \["):
+        one_run(SILENT, peak[failed])
+    assert all(amp < guess for amp in amps[len(up) :])
+
+
+def test_a_first_run_that_failed_is_not_run_again():
+    """The run at the guess failed: the error, whatever a second run gives."""
+    source, asked = drawing(
+        SILENT, lambda amp, again: 1e20 if (amp, again) == (50.0, 0) else amp
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(RuntimeError, match=r"integration failed on \["):
+            coincidence.coincident_threshold(
+                SILENT, 0.0, events=source, ceiling=math.inf
+            )
+    assert asked == [(50.0, 1e20)]
+
+
+def test_a_first_run_that_spiked_is_not_run_again():
+    """It spiked, and the next run failed: no inf for a cell that fires."""
+    cell = Two()
+    assert one_run(cell, 100.0)[0] is True
+    source, asked = drawing(
+        cell, lambda amp, again: 100.0 if (amp, again) == (50.0, 0) else 1e20
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(RuntimeError, match=r"integration failed on \["):
+            coincidence.coincident_threshold(
+                cell, 0.0, events=source, ceiling=math.inf
+            )
+    assert asked[0] == (50.0, 100.0)
+    assert [amp for amp, _ in asked].count(50.0) == 1
+    assert len(asked) == 2  # the run that spiked, the one that failed
+
+
+def test_probes_keep_each_outcome_and_answer_from_it_on_reuse():
+    calls = []
+
+    def respond(x):
+        calls.append(x)
+        if x == 80.0:
+            raise RuntimeError("the pool is gone")
+        if x >= 100.0:
+            raise failure()
+        return x >= 60.0, x / 10
+
+    probes = _bisect.Probes(respond, OWN)
+    assert probes(50.0) == probes(50.0) == (False, 5.0)  # a search: each run
+    assert probes(60.0) == (True, 6.0)
+    for x in (100.0, 80.0):
+        with pytest.raises(RuntimeError):
+            probes(x)
+    assert calls == [50.0, 50.0, 60.0, 100.0, 80.0]
+    probes.reuse = True
+    assert probes(50.0) == (False, 5.0)
+    assert probes(60.0) == (True, 6.0)
+    with pytest.raises(RuntimeError) as kept:
+        probes(100.0)
+    assert OWN.failed(kept.value)
+    assert len(calls) == 5  # none of the three was run again
+    assert probes(70.0) == (True, 7.0)  # a new one is
+    with pytest.raises(RuntimeError, match="the pool is gone"):
+        probes(80.0)  # an error that is not the solver's is not an outcome
+    assert calls[5:] == [70.0, 80.0]
+
+
+# third review 2: the search's `own` was around the making of a run's inputs
+# too, where reading an event can run a model of the caller's
+class RunsAModel(tuple):
+    """Time constants that run another model, whose solver fails, when read."""
+
+    def __iter__(self):
+        msoaxon.run(SILENT, "EPSGpair", 5.0, 5.0, 1e20, 20.0)
+        return super().__iter__()
+
+
+def lazy_source(delay, amp):
+    tau = RunsAModel(synaptic.EPSG_TAU) if amp >= 100.0 else synaptic.EPSG_TAU
+    return (synaptic.Event(5.0, g=amp, tau=tau),) * 2
+
+
+def generator_source(delay, amp):
+    yield synaptic.Event(5.0, g=amp)
+    if amp >= 100.0:
+        msoaxon.run(SILENT, "EPSGpair", 5.0, 5.0, 1e20, 20.0)
+    yield synaptic.Event(5.0, g=amp)
+
+
+@pytest.mark.parametrize("source", [lazy_source, generator_source])
+def test_a_solver_failure_while_a_runs_inputs_are_made_is_raised(source):
+    with pytest.raises(RuntimeError, match=r"integration failed on \["):
+        msoaxon.run(SILENT, "EPSGpair", 5.0, 5.0, 1e20, 20.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(
+            RuntimeError, match=r"integration failed on \["
+        ) as e:
+            coincidence.coincident_threshold(
+                SILENT, 0.0, events=source, ceiling=math.inf
+            )
+    assert getattr(e.value, "search", None) is None  # no search's own
+
+
+def test_a_search_owns_the_call_of_the_solver_and_nothing_before_it():
+    own = _bisect.Own()
+    model, v0, node, kw = models._resolve(SILENT)
+    site = ("EPSGpair", 1, None)
+
+    def run(amp, **more):
+        return coincidence._respond(
+            model, amp, 0.0, node, v0, synaptic.EPSG_TAU, site, kw, **more
+        )
+
+    with pytest.raises(RuntimeError) as mine:
+        run(1e20, own=own)
+    assert own.failed(mine.value)
+    with pytest.raises(RuntimeError) as nobodys:
+        run(1e20)
+    assert _bisect.solver_failed(nobodys.value)
+    assert not own.failed(nobodys.value)
+    with pytest.raises(RuntimeError) as searched:
+        run(1e20, own=own, search=True)(1e20, 1e20, 1e-4)
+    assert own.failed(searched.value)
 
 
 def test_the_solvers_failures_are_marked_where_it_is_called():
@@ -514,12 +686,14 @@ def test_spikes_in_a_range_too_narrow_are_not_called_no_spike():
             return True, 10.0
         return False, 9.9
 
+    probes = _bisect.Probes(respond, OWN)
+
     def find(top, run=None):
-        return _bisect.lowest_crossing(run or respond, 50.0, top, 1e-4, 10.0)
+        return _bisect.lowest_crossing(run or probes, 50.0, top, 1e-4, 10.0)
 
     found, (w,) = caught(
         lambda: _dispatch.unbounded(
-            *(find, respond, 50.0, math.inf, 10.0, "pA", OWN),
+            *(find, probes, 50.0, math.inf, 10.0, "pA"),
             width=_bisect.MIN_WIDTH,
         )
     )
@@ -707,15 +881,16 @@ def test_last_run_raises_another_error_and_a_failed_first_run():
         _bisect.last_run(silent_until(1000.0), 50.0, 10.0, _bisect.Own())
 
 
-def searching(respond):
-    """find and respond of _dispatch.unbounded for a made-up response."""
+def searching(respond, own=OWN):
+    """find and probes of _dispatch.unbounded for a made-up response."""
+    probes = _bisect.Probes(respond, own)
 
     def find(ceiling, run=None):
         return _bisect.smallest_crossing(
-            run or respond, 50.0, ceiling, 1e-4, 10.0
+            run or probes, 50.0, ceiling, 1e-4, 10.0
         )
 
-    return find, respond
+    return find, probes
 
 
 def test_unbounded_looks_below_the_guess_and_names_the_last_amplitude():
@@ -725,22 +900,25 @@ def test_unbounded_looks_below_the_guess_and_names_the_last_amplitude():
         tried.append(x)
         return silent_until(1000.0)(x)
 
+    inner, probes = searching(respond)
+
     def find(ceiling, run=None):
-        seen.append((ceiling, run))
-        return searching(respond)[0](ceiling)
+        seen.append((ceiling, run is not None))
+        return inner(ceiling, run)
 
     found, (w,) = caught(
-        lambda: _dispatch.unbounded(
-            find, respond, 50.0, math.inf, 10.0, "nS", OWN
-        )
+        lambda: _dispatch.unbounded(find, probes, 50.0, math.inf, 10.0, "nS")
     )
     assert found == math.inf
-    assert seen == [(math.inf, None), (50.0, None)]
+    # the search, then its runs below the guess, in Python
+    assert seen == [(math.inf, False), (50.0, True)]
     last = max(x for x in tried if x < 1000.0)
     assert amplitudes(str(w.message))[1] == repr(last)
-    # after the two ways up, the second search ran nothing above the guess
-    below = tried[len(tried) - tried[::-1].index(max(tried)) :]
-    assert max(below) == below[0] == 50.0
+    # third review: no amplitude is run twice, the way up and the guess
+    # included; what came after the way up is below the guess
+    assert len(tried) == len(set(tried))
+    below = tried[tried.index(max(tried)) + 1 :]
+    assert max(below) == 50.0 / 2
     assert min(below) == 50.0 / 2**_bisect.BELOW_STEPS
 
 
@@ -749,7 +927,7 @@ def test_unbounded_goes_on_past_runs_that_fail_below_the_guess():
     found, (w,) = caught(
         lambda: _dispatch.unbounded(
             *searching(silent_until(1000.0, holes)),
-            *(50.0, math.inf, 10.0, "nS", OWN),
+            *(50.0, math.inf, 10.0, "nS"),
         )
     )
     assert found == math.inf
@@ -770,9 +948,7 @@ def test_unbounded_raises_where_something_spikes_next_to_a_failed_run():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(RuntimeError, match="diffsol: 25"):
-            _dispatch.unbounded(
-                *searching(respond), 50.0, math.inf, 10.0, "nS", OWN
-            )
+            _dispatch.unbounded(*searching(respond), 50.0, math.inf, 10.0, "nS")
 
 
 def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
@@ -783,7 +959,7 @@ def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
 
     found, record = caught(
         lambda: _dispatch.unbounded(
-            *searching(respond), 50.0, math.inf, 10.0, "nS", OWN
+            *searching(respond), 50.0, math.inf, 10.0, "nS"
         )
     )
     assert found == pytest.approx(10.0, rel=1e-4)
@@ -793,14 +969,14 @@ def test_unbounded_finds_a_range_that_fires_only_below_the_guess():
 def test_unbounded_leaves_a_finite_ceiling_and_other_errors_alone():
     with pytest.raises(RuntimeError, match="integration failed"):
         _dispatch.unbounded(
-            *searching(silent_until(1000.0)), 50.0, 1e6, 10.0, "nS", OWN
+            *searching(silent_until(1000.0)), 50.0, 1e6, 10.0, "nS"
         )
 
     def broken(x):
         raise RuntimeError("the pool is gone")
 
     with pytest.raises(RuntimeError, match="the pool is gone"):
-        _dispatch.unbounded(*searching(broken), 50.0, math.inf, 10.0, "nS", OWN)
+        _dispatch.unbounded(*searching(broken), 50.0, math.inf, 10.0, "nS")
 
     def unmarked(x):
         if x >= 1000.0:
@@ -808,6 +984,4 @@ def test_unbounded_leaves_a_finite_ceiling_and_other_errors_alone():
         return False, 1.0
 
     with pytest.raises(RuntimeError, match="integration failed"):
-        _dispatch.unbounded(
-            *searching(unmarked), 50.0, math.inf, 10.0, "nS", OWN
-        )
+        _dispatch.unbounded(*searching(unmarked), 50.0, math.inf, 10.0, "nS")

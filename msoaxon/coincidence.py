@@ -37,7 +37,6 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
 """
 
-import contextlib
 import dataclasses
 import inspect
 import math
@@ -167,15 +166,16 @@ def _respond(
     its pre-pulses and IPSG held at their peaks; search may also be
     "pairs", _dispatch.search's `decide` for trials. check_quiet as in
     _dispatch.response: the probes of a search whose first onset may move
-    with the delay or the amplitude set it. own: the runs of a search that
-    ends at its own solver failure (_dispatch.unbounded); the call of the
-    solver is inside it, the call of the source is not.
+    with the delay or the amplitude set it. own: the search this run is
+    a probe of, if it ends at its own solver failure (_dispatch.unbounded):
+    handed down to the call of the solver (_bisect.Own).
     """
-    mine = own or contextlib.nullcontext()
     run, extra = _dispatch.response, {"check_quiet": check_quiet}
     if search:
         decide = "search" if search is True else search
         run, extra = _dispatch.search, {"decide": decide}
+    if own is not None:
+        extra["_own"] = own
     cell = models._Resolved(model, v0, node, model_kw)
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
@@ -183,19 +183,18 @@ def _respond(
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        with mine:
-            out = run(
-                cell,
-                "Events",
-                0.0,
-                0.0,
-                1.0,
-                T_END,
-                input_node=1,
-                syn=syn,
-                factor=factor,
-                **extra,
-            )
+        out = run(
+            cell,
+            "Events",
+            0.0,
+            0.0,
+            1.0,
+            T_END,
+            input_node=1,
+            syn=syn,
+            factor=factor,
+            **extra,
+        )
         if search and out is not None:
             # the probes scale the pair, the last two events, alone
             out = out.hold(len(syn.events) - 2)
@@ -204,19 +203,18 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:  # the site's, over one in model_kw
         cell = cell._replace(kw={**model_kw, "input_node2": input_node2})
-    with mine:
-        return run(
-            cell,
-            stim,
-            start,
-            start + delay,
-            I,
-            T_END,
-            input_node=input_node,
-            syn=syn,
-            factor=factor,
-            **extra,
-        )
+    return run(
+        cell,
+        stim,
+        start,
+        start + delay,
+        I,
+        T_END,
+        input_node=input_node,
+        syn=syn,
+        factor=factor,
+        **extra,
+    )
 
 
 def _spikes(
@@ -537,15 +535,29 @@ def _threshold(
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    own, beyond = _bisect.Own(), []
+    # with no ceiling the search ends at its own solver failure (#429):
+    # its runs are marked as its own, and those in Python are kept
+    own = _bisect.Own() if ceiling == math.inf else None
+
+    def respond(I: float) -> tuple[bool, float]:
+        # one run in Python
+        return _respond(
+            model, I, delay, node, v0, epsg_tau, site, model_kw,
+            factor=factor, source=source, own=own,
+            # a source's first onset may move with I; a pair's does not,
+            # nor a PairSource's: the search in Rust has checked it
+            check_quiet=source is not None
+            and type(source) is not synaptic.PairSource,
+        )  # fmt: skip
+
+    probes = None if own is None else _bisect.Probes(respond, own)
 
     def find(top: float, run: _bisect.Response | None = None) -> float:
         # top is the ceiling, or the guess after a failed search with none;
         # run: that search in Python over it (_dispatch.unbounded)
-        beyond.clear()
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source, run, own,
+            model_kw, factor, source, probes or respond, run, own,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -554,27 +566,18 @@ def _threshold(
                 criterion, cell, delay, epsg_tau, site, source
             )
             if known is not None and known <= ceiling:
-                if known > guess:
-                    beyond.append(known)
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
-                    epsg_tau, site, model_kw, factor, source, run, own,
+                    epsg_tau, site, model_kw, factor, source,
+                    probes or respond, run, own,
                 )  # fmt: skip
         return found
-
-    def respond(I: float) -> tuple[bool, float]:
-        return _respond(
-            model, I, delay, node, v0, epsg_tau, site, model_kw,
-            factor=factor, source=source, own=own,
-        )  # fmt: skip
 
     try:
         # with ceiling=inf, a cell that cannot fire is driven until the
         # solver fails: inf then, with a warning (#429)
         return _dispatch.unbounded(
-            *(find, respond, guess, ceiling, factor, _amplitude_unit(source)),
-            own,
-            beyond=beyond,
+            find, probes, guess, ceiling, factor, _amplitude_unit(source)
         )
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
@@ -647,15 +650,16 @@ def _search_threshold(
     model_kw: dict[str, Any],
     factor: float,
     source: synaptic.Source | None,
+    respond: _bisect.Response,
     run: _bisect.Response | None = None,
     own: _bisect.Own | None = None,
 ) -> float:
     """_threshold's search from `guess`, whole in Rust where it can be.
 
-    `run`: the search in Python over it, amplitude -> (spiked, peak), in
-    place of the search's own runs (_dispatch.unbounded). `own`: as for
-    _respond; the search in Rust, which runs no code of a caller's, is
-    inside it.
+    `respond`: one run in Python, amplitude -> (spiked, peak), for a
+    search that cannot run in Rust. `run`: the search in Python over it
+    in any case, in place of the search's own runs (_dispatch.unbounded).
+    `own`: as for _respond; the search in Rust is that search's own too.
     """
     if run is not None:
         return _bisect.smallest_crossing(run, guess, ceiling, rel_tol, factor)
@@ -676,31 +680,8 @@ def _search_threshold(
             own=own,
         )
     if callable(search):  # not a _respond stand-in's (spiked, peak)
-        with own or contextlib.nullcontext():
-            return search(guess, ceiling, rel_tol)
-    return _bisect.smallest_crossing(
-        lambda I: _respond(
-            model,
-            I,
-            delay,
-            node,
-            v0,
-            epsg_tau,
-            site,
-            model_kw,
-            factor=factor,
-            source=source,
-            # a source's first onset may move with I; a pair's does not,
-            # nor a PairSource's: the search above has checked it
-            check_quiet=source is not None
-            and type(source) is not synaptic.PairSource,
-            own=own,
-        ),
-        guess,
-        ceiling,
-        rel_tol,
-        factor,
-    )
+        return search(guess, ceiling, rel_tol)
+    return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, factor)
 
 
 class GNa2Calibration(NamedTuple):

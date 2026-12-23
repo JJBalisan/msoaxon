@@ -2159,6 +2159,7 @@ def mso_axon(
     *,
     tol: float | None = None,
     _decide: bool | str = False,
+    _own: object | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """Runs the multi-compartment model.
 
@@ -2235,6 +2236,9 @@ def mso_axon(
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
             coincidence.coincident_threshold.
+        _own: Private, for a search that ends at its own solver failure
+            (_bisect.Own): handed to _solve.integrate, whose calls of
+            the solver are then that search's own.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for
@@ -2357,6 +2361,7 @@ def mso_axon(
         ),
         decide=_decide,
         n_volt=morph.n,
+        own=_own,
     )
 
 

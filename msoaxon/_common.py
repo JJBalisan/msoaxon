@@ -78,8 +78,15 @@ class SearchLimitWarning(UserWarning):
 
     The solver does not fail from one amplitude up only: out there a run
     can fail between two that run. Where it fails at other amplitudes the
-    search tries (below the guess, and for a Relative criterion one above
-    it), those count as not run and the text lists them. Three cases
+    search tries, those count as not run: they are the amplitudes below
+    the guess and, for a Relative criterion, those of a further start
+    above it (the reference's amplitude and the ones below that). The
+    text gives the first three of them, in the order the search met
+    them, and the number of the rest ("and 2 more"); where one above the
+    way up's last amplitude ran, it also gives the largest that ran at
+    all. No amplitude is run twice to learn all this: what the search
+    found for one is what the text reports, also for a source of the
+    caller's that would give other events a second time. Three cases
     still raise the solver's RuntimeError, as every search did before: the
     run at the guess itself fails (no amplitude ran, so there is nothing to
     report: give a smaller guess), something spikes but a failed run keeps
@@ -496,8 +503,9 @@ def search_limit(
         guess: The amplitude the search started from: the call's guess
             as the search cut it to its range.
         skipped: The other amplitudes the search tried where the solver
-            failed. Most lie below the guess; a search with a Relative
-            criterion also tries one above it.
+            failed, in the order it met them: those below the guess and,
+            for a Relative criterion, those of a further start above it.
+            The text gives the first three and counts the rest.
         largest: The largest amplitude that ran at all, where that is
             above `last` (such a further try); None: `last`.
         width: The relative width a firing range needs for a search of the
