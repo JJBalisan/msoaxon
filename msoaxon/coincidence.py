@@ -459,30 +459,43 @@ def _given(fn: str, always: tuple[str, ...] = (), **values: object) -> Named:
 
 
 def _is_default(value: object, default: object) -> bool:
-    """Whether an argument is its function's default."""
+    """Whether an argument is its function's default.
+
+    By type first: only one of Python's own numbers, texts, tuples and
+    lists, or a NumPy scalar that computes as Python's, can be a default.
+    An array, or a value of a class of the caller's, never is: no method
+    of such a class (==, bool(), iteration, len()) is called here, so
+    none can fail or decide what a message shows (#460).
+    """
     if value is default:
         return True
-    if value is None or default is None or isinstance(value, Relative):
+    if value is None or default is None:
         return False
-    try:
-        if isinstance(default, tuple):  # time constants, as any sequence
-            given = tuple(value)  # type: ignore[arg-type]
-            return all(map(_plain, given)) and given == default
-        return _plain(value) and bool(value == default)
-    except (TypeError, ValueError):
-        return False
+    if type(default) is tuple:  # time constants, as a tuple or a list
+        if type(value) not in (tuple, list):
+            return False
+        pairs = zip(value, default, strict=False)
+        return len(value) == len(default) and all(
+            _is_default(v, d) for v, d in pairs
+        )
+    return _plain(value) and bool(value == default)
 
 
 def _plain(value: object) -> bool:
     """Whether a number computes as Python's own of the same value.
 
     np.float16(0.1) == 0.1 is True to NumPy, which compares in the
-    narrower type, and a run with it is still another run. So for an array
-    of such numbers: np.array(1e-4, dtype=np.float32) is 9.99999975e-05.
+    narrower type, and a run with it is still another run. An array is no
+    number (np.array([0]) == 0 holds for every element, and
+    np.array(1e-4, dtype=np.float32) is 9.99999975e-05), nor is a value of
+    a class of the caller's, whose == is its own.
     """
-    if isinstance(value, np.ndarray):
-        return value.dtype.kind != "f" or value.dtype == np.float64
-    return not isinstance(value, np.floating) or isinstance(value, np.float64)
+    kind = type(value)
+    if kind in (bool, int, float, str):
+        return True
+    if not issubclass(kind, np.generic) or kind.__module__ != np.__name__:
+        return False
+    return not issubclass(kind, np.floating) or kind is np.float64
 
 
 # for _threshold's `named`: leave the error of a cell that fires alone as it
@@ -540,8 +553,9 @@ def _call_of(
 
     Every argument that was given and is not the default, but the cell and
     its run options (the message's cell holds them) and what changes no
-    result. Sequences of numbers are shown as lists, and the trials' event
-    lists, which have no short form, as a part to replace.
+    result. An array of numbers (np.ndarray itself, not a class of the
+    caller's, whose tolist() is its own) is shown as their list, and the
+    trials' event lists, which have no short form, as a part to replace.
     """
     given = dict(signature.bind(*args, **kwargs).arguments)
     for name, p in signature.parameters.items():
@@ -562,7 +576,9 @@ def _call_of(
         if name == "event_lists":
             shown[name] = _Yours("event lists")
         elif (
-            isinstance(value, np.ndarray) and value.ndim == 1 and _plain(value)
+            type(value) is np.ndarray
+            and value.ndim == 1
+            and value.dtype in (np.float64, np.int64, np.int32)
         ):
             shown[name] = value.tolist()
     return fn, shown

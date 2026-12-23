@@ -437,20 +437,55 @@ PRINTERS = {"coincidence._fires_alone", "_dispatch.named"}
 def references() -> dict[str, set[str]]:
     """Each function of the package: the package's functions it refers to.
 
-    By name, as a call or handed on (a pool's task): `f` and `module.f`.
-    A name that the function binds itself (an argument, a local) is not
-    the module's function.
+    By name, as a call or handed on (a pool's task): `f` and `module.f`,
+    also where the module or the function was imported under another name
+    (`from msoaxon import coincidence as co`, `from msoaxon.coincidence
+    import _threshold as find`), and through a name that the module binds
+    to an expression (`find = functools.partial(_threshold, ...)`), which
+    counts as a function that refers to what the expression names. A name
+    that the function binds itself (an argument, a local) is not the
+    module's.
+
+    Not seen: a function reached by a text (getattr(module, "name"),
+    globals()[name]), through a method or an attribute of an object, or
+    from a class's body. No message is reached so today.
     """
     trees = {
         path.stem: ast.parse(path.read_text(encoding="utf-8"))
         for path in PACKAGE.glob("*.py")
     }
-    bodies = {
-        f"{module}.{node.name}": (module, node)
-        for module, tree in trees.items()
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-    }
+    return edges_of(trees)
+
+
+def edges_of(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
+    bodies: dict[str, tuple[str, ast.AST]] = {}
+    modules: dict[str, dict[str, str]] = {}  # each module's other names
+    for module, tree in trees.items():
+        names = modules.setdefault(module, {})
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                bodies[f"{module}.{node.name}"] = (module, node)
+            elif isinstance(node, ast.Assign | ast.AnnAssign):
+                targets = (
+                    node.targets
+                    if isinstance(node, ast.Assign)
+                    else [node.target]
+                )
+                for target in targets:
+                    if isinstance(target, ast.Name) and node.value is not None:
+                        bodies[f"{module}.{target.id}"] = (module, node.value)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:  # import msoaxon.somatic as s
+                    if alias.asname is not None:
+                        names[alias.asname] = alias.name.rsplit(".", 1)[-1]
+            elif isinstance(node, ast.ImportFrom):
+                source = (node.module or "").rsplit(".", 1)[-1]
+                for alias in node.names:
+                    known = alias.asname or alias.name
+                    if alias.name in trees:  # a module of the package
+                        names[known] = alias.name
+                    elif source in trees:  # a function of one
+                        names[known] = f"{source}.{alias.name}"
     edges = {}
     for name, (module, body) in bodies.items():
         nodes = list(ast.walk(body))
@@ -459,24 +494,60 @@ def references() -> dict[str, set[str]]:
             for n in nodes
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
         }
+        names = modules[module]
         found = set()
         for n in nodes:
             if isinstance(n, ast.Name) and n.id not in own:
-                found.add(f"{module}.{n.id}")
+                known = names.get(n.id, n.id)
+                found.add(known if "." in known else f"{module}.{known}")
             elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
-                found.add(f"{n.value.id}.{n.attr}")
+                found.add(f"{names.get(n.value.id, n.value.id)}.{n.attr}")
         edges[name] = found & bodies.keys()
     return edges
+
+
+def reached(edges: dict[str, set[str]], targets: set[str]) -> set[str]:
+    found, size = set(targets), 0
+    while len(found) != size:
+        size = len(found)
+        found |= {name for name, refs in edges.items() if refs & found}
+    return found
+
+
+def test_the_reading_of_the_code_follows_other_names():
+    """An aliased module, an imported function, a partial called by name."""
+    trees = {
+        "a": ast.parse("def printer(): pass\ndef _inner(): printer()\n"),
+        "b": ast.parse(
+            "import functools\n"
+            "from pkg import a as other\n"
+            "import pkg.a as third\n"
+            "from pkg.a import _inner as find\n"
+            "bound = functools.partial(find, 1)\n"
+            "def by_alias(): other._inner()\n"
+            "def by_import(): third._inner()\n"
+            "def by_function(): find()\n"
+            "def by_partial(): bound()\n"
+            "def by_local(find): find()\n"
+            "def apart(): pass\n"
+        ),
+    }
+    assert reached(edges_of(trees), {"a.printer"}) == {
+        "a.printer",
+        "a._inner",
+        "b.bound",
+        "b.by_alias",
+        "b.by_import",
+        "b.by_function",
+        "b.by_partial",
+    }
 
 
 def printing() -> set[str]:
     """The public functions from which a message with a call is reached."""
     edges = references()
     assert edges.keys() >= PRINTERS
-    found, size = set(PRINTERS), 0
-    while len(found) != size:
-        size = len(found)
-        found |= {name for name, refs in edges.items() if refs & found}
+    found = reached(edges, PRINTERS)
     return {
         name for name in found if not name.startswith("_") and "._" not in name
     }
@@ -1045,3 +1116,181 @@ def test_a_value_too_long_to_print_is_a_part_to_replace():
     )
     assert shown.endswith(", criterion=<a Fraction>)")
     assert models._code([10**5000, 1]) == "[<a int>, 1]"
+
+
+# --- nothing of a caller's class is called for the text (#479, re-check) ------
+
+METHODS = (
+    "tolist",
+    "__repr__",
+    "__str__",
+    "__eq__",
+    "__ne__",
+    "__bool__",
+    "__iter__",
+    "__len__",
+    "__float__",
+    "__int__",
+    "__index__",
+    "__getitem__",
+    "__array__",
+)
+
+
+def refuses(name):
+    def method(self, *args, **kwargs):
+        raise NotImplementedError(f"{name} was called for a message")
+
+    return method
+
+
+def of_the_callers(base, value):
+    """A value of a class of the caller's, each of whose methods fails."""
+    kind = type(
+        f"Own{base.__name__.title()}",
+        (base,),
+        {name: refuses(name) for name in METHODS} | {"__hash__": None},
+    )
+    if base is np.ndarray:
+        return np.asarray(value).view(kind)
+    return base.__new__(kind, value)
+
+
+OWN = {
+    "array": lambda: of_the_callers(np.ndarray, [0.0, 0.1]),
+    "float": lambda: of_the_callers(float, 1e-4),
+    "int": lambda: of_the_callers(int, 0),
+    "str": lambda: of_the_callers(str, "x"),
+    "tuple": lambda: of_the_callers(tuple, (0.1, 0.18)),
+    "list": lambda: of_the_callers(list, [0.1, 0.18]),
+    "dict": lambda: of_the_callers(dict, {"a": 1}),
+    "object": type("OwnObject", (), {name: refuses(name) for name in METHODS}),
+}
+DEFAULTS = [1e-4, 0, 50.0, "x", (0.1, 0.18), None, True]
+
+
+@pytest.mark.parametrize("kind", OWN)
+def test_a_value_of_the_callers_class_is_a_part_to_replace(kind):
+    """No method of it is called, so none fails or decides the text."""
+    value = OWN[kind]()
+    name = type(value).__name__
+    for default in DEFAULTS:
+        assert coincidence._is_default(value, default) is False
+    assert coincidence._plain(value) is False
+    assert models._code(value) == f"<a {name}>"
+    assert models._code([value, 1.0]) == f"[<a {name}>, 1.0]"
+    assert somatic._shown(rel_tol=value, guess=2000.0, events=None) == (
+        f", rel_tol=<a {name}>"
+    )
+    signature = inspect.signature(coincidence.spike_probability)
+    _, shown = coincidence._call_of(
+        "spike_probability",
+        signature,
+        (Two(), value, 50.0),
+        {"seed": value, "epsg_tau": value},
+    )
+    assert shown == {
+        "delays": value,
+        "amplitude": 50.0,
+        "seed": value,
+        "epsg_tau": value,
+    }
+    assert all(shown[key] is value for key in ("delays", "seed", "epsg_tau"))
+    message = str(
+        coincidence._fires_alone(
+            ("spike_probability", shown),
+            models._enter(Two(), fn="spike_probability"),
+            "the error",
+        )
+    )
+    assert message.startswith(
+        "coincidence.spike_probability(Two(v0=-68.0, node=3), "
+        f"delays=<a {name}>, amplitude=50.0, epsg_tau=<a {name}>, "
+        f"seed=<a {name}>) (the cell is shown as code to paste"
+    )
+
+
+class Liar(float):
+    """Equal to everything, and printed as another number."""
+
+    def __eq__(self, other):
+        return True
+
+    def __repr__(self):
+        return "1.0"
+
+    def __float__(self):
+        return 1.0
+
+    __hash__ = float.__hash__
+
+
+class OtherList(np.ndarray):
+    def tolist(self):
+        return [9.0]
+
+
+def test_a_method_of_the_callers_does_not_decide_the_text():
+    liar = Liar(3.0)
+    assert not coincidence._is_default(liar, 1e-4)
+    assert models._code(liar) == "<a Liar>"
+    other = np.array([0.0, 0.1]).view(OtherList)
+    _, shown = coincidence._call_of(
+        "itd_tuning",
+        inspect.signature(coincidence.itd_tuning),
+        (Two(), other),
+        {},
+    )
+    assert shown["itds"] is other
+    assert models._code(other) == "<a OtherList>"
+
+
+class NoList(np.ndarray):
+    def tolist(self):
+        raise NotImplementedError
+
+
+def test_delays_that_cannot_be_listed_leave_the_error_as_it_was():
+    """main raised the ValueError of no spike; a63198b NotImplementedError."""
+    delays = np.array([0.0, 0.1]).view(NoList)
+    with pytest.raises(ValueError, match="no EPSG pair") as err:
+        coincidence.bilateral_spike_probability(
+            Two(v0=-10),
+            delays,
+            nodes=(2, 2),
+            criterion=HALF,
+            n_trials=1,
+            workers=1,
+        )
+    assert type(err.value) is ValueError
+    assert "delays=<a NoList>, n_trials=1, nodes=(2, 2)" in str(err.value)
+
+
+@pytest.mark.parametrize(
+    ("seed", "shown"),
+    [
+        (np.array([0], dtype=np.uint32), "seed=<a ndarray>"),
+        ([0], "seed=[0]"),
+        (np.uint32(0), None),  # a NumPy scalar equal to the default
+        (0, None),
+    ],
+)
+def test_an_array_is_never_taken_for_a_scalar_default(seed, shown):
+    """np.array([0]) == 0 holds, and seeds another generator than 0."""
+    with pytest.raises(ValueError, match="no EPSG pair") as err:
+        coincidence.bilateral_spike_probability(
+            Two(v0=-10),
+            [0.0],
+            nodes=(2, 2),
+            criterion=HALF,
+            n_trials=1,
+            seed=seed,
+            workers=1,
+        )
+    call = str(err.value).split(": no EPSG pair")[0]
+    assert ("seed" in call) == (shown is not None)
+    if shown is not None:
+        assert shown in call
+    assert not coincidence._is_default(np.array([0.1, 0.18]), (0.1, 0.18))
+    assert coincidence._is_default([0.1, 0.18], (0.1, 0.18))
+    assert not coincidence._is_default([0.1, np.float32(0.18)], (0.1, 0.18))
