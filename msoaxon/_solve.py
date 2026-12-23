@@ -301,14 +301,20 @@ def integrate(
             them, not only at the spike event's (#430, start_up_spike);
             None: only at that.
         lead: (key, rhs_without_stimulus, until) of an "Events" run,
-            the first two as in `quiet`: no event with a conductance
-            starts before `until` [ms]. Events of zero conductance may
-            start earlier, and they end the quiet prefix (or leave none),
-            though the cell has no input yet. The check of
-            decide="search" and "checked" then reads the whole stretch up
-            to `until`, solved here with no stimulus for the check alone;
-            the run itself is as without `lead`. None: the check reads the
-            quiet prefix.
+            the first two as in `quiet`: the check of decide="search"
+            and "checked" reads the stretch from 0 to `until` [ms] where
+            that is longer than this run's quiet prefix. It is the
+            protocol's: up to the first event with a conductance (events
+            of zero conductance may start earlier, and they end the
+            quiet prefix or leave none, though the cell has no input
+            yet), the whole run (`until` = t_end) if no event has one,
+            and the same for every probe of one search
+            (_dispatch.Stretch). It is solved here with no stimulus, for
+            the check alone; the run itself is as without `lead`. A run
+            whose own first onset is later than `until` (a source that
+            moves its onsets with the amplitude) is checked up to that
+            onset, by its quiet prefix, as without `lead` (#280). None:
+            the check reads the quiet prefix.
         own: The search this run is a probe of, if that search ends at
             its own solver failure (_bisect.Own): handed on to each call
             of the solver here, where alone a failure is claimed for it
@@ -346,8 +352,9 @@ def integrate(
         first = cuts[0] if cuts else t_end
         before, peak = prefix, early
         if lead is not None and lead[2] > (0.0 if prefix is None else first):
-            # events of no conductance came first: the cell has no input
-            # until lead[2], and the check reads all of that
+            # the protocol has no input until lead[2], later than this
+            # run's first onset (events of no conductance came first):
+            # the check reads all of that
             first = min(lead[2], t_end)
             before = lead[1].quiet_prefix(
                 lead[0],
@@ -359,11 +366,13 @@ def integrate(
                 **mine,
             )
             peak = _prefix_peak(before, spike, t_end)
+        none = lead is not None and lead[2] >= t_end and first >= t_end
         _bisect.check_quiet_prefix(
             peak,
             spike.factor,
             first,
             start_up_spike(before, n_volt, spike.factor),
+            **({"no_input": True} if none else {}),
         )
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
@@ -404,7 +413,7 @@ def _prefix_peak(
 
 
 class StartUp(NamedTuple):
-    """A compartment that fired before the input (start_up_spike)."""
+    """A compartment past the criterion before the input (start_up_spike)."""
 
     compartment: int  # 1-indexed
     t: float  # when it was highest by the rule [ms]
@@ -417,24 +426,30 @@ def start_up_spike(
     n_volt: int | None,
     criterion: float,
 ) -> StartUp | None:
-    """The rule for "a compartment fired before the input" (#430).
+    """The rule for "a compartment crossed the criterion before the input".
 
     The start of a cell that is not at rest can fire far from the
-    compartment a search watches. A compartment counts as fired if, at one
-    moment of the stretch before the input, BOTH are above the criterion:
+    compartment a search watches (#430). This is a test of voltages, not
+    of a spike: a compartment counts if, at one moment of the stretch
+    before the input, BOTH are above the criterion:
 
     (a) how far it stands above the soma, less how far it stood above it
         at t = 0;
     (b) how far it has risen above its own voltage at t = 0.
 
-    (a) alone would refuse a cell that is at rest with its far axon above
-    its soma (a rebalanced Multi at -80 mV rests 11.8 mV higher there, and
-    nothing moves), and one whose soma only falls while no compartment
-    rises (klt_to_leak="chord" from -60 mV). (b) alone would count a
-    cell whose compartments all rise together. A compartment that drifts
-    up by more than the criterion, and more than the soma does by that
-    much, counts though it makes no spike: the criterion is what a search
-    takes for a spike in its own runs too.
+    (a) is taken less its value at t = 0, so a cell at rest with its far
+    axon above its soma gives 0 there (a rebalanced Multi at -80 mV rests
+    11.8 mV higher there, and nothing moves). (a) alone would still refuse
+    a cell whose soma only falls while no compartment rises
+    (klt_to_leak="chord" from -60 mV): (b) is there for that one. (b)
+    alone would count a cell whose compartments all rise together (a
+    Multi from -80 mV: 14.1 mV of rise, 0.03 mV by (a)).
+
+    Being a test of voltages, it errs both ways. A compartment that
+    drifts up by more than the criterion, and more than the soma does by
+    that much, counts though it makes no spike. And a spike is missed
+    where the soma rises with the axon, so that (a) stays under the
+    criterion.
 
     This is the whole rule, and provisional (first review of #468): to
     change it, change this function.
@@ -448,8 +463,8 @@ def start_up_spike(
 
     Returns:
         The compartment where the smaller of (a) and (b) is largest, with
-        both as they are at that moment, if that is above the criterion;
-        else None.
+        both as they are at that moment, if that is above the criterion
+        (it has crossed the criterion by the rule); else None.
     """
     if prefix is None or n_volt is None:
         return None

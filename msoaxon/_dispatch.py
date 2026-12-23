@@ -491,6 +491,40 @@ def check_spike_site(cell: models.AnyCell) -> None:
         )
 
 
+class Stretch:
+    """The stretch before the input that all probes of one search check.
+
+    For a search over the amplitude of an event source in Python (#430,
+    second review of #468). Each probe has its own events, and at an
+    amplitude of zero the scaled ones have no conductance: read from the
+    probe, the stretch "up to the first event with a conductance" would
+    be another one there, and the search would refuse or accept a cell by
+    the amplitudes it happens to try. So the stretch is that of the
+    protocol: of the events as the source gives them at the first
+    amplitude tried that is not zero (the guess), and every probe checks
+    that one, as a search in Rust does (its stretch is set from the
+    events at amplitude 1).
+
+    Attributes:
+        until: The end of the stretch [ms], once a probe has set it.
+    """
+
+    def __init__(self) -> None:
+        self.until: float | None = None
+
+    def of(
+        self, events: Sequence[Any], amplitude: float, t_end: float
+    ) -> bool | float:
+        """response()'s check_quiet for a probe with these events."""
+        if self.until is None and amplitude != 0:
+            try:
+                arrays = synaptic.event_arrays(tuple(events))
+            except (AttributeError, TypeError, ValueError):
+                return True  # the run refuses such events itself
+            self.until = synaptic.first_input(arrays, t_end)
+        return True if self.until is None else self.until
+
+
 def _margin_run(
     cell: models.AnyCell,
     stim: str,
@@ -569,7 +603,10 @@ def response(
         factor: The spike criterion: axon - soma [mV].
         check_quiet: For a search's probe: raise if the cell fires before
             this run's first onset (#280). The run has the peak of that
-            stretch at hand, so the check costs nothing.
+            stretch at hand, so the check costs nothing. A float (from a
+            Stretch): the end of the stretch to check [ms], the same for
+            every probe of the search, whatever this run's own events
+            are (a Multi's "Events" run; else as True).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
 
@@ -590,6 +627,10 @@ def response(
         factor=factor,
         check_quiet=check_quiet,
     )
+    quiet = _or(a["check_quiet"], False)
+    fixed = type(quiet) is float
+    if fixed and stim == "Events" and models._kind(cell) == "multi":
+        kw = {**kw, "_until": quiet}
     return _margin_run(
         cell,
         stim,
@@ -601,7 +642,7 @@ def response(
         _or(a["syn"], None),
         _required(a["factor"], "response"),
         kw,
-        "checked" if _or(a["check_quiet"], False) else True,
+        "checked" if fixed or quiet else True,
     )
 
 

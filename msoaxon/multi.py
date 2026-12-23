@@ -2139,19 +2139,29 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     return np.concatenate([np.full(n, float(v0)), *mem.y0_gates])
 
 
-def _first_input(stim_type: str, decide: bool | str, s: Any) -> float | None:
-    """When the first event with a conductance starts [ms], for a search.
+def _first_input(
+    stim_type: str,
+    decide: bool | str,
+    s: Any,
+    t_end: float,
+    until: float | None,
+) -> float | None:
+    """Up to when a search's run has no input [ms]: the stretch it checks.
 
-    Events of no conductance are no input: the check for a cell that fires
-    before its input (_solve.integrate's `lead`) reads up to the first that
-    has one. None for another stimulus, for a run that is no search's, and
-    for a run with no conductance at all (a search's probe at zero, which
-    has its own test).
+    Events of no conductance are no input: the check for a cell that
+    crosses the criterion before its input (_solve.integrate's `lead`)
+    reads up to the first event that has one, and the whole run if none
+    has (synaptic.first_input). `until`, given, is that stretch as the
+    search fixed it for all its probes (_dispatch.Stretch): this run's own
+    events then do not count, which at an amplitude of zero have no
+    conductance where the protocol's have. None for another stimulus and
+    for a run that is no search's.
     """
     if stim_type != "Events" or decide not in ("search", "checked"):
         return None
-    real = s.events["t"][s.events["g"] != 0]
-    return float(real.min()) if real.size else None
+    if until is not None:
+        return until
+    return synaptic.first_input(s.events, t_end)
 
 
 @_checks.no_mode
@@ -2176,6 +2186,7 @@ def mso_axon(
     tol: float | None = None,
     _decide: bool | str = False,
     _own: _bisect.Own | None = None,
+    _until: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """Runs the multi-compartment model.
 
@@ -2256,6 +2267,10 @@ def mso_axon(
             (_bisect.Own): handed to _solve.integrate, whose calls of
             the solver are then that search's own. Nothing else is
             taken: any other value is refused as an unknown keyword.
+        _until: Private, for a search over an event source's amplitude
+            (_dispatch.Stretch): the end of the stretch without input
+            that this probe checks [ms], in place of the one its own
+            events give. A float or None.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for
@@ -2286,6 +2301,10 @@ def mso_axon(
             (starts_at_rest): the cell is then not at rest at v0.
     """
     _own = _bisect.own_or_none("mso_axon", _own)  # nothing of a caller's
+    if _until is not None and type(_until) is not float:
+        raise TypeError(
+            "mso_axon() got an unexpected keyword argument '_until'"
+        )
     morph = morph or (mem.morph if mem is not None else LUMPED)
     if mem is not None:
         check_built_now(mem)
@@ -2356,7 +2375,7 @@ def mso_axon(
     rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
     quiet_rhs = build("none", s, input_node, active, mem, morph)
     key = ("mso", model_type, float(v0), _contents(mem))
-    until = _first_input(stim_type, _decide, s)
+    until = _first_input(stim_type, _decide, s, t_end, _until)
     quiet = None
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at

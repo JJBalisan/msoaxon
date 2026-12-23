@@ -199,10 +199,15 @@ than the spike.
   spike is fired). A search (a threshold, a rheobase, a window) refuses a
   cell that fires so, with `FiresWithoutInputError`: it looks at every
   compartment before the input starts, not only at the cell's `node`, and
-  takes one for fired if it has risen above its own starting voltage, and
-  above the soma by more than it stood above it at the start, both by more
-  than the criterion. A cell at rest whose far axon rests above its soma is
-  not refused, nor one whose soma only falls. `ap_amplitude` measures a
+  counts one as having crossed the criterion if it has risen above its own
+  starting voltage, and above the soma by more than it stood above it at the
+  start, both by more than the criterion (a criterion on voltages: a slow
+  drift that large is refused too, and a spike with which the soma rises can
+  be missed). A cell at rest whose far axon rests above its soma is not
+  refused by this, nor one whose soma only falls; the older check at the
+  cell's own `node` has no such allowance, and refuses
+  `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
+  rests 11.82 mV above its soma. `ap_amplitude` measures a
   cell off its rest by `peak_above_rest` from the soma's voltage just before
   the step, since the soma has left v0 by then; where the cell starts at
   rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:

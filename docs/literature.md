@@ -297,16 +297,24 @@ onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 In the 45-compartment model they look at every compartment there, not only at
 the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
-5 mV high at the default node (#430). A compartment counts as fired there if
-at one moment it stands more than the criterion above its own starting
-voltage, and its voltage less the soma's has grown by more than the criterion
-since the start. Both are needed: a cell that rests with its far axon above
-its soma (one rebalanced at −80 mV, 11.8 mV) is searched, and so is one whose
-soma only falls (`klt_to_leak="chord"` from −60 mV, where no compartment
-rises and no spike is fired). Events of zero conductance do not shorten the
-stretch that is read. An input that starts within about 0.2 ms of the run's
-start leaves no stretch long enough to show the spike of a start, so such a
-call is not checked.
+5 mV high at the default node (#430). A compartment has crossed the
+criterion before the input if at one moment it stands more than the criterion
+above its own starting voltage, and its voltage less the soma's has grown by
+more than the criterion since the start. Both are needed: a cell that rests
+with its far axon above its soma (one rebalanced at −80 mV, 11.8 mV) is
+searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
+−60 mV, where no compartment rises and no spike is fired). This is a
+criterion on voltages, not a test for a spike: it can refuse a cell in which
+a compartment drifts up by more than the criterion without a spike, and it
+can miss a spike where the soma rises with the axon. The stretch that is read
+ends at the first event with a conductance, as the events are given: events
+of zero conductance do not shorten it, a list with no conductance at all is
+read to the end of the run, and it is the same for every amplitude a search
+tries. A stretch too short to show the crossing is not checked: the default
+cell started at −60 mV crosses at about 0.3 ms, so an input from about 0.2 ms
+on is checked there and an earlier one is not; a cell started higher crosses
+sooner (from −55 mV an input at 0.15 ms is refused, from −50 mV one at
+0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
