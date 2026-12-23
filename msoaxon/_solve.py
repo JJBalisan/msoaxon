@@ -438,6 +438,7 @@ def _prefix_peak(
     return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
 
 
+@_checks.own
 class StartUp(NamedTuple):
     """A compartment past the criterion before the input (start_up_spike)."""
 

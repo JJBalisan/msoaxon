@@ -1976,6 +1976,7 @@ def _spike_height(
     return height
 
 
+@_checks.own
 class _Reference(NamedTuple):
     """The pair whose spike a Relative criterion is a fraction of (#428).
 

@@ -291,6 +291,7 @@ OUTSIDE = {
     "warn_rest": "the model's own warning, after its checks",
     "check_events": "a run's own check of its events, after its t_end",
     "event_arrays": "a run's layout of its events, after check_events",
+    "first_input": "a run's own reading of that layout, after its t_end",
     "count_rising_edges": "takes markers, and a marker may be a bool",
     "DefaultTEnd": "a float that marks SynParams' default t_end",
     "map_tasks": "tried below: it needs a pool",
@@ -2817,7 +2818,8 @@ def test_markers_that_are_bools_are_still_counted():
 # every class of msoaxon's that is a tuple, a float, an int, a list or an
 # array: these, and no class of the caller's, pass the gate
 OWN_CLASSES = {
-    "Numbers", "Held", "Decision", "SpikeStop", "SettledStop",
+    "Numbers", "Held", "Kept", "StartUp", "_Reference", "Decision",
+    "SpikeStop", "SettledStop",
     "GNa2Calibration",
     "WindowEdges", "Window", "LowestThreshold", "FibreWindow", "ItdTuning",
     "PrepulseThresholds", "HTau", "TwoGateH", "GateFits", "SomaGrid",

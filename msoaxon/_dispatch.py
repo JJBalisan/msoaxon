@@ -478,9 +478,7 @@ def run(
         _removed_keyword(cell, kw)
         _cells_own(cell, kw)
         if "_until" in kw:  # a search's own (Stretch), through response()
-            raise TypeError(
-                "run() got an unexpected keyword argument '_until'"
-            )
+            raise TypeError("run() got an unexpected keyword argument '_until'")
     # here, and not only in the model: that calls amp I, and itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,
@@ -566,6 +564,7 @@ def check_spike_site(cell: models.AnyCell) -> None:
         )
 
 
+@_checks.own
 class Kept(float):  # noqa: SLOT000
     """The protocol's stretch [ms] for a search's probe at zero.
 
