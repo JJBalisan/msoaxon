@@ -162,10 +162,9 @@ def test_one_worker_reads_each_task_at_its_turn():
 
 def test_one_worker_stops_an_endless_generator_at_the_first_error():
     def endless():
-        n = 0
-        while True:
-            n += 1
-            yield n
+        yield from (1, 2, 3)
+        # not for ever: a list of them all would take all memory first
+        raise AssertionError("a fourth task was asked for")
 
     def third(n):
         if n == 3:
@@ -324,6 +323,39 @@ def test_a_lambda_with_no_task_is_not_refused():
     assert msoaxon.map_tasks(lambda x: x, [], workers=4) == []
 
 
+def test_one_task_is_looked_at_to_see_that_there_is_one():
+    """Not all of them: an endless generator is refused at its first."""
+    asked = []
+
+    def endless():
+        for n in (1, 2):
+            asked.append(n)
+            yield n
+        raise AssertionError("a third task was asked for")
+
+    with (
+        _parallel.process_pool(1) as pool,
+        pytest.raises(TypeError, match="top level of a module"),
+    ):
+        msoaxon.map_tasks(lambda x: x, endless(), executor=pool)
+    assert asked == [1]
+
+
+def test_an_executor_gets_the_callers_own_iterable(monkeypatch):
+    """Not a list of it: its map may start tasks while more are made."""
+    seen = []
+
+    class Pool(futures.ProcessPoolExecutor):
+        def map(self, fn, tasks, **kw):
+            seen.append(tasks)
+            return [fn(t) for t in tasks]
+
+    tasks = (x for x in [1, 2])
+    with Pool(1, mp_context=_parallel.pool_context()) as pool:
+        assert msoaxon.map_tasks(double, tasks, executor=pool) == [2, 4]
+    assert seen == [tasks]
+
+
 def test_only_plain_functions_are_judged_by_their_name():
     class Inner:  # its __qualname__ has "<locals>" too, but it is a class
         def __call__(self, x):
@@ -434,10 +466,21 @@ BLAS = """
         return hashlib.sha256(synaptic.synaptic(syn)[1].tobytes()).hexdigest()
 
     mode, out = sys.argv[1], {"before": counts()}
+
+    def then():
+        # this thread's own table, and what BLAS's threads are after
+        out["table"] = table(433000)
+        out["after"] = counts()
+        with threadpool_limits(limits=2, user_api="blas"):
+            out["asked for 2"] = counts()
+
     if mode == "after a thread":  # the thread's table first, then this one's
+        # the thread stays alive meanwhile: once it has ended, threadpoolctl
+        # lets another thread take its limit over, and nothing shows
         with ThreadPoolExecutor(1) as pool:
             pool.submit(table, 433001, 2.0).result()
-        out["between"] = counts()
+            out["between"] = counts()
+            then()
     elif mode == "overlapping":  # two threads, twenty tables each, together
         both = threading.Barrier(2)
 
@@ -448,15 +491,15 @@ BLAS = """
         with ThreadPoolExecutor(2) as pool:
             runs = [pool.submit(many, 434000 + 100 * k) for k in (0, 1)]
             out["others"] = [run.result(600) for run in runs]
-        out["between"] = counts()
+            out["between"] = counts()
+            then()  # while both threads are alive
     elif mode == "others alone":
         out["others"] = [
             [table(434000 + 100 * k + n) for n in range(20)] for k in (0, 1)
         ]
-    out["table"] = table(433000)
-    out["after"] = counts()
-    with threadpool_limits(limits=2, user_api="blas"):
-        out["asked for 2"] = counts()
+        then()
+    else:
+        then()
     print(json.dumps(out))
 """
 
@@ -494,9 +537,11 @@ def test_a_table_alone_leaves_blas_as_it_was(alone):
 def test_a_table_after_another_threads_is_the_same_table(alone):
     """Real threads and the real BLAS, above one thread (#433's review).
 
-    The limit that a worker thread set was put back by none: the next
-    table, in the main thread, was computed with three BLAS threads, and
-    3790 of its 15001 numbers differed in the last bits.
+    With one limit shared between threads, the worker thread's was put
+    back by none while that thread lived: the next table, in the main
+    thread, was computed with three BLAS threads (3790 of its 15001 numbers
+    differed in the last bits), and a request for 2 threads got 3. So the
+    worker is kept alive here until the main thread is done.
     """
     out = blas("after a thread")
     assert out["table"] == alone["table"]

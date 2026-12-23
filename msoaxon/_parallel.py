@@ -184,6 +184,9 @@ _NO_WORKER = (
     "workers=1 needs no worker process"
 )
 
+# what an iterable of tasks gives when it has none
+_NO_TASK = object()
+
 # concurrent.futures refuses more on Windows, which cannot wait for more
 # processes at once
 _MOST_ON_WINDOWS = 61
@@ -479,6 +482,26 @@ def _unfindable(fn: Any) -> str | None:
     )
 
 
+def _findable(fn: Any, tasks: Iterable[Any]) -> Iterable[Any]:
+    """Returns the tasks for the caller's process pool, as they were given.
+
+    Raises:
+        TypeError: _unfindable(fn), if there is a task. With none nothing
+            is sent, and an empty tuple is returned. One task is enough to
+            know: no more is read, of an endless generator either.
+    """
+    problem = _unfindable(fn)
+    if not problem:
+        return tasks
+    if isinstance(tasks, Sized):
+        none = len(tasks) == 0
+    else:
+        none = next(iter(tasks), _NO_TASK) is _NO_TASK
+    if not none:
+        raise TypeError(problem)
+    return ()
+
+
 def _thread_share(pool: futures.Executor) -> int:
     """The CPUs for each task of the caller's thread pool, or 0 for no limit.
 
@@ -569,7 +592,11 @@ def map_tasks(
             pool reports.
         tasks: The arguments, one per call: a list, or anything a for loop
             reads (a generator too). In-process each is read when its turn
-            comes; for a pool they are all read before the first call.
+            comes. For a pool that is made here, tasks without a length
+            are all read into a list before the first call, so a generator
+            must end (about 8 MB of the list for a million tasks). An
+            `executor` gets the iterable as it is, and may start tasks
+            while more are made.
         workers: Without an executor, the size of a pool made for this
             call: a whole number of at least 1 (an int, or a float or NumPy
             number that is whole: 2.0 is 2), or
@@ -602,13 +629,8 @@ def map_tasks(
     _checks.check_environment()
     if executor is not None:
         _whole(workers)  # refused, though the executor has its own size
-        problem = None
         if isinstance(executor, futures.ProcessPoolExecutor):
-            problem = _unfindable(fn)
-        if problem:
-            tasks = list(tasks)  # the pool's map would read them all too
-            if tasks:  # with none, nothing is sent
-                raise TypeError(problem)
+            tasks = _findable(fn, tasks)
         return _map(executor, fn, tasks, chunksize)
     workers = _whole(workers)
     if workers is None:

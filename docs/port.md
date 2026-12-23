@@ -172,8 +172,11 @@ The rules of `batch` and `map_tasks` (#434):
   negative numbers raise `ValueError`: until 2.0.0, `0` was all CPUs and `-1`
   ran in-process, without saying so.
 - The cells or tasks may be a generator. In-process (`workers=1`)
-  `map_tasks` reads each task when its turn comes. For a pool all are read
-  before the first run, so an endless generator never starts.
+  `map_tasks` reads each task when its turn comes. For a pool that it makes
+  itself, it first reads a generator into a list: the generator must end,
+  and the list takes about 8 MB per million tasks. A pool of your own
+  (`executor=`) gets your iterable as it is, and may start tasks while you
+  still produce them. `batch` always reads all cells first.
 - For worker processes the function must be at the top level of a module. A
   lambda, or a function defined inside another, raises `TypeError` before
   any process starts. In-process (`workers=1`) and in threads any function
@@ -185,7 +188,12 @@ In a `ThreadPoolExecutor` that you pass as `executor=`, a quantity that makes
 a pool of its own by default gets that thread's share of the CPUs: 3 threads
 on 32 CPUs make 3 pools of 10 processes, not of 32 (#433). A quantity that you
 start in a thread yourself, without `executor=`, still makes a pool of all
-CPUs. One limit remains with threads and Ctrl-C (read from the code, not
+CPUs. A process computes one noise table (`synaptic.synaptic`) at a time, so
+that the BLAS thread count is put back as it was: threads that each need a
+new table wait for each other (sixteen new tables of 150 ms took 0.95 s
+whether 1, 2 or 4 threads asked for them, and 0.52 and 0.28 s for 2 and 4
+threads before). Tables that are cached, and worker processes, are not
+affected. One limit remains with threads and Ctrl-C (read from the code, not
 tested): a run asks for Ctrl-C only in the thread that was Python's main
 thread when msoaxon was imported. In a process that was forked later from
 another thread (`os.fork`, or a pool of your own with the `fork` start
