@@ -565,7 +565,12 @@ tables; the nightly check accepts either set as a whole (#318).
   the 0.7707 ms window, the `rebalance_rest=True` of the inhibition table's
   "KLT → leak" column, the measured fall of the threshold current with
   dendrotoxin (Scott et al. 2005), the accuracy of `soma_impedance`, and how
-  much the default `Multi` is still settling at 5 ms. `Two` is said to ignore
+  much the default `Multi` is still settling at 5 ms. The docstring of
+  `coincidence_window` no longer says that the threshold curve stays up
+  once it has risen: through 1.5 ms the curves of the default `Two()` and
+  `Multi()` have only tiny dips on their plateau, and then they fall to
+  about 1.77 times the threshold at delay 0 near 2.25 ms. `Two` is said to
+  ignore
   `multi.V_NA`, `V_K` and `V_H`, and the README's links go to the release's
   pages.
 
