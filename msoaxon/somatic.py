@@ -16,6 +16,7 @@ default, or coincidence.Relative(f), a fraction f of the model's spike height
 membrane).
 """
 
+import inspect
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -253,7 +254,7 @@ def rheobase_current(
         ValueError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
-    given = cell
+    given, first_guess = cell, guess
     cell = models._enter(
         cell, fn="rheobase_current", run={"max_step": max_step}
     )
@@ -305,9 +306,43 @@ def rheobase_current(
                 cell,
                 e,
                 given=given,
-                **({} if events is None else {"events": True}),
+                more=_shown(
+                    criterion=criterion,
+                    rel_tol=rel_tol,
+                    guess=first_guess,
+                    events=events,
+                ),
             )
         ) from e
+
+
+def _shown(**values: object) -> str:
+    """rheobase_current's settings as its error's call ends with them (#460).
+
+    The call is code to paste, which must be the call that was made: each
+    setting that is not the function's default, as code or, with no short
+    form, as a part in <angle brackets>, and a Relative criterion as its
+    own call, not as the mV it comes to. The run option max_step is the
+    cell's by then (_dispatch.describe shows it).
+
+    It is made where the error is, after the call's own checks and runs,
+    and it does not fail: a value that cannot be compared with its default
+    is shown.
+    """
+    defaults = inspect.signature(rheobase_current).parameters
+    text = ""
+    for name, value in values.items():
+        try:
+            if coincidence._is_default(value, defaults[name].default):
+                continue
+        except Exception:  # noqa: BLE001, S110  (then it is no default)
+            pass
+        if isinstance(value, coincidence.Relative):
+            fraction = models._code(value.fraction)
+            text += f", {name}=coincidence.Relative({fraction})"
+        else:
+            text += f", {name}={models._code(value)}"
+    return text
 
 
 def _spline(

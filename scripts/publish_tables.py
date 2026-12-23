@@ -32,6 +32,14 @@ Python, msoaxon, numpy and scipy, the wall time, the CPU count and the exit
 status. --out-dir resolves against the caller's working directory.
 --only runs a subset; arguments after -- go to every script (for example
 -- --quick for a smoke test).
+
+It needs git and msoaxon's own checkout, for the commit it records. Without
+either it stops before any table runs and says which is missing. A source
+package unpacked inside another repository is not a checkout: that
+repository's commit would say nothing of these files. git is asked without
+the environment variables that point it at a repository (GIT_DIR,
+GIT_WORK_TREE and the like), and the checkout it finds must be this
+folder. The table scripts are started without those variables too.
 """
 
 import argparse
@@ -42,6 +50,7 @@ import os
 import pathlib
 import platform
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -59,17 +68,99 @@ TABLES = {
 }
 
 
+def is_checkout(folder: pathlib.Path) -> bool:
+    """Whether a folder is the top of a git checkout of msoaxon itself.
+
+    A folder inside another repository has no .git of its own: git would
+    answer there with that repository's commit.
+    """
+    if not (folder / ".git").exists():  # a file, in a worktree
+        return False
+    try:
+        text = (folder / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return 'name = "msoaxon"' in text.splitlines()
+
+
+# what points git at a repository other than the one around the working
+# directory, or stops its search for one
+GIT_SELECTORS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+)
+
+
+def git_env() -> dict[str, str]:
+    """Returns the environment for git, without GIT_SELECTORS."""
+    return {k: v for k, v in os.environ.items() if k not in GIT_SELECTORS}
+
+
+def git_top() -> pathlib.Path | None:
+    """Returns the top of the checkout git finds from REPO, or None."""
+    try:
+        top = git("rev-parse", "--show-toplevel")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return pathlib.Path(top) if top else None
+
+
+def need_git() -> None:
+    """Stops with a clear message if no commit can be recorded.
+
+    Raises:
+        SystemExit: git is not on the PATH, REPO is not msoaxon's own
+            checkout, or the checkout git finds from REPO is another
+            folder (a .git here that git does not take, inside another
+            repository).
+    """
+    if shutil.which("git") is None:
+        sys.exit(
+            "publish_tables.py needs git, to record the commit of each "
+            "table, and found none on the PATH. Install git, or run the "
+            "table scripts one by one."
+        )
+    if not is_checkout(REPO):
+        sys.exit(
+            f"publish_tables.py needs a git checkout of msoaxon, to record "
+            f"the commit of each table, and {REPO} is not one (an unpacked "
+            f"source package has no commit of its own). Clone the "
+            f"repository, or run the table scripts one by one."
+        )
+    top = git_top()
+    if top is None or not top.exists() or not os.path.samefile(top, REPO):
+        sys.exit(
+            f"publish_tables.py needs a git checkout of msoaxon, to record "
+            f"the commit of each table. From {REPO} git finds "
+            f"{'no checkout' if top is None else f'the checkout {top}'}: "
+            f"its commit would say nothing of these files. Clone the "
+            f"repository, or run the table scripts one by one."
+        )
+
+
 def git(*args: str) -> str:
     """Returns the output of a git command in the repo, stripped."""
     # git from PATH, with fixed arguments: not untrusted input
     cmd = ["git", *args]
-    return subprocess.run(  # noqa: S603
+    out = subprocess.run(  # noqa: S603
         cmd,  # noqa: S607
         cwd=REPO,
+        env=git_env(),
         capture_output=True,
-        text=True,
         check=True,
-    ).stdout.strip()
+    ).stdout
+    # git for Windows writes a path in UTF-8, whatever the code page;
+    # elsewhere a path is the file system's own bytes
+    if sys.platform == "win32":
+        return out.decode("utf-8").strip()
+    return os.fsdecode(out).strip()
 
 
 def quoted(argv: list[str]) -> str:
@@ -130,6 +221,7 @@ def run_one(
         status = subprocess.run(  # noqa: S603
             cmd,
             cwd=REPO,
+            env=git_env(),  # the table's own "version" asks git too
             stdout=log,
             stderr=subprocess.STDOUT,
             check=False,
@@ -157,7 +249,8 @@ def main(argv: list[str] | None = None) -> None:
         argv: The arguments, or None for sys.argv.
 
     Raises:
-        SystemExit: 1 if any table failed.
+        SystemExit: 1 if any table failed, or if git or the checkout is
+            missing (before any table runs).
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -167,6 +260,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--only", nargs="+", choices=tuple(TABLES))
     ap.add_argument("extra", nargs="*", help="arguments after --")
     a = ap.parse_args(argv)
+    need_git()
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     prov_path = out / "provenance.json"

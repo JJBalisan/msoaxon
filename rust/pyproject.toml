@@ -1,7 +1,10 @@
 # The compiled part of msoaxon, which requires it at its own version (#321).
 # msoaxon itself stays pure Python (hatchling). Metadata is static, so uv can lock it without building it.
 [build-system]
-requires = ["maturin>=1.5,<2"]
+# 1.9.4 is the first maturin that keeps libpython out of an extension module
+# by itself (it sets PYO3_BUILD_EXTENSION_MODULE): pyo3's deprecated
+# `extension-module` feature did that before (#464).
+requires = ["maturin>=1.9.4,<2"]
 build-backend = "maturin"
 
 [project]
@@ -27,7 +30,6 @@ Changelog = "https://github.com/JJBalisan/msoaxon/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 module-name = "msoaxon_core"
-features = ["pyo3/extension-module"]
 
 # rebuild the extension whenever its sources change (`uv sync`)
 [tool.uv]

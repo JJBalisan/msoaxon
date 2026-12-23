@@ -106,7 +106,7 @@ the source package, not in the wheel:
 | `scripts/coincidence_window.py` | Coincidence-detection windows vs Myoga et al. 2014 |
 | `scripts/dendrites.py` | The dendritic 45-compartment variant vs the lumped model |
 | `scripts/somatic_spike.py` | Somatic spike size vs Scott et al. 2005 |
-| `scripts/benchmark_search.py` | Simulation counts and timings of the threshold searches |
+| `scripts/benchmark_search.py` | Timings of the threshold searches as they run in Rust, and their simulation counts from a second pass made from Python |
 | `scripts/export_neuroml.py` | Both models, the dendritic variant and their settings as NeuroML 2 files |
 
 ## The MATLAB files

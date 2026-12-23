@@ -920,6 +920,130 @@ def test_version_is_not_that_of_a_project_around_msoaxon(
         plotting.version.cache_clear()
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_version_is_not_that_of_a_checkout_named_in_the_environment(
+    tmp_path, monkeypatch
+):
+    # re-check of #480: with GIT_DIR and GIT_WORK_TREE at another checkout,
+    # a script's "meta" took that checkout's version
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for folder, tag in (("ours", "v9.9.9"), ("theirs", "v1.1.1")):
+        top = tmp_path / folder
+        (top / "msoaxon").mkdir(parents=True)
+        (top / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+        (top / "tag.txt").write_text(tag)
+        for command in (
+            ["init", "-q"],
+            ["add", "pyproject.toml", "tag.txt"],
+            [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+            [*who, "tag", "--no-sign", tag],
+        ):
+            subprocess.run([shutil.which("git"), *command], cwd=top, check=True)
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    monkeypatch.setattr(
+        plotting, "__file__", str(ours / "msoaxon" / "plotting.py")
+    )
+    for name, value in (
+        ("GIT_DIR", theirs / ".git"),
+        ("GIT_WORK_TREE", theirs),
+        ("GIT_INDEX_FILE", theirs / ".git" / "index"),
+        ("GIT_COMMON_DIR", theirs / ".git"),
+    ):
+        monkeypatch.setenv(name, str(value))
+    # git itself, asked plainly from ours, answers for theirs
+    plain = subprocess.run(
+        [shutil.which("git"), "describe", "--tags"],
+        cwd=ours,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert plain.stdout.strip() == "v1.1.1"
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == "v9.9.9"
+        assert plotting.meta()["version"] == "v9.9.9"
+    finally:
+        plotting.version.cache_clear()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("ceiling", [True, False], ids=["ceiling", "plain"])
+def test_version_is_not_that_of_a_checkout_around_an_unpacked_copy(
+    tmp_path, monkeypatch, ceiling
+):
+    # third check of #480: an unpacked copy with an empty .git, inside
+    # another checkout. git does not take the empty .git and answers for
+    # the checkout around it; GIT_CEILING_DIRECTORIES stopped that until
+    # version() began to ask without it
+    outer = tmp_path / "outer"
+    copy = outer / "copy"
+    (copy / "msoaxon").mkdir(parents=True)
+    (copy / ".git").mkdir()
+    (copy / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    (outer / "pyproject.toml").write_text('[project]\nname = "theirs"\n')
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for command in (
+        ["init", "-q"],
+        ["add", "pyproject.toml"],
+        [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+        [*who, "tag", "--no-sign", "v1.1.1"],
+    ):
+        subprocess.run([shutil.which("git"), *command], cwd=outer, check=True)
+    if ceiling:
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(outer))
+    else:
+        monkeypatch.delenv("GIT_CEILING_DIRECTORIES", raising=False)
+        # git itself, asked plainly from the copy, answers for the outer
+        plain = subprocess.run(
+            [shutil.which("git"), "describe", "--tags"],
+            cwd=copy / "msoaxon",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert plain.stdout.strip() == "v1.1.1"
+    monkeypatch.setattr(
+        plotting, "__file__", str(copy / "msoaxon" / "plotting.py")
+    )
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == f"msoaxon {msoaxon.__version__}"
+    finally:
+        plotting.version.cache_clear()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("name", ["caf\u00e9", "M\u0101ori"])
+def test_version_in_a_folder_with_letters_beyond_ascii(
+    tmp_path, monkeypatch, name
+):
+    # fourth check of #480: git for Windows writes the folder in UTF-8,
+    # and read in the code page it was another folder (or no text at all)
+    top = tmp_path / name
+    try:
+        (top / "msoaxon").mkdir(parents=True)
+    except (OSError, UnicodeError):
+        pytest.skip("this file system takes no such name")
+    (top / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for command in (
+        ["init", "-q"],
+        ["add", "pyproject.toml"],
+        [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+        [*who, "tag", "--no-sign", "v9.9.9"],
+    ):
+        subprocess.run([shutil.which("git"), *command], cwd=top, check=True)
+    monkeypatch.setattr(
+        plotting, "__file__", str(top / "msoaxon" / "plotting.py")
+    )
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == "v9.9.9"
+    finally:
+        plotting.version.cache_clear()
+
+
 def test_version_falls_back_without_git(monkeypatch):
     plotting.version.cache_clear()
     monkeypatch.setattr(plotting.shutil, "which", lambda _: None)

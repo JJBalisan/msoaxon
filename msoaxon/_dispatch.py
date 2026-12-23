@@ -864,6 +864,11 @@ def event_trials(
     return trials
 
 
+# what a public function takes for the run itself and hands on among the
+# cell's keywords (models._enter): a message shows them as the call's
+RUN_OPTIONS = ("max_step",)
+
+
 def describe(
     cell: models.AnyCell,
     *,
@@ -886,10 +891,12 @@ def describe(
         settings. A value with no short form, a
         morphology that with_axon() built, is "<your morphology>": not
         code, which named() says. Run keywords that a cell cannot hold
-        (max_step, ...) come with the settings.
+        (max_step, ...) come with the settings: a Two's too, whose other
+        keywords are its params, which do not take them (#460).
     """
     model, v0, node, kw = models._resolve(cell)
     kw = dict(kw)
+    run = {k: kw.pop(k) for k in RUN_OPTIONS if model != "multi" and k in kw}
     if given is not None:
         cell = given
     cls = models.Multi if model == "multi" else models.Two
@@ -920,7 +927,7 @@ def describe(
         elif kw:
             parts.append(f"params={models._code(kw)}")
         parts += tol
-        kw = {}
+        kw = run
     own.update(kw)
     text = f"{cls.__name__}({', '.join(parts)})"
     more = {**own, **settings}
