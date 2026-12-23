@@ -428,7 +428,8 @@ The numbers behind the tables: A 3 mV EPSP needs a pre-pulse of 16.13 nS in
 the 45-compartment model and 16.05 nS in the two-compartment one; without a
 pre-pulse the main EPSG fires the cell at 96.02 and 95.51 nS.
 
-What was tried, one thing at a time (deterministic; the pre-pulse is sized
+What was tried, one thing at a time except in the last row, whose preset
+changes four things at once (deterministic; the pre-pulse is sized
 again in each row, to 3 mV unless the row says otherwise). Nothing was tuned
 to the paper.
 
@@ -488,7 +489,7 @@ on the draws as well: another seed (`--seed 1`) moves them by up to 0.18 nS.
 together: read neither alone.** The first has Myoga's 60 nS IPSG with this
 package's reversal (−80 mV), and it is close to the paper. The second has
 their reversal (−90 mV), and there the models overshoot: by about 29% and
-24% best delay against best delay, and by about 18% and 50% as changes from
+24% model centre against experimental best delay, and by about 18% and 50% as changes from
 the run without inhibition. Both readings are given below, apart.
 
 Myoga et al. 2014 ([doi](https://doi.org/10.1038/ncomms4790), their
@@ -535,10 +536,14 @@ their three timings:
 | +0.1 | 52.83 | 211 / −94 | 52.40 | 207 / −92 |
 
 Myoga give best delays, and their best delay without inhibition was 7 µs,
-not 0. So there are two ways to compare, and they are kept apart here. The
-model's centre without inhibition is 0, so its shift is its best delay too.
+not 0. The model's number is another quantity: the centre (midpoint) of
+its 3% window, which stands in here for Myoga's fitted peak. It is not the
+delay of the model's lowest threshold, and the two need not be equal. The
+model's centre without inhibition is 0, so its centre is also its shift;
+that does not make it the best delay. So there are two ways to compare, and
+they are kept apart here.
 
-- **Best delay against best delay.** In the first table
+- **Model centre against experimental best delay.** In the first table
   the 45-compartment model's centre moves by −70 µs with inhibition lagging
   by 0.1 ms and by +32 µs with it leading by 0.6 ms, against Myoga's −73
   ± 2 and 41 ± 2 µs: 4% and 22% short.
@@ -546,7 +551,8 @@ model's centre without inhibition is 0, so its shift is its best delay too.
   and 24% beyond their best delays.
 - **Change against change.** Less their 7 µs without inhibition, Myoga's
   best delays are changes of −80, −1 and +34 µs at +0.1, −0.2 and
-  −0.6 ms. The subtraction is this page's, from their means. Against these the first table's −70 and +32 µs are about
+  −0.6 ms. The subtraction is this page's, from their means. Against these the first
+  table's shifts of −70 and +32 µs are about
   13% and 6% short, and the second table's −94 and +51 µs are about 18%
   and 50% beyond.
   At −0.2 ms it moves by −7 µs; their best delay there was 6 ± 3 µs, a
