@@ -3,13 +3,20 @@
 rerun-dropped.yml starts dropped jobs again, and nightly-report.yml opens
 and closes the issue of a red night. Neither can be tried before it is on
 main, so what must hold is read from their text, as
-test_audit_workflow.py does.
+test_audit_workflow.py does. Where bash and jq are there (CI's Linux), the
+two decisions are also run: the script of the workflow itself, with a
+stand-in for `gh` that answers from files and notes every call.
 """
 
+import json
+import os
 import re
+import shutil
+import subprocess
+import sys
 
 import pytest
-from test_audit_workflow import _block, _lines
+from test_audit_workflow import WORKFLOWS, _block, _lines
 
 pytestmark = pytest.mark.repository(".github/workflows")
 
@@ -28,7 +35,12 @@ def test_dropped_jobs_start_again_six_times_and_no_more():
         " && github.event.workflow_run.run_attempt < 7 }}"
     )
     text = _text("rerun-dropped.yml")
-    assert text.count("run_attempt") == 2  # the condition, and ATTEMPT
+    # the condition, ATTEMPT, and the look at the run before the restart
+    assert text.count("run_attempt") == 3
+    check = '[ "$now" = "$ATTEMPT completed" ] || leave'
+    assert text.index(check) < text.index("rerun-failed-jobs")
+    between = text[text.index(check) : text.index("rerun-failed-jobs")]
+    assert between.count("\n") == 1  # nothing between the two
     # one restart a run of this workflow, of the failed jobs only
     assert len(re.findall(r"actions/runs/\$RUN/rerun", text)) == 1
     assert "actions/runs/$RUN/rerun-failed-jobs" in text
@@ -92,7 +104,315 @@ def test_a_green_run_closes_its_issue_only():
     assert text.count(key) == 2  # RED and GREEN
     assert 'select(.status == "completed" and .conclusion == "success")' in text
     assert 'gh issue close "${issue[$key]}" --comment' in text
-    # not when a list could not be read, nor when a later attempt is red
+    # not when a list could not be read, and only when the newest run, asked
+    # for after everything else, is complete and green
     assert 'if [ "$status" = 0 ] && [ -n "$green" ]; then' in text
-    assert 'if [ -n "${issue[$key]:-}" ] && [ -z "$later" ]; then' in text
-    assert text.index("done < red.tsv") < text.index("gh issue close")
+    assert 'elif [ "$state" = completed/success ]; then' in text
+    assert text.index("done < red.tsv") < text.index('--jq "$NEWEST"')
+    assert text.index('--jq "$NEWEST"') < text.index("gh issue close")
+
+
+# Git Bash on Windows is not found by its name (that is WSL's launcher), so
+# there the tests run only when MSOAXON_BASH names it
+BASH = os.environ.get("MSOAXON_BASH") or (
+    shutil.which("bash") if sys.platform == "linux" else None
+)
+runs_scripts = pytest.mark.skipif(
+    not (BASH and shutil.which("jq")), reason="needs bash and jq"
+)
+# `gh`, from files: runs.json for a workflow's runs, run.json for one run,
+# jobs.json, ref.json, and messages-ID.json for a job's messages. Every call
+# goes to calls.txt. jq on Windows ends its lines with \r\n.
+STAND_IN = r"""
+jq() { command jq "$@" | tr -d '\r'; }
+gh() {
+  printf '%s\n' "gh $*" >> calls.txt
+  [ "$1" = issue ] && return 0
+  local path= filter=. method=GET file=
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --jq) filter=$2; shift ;;
+      --method) method=$2; shift ;;
+      -f) shift ;;
+      --*) ;;
+      *) path=$1 ;;
+    esac
+    shift
+  done
+  [ "$method" = POST ] && return 0
+  case "$path" in
+    */jobs\?*) file=jobs.json ;;
+    */annotations) file=${path%/annotations}; file=messages-${file##*/}.json ;;
+    */git/ref/*) file=ref.json ;;
+    */actions/workflows/*/runs) file=runs.json ;;
+    */actions/runs/*) file=run.json ;;
+  esac
+  [ -f "$file" ] || return 1
+  jq -r "$filter" "$file"
+}
+"""
+
+
+def _raw(name):
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    return text.replace("\r\n", "\n").split("\n")
+
+
+def _script(name):
+    """Returns the workflow's one `run: |` script, as bash gets it."""
+    lines = _raw(name)
+    start = lines.index("        run: |") + 1
+    end = lines.index("        env:")
+    return "\n".join(line[10:] for line in lines[start:end])
+
+
+def _folded(name, key):
+    """Returns the value of a `KEY: >-` under `env:`, as YAML folds it."""
+    lines = _raw(name)
+    start = lines.index(f"          {key}: >-") + 1
+    out = []
+    for line in lines[start:]:
+        if not line.startswith("            "):
+            break
+        out.append(line.strip())
+    return " ".join(out)
+
+
+def _bash(tmp_path, script, files, **env):
+    """Runs script after the stand-in; returns (its output, gh's calls)."""
+    for name, content in files.items():
+        (tmp_path / name).write_text(json.dumps(content), encoding="utf-8")
+    (tmp_path / "calls.txt").write_text("")
+    (tmp_path / "script.sh").write_text(
+        STAND_IN + script, encoding="utf-8", newline="\n"
+    )
+    done = subprocess.run(  # noqa: S603
+        [BASH, "script.sh"],
+        cwd=tmp_path,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout, (tmp_path / "calls.txt").read_text().splitlines()
+
+
+def _run(number, conclusion, event="schedule", name="nightly", attempt=1):
+    return {
+        "id": number,
+        "run_attempt": attempt,
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+        "event": event,
+        "name": name,
+        "head_branch": "main",
+        "workflow_id": 7,
+        "html_url": f"https://github.com/o/r/actions/runs/{number}",
+    }
+
+
+def _close(tmp_path, event, runs, status=0, key="nightly/main"):
+    """Runs the report's last part; returns (its status, gh's calls)."""
+    script = _script("nightly-report.yml")
+    part = script[script.index("green=$(jq") : script.index('exit "$status"')]
+    start = (
+        f"set -euo pipefail\nstatus={status}\ndeclare -A issue\n"
+        f'issue["{key}"]=77\n'
+    )
+    files = {"event.json": {"workflow_run": event}}
+    if runs is not None:
+        files["runs.json"] = {"workflow_runs": runs}
+    out, calls = _bash(
+        tmp_path,
+        start + part + '\necho "status $status"\n',
+        files,
+        GH_REPO="o/r",
+        GITHUB_EVENT_PATH="event.json",
+        GREEN=_folded("nightly-report.yml", "GREEN"),
+        NEWEST=_folded("nightly-report.yml", "NEWEST"),
+    )
+    return out.strip(), calls
+
+
+@runs_scripts
+def test_the_newest_green_run_closes_the_issue(tmp_path):
+    out, calls = _close(
+        tmp_path,
+        _run(100, "success"),
+        [_run(100, "success"), _run(90, "failure")],
+    )
+    assert out == "status 0"
+    assert calls[0] == (
+        "gh api --method GET repos/o/r/actions/workflows/7/runs"
+        " -f branch=main -f per_page=100 --jq "
+        + _folded("nightly-report.yml", "NEWEST")
+    )
+    assert calls[1].startswith(
+        "gh issue close 77 --comment Run 100, attempt 1, the newest, is green:"
+        " <https://github.com/o/r/actions/runs/100/attempts/1>."
+    )
+    assert len(calls) == 2
+
+
+@runs_scripts
+@pytest.mark.parametrize(
+    "event, runs",
+    [
+        # 484: two red nights, 12 and 10 days ago; the older one is started
+        # again today and is green. The newer is still red, and is in no
+        # list of the last seven days
+        (
+            _run(90, "success", attempt=2),
+            [_run(95, "failure"), _run(90, "success", attempt=2)],
+        ),
+        # 484: a night that failed after this report's lists were read
+        (_run(100, "success"), [_run(101, "failure"), _run(100, "success")]),
+        (_run(100, "success"), [_run(101, "cancelled"), _run(100, "success")]),
+        # a later night that is still going: its own report decides
+        (_run(100, "success"), [_run(101, None), _run(100, "success")]),
+        # this run itself was started again and is red, or going, by now
+        (_run(100, "success"), [_run(100, "failure", attempt=2)]),
+        (_run(100, "success"), [_run(100, None, attempt=2)]),
+        # nightly by hand counts as a night
+        (
+            _run(100, "success"),
+            [_run(101, "failure", "workflow_dispatch"), _run(100, "success")],
+        ),
+        # nothing that counts is in the list
+        (_run(100, "success"), [_run(102, "success", "push")]),
+        (_run(100, "success"), []),
+    ],
+)
+def test_a_newer_run_that_is_not_green_keeps_the_issue_open(
+    tmp_path, event, runs
+):
+    out, calls = _close(tmp_path, event, runs)
+    assert out == "status 0"
+    assert len(calls) == 1 and calls[0].startswith("gh api --method GET")
+
+
+@runs_scripts
+def test_what_no_report_counts_does_not_keep_it_open(tmp_path):
+    # a wheels run by hand, a skipped nightly by hand (a tag), a push
+    runs = [
+        _run(103, "failure", "workflow_dispatch", "wheels"),
+        _run(102, "skipped", "workflow_dispatch"),
+        _run(101, "failure", "push"),
+        _run(100, "success"),
+    ]
+    out, calls = _close(tmp_path, _run(100, "success"), runs)
+    assert out == "status 0"
+    assert calls[1].startswith(
+        "gh issue close 77 --comment Run 100, attempt 1,"
+    )
+
+
+@runs_scripts
+def test_nothing_is_closed_without_a_green_run_a_clean_report_and_an_issue(
+    tmp_path,
+):
+    runs = [_run(100, "success")]
+    # a red run's report asks nothing
+    assert _close(tmp_path, _run(100, "failure"), runs) == ("status 0", [])
+    # a list above could not be read
+    assert _close(tmp_path, _run(100, "success"), runs, status=1) == (
+        "status 1",
+        [],
+    )
+    # the open issue is another branch's
+    assert _close(tmp_path, _run(100, "success"), runs, key="nightly/dev") == (
+        "status 0",
+        [],
+    )
+    # the newest run could not be asked for: red, and not closed
+    (tmp_path / "runs.json").unlink()
+    out, calls = _close(tmp_path, _run(100, "success"), None)
+    assert out == "status 1" and len(calls) == 1
+
+
+MAC = {
+    "id": 11,
+    "conclusion": "cancelled",
+    "name": "tests / pytest (macos-26, 3.12)",
+    "steps": [],
+}
+GATE = {
+    "id": 12,
+    "conclusion": "failure",
+    "name": "tests / coverage",
+    "steps": [
+        {"name": "No data file is missing", "conclusion": "success"},
+        {"name": "Every needed job succeeded", "conclusion": "failure"},
+    ],
+}
+REAL = {
+    "id": 13,
+    "conclusion": "failure",
+    "name": "tests / pytest (ubuntu-24.04, 3.13)",
+    "steps": [{"name": "Run pytest", "conclusion": "failure"}],
+}
+DROPPED = [{"message": "The job was not acquired by Runner of type hosted"}]
+
+
+def _restart(tmp_path, jobs, now, attempt="1"):
+    """Runs rerun-dropped.yml's script; returns (its summary, the POSTs)."""
+    out, calls = _bash(
+        tmp_path,
+        _script("rerun-dropped.yml"),
+        {
+            "jobs.json": {"jobs": jobs},
+            "messages-11.json": DROPPED,
+            "ref.json": {"object": {"sha": "abc"}},
+            "run.json": {"run_attempt": now[0], "status": now[1]},
+        },
+        GITHUB_REPOSITORY="o/r",
+        GITHUB_STEP_SUMMARY="summary.txt",
+        WORKFLOW="tests",
+        RUN="5",
+        ATTEMPT=attempt,
+        EVENT="pull_request",
+        SHA="abc",
+        BRANCH="a-branch",
+        HEAD_REPO="o/r",
+        RED=_folded("rerun-dropped.yml", "RED"),
+    )
+    return out.strip(), [c for c in calls if "--method POST" in c]
+
+
+@runs_scripts
+def test_a_dropped_mac_job_restarts_the_gate_with_it(tmp_path):
+    out, posts = _restart(tmp_path, [MAC, GATE], (1, "completed"))
+    assert out == "Run 5: 1 dropped job(s) started again, as attempt 2"
+    assert posts == [
+        "gh api --method POST repos/o/r/actions/runs/5/rerun-failed-jobs"
+        " --silent"
+    ]
+    # a job that really failed, with or without a dropped one
+    for jobs in ([MAC, GATE, REAL], [REAL]):
+        out, posts = _restart(tmp_path, jobs, (1, "completed"))
+        assert "(failure) was not dropped" in out and posts == []
+
+
+@runs_scripts
+@pytest.mark.parametrize(
+    "now",
+    [
+        # 484: started again by hand meanwhile, and that attempt is done
+        # (with a real failure, which this report never looked at) ...
+        (2, "completed"),
+        # ... or still going
+        (2, "in_progress"),
+        (1, "in_progress"),
+        # an old event that comes again when the run is at its last attempt
+        (7, "completed"),
+    ],
+)
+def test_a_run_that_has_moved_on_is_not_restarted(tmp_path, now):
+    out, posts = _restart(tmp_path, [MAC, GATE], now)
+    assert out == (
+        f"Run 5, attempt 1, left alone: the run has moved on "
+        f"(attempt and status now: {now[0]} {now[1]})"
+    )
+    assert posts == []

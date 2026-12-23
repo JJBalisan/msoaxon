@@ -98,18 +98,25 @@ jobs:
             echo "$id/$attempt" >> reported.txt
           done < red.tsv
 
-          # A green run closes the issue of its workflow and branch (#440).
-          # Not when something above could not be read, and not when an
-          # attempt after it is red: reports wait in a queue, so this one may
-          # come after a later night's.
+          # A green run closes the issue of its workflow and branch (#440), if
+          # every list above could be read. Whether to close is asked now, last
+          # of all, and not from those lists: they hold seven days and are
+          # minutes old, but a run of any age can be started again, and reports
+          # wait in a queue. The newest run that a report would count (the list
+          # has each run's latest attempt) has to be complete and green.
           green=$(jq -r ".workflow_run | $GREEN" "$GITHUB_EVENT_PATH")
           if [ "$status" = 0 ] && [ -n "$green" ]; then
-            IFS=$'\t' read -r id attempt key url <<< "$green"
-            later=$(awk -F'\t' -v id="$id" -v attempt="$attempt" -v key="$key" \
-              '$4 == key && ($1 + 0 > id + 0 || ($1 == id && $2 + 0 > attempt + 0))' red.tsv)
-            if [ -n "${issue[$key]:-}" ] && [ -z "$later" ]; then
-              gh issue close "${issue[$key]}" --comment "Run $id, attempt $attempt, is green: <$url/attempts/$attempt>. Closed by the nightly report; the next red run opens a new issue." \
-                || status=1
+            IFS=$'\t' read -r key workflow branch <<< "$green"
+            if [ -n "${issue[$key]:-}" ]; then
+              newest=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$workflow/runs" \
+                -f branch="$branch" -f per_page=100 --jq "$NEWEST") || newest=unread
+              IFS=$'\t' read -r id attempt state url <<< "$newest"
+              if [ "$newest" = unread ]; then
+                status=1
+              elif [ "$state" = completed/success ]; then
+                gh issue close "${issue[$key]}" --comment "Run $id, attempt $attempt, the newest, is green: <$url/attempts/$attempt>. Closed by the nightly report; the next red run opens a new issue." \
+                  || status=1
+              fi
             fi
           fi
           exit "$status"
@@ -130,11 +137,18 @@ jobs:
             | select(.event == "schedule" or (.event == "workflow_dispatch" and .conclusion != "skipped"))
             | [.id, .run_attempt, .conclusion // "no conclusion", "\(.name | @uri)/\(.head_branch | @uri)",
             (.name | gsub("`"; "'")), (.head_branch | gsub("`"; "'")), .head_sha, .html_url] | @tsv
-          # the run of this report, if it is green: id, attempt, key as in RED,
-          # address
+          # the run of this report, if it is green: its key as in RED, its
+          # workflow's number and its branch
           GREEN: >-
             select(.status == "completed" and .conclusion == "success")
-            | [.id, .run_attempt, "\(.name | @uri)/\(.head_branch | @uri)", .html_url] | @tsv
+            | ["\(.name | @uri)/\(.head_branch | @uri)", .workflow_id, .head_branch] | @tsv
+          # The newest run of a workflow's list that a report counts, as RED
+          # does: a scheduled one, or nightly's by hand unless skipped. One
+          # that is still going has no conclusion, and nothing is closed.
+          NEWEST: >-
+            [.workflow_runs[] | select(.event == "schedule"
+            or (.event == "workflow_dispatch" and .name == "nightly" and .conclusion != "skipped"))]
+            | first | [.id, .run_attempt, "\(.status)/\(.conclusion)", .html_url] | @tsv
           # only what this workflow wrote counts: its author and its markers
           REPORTED: >-
             select(.user.login == "github-actions[bot]") | (.body // "")

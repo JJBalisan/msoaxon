@@ -80,6 +80,14 @@ jobs:
           case "$EVENT" in
             push | pull_request) [ "$newest" = "$SHA" ] || leave "$BRANCH has a newer commit" ;;
           esac
+          # The restart is of the run, not of this attempt. If the run was
+          # started again meanwhile (by hand, or by an older report of this
+          # kind), its newest attempt may have a real failure, or still be
+          # going: only the attempt looked at above is restarted, and only
+          # once it is complete. This also keeps the limit of six when an old
+          # event comes late or twice.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
+          [ "$now" = "$ATTEMPT completed" ] || leave "the run has moved on (attempt and status now: $now)"
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent
           echo "Run $RUN: $dropped dropped job(s) started again, as attempt $((ATTEMPT + 1))" \
             | tee -a "$GITHUB_STEP_SUMMARY"
