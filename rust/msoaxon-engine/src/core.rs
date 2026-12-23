@@ -1,5 +1,10 @@
 //! The right-hand side of msoaxon's 45-compartment model, in plain Rust.
 //!
+//! Origin: the MATLAB files `msoAxon.m`, `Constants.m` and `Synaptic.m` of
+//! msoaxon 1.x, built by JJ Balisanyuka-Smith and Madison Shoraka during a
+//! summer research internship supervised by Joshua H. Goldwyn, after Lehnert
+//! et al. 2014 (J Neurosci 34:5370).
+//!
 //! No pyo3 here: `lib.rs` is the thin Python binding. A Rust integrator
 //! builds a [`MultiRhs`] from [`Params`] and a [`StimSpec`], calls
 //! [`MultiRhs::eval`], asks [`tree_jac_sparsity`] for the Jacobian pattern

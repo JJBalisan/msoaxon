@@ -91,7 +91,7 @@ source packages and that wheel) to the draft release of the tag
 (`.github/release_files.py` first checks that they are whole, are the tag's and
 are what their metadata says).
 
-**On PyPI (prepared, not yet enabled).** Two jobs of `wheels.yml` upload after a
+**On PyPI (from 2.0.0rc1 on).** Two jobs of `wheels.yml` upload after a
 `v*` tag has built and released the files, by trusted publishing (no token is
 stored): `pypi-core` the crate (five wheels and its source package), then
 `pypi` msoaxon (its wheel and source package). A job `preflight` first checks
@@ -101,8 +101,8 @@ files; both uploads use exactly those files. Each upload uses a GitHub environme
 its own and waits there for the maintainer's approval; PyPI allows one pending
 publisher for each combination of repository, workflow and environment, so two
 projects need two environments. Both are skipped until the repository variable
-`PUBLISH_PYPI` is `true`, so nothing reaches PyPI before that. Once the crate
-is there, `pip install msoaxon` takes the wheel from the index and needs
+`PUBLISH_PYPI` is `true`, so a tag uploads nothing while it is unset. With the crate
+there, `pip install msoaxon` takes the wheel from the index and needs
 neither cargo nor a download by hand; `[tool.uv.sources]` stays for development only
 (it makes uv build `rust/` instead of using the index).
 
@@ -153,7 +153,7 @@ wait 15 minutes and re-run the failed jobs again.
 
 A `v*` tag releases nothing unless its commit is on `main`.
 
-**The website (prepared, not yet enabled).** `docs.yml` publishes the pages on
+**The website.** `docs.yml` publishes the pages on
 GitHub Pages, for a `v*` tag that is a release (not for a release candidate) or by
 hand on `main`, once the repository variable `PUBLISH_DOCS` is `true`. Before
 that is set, the owner creates the environment, since GitHub creates a missing

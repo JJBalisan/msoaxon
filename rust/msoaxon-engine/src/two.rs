@@ -1,5 +1,11 @@
 //! The right-hand side of msoaxon's two-compartment model, in plain Rust.
 //!
+//! Origin: the MATLAB files `TwoCpt.m` and `TwoCptODE.m` of msoaxon 1.x,
+//! which started from the code of Joshua H. Goldwyn, Michiel W. H. Remme and
+//! John Rinzel for their paper of 2019 (PLoS Comput Biol 15:e1006476),
+//! <https://github.com/jhgoldwyn/TwoCompartmentModel>, GPL-3.0, and were
+//! changed from 2019 on.
+//!
 //! A port of the numpy equations of msoaxon 1.x (`tests/reference` repeats
 //! them; `two.applied_current` is their input), in their floating-point
 //! order, operation for operation, as [`crate::core`]: bit-identical where

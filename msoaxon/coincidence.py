@@ -1575,8 +1575,10 @@ def _drive_refusal(
         ),
     ]
     valid = [*own, *(k for k in handed if k not in {*own, *sets})]
+    removed = _removed.cell_keyword(found[1])  # a 1.x call's keyword
     return TypeError(
         f"{name}() got an unexpected keyword argument {found[1]!r}. "
+        f"{'' if removed is None else removed + ' '}"
         f"{_keywords.describe(found[1], valid)}"
     )
 

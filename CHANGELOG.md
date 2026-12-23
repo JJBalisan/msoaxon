@@ -7,7 +7,7 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## 2.0.0rc1 (22 Dec 2026)
+## 2.0.0rc1 (23 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
 exact and fast mode are gone, and msoaxon needs its compiled part,
@@ -35,7 +35,7 @@ instead:
   guide.
 - The `mem=` and `model_kw=` arguments of the functions that take a cell: a
   `Multi`'s `membrane={...}` and a `Two`'s `params={...}` hold what they held
-  (#323).
+  (#323). The same for `model=`, `v0=` and `node=` there: the cell holds them.
 - `Membrane.key`, `Membrane.morph_key`, `Morphology.applied`, `multi.Applied`
   and `multi.warn_if_unknown` (#322).
 - A density array of a morphology or membrane that is not float64
@@ -114,6 +114,9 @@ is -68.12 mV instead of -66.83 mV.
 - **Searches near an unstable rest** no longer stop a silent run early. A cell
   can fire milliseconds after its voltages start to fall, and the search then
   gave a threshold 0.03% to 4% too high in the cells first found (#363).
+  Without that stop, a search of a cell with changed settings can also end on
+  another value inside its `rel_tol`: the rheobase of `Multi(node=5)` goes
+  from 3565.01 to 3564.83 pA.
 - **`somatic.rheobase_current`** of a cell that cannot fire, such as
   `Two(model_type="active-H", node=9)`, returns `inf` where native mode stopped
   with "Step size is too small" (#339).
@@ -196,7 +199,13 @@ tables; the nightly check accepts either set as a whole (#318).
   the numbers that change. The error for a removed name points to it.
 - The README's "Credits" name the people behind the 2019 MATLAB code, and
   `CITATION.cff` lists the papers and the code that the models started from
-  (#427).
+  (#427). `msoaxon-core`'s page has the same credits, both pages say how AI
+  tools were used, and both packages name their author and link to the
+  repository.
+- The README starts with `pip install msoaxon==2.0.0rc1`.
+- A 1.x keyword that the functions taking a cell lost (`mem=`, `model_kw=`,
+  `model=`, `v0=`, `node=`, `mode=`) gets an error that says what to write
+  instead.
 - A repeatable comparison with the original 2020 MATLAB code (#329):
   `scripts/compare_matlab/` and the hand-started `compare-matlab` workflow run
   the unchanged MATLAB files (taken from tag v1.14.0) and msoaxon on one machine.
@@ -385,7 +394,31 @@ tables; the nightly check accepts either set as a whole (#318).
   `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
   ceiling=math.inf)`, stops with a solver error instead of returning inf: the
   search doubles the conductance until the solver gives up, at about
-  8.8e14 nS. With a finite ceiling it returns inf. 1.14.0 does the same.
+  8.8e14 nS. With a finite ceiling it returns inf. 1.14.0 does the same
+  (#429).
+- In the 45-compartment model, a current stimulus at an `input_node` other
+  than 1 does not give the current its amplitude says, and nothing warns:
+  `msoaxon.run(Multi(), "sine", ..., amp, input_node=k)`, and the same for
+  `"ramp"` and `"ramp2"`, gives `amp` times the area of compartment k over the
+  soma's (about 422 times less at compartment 3), and a `"step"` always enters
+  the soma. This is `msoAxon.m`'s behaviour, kept on purpose
+  ([validation](docs/validation.md), "Quirks kept on purpose"); the docstrings
+  say pA. EPSGs and events are right, and no analysis function uses a current
+  away from the soma (#441).
+- `coincidence.lowest_threshold` of a plain pair with a `span` of 2.5 ms or
+  more can return a side dip of the threshold curve and not its minimum: for
+  `Two()` with `span=3.0`, 84.1 nS at 2.35 ms, where the threshold at delay 0
+  is 47.8 nS. The default `span=0.5` is right (#442).
+- `coincidence.spike_probability` with `input_node2` at a site that is not the
+  mirror image of `input_node`, and without `dt_inh` or `inh`, ignores the
+  sign of a delay: the earlier EPSG is always at `input_node`.
+  `events=synaptic.PairSource(node=..., node2=...)` keeps each EPSG at its own
+  site (#443).
+- `initiation.initiation_fractions` looks back 0.6 ms from the last node's
+  spike. On an axon that conducts more slowly (for example
+  `multi.with_axon(internode_length=150)`) it can name a later compartment
+  than the true start. `initiation.spike_sites` takes a longer `lead`
+  ([geometry](docs/geometry.md)) (#444).
 
 ## 1.14.0 (21 Dec 2026)
 
