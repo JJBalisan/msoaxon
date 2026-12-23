@@ -47,12 +47,18 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 node. LEAD suits the default axon, where the AIS leads the last node by
 0.35-0.4 ms. On an axon that conducts more slowly the true start falls before
 the window, and a later compartment is named (issue #444): give a longer
-`lead` there. initiation_fractions warns (ShortLeadWarning) when its spikes
-show this.
+`lead` there. A lead helps only so far: the window never starts earlier than
+REACH (1.5 ms) before the reference's rise through `rise`, nor than the
+midpoint to the previous spike. Where the conduction time is longer than
+that, or the spikes follow each other too closely, read the run with a
+nearer reference node. initiation_fractions warns (ShortLeadWarning) when
+its spikes show either, by a heuristic that can miss it; spike_sites does
+not warn.
 """
 
 import dataclasses
-from collections.abc import Sequence
+import math
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -62,6 +68,7 @@ from msoaxon import (
     _fast,
     _keywords,
     _removed,
+    _warn,
     models,
     multi,
     synaptic,
@@ -96,31 +103,15 @@ STAND_OUT = 1e-7
 # over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
 # the 2e-4 that STAND_OUT asks for.
 SPACING = 1e-5
-# initiation_fractions takes a spike's earliest rise as cut off by the
-# look-back window if it is this close [ms] to the window's start, and warns
-# if that holds for half the spikes or more. Measured with LEAD at gE 5e6 to
-# 1.04e8, 200 to 600 Hz and three seeds: with_axon(internode_length=150) has
-# 50-100% of its spikes this close and internode_length=200 all of them; the
+# initiation_fractions doubts a spike whose site rises this close [ms] to the
+# start of its look-back window (_at_start, _doubts). Measured at gE 5e6 to
+# 1.04e8, 200 to 600 Hz, seeds 1396 and 7, leads 0.6, 0.9, 1.5 and inf: the
 # default axon, with_dendrites(), with_axon(ais_length=24) and
-# with_axon(ais_start=4) have 0-33%, and none with a lead of 1.5.
+# with_axon(ais_start=4) never warn; with_axon(internode_length=200) always
+# warns at LEAD and internode_length=400 at every lead.
 EDGE = 0.05
 # the groups site_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
-
-
-class ShortLeadWarning(UserWarning):
-    """The look-back window may be too short to hold a spike's true start.
-
-    initiation_fractions issues this, once a call, when the earliest
-    steepest rise of half its spikes or more is within EDGE (0.05 ms) of
-    the start of the window that `lead` sets. The axon then conducts too
-    slowly for `lead`, and the site named can be a later compartment than
-    the true start. Give a `lead` that covers the conduction time from the
-    start site to the last node.
-
-    A spike whose AIS has no rise in the window does not count by itself:
-    that is also what a spike that starts at a node looks like.
-    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -178,6 +169,23 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
+def _lead(lead: float) -> float:
+    """Returns a valid lead as a float.
+
+    Raises:
+        ValueError: If lead is not a number, is nan or negative (a window
+            could then be backwards), or does not fit a float.
+    """
+    _checks.check_finite_or_inf(lead=lead)
+    _checks.check_not_negative(lead=lead)
+    try:
+        return float(lead)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(
+            f"lead must be a number that fits a float, got {lead!r}"
+        ) from None
+
+
 def spike_sites(
     t: np.ndarray,
     x: np.ndarray,
@@ -207,8 +215,12 @@ def spike_sites(
             conduction time from the start site to the reference: a rise
             before the window is not seen, and a later compartment is
             named. The default suits the default axon (0.35-0.4 ms);
-            raise it for an axon that conducts more slowly. This function
-            does not warn about it; initiation_fractions does.
+            raise it for an axon that conducts more slowly. The window
+            still starts no earlier than 1.5 ms (REACH) before the
+            reference's rise through `rise`, and no earlier than the
+            midpoint to the previous spike: where that is too short, give
+            a nearer `reference`. This function does not warn about
+            either; initiation_fractions does.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
@@ -216,7 +228,8 @@ def spike_sites(
     Raises:
         ValueError: If no compartment has a label in `labels`, or
             `reference` is out of range or not a whole number, rise is
-            nan, lead is nan or negative, t is empty or falls anywhere, or
+            nan, lead is nan, negative or too large for a float, t is
+            empty or falls anywhere, or
             x is not one row per time with a column for each compartment
             of morph. Also
             if a voltage that a slope is read from is not finite. The rest
@@ -227,8 +240,8 @@ def spike_sites(
     morph = morph or multi.LUMPED
     n = morph.n
     _checks.check_run(t, x, n)
-    _checks.check_finite_or_inf(rise=rise, lead=lead)
-    _checks.check_not_negative(lead=lead)  # else a window may be backwards
+    _checks.check_finite_or_inf(rise=rise)
+    lead = _lead(lead)
     if reference is not None:
         reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)
@@ -247,12 +260,22 @@ def spike_sites(
         ref,
         soma[0] if soma else None,
         float(rise),
-        float(lead),
+        lead,
     )
     return [
         Spike(c + 1, time, row)
         for c, time, row in zip(sites, times, every, strict=True)
     ]
+
+
+def _groups(morph: multi.Morphology) -> Callable[[int], str]:
+    """Returns the function from a 1-indexed compartment to its group."""
+    ais = set(_sites(morph, ("AIS",)) + 1)
+    nodes = _sites(morph, ("node",)) + 1
+    # a morphology may have one compartment of that label, or none
+    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
+    where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
+    return lambda compartment: where.get(compartment, "other")
 
 
 def site_fractions(
@@ -272,14 +295,10 @@ def site_fractions(
     """
     _checks.check_environment()
     morph = morph or multi.LUMPED
-    ais = set(_sites(morph, ("AIS",)) + 1)
-    nodes = _sites(morph, ("node",)) + 1
-    # a morphology may have one compartment of that label, or none
-    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
-    where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
+    group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
     for s in spikes:
-        counts[where.get(s.compartment, "other")] += 1
+        counts[group(s.compartment)] += 1
     total = len(spikes)
     share = {g: c / total if total else float("nan") for g, c in counts.items()}
     return Fractions(
@@ -291,39 +310,153 @@ def site_fractions(
     )
 
 
-def _cut_off(
-    spikes: Sequence[Spike], morph: multi.Morphology, lead: float
-) -> int:
-    """Counts the spikes whose start the look-back window may have cut off.
+def _window_starts(
+    t: np.ndarray,
+    x: np.ndarray,
+    morph: multi.Morphology,
+    spikes: Sequence[Spike],
+    lead: float,
+) -> list[tuple[int, float, bool]]:
+    """Finds where each spike's look-back window starts, as spike_sites did.
 
-    A spike counts if its site's rise is within EDGE of the window's
-    start. The start is taken as `lead` before the last node's rise. A
-    window that the neighbouring spike or REACH cuts shorter starts later,
-    which this does not see.
+    The window starts `lead` before the last node's steepest rise, but no
+    earlier than REACH before that node's rise through RISE, and no earlier
+    than the midpoint to the previous spike. The detector does not return
+    this, so it is worked out again here, with the last node's time in the
+    spike's own row as its steepest rise.
 
     Args:
-        spikes: spike_sites' result, on the default labels and reference.
+        t: The run's times [ms].
+        x: The run's state.
         morph: The morphology the run used.
+        spikes: spike_sites' result on the default labels and reference.
         lead: The lead spike_sites was given [ms].
 
     Returns:
-        The number of such spikes.
+        Per spike (the number of its rise at the last node, counted along
+        the run; the start of its window [ms]; whether `lead` sets that
+        start, and not REACH or the previous spike). A spike without a
+        time at the last node gets a start of nan.
     """
     ref = _sites(morph, SITE_LABELS)[-1]
-    return sum(bool(s.time - (s.times[ref] - lead) <= EDGE) for s in spikes)
+    t, v = np.asarray(t, np.float64), np.asarray(x, np.float64)[:, ref]
+    new = np.r_[True, np.diff(t) > 0]  # the solver repeats some times
+    t, v = t[new], v[new]
+    at = _crossings(t, v, v[0] + RISE)
+    edges = np.r_[t[0], (at[:-1] + at[1:]) / 2, t[-1]]
+    out = []
+    for s in spikes:
+        rise = s.times[ref]
+        if np.isnan(rise) or len(at) == 0:
+            out.append((-1, math.nan, False))
+            continue
+        k = int(np.clip(np.searchsorted(edges, rise) - 1, 0, len(at) - 1))
+        widest = max(edges[k], at[k] - REACH)
+        out.append((k, max(widest, rise - lead), rise - lead > widest))
+    return out
+
+
+def _at_start(s: Spike, start: float, morph: multi.Morphology) -> bool:
+    """Returns whether a spike's site rises at the very start of its window.
+
+    That is within EDGE of the start. For a site at a node also within
+    the time the rise takes from there to the next node: at that pace the
+    compartment before the site would have risen before the window.
+    """
+    margin = s.time - start
+    if morph.labels[s.compartment - 1] == "node":
+        eligible = _sites(morph, SITE_LABELS)
+        after = eligible[eligible > s.compartment - 1]
+        if len(after):
+            hop = s.times[after[0]] - s.time
+            if hop > 0:  # not for nan
+                return bool(margin <= max(EDGE, hop))
+    return bool(margin <= EDGE)
+
+
+def _doubts(
+    t: np.ndarray,
+    x: np.ndarray,
+    morph: multi.Morphology,
+    spikes: Sequence[Spike],
+    lead: float,
+) -> tuple[int, int]:
+    """Counts the spikes whose start the look-back window may have cut off.
+
+    Only a spike whose site rises at the very start of its window
+    (_at_start) is looked at. It is read again with the widest window
+    there is (lead = inf: back to REACH or the previous spike):
+
+    - If its site is at the very start of that window too, no lead can
+      show where it starts. It counts as cut.
+    - Else, if the widest window names a site of another group (GROUPS),
+      it counts as short: a longer lead changes the result.
+    - Else it is not counted: the window was tight, but enough.
+
+    Args:
+        t: The run's times [ms].
+        x: The run's state.
+        morph: The morphology the run used.
+        spikes: spike_sites' result on the default labels and reference.
+        lead: The lead spike_sites was given [ms].
+
+    Returns:
+        (short, cut): the numbers of such spikes.
+    """
+    starts = _window_starts(t, x, morph, spikes, lead)
+    tight = [
+        (s, k)
+        for s, (k, start, _) in zip(spikes, starts, strict=True)
+        if k >= 0 and _at_start(s, start, morph)
+    ]
+    if not tight:
+        return 0, 0
+    wide = spike_sites(t, x, morph, lead=math.inf)
+    widest = {
+        k: (w, start)
+        for w, (k, start, _) in zip(
+            wide, _window_starts(t, x, morph, wide, math.inf), strict=True
+        )
+    }
+    group = _groups(morph)
+    short = cut = 0
+    for s, k in tight:
+        if k not in widest:
+            continue
+        w, start = widest[k]
+        if _at_start(w, start, morph):
+            cut += group(w.compartment) != "AIS"
+        elif group(w.compartment) != group(s.compartment):
+            short += 1
+    return short, cut
 
 
 def _short_lead(lead: float) -> str:
     """Returns ShortLeadWarning's text for a look-back of `lead` [ms]."""
     return (
         f"initiation_fractions: the look-back of lead={lead:g} ms may be "
-        "too short for this axon, so the start sites may be wrong. In "
-        "half the spikes or more the earliest rise is at the very start "
-        "of the window. lead must cover the conduction time from the "
-        "start site to the last node: pass a longer lead (to "
-        'silence this: warnings.simplefilter("ignore", '
-        "category=msoaxon.ShortLeadWarning))."
+        "too short for this axon, so some start sites may be wrong. A "
+        "spike's earliest rise is at the very start of its window, and a "
+        "longer look-back names another site. lead must cover the "
+        "conduction time from the start site to the last node: pass a "
+        f"longer lead{_SILENCE}"
     )
+
+
+_SILENCE = (
+    ' (to silence this: warnings.simplefilter("ignore", '
+    "category=msoaxon.ShortLeadWarning))."
+)
+# ShortLeadWarning's other text: no lead can help
+_CUT_WINDOW = (
+    "initiation_fractions: the look-back window cannot hold the start of "
+    "some spikes, so their start sites may be wrong, and a longer lead "
+    f"does not help. The window starts no earlier than {REACH:g} ms before "
+    "the last node's spike, nor than halfway to the previous spike, and a "
+    "node rises at its very start. Read the run with "
+    "initiation.spike_sites and a nearer reference node, or lower the "
+    f"input rate{_SILENCE}"
+)
 
 
 @_keywords.checked
@@ -347,10 +480,21 @@ def initiation_fractions(
     last node. `lead` must cover the conduction time from the start site
     to that node. On an axon that conducts more slowly than the default
     one, for example multi.with_axon(internode_length=150), the default is
-    too short and a later compartment is named. The function then issues
-    ShortLeadWarning: give a longer `lead`, such as 1.5. Much beyond the
-    conduction time, an EPSP's own peak in the AIS can pass for the
-    upstroke, so do not raise it further than needed.
+    too short and a later compartment is named: give a longer `lead`, such
+    as 1.5. Much beyond the conduction time, an EPSP's own peak in the AIS
+    can pass for the upstroke, so do not raise it further than needed.
+
+    A longer `lead` helps only so far. The window never starts earlier
+    than 1.5 ms (REACH) before the last node's spike, nor than halfway to
+    the previous spike. If the conduction time is longer than that
+    (internodes of 400 um), or the spikes come too closely (600 Hz input
+    on internodes of 200 um), no `lead` shows the start: make the run with
+    msoaxon.run and read it with spike_sites and a nearer `reference`.
+
+    The function issues ShortLeadWarning when its spikes show one or the
+    other, each with its own text. That is a heuristic (see the class): it
+    can miss a window that is too short, and a quiet run is not proven
+    right.
 
     Args:
         cell: The model. cell.node is only range-checked: mso_axon reads
@@ -370,8 +514,8 @@ def initiation_fractions(
 
     Raises:
         TypeError: If cell is not a Multi.
-        ValueError: If cell.node is out of range, or lead is nan or
-            negative.
+        ValueError: If cell.node is out of range, or lead is nan,
+            negative or too large for a float.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -381,8 +525,7 @@ def initiation_fractions(
     _checks.refuse_mode(kw)
     if model != "multi":
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
-    _checks.check_finite_or_inf(lead=lead)  # before the run, as spike_sites
-    _checks.check_not_negative(lead=lead)
+    lead = _lead(lead)  # before the run
     kw = dict(kw)
     morph = kw.pop("morph", None)
     model_type = kw.pop("model_type")
@@ -406,8 +549,11 @@ def initiation_fractions(
         **kw,
     )
     spikes = spike_sites(t, x, morph, lead=lead)
-    if spikes and 2 * _cut_off(spikes, morph, lead) >= len(spikes):
-        _common.warn_deferred(_short_lead(lead), ShortLeadWarning)
+    short, cut = _doubts(t, x, morph, spikes, lead)
+    if short:
+        _common.warn_deferred(_short_lead(lead), _warn.ShortLeadWarning)
+    if cut:
+        _common.warn_deferred(_CUT_WINDOW, _warn.ShortLeadWarning)
     return site_fractions(spikes, morph)
 
 

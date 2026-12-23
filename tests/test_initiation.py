@@ -5,6 +5,7 @@ Most tests run on synthetic traces whose answer is known; two run the model
 """
 
 import dataclasses
+import decimal
 import math
 import platform
 import sys
@@ -17,7 +18,7 @@ from reference.sites import spike_sites, spikes
 from scipy import special
 
 import msoaxon
-from msoaxon import Multi, initiation, multi, synaptic
+from msoaxon import Multi, _parallel, initiation, multi, synaptic
 
 LABELS = multi.LUMPED.labels
 NODES = [i + 1 for i, name in enumerate(LABELS) if name == "node"]
@@ -439,6 +440,7 @@ SLOW = {
     150: (0.32, 0.68, 0.0, 0.0),
     200: (0.0, 0.0, 0.0, 1.0),
 }
+SHORT, CUT = "pass a longer lead", "a longer lead does not help"
 
 
 def fractions(morph=None, **kw):
@@ -451,6 +453,13 @@ def fractions(morph=None, **kw):
     return f, caught
 
 
+def kinds(caught):
+    """Which of the warning's two texts were issued, in order."""
+    return [
+        next(k for k in (SHORT, CUT) if k in str(w.message)) for w in caught
+    ]
+
+
 @pytest.mark.parametrize("internode", [150, 200])
 def test_a_slow_axon_warns_that_the_lead_is_too_short(internode):
     # 444: the true start is before the 0.6 ms window, so a later
@@ -461,6 +470,7 @@ def test_a_slow_axon_warns_that_the_lead_is_too_short(internode):
     (one,) = caught  # once a call, not once a spike
     text = str(one.message)
     assert "lead=0.6 ms" in text and "conduction time" in text
+    assert kinds(caught) == [SHORT]
     assert "msoaxon.ShortLeadWarning" in text
     assert one.filename == __file__
     long, caught = fractions(morph, lead=1.5)
@@ -494,19 +504,74 @@ def test_the_default_lead_is_spike_sites_and_changes_nothing():
     assert fractions(lead=0.3, **kw)[0] == short
 
 
+def sustained(morph=None, **kw):
+    """initiation_fractions' run, and its spikes at the default lead."""
+    given = {"t_end": 100.0, "freq": 350.0, "gE": 1.3e7, "random_in": 1396}
+    syn = synaptic.SynParams(**{**given, **kw})
+    cell = Multi() if morph is None else Multi(morph=morph)
+    t, x = msoaxon.run(cell, "Synaptic", 5.0, 100.0, 0.0, 100.0, syn=syn)
+    morph = morph or multi.LUMPED
+    return t, x, morph, initiation.spike_sites(t, x, morph)
+
+
+@pytest.mark.parametrize(
+    ("kw", "without_ais"),
+    [({"gE": 5e6, "random_in": 7}, 3), ({"random_in": 7}, 1)],
+    ids=["three", "one"],
+)
+def test_a_start_at_a_node_without_an_ais_rise_does_not_warn(kw, without_ais):
+    # the issue asked for a warning here; a start at a node looks like this
+    t, x, morph, spikes = sustained(**kw)
+    ais = np.array(AIS) - 1
+    bare = [s for s in spikes if np.isnan(s.times[ais]).all()]
+    assert len(bare) == without_ais
+    assert all(s.compartment in NODES for s in bare)
+    assert initiation._doubts(t, x, morph, spikes, 0.6) == (0, 0)
+    call = {"g_e": kw.get("gE", 1.3e7), "random_in": 7}
+    f, caught = fractions(**call)
+    assert f.n_spikes == len(spikes) and not caught
+
+
 @pytest.mark.parametrize(
     "kw",
     [
-        {"g_e": 5e6, "random_in": 7},  # 3 of 10 spikes start at a node
-        {"random_in": 7},  # 1 of 28 does, with no rise in the AIS
         {"g_e": 5e6},  # 1 of 3 spikes has its AIS rise at the window's start
         {"g_e": 1.04e8, "freq": 600.0},  # 41 spikes, the closest at 0.07 ms
     ],
-    ids=["nodes", "one node", "one edge", "fast"],
+    ids=["one edge", "fast"],
 )
-def test_starts_at_a_node_and_single_spikes_do_not_warn(kw):
+def test_a_tight_window_that_is_enough_does_not_warn(kw):
     f, caught = fractions(**kw)
     assert f.n_spikes >= 3 and not caught
+
+
+def test_the_sparse_example_of_the_migration_page_does_not_warn():
+    # docs/migration-2.0.md: one of its two spikes is 0.02 ms from the
+    # window's start, and both are AIS starts with any longer lead
+    cell = Multi(tol=1e-4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        f = initiation.initiation_fractions(cell, g_e=5e6, t_end=40)
+        again = initiation.initiation_fractions(
+            cell, g_e=5e6, t_end=40, lead=0.7
+        )
+    assert (f.n_spikes, f.ais) == (2, 1.0) and again == f
+
+
+def test_many_rises_at_the_edge_with_the_same_sites_do_not_warn():
+    # internodes of 140 um: most rises are within 0.05 ms of the window's
+    # start, and every spike is an AIS start at lead 0.8 and 1.5 too
+    morph = multi.with_axon(internode_length=140)
+    t, x, _, spikes = sustained(morph)
+    starts = initiation._window_starts(t, x, morph, spikes, 0.6)
+    near = [
+        initiation._at_start(s, start, morph)
+        for s, (_, start, _) in zip(spikes, starts, strict=True)
+    ]
+    assert sum(near) > len(spikes) / 2
+    for lead in (0.6, 0.8, 1.5):
+        f, caught = fractions(morph, lead=lead)
+        assert (f.n_spikes, f.ais) == (25, 1.0) and not caught
 
 
 @pytest.mark.parametrize(
@@ -517,37 +582,247 @@ def test_starts_at_a_node_and_single_spikes_do_not_warn(kw):
 def test_the_slowest_axon_warns_on_other_inputs_too(kw):
     # the site named there is a node in mid-axon, 0.03 ms into the window
     f, caught = fractions(multi.with_axon(internode_length=200), **kw)
-    assert f.n_spikes >= 10 and f.ais == 0.0 and len(caught) == 1
+    assert f.n_spikes >= 10 and f.ais == 0.0 and kinds(caught) == [SHORT]
     f, caught = fractions(multi.with_axon(internode_length=200), lead=1.5, **kw)
     assert f.ais >= 0.95 and not caught
 
 
-@pytest.mark.parametrize("lead", [-0.1, float("nan")])
+def test_spikes_too_close_for_any_lead_warn_of_the_cut_window():
+    """The review's case: a longer lead silenced the warning, wrongly.
+
+    Internodes of 200 um at 600 Hz: the midpoint to the previous spike
+    cuts the window before the start, whatever the lead. A nearer
+    reference node shows every spike starting in the AIS.
+    """
+    morph = multi.with_axon(internode_length=200)
+    kw = {"freq": 600.0, "g_e": 1.04e8}
+    f, caught = fractions(morph, lead=1.5, **kw)
+    assert (f.n_spikes, round(f.ais * f.n_spikes)) == (41, 7)
+    assert kinds(caught) == [CUT]
+    text = str(caught[0].message)
+    assert "nearer reference" in text and "input rate" in text
+    assert "1.5 ms" in text and caught[0].filename == __file__
+    # at the default lead both hold: some spikes a longer lead would move
+    assert kinds(fractions(morph, **kw)[1]) == [SHORT, CUT]
+    t, x, _, _ = sustained(morph, freq=600.0, gE=1.04e8)
+    near = initiation.spike_sites(t, x, morph, reference=17, lead=1.5)
+    assert len(near) == 41
+    assert initiation.site_fractions(near, morph).ais == 1.0
+
+
+@pytest.mark.parametrize("lead", [0.6, 0.9, 1.5, 2.0, math.inf])
+def test_an_axon_slower_than_the_reach_warns_at_every_lead(lead):
+    # internodes of 400 um: the start is more than REACH before the last
+    # node's spike, so every lead names a node in mid-axon
+    morph = multi.with_axon(internode_length=400)
+    f, caught = fractions(morph, lead=lead)
+    assert (f.n_spikes, f.other) == (25, 1.0)
+    assert kinds(caught) == [CUT]
+
+
+def test_a_nearer_reference_finds_the_starts_of_the_slowest_axon():
+    morph = multi.with_axon(internode_length=400)
+    t, x, _, far = sustained(morph)
+    assert initiation.site_fractions(far, morph).other == 1.0
+    # with a lead for the conduction time to that node, not much longer
+    near = initiation.spike_sites(t, x, morph, reference=NODES[5], lead=1.0)
+    assert len(near) == len(far) == 25
+    assert initiation.site_fractions(near, morph).ais == 1.0
+
+
+@pytest.mark.parametrize(
+    ("counts", "texts"),
+    [
+        ((0, 0), []),
+        ((1, 0), [SHORT]),
+        ((0, 1), [CUT]),
+        ((3, 2), [SHORT, CUT]),
+    ],
+)
+def test_one_doubted_spike_is_enough_and_none_is_quiet(
+    counts, texts, monkeypatch
+):
+    monkeypatch.setattr(initiation, "_doubts", lambda *_: counts)
+    f, caught = fractions(t_end=20.0, g_e=1.04e8)
+    assert f.n_spikes >= 1 and kinds(caught) == texts
+
+
+def spike(site, **at):
+    """A Spike at `site` with the given times ("c5": compartment 5)."""
+    times = np.full(multi.LUMPED.n, np.nan)
+    for c, when in at.items():
+        times[int(c[1:]) - 1] = when
+    return initiation.Spike(site, times[site - 1], times)
+
+
+def test_the_very_start_of_a_window_ends_at_the_edge_exactly():
+    edge, at = initiation.EDGE, initiation._at_start
+    assert edge == 0.05
+    a, b = AIS
+    # the rise at 0.05 ms, the window from 0: the difference is the edge
+    one = spike(b, **{f"c{a}": 0.25, f"c{b}": edge, f"c{NODES[0]}": 0.5})
+    assert one.time - 0.0 == edge
+    assert at(one, 0.0, multi.LUMPED)
+    assert not at(one, -1e-9, multi.LUMPED)
+    assert not at(one, -0.2, multi.LUMPED)  # an AIS site: the edge alone
+    assert not at(one, math.nan, multi.LUMPED)
+
+
+def test_a_node_is_at_the_start_within_its_delay_to_the_next_node():
+    at = initiation._at_start
+    n1, n2, n3 = NODES[:3]
+    slow = spike(n1, **{f"c{n1}": 4.0, f"c{n2}": 4.25, f"c{n3}": 4.5})
+    assert at(slow, 3.75, multi.LUMPED)  # 0.25 in, and 0.25 to the next
+    assert not at(slow, np.nextafter(3.75, -np.inf), multi.LUMPED)
+    quick = spike(n1, **{f"c{n1}": 4.0, f"c{n2}": 4.01})
+    assert at(quick, 3.95, multi.LUMPED)  # never less than the edge
+    assert not at(quick, 3.9, multi.LUMPED)
+    alone = spike(n1, **{f"c{n1}": 4.0})  # the next node has no rise
+    assert at(alone, 3.95, multi.LUMPED) and not at(alone, 3.9, multi.LUMPED)
+    back = spike(n2, **{f"c{n2}": 4.0, f"c{n3}": 3.5})  # it rose before
+    assert at(back, 3.95, multi.LUMPED) and not at(back, 3.9, multi.LUMPED)
+    last = spike(NODES[-1], **{f"c{NODES[-1]}": 4.0})
+    assert at(last, 3.95, multi.LUMPED) and not at(last, 3.9, multi.LUMPED)
+
+
+def slow_pair(gap=1.0):
+    """Two spikes of a slow axon: the AIS, then a node every 0.04 ms.
+
+    The last node rises 0.85 ms after the AIS, the second spike `gap`
+    after the first.
+    """
+    onsets = [
+        {
+            **dict.fromkeys(AIS, t0),
+            **{c: t0 + 0.05 + 0.04 * k for k, c in enumerate(NODES)},
+        }
+        for t0 in (5.0, 5.0 + gap)
+    ]
+    return synthetic(onsets)
+
+
+def test_the_windows_starts_are_the_detectors():
+    t, x = slow_pair()
+    spikes = initiation.spike_sites(t, x, lead=0.59)
+    (k1, s1, by1), (k2, s2, by2) = initiation._window_starts(
+        t, x, multi.LUMPED, spikes, 0.59
+    )
+    assert (k1, k2) == (0, 1)
+    # the lead sets the first: 0.59 ms before the last node's rise at 5.85
+    assert by1 and s1 == pytest.approx(5.26, abs=2e-3)
+    # the midpoint of the two rises through +60 mV sets the second
+    assert not by2 and s2 == pytest.approx(6.358, abs=2e-3)
+    wide = initiation._window_starts(t, x, multi.LUMPED, spikes, math.inf)
+    assert [by for _, _, by in wide] == [False, False]
+    assert wide[0][1] == pytest.approx(5.858 - initiation.REACH, abs=2e-3)
+    assert wide[1][1] == s2
+    # the detector's own windows: the first node to rise inside each
+    assert [s.compartment for s in spikes] == [NODES[6], NODES[8]]
+    assert s1 < spikes[0].time == pytest.approx(5.29, abs=2e-3)
+    assert s2 < spikes[1].time == pytest.approx(6.37, abs=2e-3)
+
+
+def test_short_and_cut_are_told_apart_on_known_traces():
+    t, x = slow_pair()
+    doubts = initiation._doubts
+    # 0.59 ms: the first spike's site is a node 0.03 ms into its window,
+    # and the widest window finds the AIS: short. The second spike's
+    # window starts at the midpoint, after its AIS rose: cut
+    spikes = initiation.spike_sites(t, x, lead=0.59)
+    assert doubts(t, x, multi.LUMPED, spikes, 0.59) == (1, 1)
+    # a lead that covers the 0.85 ms: only the cut one is left
+    for lead in (1.0, math.inf):
+        spikes = initiation.spike_sites(t, x, lead=lead)
+        assert [s.compartment for s in spikes][0] in AIS
+        assert doubts(t, x, multi.LUMPED, spikes, lead) == (0, 1)
+    # far enough apart, the second window holds its AIS too
+    t, x = slow_pair(gap=4.0)
+    spikes = initiation.spike_sites(t, x, lead=1.0)
+    assert [s.compartment in AIS for s in spikes] == [True, True]
+    assert doubts(t, x, multi.LUMPED, spikes, 1.0) == (0, 0)
+    assert doubts(t, x, multi.LUMPED, [], 1.0) == (0, 0)
+
+
+def test_a_tight_window_with_the_same_site_is_not_doubted():
+    # the AIS leads the last node by 0.42 ms: at lead 0.43 it is 0.01 ms
+    # into the window, and no wider window names another group
+    t, x = synthetic([chain(AIS[1], 8.0)])
+    spikes = initiation.spike_sites(t, x, lead=0.43)
+    ((_, start, by_lead),) = initiation._window_starts(
+        t, x, multi.LUMPED, spikes, 0.43
+    )
+    assert by_lead and spikes[0].compartment == AIS[1]
+    assert initiation._at_start(spikes[0], start, multi.LUMPED)
+    assert initiation._doubts(t, x, multi.LUMPED, spikes, 0.43) == (0, 0)
+
+
+def _fractions_task(internode):
+    morph = multi.with_axon(internode_length=internode)
+    return initiation.initiation_fractions(Multi(morph=morph), t_end=40.0).ais
+
+
+def test_the_warning_is_exported_and_reaches_pool_workers():
+    assert "ShortLeadWarning" in msoaxon.__all__
+    assert msoaxon.ShortLeadWarning in _parallel._OURS
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_as_an_error_it_fails_its_own_row_of_a_batch_only(workers):
+    """It was not in the pool's list: with two workers the batch raised."""
+    cells = [Multi(), Multi(morph=multi.with_axon(internode_length=150))]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.ShortLeadWarning)
+        good, bad = msoaxon.batch(
+            initiation.initiation_fractions, cells, workers=workers, t_end=40.0
+        )
+    assert good["error"] is None and good["value"].n_spikes >= 5
+    assert "ShortLeadWarning" in bad["error"] and SHORT in bad["error"]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_from_a_pool_it_is_issued_once_in_the_parent(workers):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        got = _parallel.map_tasks(
+            _fractions_task, [150, 150, 100], workers=workers
+        )
+    assert len(got) == 3
+    ours = [w for w in caught if w.category is msoaxon.ShortLeadWarning]
+    assert kinds(ours) == [SHORT] and ours[0].filename == __file__
+
+
+@pytest.mark.parametrize("lead", [-0.1, float("nan"), 10**400, "0.6", None])
 def test_a_bad_lead_is_refused_before_the_run(lead, monkeypatch):
     monkeypatch.setattr(multi, "mso_axon", None)  # a run would fail on it
     with pytest.raises(ValueError, match="lead"):
         initiation.initiation_fractions(Multi(), lead=lead)
+    t, x = synthetic([chain(AIS[1], 8.0)])
+    with pytest.raises(ValueError, match="lead"):
+        initiation.spike_sites(t, x, lead=lead)
 
 
-def test_what_counts_as_cut_off_by_the_window():
-    # the site's rise within EDGE of the window's start, which is lead
-    # before the last node's rise
-    def spike(site, **at):
-        times = np.full(multi.LUMPED.n, np.nan)
-        times[NODES[-1] - 1] = 10.0
-        for c, when in at.items():
-            times[int(c[1:]) - 1] = when
-        return initiation.Spike(site, times[site - 1], times)
+@pytest.mark.parametrize(
+    "lead", [decimal.Decimal("0.6"), np.float32(0.6), np.array(0.6), 10**30]
+)
+def test_a_lead_of_another_number_type_is_its_float(lead):
+    kw = {"t_end": 20.0, "g_e": 1.04e8}
+    want = initiation.initiation_fractions(Multi(), lead=float(lead), **kw)
+    assert want.n_spikes >= 1
+    assert initiation.initiation_fractions(Multi(), lead=lead, **kw) == want
 
-    a, b = AIS
-    count = initiation._cut_off
-    inside = spike(b, **{f"c{a}": 9.62, f"c{b}": 9.6})
-    assert count([inside], multi.LUMPED, 0.6) == 0
-    assert count([inside], multi.LUMPED, 0.42) == 1  # 0.02 from the start
-    assert count([inside], multi.LUMPED, 0.46) == 0  # 0.06
-    # a start at a node, the AIS without a rise: not the window's doing
-    no_ais = spike(NODES[0], **{f"c{NODES[0]}": 9.65})
-    assert count([no_ais, inside, no_ais], multi.LUMPED, 0.6) == 0
-    assert count([no_ais, inside, no_ais], multi.LUMPED, 0.42) == 1
-    assert count([], multi.LUMPED, 0.6) == 0
-    assert count([inside], multi.LUMPED, math.inf) == 0
+
+def test_an_ais_start_at_a_cut_windows_edge_is_not_doubted():
+    # 150 um at 600 Hz: four AIS starts are at the midpoint to the spike
+    # before. Nothing earlier could be named, so they do not warn
+    morph = multi.with_axon(internode_length=150)
+    t, x, _, _ = sustained(morph, freq=600.0, gE=1.04e8)
+    spikes = initiation.spike_sites(t, x, morph, lead=1.5)
+    starts = initiation._window_starts(t, x, morph, spikes, 1.5)
+    at_cut = [
+        s.compartment
+        for s, (_, start, by_lead) in zip(spikes, starts, strict=True)
+        if not by_lead and initiation._at_start(s, start, morph)
+    ]
+    assert len(at_cut) == 4 and set(at_cut) <= set(AIS)
+    f, caught = fractions(morph, freq=600.0, g_e=1.04e8, lead=1.5)
+    assert (f.n_spikes, f.ais) == (41, 1.0) and not caught

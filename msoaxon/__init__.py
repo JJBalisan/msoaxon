@@ -34,7 +34,8 @@ from msoaxon._common import (
 from msoaxon._dispatch import run
 from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._version import __version__
-from msoaxon.initiation import Fractions, ShortLeadWarning, Spike
+from msoaxon._warn import ShortLeadWarning
+from msoaxon.initiation import Fractions, Spike
 from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
 from msoaxon.synaptic import Event, SynParams

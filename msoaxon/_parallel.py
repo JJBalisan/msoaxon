@@ -15,7 +15,7 @@ from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-from msoaxon import _checks, _common, _watch
+from msoaxon import _checks, _common, _warn, _watch
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -24,6 +24,7 @@ _OURS = (
     _common.ShortInputWarning,
     _common.NotAtRestWarning,
     _common.StimulusWarning,
+    _warn.ShortLeadWarning,
 )
 
 # every module whose functions run in pool workers

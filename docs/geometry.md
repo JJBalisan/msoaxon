@@ -36,8 +36,18 @@ start site to the reference node: raise it with the conduction time, as the
 sweeps below do. `initiation.spike_sites` and `initiation.initiation_fractions`
 both take `lead`. With too short a `lead` a later compartment is named:
 `with_axon(internode_length=150)` gives 32% of the spikes to the AIS at the
-default 0.6 ms and all of them at 1.5 ms. `initiation_fractions` then issues
-`msoaxon.ShortLeadWarning`; `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
+default 0.6 ms and all of them at 1.5 ms. A longer `lead` helps only so far:
+the window never starts earlier than 1.5 ms before the reference's spike, nor
+than halfway to the previous spike. With 400 µm internodes every `lead` names
+a node in mid-axon, and with 200 µm internodes at 600 Hz and 104 nS a `lead`
+of 1.5 ms finds 7 of 41 starts in the AIS. There, make the run with
+`msoaxon.run` and read it with `spike_sites` and a nearer `reference` node,
+with a `lead` for the conduction time to that node and not much more: both
+cases then have every start in the AIS. `initiation_fractions` issues
+`msoaxon.ShortLeadWarning` for either case, with a text for each. It is a
+heuristic that looks for spikes whose earliest rise is at the very start of
+their window: it can miss a window that is too short, so a quiet run is not
+proven right. `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
 ### Sweeps of the axon geometry (#81)
 
