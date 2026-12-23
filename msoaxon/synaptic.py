@@ -268,7 +268,8 @@ class Fixed:
             ValueError: If amp is not finite.
         """
         _checks.finite(amp=amp)
-        events = self.events
+        own = _checks.taken(self)  # a Fixed of a derived class: read once
+        events = own.events
         if not (type(events) is tuple or type(events) is list):
             # a deque, a named tuple: read once, and its events checked as
             # those of a tuple are (one may have been changed since)
@@ -331,19 +332,20 @@ class PairSource:
             TypeError: For a number that is used and is not plain.
         """
         _checks.finite(delay=delay, amp=amp)
+        own = _checks.taken(self)  # of a derived class: read once
         # every field that is read here, by name: one may have been
         # changed since the source was made
         # and each is read once: what is computed with below is what was
         # checked here (a property of a derived class may say another
         # value at each reading)
         start, node, node2, tau, pre = _checks.fields_read(
-            self,
+            own,
             ("start", "node", "node2", "tau", "pre"),
             "PairSource",
             "PairSource",
             PairSource,
         )
-        inh = self.inh
+        inh = own.inh
         tau = _pair("tau", tau)
         out = [Event(start + dt, node, g, tau) for dt, g in pre]
         if inh is not None:
@@ -693,6 +695,9 @@ def check_events(
     """
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
+    # the one reading of events that are not Events themselves (of a class
+    # derived from Event, or only like one): what is checked below is that
+    events = _own_events(events, "events", "check_events")
     for i, e in enumerate(events):
         if type(e.tau) is not tuple:  # the pair itself, before it is read
             _checks.only_plain(f"events[{i}].tau", e.tau, "check_events")
@@ -1178,6 +1183,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         ValueError: If t_end, freq or gE is not a number, t_end is not finite
             and >= 0, or random_in not a whole number >= 0.
     """
+    syn = _read_syn(syn)  # the one reading of a syn of another class
     _checks.held("syn", syn, "synaptic")  # a field may have been set since
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)

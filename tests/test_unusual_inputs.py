@@ -63,6 +63,30 @@ class RunReachedError(Exception):
 
 
 @pytest.fixture
+def own_registry():
+    """Puts back what numeric_arguments keeps of every function it reads.
+
+    A test that reads a function of its own would otherwise change what
+    the next test's **kw is checked for: `lambda cell, amp: amp` says that
+    amp is no number, and a scan then hands a bad amp on unchecked (the
+    checks of 7af797b6 failed so on three machines, by the tests' order).
+    """
+    kept = [
+        _checks.FORWARDED,
+        _checks.HANDED_ON,
+        _checks._NOT_HANDED_ON,
+        _checks._HANDED_WHOLE,
+        _checks._HANDED_SINGLE,
+        _checks._HANDED_MANY,
+    ]
+    before = [type(k)(k) for k in kept]
+    yield
+    for k, was in zip(kept, before, strict=True):
+        k.clear()
+        k.update(was)
+
+
+@pytest.fixture
 def no_run(monkeypatch):
     """Ends a call at its first run, after every check of its arguments."""
 
@@ -1099,6 +1123,7 @@ def test_a_two_needs_a_number_for_max_step(no_run):
 # --- which annotations are read ----------------------------------------------
 
 
+@pytest.mark.usefixtures("own_registry")
 def test_the_annotation_forms_that_are_read():
     def fn(  # noqa: PLR0913
         a: "float",
@@ -1149,6 +1174,7 @@ class Labelled(typing.NamedTuple):
     value: float
 
 
+@pytest.mark.usefixtures("own_registry")
 def test_a_named_tuple_of_numbers_is_read_as_numbers():
     def fn(
         gate: constants.TwoGateH | None = None,
@@ -1162,6 +1188,7 @@ def test_a_named_tuple_of_numbers_is_read_as_numbers():
     assert _checks.numeric_arguments(fn).numeric == {"gate", "tau"}
 
 
+@pytest.mark.usefixtures("own_registry")
 def test_an_annotation_that_cannot_be_resolved_reads_as_no_number():
     def fn(a: "NoSuchName", b: float = 0.0):  # noqa: F821
         return a
@@ -1653,6 +1680,7 @@ def test_a_bool_set_on_a_synparams_later_is_refused_by_the_run(
     )
 
 
+@pytest.mark.usefixtures("own_registry")
 def test_an_error_about_another_name_keeps_its_function():
     # name_caller changes the function only where the name is its own
     error = _checks.fault(ValueError, "g must be >= 0, got -1", "g", "Event")

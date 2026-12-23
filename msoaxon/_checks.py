@@ -1,5 +1,6 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
+import copy
 import dataclasses
 import functools
 import inspect
@@ -99,7 +100,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
                 own = READ_SYN[0](args[at_syn])
                 if own is not args[at_syn]:
                     args = (*args[:at_syn], own, *args[at_syn + 1 :])
-        plain_arguments(found, args, kw)
+        args = plain_arguments(found, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -791,6 +792,9 @@ class Numbers(NamedTuple):
         whole: The names of the numbers that are whole by their annotation.
         single: The names of those that are one number by their
             annotation, never a list or an array of them.
+        holds: For an argument whose annotation names input classes
+            (events: tuple[Event, ...], criterion: float | Relative),
+            those classes (taken).
     """
 
     where: str
@@ -801,6 +805,7 @@ class Numbers(NamedTuple):
     also: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
     whole: frozenset[str] = frozenset()
     single: frozenset[str] = frozenset()
+    holds: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
 
 
 # what NumPy takes as a seed beside whole numbers
@@ -873,6 +878,12 @@ def numeric_arguments(
             _NOT_HANDED_ON.add(p.name)
             HANDED_ON.pop(p.name, None)
     FORWARDED.update(numeric)
+    holds = {
+        p.name: tuple(
+            dict.fromkeys(_input_classes(hints.get(p.name, p.annotation)))
+        )
+        for p in parameters
+    }
     return Numbers(
         where or fn.__name__,
         tuple(
@@ -886,6 +897,7 @@ def numeric_arguments(
         {name: also for name, also in numeric.items() if also},
         whole,
         single,
+        {name: classes for name, classes in holds.items() if classes},
     )
 
 
@@ -932,12 +944,17 @@ def _also(hint: Any) -> tuple[type, ...]:
 
 def plain_arguments(
     numbers: Numbers, args: Sequence[Any], kw: dict[str, Any]
-) -> None:
+) -> Any:
     """Raises TypeError for a number of a call that is not plain (#431).
 
-    It only looks (only_plain): nothing is converted, so the function gets
-    its arguments as they were given. A value of a PLAIN type costs one
+    It only looks (only_plain): no number is converted, so the function
+    gets its numbers as they were given. A value of a PLAIN type costs one
     look at its type, so a usual call pays next to nothing.
+
+    An input object of a class of the caller's (derived from Event,
+    SynParams, ...) is read once here, and the function is to compute
+    with that reading: the positional arguments are returned, with it in
+    them, and a keyword is replaced in kw (taken).
 
     Args:
         numbers: The function's numbers (numeric_arguments).
@@ -951,19 +968,29 @@ def plain_arguments(
     plain = _PLAIN_IDS
     for at, value in enumerate(args):
         if id(type(value)) not in plain and at < len(names):
-            _argument(numbers, names[at], value)
+            own = _argument(numbers, names[at], value)
+            if own is not value:
+                args = (*args[:at], own, *args[at + 1 :])
     for name, value in kw.items():
         if id(type(value)) not in plain:
-            _argument(numbers, name, value)
+            own = _argument(numbers, name, value)
+            if own is not value:
+                kw[name] = own  # the key is there: the dict keeps its size
+    return args
 
 
-def _argument(numbers: Numbers, name: str, value: Any) -> None:
+def _argument(numbers: Numbers, name: str, value: Any) -> Any:
     """plain_arguments for one argument whose type is not in PLAIN.
 
     A number of the function, or of what its **kw hands on (HANDED_ON),
     must be plain. Anything else is looked at for an input object (an
     Event, a Relative, a list of events): its numbers may have been set
     after it was made, and the function computes with them (held).
+
+    Returns:
+        The argument for the function to compute with: value itself, or
+        with an object of a class derived from an input class in it, what
+        was read of that, once, and checked here (taken).
     """
     if name in numbers.numeric:
         also = numbers.also.get(name, ())
@@ -974,16 +1001,139 @@ def _argument(numbers: Numbers, name: str, value: Any) -> None:
         whole = name in _HANDED_WHOLE
         single = name in _HANDED_SINGLE
     else:
+        value = taken(value, 2, numbers.holds.get(name, ()))
         held(
             _name_of(type(value)) if name == "self" else name,
             value,
             numbers.where,
         )
-        return
+        return value
     if not is_a(value, *also):
         only_plain(name, value, numbers.where, whole=whole, single=single)
     else:  # a Relative as the criterion
+        value = taken(value, 2, numbers.holds.get(name, ()))
         held(name, value, numbers.where)
+    return value
+
+
+def taken(value: Any, _deep: int = 2, like: tuple[type, ...] = ()) -> Any:
+    """Returns an argument with the caller's input objects read once (#431).
+
+    An object of a class derived from an input class (an Event, an
+    Inhibition, a Relative, a PairSource, a Fixed, a SynParams) is read
+    here, each field once, into an object of the input class itself, with
+    no check: held checks that copy next, and the function computes with
+    it. A field of the copy is a plain attribute of msoaxon's own class,
+    the same at every later reading; a property of the caller's class
+    stood before the field and could say another value each time. Such
+    objects in a list or a tuple (of lists too), in the events of a
+    SynParams or a Fixed and as the inh of a PairSource likewise; the
+    list, the tuple or the holder is then a copy with them.
+
+    Where one input class is expected (`like`: the class that the
+    argument's or the field's annotation names), an object that is only
+    like it is read in the same way: one that has every field of the
+    class, or, of a class of which a run uses only some fields (a
+    SynParams), any of them, the others being the defaults.
+
+    What the derived class adds to the fields (a field, a property, a
+    class attribute, an attribute of the object) is read once as well and
+    is a plain attribute of the copy; its methods are not on the copy.
+
+    Returned as it is: anything with no such object in it, and a source
+    of a class that has its own __call__ (the caller's function: it is
+    called, and what it returns is read once, synaptic._own_events).
+    """
+    kind = type(value)
+    if id(kind) in _PLAIN_IDS:
+        return value
+    if kind is list or kind is tuple:
+        fresh = None
+        if _deep:
+            for at, item in enumerate(value):
+                if id(type(item)) in _PLAIN_IDS:
+                    continue
+                own = taken(item, _deep - 1, like)
+                if own is not item:
+                    fresh = list(value) if fresh is None else fresh
+                    fresh[at] = own
+        return value if fresh is None else kind(fresh)
+    cls = input_class_of(value)
+    if cls is None:
+        return _taken_as(value, like[0]) if len(like) == 1 else value
+    known = _NUMERIC_FIELDS.get(id(cls))
+    numeric, others = known[1] if known else _fields(cls)
+    if kind is cls:  # msoaxon's own: only what it holds may be the caller's
+        fresh = None
+        for field, expected in others:
+            if expected:
+                item = getattr(value, field)
+                own = taken(item, 1, expected)
+                if own is not item:
+                    fresh = copy.copy(value) if fresh is None else fresh
+                    object.__setattr__(fresh, field, own)
+        return value if fresh is None else fresh
+    return _taken_derived(value, cls, numeric, others)
+
+
+def _taken_derived(value: Any, cls: type, numeric: Any, others: Any) -> Any:
+    """Reads, for taken, an object of a class derived from cls into a cls."""
+    added: dict[str, None] = {}
+    for base in _mro(type(value)):
+        if base is cls:
+            break
+        if "__call__" in vars(base):  # the caller's own function
+            return value
+        added.update(
+            (name, None)
+            for name, member in vars(base).items()
+            if not name.startswith("__") and not callable(member)
+        )
+    fresh = object.__new__(cls)
+    for field, *_ in numeric:
+        object.__setattr__(fresh, field, getattr(value, field))
+    for field, expected in others:
+        item = getattr(value, field)
+        if expected:
+            item = taken(item, 1, expected)
+        object.__setattr__(fresh, field, item)
+    # what the derived class adds (a Pulse's dt, which a PairSource reads
+    # of an Event given as its inh): read once too, and kept on the copy
+    added.update(dict.fromkeys(getattr(value, "__dict__", ())))
+    held = vars(fresh)
+    for name in added:
+        if name not in held:
+            item = getattr(value, name, _MISSING)
+            if item is not _MISSING:
+                object.__setattr__(fresh, name, item)
+    return fresh
+
+
+def _taken_as(value: Any, cls: type) -> Any:
+    """Reads, for taken, what is only like a cls, where one is expected.
+
+    Each field of cls is read once. With all of them (or, for a class in
+    PARTLY_USED, any of them) value is like a cls, and comes back as one;
+    otherwise as it is, for the function's own refusal.
+    """
+    known = _NUMERIC_FIELDS.get(id(cls))
+    numeric, others = known[1] if known else _fields(cls)
+    read = {
+        field: getattr(value, field, _MISSING)
+        for field, *_ in (*numeric, *others)
+    }
+    missing = [field for field, item in read.items() if item is _MISSING]
+    if missing:
+        if len(missing) == len(read) or id(cls) not in PARTLY_USED:
+            return value
+        defaults = {f.name: f.default for f in dataclasses.fields(cls)}
+        read.update({field: defaults[field] for field in missing})
+    fresh = object.__new__(cls)
+    expected = dict(others)
+    for field, item in read.items():
+        like = expected.get(field)
+        object.__setattr__(fresh, field, taken(item, 1, like) if like else item)
+    return fresh
 
 
 def handed_on(
@@ -1180,7 +1330,10 @@ def numbers_first(
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        plain_arguments(looked, args[1:] if own else args, kw)
+        if own:
+            args = (*args[:1], *plain_arguments(looked, args[1:], kw))
+        else:
+            args = plain_arguments(looked, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:

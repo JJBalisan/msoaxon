@@ -256,8 +256,8 @@ READS = {
         SELF_CHECK,
         ["self.e_rev", "self.g", "self.node", "self.t", "self.tau"],
     ),
-    "synaptic.py::Fixed.__call__": (ONCE, ["self.events"]),
-    "synaptic.py::PairSource.__call__": (ONCE, ["self.inh"]),
+    "synaptic.py::Fixed.__call__": (ONCE, ["own.events"]),
+    "synaptic.py::PairSource.__call__": (ONCE, ["own.inh"]),
     "synaptic.py::SynParams.__post_init__": (OWN_SYN, ["self.epsg_tau"]),
     "synaptic.py::SynParams.only_plain": (
         OWN_SYN,

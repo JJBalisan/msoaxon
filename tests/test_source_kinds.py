@@ -78,7 +78,11 @@ def test_each_case_holds_the_kind_of_number_that_it_names(maker, field, kind):
         source = source_kinds.pair_source(field, kind)
         part, _, name = field.partition(".")
         value = getattr(source.inh if part == "inh" else source, name)
-        others = []
+        beside = [(source, n) for n in ("start", "tau", "pre")]
+        beside += [(source.inh, n) for n in ("dt", "g", "tau", "e_rev")]
+        held = source.inh if part == "inh" else source
+        others = [getattr(o, n) for o, n in beside if (o, n) != (held, name)]
+        assert len(others) == (7 if name == "node" else 6)
     leaves = list(_leaves(value))
     assert leaves
     assert [type(leaf) for leaf in leaves] == [want] * len(leaves)

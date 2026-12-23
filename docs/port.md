@@ -197,8 +197,10 @@ starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
 type: `3.0` and `np.int64(3)` are `3`. `inf` (not `-inf`) stays allowed where it
 has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
-(never), `max_step` (no limit) and `klt_lambda` (a uniform density). What a
-stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
+(never), `max_step` (no limit) and `klt_lambda` (a uniform density). Of what a
+stimulus ignores, such as `start` and `stop` with `Events`, the type is checked
+and the numerical meaning is not: `start=False` is refused by name, a `stop`
+before `start` is not. The
 searches, scans and measures check their delays, frequencies, tolerances and
 drive before their first run; there `ceiling` may be `inf` too. A value without
 a meaning is refused as well: a `stop` before `start`, a count below 1, a
@@ -286,8 +288,21 @@ function reads a field of yours once, checks what it read, and computes with
 that value, never with a second reading. Where an object is read in many
 places (the events of a run, a run's `syn`, the `Inhibition` of a `PairSource`,
 a cell), msoaxon first reads it once, field by field, into an object of its own
-class and uses that. For a `syn` that is one reading for each run of the model:
-a search that makes many runs reads it once for each. So a number changed after the object was made, a field
+class and uses that.
+
+For a `SynParams`, an `Event`, an `Inhibition`, a `PairSource`, a `Fixed` and
+a `Relative` this is counted, for every public function that takes one
+(`tests/test_field_read_counts.py`, 155 calls): **one call of a public
+function reads each field of each such object once**. That holds for an object
+of a class derived from these, given as the argument, in a list or a tuple, in
+the `events` of a `SynParams` or a `Fixed` (also when set after the object was
+made), or as the `inh` of a `PairSource`; and for an object that only has the
+fields of an `Event` (in `events`) or fields of a `SynParams` (as `syn`). What
+an event source of your own returns is read once for each object that it
+returns, each time it is called. A source of a class of your own that has its
+own `__call__` is your function: it is called, not read. The count is for one
+call: two calls read twice. A cell, a `Membrane` and a `Morphology` are not
+in this count (see the limit below). So a number changed after the object was made, a field
 that a class of your own adds to `Event`, a property that gives another value
 each time, and a `Relative` that your event source changes during a search are
 refused as an argument would be (`events[0].g must be a number, ...`), or the
@@ -307,7 +322,12 @@ error is written or an input is read (nothing of it reaches a result):
 
 - An argument that is no number (a cell, a morphology, a model type or another
   option) is refused by its own check, and that may show the value as `repr()`
-  writes it and compare it with `==`.
+  writes it and compare it with `==`. One exception, part of the limit on
+  `Membrane` and `Morphology` below and the same in 1.x: a `morph`
+  that Python counts as false is taken as left out, and so is a `mem` object
+  that says it is false. `morph=""`, `morph=0` and an object of a class
+  derived from `Morphology` or `Membrane` that says it is false run with the
+  default, without an error (issue #487).
 - What holds input objects is read as Python reads it: a field by attribute
   access (a property of your class runs), a holder that is no list or tuple (a
   deque, a named tuple) by `tuple(...)`, and keywords by `dict(...)`. An error
