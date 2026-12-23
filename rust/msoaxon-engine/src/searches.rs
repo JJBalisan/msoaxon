@@ -566,20 +566,45 @@ const MATLAB_HALF: f64 = 0.5;
 
 /// `spiking.matlab_round`: MATLAB's `round(x, digits)`, half away from
 /// zero, through Python's `10.0 ** digits` (libm's `pow`) and dividing for
-/// `digits > 0`. Python raises for a non-finite `x`; this returns it.
+/// `digits > 0`. Python raises for a non-finite `x`; this returns it. And
+/// Python raises OverflowError where a power of ten is not a float (more
+/// than `MATLAB_DIGITS` digits either way): this returns inf, 0 or NaN
+/// there, so a caller that wants Python's answer refuses those first.
 pub fn matlab_round(x: f64, digits: i32) -> f64 {
-    let scale = 10f64.powf(f64::from(digits));
+    // the exponents as floats: `-digits` of the smallest i32 is no i32
+    let digits = f64::from(digits);
+    let scale = 10f64.powf(digits);
     let n = (x.abs() * scale + MATLAB_HALF).floor().copysign(x);
-    if digits > 0 {
+    if digits > 0.0 {
         n / scale
     } else {
-        n * 10f64.powf(f64::from(-digits))
+        n * 10f64.powf(-digits)
     }
 }
+
+/// The most digits, either way, for which Python's `10.0 ** digits` and
+/// `10.0 ** -digits` are both floats: beyond it one of them overflows.
+pub const MATLAB_DIGITS: u32 = 308;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matlab_round_takes_every_i32_without_a_panic() {
+        // `-digits` as an i32 overflowed for the smallest one, a panic in a
+        // debug build (which `cargo test` is) and 0.0 in a release one
+        assert!(matlab_round(1.0, i32::MIN).is_nan());
+        assert!(matlab_round(1.0, -i32::MAX).is_nan());
+        assert!(matlab_round(1.0, i32::MAX).is_nan());
+        // the last digits Python has an answer for, and ordinary ones
+        let most = i32::try_from(MATLAB_DIGITS).unwrap();
+        assert!(10f64.powf(f64::from(most)).is_finite());
+        assert!(10f64.powf(f64::from(most + 1)).is_infinite());
+        assert_eq!(matlab_round(1.0, -most), 0.0);
+        assert_eq!(matlab_round(1234.5, -2), 1200.0);
+        assert_eq!(matlab_round(-0.25, 1), -0.3);
+    }
 
     type R = Result<(bool, f64), ()>;
 

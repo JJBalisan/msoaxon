@@ -30,9 +30,11 @@
 use crate::consts::{
     EPSG_NEAR, EPSG_T_FLOOR, ONSET_DECAY, ONSET_LEAST, ONSET_STEP, RAMP_RISE, SINE_STEPS,
 };
+use crate::integrate;
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Declares `Gating`, one `f64` per name, and its constructor from the dict
 /// that `_fast._gating()` passes. Each field is named for the
@@ -47,10 +49,13 @@ macro_rules! gating {
         }
 
         impl Gating {
+            /// Every name `from_map` reads: the fields.
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($field)),*];
+
             /// Reads every field from `map`; a missing or unknown name is an
             /// error, so a typo on either side cannot go unnoticed.
             pub fn from_map(map: &HashMap<String, f64>) -> Result<Self, CoreError> {
-                const NAMES: &[&str] = &[$(stringify!($field)),*];
+                const NAMES: &[&str] = Gating::NAMES;
                 if let Some(name) = map.keys().find(|k| !NAMES.contains(&k.as_str())) {
                     return Err(CoreError::new(format!(
                         "unknown gating constant {name:?}"
@@ -425,13 +430,20 @@ impl Table {
                 "t_syn and g_syn must be non-empty and the same length",
             ));
         }
+        if x[0].is_nan() {
+            return Err(CoreError::new("t_syn must not start with nan"));
+        }
+        // each copy asks for its room first: a table that does not fit is
+        // an error, not the end of the process (#435)
         Ok(Table {
-            x: x.clone(),
-            y: y.clone(),
+            x: copied(x)?,
+            y: copied(y)?,
         })
     }
 
-    /// numpy's `arr_interp` for one point, branch for branch.
+    /// numpy's `arr_interp` for one point, branch for branch. `x` must not
+    /// start with NaN (`from_columns` refuses it): no sample is at or below
+    /// `t` then, and the search below has nothing to return.
     pub fn interp(&self, t: f64) -> f64 {
         let (dx, dy) = (&self.x, &self.y);
         let len = dx.len();
@@ -515,9 +527,10 @@ pub(crate) struct EventInputs {
 
 impl EventInputs {
     /// Validates `table` (every column one entry per event, at least one
-    /// event) and maps each event's `k` through `compartment`.
+    /// event) and maps each event's `k` through `compartment`. Each column
+    /// asks for its room first (`copied`).
     pub(crate) fn new(
-        table: &Option<EventTable>,
+        table: Option<&EventTable>,
         amp: f64,
         compartment: impl Fn(i64) -> Result<usize, CoreError>,
     ) -> Result<Self, CoreError> {
@@ -542,21 +555,42 @@ impl EventInputs {
                 )));
             }
         }
+        // an onset that is no time gives a rate that is no number, and a
+        // run's breakpoints, its start and its stop are read from them
+        if let Some(&t) = ev.t.iter().find(|t| !t.is_finite()) {
+            return Err(CoreError::new(format!(
+                "every event onset must be finite, got {}",
+                shown(t)
+            )));
+        }
+        let mut k = room(count)?;
+        for &i in &ev.k {
+            k.push(compartment(i)?);
+        }
+        let w = (0..count).map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])));
         Ok(EventInputs {
             amp,
-            onset: ev.t.clone(),
-            k: ev
-                .k
-                .iter()
-                .map(|&k| compartment(k))
-                .collect::<Result<_, _>>()?,
-            g: ev.g.clone(),
-            scale_g: ev.g.iter().map(|g| amp * g).collect(),
-            e_rev: ev.e_rev.clone(),
-            w: (0..count)
-                .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
-                .collect(),
+            onset: copied(&ev.t)?,
+            k,
+            g: copied(&ev.g)?,
+            scale_g: gathered(count, ev.g.iter().map(|g| amp * g))?,
+            e_rev: copied(&ev.e_rev)?,
+            w: gathered(count, w)?,
             held: 0,
+        })
+    }
+
+    /// A copy, or `no_memory`'s error where `clone` would end the process.
+    pub(crate) fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(EventInputs {
+            amp: self.amp,
+            onset: copied(&self.onset)?,
+            k: copied(&self.k)?,
+            g: copied(&self.g)?,
+            scale_g: copied(&self.scale_g)?,
+            e_rev: copied(&self.e_rev)?,
+            w: copied(&self.w)?,
+            held: self.held,
         })
     }
 
@@ -576,7 +610,7 @@ impl EventInputs {
         table: &EventTable,
         compartment: impl Fn(i64) -> Result<usize, CoreError>,
     ) -> Result<(), CoreError> {
-        *self = EventInputs::new(&Some(table.clone()), self.amp, compartment)?;
+        *self = EventInputs::new(Some(table), self.amp, compartment)?;
         Ok(())
     }
 
@@ -594,7 +628,70 @@ impl EventInputs {
     }
 }
 
-/// One stimulus, with what `_common.stimulus` stores for it.
+/// An empty `Vec` with room for `n` entries, or `no_memory`'s error.
+pub(crate) fn room<T>(n: usize) -> Result<Vec<T>, CoreError> {
+    integrate::room(n).map_err(CoreError)
+}
+
+/// `items.collect()` with the room for `n` asked for first, or
+/// `no_memory`'s error where `collect` would end the process (#435).
+pub(crate) fn gathered<T>(n: usize, items: impl Iterator<Item = T>) -> Result<Vec<T>, CoreError> {
+    integrate::gather(n, items).map_err(CoreError)
+}
+
+/// `n` zeros, or `no_memory`'s error where `vec![0.0; n]` would end the
+/// process.
+pub(crate) fn zeros(n: usize) -> Result<Vec<f64>, CoreError> {
+    let mut v = room(n)?;
+    v.resize(n, 0.0);
+    Ok(v)
+}
+
+/// The times of a stimulus built directly, checked as
+/// `_common.check_stimulus` checks them for msoaxon's own calls (#435):
+/// `start` finite, `stop` finite or +inf (an input that stays on), and
+/// finite for the ramps, whose slope it sets. A NaN time gave a resting
+/// run in silence, or a derivative that is no number. "Events" reads
+/// neither (its onsets are in its table), and "none" has no input.
+pub(crate) fn check_stim_times(stim_type: &str, start: f64, stop: f64) -> Result<(), CoreError> {
+    if matches!(stim_type, "none" | "Events") {
+        return Ok(());
+    }
+    if !start.is_finite() {
+        return Err(CoreError::new(format!(
+            "start must be finite, got {}",
+            shown(start)
+        )));
+    }
+    let ramp = matches!(stim_type, "ramp" | "ramp2");
+    if stop.is_nan() || stop == f64::NEG_INFINITY || (ramp && stop.is_infinite()) {
+        let must = if ramp { "finite" } else { "finite or inf" };
+        return Err(CoreError::new(format!(
+            "stop must be {must}, got {}",
+            shown(stop)
+        )));
+    }
+    Ok(())
+}
+
+/// `x` as Python writes a float that is not finite, for an error's text.
+pub(crate) fn shown(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_string()
+    } else {
+        x.to_string()
+    }
+}
+
+/// `v.to_vec()`, or `no_memory`'s error where it would end the process.
+pub(crate) fn copied<T: Copy>(v: &[T]) -> Result<Vec<T>, CoreError> {
+    let mut out = room(v.len())?;
+    out.extend_from_slice(v);
+    Ok(out)
+}
+
+/// One stimulus, with what `_common.stimulus` stores for it. A copy shares
+/// a Synaptic table (`Arc`): the table never changes after it is built.
 #[derive(Clone, Debug)]
 enum Stim {
     None,
@@ -628,7 +725,7 @@ enum Stim {
         start: f64,
         stop: f64,
         k: usize,
-        table: Table,
+        table: Arc<Table>,
         vsyn: f64,
         diff: Option<f64>,
     },
@@ -723,11 +820,17 @@ impl Stim {
         Ok(())
     }
 
+    /// Whether [`add_to`](Self::add_to) needs its `density`.
+    fn sums_events(&self) -> bool {
+        matches!(self, Stim::Events(_))
+    }
+
     /// Adds the input current density to `total`.
     ///
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
-    /// the soma.
-    fn add_to(&self, t: f64, v: &[f64], sa: &[f64], total: &mut [f64]) {
+    /// the soma. `density` is the caller's work space for an "Events"
+    /// stimulus: a zero per compartment (empty for any other stimulus).
+    fn add_to(&self, t: f64, v: &[f64], sa: &[f64], total: &mut [f64], density: &mut [f64]) {
         let (k, iext) = match *self {
             Stim::None => (0, 0.0),
             Stim::Ramp {
@@ -858,13 +961,13 @@ impl Stim {
                 // zero per compartment, each event added in list order, then
                 // the sums added to every compartment (an exact 0.0 where no
                 // event enters, which also turns an event's -0.0 into +0.0)
-                let mut density = vec![0.0f64; total.len()];
+                assert_eq!(density.len(), total.len());
                 for e in 0..onset.len() {
                     let ke = k[e];
                     let i = scale_g[e] * (e_rev[e] - v[ke]) * w[e].unitary(t - onset[e]);
                     density[ke] += -i / sa[ke];
                 }
-                for (sum, d) in total.iter_mut().zip(&density) {
+                for (sum, d) in total.iter_mut().zip(&*density) {
                     *sum += d;
                 }
                 return;
@@ -1090,6 +1193,9 @@ pub struct MultiRhs {
     g_ax: Vec<f64>,
     parent: Vec<usize>,
     child: Vec<usize>,
+    /// `tree_neighbours` of the edges, built once: the Jacobian and its
+    /// pattern read it, and the edges never change. Shared by the copies.
+    nbrs: Arc<Vec<Vec<usize>>>,
     active: [bool; 6],
     gating: Gating,
     g_m: Option<Vec<f64>>,
@@ -1098,7 +1204,45 @@ pub struct MultiRhs {
     stim: Stim,
 }
 
+impl Stim {
+    /// A copy, or `no_memory`'s error where `clone` would end the process:
+    /// only the events are vectors of the caller's size.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(match self {
+            Stim::Events(e) => Stim::Events(e.try_clone()?),
+            other => other.clone(),
+        })
+    }
+}
+
 impl MultiRhs {
+    /// A copy, or `no_memory`'s error where `clone` would end the process
+    /// (`integrate::Model::try_clone`).
+    pub fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(MultiRhs {
+            n: self.n,
+            g_na: copied(&self.g_na)?,
+            g_kht: copied(&self.g_kht)?,
+            g_klt: copied(&self.g_klt)?,
+            g_h: copied(&self.g_h)?,
+            g_lk: copied(&self.g_lk)?,
+            vlk: copied(&self.vlk)?,
+            na_vhalf: copied(&self.na_vhalf)?,
+            cap: copied(&self.cap)?,
+            sa: copied(&self.sa)?,
+            g_ax: copied(&self.g_ax)?,
+            parent: copied(&self.parent)?,
+            child: copied(&self.child)?,
+            nbrs: self.nbrs.clone(),
+            active: self.active,
+            gating: self.gating.clone(),
+            g_m: self.g_m.as_deref().map(copied).transpose()?,
+            two_gate_h: self.two_gate_h,
+            axon_h: self.axon_h.clone(),
+            stim: self.stim.try_clone()?,
+        })
+    }
+
     /// Builds the right-hand side of one run; the checks (and their texts)
     /// are those of the Python constructor.
     pub fn new(params: Params, spec: &StimSpec) -> Result<Self, CoreError> {
@@ -1120,6 +1264,10 @@ impl MultiRhs {
             g_m,
         } = params;
         let n = g_na.len();
+        if n == 0 {
+            // every later index would be out of range (#435)
+            return Err(CoreError::new("need one compartment or more, got 0"));
+        }
         let arrays = [
             ("g_kht", &g_kht),
             ("g_klt", &g_klt),
@@ -1141,14 +1289,16 @@ impl MultiRhs {
                 "g_ax, parent and child must have one entry per edge",
             ));
         }
-        let parent = parent
-            .into_iter()
-            .map(|i| index("parent", i, n))
-            .collect::<Result<Vec<_>, _>>()?;
-        let child = child
-            .into_iter()
-            .map(|i| index("child", i, n))
-            .collect::<Result<Vec<_>, _>>()?;
+        let edge = |name, ends: Vec<i64>| {
+            let mut out = room(ends.len())?;
+            for i in ends {
+                out.push(index(name, i, n)?);
+            }
+            Ok::<_, CoreError>(out)
+        };
+        let (parent, child) = (edge("parent", parent)?, edge("child", child)?);
+        // here, where it can fail: any number of edges may come (#435)
+        let nbrs = Arc::new(tree_neighbours(n, &parent, &child)?);
 
         let StimSpec {
             ref stim_type,
@@ -1192,7 +1342,7 @@ impl MultiRhs {
                 two_pi_f: 2.0 * std::f64::consts::PI * f,
             },
             "Synaptic" | "SynapticPair" => {
-                let table = Table::from_columns(stim_type, t_syn, g_syn)?;
+                let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let diff = if stim_type == "SynapticPair" {
                     Some(diff.ok_or_else(|| CoreError::new("SynapticPair needs diff"))?)
                 } else {
@@ -1229,9 +1379,12 @@ impl MultiRhs {
                 b: index("k2", k2, n)?,
                 w,
             },
-            "Events" => Stim::Events(EventInputs::new(events, amp, |i| index("events k", i, n))?),
+            "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, |i| {
+                index("events k", i, n)
+            })?),
             other => return Err(CoreError::new(format!("unknown stim_type {other:?}"))),
         };
+        check_stim_times(stim_type, start, stop)?;
         Ok(MultiRhs {
             n,
             g_na,
@@ -1246,6 +1399,7 @@ impl MultiRhs {
             g_ax,
             parent,
             child,
+            nbrs,
             active,
             gating,
             g_m,
@@ -1345,11 +1499,29 @@ impl MultiRhs {
     /// Writes dx/dt for state `x` at time `t` into `out` (both
     /// [`nstates`](Self::nstates) long).
     pub fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        self.eval_v(t, x, &mut out[..self.n]);
+        self.gate_rates(x, out);
+    }
+
+    /// [`eval`](Self::eval) for a caller that is not the solver (the
+    /// binding's `f(t, x)`), with the same numbers: its work space, whose
+    /// size is the model's, is asked for with a check, so a model too large
+    /// for it is `no_memory`'s error, not the end of the process (#435).
+    pub fn try_eval(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<(), CoreError> {
+        let n = self.n;
+        let (mut total, mut axial) = (zeros(n)?, zeros(n)?);
+        let mut density = zeros(if self.stim.sums_events() { n } else { 0 })?;
+        let work = (&mut total[..], &mut axial[..], &mut density[..]);
+        self.eval_v_in(t, x, &mut out[..n], work);
+        self.gate_rates(x, out);
+        Ok(())
+    }
+
+    /// The gates' rates, every entry of [`eval`](Self::eval) after dV/dt.
+    fn gate_rates(&self, x: &[f64], out: &mut [f64]) {
         let n = self.n;
         let c = &self.gating;
-        let (dv, rest) = out.split_at_mut(n);
-        self.eval_v(t, x, dv);
-
+        let (_, rest) = out.split_at_mut(n);
         let (v, rest_x) = x.split_at(n);
         let (m, rest_x) = rest_x.split_at(n);
         let (h, rest_x) = rest_x.split_at(n);
@@ -1387,6 +1559,23 @@ impl MultiRhs {
     /// without the gates' cost.
     pub fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
         let n = self.n;
+        let (mut total, mut axial) = (vec![0.0f64; n], vec![0.0f64; n]);
+        let mut density = vec![0.0f64; if self.stim.sums_events() { n } else { 0 }];
+        let work = (&mut total[..], &mut axial[..], &mut density[..]);
+        self.eval_v_in(t, x, dv, work);
+    }
+
+    /// [`eval_v`](Self::eval_v) in the caller's work space `(total, axial,
+    /// density)`: a zero per compartment each (`density` only for an
+    /// "Events" stimulus, else empty).
+    fn eval_v_in(
+        &self,
+        t: f64,
+        x: &[f64],
+        dv: &mut [f64],
+        (total, axial, density): (&mut [f64], &mut [f64], &mut [f64]),
+    ) {
+        let n = self.n;
         let c = &self.gating;
         let (v, rest) = x.split_at(n);
         let (m, rest) = rest.split_at(n);
@@ -1397,7 +1586,6 @@ impl MultiRhs {
         let (a, tail) = rest.split_at(n);
         let (u, b) = self.split_tail(tail);
 
-        let mut total = vec![0.0f64; n];
         for i in 0..n {
             let vi = v[i];
             let ina = self.g_na[i]
@@ -1420,11 +1608,10 @@ impl MultiRhs {
                 total[i] += g_m[i] * u[i] * (v[i] - c.v_k);
             }
         }
-        self.stim.add_to(t, v, &self.sa, &mut total);
+        self.stim.add_to(t, v, &self.sa, total, density);
 
         // the axial current: np.subtract.at, then np.add.at, both in edge order
         // (for the chain this is msoAxon.m's I[:-1] -= flow; I[1:] += flow)
-        let mut axial = vec![0.0f64; n];
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
             axial[pa] -= self.g_ax[e] * (v[pa] - v[ch]);
         }
@@ -1435,6 +1622,12 @@ impl MultiRhs {
             let ax = -axial[i] * 1e9 / self.sa[i];
             dv[i] = -(total[i] + ax) / self.cap[i];
         }
+    }
+
+    /// The Jacobian's pattern: [`tree_jac_sparsity`] of this model's edges
+    /// and gates, or `no_memory`'s error.
+    pub fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+        pattern_of(self.n, &self.nbrs, self.gates())
     }
 
     /// Writes the exact Jacobian of [`eval`](Self::eval) at (t, x) into
@@ -1468,10 +1661,10 @@ impl MultiRhs {
         // start[j] with its V rows (nbrs[j]) then its ng gate rows; gate
         // g's column of compartment j is the pair (dV_j, gate) at
         // gates + 2 (g n + j), g counted from 0
-        let nbrs = tree_neighbours(n, &self.parent, &self.child);
+        let nbrs = &*self.nbrs;
         let mut start = Vec::with_capacity(n);
         let mut gates = 0;
-        for nb in &nbrs {
+        for nb in nbrs {
             start.push(gates);
             gates += nb.len() + ng;
         }
@@ -1580,48 +1773,99 @@ pub fn chain_jac_sparsity(n: usize) -> (Vec<usize>, Vec<usize>) {
 /// own gates; each gate to its own V and itself. Returns `(rows, cols)` in
 /// column-major (CSC) order: columns ascending, rows ascending within a
 /// column, each entry once.
+///
+/// Panics where the pattern does not fit in memory: for trees of a known,
+/// small size. A model's own pattern is [`try_tree_jac_sparsity`].
 pub fn tree_jac_sparsity(
     n: usize,
     parent: &[usize],
     child: &[usize],
     ng: usize,
 ) -> (Vec<usize>, Vec<usize>) {
+    try_tree_jac_sparsity(n, parent, child, ng).expect("the pattern fits")
+}
+
+/// [`tree_jac_sparsity`], or `no_memory`'s error where it does not fit
+/// (#435): a caller may give any number of edges, whatever `n` is, and
+/// every one is looked at before the repeated ones are dropped.
+pub fn try_tree_jac_sparsity(
+    n: usize,
+    parent: &[usize],
+    child: &[usize],
+    ng: usize,
+) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+    pattern_of(n, &tree_neighbours(n, parent, child)?, ng)
+}
+
+/// [`tree_jac_sparsity`] from the tree's `tree_neighbours`.
+fn pattern_of(
+    n: usize,
+    nbrs: &[Vec<usize>],
+    ng: usize,
+) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
     let (mut rows, mut cols) = (Vec::new(), Vec::new());
-    for (j, nb) in tree_neighbours(n, parent, child).iter().enumerate() {
+    let mut add = |r: usize, c: usize| {
+        integrate::put(&mut rows, r).map_err(CoreError)?;
+        integrate::put(&mut cols, c).map_err(CoreError)
+    };
+    for (j, nb) in nbrs.iter().enumerate() {
         // column j of V: the V rows it couples to, then its gates
         for &r in nb.iter() {
-            rows.push(r);
-            cols.push(j);
+            add(r, j)?;
         }
         for g in 1..=ng {
-            rows.push(g * n + j);
-            cols.push(j);
+            add(g * n + j, j)?;
         }
     }
     for g in 1..=ng {
         for j in 0..n {
             // column of gate g: dV of the same compartment, then itself
-            rows.extend([j, g * n + j]);
-            cols.extend([g * n + j; 2]);
+            add(j, g * n + j)?;
+            add(g * n + j, g * n + j)?;
         }
     }
-    (rows, cols)
+    Ok((rows, cols))
 }
 
 /// Per compartment, itself and every compartment it shares an edge with,
 /// ascending and each once: the V rows of its V column in
 /// [`tree_jac_sparsity`].
-fn tree_neighbours(n: usize, parent: &[usize], child: &[usize]) -> Vec<Vec<usize>> {
-    let mut nbrs: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+///
+/// A list is tidied (sorted, each once) whenever it has doubled since it was
+/// last tidied, so the lists take no more than twice the pattern, however
+/// often the caller repeats an edge.
+fn tree_neighbours(
+    n: usize,
+    parent: &[usize],
+    child: &[usize],
+) -> Result<Vec<Vec<usize>>, CoreError> {
+    let mut nbrs: Vec<Vec<usize>> = room(n)?;
+    // each list's length when it was last tidied
+    let mut tidy: Vec<usize> = room(n)?;
+    for i in 0..n {
+        let mut own = room(1)?;
+        own.push(i);
+        nbrs.push(own);
+        tidy.push(1);
+    }
+    let mut add = |at: usize, other: usize| {
+        let nb = &mut nbrs[at];
+        if nb.len() == nb.capacity() && nb.len() >= 2 * tidy[at] {
+            nb.sort_unstable();
+            nb.dedup();
+            tidy[at] = nb.len();
+        }
+        integrate::put(nb, other).map_err(CoreError)
+    };
     for (&p, &c) in parent.iter().zip(child) {
-        nbrs[p].push(c);
-        nbrs[c].push(p);
+        add(p, c)?;
+        add(c, p)?;
     }
     for nb in &mut nbrs {
         nb.sort_unstable();
         nb.dedup();
     }
-    nbrs
+    Ok(nbrs)
 }
 
 /// Writes `rate(i)` into each `d[i]`, or 0 everywhere for a frozen gate.
@@ -1909,6 +2153,10 @@ pub(crate) mod tests {
                 .collect(),
             parent: (0..edges).collect(),
             child: (1..n).collect(),
+            nbrs: {
+                let (parent, child): (Vec<_>, Vec<_>) = ((0..edges).collect(), (1..n).collect());
+                Arc::new(tree_neighbours(n, &parent, &child).unwrap())
+            },
             active: [true; 6],
             gating: gating(),
             two_gate_h: None,
@@ -1958,7 +2206,7 @@ pub(crate) mod tests {
                 start: 0.0,
                 stop: 50.0,
                 k,
-                table: table(&[0.0, 1.0, 50.0], &[0.0, 5.0, 0.0]),
+                table: table(&[0.0, 1.0, 50.0], &[0.0, 5.0, 0.0]).into(),
                 vsyn: 0.0,
                 diff: None,
             },
@@ -2478,6 +2726,68 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_times_of_a_stimulus_are_checked_as_python_checks_them() {
+        // #435: a NaN time was a resting run, or a derivative of NaN
+        let (nan, inf) = (f64::NAN, f64::INFINITY);
+        let said = |kind: &str, start, stop| check_stim_times(kind, start, stop).err().map(|e| e.0);
+        let kinds = [
+            "step",
+            "ramp",
+            "ramp2",
+            "sine",
+            "Synaptic",
+            "SynapticPair",
+            "EPSG",
+            "EPSGpair",
+            "EPSGbilateral",
+        ];
+        for kind in kinds {
+            assert_eq!(said(kind, 1.0, 2.0), None, "{kind}");
+            for (bad, text) in [(nan, "nan"), (inf, "inf"), (-inf, "-inf")] {
+                let want = format!("start must be finite, got {text}");
+                assert_eq!(said(kind, bad, 2.0), Some(want), "{kind}");
+            }
+            let ramp = kind.starts_with("ramp");
+            let must = if ramp { "finite" } else { "finite or inf" };
+            for (bad, text) in [(nan, "nan"), (-inf, "-inf")] {
+                let want = format!("stop must be {must}, got {text}");
+                assert_eq!(said(kind, 1.0, bad), Some(want), "{kind}");
+            }
+            // an input that stays on, but for a ramp, whose slope it sets
+            assert_eq!(said(kind, 1.0, inf).is_some(), ramp, "{kind}");
+        }
+        for kind in ["none", "Events"] {
+            assert_eq!(said(kind, nan, nan), None, "{kind}");
+        }
+        // and both models ask
+        let spec = StimSpec {
+            stim_type: "step".to_string(),
+            start: nan,
+            ..StimSpec::default()
+        };
+        let e = MultiRhs::new(model_params(), &spec).unwrap_err();
+        assert_eq!(e.0, "start must be finite, got nan");
+    }
+
+    #[test]
+    fn try_eval_is_eval_bit_for_bit() {
+        // #435: the binding's f(t, x) asks for its work space with a check;
+        // the numbers are eval's, also where two events share a compartment
+        let events = [("Events", events_model(3.0), 5.3)];
+        let models = stim_models().into_iter().chain(m_models()).chain(events);
+        for (name, rhs, t) in models {
+            for (state, x) in jac_states_for(&rhs) {
+                let mut want = vec![0.0; rhs.nstates()];
+                let mut got = vec![f64::NAN; rhs.nstates()];
+                rhs.eval(t, &x, &mut want);
+                rhs.try_eval(t, &x, &mut got).unwrap();
+                let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&got), bits(&want), "{name}, {state}");
+            }
+        }
+    }
+
+    #[test]
     fn the_jacobian_is_the_tree_pattern_and_central_differences_of_eval() {
         // every V column perturbed by a central difference: rows off the
         // pattern must not move at all (bit for bit), rows on it must agree
@@ -2625,7 +2935,10 @@ pub(crate) mod tests {
         rhs.g_ax = (0..rhs.parent.len())
             .map(|e| 1e-8 * (1.0 + 0.1 * e as f64))
             .collect();
+        // as `new` builds them from the edges
+        rhs.nbrs = Arc::new(tree_neighbours(45, &rhs.parent, &rhs.child).unwrap());
         let (rows, cols) = tree_jac_sparsity(45, &rhs.parent, &rhs.child, 6);
+        assert_eq!(rhs.pattern().unwrap(), (rows.clone(), cols.clone()));
         let x = state();
         let mut jac = vec![0.0; rows.len()];
         rhs.jacobian(5.1, &x, &mut jac);
@@ -2717,6 +3030,26 @@ pub(crate) mod tests {
             assert!(u == 0.0 && u.is_sign_negative(), "t={t}: {u:?}");
         }
         assert!(default_epsg().unitary(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn an_edge_given_a_million_times_takes_the_room_of_one() {
+        // a caller may repeat an edge: the lists are tidied as they grow
+        // (#435), and the pattern is the one of the edge given once
+        let (parent, child) = (vec![0usize; 1_000_000], vec![1usize; 1_000_000]);
+        let nbrs = tree_neighbours(3, &parent, &child).unwrap();
+        assert_eq!(nbrs, vec![vec![0, 1], vec![0, 1], vec![2]]);
+        assert!(nbrs.iter().all(|nb| nb.capacity() <= 8), "{nbrs:?}");
+        assert_eq!(
+            try_tree_jac_sparsity(3, &parent, &child, 6).unwrap(),
+            tree_jac_sparsity(3, &[0], &[1], 6)
+        );
+        // and edges in any order, each list ascending
+        let nbrs = tree_neighbours(4, &[3, 0, 2, 0], &[0, 2, 3, 1]).unwrap();
+        assert_eq!(
+            nbrs,
+            vec![vec![0, 1, 2, 3], vec![0, 1], vec![0, 2, 3], vec![0, 2, 3]]
+        );
     }
 
     #[test]
@@ -2897,7 +3230,60 @@ pub(crate) mod tests {
         assert!(msg.contains("events k=45 is not in 0..45"), "{msg}");
         let msg = build(&|s| s.events.as_mut().unwrap().g.push(1.0)).unwrap();
         assert!(msg.contains("events g has 4 entries, expected 3"), "{msg}");
+        // "Events" reads neither start nor stop
+        assert_eq!(build(&|s| (s.start, s.stop) = (f64::NAN, f64::NAN)), None);
+        // #435: an onset that is no time was taken, and the rates were NaN
+        for (bad, text) in [
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            let msg = build(&|s| s.events.as_mut().unwrap().t[1] = bad).unwrap();
+            let want = format!("every event onset must be finite, got {text}");
+            assert_eq!(msg, want);
+        }
         let msg = build(&|s| s.events.as_mut().unwrap().k.push(0)).unwrap();
         assert!(msg.contains("events k has 4 entries, expected 3"), "{msg}");
+    }
+
+    #[test]
+    fn no_compartment_is_an_error() {
+        // it used to build, and to panic at the first call (#435)
+        let none = Params {
+            g_na: vec![],
+            g_kht: vec![],
+            g_klt: vec![],
+            g_h: vec![],
+            g_lk: vec![],
+            vlk: vec![],
+            na_vhalf: vec![],
+            cap: vec![],
+            sa: vec![],
+            g_ax: vec![],
+            parent: vec![],
+            child: vec![],
+            ..model_params()
+        };
+        let e = MultiRhs::new(none, &StimSpec::default()).unwrap_err();
+        assert_eq!(e.0, "need one compartment or more, got 0");
+    }
+
+    #[test]
+    fn a_table_that_starts_with_nan_is_an_error() {
+        // `interp` used to panic on it: no sample is at or below any t (#435)
+        let build = |t: &[f64]| {
+            Table::from_columns("Synaptic", &Some(t.to_vec()), &Some(vec![0.0; t.len()]))
+                .map_err(|e| e.0)
+        };
+        let nan = f64::NAN;
+        let msg = Err("t_syn must not start with nan".to_string());
+        assert_eq!(build(&[nan, 1.0, 2.0]).map(|_| ()), msg);
+        assert_eq!(build(&[nan]).map(|_| ()), msg);
+        // a later one panics nowhere, as before
+        let later = build(&[0.0, nan, 2.0]).unwrap();
+        for t in [-1.0, 0.0, 0.5, 2.0, 3.0, nan] {
+            let _ = later.interp(t);
+        }
+        assert_eq!(build(&[0.0, 1.0]).unwrap().interp(0.5), 0.0);
     }
 }

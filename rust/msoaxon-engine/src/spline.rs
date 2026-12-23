@@ -10,6 +10,8 @@
 //! it to scipy (to rel 1e-12, the plan's bound, though it agrees to the bit
 //! on every input tried).
 
+use crate::integrate::gather;
+
 /// A cubic spline: breakpoints and, per interval, the coefficients of
 /// (x - x_i)^3, ^2, ^1, ^0, as scipy's `PPoly.c[:, i]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +27,8 @@ impl Spline {
     ///
     /// Fewer than two points, lengths that differ, an `x` that is not finite
     /// and strictly increasing, a `y` that is not finite (scipy refuses it
-    /// too), or a singular system (scipy raises `LinAlgError`).
+    /// too), a singular system (scipy raises `LinAlgError`), or vectors that
+    /// do not fit in memory (the text starts with `integrate::NO_MEMORY`).
     pub fn not_a_knot(x: &[f64], y: &[f64]) -> Result<Self, String> {
         let n = x.len();
         if n < 2 {
@@ -40,25 +43,27 @@ impl Spline {
         if y.iter().any(|v| !v.is_finite()) {
             return Err("y must contain only finite values".into());
         }
-        let dx: Vec<f64> = x.windows(2).map(|w| w[1] - w[0]).collect();
+        let dx: Vec<f64> = gather(n - 1, x.windows(2).map(|w| w[1] - w[0]))?;
         if dx.iter().any(|&d| d <= 0.0) {
             return Err("x must be strictly increasing".into());
         }
-        let slope: Vec<f64> = (0..n - 1).map(|i| (y[i + 1] - y[i]) / dx[i]).collect();
+        let slope: Vec<f64> = gather(n - 1, (0..n - 1).map(|i| (y[i + 1] - y[i]) / dx[i]))?;
         let s = if n == 2 {
             vec![slope[0]; 2]
         } else {
-            let (mut dl, mut d, mut du, mut b) = system(x, &dx, &slope);
+            let (mut dl, mut d, mut du, mut b) = system(x, &dx, &slope)?;
             gtsv(&mut dl, &mut d, &mut du, &mut b)?;
             b
         };
-        let c = (0..n - 1)
-            .map(|i| {
+        let c = gather(
+            n - 1,
+            (0..n - 1).map(|i| {
                 let t = (s[i] + s[i + 1] - 2.0 * slope[i]) / dx[i];
                 [t / dx[i], (slope[i] - s[i]) / dx[i] - t, s[i], y[i]]
-            })
-            .collect();
-        Ok(Spline { x: x.to_vec(), c })
+            }),
+        )?;
+        let x = gather(n, x.iter().copied())?;
+        Ok(Spline { x, c })
     }
 
     /// The `nu`-th derivative (0 to 3) at `at`, as `spline(at, nu)`:
@@ -100,10 +105,12 @@ impl Spline {
     }
 }
 
-/// The slopes' tridiagonal system, scipy's banded `A` and `b`:
 /// (sub-diagonal, diagonal, super-diagonal, right-hand side).
-#[allow(clippy::type_complexity)]
-fn system(x: &[f64], dx: &[f64], slope: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+type Banded = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>);
+
+/// The slopes' tridiagonal system, scipy's banded `A` and `b`, or
+/// `integrate::no_memory`'s text.
+fn system(x: &[f64], dx: &[f64], slope: &[f64]) -> Result<Banded, String> {
     let n = x.len();
     if n == 3 {
         // the parabola through the three points (scipy's dense 3x3 solve,
@@ -114,42 +121,38 @@ fn system(x: &[f64], dx: &[f64], slope: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>
             3.0 * (dx[0] * slope[1] + dx[1] * slope[0]),
             2.0 * slope[1],
         ];
-        return (vec![dx[1], 1.0], d, vec![1.0, dx[0]], b);
+        return Ok((vec![dx[1], 1.0], d, vec![1.0, dx[0]], b));
     }
-    let d = (0..n)
-        .map(|i| match i {
-            0 => dx[1],
-            _ if i == n - 1 => dx[n - 3],
-            _ => 2.0 * (dx[i - 1] + dx[i]),
-        })
-        .collect::<Vec<f64>>();
-    let du = (0..n - 1)
-        .map(|i| if i == 0 { x[2] - x[0] } else { dx[i - 1] })
-        .collect::<Vec<f64>>();
-    let dl = (0..n - 1)
-        .map(|i| {
-            if i == n - 2 {
-                x[n - 1] - x[n - 3]
-            } else {
-                dx[i + 1]
-            }
-        })
-        .collect::<Vec<f64>>();
-    let b = (0..n)
-        .map(|i| match i {
-            0 => {
-                let d = x[2] - x[0];
-                ((dx[0] + 2.0 * d) * dx[1] * slope[0] + py_square(dx[0]) * slope[1]) / d
-            }
-            _ if i == n - 1 => {
-                let d = x[n - 1] - x[n - 3];
-                let (a, z) = (dx[n - 2], dx[n - 3]);
-                (py_square(a) * slope[n - 3] + (2.0 * d + a) * z * slope[n - 2]) / d
-            }
-            _ => 3.0 * (dx[i] * slope[i - 1] + dx[i - 1] * slope[i]),
-        })
-        .collect::<Vec<f64>>();
-    (dl, d, du, b)
+    let d = (0..n).map(|i| match i {
+        0 => dx[1],
+        _ if i == n - 1 => dx[n - 3],
+        _ => 2.0 * (dx[i - 1] + dx[i]),
+    });
+    let d = gather(n, d)?;
+    let du = (0..n - 1).map(|i| if i == 0 { x[2] - x[0] } else { dx[i - 1] });
+    let du = gather(n - 1, du)?;
+    let dl = (0..n - 1).map(|i| {
+        if i == n - 2 {
+            x[n - 1] - x[n - 3]
+        } else {
+            dx[i + 1]
+        }
+    });
+    let dl = gather(n - 1, dl)?;
+    let b = (0..n).map(|i| match i {
+        0 => {
+            let d = x[2] - x[0];
+            ((dx[0] + 2.0 * d) * dx[1] * slope[0] + py_square(dx[0]) * slope[1]) / d
+        }
+        _ if i == n - 1 => {
+            let d = x[n - 1] - x[n - 3];
+            let (a, z) = (dx[n - 2], dx[n - 3]);
+            (py_square(a) * slope[n - 3] + (2.0 * d + a) * z * slope[n - 2]) / d
+        }
+        _ => 3.0 * (dx[i] * slope[i - 1] + dx[i - 1] * slope[i]),
+    });
+    let b = gather(n, b)?;
+    Ok((dl, d, du, b))
 }
 
 /// numpy's `x**2`: libm's `pow(x, 2.0)`, which can be an ulp from `x * x`
