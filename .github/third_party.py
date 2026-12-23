@@ -120,14 +120,30 @@ def compatible(expression: str) -> str:
     return expression
 
 
+# a source comment is a licence when it has both of these: a line that
+# starts with a copyright claim, and the words of a grant
+COPYRIGHT_LINE = re.compile(
+    r"^\s*copyright\s*(\(c\)|\u00a9|\d{4})", re.I | re.M
+)
+GRANT = re.compile(
+    r"permission\s+is\s+hereby\s+granted"
+    r"|licensed\s+under"
+    r"|redistribution\s+and\s+use"
+    r"|subject\s+to\s+the\s+terms\s+of",
+    re.I,
+)
+
+
 def read(path: pathlib.Path) -> str:
     """Returns a licence file, or a source file's first comment with one.
 
-    That is the first block of `//` lines that names a licence: pyo3 0.30
-    has a line of its own above the one in src/buffer.rs.
+    That is the first block of `//` lines with a copyright line and a
+    licence grant together: pyo3 0.30 has a line of its own above the one
+    in src/buffer.rs. A comment with only a word like "permission" or
+    "license" in it is not one, and a file without such a block is an
+    error.
     """
     text = path.read_text(encoding="utf-8")
-    wanted = re.compile("copyright|licen[cs]e|permission", re.I)
     if path.suffix == ".rs":
         blocks, comment = [], []
         for line in [*text.splitlines(), ""]:
@@ -136,8 +152,16 @@ def read(path: pathlib.Path) -> str:
             elif comment:
                 blocks.append("\n".join(comment))
                 comment = []
-        text = next(filter(wanted.search, blocks), "")
-    if not wanted.search(text):
+        text = next(
+            (b for b in blocks if COPYRIGHT_LINE.search(b) and GRANT.search(b)),
+            "",
+        )
+        if not text:
+            raise ValueError(
+                f"no comment with a copyright line and a licence grant "
+                f"in {path}"
+            )
+    elif not re.search("copyright|licen[cs]e|permission", text, re.I):
         raise ValueError(f"no licence in {path}")
     # form feeds and spaces at the ends of lines, which only make noise
     lines = [x.rstrip() for x in text.replace("\f", "\n").splitlines()]

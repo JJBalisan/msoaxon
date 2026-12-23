@@ -101,6 +101,92 @@ def test_a_part_that_does_not_fit_the_gpl_stops_it():
         third_party.compatible("MIT AND CC-BY-3.0")
 
 
+MIT_BLOCK = """\
+// Copyright (c) 2017 Daniel Grunwald
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software, to deal in the Software without restriction.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+"""
+MIT_TEXT = MIT_BLOCK.replace("// ", "").replace("//", "").strip("\n")
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "// Check permission before continuing\n",
+        "// TODO https://github.com/PyO3/pyo3/issues/5487\n",
+        "// The license of this crate is in LICENSE-MIT\n",
+        "// copyright holders are named below\n",
+        "// Copyright (c) 2020 A Person\n",  # a claim without a grant
+        "// Permission is hereby granted to nobody yet\n",  # and the reverse
+        "// see the copyright\n// and the licence, below\n",
+    ],
+)
+def test_a_comment_above_the_licence_of_a_source_file_is_passed_by(
+    tmp_path, above
+):
+    # 463: the first comment with "copyright", "license" or "permission" in
+    # it was taken, and the real block below it missed
+    source = tmp_path / "buffer.rs"
+    source.write_text(
+        f"{above}#![allow(dead_code)]\n{MIT_BLOCK}\n//! Docs\nfn f() {{}}\n",
+        encoding="utf-8",
+    )
+    assert third_party.read(source) == MIT_TEXT
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "// Check permission before continuing\nfn f() {}\n",
+        "// Copyright (c) 2020 A Person\nfn f() {}\n",
+        # the two halves apart are not one notice
+        "// Copyright (c) 2020 A Person\nfn f() {}\n"
+        "// Permission is hereby granted, free of charge\n",
+        "fn f() {}\n",
+    ],
+)
+def test_a_source_file_without_a_whole_notice_stops_it(tmp_path, body):
+    source = tmp_path / "lib.rs"
+    source.write_text(body, encoding="utf-8")
+    with pytest.raises(ValueError, match="copyright line and a licence grant"):
+        third_party.read(source)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "// Copyright 2019 The Authors\n// Licensed under the Apache License,"
+        " Version 2.0\n",
+        "// Copyright \u00a9 2021 A Person\n//\n// Redistribution and use in "
+        "source and binary forms are permitted.\n",
+        "//   copyright (C) 2001 Someone\n// This Source Code Form is subject "
+        "to the terms of the Mozilla Public License\n",
+    ],
+)
+def test_the_notices_of_other_licences_are_taken(tmp_path, block):
+    source = tmp_path / "lib.rs"
+    source.write_text(f"// a note\n\n{block}fn f() {{}}\n", encoding="utf-8")
+    assert (
+        third_party.read(source)
+        .splitlines()[0]
+        .lower()
+        .lstrip()
+        .startswith("copyright")
+    )
+
+
+def test_a_licence_file_is_read_whole(tmp_path):
+    text = tmp_path / "LICENSE-MIT"
+    text.write_text("Permission is hereby granted  \n\fto all\n\n")
+    assert third_party.read(text) == "Permission is hereby granted\n\nto all"
+    (tmp_path / "NOTES").write_text("nothing of the kind\n")
+    with pytest.raises(ValueError, match="no licence in"):
+        third_party.read(tmp_path / "NOTES")
+
+
 def test_a_licence_file_nobody_accounts_for_is_found(tmp_path):
     for name in ("LICENSE-MIT", "LICENSE-APACHE", "COPYING.LAPACK.BSD"):
         (tmp_path / name).write_text("x", encoding="utf-8")
