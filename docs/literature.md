@@ -367,7 +367,7 @@ default):
 ### Pre-pulse: Franken et al. 2015 in their protocol
 
 **Published table (#436, decided 23 Dec 2026). The models disagree with the
-paper: they give about twice its rise.**
+paper: they give about twice its rise.** The reason is not known.
 
 Franken et al. 2015 ([doi](https://doi.org/10.1038/nn.3948), their
 Fig. 7d–f) recorded gerbil MSO neurons in slices at 37 °C, with two
@@ -414,7 +414,10 @@ What the tables say:
   at 0.5 ms, where the paper's is not significant.
 - **The 50% criterion does not close the gap.** The rise at 50% spike
   probability is within 0.1 nS of the deterministic one, with either noise.
-- **The cause is the same as in the paper: KLT.** At the main EPSG's onset
+- **The mechanism that the paper proposes is at work in the models.**
+  Franken attribute the effect, at least in part, to Kv1 (KLT) channels that
+  the pre-pulse opens. The models support this, but they do not show that
+  the cause is the same in the cells. At the main EPSG's onset
   the soma's KLT conductance is 22 to 30% above its resting value. Franken
   found about 30 to 37% for the Kv1 conductance that they simulated in five
   cells. With KLT replaced by a leak
@@ -448,14 +451,22 @@ to the paper.
 - The rise is close to the pre-pulse's own conductance, whatever its size
   (2, 3 or 4 mV): each nS of pre-pulse costs the main EPSG about 1 nS.
 - Less KLT gives a smaller rise, and no KLT turns its sign.
-- A smaller cell with a higher input resistance (the last row) gives a rise
-  nearer the paper's at 1.0 ms, but not at 0.75 ms.
+- The last row is the two-compartment model with the `GOLDWYN_2019` preset.
+  It changes four things at once: the soma's input resistance (8.5 instead
+  of 10 MΩ), the time constant (0.34 instead of 0.71 ms), the rest (−58
+  instead of −68 mV) and the KHT conductance (none). Its rise is nearer
+  the paper's at 1.0 ms, but not at 0.75 ms. The row names no single cause.
 
 What is not known:
 
 - **The paper's pre-pulse conductance.** It gives the EPSP ("~3 mV"), not
-  the conductance. These models need about 16 nS for 3 mV. If Franken's
-  cells needed about 7 nS, the models would agree; the paper does not say.
+  the conductance. These models need about 16 nS for 3 mV. A smaller
+  pre-pulse gives a rise near the paper's, but only by leaving its 3 mV.
+  A pre-pulse of 7 nS makes an EPSP of 1.3 mV in the 45-compartment model
+  and raises the threshold by 6.8 nS at 1.0 ms and 6.3 nS at 0.75 ms. So the
+  models match the paper's rise or its EPSP, not both. Whether Franken's
+  cells reached 3 mV with less conductance was not tested and cannot be:
+  the paper does not say.
 - **The paper's threshold without a pre-pulse.** So only nS can be compared,
   not the rise as a share of the threshold.
 - **Why the model's EPSP is over sooner.** The model's soma is back at rest
@@ -466,16 +477,19 @@ What is not known:
 - Franken's other test, with 2 ms current steps before the EPSG (6.61 ±
   0.69 nS per mV), is not run here: the package has no step with an EPSG.
 
-The numbers are converged: a search tolerance 10 times tighter or a largest
-step of 0.01 ms moves none of them by more than 0.01 nS, and another seed
-moves the 50% values by less than 0.2 nS.
+The deterministic numbers (those without noisy trials) are converged: a
+search tolerance 10 times tighter moves none of them by more than 0.008 nS,
+and a largest step of 0.01 ms by more than 0.005 nS. The 50% values depend
+on the draws as well: another seed (`--seed 1`) moves them by up to 0.18 nS.
 
 ### Inhibition at Myoga et al. 2014's 60 nS
 
 **Published tables (#436, decided 23 Dec 2026). The two tables belong
 together: read neither alone.** The first has Myoga's 60 nS IPSG with this
 package's reversal (−80 mV), and it is close to the paper. The second has
-their reversal (−90 mV), and there the models overshoot by about 25%.
+their reversal (−90 mV), and there the models overshoot: by about 29% and
+24% best delay against best delay, and by about 18% and 50% as changes from
+the run without inhibition. Both readings are given below, apart.
 
 Myoga et al. 2014 ([doi](https://doi.org/10.1038/ncomms4790), their
 Fig. 4c,e,g,i) timed one IPSG of 60 nS (decay 1.5 ms) against the
@@ -520,15 +534,23 @@ their three timings:
 | −0.2 | 63.41 | 224 / −9 | 63.05 | 221 / −9 |
 | +0.1 | 52.83 | 211 / −94 | 52.40 | 207 / −92 |
 
-- **With this package's reversal the shifts are close to Myoga's.** In the
-  first table
+Myoga give best delays, and their best delay without inhibition was 7 µs,
+not 0. So there are two ways to compare, and they are kept apart here. The
+model's centre without inhibition is 0, so its shift is its best delay too.
+
+- **Best delay against best delay.** In the first table
   the 45-compartment model's centre moves by −70 µs with inhibition lagging
   by 0.1 ms and by +32 µs with it leading by 0.6 ms, against Myoga's −73
-  ± 2 and 41 ± 2 µs.
-  At −0.2 ms it moves by −7 µs; their best delay there was 6 ± 3 µs,
-  against 7 ± 3 µs without inhibition, so no shift.
-- **With Myoga's own reversal the models overshoot by about 25%.**
-  With Myoga's own reversal the same model gives −94 and +51 µs.
+  ± 2 and 41 ± 2 µs: 4% and 22% short.
+  With Myoga's own reversal the same model gives −94 and +51 µs: about 29%
+  and 24% beyond their best delays.
+- **Change against change.** Less their 7 µs without inhibition, Myoga's
+  best delays are changes of −80, −1 and +34 µs at +0.1, −0.2 and
+  −0.6 ms. The subtraction is this page's, from their means. Against these the first table's −70 and +32 µs are about
+  13% and 6% short, and the second table's −94 and +51 µs are about 18%
+  and 50% beyond.
+  At −0.2 ms it moves by −7 µs; their best delay there was 6 ± 3 µs, a
+  change of −1 µs: small in both.
 - **Why both tables.** The IPSG's driving force was 25 mV in the experiment
   (−65 to −90 mV). It is 12 mV in the first table (−68 to −80 mV) and
   22 mV in the second. So the second table is the closer to the experiment,
@@ -544,7 +566,8 @@ their three timings:
   224 µs against 217 to 219 µs without inhibition, in both tables, where
   Myoga report 208 against 221 µs.
 - Not as in the paper: the cell is at its rest of −68 mV, not held at
-  −65 mV; the IPSG is a double exponential, theirs a recorded waveform;
+  −65 mV; the EPSGs reverse at 0 mV, theirs at +5 mV; the IPSG is a double
+  exponential, theirs a recorded waveform;
   the centre is the midpoint of a deterministic window, theirs the peak of
   a Gaussian fitted to the probability.
 - The shifts are converged to about 0.3 µs and the widths to about 0.6 µs:

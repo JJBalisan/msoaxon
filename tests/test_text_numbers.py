@@ -1144,7 +1144,7 @@ def test_the_436_sections_run_the_scripts_own_code(tn, monkeypatch):
     monkeypatch.setattr(tn, "script", script)
     new, extra = tn.compute("franken_protocol")
     assert calls == ["franken_prepulse"] and not extra
-    assert len(new) == tn.COUNTS["franken_protocol"] == 14
+    assert len(new) == tn.COUNTS["franken_protocol"] == 17
     rises = [x[""] for x in new[:4]]
     # about twice Franken et al's 7.2 and 6.6 nS, in both models
     assert all(15 < x < 16.5 for x in rises)

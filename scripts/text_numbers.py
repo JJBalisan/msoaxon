@@ -1333,7 +1333,10 @@ def random_sweep() -> Numbers:
     "A 3 mV EPSP needs a pre-pulse of {nS} nS in the 45-compartment model and "
     "{nS} nS in the two-compartment one; without a pre-pulse the main EPSG "
     "fires the cell at {nS} and {nS} nS",
-    count=14,
+    "A pre-pulse of 7 nS makes an EPSP of {=} mV in the 45-compartment "
+    "model and raises the threshold by {rise nS} nS at 1.0 ms and {rise nS} "
+    "nS at 0.75 ms",
+    count=17,
 )
 def franken_protocol() -> Numbers:
     """Franken et al 2015's pre-pulse in their protocol (#436).
@@ -1359,6 +1362,9 @@ def franken_protocol() -> Numbers:
     g_leak = franken.prepulse_size(leak, 3.0)
     th0, th = franken.thresholds(leak, g_leak, leads, rel_tol=1e-6)
     paper = [franken.FRANKEN_NS[lead][0] for lead in leads]
+    # a pre-pulse near the paper's rise in nS: its EPSP is not the paper's
+    alone7, with7 = franken.thresholds(CELLS[0], 7.0, leads, rel_tol=1e-6)
+    small = [franken.epsp(CELLS[0], 7.0), *(x - alone7 for x in with7)]
     return [
         *rises[0],
         *rises[1],
@@ -1367,6 +1373,7 @@ def franken_protocol() -> Numbers:
         *(th0 - x for x in th),  # how far the pre-pulse lowers it
         *sizes,
         *alone,
+        *small,
     ]
 
 
