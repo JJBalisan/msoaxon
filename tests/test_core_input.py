@@ -1185,50 +1185,86 @@ def test_an_entry_too_many_is_not_converted():
 FIRST_CALL = """
 import builtins, sys
 import msoaxon_core
+
+print("numpy at import:", "numpy" in sys.modules)
 import numpy as np
 
 multiarray = sys.modules["numpy._core.multiarray"]
-print("ready at import:", "_RUST_NUMPY_BORROW_CHECKING_API" in vars(multiarray))
+key = "_RUST_NUMPY_BORROW_CHECKING_API"
 seen, real = [], builtins.__import__
 
 
 def watch(name, *args, **kwargs):
-    seen.append(name)
+    seen.append(name.split(".")[0])
     return real(name, *args, **kwargs)
 
 
 class Point:
     def __float__(self):
-        seen.append("x")
+        seen.append("x, ready" if key in vars(multiarray) else "x, not ready")
         return 1.5
 
 
 x = np.arange(4.0)
-builtins.__import__ = watch
+for call in ("first", "second"):
+    del seen[:]
+    builtins.__import__ = watch
+    try:
+        y = msoaxon_core.interp(x, x, Point())
+    finally:
+        builtins.__import__ = real
+    print(call, "call:", y, sorted(set(seen[:-1])), seen[-1:])
+"""
+
+NO_NUMPY = """
+import sys
+
+sys.modules["numpy"] = None  # `import numpy` is an ImportError
+import msoaxon_core
+
+print(msoaxon_core.matlab_round(1.26, 1))
+print(msoaxon_core.breakpoints("Events", 1.0, 2.0, 9.0, [3.0]))
 try:
-    y = msoaxon_core.interp(x, x, Point())
-finally:
-    builtins.__import__ = real
-print("first call:", y, seen)
+    msoaxon_core.interp([0.0, 1.0], [0.0, 1.0], 0.5)
+except ImportError as e:
+    print("ImportError")
 """
 
 
-def test_the_first_call_of_a_process_sets_nothing_up():
-    """numpy's crate imports numpy and builds its table of borrows at its
-    first borrow. That is Python's code: it runs when the module is
-    imported, not between an array's last check and its borrow."""
+def _fresh(code):
+    """The output lines of `code` in a new Python, killed if it hangs."""
     done = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", FIRST_CALL],
+        [sys.executable, "-c", code],
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
     )
     assert done.returncode == 0, done.stderr[-2000:]
-    assert done.stdout.splitlines() == [
-        "ready at import: True",
-        "first call: 1.5 ['x']",
+    return done.stdout.splitlines()
+
+
+def test_the_first_call_with_an_array_sets_numpy_up_before_it_reads():
+    """numpy's crate imports numpy and builds its table of borrows at its
+    first use: Python's code, which must not run between an array's last
+    check and its borrow.
+
+    What this holds: importing the core imports no NumPy; in the first
+    call, every import is made before the last argument is converted, and
+    the table of borrows is there by then (the arrays are read after it);
+    nothing is imported after that conversion, or in the second call.
+    """
+    assert _fresh(FIRST_CALL) == [
+        "numpy at import: False",
+        "first call: 1.5 ['numpy'] ['x, ready']",
+        "second call: 1.5 [] ['x, ready']",
     ]
+
+
+def test_the_core_alone_needs_no_numpy():
+    """Its package declares no dependency. Before (ca15f20): PanicException
+    at import. An array argument without NumPy is an ImportError."""
+    assert _fresh(NO_NUMPY) == ["1.3", "[1.0, 2.0, 3.0]", "ImportError"]
 
 
 def _with_times(model, kind, **times):

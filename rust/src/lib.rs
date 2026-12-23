@@ -71,7 +71,7 @@ use std::collections::{HashMap, TryReserveError};
 use std::ffi::c_ulong;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -130,6 +130,8 @@ impl<'a, 'py, T: Element + 'a, D: Dimension + 'a> FromPyObject<'a, 'py> for Arr<
     type Error = PyErr;
 
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        // before numpy's crate is first asked anything: see `ready_to_borrow`
+        ready_to_borrow(ob.py())?;
         ob.cast::<PyArray<T, D>>()?;
         Ok(Self(ob.to_owned(), PhantomData))
     }
@@ -168,6 +170,8 @@ impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
             })
         }
         let py = self.py();
+        // first, before every check below (done already, by the extraction)
+        ready_to_borrow(py)?;
         let mut ob = self.0.clone();
         if !whole(typed::<T, D>(&ob)?) {
             // np.array, not the array's own copy(): a subclass may return any
@@ -177,7 +181,7 @@ impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
                 .import("numpy")?
                 .call_method("array", (&ob,), Some(&order))?;
         }
-        // numpy's borrow machinery is ready (`ready_to_borrow`, at import),
+        // numpy's borrow machinery is ready (`ready_to_borrow`, above),
         // so taking the borrow runs no Python; and the borrowed array is
         // checked whole again, type and dimensions too
         let a = typed::<T, D>(&ob)?.try_readonly()?;
@@ -191,17 +195,40 @@ impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
     }
 }
 
-/// Makes numpy's crate ready to borrow, with an array of this module's own:
-/// its first borrow in a process imports `numpy._core.multiarray` and sets
-/// up a table shared with other extensions, which is Python's code, and
-/// that must not run between an argument's last check and its borrow
-/// (`Arr::read`). Called once, when the module is imported.
+/// Whether [`ready_to_borrow`] has finished once in this process.
+static READY: AtomicBool = AtomicBool::new(false);
+
+/// Makes numpy's crate ready to check and to borrow an array, with arrays of
+/// this module's own; a no-op after the first time.
+///
+/// The crate's first use in a process imports `numpy._core.multiarray`, and
+/// its first borrow builds a table shared with other extensions. Both are
+/// Python's code (pyo3's once-lock may also let another thread run), and
+/// neither may run between an argument's last check and its borrow. So
+/// this is called before an array argument is first looked at (`Arr`'s
+/// extraction) and again at the start of `Arr::read`, before its checks.
+/// The module's import does not call it: `msoaxon_core` imports, and its
+/// functions without arrays work, where NumPy is not installed.
+///
+/// NumPy is imported here first, so that a NumPy that cannot be loaded is
+/// Python's own ImportError: the crate panics where it finds none.
+///
+/// Threads: `READY` is set only after the crate's own once-locks are
+/// filled, and they stay filled. A thread that finds it unset does the
+/// work itself (it may wait there for another thread, without the GIL);
+/// either way the crate is ready when this returns, and nothing after it
+/// in `Arr::read` lets go of the GIL or runs Python.
 fn ready_to_borrow(py: Python<'_>) -> PyResult<()> {
+    if READY.load(Relaxed) {
+        return Ok(());
+    }
+    py.import("numpy")?;
     // the checks of `Arr::read` too, so each has run once
     let own = PyArray1::<f64>::zeros(py, 1, false).into_any();
     own.cast::<PyArray1<f64>>()?.try_readonly()?;
     PyArray1::<i64>::zeros(py, 1, false).try_readonly()?;
     PyArray2::<f64>::zeros(py, [1, 1], false).try_readonly()?;
+    READY.store(true, Relaxed);
     Ok(())
 }
 
@@ -2049,7 +2076,6 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
-    ready_to_borrow(m.py())?;
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
