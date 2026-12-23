@@ -86,7 +86,7 @@ shows which.
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
 | `"two"` | `Two()` |
-| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. A search refuses a cell that fires so (`FiresWithoutInputError`, #430), and `ap_amplitude` measures its `peak_above_rest` from the soma's voltage just before the step. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
+| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: a run gives the same numbers, with a `msoaxon.NotAtRestWarning` once a call; a search is refused when, before the input, a compartment rises by more than the criterion both from its own start and relative to the soma (see "Wrong input that now raises"). Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. With the default settings `coincident_threshold(Multi(v0=-60.0), 0.0)` is refused (`FiresWithoutInputError`, #430) and `coincident_threshold(Multi(v0=-80.0), 0.0)` is searched, and `ap_amplitude` measures its `peak_above_rest` from the soma's voltage just before the step. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
@@ -210,13 +210,14 @@ use; below 1 pA `soma_impedance` also runs the membrane's drift without the
 sine and wants a response ten times it. A `delay_tol` above a `span` that is not 0 in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
-Four more, in the coincidence searches and the cells:
+Five more, in the coincidence searches and the cells:
 
 | 1.x | 2.0 |
 |---|---|
 | a search or a spike test on a 45-compartment cell with `node=1`, as `coincidence.threshold("multi", 0.0, node=1)`: the ordinary pair threshold and the rheobase were `inf`, since the spike test compared the soma with itself | `coincidence.coincident_threshold(Multi(node=1), 0.0)` is a `ValueError` that says so. Give a `node` from 2 up. `msoaxon.run` and the measures that test no spike still take `Multi(node=1)` |
 | `multi.membrane(-60.0, rebalance_rest="False")`: any value that Python takes as true rebalanced the cell, this text too | a `ValueError`: `rebalance_rest` must be `True` or `False`. It is raised when the membrane is built: by `multi.membrane`, or by the first run or search of `Multi(membrane={"rebalance_rest": "False"})` |
 | `coincidence.threshold("two", -6.0)`, a plain pair with a delay below −5 ms: 95.5 nS, with the second EPSG starting before the run | `coincidence.coincident_threshold(Two(), -6.0)` is a `ValueError`; a delay of exactly −5 ms is taken. The same in `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`. The threshold searches with `events=synaptic.PairSource()` refused such an onset already; the event trials of `spike_probability` still move it to 0 ms |
+| `coincidence.threshold("multi", 0.0, v0=-60.0)`, a search on a 45-compartment cell whose start fires a spike in the far axon before the input: 46.748 nS, for the cell as that spike left it | `coincidence.coincident_threshold(Multi(v0=-60.0), 0.0)` raises `msoaxon.FiresWithoutInputError`, a `ValueError`, which names the compartment that crossed the criterion. The searches read every compartment before the input starts. `Multi(v0=-63.0)`, which does not cross it, is searched as before. Add `rebalance_rest=True` to the membrane for a cell at rest at that voltage |
 | `coincidence.best_delay("two", span=5.5)`, which searches such delays | `coincidence.lowest_threshold(Two(), span=5.5)` is a `ValueError`: without `events` the `span` is 5 ms at most |
 
 ## Names that are gone
@@ -260,9 +261,11 @@ The coincidence functions that took `stim=` (`coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window`, `axon_spike_height`,
 `spike_criterion` and `spike_probability`) take none now: the input sites say
 which pair runs. `input_node=` and `input_node2=` stay, for calls without
-`events=`. No function took `source=`. This change of keywords alone gives the
-same results, to the last digit. `spike_probability` with two different sites
-has changed for another reason (see "Numbers that change").
+`events=`. With `events=`, only the threshold and its curve take explicit
+sites, and only for a `Relative` criterion (the table's last row). No
+function took `source=`. This change of keywords alone gives the same
+results, to the last digit. `spike_probability` with two different sites has
+changed for another reason (see "Numbers that change").
 
 | 1.x | 2.0 |
 |---|---|
@@ -270,9 +273,9 @@ has changed for another reason (see "Numbers that change").
 | `stim="EPSGpair"`, with or without `input_node=a` | leave `stim` out: without `input_node2` both EPSGs enter at `input_node` |
 | `dt_inh=` or `inh=` with `input_node=a, input_node2=b` | the same call: the inhibition's pair is split over the two sites, as before |
 | any other `stim=` | none: `stim=` is a `TypeError` that names this page and the keywords the function takes |
-| `events=e, input_node=a`, `a` other than 1: `input_node` was ignored | `events=e`: the events bring their own compartments, and an `input_node` other than 1 is a `ValueError` now. `input_node=1`, the default, is still taken |
-| `events=e, input_node2=b` | the same `ValueError` as in 1.x |
-| `coincidence.threshold(..., events=e, criterion=Relative(f), stim="EPSGbilateral", input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name, without `stim=`: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there |
+| `events=e, input_node=a`, `a` other than 1: `input_node` was ignored | `events=e`: the events bring their own compartments, and an `input_node` other than 1 is a `ValueError` now, except in the last row's calls. `input_node=1`, the default, is still taken |
+| `events=e, input_node2=b` | the same `ValueError` as in 1.x, except in the last row's calls |
+| `coincidence.threshold(..., events=e, criterion=Relative(f), stim="EPSGbilateral", input_node=a, input_node2=b)`, or `threshold_curve` | the same call under the new name, without `stim=`: with a `Relative` criterion the threshold and its curve measure the reference spike with the pair at the sites. `coincidence_window` and `spike_probability` refuse the sites with `events=`, as 1.x refused `input_node2` there, and with a criterion in mV all four refuse them |
 
 `coincidence_window` measures its window about one of two delays, as in 1.x:
 
@@ -294,6 +297,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 |---|---|
 | `coincidence.threshold("two", 0.1, rel_tol=1e-3)` | `coincidence.coincident_threshold(Two(), 0.1, rel_tol=1e-3)` |
 | `coincidence.threshold("two", 0.1, model_kw={"max_step": 0.01})` | `coincidence.coincident_threshold(Two(), 0.1, max_step=0.01)` |
+| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
 | `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, th0)` |
@@ -329,6 +333,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `initiation.find_spikes(t, x, morph)` | `initiation.spike_sites(t, x, morph)`; `morph` None is `multi.LUMPED` |
 | `initiation.group_fractions(spikes, morph)` | `initiation.site_fractions(spikes, morph)` |
 | `initiation.sustained_input(t_end=40, g_e=5e6, tol=1e-4)` | `initiation.initiation_fractions(Multi(tol=1e-4), g_e=5e6, t_end=40)`: a `Multi` only |
+| `initiation.sustained_input(freq=600, g_e=3e7)` gave 1 of 4 starts to the AIS, with a `DeprecationWarning` for the old name and no warning about the look-back | `initiation.initiation_fractions(Multi(), freq=600, g_e=3e7)`: the same fractions, and a `msoaxon.ShortLeadWarning`. The function issues it when it finds a look-back that is too short or cut off; `lead=1.0` gives 3 of 4, without it. A read without the warning is not proof that the sites are right ([geometry](geometry.md)). The default call, `initiation_fractions(Multi())`, gives 24 of 25 starts to the AIS and one to node 1, without a warning |
 
 ## Resonance and threshold
 
@@ -422,11 +427,18 @@ number:
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 | `synaptic.synaptic(SynParams(t_end=20.006))`: an end between two points of the 0.01 ms grid | last point 20.01 ms, 6.4775 at 20.008 ms | last point 20.00 ms, 0 at 20.008 ms |
+| `somatic.spike_amplitude("multi", 6000.0, v0=-55.0)["peak_above_rest"]`, now `somatic.ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest`: measured from the soma's voltage just before the step, where the cell does not start at rest | 20.347 mV | 33.329 mV |
+| the same with `v0=-75.0` | 41.045 mV | 34.236 mV |
 | `coincidence.best_delay("two", span=3.0)`, now `coincidence.lowest_threshold(Two(), span=3.0)` | 84.1 nS at 2.35 ms | 47.757 nS at 0.0007 ms |
 | the same with `span=2.1` | 95.5 nS at 1.49 ms | 47.757 nS at 0.0007 ms |
 | `coincidence.probability_trials("multi", [-0.2, 0.2], 65.0, stim="EPSGbilateral", input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0, model_kw={"mem": multi.membrane(-68.0, morph=multi.with_dendrites())})`, now `coincidence.spike_probability(Multi(morph=multi.with_dendrites()), [-0.2, 0.2], 65.0, input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0)` | 1, 1 | 0, 1 |
 | the same with the delay `np.array([0.2], dtype=np.float16)`, the mirror-image sites 46 and 51, and 52.95 nS | 1 | 0 |
 
+- The `peak_above_rest` rows: where a `Multi` does not start at rest (a v0
+  other than −68 mV without `rebalance_rest`), the soma has left v0 by the
+  time of the step, and the peak is now measured from the soma's voltage just
+  before the step. Where the cell starts at rest it is the peak above v0, as
+  before. The 1.14.0 numbers of these two rows are from its exact mode.
 - The `lowest_threshold` rows: with a `span` above the default 0.5 ms the
   search of a plain pair could miss the dip near delay 0 and end on a side dip
   or on the flat part of the curve. Where the threshold at delay 0 is finite,
@@ -475,14 +487,19 @@ number:
   spike the cell fires in that call (#428); 1.x measured it with the plain
   pair at node 1. `spike_probability` changes with it: at 3.5 nS and one
   site, with `n_trials=10, amp_cv=0.1, seed=1`, 0.8 at delay 0 in place of 0.
-  With the default sites and no inhibition, or another criterion, nothing
-  changes.
+  A criterion in mV is unaffected by this change. With a `Relative` one, the
+  time constants, sites and pre-pulses of an event source can change a
+  result too (the next note).
 - The `spike_probability` row: with `events=`, `dt_inh=` or `inh=`,
   `spike_probability` measures a `Relative` criterion's spike with the call's
   `epsg_tau`, as `coincidence_window` does; 1.x measured it with the default
   time constants. The spike of `Multi()` with `epsg_tau=(0.2, 0.6)` is
   38.001 mV in place of 38.425 mV, so the criterion is 19.00 mV, not 19.21.
-  With the default `epsg_tau`, or another criterion, nothing changes.
+  With `events=`, 2.0 also takes the source's own pair as the reference
+  (#428). So with a `Relative` criterion, the source's time constants, sites,
+  inhibition and pre-pulses can change the result, also with the default
+  `epsg_tau`; a criterion in mV is unaffected by this change. The table of
+  reference pairs is in [the literature page](literature.md).
 - The `coincidence_window` rows with two sites: with `input_node2` at another
   site than `input_node`, the window need not be symmetric about delay 0, and
   1.x returned twice the edge on the side of positive delay. It now adds the
