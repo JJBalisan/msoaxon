@@ -65,8 +65,10 @@ class SearchLimitWarning(UserWarning):
 
     A threshold search with no ceiling steps its amplitude up until
     something spikes. On a cell that cannot fire nothing does, and far
-    outside any physiological input (about 1e15 nS for an EPSG pair) the
-    solver fails. The search then looks below its guess, as one with a
+    outside any physiological input (for an EPSG pair at about 1e15 nS on
+    Windows and Linux, about 1e12 nS on a Mac with an Intel processor:
+    where is the platform's arithmetic, and so are the amplitudes in the
+    text) the solver fails. The search then looks below its guess, as one with a
     finite ceiling does, and where that finds nothing either it returns inf
     and issues this. The text gives the amplitudes as the floats they are:
     the largest that ran and the next, where the solver failed. inf then
