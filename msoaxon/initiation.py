@@ -52,9 +52,10 @@ REACH (1.5 ms) before the reference's rise through `rise`, nor than the
 midpoint to the previous spike. Where the conduction time is longer than
 that, or the spikes follow each other too closely, read the run with a
 nearer reference node. initiation_fractions warns (ShortLeadWarning) when
-its spikes show either, by a heuristic that can miss it; spike_sites does
-not warn. A wider window is not always the better one: with weak input it
-can take an EPSP's peak in the AIS for the start of a spike.
+its spikes show either, by a heuristic: a read without the warning is not
+proven right (compare with a longer lead); spike_sites does not warn. A
+wider window is not always the better one: with weak input it can take an
+EPSP's peak in the AIS for the start of a spike.
 """
 
 import dataclasses
@@ -106,21 +107,27 @@ STAND_OUT = 1e-7
 SPACING = 1e-5
 # initiation_fractions doubts a spike whose site rises this close [ms] to the
 # start of its look-back window (_at_start, _doubts). Measured at gE 5e6 to
-# 1.04e8, 200 to 600 Hz, seeds 1396 and 7, leads 0.6, 0.9, 1.5 and inf: the
-# default axon, with_dendrites(), with_axon(ais_length=24) and
-# with_axon(ais_start=4) never warn; with_axon(internode_length=200) always
-# warns at LEAD and internode_length=400 at every lead.
+# 1.04e8, 200 to 600 Hz, seeds 1396 and 7, leads 0.6, 0.9, 1.5 and inf: on
+# the default axon, with_dendrites(), with_axon(ais_length=24) and
+# with_axon(ais_start=4) this test gave no warning;
+# with_axon(internode_length=200) warned at LEAD in each run and
+# internode_length=400 at each of these leads.
 EDGE = 0.05
 # ShortLeadWarning: a compartment's rise belongs to the same travelling
 # spike as its neighbour's if it leads by no more than HOPS times the delay
 # from that neighbour to the next one down the axon. The delay into a
 # compartment is 0.6 to 1.9 times the delay out of it across internodes of
-# 60 to 400 um and AIS lengths of 20 to 40 um; an EPSP's peak in the AIS
-# leads a node's start by 20 times that delay or more. A shorter AIS is
-# outside this: with ais_length=5 the ratio reaches 6.9, and the warning
-# stops a little before the lead at which the result is right (0.427
-# against 0.428 ms; with ais_length=10, 0.414 against 0.417 ms).
+# 60 to 400 um and AIS lengths of 20 to 40 um with strong input; an EPSP's
+# peak in the AIS leads a node's start by 20 times that delay or more on
+# the cells that were looked at. Neither is a bound: weak input, a short
+# AIS, a later AIS and unequal internodes gave larger ratios for true
+# starts (docs/geometry.md has observed misses).
 HOPS = 3.0
+# The same for the step from the AIS to node 1 alone (_ais_led): there the
+# delay was 3 to 9 times the next one in most of the misses that HOPS left.
+# With 9 no read warned at a count on which nearer references agreed (408
+# traces, 36 leads each), nor did the default cells' controls.
+AIS_HOPS = 9.0
 # two reads of one rise agree to this [ms]
 _SAME = 1e-6
 # the groups site_fractions() reports, in its order
@@ -189,8 +196,11 @@ def _lead(lead: float) -> float:
         ValueError: If lead is not a number, is nan or negative (a window
             could then be backwards), or does not fit a float.
     """
-    _checks.check_finite_or_inf(lead=lead)
-    _checks.check_not_negative(lead=lead)
+    try:
+        _checks.check_finite_or_inf(lead=lead)
+        _checks.check_not_negative(lead=lead)
+    except ArithmeticError:  # comparing Decimal("NaN")
+        raise ValueError(f"lead must be a number, got {lead!r}") from None
     try:
         out = float(lead)
         fits = not math.isinf(out) or bool(lead == out)  # Decimal("1e999")
@@ -418,11 +428,9 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
 
     The given window's start is not asked, only what was read in it:
     the compartment up the axon is either read, and then named, or not
-    read, and then found here. So, where the delays are within HOPS of
-    each other, no lead lies between the one that names a site too late
-    and the one that warns of it. That holds for the axons HOPS was
-    measured on (see HOPS), not for an AIS of 10 um or less, and not
-    where an EPSP's peak is taken for a rise.
+    read, and then looked for here. Whether it is found depends on
+    HOPS, so a spike whose delays are less even than that is not
+    followed, and its wrong site is not warned of.
 
     Args:
         s: The spike as read with the given lead.
@@ -447,6 +455,35 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
             break
         at, hop = j, delay
     return int(at) + 1
+
+
+def _ais_led(s: Spike, wide: Spike, morph: multi.Morphology) -> bool:
+    """Returns whether the AIS led a spike that is named at node 1.
+
+    The delay from the AIS to node 1 can be several times the delay from
+    node 1 to node 2 (weak input, a longer first internode), more than
+    HOPS allows. So one more case counts as a too short lead: the given
+    lead names node 1, the widest window names the AIS, and the last
+    AIS compartment's rise, which the given read did not have, leads
+    node 1 by no more than AIS_HOPS times the delay from node 1 to
+    node 2.
+
+    Args:
+        s: The spike as read with the given lead.
+        wide: The same spike as read with the widest window.
+        morph: The morphology the run used.
+    """
+    nodes = _sites(morph, ("node",))
+    ais = _sites(morph, ("AIS",))
+    if len(nodes) < 2 or len(ais) == 0:
+        return False
+    if s.compartment != nodes[0] + 1 or wide.compartment - 1 not in ais:
+        return False
+    last = ais[-1]
+    hop = wide.times[nodes[1]] - wide.times[nodes[0]]
+    gap = wide.times[nodes[0]] - wide.times[last]
+    seen = abs(s.times[last] - wide.times[last]) < _SAME  # False for nan
+    return bool(0 < gap <= AIS_HOPS * hop and not seen)
 
 
 def _doubts(
@@ -521,7 +558,11 @@ def _doubts(
         w, start = widest[k]
         here = group(s.compartment)
         came = _travelled_from(s, w, morph)
-        moved = group(came) != here or (tight and group(w.compartment) != here)
+        moved = (
+            group(came) != here
+            or (tight and group(w.compartment) != here)
+            or _ais_led(s, w, morph)
+        )
         # the widest window's own site is asked first, for every spike
         # that is looked at: a node at its very start is cut, moved or not
         edge = _at_start(w, start, morph, HOPS)
@@ -544,12 +585,13 @@ def _doubt_text(lead: float, short: int, cut: int) -> str:
     """Returns ShortLeadWarning's text: one text for a call.
 
     Args:
-        lead: The lead of the call [ms].
+        lead: The lead of the call [ms]. It is printed in full (repr):
+            a rounded lead can be one that reads the run otherwise.
         short: How many spikes a longer lead reads otherwise (_doubts).
         cut: How many spikes the widest window cannot hold (_doubts).
     """
     parts = [
-        f"initiation_fractions: with the look-back of lead={lead:g} ms "
+        f"initiation_fractions: with the look-back of lead={lead!r} ms "
         "some start sites may be wrong."
     ]
     if short:
@@ -557,7 +599,8 @@ def _doubt_text(lead: float, short: int, cut: int) -> str:
             "A longer look-back names another site for some spikes, or "
             "finds spikes that this one loses. lead must cover the "
             "conduction time from the start site to the last node: pass a "
-            "longer lead."
+            "longer lead, and compare with a still longer one (math.inf) "
+            "to see that the fractions no longer change."
         )
     if cut:
         parts.append(
@@ -610,10 +653,11 @@ def initiation_fractions(
 
     The function issues ShortLeadWarning, once a call, when its spikes
     show one or the other; the text says which. That is a heuristic (see
-    the class): it can miss a window that is too short, and a quiet run is
-    not proven right. With weak input (freq=200, g_e=5e6) on internodes of
-    150 um, 3 of 14 named starts change between lead=0.6 and lead=1.5
-    without a warning.
+    the class): a call without the warning is not proven right. To be
+    sure, call again with a longer lead (math.inf, or twice the lead) and
+    see whether the fractions change. Internodes of 135 um at freq=450
+    and t_end=40 give 3 of 5 starts to the AIS at lead=0.7 without a
+    warning, and 5 of 5 from 0.835.
 
     Args:
         cell: The model. cell.node is only range-checked: mso_axon reads

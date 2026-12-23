@@ -38,27 +38,51 @@ both take `lead`. With too short a `lead` a later compartment is named:
 `with_axon(internode_length=150)` gives 32% of the spikes to the AIS at the
 default 0.6 ms and all of them at 1.5 ms. A longer `lead` helps only so far:
 the window never starts earlier than 1.5 ms before the reference's spike, nor
-than halfway to the previous spike. With 400 µm internodes every `lead` names
-a node in mid-axon, and with 200 µm internodes, `freq=600` and `g_e=1.04e8`
+than halfway to the previous spike. With 400 µm internodes every `lead` from
+0.01 ms up names a node in mid-axon for all 25 spikes (at `lead=0` only 8
+spikes are found), and with 200 µm internodes, `freq=600` and `g_e=1.04e8`
 a `lead` of 1.5 ms finds 7 of 41 starts in the AIS. There, make the run with
 `msoaxon.run` and read it with `spike_sites` and a nearer `reference` node,
 with a `lead` for the conduction time to that node and not much more: both
-cases then have every start in the AIS. `initiation_fractions` issues
-`msoaxon.ShortLeadWarning` for either case, once a call, and its text says
-which of the two it found. It is a heuristic: it reads each spike that is not
-named in the AIS again with the widest window, and asks whether the spike
-travelled to its site from further up the axon. It can miss a window that is
-too short, so a quiet run is not proven right, and a silent miss need not be
-small: with weak input (`freq=200`, `g_e=5e6`) on internodes of 150 µm, 3 of 14 named starts change between `lead=0.6` and `lead=1.5` without a warning,
-and neither read is known to be right (a wider window can take an EPSP's peak
-in the AIS for the start). With an AIS of 10 µm or less the warning also stops
-a few thousandths of a ms of `lead` before the result is right
-(`ais_length=5`, `freq=200`, `g_e=1.04e8`: 7 of 8 in the AIS at `lead=0.427`
-in silence, 8 of 8 at 0.428). Weak input does the same on a slow axon: at the
-default `g_e` and 300 to 450 Hz, internodes of 135 to 280 µm can have 1 or 2
-starts wrong in silence when `lead` is up to 0.2 ms too short. And at 450 Hz
-with `g_e=1.04e8`, internodes of 135 and 165 µm have 1 spike of 15 named at a
-node at every `lead`, where a nearer reference names the AIS. `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
+cases then have every start in the AIS.
+
+`initiation_fractions` issues `msoaxon.ShortLeadWarning`, once a call, when it
+finds a look-back that is too short or cut off. Its text says which. The
+warning is a heuristic. It caught these two faults in the cases that were
+tested, and **a read without the warning is not proof that the sites are
+right**. To be sure of a result, read it again with a longer look-back
+(`lead=math.inf`, or twice the lead) and see whether the fractions change; if
+they do, compare with `spike_sites` and a nearer `reference`. How it works: each
+spike that is not named in the AIS is read again with the widest window, and
+the warning is given if the spike then turns out to have travelled to its
+site from further up the axon, by the delays between neighbouring
+compartments.
+
+Reads that gave no warning although a nearer reference or a longer `lead`
+gives another count, as observed (`t_end` in ms; default `g_e` and seed unless
+given):
+
+- Weak input, slow axon: `internode_length=135`, `freq=450`, default `g_e`,
+  `t_end=40`: 3 of 5 starts in the AIS at `lead=0.7` and 0.8, 4 of 5 at 0.83,
+  5 of 5 from 0.835 (it warns at 0.6 and 0.65, with 2 of 5).
+  `internode_length=135`, `freq=300`, `random_in=1`, `t_end=40`: 8 of 9 from
+  `lead=0.55` to 0.85, 9 of 9 from 0.9.
+- A node named at many leads: `internode_length=165`, `freq=450`,
+  `g_e=1.04e8`, `random_in=1`, `t_end=40`: 14 of 15 at every tested `lead`
+  from 0.8 to `inf` (0.8, 1.0, 1.5, 2.0), where references 9, 13 and 17 give
+  15 of 15. The last
+  AIS compartment rises 0.116 ms before node 1 in that spike.
+- An EPSP's peak taken for a start, where no read is known to be right:
+  `internode_length=150`, `freq=200`, `g_e=5e6`: 11 of 14 at `lead=0.6`,
+  14 of 14 at 1.5. On the default cell, `freq=450`, `g_e=1.04e8`,
+  `t_end=30`: 9 of 10 at `lead=0.6`, 10 of 10 at 0.722.
+- A short AIS: `ais_length=10`, default input, `t_end=40`: 3 of 7 with a
+  warning up to `lead=0.416`; without one 4 of 7 at 0.417, 5 of 7 at 0.5 and
+  at the default 0.6, and 7 of 7 at 1.0, as references 7, 11 and 15 give.
+
+Other axons were not tested as widely (unequal internodes, a later AIS, very
+high rates): the examples are what was seen, not bounds.
+`spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
 ### Sweeps of the axon geometry (#81)
 

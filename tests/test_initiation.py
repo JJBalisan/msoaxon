@@ -613,14 +613,14 @@ def test_spikes_too_close_for_any_lead_warn_of_the_cut_window():
 
 
 @pytest.mark.parametrize("lead", [0.6, 0.9, 1.5, 2.0, math.inf])
-def test_an_axon_slower_than_the_reach_warns_at_every_lead(lead):
+def test_an_axon_slower_than_the_reach_warns_at_these_leads(lead):
     # internodes of 400 um: the start is more than REACH before the last
-    # node's spike, so every lead names a node in mid-axon
+    # node's spike, so each of these leads names a node in mid-axon
     morph = multi.with_axon(internode_length=400)
     f, caught = fractions(morph, lead=lead)
     assert (f.n_spikes, f.other) == (25, 1.0)
     assert kinds(caught) == [CUT]
-    assert f"lead={lead:g} ms" in str(caught[0].message)
+    assert f"lead={lead!r} ms" in str(caught[0].message)
 
 
 def test_a_nearer_reference_finds_the_starts_of_the_slowest_axon():
@@ -874,6 +874,143 @@ def test_a_spike_without_a_rise_at_the_last_node_has_its_window():
     assert doubts(t, x, multi.LUMPED, spikes, 0.59) == (2, 0)
 
 
+def test_the_ais_before_node_1_may_lead_by_more_hops():
+    led, hops = initiation._ais_led, initiation.AIS_HOPS
+    assert hops == 9.0
+    a, b = AIS
+    n1, n2, n3 = NODES[:3]
+    late = {f"c{n1}": 5.0, f"c{n2}": 5.125}  # a hop of 0.125 ms
+
+    def both(site, narrow, wide_site, **wide):
+        return spike(site, **narrow), spike(wide_site, **wide), multi.LUMPED
+
+    # the last AIS compartment leads node 1 by 9 hops: 1.125 ms
+    for lag, said in ((1.125, True), (1.126, False), (0.5, True)):
+        wide = {f"c{b}": 5.0 - lag, **late}
+        assert led(*both(n1, late, b, **wide)) is said
+    wide = {f"c{b}": 4.5, **late}
+    # not if the given read had that rise, or the AIS did not lead
+    assert not led(*both(n1, {f"c{b}": 4.5, **late}, b, **wide))
+    assert not led(*both(n1, late, b, **{f"c{b}": 5.0, **late}))
+    assert not led(*both(n1, late, b, **{f"c{b}": 5.5, **late}))
+    # only for node 1, and only if the widest read names the AIS
+    assert not led(*both(n1, late, n1, **wide))
+    two = {f"c{n2}": 5.125, f"c{n3}": 5.25}
+    assert not led(*both(n2, two, b, **{f"c{b}": 4.5, **late, **two}))
+    # node 2 without a rise, or before node 1: no hop to measure by
+    alone = {f"c{n1}": 5.0}
+    assert not led(*both(n1, alone, b, **{f"c{b}": 4.5, **alone}))
+    back = {f"c{n1}": 5.0, f"c{n2}": 4.9}
+    assert not led(*both(n1, back, b, **{f"c{b}": 4.5, **back}))
+
+
+A = multi.with_axon
+# (axon, input, {lead: (AIS starts, spikes, warns)}), each checked against
+# nearer references, which give every one of these spikes to the AIS
+CAUGHT_BY_THE_AIS_RULE = {
+    # the first internode 2.5 times as long: 3.75 to 4.64 hop delays
+    "unequal internodes": (
+        A(internode_length=140, internode_scale=np.r_[2.5, np.ones(20)]),
+        {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0},
+        {0.6: (0, 3, True), 0.607: (1, 3, True), 0.608: (3, 3, False)},
+    ),
+    "strong input": (
+        A(internode_length=230),
+        {"freq": 650.0, "g_e": 1.04e8, "random_in": 73, "t_end": 30.0},
+        {1.077: (1, 2, True), 1.078: (2, 2, False)},
+    ),
+    "a later AIS": (
+        A(internode_length=150, ais_start=8),
+        {"freq": 550.0, "g_e": 2.6e7, "random_in": 17, "t_end": 30.0},
+        {0.711: (1, 3, True), 0.82: (2, 3, True), 0.821: (3, 3, False)},
+    ),
+    "a short AIS": (
+        A(ais_length=5),
+        {"freq": 200.0, "g_e": 1.04e8, "t_end": 40.0},
+        {0.427: (7, 8, True), 0.428: (8, 8, False)},
+    ),
+}
+# LIMITS. These reads are wrong by nearer references, or differ from a
+# longer lead, and give no warning. docs/geometry.md and ShortLeadWarning's
+# docstring state them: when a change makes one of these warn, or changes
+# its numbers, change those texts too.
+SILENT_TODAY = {
+    "weak input, 135 um": (
+        A(internode_length=135),
+        {"freq": 450.0, "t_end": 40.0},
+        {
+            0.6: (2, 5, True),
+            0.7: (3, 5, False),
+            0.83: (4, 5, False),
+            0.835: (5, 5, False),
+        },
+    ),
+    "weak input, 135 um, 300 Hz": (
+        A(internode_length=135),
+        {"freq": 300.0, "random_in": 1, "t_end": 40.0},
+        {0.5: (0, 9, True), 0.55: (8, 9, False), 0.9: (9, 9, False)},
+    ),
+    # references 9, 13 and 17 give 15 of 15
+    "a node at many leads": (
+        A(internode_length=165),
+        {"freq": 450.0, "g_e": 1.04e8, "random_in": 1, "t_end": 40.0},
+        {
+            0.65: (0, 15, True),
+            0.8: (14, 15, False),
+            2.0: (14, 15, False),
+            math.inf: (14, 15, False),
+        },
+    ),
+    "a short AIS": (
+        A(ais_length=10),
+        {"t_end": 40.0},
+        {
+            0.416: (3, 7, True),
+            0.417: (4, 7, False),
+            0.6: (5, 7, False),
+            1.0: (7, 7, False),
+        },
+    ),
+    "an EPSP's peak, default cell": (
+        multi.LUMPED,
+        {"freq": 450.0, "g_e": 1.04e8, "t_end": 30.0},
+        {0.6: (9, 10, False), 0.722: (10, 10, False)},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [*CAUGHT_BY_THE_AIS_RULE.values(), *SILENT_TODAY.values()],
+    ids=[
+        *(f"caught: {k}" for k in CAUGHT_BY_THE_AIS_RULE),
+        *(f"limit: {k}" for k in SILENT_TODAY),
+    ],
+)
+def test_what_the_warning_sees_and_what_it_does_not(case):
+    morph, kw, reads = case
+    for lead, (ais, n, warns) in reads.items():
+        f, caught = fractions(morph, lead=lead, **kw)
+        assert (round(f.ais * f.n_spikes), f.n_spikes) == (ais, n), lead
+        assert bool(caught) is warns, lead
+
+
+def test_a_default_cell_can_warn_where_nearer_references_agree():
+    """With the default lead: 600 Hz and g_e=3e7 give 1 of 4 to the AIS.
+
+    References 7, 11 and 15 give 3 of 4 at leads 0.6 and 1.0. In the
+    third spike the AIS leads node 1 by 0.18 ms, 8 hop delays.
+    """
+    f, caught = fractions(freq=600.0, g_e=3e7)
+    assert (f.n_spikes, f.ais) == (4, 0.25) and kinds(caught) == [SHORT]
+    t, x, morph, _ = sustained(freq=600.0, gE=3e7)
+    for reference in (7, 11, 15):
+        near = initiation.spike_sites(t, x, morph, reference=reference)
+        assert initiation.site_fractions(near, morph).ais == 0.75
+    f, caught = fractions(freq=600.0, g_e=3e7, lead=1.0)
+    assert (f.ais, caught) == (0.75, [])
+
+
 def test_a_spike_is_followed_up_the_axon_in_the_widest_read():
     came, hops = initiation._travelled_from, initiation.HOPS
     assert hops == 3.0
@@ -961,7 +1098,7 @@ def test_a_lead_that_loses_every_spike_warns_and_silence_does_not():
     f, caught = fractions(lead=0.0, **kw)
     assert f.n_spikes == 0 and kinds(caught) == [SHORT]
     text = str(caught[0].message)
-    assert "lead=0 ms" in text and "finds spikes that this one loses" in text
+    assert "lead=0.0 ms" in text and "finds spikes that this one loses" in text
     # a trace without a spike stays quiet, at any lead
     for lead in (0.0, 0.6):
         f, caught = fractions(lead=lead, t_end=20.0, g_e=1e3)
@@ -1014,6 +1151,35 @@ def test_from_a_pool_it_is_issued_once_in_the_parent(workers):
     assert len(got) == 3
     ours = [w for w in caught if w.category is msoaxon.ShortLeadWarning]
     assert kinds(ours) == [SHORT] and ours[0].filename == __file__
+
+
+def test_the_warning_prints_the_lead_in_full():
+    """The fifth review's case: the lead as printed was another read.
+
+    lead 1.0368065844364467 gives 7 of 8 and warns. Rounded to six
+    digits, 1.03681, it gives 8 of 8 without a warning.
+    """
+    morph = multi.with_axon(internode_length=250)
+    kw = {"freq": 200.0, "g_e": 1.04e8, "t_end": 40.0}
+    lead = 1.0368065844364467
+    f, (one,) = fractions(morph, lead=lead, **kw)
+    assert round(f.ais * f.n_spikes) == 7
+    assert "lead=1.0368065844364467 ms" in str(one.message)
+    f, caught = fractions(morph, lead=1.03681, **kw)
+    assert (round(f.ais * f.n_spikes), caught) == (8, [])
+    assert "lead=inf ms" in initiation._doubt_text(math.inf, 1, 0)
+
+
+@pytest.mark.parametrize("nan", ["NaN", "sNaN"])
+def test_a_decimal_nan_is_a_value_error_in_both_functions(nan, monkeypatch):
+    monkeypatch.setattr(multi, "mso_axon", None)  # refused before the run
+    lead = decimal.Decimal(nan)
+    said = "lead must be a number|signaling NaN"  # float()'s own words
+    with pytest.raises(ValueError, match=said):
+        initiation.initiation_fractions(Multi(), lead=lead)
+    t, x = synthetic([chain(AIS[1], 8.0)])
+    with pytest.raises(ValueError, match=said):
+        initiation.spike_sites(t, x, lead=lead)
 
 
 def test_a_lead_too_large_for_a_float_is_not_taken_for_inf():
