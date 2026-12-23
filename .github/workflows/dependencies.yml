@@ -65,10 +65,14 @@ jobs:
         run: |
           set -euo pipefail
           # the newest releases of everything first, as `newest`; then these
-          # three alone may be pre-releases (`uv sync --prerelease allow`
-          # would take pytest's and every other package's too)
+          # three alone may be pre-releases. `--prerelease allow` would take
+          # those of every package the three need too (cycler, pillow, ...)
           uv sync --upgrade
-          uv pip install --upgrade --prerelease allow numpy scipy matplotlib
+          uv pip install --upgrade \
+            --prerelease-package numpy=allow \
+            --prerelease-package scipy=allow \
+            --prerelease-package matplotlib=allow \
+            numpy scipy matplotlib
           uv pip list --format freeze | grep -iE '^(numpy|scipy|matplotlib|threadpoolctl|pillow|kiwisolver|contourpy)==' | tee versions.txt
           { echo "## Pre-releases, Python 3.14"; echo '```'; cat versions.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # --no-sync, here and below: `uv run` would put the newest releases back.

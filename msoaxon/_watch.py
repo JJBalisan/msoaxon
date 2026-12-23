@@ -441,6 +441,8 @@ def _plain(value: Any) -> Any:  # noqa: C901, PLR0911  (one return per kind)
             return ("objects", value.shape, _plain(value.tolist()))
         return ("array", value.dtype.str, value.shape, value.tobytes())
     if sparse.issparse(value):
+        if not isinstance(value, sparse.sparray):  # a sparse matrix
+            value = getattr(sparse, f"{value.format}_array")(value)
         value = sparse.csc_array(value)
         parts = (value.indptr, value.indices, value.data)
         return ("sparse", value.shape, *map(_plain, parts))

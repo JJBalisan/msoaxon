@@ -196,6 +196,23 @@ MAX_STEP_FRACTION = 0.1
 _GATE0 = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22)
 
 
+def _index_type(jac: Any) -> type[np.signedinteger]:
+    """Returns the index type scipy's sparse matrices chose for a pattern."""
+    fits = max(jac.nnz, *jac.shape) <= np.iinfo(np.int32).max
+    return np.int32 if fits else np.int64
+
+
+def _in_order(jac: sparse.csc_array) -> bool:
+    """Returns whether each column's rows rise, so none is there twice.
+
+    The pattern's own flags are not asked: they are what its maker said.
+    """
+    rises = np.diff(jac.indices) > 0
+    ends = np.asarray(jac.indptr[1:-1])
+    rises[ends[(ends > 0) & (ends < jac.indices.size)] - 1] = True
+    return bool(rises.all())
+
+
 def _narrow(jac: sparse.csc_array) -> sparse.csc_array:
     """Gives a pattern's index arrays the type scipy's sparse matrices chose.
 
@@ -203,8 +220,7 @@ def _narrow(jac: sparse.csc_array) -> sparse.csc_array:
     array keeps the type it was given, int64 from numpy's index arrays, and
     _contents reads the type: equal patterns must have one. In place.
     """
-    fits = max(jac.nnz, *jac.shape) <= np.iinfo(np.int32).max
-    kind = np.int32 if fits else np.int64
+    kind = _index_type(jac)
     jac.indices = jac.indices.astype(kind, copy=False)
     jac.indptr = jac.indptr.astype(kind, copy=False)
     return jac
@@ -584,12 +600,25 @@ def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
 
 
 def _fixed_pattern(jac: Any) -> sparse.csc_array:
-    """Returns a sparsity pattern in one form, CSC, with _fixed arrays."""
+    """Returns a sparsity pattern in one form, CSC, with _fixed arrays.
+
+    That form is a csc_array without duplicates, its rows sorted in each
+    column, its index arrays of _index_type. A pattern that is all of this
+    already is returned as it is; any other is copied. One of scipy's
+    older sparse matrices is taken too. It first becomes the sparse array
+    of its own format: scipy 2.0 makes a deprecated matrix on the way from
+    a matrix straight to another format.
+    """
     names = ("data", "indices", "indptr")
-    if isinstance(jac, sparse.csc_array) and all(
-        _is_fixed(getattr(jac, name)) for name in names
+    if (
+        isinstance(jac, sparse.csc_array)
+        and all(_is_fixed(getattr(jac, name)) for name in names)
+        and jac.indices.dtype == jac.indptr.dtype == _index_type(jac)
+        and _in_order(jac)
     ):
         return jac
+    if sparse.issparse(jac) and not isinstance(jac, sparse.sparray):
+        jac = getattr(sparse, f"{jac.format}_array")(jac)
     jac = _narrow(sparse.csc_array(jac, copy=True))
     jac.sum_duplicates()  # and sorts
     for name in names:
