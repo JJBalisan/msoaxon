@@ -167,7 +167,7 @@ def test_with_inhibition_a_relative_criterion_takes_the_sites(
     """
     asked = []
 
-    def height(_cell, source):
+    def height(_cell, source, _named=None):
         assert source.inh is not None
         stim = co._pair_stim(source.node2)
         asked.append((stim, source.node, source.node2))
@@ -202,7 +202,7 @@ def test_a_relative_criterion_takes_the_call_s_epsg_tau(
         asked.append(tuple(kw["epsg_tau"]))
         raise ReachedError
 
-    def inhibited(_cell, source):
+    def inhibited(_cell, source, _named=None):
         assert source.inh is not None
         asked.append(tuple(source.tau))
         raise ReachedError

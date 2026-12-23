@@ -475,7 +475,9 @@ number:
   does; 1.x measured it with the pair at node 1. `spike_probability` changes
   with it: at 3.5 nS and one site, with `n_trials=10, amp_cv=0.1, seed=1`,
   0.6 at delay 0 in place of 0. With the default sites, or another criterion,
-  nothing changes.
+  nothing changes. These rows give 2.0's numbers. From 2.1 the spike is that
+  of the pair under the IPSG (#428), and the two rows are 134.677 µs with
+  3.2838 nS and 77.842 µs with 2.0434 nS, and the probability 0.8.
 - The `spike_probability` row: with `events=`, `dt_inh=` or `inh=`,
   `spike_probability` measures a `Relative` criterion's spike with the call's
   `epsg_tau`, as `coincidence_window` does; 1.x measured it with the default

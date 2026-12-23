@@ -339,16 +339,31 @@ spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
 | `events=PairSource(...)` | the source's pair: its `tau`, `node` and `node2` |
 | `dt_inh=` or `inh=`, or a `PairSource` with `inh=` | that pair with the IPSG at its own peak and timing: the spike the cell fires under the inhibition |
 | `prepulse_coincident_thresholds`, or a `PairSource` with `pre=` | the pair with the pre-pulse, for the threshold after that pre-pulse; the threshold with no pre-pulse keeps the plain pair's |
-| `spiking_trials`' event lists, or a tuple of events | the pair read from all the excitatory events (reversal at or above 0 mV) together: the time constants that carry the most peak conductance, at the one or two compartments that receive the most. A tie goes to the shorter time constants and the lower compartment |
+| `spiking_trials`' event lists, or a tuple of events | the pair read from all the excitatory events (reversal at or above 0 mV) together: the time constants that carry the most peak conductance, at the one or two compartments that receive the most (each chosen by itself). A tie goes to the shorter time constants and the lower compartment. Inhibitory events are left out |
 | `bilateral_spike_probability`, `fibre_window`, `itd_tuning` | one EPSG a side with the drive's `tau`, at its `nodes` |
 | `events=` a function of your own | it cannot be read: the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
 
 Where a call with `events=` also names the pair, with an `epsg_tau` other than
 the default or an `input_node` other than 1 or an `input_node2`, that setting
-of the reference is the call's, as in 2.0. `two_cpt` has one site for a pair:
-the soma (1) or the axon. With the default time constants and sites and no
-inhibition or pre-pulse the reference is the plain pair's, and every result is
-what it was. Up to 2.0 the reference was the plain pair with the call's
+of the reference is the call's, as in 2.0. Each setting is taken by itself: a
+call that names only `epsg_tau` still has the source's sites (with
+`PairSource(tau=(0.2, 0.6), node=3)` and the same `epsg_tau` the threshold is
+5.706 nS; 2.0 gave 5.784). Only `coincident_threshold` and its curve take
+sites with `events=`: `coincidence_window` and `spike_probability` refuse an
+`input_node` other than 1 and an `input_node2` there, as before. Only a
+`PairSource` brings its IPSG and pre-pulses into the reference. With the
+default time constants and sites and no inhibition or pre-pulse the reference
+is the plain pair's, and every result is what it was.
+
+In `two_cpt` a plain pair at the axon is driven by the soma's voltage and an
+event there by the axon's own, so the two fire different spikes (56.66 and
+37.28 mV). The reference of a call with events is there measured through
+events wherever a site is the axon, at both sites if there are two (43.17 mV)
+and in either order; with both at the soma it is the plain pair's. An
+`input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
+for all its lists, so a list can spike in one batch and not in another: to
+compare batches, give the criterion in mV. The reference is cached, and
+measured with the values given as doubles. Up to 2.0 the reference was the plain pair with the call's
 `epsg_tau` and sites in all these cases. In the 45-compartment model the spike
 is 38.43 mV for the plain pair, 38.00 mV with `tau=(0.2, 0.6)`, 38.48 mV under
 a 40 nS IPSG 0.2 ms before the pair, 35.51 mV after a 37 nS pre-pulse 0.75 ms

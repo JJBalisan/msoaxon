@@ -9,6 +9,8 @@ default time constants and sites and no inhibition or pre-pulse it is the
 plain pair it always was.
 """
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -72,7 +74,7 @@ def seen(monkeypatch):
         calls.append((tuple(epsg_tau), stim, input_node, input_node2))
         return SEEN
 
-    def source_height(cell, source):
+    def source_height(cell, source, named=None):
         calls.append(source)
         return SEEN
 
@@ -428,14 +430,23 @@ def test_two_sites_of_a_fibre_drive_are_the_reference_pairs():
     ).tolist() == [[0.0]]
 
 
-def test_lists_at_the_twos_axon_are_measured_against_a_spike_from_there():
-    now = coincidence.spike_criterion(T, R, input_node=2)
-    old = coincidence.spike_criterion(T, R)
-    assert now > 1.4 * old  # 28.33 mV and 19.02 mV
-    trial = [(EV(5.0, 2, 6.6), EV(5.0, 2, 6.6))]
-    assert coincidence.spiking_trials(T, trial, criterion=old, workers=1)[0]
-    assert not coincidence.spiking_trials(T, trial, criterion=R, workers=1)[0]
-    assert not coincidence.spiking_trials(T, trial, criterion=now, workers=1)[0]
+def test_lists_at_the_twos_axon_are_measured_against_events_there():
+    # events at the Two's axon are driven by the axon's voltage: their
+    # spike is 37.28 mV. The plain pair there is driven by the soma's, and
+    # its spike of 56.66 mV is another drive's (first review of #469)
+    old = coincidence.spike_criterion(T, R)  # 19.02 mV: the pair at the soma
+    now = 0.5 * 37.284234
+
+    def spikes(g, criterion):
+        trial = [(EV(5.0, 2, g), EV(5.0, 2, g))]
+        return coincidence.spiking_trials(
+            T, trial, criterion=criterion, workers=1
+        )[0]
+
+    assert spikes(6.33, R) and spikes(6.33, now)  # threshold 6.290 nS
+    assert not spikes(6.33, old)  # 6.363 nS
+    assert not spikes(6.2, R)
+    assert not spikes(6.6, coincidence.spike_criterion(T, R, input_node=2))
 
 
 @pytest.mark.parametrize("name", ["Multi", "Two"])
@@ -489,13 +500,11 @@ def test_the_pair_read_from_an_event_list(name):
     assert coincidence._events_pair(events, "multi") == pair
 
 
-def test_the_two_has_one_site_for_a_pair():
+def test_in_the_two_every_compartment_but_1_is_the_axon():
     events = [EV(5.0, 1, 3.0), EV(5.2, 2, 2.0), EV(5.2, 3, 2.0)]
-    # compartments 2 and 3 are both its axon, which so receives the most
-    assert coincidence._events_pair(events, "two") == (TAU, 2, None)
-    assert coincidence._events_pair(events[:2], "two") == (TAU, 1, None)
-    ref = coincidence._reference("two", PS(node=1, node2=2))
-    assert (ref.stim, ref.node, ref.node2) == ("EPSGpair", 1, None)
+    assert coincidence._events_pair(events, "two") == (TAU, 1, 2)
+    assert coincidence._events_pair(events[1:], "two") == (TAU, 2, None)
+    assert coincidence._events_pair(events[:1], "two") == (TAU, 1, None)
 
 
 def test_only_inhibitory_lists_keep_the_plain_pair(seen):
@@ -527,3 +536,356 @@ def test_no_spike_under_the_inhibition_is_an_error_that_says_so():
     assert text.startswith("coincidence.coincident_threshold(Two(")
     assert "with these pre-pulses or this inhibition" in text
     assert text.endswith("give the criterion in mV")
+
+
+# --- after the first review of #469 -----------------------------------------
+
+
+@pytest.fixture
+def cold():
+    """Empties the cache of heights, before and after."""
+    coincidence._HEIGHTS.clear()
+    yield coincidence._HEIGHTS
+    coincidence._HEIGHTS.clear()
+
+
+# The numbers of the pull request's table, each from its own call.
+HEIGHTS = {
+    "Multi, the slow pair": (M, PS(tau=SLOW), 38.001288),
+    "Multi, a pair at the AIS": (M, PS(node=3), 19.611149),
+    "Multi, an IPSG 0.2 ms before": (M, PS(inh=INH(dt=-0.2)), 38.481886),
+    "Two, an IPSG 0.2 ms before": (T, PS(inh=INH(dt=-0.2)), 38.109957),
+    "Multi, a pre-pulse 1 ms before": (M, PS(pre=((-1.0, 37.0),)), 35.965145),
+    "Multi, a pre-pulse 0.75 ms before": (
+        M,
+        PS(pre=((-0.75, 37.0),)),
+        35.510691,
+    ),
+    "Multi, a pre-pulse 0.5 ms before": (M, PS(pre=((-0.5, 37.0),)), 36.229632),
+    "Multi, two sites": (M, PS(node=1, node2=3), 32.527142),
+    "Two, events at the axon": (T, PS(node=2), 37.284234),
+    "Two, events at both sites": (T, PS(node=1, node2=2), 43.165401),
+    "Two, both sites under an IPSG": (
+        T,
+        PS(node=2, node2=1, inh=INH()),
+        42.619565,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", HEIGHTS)
+def test_the_reference_spikes_height(name):
+    cell, source, height = HEIGHTS[name]
+    got = coincidence._resolve_criterion(
+        coincidence.Relative(0.5), models._resolve(cell), source=source
+    )
+    assert 2 * got == pytest.approx(height, abs=2e-6)
+
+
+def test_the_thresholds_of_the_table():
+    th = coincidence.coincident_threshold
+    assert th(M, 0.0, events=PS(tau=SLOW), criterion=R) == pytest.approx(
+        37.051108, abs=2e-6
+    )
+    assert th(M, 0.0, events=PS(node=3), criterion=R) == pytest.approx(
+        3.454737, abs=2e-6
+    )
+    # a setting the call names is the call's: these are 2.0's results
+    assert th(
+        M, 0.0, events=PS(tau=SLOW), epsg_tau=(0.3, 0.9), criterion=R
+    ) == pytest.approx(37.045041, abs=2e-6)
+    assert th(M, 0.0, events=PS(), input_node=2, criterion=R) == pytest.approx(
+        49.021883, abs=2e-6
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "width", "th0"),
+    [("Multi", 0.198857119, 59.397318), ("Two", 0.197349579, 58.618589)],
+)
+def test_the_inhibited_windows_of_the_table(name, width, th0):
+    got = coincidence.coincidence_window(
+        CELLS[name],
+        0.03,
+        dt_inh=-0.2,
+        criterion=R,
+        delay_tol=1e-3,
+        rel_tol=1e-3,
+    )
+    assert got.width == pytest.approx(width, abs=2e-9)
+    assert got.th0 == pytest.approx(th0, abs=2e-6)
+
+
+@pytest.mark.parametrize(
+    ("name", "th0", "th"),
+    [
+        ("Multi", 48.806954, (66.873738, 68.783789, 58.022283)),
+        ("Two", 48.261543, (67.043412, 68.973634, 57.964323)),
+    ],
+)
+def test_the_pre_pulse_thresholds_of_the_table(name, th0, th):
+    got = coincidence.prepulse_coincident_thresholds(
+        CELLS[name], criterion=R, workers=1
+    )
+    assert got.th0 == pytest.approx(th0, abs=2e-6)
+    assert tuple(got.thresholds) == pytest.approx(th, abs=2e-6)
+
+
+def test_the_probabilities_of_the_table():
+    slow = coincidence.spike_probability(
+        M, [0, 0.2], 40.0, events=PS(tau=SLOW), criterion=R,
+        n_trials=20, amp_cv=0.1, seed=1, workers=1,
+    )  # fmt: skip
+    assert slow.tolist() == [0.8, 0.8]  # 0.75, 0.8 up to 2.0
+    sides = coincidence.bilateral_spike_probability(
+        M, [0.0], nodes=(1, 3), n=1, g=12.68, criterion=R, **FEW
+    )
+    assert sides.tolist() == [[1.0]]  # 0 up to 2.0
+
+
+# 1. One reference for one set of values, whichever call measured it first
+
+
+def narrow_and_wide(kind):
+    narrow = np.float16(-0.2)
+    make = {
+        "an IPSG": lambda d: PS(inh=INH(dt=d)),
+        "a pre-pulse": lambda d: PS(pre=((d, 37.0),)),
+    }[kind]
+    return make(narrow), make(float(narrow))
+
+
+@pytest.mark.parametrize("kind", ["an IPSG", "a pre-pulse"])
+def test_a_narrow_timing_gives_one_reference_in_either_order(kind, cold):
+    sources = narrow_and_wide(kind)
+    got = []
+    for order in (sources, sources[::-1]):
+        cold.clear()
+        th = {
+            type(s.inh.dt if s.inh else s.pre[0][0]).__name__: (
+                coincidence.coincident_threshold(T, 0.0, events=s, criterion=R)
+            )
+            for s in order
+        }
+        got.append(th)
+    assert got[0] == got[1]
+    assert set(got[0]) == {"float16", "float"}
+
+
+@pytest.mark.parametrize("kind", ["an IPSG", "a pre-pulse"])
+def test_the_references_numbers_are_pythons_own(kind):
+    narrow, wide = (
+        coincidence._reference("multi", s) for s in narrow_and_wide(kind)
+    )
+    assert narrow == wide
+    source = narrow.source
+    numbers = [source.start, *source.tau, *(x for p in source.pre for x in p)]
+    if source.inh is not None:
+        inh = source.inh
+        numbers += [inh.dt, inh.g, *inh.tau, inh.e_rev]
+    assert {type(x) for x in numbers} == {float}
+    assert coincidence._source_key(source) == coincidence._source_key(
+        wide.source
+    )
+
+
+@pytest.mark.parametrize("bad", [3.5, "3", np.inf, np.nan])
+@pytest.mark.parametrize("warm", [False, True])
+def test_a_site_is_checked_before_the_cache_is_read(bad, warm, cold):
+    source = PS(inh=INH(-0.2))
+    if warm:
+        coincidence.coincident_threshold(
+            T, 0.0, events=source, input_node=2, criterion=R
+        )
+    with pytest.raises(ValueError, match="input_node must be a whole number"):
+        coincidence.coincident_threshold(
+            T, 0.0, events=source, input_node=bad, criterion=R
+        )
+    with pytest.raises(ValueError, match="input_node2 must be a whole"):
+        coincidence.coincident_threshold(
+            M, 0.0, events=source, input_node2=bad, criterion=R
+        )
+
+
+# 2. The pair read from lists does not depend on their order
+
+
+def pair_at(node, g):
+    return (EV(5.0, node, g), EV(5.0, node, g))
+
+
+FOUR = [pair_at(2, 6.6), pair_at(1, 6.6), pair_at(2, 0.2), pair_at(1, 0.2)]
+
+
+def test_the_order_of_the_events_does_not_break_a_tie():
+    # 6.6 + 6.6 + 0.2 + 0.2 is 13.6 or 13.599999999999998 by the order
+    for model in ("two", "multi"):
+        pairs = {
+            coincidence._events_pair([e for t in order for e in t], model)
+            for order in itertools.permutations(FOUR)
+        }
+        assert pairs == {(TAU, 1, 2)}
+    third = [*FOUR, pair_at(3, 6.8)]  # all three receive 13.6 nS
+    pairs = {
+        coincidence._events_pair([e for t in order for e in t], "multi")
+        for order in itertools.permutations(third)
+    }
+    assert pairs == {(TAU, 1, 2)}  # a tie: the lower compartments
+
+
+def test_the_order_of_the_trials_does_not_change_a_trial():
+    first = coincidence.spiking_trials(T, FOUR, criterion=R, workers=1)
+    moved = [FOUR[2], FOUR[1], FOUR[0], FOUR[3]]
+    second = coincidence.spiking_trials(T, moved, criterion=R, workers=1)
+    assert first.tolist() == [second[2], second[1], second[0], second[3]]
+
+
+def test_narrow_peaks_are_summed_as_doubles():
+    f = np.float16  # 2048 + 1 is 2048 in float16
+    events = [EV(5.0, 3, f(2048)), EV(5.0, 7, f(2048)), EV(5.0, 9, f(2048))]
+    events += [EV(5.0, 9, f(1)), EV(5.0, 9, f(1))]
+    assert coincidence._events_pair(events, "multi") == (TAU, 3, 9)
+    slow = [EV(5.0, 1, f(2048)), EV(5.0, 1, f(2048), SLOW)]
+    slow += [EV(5.0, 1, f(1), SLOW), EV(5.0, 1, f(1), SLOW)]
+    assert coincidence._events_pair(slow, "multi") == (SLOW, 1, None)
+
+
+# 3. In the Two, the reference of events at the axon is measured by events
+
+
+def test_an_ipsg_of_no_conductance_does_not_change_the_twos_reference():
+    th = coincidence.coincident_threshold
+    plain = th(T, 0.0, events=PS(node=2), criterion=R)
+    inert = th(T, 0.0, events=PS(node=2, inh=INH(g=0.0)), criterion=R)
+    assert plain == pytest.approx(6.289790, abs=2e-6)  # 6.862760 before
+    assert inert == pytest.approx(plain, rel=1e-9)
+    # the plain pair at the axon is another drive, with another spike
+    assert th(T, 0.0, input_node=2, criterion=R) == pytest.approx(
+        4.847858, abs=2e-6
+    )
+
+
+def test_the_order_of_the_twos_sites_does_not_change_its_reference():
+    a, b = PS(node=1, node2=2), PS(node=2, node2=1)
+    assert coincidence._reference("two", a) == coincidence._reference("two", b)
+    th = coincidence.coincident_threshold
+    assert th(T, 0.0, events=a, criterion=R) == pytest.approx(
+        12.277640, abs=2e-6
+    )
+    assert th(T, 0.0, events=b, criterion=R) == pytest.approx(
+        12.277640, abs=2e-6
+    )
+    inhibited = [
+        th(T, 0.0, events=PS(node=x, node2=y, inh=INH()), criterion=R)
+        for x, y in ((1, 2), (2, 1))
+    ]
+    assert inhibited[0] == inhibited[1] == pytest.approx(12.641686, abs=2e-6)
+    drive = {"n": 1, "g": 12.2, "jitter": 0.0, "criterion": R, **FEW}
+    for nodes in ((1, 2), (2, 1)):
+        assert coincidence.bilateral_spike_probability(
+            T, [0.0], nodes=nodes, **drive
+        ).tolist() == [[0.0]]
+        assert coincidence.bilateral_spike_probability(
+            T, [0.0], nodes=nodes, **drive | {"g": 12.4}
+        ).tolist() == [[1.0]]
+
+
+def test_which_of_the_twos_references_run_through_events():
+    ref = coincidence._reference
+    assert ref("two", PS()).source is None  # the soma: the plain pair
+    assert ref("two", PS(node2=1)).source is None
+    assert ref("two", PS(tau=SLOW)) == (SLOW, "EPSGpair", 1, None, None)
+    assert ref("two", PS(node=2)).source == PS(node=2)
+    assert ref("two", PS(node=2, node2=2)).source == PS(node=2)
+    assert ref("two", PS(), input_node=2).source == PS(node=2)
+    at_axon = synaptic.Fixed(pair_at(2, 1.0))
+    assert ref("two", at_axon).source == PS(node=2)
+    both = synaptic.Fixed((EV(5.0, 2, 1.0), EV(5.0, 1, 1.0)))
+    assert ref("two", both).source == PS(node=1, node2=2)
+    # a pre-pulse enters at the first site: there the order is a setting
+    pre = PS(node=2, node2=1, pre=((-1.0, 5.0),))
+    assert ref("two", pre).source == pre
+    # the other model keeps the plain pair wherever it is
+    assert ref("multi", PS(node=2)).source is None
+    assert ref("multi", PS(node=3, node2=1))[1:] == (
+        "EPSGbilateral",
+        3,
+        1,
+        None,
+    )
+    # no events, or a function of the caller's: the call's own pair
+    assert ref("two", None, input_node=2).source is None
+    assert ref("two", own, input_node=2).source is None
+
+
+@pytest.mark.parametrize("name", ["window", "probability", "threshold"])
+def test_the_two_still_refuses_a_second_site(name):
+    sites = {"input_node": 2, "input_node2": 1}
+    call = {
+        "window": lambda c: coincidence.coincidence_window(
+            T, 0.03, dt_inh=0.0, criterion=c, **sites
+        ),
+        "probability": lambda c: coincidence.spike_probability(
+            T, [0.0], 12.2, dt_inh=0.0, criterion=c, **sites, **FEW
+        ),
+        "threshold": lambda c: coincidence.coincident_threshold(
+            T, 0.0, events=PS(), criterion=c, **sites
+        ),
+    }[name]
+    with pytest.raises(ValueError, match="input_node2 only apply to the multi"):
+        call(R)
+
+
+# 4. Array-likes
+
+
+def test_array_likes_are_read_as_their_numbers():
+    th = coincidence.coincident_threshold
+    assert th(
+        T, 0.0, events=PS(pre=np.array([[-0.75, 37.0]])), criterion=R
+    ) == th(T, 0.0, events=PS(pre=((-0.75, 37.0),)), criterion=R)
+    assert th(
+        M, 0.0, events=PS(node2=np.array(3), inh=INH()), criterion=R
+    ) == th(M, 0.0, events=PS(node2=3, inh=INH()), criterion=R)
+    assert th(
+        M, 0.0, events=PS(inh=INH()), input_node2=np.array(3), criterion=R
+    ) == th(M, 0.0, events=PS(inh=INH()), input_node2=3, criterion=R)
+
+
+# 5. A pre-pulse that fires the cell: the error names the user's call
+
+
+def test_a_pre_pulse_that_fires_alone_is_said_in_the_users_call():
+    def call():
+        return coincidence.prepulse_coincident_thresholds(
+            Two(), [-1.0], g_pre=130.0, criterion=R, workers=1
+        )
+
+    with pytest.raises(coincidence._bisect.FiresWithoutInputError) as e:
+        call()
+    text = str(e.value)
+    assert text.startswith(
+        "coincidence.prepulse_coincident_thresholds(Two(v0=-68.0, node=3), "
+        "pre_dts=[-1.0], g_pre=130.0, criterion=coincidence.Relative(0.5)): "
+    )
+    assert "a pre-pulse of 130 nS at -1 ms" in text
+    assert "measures the spike height for the Relative criterion" in text
+    assert "coincidence.coincident_threshold(" not in text
+    # with a criterion in mV it is the same call that is named
+    with pytest.raises(coincidence._bisect.FiresWithoutInputError) as e:
+        coincidence.prepulse_coincident_thresholds(
+            Two(), [-1.0], g_pre=130.0, workers=1
+        )
+    assert str(e.value).startswith(text.split(", criterion=", maxsplit=1)[0])
+
+
+def test_a_sources_pre_pulse_that_fires_alone_names_the_threshold_call():
+    with pytest.raises(coincidence._bisect.FiresWithoutInputError) as e:
+        coincidence.coincident_threshold(
+            T, 0.0, events=PS(pre=((-1.0, 130.0),)), criterion=R
+        )
+    text = str(e.value)
+    assert text.startswith("coincidence.coincident_threshold(Two(")
+    assert "criterion=coincidence.Relative(0.5)" in text
+    assert "rel_tol=0.001" not in text  # the reference's own, not the call's
+    assert "a pre-pulse of 130 nS at -1 ms" in text
