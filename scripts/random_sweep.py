@@ -226,8 +226,10 @@ def away_from_rest(call: Any) -> tuple[Any, list[str]]:
     """Returns call()'s result and the texts of its NotAtRestWarnings.
 
     The sweep draws cells that start away from their rest on purpose, and
-    each of them warns with a text of its own: hundreds of long lines. They
-    are taken out here, for one line in their place. Every other warning
+    they warn with long texts, many of them different. They are taken out
+    here, for one line in their place. A pool hands each text on once, so
+    the texts are the distinct warnings, fewer than the cells that warned
+    (#440: 18 for the 31 such draws of the default seed). Every other warning
     is issued again as it was, and a filter that makes any warning an
     error still does.
     """
@@ -264,8 +266,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     if drifting:
         print(
-            f"NotAtRestWarning for {len(drifting)} of the cells, which the "
-            f"sweep draws away from their rest on purpose; the first: "
+            f"{len(drifting)} distinct NotAtRestWarning(s), from cells that "
+            f"the sweep draws away from their rest on purpose; the first: "
             f"{drifting[0]}",
             file=sys.stderr,
         )

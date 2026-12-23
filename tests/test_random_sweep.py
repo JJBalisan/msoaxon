@@ -62,7 +62,8 @@ def test_the_cells_away_from_rest_get_one_line(tmp_path):
     assert (found["runs"], found["unstable"]) == (10, 2)
     err = done.stderr.splitlines()
     (line,) = [x for x in err if "NotAtRestWarning" in x]
-    assert line.startswith("NotAtRestWarning for 1 of the cells")
+    # the pool hands each text on once: warnings, not cells (two here)
+    assert line.startswith("1 distinct NotAtRestWarning(s), from cells")
     assert "the first: the 45-compartment cell starts at" in line
     # the others come through as they did
     assert sum("StimulusWarning: the ramp2 puts" in x for x in err) == 1
