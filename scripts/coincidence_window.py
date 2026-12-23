@@ -260,6 +260,7 @@ def main() -> None:
         help="redraw the figure from a previous run's JSON, beside it, "
         "without simulating",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     a = ap.parse_args()
     if a.replot:
         from msoaxon import plotting
@@ -269,7 +270,7 @@ def main() -> None:
             print(f"saved {path}")
         return
     # one pool for every parallel call below
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 

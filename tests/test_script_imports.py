@@ -32,6 +32,7 @@ PROBE = (
         "somatic_spike.py",
         "resonance.py",
         "na_availability.py",
+        "initiation_site.py",
         "phase0_harness.py",
         "coupling_plane.py",
         "coupling_plane_ref.py",

@@ -22,6 +22,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
+import inspect
 import json
 import pathlib
 from concurrent import futures
@@ -53,8 +54,9 @@ def main() -> None:
         help="coarse grids, few trials and 1%% threshold tolerance: a smoke "
         "test, not results",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     a = ap.parse_args()
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 
@@ -208,6 +210,19 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
         "trains": trains(a, pool),
         "itd": itd(a, pool),
     }
+    # which run this file is from (448): a --quick file had no mark. The
+    # fibre windows and the ITD sweep draw with their functions' default seed
+    seeds = {
+        name: inspect.signature(fn).parameters["seed"].default
+        for name, fn in (
+            ("fibres", coincidence.fibre_window),
+            ("itd", coincidence.itd_tuning),
+        )
+    }
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
+    res["meta"] = {**plotting.meta(vars(a)), "seeds": seeds}
     (out / "event_protocols.json").write_text(json.dumps(res, indent=1))
     print(f"\nsaved {out}/event_protocols.json")
 
