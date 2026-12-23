@@ -4,7 +4,7 @@
 //! `tests/reference/sites.py` repeats it, so the times are the same bits.
 
 use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, SPACING, STAND_OUT};
-use crate::integrate::no_memory;
+use crate::integrate::{gather, put, room};
 use crate::spline::Spline;
 
 /// One spike: the 0-indexed initiation site, its time of steepest rise
@@ -39,29 +39,24 @@ fn spaced(t: &[f64]) -> Result<Vec<usize>, String> {
         }
         keep
     };
-    let mut kept = room(t.len())?;
-    kept.extend((0..t.len()).filter(|&i| far(t[i])));
-    Ok(kept)
-}
-
-/// An empty `Vec` with room for `n` entries, or `integrate::no_memory`'s
-/// text where `Vec::with_capacity` would end the process (#435).
-pub fn room<T>(n: usize) -> Result<Vec<T>, String> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| no_memory(n).0)?;
-    Ok(v)
+    // room as they are kept: a long trace keeps few of its samples
+    gather(0, (0..t.len()).filter(|&i| far(t[i])))
 }
 
 /// `_crossings`: the times `v` rises through `level`, linearly
 /// interpolated.
-fn crossings(t: &[f64], v: &[f64], level: f64) -> Vec<f64> {
-    (0..t.len().saturating_sub(1))
+///
+/// # Errors
+///
+/// They do not fit in memory (`integrate::no_memory`'s text).
+fn crossings(t: &[f64], v: &[f64], level: f64) -> Result<Vec<f64>, String> {
+    let rises = (0..t.len().saturating_sub(1))
         .filter(|&i| v[i] < level && v[i + 1] >= level)
         .map(|i| {
             let frac = (level - v[i]) / (v[i + 1] - v[i]);
             t[i] + frac * (t[i + 1] - t[i])
-        })
-        .collect()
+        });
+    gather(0, rises)
 }
 
 /// The samples of `t` in [lo, hi], as an index range (t is increasing).
@@ -97,10 +92,10 @@ fn steepest(
 ) -> Result<(f64, f64), String> {
     let w = window(t, lo, hi);
     let w = w.start.saturating_sub(PAD)..(w.end + PAD).min(t.len());
-    let v: Vec<f64> = w.clone().map(v).collect();
+    let v: Vec<f64> = gather(w.len(), w.clone().map(v))?;
     let t = &t[w];
     let spline = Spline::not_a_knot(t, &v)?;
-    let bend: Vec<f64> = t.iter().map(|&s| spline.eval(s, 2)).collect();
+    let bend: Vec<f64> = gather(t.len(), t.iter().map(|&s| spline.eval(s, 2)))?;
     let with_slope = |s: f64| (s, spline.eval(s, 1));
     let found = (0..t.len() - 1)
         .filter(|&k| bend[k] > 0.0 && bend[k + 1] <= 0.0)
@@ -110,16 +105,16 @@ fn steepest(
         })
         .filter(|&(_, (s, _))| s >= lo && s <= hi);
     let peaks: Vec<(f64, f64)> = if let Some(least) = last {
-        let every: Vec<f64> = t.iter().map(|&s| spline.eval(s, 1)).collect();
-        found
+        let every: Vec<f64> = gather(t.len(), t.iter().map(|&s| spline.eval(s, 1)))?;
+        let stand_out = found
             .filter(|&(k, (_, top))| top > 0.0 && prominence(&every, k, top) > least)
-            .map(|(_, p)| p)
-            .collect()
+            .map(|(_, p)| p);
+        gather(0, stand_out)?
     } else {
-        std::iter::once(with_slope(lo.max(t[0])))
+        let all = std::iter::once(with_slope(lo.max(t[0])))
             .chain(found.map(|(_, p)| p))
-            .chain(std::iter::once(with_slope(hi.min(t[t.len() - 1]))))
-            .collect()
+            .chain(std::iter::once(with_slope(hi.min(t[t.len() - 1]))));
+        gather(0, all)?
     };
     // np.argmax: the first maximum
     let top = peaks
@@ -143,9 +138,9 @@ fn steepest(
 ///
 /// # Errors
 ///
-/// A voltage that a slope is read from is not finite, or the samples for
-/// the splines do not fit in memory (the text starts with
-/// `integrate::NO_MEMORY`).
+/// A voltage that a slope is read from is not finite, or the crossings, the
+/// samples for the splines, a spline or the spikes do not fit in memory (the
+/// text starts with `integrate::NO_MEMORY`).
 pub fn find_spikes(
     t: &[f64],
     v: &[Vec<f64>],
@@ -154,7 +149,7 @@ pub fn find_spikes(
     lead: f64,
 ) -> Result<Vec<Spike>, String> {
     let reference = &v[sites.reference];
-    let onsets = crossings(t, reference, reference[0] + rise);
+    let onsets = crossings(t, reference, reference[0] + rise)?;
     let Some(&end) = t.last() else {
         return Ok(Vec::new());
     };
@@ -163,12 +158,13 @@ pub fn find_spikes(
     if keep.len() < 2 {
         return Ok(Vec::new());
     }
-    let mut ts = room(keep.len())?;
-    ts.extend(keep.iter().map(|&i| t[i]));
+    let ts = gather(keep.len(), keep.iter().map(|&i| t[i]))?;
     let rise_of = |c: usize, lo, hi, last| steepest(&ts, |j| v[c][keep[j]], lo, hi, last);
-    let mut edges = vec![t[0]];
-    edges.extend(onsets.windows(2).map(|w| (w[0] + w[1]) / 2.0));
-    edges.push(end);
+    let mids = onsets.windows(2).map(|w| (w[0] + w[1]) / 2.0);
+    let edges = std::iter::once(t[0])
+        .chain(mids)
+        .chain(std::iter::once(end));
+    let edges = gather(onsets.len() + 1, edges)?;
     let mut spikes = Vec::new();
     for (j, &onset) in onsets.iter().enumerate() {
         let lo = edges[j].max(onset - REACH);
@@ -181,9 +177,10 @@ pub fn find_spikes(
         if window(t, start, end).len() < 3 {
             continue;
         }
-        let found: Vec<(f64, f64)> = (0..v.len())
-            .map(|c| rise_of(c, start, end, Some(STAND_OUT * steep)))
-            .collect::<Result<_, _>>()?;
+        let mut found: Vec<(f64, f64)> = room(v.len())?;
+        for c in 0..v.len() {
+            put(&mut found, rise_of(c, start, end, Some(STAND_OUT * steep))?)?;
+        }
         let floor = match sites.soma {
             Some(s) => rise_of(s, lo, hi, None)?.1,
             None => f64::NEG_INFINITY,
@@ -197,11 +194,12 @@ pub fn find_spikes(
             .filter(|&c| found[c].1 > floor && sites.soma != Some(c))
             .reduce(|a, c| if found[c].0 < found[a].0 { c } else { a });
         if let Some(c) = first {
-            spikes.push(Spike {
+            let spike = Spike {
                 compartment: c,
                 time: found[c].0,
-                times: found.iter().map(|f| f.0).collect(),
-            });
+                times: gather(found.len(), found.iter().map(|f| f.0))?,
+            };
+            put(&mut spikes, spike)?;
         }
     }
     Ok(spikes)
@@ -215,15 +213,15 @@ mod tests {
     fn crossings_interpolate_upward_only() {
         let t = [0.0, 1.0, 2.0, 3.0];
         let v = [0.0, 10.0, 0.0, 10.0];
-        assert_eq!(crossings(&t, &v, 5.0), vec![0.5, 2.5]);
+        assert_eq!(crossings(&t, &v, 5.0), Ok(vec![0.5, 2.5]));
     }
 
     #[test]
     fn a_sample_at_the_level_is_crossed_once() {
         // the rise ends on the level: there, and not again as it goes on
         let t = [0.0, 1.0, 2.0, 3.0];
-        assert_eq!(crossings(&t, &[0.0, 60.0, 0.0, 0.0], 60.0), vec![1.0]);
-        assert_eq!(crossings(&t, &[0.0, 60.0, 70.0, 0.0], 60.0), vec![1.0]);
+        assert_eq!(crossings(&t, &[0.0, 60.0, 0.0, 0.0], 60.0), Ok(vec![1.0]));
+        assert_eq!(crossings(&t, &[0.0, 60.0, 70.0, 0.0], 60.0), Ok(vec![1.0]));
     }
 
     #[test]
@@ -334,5 +332,24 @@ mod tests {
         assert!(v.is_empty() && v.capacity() >= 10);
         let e = room::<f64>(usize::MAX / 16).unwrap_err();
         assert!(e.starts_with(crate::integrate::NO_MEMORY), "{e}");
+        // more than a Vec can ever hold: an error too, not a panic
+        let e = room::<Vec<f64>>(1 << 59).unwrap_err();
+        assert!(e.starts_with(crate::integrate::NO_MEMORY), "{e}");
+    }
+
+    #[test]
+    fn the_spline_samples_take_the_room_of_those_kept() {
+        // a million samples 1e-8 ms apart: one in a thousand is kept
+        let t: Vec<f64> = (0..1_000_000).map(|i| 1e-8 * f64::from(i)).collect();
+        let kept = spaced(&t).unwrap();
+        assert!(kept.len() <= 1001, "{}", kept.len());
+        assert!(kept.capacity() <= 2048, "{}", kept.capacity());
+    }
+
+    #[test]
+    fn gathering_is_collecting() {
+        assert_eq!(gather(3, 0..5), Ok(vec![0, 1, 2, 3, 4]));
+        assert_eq!(gather(0, (0..9).filter(|i| i % 4 == 0)), Ok(vec![0, 4, 8]));
+        assert_eq!(gather(7, std::iter::empty::<f64>()), Ok(Vec::new()));
     }
 }

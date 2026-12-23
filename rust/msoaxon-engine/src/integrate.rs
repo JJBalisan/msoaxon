@@ -286,6 +286,35 @@ pub fn no_memory(n: usize) -> CoreError {
     ))
 }
 
+/// An empty `Vec` with room for `n` entries, or `no_memory`'s text where
+/// `Vec::with_capacity` would end the process or panic (#435).
+pub fn room<T>(n: usize) -> Result<Vec<T>, String> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| no_memory(n).0)?;
+    Ok(v)
+}
+
+/// `v.push(x)`, or `no_memory`'s text where growing `v` would end the
+/// process. It grows as `push` does, so it asks for no more than `push`.
+pub fn put<T>(v: &mut Vec<T>, x: T) -> Result<(), String> {
+    if v.len() == v.capacity() {
+        v.try_reserve(1).map_err(|_| no_memory(v.len() + 1).0)?;
+    }
+    v.push(x);
+    Ok(())
+}
+
+/// `items.collect()` into a `Vec` with room for `n` asked for first (their
+/// number when it is known, 0 when only some of many are kept), or
+/// `no_memory`'s text where `collect` would end the process.
+pub fn gather<T>(n: usize, items: impl Iterator<Item = T>) -> Result<Vec<T>, String> {
+    let mut v = room(n)?;
+    for x in items {
+        put(&mut v, x)?;
+    }
+    Ok(v)
+}
+
 /// Appends `more` to `v`, which grows as `extend_from_slice` lets it, but with
 /// an error where that would abort the process.
 fn append(v: &mut Vec<f64>, more: &[f64]) -> Result<(), CoreError> {

@@ -42,17 +42,23 @@ fn refused(py: Python<'_>, name: &str, must: &str, v: f64) -> PyErr {
 
 /// A run's tolerances and largest step, refused where the solver would take
 /// them in silence (#435): a negative, NaN or infinite tolerance, and a
-/// `max_step` that is not > 0. It reads every such `max_step` as "no
-/// limit"; only inf, which `_common.check_run_arguments` lets through,
-/// still means that.
+/// negative or NaN `max_step`, which it reads as "no limit". inf still
+/// means that (`_common.check_run_arguments` lets it through), and so does
+/// 0: `multi.mso_axon`'s default, 0.1 * t_end, is 0 for a t_end near the
+/// smallest float, and that run is a valid one.
 fn check_tols(py: Python<'_>, (rtol, atol, max_step): (f64, f64, f64)) -> PyResult<()> {
     for (name, v) in [("rtol", rtol), ("atol", atol)] {
         if v.is_nan() || v < 0.0 || v == f64::INFINITY {
             return Err(refused(py, name, ">= 0 and finite", v));
         }
     }
-    if max_step.is_nan() || max_step <= 0.0 {
-        return Err(refused(py, "max_step", "> 0 (inf: no limit)", max_step));
+    if max_step.is_nan() || max_step < 0.0 {
+        return Err(refused(
+            py,
+            "max_step",
+            ">= 0 (0 or inf: no limit)",
+            max_step,
+        ));
     }
     Ok(())
 }
@@ -91,8 +97,18 @@ impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
     }
 }
 
-fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> Vec<f64> {
-    a.as_array().to_vec()
+/// A copy of a 1-d array, or MemoryError where `to_vec` would end the
+/// process (#435).
+fn to_vec<T: Element + Copy>(a: &PyReadonlyArray1<'_, T>) -> PyResult<Vec<T>> {
+    let a = a.as_array();
+    let mut v = Vec::new();
+    v.try_reserve_exact(a.len())
+        .map_err(|_| no_memory(a.len()))?;
+    match a.as_slice() {
+        Some(s) => v.extend_from_slice(s),
+        None => v.extend(a.iter().copied()),
+    }
+    Ok(v)
 }
 
 /// A copy of `x` with no spare capacity, or the error where `to_vec` would
@@ -270,7 +286,7 @@ fn call<'py, R: integrate::Model>(
     let mut out = vec![0.0f64; len];
     match x.as_slice() {
         Ok(xs) => rhs.eval(t, xs, &mut out),
-        Err(_) => rhs.eval(t, &x.as_array().to_vec(), &mut out),
+        Err(_) => rhs.eval(t, &to_vec(&x)?, &mut out),
     }
     Ok(PyArray1::from_vec(py, out))
 }
@@ -290,13 +306,13 @@ fn event_table(
         (None, None, None, None, None, None, None) => Ok(None),
         (Some(t), Some(k), Some(g), Some(rise), Some(decay), Some(inv_peak), Some(e_rev)) => {
             Ok(Some(core::EventTable {
-                t: to_vec(&t),
-                k: k.as_array().to_vec(),
-                g: to_vec(&g),
-                rise: to_vec(&rise),
-                decay: to_vec(&decay),
-                inv_peak: to_vec(&inv_peak),
-                e_rev: to_vec(&e_rev),
+                t: to_vec(&t)?,
+                k: to_vec(&k)?,
+                g: to_vec(&g)?,
+                rise: to_vec(&rise)?,
+                decay: to_vec(&decay)?,
+                inv_peak: to_vec(&inv_peak)?,
+                e_rev: to_vec(&e_rev)?,
             }))
         }
         _ => Err(PyValueError::new_err(
@@ -391,21 +407,21 @@ impl MultiRhs {
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
         let params = core::Params {
-            g_na: to_vec(&g_na),
-            g_kht: to_vec(&g_kht),
-            g_klt: to_vec(&g_klt),
-            g_h: to_vec(&g_h),
-            g_lk: to_vec(&g_lk),
-            vlk: to_vec(&vlk),
-            na_vhalf: to_vec(&na_vhalf),
-            cap: to_vec(&cap),
-            sa: to_vec(&sa),
-            g_ax: to_vec(&g_ax),
-            parent: parent.as_array().to_vec(),
-            child: child.as_array().to_vec(),
+            g_na: to_vec(&g_na)?,
+            g_kht: to_vec(&g_kht)?,
+            g_klt: to_vec(&g_klt)?,
+            g_h: to_vec(&g_h)?,
+            g_lk: to_vec(&g_lk)?,
+            vlk: to_vec(&vlk)?,
+            na_vhalf: to_vec(&na_vhalf)?,
+            cap: to_vec(&cap)?,
+            sa: to_vec(&sa)?,
+            g_ax: to_vec(&g_ax)?,
+            parent: to_vec(&parent)?,
+            child: to_vec(&child)?,
             active,
             gating: core::Gating::from_map(&gating).map_err(py_err)?,
-            g_m: g_m.as_ref().map(to_vec),
+            g_m: g_m.as_ref().map(to_vec).transpose()?,
         };
         let spec = core::StimSpec {
             stim_type: stim_type.to_string(),
@@ -416,8 +432,8 @@ impl MultiRhs {
             k2,
             f,
             epsg,
-            t_syn: t_syn.as_ref().map(to_vec),
-            g_syn: g_syn.as_ref().map(to_vec),
+            t_syn: t_syn.as_ref().map(to_vec).transpose()?,
+            g_syn: g_syn.as_ref().map(to_vec).transpose()?,
             vsyn,
             diff,
             events,
@@ -529,8 +545,8 @@ impl TwoCptRhs {
             t_top,
             two_pi_f,
             epsg,
-            t_syn: t_syn.as_ref().map(to_vec),
-            g_syn: g_syn.as_ref().map(to_vec),
+            t_syn: t_syn.as_ref().map(to_vec).transpose()?,
+            g_syn: g_syn.as_ref().map(to_vec).transpose()?,
             vsyn,
             diff,
             events,
@@ -1030,7 +1046,7 @@ impl Integrator {
         if !b.is_finite() {
             return Err(refused(py, "b", "finite", b));
         }
-        let y0 = to_vec(&y0);
+        let y0 = to_vec(&y0)?;
         let n = y0.len();
         let run = py
             .allow_threads(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
@@ -1205,10 +1221,14 @@ impl Integrator {
         if let Some((_, factor)) = spike.filter(|s| s.1.is_nan()) {
             return Err(refused(py, "the spike factor", "a number", factor));
         }
+        if let Some((t_off, _, _)) = settled.filter(|s| s.0.is_nan()) {
+            // no time is after it: the run would never stop as settled
+            return Err(refused(py, "the settled t_off", "a number", t_off));
+        }
         if let Some((_, _, level)) = settled.filter(|s| s.2.is_nan()) {
             return Err(refused(py, "the settled level", "a number", level));
         }
-        let y0 = to_vec(&y0);
+        let y0 = to_vec(&y0)?;
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
             spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
@@ -1235,8 +1255,8 @@ impl Integrator {
 #[pyfunction]
 fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) -> PyResult<f64> {
     let table = core::Table {
-        x: to_vec(&xs),
-        y: to_vec(&ys),
+        x: to_vec(&xs)?,
+        y: to_vec(&ys)?,
     };
     if table.x.is_empty() || table.x.len() != table.y.len() {
         return Err(PyValueError::new_err(
@@ -1260,7 +1280,7 @@ fn half_width_py(
     margin: f64,
 ) -> PyResult<f64> {
     use half_width::HalfWidthError::*;
-    half_width::half_width(&to_vec(&delays), &to_vec(&thresholds), margin).map_err(|e| match e {
+    half_width::half_width(&to_vec(&delays)?, &to_vec(&thresholds)?, margin).map_err(|e| match e {
         Margin(m) => match PyFloat::new(py, m).repr() {
             Ok(r) => PyValueError::new_err(format!("margin must be >= 0, got {r}")),
             Err(e) => e,
@@ -1286,8 +1306,8 @@ fn cubic_spline<'py>(
             "a cubic has derivatives 0 to 3, not {nu}"
         )));
     }
-    let sp = spline::Spline::not_a_knot(&to_vec(&x), &to_vec(&y)).map_err(PyValueError::new_err)?;
-    let at = to_vec(&at);
+    let sp = spline::Spline::not_a_knot(&to_vec(&x)?, &to_vec(&y)?).map_err(spikes_err)?;
+    let at = to_vec(&at)?;
     let out: Vec<Vec<f64>> = py.allow_threads(|| {
         nus.iter()
             .map(|&nu| at.iter().map(|&a| sp.eval(a, nu)).collect())
@@ -1296,8 +1316,8 @@ fn cubic_spline<'py>(
     Ok(out.into_iter().map(|v| PyArray1::from_vec(py, v)).collect())
 }
 
-/// `initiation::find_spikes`'s error: MemoryError for what does not fit,
-/// ValueError for anything else.
+/// `initiation::find_spikes`'s error, or a spline's: MemoryError for what
+/// does not fit, ValueError for anything else.
 fn spikes_err(e: String) -> PyErr {
     if e.starts_with(integrate::NO_MEMORY) {
         PyMemoryError::new_err(e)
@@ -1343,18 +1363,26 @@ fn find_spikes<'py>(
             "compartments must be below n = {n}"
         )));
     }
+    // as initiation.find_spikes checks them: NaN compares false with all
+    if rise.is_nan() {
+        return Err(refused(py, "rise", "a number", rise));
+    }
+    if lead.is_nan() || lead < 0.0 {
+        return Err(refused(py, "lead", ">= 0", lead));
+    }
     // The copies, each with its room asked for first: a trace that only
     // just fits must raise MemoryError, as a run does, not end the process
-    // (#435). No copy is longer than `t`.
-    let mut keep: Vec<usize> = initiation::room(t.len()).map_err(spikes_err)?;
-    keep.extend((0..t.len()).filter(|&i| i == 0 || t[i] > t[i - 1]));
-    let mut tk: Vec<f64> = initiation::room(keep.len()).map_err(spikes_err)?;
-    tk.extend(keep.iter().map(|&i| t[i]));
-    let mut v: Vec<Vec<f64>> = Vec::with_capacity(n);
+    // (#435). The rows kept grow as `collect` grew them; the other copies
+    // have their number of entries.
+    let rows = (0..t.len()).filter(|&i| i == 0 || t[i] > t[i - 1]);
+    let keep: Vec<usize> = integrate::gather(0, rows).map_err(spikes_err)?;
+    let tk: Vec<f64> =
+        integrate::gather(keep.len(), keep.iter().map(|&i| t[i])).map_err(spikes_err)?;
+    let mut v: Vec<Vec<f64>> = integrate::room(n).map_err(spikes_err)?;
     for c in 0..n {
-        let mut column = initiation::room(keep.len()).map_err(spikes_err)?;
-        column.extend(keep.iter().map(|&i| x[[i, c]]));
-        v.push(column);
+        let column = keep.iter().map(|&i| x[[i, c]]);
+        let column = integrate::gather(keep.len(), column).map_err(spikes_err)?;
+        integrate::put(&mut v, column).map_err(spikes_err)?;
     }
     let sites = initiation::Sites {
         eligible: &eligible,
@@ -1372,9 +1400,10 @@ fn find_spikes<'py>(
         times.extend_from_slice(&s.times);
     }
     let times = PyArray1::from_vec(py, times).reshape([spikes.len(), n])?;
+    let count = spikes.len();
     Ok((
-        spikes.iter().map(|s| s.compartment).collect(),
-        spikes.iter().map(|s| s.time).collect(),
+        integrate::gather(count, spikes.iter().map(|s| s.compartment)).map_err(spikes_err)?,
+        integrate::gather(count, spikes.iter().map(|s| s.time)).map_err(spikes_err)?,
         times,
     ))
 }

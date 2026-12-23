@@ -8,13 +8,17 @@ MemoryError instead of the end of the process.
 """
 
 import dataclasses
+import pathlib
+import re
+import subprocess
 import sys
 
 import numpy as np
 import pytest
 import test_fast_arrays
 
-from msoaxon import _common, _fast, _parallel, synaptic, two
+import msoaxon
+from msoaxon import _common, _fast, initiation, synaptic, two
 
 pytestmark = [pytest.mark.usefixtures("fresh_quiet_cache")]
 
@@ -44,9 +48,11 @@ def _two_rhs(stim="EPSG", **stim_kw):
 RHS = {"multi": test_fast_arrays._multi_rhs, "two": _two_rhs}
 
 
-def _halving(it, y0, edges=EDGES, tols=TOLS, spike=SPIKE, max_i=1e4):
+def _halving(
+    it, y0, edges=EDGES, tols=TOLS, spike=SPIKE, max_i=1e4, settled=None
+):
     """A halving search from max_i down to steps of 1."""
-    stops = {"spike": spike, "settled": None}
+    stops = {"spike": spike, "settled": settled}
     return it.halving(y0, edges, **tols, **stops, max_i=max_i, zoom=1.0)
 
 
@@ -151,9 +157,12 @@ BAD_TOLS = [
     ("atol", -1e-6, "atol must be >= 0 and finite, got -1e-06"),
     ("atol", nan, "atol must be >= 0 and finite, got nan"),
     ("atol", inf, "atol must be >= 0 and finite, got inf"),
-    ("max_step", 0.0, r"max_step must be > 0 \(inf: no limit\), got 0.0"),
-    ("max_step", -1.0, r"max_step must be > 0 \(inf: no limit\), got -1.0"),
-    ("max_step", nan, r"max_step must be > 0 \(inf: no limit\), got nan"),
+    (
+        "max_step",
+        -1.0,
+        r"max_step must be >= 0 \(0 or inf: no limit\), got -1.0",
+    ),
+    ("max_step", nan, r"max_step must be >= 0 \(0 or inf: no limit\), got nan"),
 ]
 
 
@@ -187,6 +196,20 @@ def test_an_infinite_max_step_is_still_no_limit(run):
     assert free[1].tobytes() == wide[1].tobytes()
     # and a tolerance of 0 is one, as before
     assert len(it.run_segments(y0, EDGES, 0.0, 1e-6, 0.5)[0]) > 2
+    # a max_step of 0 is no limit too: see the next test
+    none = it.run_segments(y0, EDGES, 1e-6, 1e-6, 0.0)
+    assert none[0].tobytes() == free[0].tobytes()
+    assert none[1].tobytes() == free[1].tobytes()
+
+
+@pytest.mark.parametrize("t_end", [5e-324, np.float16(1e-7)])
+def test_a_default_max_step_that_rounds_to_zero_still_runs(t_end):
+    """mso_axon's default is 0.1 * t_end: 0 for these, and a valid call."""
+    assert 0.1 * float(np.float64(5e-324)) == 0.0
+    args = ("EPSG", 5.0, 6.0, 30.0, 3, "active-full", t_end, -68.0, 1)
+    t, x = msoaxon.mso_axon(*args)
+    assert t.tolist() == [0.0, float(t_end)]
+    assert x.shape == (2, 315)
 
 
 def test_a_nan_event_level_is_refused(run):
@@ -200,6 +223,14 @@ def test_a_nan_event_level_is_refused(run):
         _halving(it, y0, spike=(1, nan))
     with pytest.raises(ValueError, match="^the settled level must be a number"):
         it.run_segments(y0, EDGES, **TOLS, spike=SPIKE, settled=(5.0, 1, nan))
+    message = "^the settled t_off must be a number, got nan$"
+    for settled in ((nan, 1, 15.0), (nan, 1, nan)):
+        with pytest.raises(ValueError, match=message):
+            it.run_segments(y0, EDGES, **TOLS, spike=SPIKE, settled=settled)
+        with pytest.raises(ValueError, match=message):
+            it.run_segments(y0, EDGES, **TOLS, settled=settled)
+        with pytest.raises(ValueError, match=message):
+            _halving(it, y0, settled=settled)
     # 0, a negative and an infinite level are levels (stop_on_spike allows them)
     for factor in (0.0, -5.0, inf):
         it.run_segments(y0, EDGES, **TOLS, spike=(1, factor))
@@ -222,11 +253,53 @@ def test_a_ceiling_below_every_input_still_finds_nothing(run, ceiling):
     assert _smallest(it, y0, ceiling=ceiling, scan=True) == inf
 
 
+# --- the events of find_spikes
+
+
+def _one_spike():
+    """A trace of one compartment with one spike at 5 ms, and the rest."""
+    t = np.linspace(0.0, 10.0, 2000)
+    x = np.full((len(t), 1), -68.0)
+    x[:, 0] += 100.0 * np.exp(-((t - 5.0) ** 2) / 0.02)
+    return t, x, 1, [0], 0, None
+
+
+@pytest.mark.parametrize(
+    "rise,lead,message",
+    [
+        (nan, 0.6, "rise must be a number, got nan"),
+        (20.0, nan, "lead must be >= 0, got nan"),
+        (20.0, -0.1, "lead must be >= 0, got -0.1"),
+    ],
+)
+def test_find_spikes_refuses_a_rise_or_lead_it_cannot_compare(
+    rise, lead, message
+):
+    """As initiation.find_spikes does. Before: no spike or a site, silently."""
+    assert _fast._ext.find_spikes(*_one_spike(), 20.0, 0.6)[0] == [0]
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        _fast._ext.find_spikes(*_one_spike(), rise, lead)
+    # what the public check lets through still runs
+    assert _fast._ext.find_spikes(*_one_spike(), inf, 0.0)[0] == []
+
+
 # --- memory
 
 
-def _a_trace_under_a_cap():
-    """Reads the spikes of a 64 MB trace with room for a third of its copy."""
+def test_more_columns_than_fit_is_a_memory_error():
+    """Before: PanicException("capacity overflow")."""
+    n = 2**59
+    x = np.broadcast_to(0.0, (1, n))
+    with pytest.raises(MemoryError, match="^Unable to allocate"):
+        _fast._ext.find_spikes(np.zeros(1), x, n, [0], 0, None, 1.0, 1.0)
+
+
+def _spikes(t, x):
+    return _fast._ext.find_spikes(t, x, x.shape[1], [0], 0, None, 20.0, 0.6)
+
+
+def _case_copy():
+    """A 64 MB trace with room for a third of its copy; then a small one."""
     rows = 2_000_000
     t = np.linspace(0.0, 10.0, rows)
     x = np.full((rows, 3), -68.0)
@@ -240,15 +313,86 @@ def _a_trace_under_a_cap():
         _fast._ext.find_spikes(t, x, *args)
     except MemoryError as e:
         again = _fast._ext.find_spikes(t[few].copy(), x[few].copy(), *args)
-        e.add_note(f"the next one is right: {again[:2] == want}")
-        raise
+        return f"MemoryError: {e}; the next one is right: {again[:2] == want}"
+    return "no error"
+
+
+def _case_dense_flat():
+    """Close samples, few of them kept: no more room than before is needed."""
+    t = np.linspace(0.0, 0.02, 262144)
+    x = np.broadcast_to(-68.0, (len(t), 45))
+    test_fast_arrays._cap_own_memory(96 * 2**20)
+    return repr(initiation.spike_sites(t, x))
+
+
+def _case_crossings():
+    """Half a million crossings: the copies fit, the crossings do not."""
+    t = np.linspace(0.0, 10.0, 1_000_000)
+    x = np.full((len(t), 1), -68.0)
+    x[1::2] = 20.0
+    test_fast_arrays._cap_own_memory(26 * 2**20)
+    try:
+        return repr([len(part) for part in _spikes(t, x)])
+    except MemoryError as e:
+        return f"MemoryError: {e}"
+
+
+def _case_spline():
+    """200 000 rows in 2.4 ms: flat they fit; a spike's spline does not."""
+    t = np.linspace(0.0, 2.4, 200_000)
+    flat = np.full((len(t), 1), -68.0)
+    spike = flat + 100.0 * np.exp(-((t[:, None] - 1.2) ** 2) / 0.02)
+    test_fast_arrays._cap_own_memory(16 * 2**20)
+    out = [repr(_spikes(t, flat)[:2])]
+    try:
+        out.append(repr(_spikes(t, spike)[:2]))
+    except MemoryError as e:
+        out.append(f"MemoryError: {e}")
+    out.append(repr(_spikes(t[::100].copy(), spike[::100].copy())[0]))
+    return "; ".join(out)
+
+
+def _case_interp():
+    """A table of 5 million rows that only reads one float 5 million times."""
+    a = np.broadcast_to(0.0, (5_000_000,))
+    test_fast_arrays._cap_own_memory(16 * 2**20)
+    try:
+        return repr(_fast._ext.interp(a, a, 0.0))
+    except MemoryError as e:
+        return f"MemoryError: {e}"
+
+
+NO_ROOM = "MemoryError: Unable to allocate [0-9.]+ MiB for an array of [0-9]+"
+UNDER_A_CAP = {
+    # before #435 each MemoryError here was the end of the process
+    "copy": f"^{NO_ROOM} floats; the next one is right: True$",
+    # the base returned this; reserving a slot for every sample did not fit
+    "dense_flat": r"^\[\]$",
+    "crossings": f"^{NO_ROOM} floats$",
+    "spline": rf"^\(\[\], \[\]\); {NO_ROOM} floats; \[0\]$",
+    "interp": f"^{NO_ROOM} floats$",
+}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
-def test_a_trace_that_cannot_be_copied_is_a_memory_error():
-    # before #435: the process ended (here: a broken pool)
-    with _parallel.process_pool(1) as pool:
-        future = pool.submit(_a_trace_under_a_cap)
-        with pytest.raises(MemoryError, match="MiB for an array of") as e:
-            future.result(timeout=120)
-    assert e.value.__notes__ == ["the next one is right: True"]
+@pytest.mark.parametrize("case", sorted(UNDER_A_CAP))
+def test_what_does_not_fit_is_a_memory_error_not_the_end(case):
+    """Each case in a process of its own, which is killed if it hangs."""
+    here = pathlib.Path(__file__).resolve().parent
+    code = (
+        "import warnings; warnings.simplefilter('ignore'); "
+        "import test_core_input as m; "
+        f"print('said:', m._case_{case}())"
+    )
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        cwd=here,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    said = [line for line in done.stdout.splitlines() if line[:6] == "said: "]
+    assert len(said) == 1, done.stdout[-2000:]
+    assert re.search(UNDER_A_CAP[case], said[0][6:]), said[0]
