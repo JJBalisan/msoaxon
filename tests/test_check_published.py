@@ -671,3 +671,161 @@ def test_without_the_pages_it_stops_before_the_long_runs(
     monkeypatch.setattr(check, "run_scripts", runs)
     with pytest.raises(SystemExit, match="needs a checkout of the repository"):
         check.main(["--out-dir", str(tmp_path / "out")])
+
+
+# --- the proposed tables of #436 --------------------------------------------
+
+
+def window(th0, lo, hi):
+    return {"th0": th0, "lo": lo, "hi": hi, "best": 0.0}
+
+
+def inhibition_60_results(check, shift=0.0):
+    """A 60 nS run: the cells with KLT, and one that the table leaves out."""
+    cell = {
+        "none": window(42.66, -0.1093, 0.1093),
+        "-0.6": window(53.74, -0.0804 + shift, 0.1436 + shift),
+        "-0.4": window(56.53, -0.0915, 0.1295),
+        "+0.1": window(50.49, -0.1779, 0.0377),
+    }
+    other = {dt: window(1.0, -1.0, 1.0) for dt in cell}
+    return {
+        "g_inh": 60.0,
+        "margin": 0.03,
+        **dict.fromkeys(check.KLT_CELLS, cell),
+        "2-cpt, KLT replaced by equal leak": other,
+        "noisy_check": {},
+    }
+
+
+def test_the_60_ns_rows_are_the_cells_with_klt(check):
+    r = {"run": inhibition_60_results(check)}
+    rows = list(check.inhibition_60("run")(r))
+    assert len(rows) == 4 and all(len(row) == 6 for row in rows)
+    assert [kind for _, kind in rows[0]] == [
+        "threshold",
+        "window",
+        "window",
+    ] * 2
+    th0, width, shift = (x for x, _ in rows[1][:3])
+    assert (th0, round(width, 1), round(shift, 1)) == (53.74, 224.0, 31.6)
+    assert rows[0][2][0] == 0.0  # the shift is from the run without inhibition
+    # Myoga et al's three timings only, for the run at their reversal
+    few = list(check.inhibition_60("run", check.MYOGA_DTS)(r))
+    assert [row[0][0] for row in few] == [42.66, 53.74, 50.49]
+
+
+PAGE_60 = """
+| 60 nS IPSG: dt_inh [ms] | A: lowest threshold | A: width / shift | B: lowest threshold | B: width / shift | Myoga 2014: threshold [nS] | Myoga 2014: best delay |
+|---|---|---|---|---|---|---|
+| none | 42.66 | 219 / 0 | 42.66 | 219 / 0 | 43 ± 2 | 7 ± 3 |
+| −0.6 | 53.74 | 224 / +32 | 53.74 | 224 / +32 | 48 ± 1 | 41 ± 2 |
+| −0.4 | 56.53 | 221 / +19 | 56.53 | 221 / +19 | | |
+| +0.1 | 50.49 | 216 / −70 | 50.49 | 216 / −70 | 50 ± 1 | −73 ± 2 |
+"""  # noqa: E501
+
+
+@pytest.mark.parametrize(
+    ("shift", "outside"), [(0.0, 0), (0.001, 0), (0.002, 2)]
+)
+def test_the_60_ns_table_holds_the_models_and_not_myogas_numbers(
+    check, shift, outside
+):
+    """A shift of 2 us is beyond a window's 1 us and half a digit."""
+    (t,) = (t for t in check.TABLES if t.name == "inhibition window, 60 nS")
+    r = {"inhibition_window_60": inhibition_60_results(check, shift)}
+    n, findings = check.compare(t, PAGE_60, r)
+    assert n == 24  # 6 in each row: none of the paper's own
+    assert sum(f.outside for f in findings) == outside
+    assert {f.where[1] for f in findings} <= {2}
+
+
+def franken_results(rise=15.8):
+    model = {
+        "g_pre": 16.13,
+        "th0": 96.02,
+        "rise": [rise, 15.3],
+        "half, amplitude": {"th0": 95.88, "rise": [15.7, 15.3]},
+        "half, amplitude and onsets": {"th0": 95.88, "rise": [15.7, 15.4]},
+        "at_onset": [
+            {"depolarisation": -0.12, "klt": 1.26, "na": 0.963},
+            {"depolarisation": 1.27, "klt": 1.30, "na": 0.960},
+        ],
+    }
+    changed = {"g_pre": 13.98, "th0": 55.94, "rise": [-3.7, -6.0]}
+    return {
+        "franken_prepulse": {
+            "models": {"45-compartment": model, "2-cpt, TwoCpt.m": model},
+            "sensitivity": {"as above": model, "no KLT": changed},
+        }
+    }
+
+
+PAGE_FRANKEN = """
+| Pre-pulse before the main EPSG | A: rise | A: rise at 50% | B: rise | B: rise at 50% | Franken 2015 [nS] |
+|---|---|---|---|---|---|
+| 1.0 ms | +15.8 | +15.7 / +15.7 | +15.8 | +15.7 / +15.7 | +7.2 ± 1.0 |
+| 0.75 ms | +15.3 | +15.3 / +15.4 | +15.3 | +15.3 / +15.4 | +6.6 ± 1.3 |
+
+| Model, Franken's protocol | pre-pulse | threshold | at 50% | soma [mV] | KLT [%] | Na [%] |
+|---|---|---|---|---|---|---|
+| A | 16.13 | 96.02 | 95.88 | −0.12 / +1.27 | +26 / +30 | −3.7 / −4.0 |
+| B | 16.13 | 96.02 | 95.88 | −0.12 / +1.27 | +26 / +30 | −3.7 / −4.0 |
+
+| Changed, Franken's protocol | pre-pulse | threshold | rise at 1.0 ms | rise at 0.75 ms |
+|---|---|---|---|---|
+| as above | 16.13 | 96.02 | +15.8 | +15.3 |
+| no KLT | 13.98 | 55.94 | −3.7 | −6.0 |
+"""  # noqa: E501
+
+
+def franken_tables(check):
+    return [t for t in check.TABLES if t.name.startswith("Franken's")]
+
+
+def test_frankens_tables_are_compared_number_by_number(check):
+    counts = {
+        t.name: check.compare(t, PAGE_FRANKEN, franken_results())
+        for t in franken_tables(check)
+    }
+    assert counts == {
+        "Franken's protocol": (12, []),  # the paper's column is not one
+        "Franken's protocol, cells": (18, []),
+        "Franken's protocol, sensitivity": (8, []),
+    }
+
+
+@pytest.mark.parametrize(("rise", "outside"), [(15.855, False), (15.87, True)])
+def test_a_rise_that_moves_is_found_in_both_of_its_tables(check, rise, outside):
+    """A rise may move by 0.01 nS and half a digit: 15.8 holds to 15.86.
+
+    15.855 prints as 15.9: listed, but within the tolerance.
+    """
+    found = {}
+    for t in franken_tables(check):
+        _, findings = check.compare(t, PAGE_FRANKEN, franken_results(rise))
+        found[t.name] = [(f.where[1:], f.outside) for f in findings]
+    assert found["Franken's protocol"] == [((1, 1), outside), ((1, 4), outside)]
+    assert found["Franken's protocol, sensitivity"] == [((1, 3), outside)]
+    assert found["Franken's protocol, cells"] == []
+
+
+def test_the_new_runs_are_the_documented_commands(check):
+    """#436: what the pages say reproduces each table."""
+    assert check.SCRIPTS["franken_prepulse"] == [
+        "franken_prepulse.py",
+        "--sensitivity",
+    ]
+    assert check.SCRIPTS["inhibition_window_60"] == [
+        *("inhibition_window.py", "--g-inh", "60"),
+    ]
+    assert check.SCRIPTS["inhibition_window_60_90"] == [
+        *("inhibition_window.py", "--g-inh", "60", "--inh-reversal", "-90"),
+    ]
+    page = " ".join(check.pages().split())
+    for name in ("franken_prepulse", "inhibition_window_60_90"):
+        script, *args = check.SCRIPTS[name]
+        assert f"scripts/{script}" in page
+        assert " ".join(args) in page, name
+    # the published 40 nS run is as it was
+    assert check.SCRIPTS["inhibition_window"] == ["inhibition_window.py"]

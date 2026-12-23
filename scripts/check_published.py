@@ -149,7 +149,14 @@ TRIALS = (
 SCRIPTS = {
     "na_availability": ["na_availability.py"],
     "inhibition_window": ["inhibition_window.py"],
+    # #436: Myoga et al 2014's IPSG, at this package's reversal and at theirs
+    "inhibition_window_60": ["inhibition_window.py", "--g-inh", "60"],
+    "inhibition_window_60_90": [
+        *("inhibition_window.py", "--g-inh", "60"),
+        *("--inh-reversal", "-90"),
+    ],
     "event_protocols": ["event_protocols.py"],
+    "franken_prepulse": ["franken_prepulse.py", "--sensitivity"],  # #436
     "coupling_plane_ref": ["coupling_plane_ref.py"],
     "jing_deprivation": ["jing_deprivation.py"],
     "axon_geometry": ["axon_geometry.py"],
@@ -635,6 +642,73 @@ def inhibition(r: Results) -> Iterator[Row]:
         yield row
 
 
+KLT_CELLS = ("45-compartment, KLT present", "2-cpt, TwoCpt.m, KLT present")
+MYOGA_DTS = ("none", "-0.6", "-0.2", "+0.1")  # the timings of their Fig. 4
+
+
+def inhibition_60(
+    run: str, only: tuple[str, ...] | None = None
+) -> Callable[[Results], Iterator[Row]]:
+    """Threshold, width and shift with a 60 nS IPSG, the cells with KLT."""
+
+    def rows(r: Results) -> Iterator[Row]:
+        cells = [r[run][name] for name in KLT_CELLS]
+        for dt in cells[0]:
+            if only is not None and dt not in only:
+                continue
+            row: Row = []
+            for cell in cells:
+                x, none = cell[dt], cell["none"]
+                shift = (x["lo"] + x["hi"] - none["lo"] - none["hi"]) / 2
+                row += [
+                    (x["th0"], "threshold"),
+                    (1e3 * (x["hi"] - x["lo"]), "window"),
+                    (1e3 * shift, "window"),
+                ]
+            yield row
+
+    return rows
+
+
+FRANKEN_NOISE = ("half, amplitude", "half, amplitude and onsets")
+
+
+def franken(r: Results) -> Iterator[Row]:
+    """The main EPSG's rise by the pre-pulse's lead: fixed, then at 50%."""
+    models = list(r["franken_prepulse"]["models"].values())
+    for k in range(len(models[0]["rise"])):
+        row: Row = []
+        for m in models:
+            row.append((m["rise"][k], "rise"))
+            row += [(m[noise]["rise"][k], "rise") for noise in FRANKEN_NOISE]
+        yield row
+
+
+def franken_cells(r: Results) -> Iterator[Row]:
+    """The pre-pulse, the thresholds and what is left at the main onset."""
+    for m in r["franken_prepulse"]["models"].values():
+        left = m["at_onset"]
+        yield [
+            (m["g_pre"], "threshold"),
+            (m["th0"], "threshold"),
+            (m[FRANKEN_NOISE[0]]["th0"], "threshold"),
+            *((x["depolarisation"], "mV") for x in left),
+            # shares of a conductance and of the Na availability, in %
+            *((100 * (x["klt"] - 1), "±0.5") for x in left),
+            *((100 * (x["na"] - 1), "±0.05") for x in left),
+        ]
+
+
+def franken_sensitivity(r: Results) -> Iterator[Row]:
+    """The pre-pulse, the threshold and the rises with one thing changed."""
+    for x in r["franken_prepulse"]["sensitivity"].values():
+        yield [
+            (x["g_pre"], "threshold"),
+            (x["th0"], "threshold"),
+            *((rise, "rise") for rise in x["rise"]),
+        ]
+
+
 def jing(r: Results) -> Iterator[Row]:
     """The thresholds, and the spikes at each step."""
     for x in r["jing_deprivation"]["rows"]:
@@ -872,6 +946,24 @@ TABLES = [
     Table("EPSC trains", "| model | rate", trains, slice(2, None)),
     Table("ITD sweep", "| model | peak", itd),
     Table("inhibition window", "| dt_inh", inhibition),
+    Table(
+        "inhibition window, 60 nS",
+        "| 60 nS IPSG: dt_inh",
+        inhibition_60("inhibition_window_60"),
+        slice(1, 5),  # then Myoga et al's own numbers
+    ),
+    Table(
+        "inhibition window, 60 nS at -90 mV",
+        "| 60 nS IPSG reversing at",
+        inhibition_60("inhibition_window_60_90", MYOGA_DTS),
+    ),
+    Table("Franken's protocol", "| Pre-pulse before", franken, slice(1, 5)),
+    Table("Franken's protocol, cells", "| Model, Franken's", franken_cells),
+    Table(
+        "Franken's protocol, sensitivity",
+        "| Changed, Franken's",
+        franken_sensitivity,
+    ),
     Table("Jing et al.", "| Cell | gKHT2", jing, slice(2, 7), words=jing_words),
     Table("dendrites", "| | Lumped | Dendrites", dendrites, slice(1, 4)),
     Table("dendrites, 200 ohm cm", "| | Totals conserved, 100", resistivity),
