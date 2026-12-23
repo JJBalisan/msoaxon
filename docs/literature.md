@@ -309,9 +309,17 @@ a compartment drifts up by more than the criterion without a spike, and it
 can miss a spike where the soma rises with the axon. The stretch that is read
 ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
-is read to the end of the run. For events at fixed times it is the same for
-every amplitude a search tries; a source that moves its onsets with the
-amplitude is checked up to the first input of each amplitude tried. The
+is read to the end of the run. Each run of a search at an amplitude that is
+not zero is checked up to its own first event with a conductance; the run at
+zero, which a search makes when its guess fires, has no such event of its own
+and is checked up to that of the guess, and from there on it is watched at
+the cell's `node` like any run. So for events at fixed times the stretch is
+the same for every amplitude, and a source, a list and a `PairSource` of the
+same events are treated alike; a source that moves its onsets with the
+amplitude is checked up to the first input of each amplitude tried. What the
+run at zero finds still depends on the guess, as before: a cell that crosses
+the criterion at its `node` with no input, later than the input starts, is
+refused from a guess that fires and searched from one that does not. The
 stretch is read whenever there is one, and it may end before the crossing:
 the default cell started at −60 mV has passed the criterion by 0.27 ms
 (11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
