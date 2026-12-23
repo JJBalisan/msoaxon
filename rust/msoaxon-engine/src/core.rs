@@ -425,13 +425,18 @@ impl Table {
                 "t_syn and g_syn must be non-empty and the same length",
             ));
         }
+        if x[0].is_nan() {
+            return Err(CoreError::new("t_syn must not start with nan"));
+        }
         Ok(Table {
             x: x.clone(),
             y: y.clone(),
         })
     }
 
-    /// numpy's `arr_interp` for one point, branch for branch.
+    /// numpy's `arr_interp` for one point, branch for branch. `x` must not
+    /// start with NaN (`from_columns` refuses it): no sample is at or below
+    /// `t` then, and the search below has nothing to return.
     pub fn interp(&self, t: f64) -> f64 {
         let (dx, dy) = (&self.x, &self.y);
         let len = dx.len();
@@ -1120,6 +1125,10 @@ impl MultiRhs {
             g_m,
         } = params;
         let n = g_na.len();
+        if n == 0 {
+            // every later index would be out of range (#435)
+            return Err(CoreError::new("need one compartment or more, got 0"));
+        }
         let arrays = [
             ("g_kht", &g_kht),
             ("g_klt", &g_klt),
@@ -2899,5 +2908,46 @@ pub(crate) mod tests {
         assert!(msg.contains("events g has 4 entries, expected 3"), "{msg}");
         let msg = build(&|s| s.events.as_mut().unwrap().k.push(0)).unwrap();
         assert!(msg.contains("events k has 4 entries, expected 3"), "{msg}");
+    }
+
+    #[test]
+    fn no_compartment_is_an_error() {
+        // it used to build, and to panic at the first call (#435)
+        let none = Params {
+            g_na: vec![],
+            g_kht: vec![],
+            g_klt: vec![],
+            g_h: vec![],
+            g_lk: vec![],
+            vlk: vec![],
+            na_vhalf: vec![],
+            cap: vec![],
+            sa: vec![],
+            g_ax: vec![],
+            parent: vec![],
+            child: vec![],
+            ..model_params()
+        };
+        let e = MultiRhs::new(none, &StimSpec::default()).unwrap_err();
+        assert_eq!(e.0, "need one compartment or more, got 0");
+    }
+
+    #[test]
+    fn a_table_that_starts_with_nan_is_an_error() {
+        // `interp` used to panic on it: no sample is at or below any t (#435)
+        let build = |t: &[f64]| {
+            Table::from_columns("Synaptic", &Some(t.to_vec()), &Some(vec![0.0; t.len()]))
+                .map_err(|e| e.0)
+        };
+        let nan = f64::NAN;
+        let msg = Err("t_syn must not start with nan".to_string());
+        assert_eq!(build(&[nan, 1.0, 2.0]).map(|_| ()), msg);
+        assert_eq!(build(&[nan]).map(|_| ()), msg);
+        // a later one panics nowhere, as before
+        let later = build(&[0.0, nan, 2.0]).unwrap();
+        for t in [-1.0, 0.0, 0.5, 2.0, 3.0, nan] {
+            let _ = later.interp(t);
+        }
+        assert_eq!(build(&[0.0, 1.0]).unwrap().interp(0.5), 0.0);
     }
 }

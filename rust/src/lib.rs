@@ -32,6 +32,31 @@ fn py_err(e: core::CoreError) -> PyErr {
     PyValueError::new_err(e.0)
 }
 
+/// ValueError("{name} must be {must}, got {v}"), `v` as Python writes it.
+fn refused(py: Python<'_>, name: &str, must: &str, v: f64) -> PyErr {
+    let got = PyFloat::new(py, v)
+        .repr()
+        .map_or_else(|_| v.to_string(), |r| r.to_string());
+    PyValueError::new_err(format!("{name} must be {must}, got {got}"))
+}
+
+/// A run's tolerances and largest step, refused where the solver would take
+/// them in silence (#435): a negative, NaN or infinite tolerance, and a
+/// `max_step` that is not > 0. It reads every such `max_step` as "no
+/// limit"; only inf, which `_common.check_run_arguments` lets through,
+/// still means that.
+fn check_tols(py: Python<'_>, (rtol, atol, max_step): (f64, f64, f64)) -> PyResult<()> {
+    for (name, v) in [("rtol", rtol), ("atol", atol)] {
+        if v.is_nan() || v < 0.0 || v == f64::INFINITY {
+            return Err(refused(py, name, ">= 0 and finite", v));
+        }
+    }
+    if max_step.is_nan() || max_step <= 0.0 {
+        return Err(refused(py, "max_step", "> 0 (inf: no limit)", max_step));
+    }
+    Ok(())
+}
+
 /// An array argument whose elements lie where ndarray's views and slices look:
 /// aligned, and whole elements apart. numpy's crate checks neither, and reads
 /// one field of a packed record array at the wrong places, so any other array
@@ -866,10 +891,10 @@ impl Integrator {
         descent: f64,
         scan: bool,
     ) -> PyResult<f64> {
-        let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
+        let tols = (rtol, atol, max_step);
+        let (y0, events) = self.checked(y0, &edges, tols, Some(spike), settled)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
-            let tols = (rtol, atol, max_step);
             let search = (guess, ceiling, rel_tol, descent);
             Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
         })?;
@@ -896,10 +921,14 @@ impl Integrator {
         max_i: f64,
         zoom: f64,
     ) -> PyResult<f64> {
-        let (y0, events) = self.checked(y0, &edges, Some(spike), settled)?;
+        if max_i.is_nan() {
+            // every comparison with it is false: no run, and 0 as the answer
+            return Err(refused(py, "max_i", "a number", max_i));
+        }
+        let tols = (rtol, atol, max_step);
+        let (y0, events) = self.checked(y0, &edges, tols, Some(spike), settled)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
-            let tols = (rtol, atol, max_step);
             Ok(it.halving(&y0, &edges, tols, &events, (max_i, zoom)))
         })?;
         found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
@@ -929,11 +958,11 @@ impl Integrator {
         max_delay: f64,
         delay_tol: f64,
     ) -> PyResult<Option<(f64, f64)>> {
-        let (y0, events) = self.checked(y0, &[edges.0, edges.1], Some(spike), None)?;
+        let tols = (rtol, atol, max_step);
+        let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
         let spike = events.spike.expect("given");
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
-            let tols = (rtol, atol, max_step);
             let search = (max_delay, delay_tol);
             let (stops, pair) = ((spike, settled), (start, epsg_tau));
             Ok(it.delay_crossing(&y0, edges, tols, stops, pair, prefix_peak, search))
@@ -964,9 +993,10 @@ impl Integrator {
         trials: Vec<(f64, f64, f64)>,
         quiet: Bound<'py, Integrator>,
     ) -> PyResult<Vec<(bool, f64)>> {
-        let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let tols = (rtol, atol, max_step);
+        let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
-        let (tols, quiet) = ((rtol, atol, max_step), quiet.get());
+        let quiet = quiet.get();
         self.check_quiet(quiet)?;
         let found = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
@@ -996,6 +1026,10 @@ impl Integrator {
         atol: f64,
         max_step: f64,
     ) -> PyResult<RunArrays<'py>> {
+        check_tols(py, (rtol, atol, max_step))?;
+        if !b.is_finite() {
+            return Err(refused(py, "b", "finite", b));
+        }
         let y0 = to_vec(&y0);
         let n = y0.len();
         let run = py
@@ -1035,9 +1069,10 @@ impl Integrator {
         settled: bool,
         tables: Vec<Columns>,
     ) -> PyResult<Vec<(bool, f64)>> {
-        let (y0, events) = self.checked(y0, &[0.0, t_end], Some(spike), None)?;
+        let tols = (rtol, atol, max_step);
+        let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
-        let (n, tols) = (y0.len(), (rtol, atol, max_step));
+        let n = y0.len();
         self.check_quiet(quiet.get())?;
         let hits = py.allow_threads(|| -> Result<_, Busy> {
             let mut it = self.held()?;
@@ -1140,7 +1175,7 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events)> {
-        let (y0, events) = self.checked(y0, edges, spike, settled)?;
+        let (y0, events) = self.checked(y0, edges, (rtol, atol, max_step), spike, settled)?;
         let run = py.allow_threads(|| {
             self.held()
                 .map(|mut it| it.run_segments(&y0, edges, rtol, atol, max_step, &events))
@@ -1150,14 +1185,29 @@ impl Integrator {
     }
 
     /// A run's arguments checked: the events from `_solve`'s specs, their
-    /// columns checked to be voltages, and two edges or more.
+    /// columns checked to be voltages, and two edges or more. And what a run
+    /// would take in silence or never return from (#435): the tolerances
+    /// (`check_tols`), an edge that is not finite (a run to inf has no end),
+    /// and a NaN spike factor or settled level (an event that never fires).
     fn checked(
         &self,
         y0: PyReadonlyArray1<'_, f64>,
         edges: &[f64],
+        tols: (f64, f64, f64),
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(Vec<f64>, integrate::Events)> {
+        let py = y0.py();
+        check_tols(py, tols)?;
+        if let Some(&edge) = edges.iter().find(|e| !e.is_finite()) {
+            return Err(refused(py, "every edge", "finite", edge));
+        }
+        if let Some((_, factor)) = spike.filter(|s| s.1.is_nan()) {
+            return Err(refused(py, "the spike factor", "a number", factor));
+        }
+        if let Some((_, _, level)) = settled.filter(|s| s.2.is_nan()) {
+            return Err(refused(py, "the settled level", "a number", level));
+        }
         let y0 = to_vec(&y0);
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
@@ -1192,6 +1242,10 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
         return Err(PyValueError::new_err(
             "xs and ys must be non-empty and the same length",
         ));
+    }
+    if table.x[0].is_nan() {
+        // no sample is at or below x then: `Table::interp` would panic
+        return Err(PyValueError::new_err("xs must not start with nan"));
     }
     Ok(table.interp(x))
 }
@@ -1242,6 +1296,16 @@ fn cubic_spline<'py>(
     Ok(out.into_iter().map(|v| PyArray1::from_vec(py, v)).collect())
 }
 
+/// `initiation::find_spikes`'s error: MemoryError for what does not fit,
+/// ValueError for anything else.
+fn spikes_err(e: String) -> PyErr {
+    if e.starts_with(integrate::NO_MEMORY) {
+        PyMemoryError::new_err(e)
+    } else {
+        PyValueError::new_err(e)
+    }
+}
+
 /// `find_spikes`'s (sites, times, every compartment's times).
 type Spikes<'py> = (Vec<usize>, Vec<f64>, Bound<'py, PyArray2<f64>>);
 
@@ -1279,13 +1343,19 @@ fn find_spikes<'py>(
             "compartments must be below n = {n}"
         )));
     }
-    let keep: Vec<usize> = (0..t.len())
-        .filter(|&i| i == 0 || t[i] > t[i - 1])
-        .collect();
-    let tk: Vec<f64> = keep.iter().map(|&i| t[i]).collect();
-    let v: Vec<Vec<f64>> = (0..n)
-        .map(|c| keep.iter().map(|&i| x[[i, c]]).collect())
-        .collect();
+    // The copies, each with its room asked for first: a trace that only
+    // just fits must raise MemoryError, as a run does, not end the process
+    // (#435). No copy is longer than `t`.
+    let mut keep: Vec<usize> = initiation::room(t.len()).map_err(spikes_err)?;
+    keep.extend((0..t.len()).filter(|&i| i == 0 || t[i] > t[i - 1]));
+    let mut tk: Vec<f64> = initiation::room(keep.len()).map_err(spikes_err)?;
+    tk.extend(keep.iter().map(|&i| t[i]));
+    let mut v: Vec<Vec<f64>> = Vec::with_capacity(n);
+    for c in 0..n {
+        let mut column = initiation::room(keep.len()).map_err(spikes_err)?;
+        column.extend(keep.iter().map(|&i| x[[i, c]]));
+        v.push(column);
+    }
     let sites = initiation::Sites {
         eligible: &eligible,
         reference,
@@ -1293,7 +1363,7 @@ fn find_spikes<'py>(
     };
     let spikes = py
         .allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead))
-        .map_err(PyValueError::new_err)?;
+        .map_err(spikes_err)?;
     let mut times = Vec::new();
     times
         .try_reserve_exact(spikes.len() * n)

@@ -4,6 +4,7 @@
 //! `tests/reference/sites.py` repeats it, so the times are the same bits.
 
 use crate::consts::{LAG, PAD, PEAK_FRAC, REACH, SPACING, STAND_OUT};
+use crate::integrate::no_memory;
 use crate::spline::Spline;
 
 /// One spike: the 0-indexed initiation site, its time of steepest rise
@@ -25,7 +26,11 @@ pub struct Sites<'a> {
 
 /// The samples for the splines, the first and each `SPACING`
 /// after the last one kept.
-fn spaced(t: &[f64]) -> Vec<usize> {
+///
+/// # Errors
+///
+/// They do not fit in memory (`integrate::no_memory`'s text).
+fn spaced(t: &[f64]) -> Result<Vec<usize>, String> {
     let mut last = f64::NEG_INFINITY;
     let mut far = |s: f64| {
         let keep = s - last >= SPACING;
@@ -34,7 +39,17 @@ fn spaced(t: &[f64]) -> Vec<usize> {
         }
         keep
     };
-    (0..t.len()).filter(|&i| far(t[i])).collect()
+    let mut kept = room(t.len())?;
+    kept.extend((0..t.len()).filter(|&i| far(t[i])));
+    Ok(kept)
+}
+
+/// An empty `Vec` with room for `n` entries, or `integrate::no_memory`'s
+/// text where `Vec::with_capacity` would end the process (#435).
+pub fn room<T>(n: usize) -> Result<Vec<T>, String> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| no_memory(n).0)?;
+    Ok(v)
 }
 
 /// `_crossings`: the times `v` rises through `level`, linearly
@@ -128,7 +143,9 @@ fn steepest(
 ///
 /// # Errors
 ///
-/// A voltage that a slope is read from is not finite.
+/// A voltage that a slope is read from is not finite, or the samples for
+/// the splines do not fit in memory (the text starts with
+/// `integrate::NO_MEMORY`).
 pub fn find_spikes(
     t: &[f64],
     v: &[Vec<f64>],
@@ -142,11 +159,12 @@ pub fn find_spikes(
         return Ok(Vec::new());
     };
     // spikes are found on all samples; only the splines leave some out
-    let keep = spaced(t);
+    let keep = spaced(t)?;
     if keep.len() < 2 {
         return Ok(Vec::new());
     }
-    let ts: Vec<f64> = keep.iter().map(|&i| t[i]).collect();
+    let mut ts = room(keep.len())?;
+    ts.extend(keep.iter().map(|&i| t[i]));
     let rise_of = |c: usize, lo, hi, last| steepest(&ts, |j| v[c][keep[j]], lo, hi, last);
     let mut edges = vec![t[0]];
     edges.extend(onsets.windows(2).map(|w| (w[0] + w[1]) / 2.0));
@@ -221,8 +239,8 @@ mod tests {
             1.0 + 18e-6,
             2.0,
         ];
-        assert_eq!(spaced(&t), vec![0, 3, 5, 7]);
-        assert_eq!(spaced(&[]), Vec::<usize>::new());
+        assert_eq!(spaced(&t), Ok(vec![0, 3, 5, 7]));
+        assert_eq!(spaced(&[]), Ok(Vec::new()));
     }
 
     /// `steepest` over the whole trace.
@@ -308,5 +326,13 @@ mod tests {
             soma: Some(0),
         };
         assert!(find_spikes(&t, &v, &sites, 60.0, 0.6).unwrap().is_empty());
+    }
+
+    #[test]
+    fn room_that_does_not_fit_is_an_error_not_an_abort() {
+        let v: Vec<f64> = room(10).unwrap();
+        assert!(v.is_empty() && v.capacity() >= 10);
+        let e = room::<f64>(usize::MAX / 16).unwrap_err();
+        assert!(e.starts_with(crate::integrate::NO_MEMORY), "{e}");
     }
 }
