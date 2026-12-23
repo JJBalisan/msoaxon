@@ -271,8 +271,11 @@ def _membrane(
     return mem
 
 
-def _resolve(cell: AnyCell) -> _Resolved:
+def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
+
+    mem is the membrane a run of a Multi was given with `mem=`: the rest
+    warning is then about that one, not the cell's default (#446).
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -299,6 +302,10 @@ def _resolve(cell: AnyCell) -> _Resolved:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
             given = cell.v0, cell.morph, cell.membrane
+            # before the cache: its key takes 1 for True (#446)
+            _checks.check_flags(
+                rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
+            )
             contents = multi._contents(cell.morph or multi.LUMPED)
             try:
                 kw["mem"] = _membrane(*given, contents, _watch.key())
@@ -315,9 +322,17 @@ def _resolve(cell: AnyCell) -> _Resolved:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
             if cell.morph is not None:  # the one it was built for
                 kw["morph"] = kw["mem"].morph
-        if not multi.starts_at_rest(cell.v0, kw.get("mem")):
+        if mem is not None and cell.membrane is None:
+            # the run's own membrane decides, and is the one to rebuild
+            if not multi.starts_at_rest(cell.v0, mem):
+                multi._warn_not_at_rest(cell.v0, mem, mem.morph)
+        elif not multi.starts_at_rest(cell.v0, kw.get("mem")):
             _common.warn_deferred(
-                _common.not_at_rest(float(cell.v0), _rebalanced(cell)),
+                _common.not_at_rest(
+                    float(cell.v0),
+                    _rebalanced(cell),
+                    multi.moves_klt(kw.get("mem")),
+                ),
                 _common.NotAtRestWarning,
             )
         return _Resolved("multi", cell.v0, cell.node, kw)

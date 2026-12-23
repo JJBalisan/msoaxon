@@ -292,7 +292,7 @@ offset of the same kind; the soma-only rebalance did not change it.
 A cell that does not start at rest can pass the criterion before its input
 starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
-onset they meet, and raise `_bisect.FiresWithoutInputError` if it holds a spike
+onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 (#280); they used to return a threshold for the cell as the spike left it.
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
