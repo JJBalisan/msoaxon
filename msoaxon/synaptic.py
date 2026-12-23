@@ -883,6 +883,13 @@ class SynParams:
             and type(self.f) is float
         ):  # floats hold no bool
             _checks.refuse_bool_fields(self)
+        if self.epsg_tau is not EPSG_TAU:
+            # looked at for every run, also one that does not read it
+            try:
+                _checks.refuse_bool("epsg_tau", self.epsg_tau, "SynParams")
+            except (TypeError, ValueError) as error:
+                _checks.settle(error)
+                raise
 
 
 def check_epsg_tau(
@@ -910,7 +917,7 @@ def check_epsg_tau(
         if type(rise) is not float or type(decay) is not float:
             _checks.refuse_bool("epsg_tau", rise, where)
             _checks.refuse_bool("epsg_tau", decay, where)
-    except TypeError as error:
+    except (TypeError, ValueError) as error:
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
     if not (rise > 0 and decay > 0 and rise != decay):

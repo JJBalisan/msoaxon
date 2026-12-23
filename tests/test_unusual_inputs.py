@@ -2959,9 +2959,7 @@ def test_an_imaginary_part_that_is_not_finite_is_refused(bad, no_run):
     calls = {
         "amp": lambda: msoaxon.run(Two(), "step", 0.0, 1.0, bad, 0.1),
         "t_end": lambda: msoaxon.run(Two(), "step", 0.0, 0.05, 1.0, bad),
-        "syn.gE": lambda: synaptic.synaptic(
-            msoaxon.SynParams(t_end=0.1, gE=bad)
-        ),
+        "gE": lambda: synaptic.synaptic(msoaxon.SynParams(t_end=0.1, gE=bad)),
         "t": lambda: synaptic.interp_g([0.0, 3.0], [0.0, 1.0], bad),
         "tau": lambda: synaptic.epsg_inv_peak((0.1, bad)),
         "v0": lambda: measure.soma_voltage(
@@ -3100,3 +3098,164 @@ def test_the_texts_that_stored_tests_hold_whole_stay_whole(no_run):
         two.get_params(-68.0, 1, 1, "active-full")
     with pytest.raises(ValueError, match=r"\(t_end of msoaxon.run\(\)\)$"):
         msoaxon.run(Two(), "step", 5.0, 10.0, 100.0, INF)
+
+
+# --- an imaginary part that is not finite, in every number --------------------
+
+
+def real_part(fn, base, arg):
+    """A valid real number for fn's arg: what the part beside it is."""
+    for given in (base.get(arg), inspect.signature(fn).parameters[arg].default):
+        if type(given) in (float, int):
+            return float(given)
+    return 1.0
+
+
+def with_imaginary(fn, base, arg, hint, kind, holder, part):
+    """fn's arg with a complex number of this kind, alone or in a tuple."""
+    bad = kind(complex(real_part(fn, base, arg), part))
+    if holder == "alone":
+        return bad
+    if is_one_number(hint):
+        return (bad,)
+    return (*like(fn, base, arg)[:-1], bad)
+
+
+EVERY_NUMBER = pytest.mark.parametrize(
+    ("fn", "base", "arg", "hint", "case_id"),
+    [pytest.param(*case.values, case.id, id=case.id) for case in NUMERIC],
+)
+EVERY_COMPLEX = [
+    pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"]),
+    pytest.mark.parametrize(
+        "kind", [np.complex128, complex], ids=["numpy", "python"]
+    ),
+    pytest.mark.parametrize("holder", ["alone", "tuple"]),
+]
+
+
+def every_complex(test):
+    """Gives a test both parts, both kinds and both holders."""
+    for mark in EVERY_COMPLEX:
+        test = mark(test)
+    return test
+
+
+@EVERY_NUMBER
+@every_complex
+def test_every_number_refuses_an_imaginary_part_that_is_not_finite(
+    fn, base, arg, hint, case_id, part, kind, holder, no_run
+):
+    # also where +inf is a real value with a meaning (KEPT), in an input
+    # class and in an argument that the call does not use: nothing takes
+    # such a number
+    given = with_imaginary(fn, base, arg, hint, kind, holder, part)
+    if "workers" in inspect.signature(fn).parameters and arg != "workers":
+        base = {**base, "workers": 1}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # NumPy warns when it drops the part
+        out = outcome(lambda: fn(**{**base, arg: given}))
+    assert isinstance(out, ValueError | TypeError), (
+        f"{case_id} takes {given!r}: {out!r}"
+    )
+    own = re.match(rf"{re.escape(arg)}\b", str(out))
+    listed = case_id in SAYS and re.search(SAYS[case_id], str(out))
+    assert own or listed, f"{case_id}, {given!r}: {out}"
+
+
+EVENT_FIELDS = ("t", "g", "e_rev", "rise", "decay")
+
+
+def event_with(field, bad):
+    """An Event with bad as one of the numbers that a run reads from it."""
+    event = Event(5.0)
+    value = {"rise": (bad, 0.18), "decay": (0.1, bad)}.get(field, bad)
+    object.__setattr__(event, "tau" if value is not bad else field, value)
+    return event
+
+
+@CELLS
+@pytest.mark.parametrize("field", EVENT_FIELDS)
+@every_complex
+def test_a_run_refuses_such_a_part_in_an_event_changed_later(
+    cell, field, part, kind, holder, no_run
+):
+    # an Event checks itself when it is made; the run checks what it reads
+    bad = kind(complex(0.1, part))
+    event = event_with(field, bad if holder == "alone" else (bad,))
+    syn = msoaxon.SynParams(t_end=12.0, events=(event,))
+    name = "tau" if field in ("rise", "decay") else field
+    with pytest.raises((ValueError, TypeError), match=rf"^events\[0\]\.{name}"):
+        msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+
+
+SYN_FIELDS = ("t_end", "freq", "gE", "VsynE", "random_in", "diff", "f")
+
+
+@CELLS
+@pytest.mark.parametrize("field", [*SYN_FIELDS, "epsg_tau"])
+@pytest.mark.parametrize("stim", ["step", "Synaptic", "EPSG", "sine"])
+@every_complex
+def test_a_run_refuses_such_a_part_in_a_synparams_changed_later(
+    cell, field, stim, part, kind, holder, no_run
+):
+    bad = kind(complex(0.1, part))
+    if field == "epsg_tau":
+        bad = (0.1, bad)
+    syn = later(**{field: bad if holder == "alone" else (bad,)})
+    with pytest.raises((ValueError, TypeError), match=rf"^{field} must be "):
+        msoaxon.run(cell, stim, 5.0, 10.0, 1.0, 12.0, syn=syn)
+
+
+def test_the_fields_tried_are_the_fields_of_numbers():
+    numbers = {
+        f.name
+        for f in dataclasses.fields(msoaxon.SynParams)
+        if says_numbers(typing.get_type_hints(msoaxon.SynParams)[f.name])
+    }
+    # epsg_tau is a bare tuple to the annotations; its own check reads it
+    assert numbers == set(SYN_FIELDS)
+    assert {
+        f.name
+        for f in dataclasses.fields(Event)
+        if says_numbers(typing.get_type_hints(Event)[f.name])
+    } == {"t", "node", "g", "tau", "e_rev"}
+
+
+BESIDE_THE_TABLE = {
+    # what no annotation says is a number, and the pool's helpers
+    "r1": lambda bad: Two(params={"r1": bad}),
+    "soma_klt_scale": lambda bad: Multi(membrane={"soma_klt_scale": bad}),
+    "rise": lambda bad: synaptic.epsg_near(bad, 0.18),
+    "decay": lambda bad: synaptic.epsg_floor(0.1, bad),
+    "pre": lambda bad: synaptic.PairSource(pre=((0.1, bad),))(0.5, 1.0),
+    "tau": lambda bad: synaptic.PairSource(
+        inh=synaptic.Inhibition(tau=(0.1, bad))
+    )(0.5, 1.0),
+    "ev['g']": lambda bad: synaptic.event_currents(
+        6.0, np.zeros(1), {**EV, "g": np.array([bad])}, 1.0
+    ),
+    "workers": lambda bad: msoaxon.batch(
+        measure.passive_response, [Two()], workers=bad
+    ),
+    "seed": lambda bad: msoaxon.batch(
+        measure.passive_response, [Two()], workers=1, seed=bad
+    ),
+    "chunksize": lambda bad: msoaxon.map_tasks(
+        abs, [1.0], workers=1, chunksize=bad
+    ),
+    "max_workers": msoaxon.process_pool,
+    "epsg_tau": lambda bad: synaptic.check_epsg_tau((bad, 0.18)),
+}
+
+
+@pytest.mark.parametrize("name", BESIDE_THE_TABLE)
+@pytest.mark.parametrize("part", [INF, NAN], ids=["inf", "nan"])
+@pytest.mark.parametrize(
+    "kind", [np.complex128, complex], ids=["numpy", "python"]
+)
+def test_such_a_part_is_refused_beside_the_table_too(name, part, kind, no_run):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match=rf"^{re.escape(name)} must be "):
+            BESIDE_THE_TABLE[name](kind(complex(1.0, part)))

@@ -168,9 +168,14 @@ def refuse_bool(
         where: The function it is an argument of, if known: the message
             then ends with " (name of where())".
 
+    A complex number whose imaginary part is inf or nan is refused here
+    too (a ValueError): a conversion drops that part, and every check of a
+    number begins with this look, so none can leave it out.
+
     Raises:
         TypeError: Naming the argument (is_bool says that it is this one).
-        ValueError: For a container that contains itself.
+        ValueError: For a container that contains itself, and for an
+            imaginary part that is not finite.
     """
     kind = type(value)
     if kind in PLAIN:
@@ -183,7 +188,12 @@ def refuse_bool(
             where,
         )
     if isinstance(value, np.ndarray):
-        if value.dtype.kind not in "fiuc":
+        if value.dtype.kind == "c":
+            data = np.ma.getdata(value)
+            bad = ~np.isfinite(data.imag)
+            if bad.any():
+                raise _imaginary(name, data[bad].flat[0], where)
+        elif value.dtype.kind not in "fiu":
             _refuse_bool_array(name, value, where, _path)
         return
     if getattr(kind, "__iter__", None) in _WALKED:
@@ -196,6 +206,24 @@ def refuse_bool(
         # recarray
         for field in value.dtype.names:
             refuse_bool(name, value[field], where, _path)
+    elif isinstance(value, complex | np.complexfloating) and not math.isfinite(
+        value.imag
+    ):
+        raise _imaginary(name, value, where)
+
+
+def _imaginary(name: str, value: Any, where: str) -> Exception:
+    """Returns the error for a complex number with an inf or nan imaginary part.
+
+    A conversion to a float drops the imaginary part, so the checks of the
+    real number after it see nothing of an inf or a nan there. refuse_bool
+    looks at it, because every check of a number begins there: no place
+    that checks a number can leave it out. A complex number that is finite
+    is taken as it was.
+    """
+    return fault(
+        ValueError, f"{name} must be finite, got {value!r}", name, where
+    )
 
 
 def _inside(
@@ -400,56 +428,24 @@ def refuse_bools(
             and names[at] in numeric
         ):
             refuse_bool(names[at], value, where)
-            refuse_imaginary(names[at], value, where)
     for name, value in kw.items():
         if type(value) not in PLAIN and name in numeric:
             refuse_bool(name, value, where)
-            refuse_imaginary(name, value, where)
 
 
 def refuse_imaginary(name: str, value: Any, where: str = "") -> None:
     """Raises ValueError for a complex number with an inf or nan imaginary part.
 
-    It only looks, where refuse_bool looks. A conversion to a float drops
-    the imaginary part, so the checks of the real number after it see
-    nothing of an inf or a nan there. A complex number that is finite is
-    taken as it was. Many arguments take an infinite real number (stop,
-    max_step), so this looks at the imaginary part alone.
+    For the few places that take a bool on purpose or have refused it
+    already: refuse_bool's look, with a bool let through. Many arguments
+    take an infinite real number (stop, max_step), so only the imaginary
+    part is looked at.
     """
-    bad = _imaginary(value, 0)
-    if bad is not _FINE:
-        raise fault(
-            ValueError, f"{name} must be finite, got {bad!r}", name, where
-        )
-
-
-def _imaginary(value: Any, depth: int) -> Any:
-    """Returns the first complex number in value with such a part, or _FINE."""
-    kind = type(value)
-    if kind in PLAIN:
-        return _FINE
-    if isinstance(value, complex | np.complexfloating):
-        return _FINE if math.isfinite(value.imag) else value
-    if isinstance(value, np.ndarray):
-        data = np.ma.getdata(value)
-        if data.dtype.kind == "c":
-            bad = ~np.isfinite(data.imag)
-            return data[bad].flat[0] if bad.any() else _FINE
-        if data.dtype.names:
-            items: Any = [data[field] for field in data.dtype.names]
-        else:
-            items = data.flat if data.dtype.kind == "O" else ()
-    elif getattr(kind, "__iter__", None) in _WALKED:
-        items = value if depth < _DEEPEST else ()
-    elif isinstance(value, np.void) and value.dtype.names:
-        items = [value[field] for field in value.dtype.names]
-    else:
-        return _FINE
-    for item in items:
-        bad = _imaginary(item, depth + 1)
-        if bad is not _FINE:
-            return bad
-    return _FINE
+    try:
+        refuse_bool(name, value, where)
+    except TypeError as error:
+        if not is_bool(error):
+            raise
 
 
 # What a model or a builder says to the letter, because stored tests hold
@@ -574,7 +570,7 @@ def refuse_bool_fields(obj: Any) -> None:
         if type(value) not in PLAIN:
             try:
                 refuse_bool(name, value, cls.__name__)
-            except TypeError as error:
+            except (TypeError, ValueError) as error:
                 settle(error)
                 raise
 
