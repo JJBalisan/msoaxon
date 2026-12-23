@@ -329,6 +329,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `initiation.find_spikes(t, x, morph)` | `initiation.spike_sites(t, x, morph)`; `morph` None is `multi.LUMPED` |
 | `initiation.group_fractions(spikes, morph)` | `initiation.site_fractions(spikes, morph)` |
 | `initiation.sustained_input(t_end=40, g_e=5e6, tol=1e-4)` | `initiation.initiation_fractions(Multi(tol=1e-4), g_e=5e6, t_end=40)`: a `Multi` only |
+| `initiation.sustained_input(freq=600, g_e=3e7)`: 1 of 4 starts in the AIS, without a word | `initiation.initiation_fractions(Multi(), freq=600, g_e=3e7)`: the same fractions, and a `msoaxon.ShortLeadWarning`. The function issues it when it finds a look-back that is too short or cut off; `lead=1.0` gives 3 of 4, without it. A read without the warning is not proof that the sites are right ([geometry](geometry.md)). The default call, `initiation_fractions(Multi())`, gives the same fractions without a warning, and took about 14% more CPU time in the case measured |
 
 ## Resonance and threshold
 

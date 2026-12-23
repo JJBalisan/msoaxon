@@ -215,7 +215,9 @@ the result it gave, and can now issue `msoaxon.StimulusWarning`: a `"step"`
 there always warns, and a `"ramp"`, `"ramp2"`, `"sine"`, `"Synaptic"` or
 `"SynapticPair"` warns when the compartment's area differs from the soma's
 (#441). `msoaxon.FiresWithoutInputError` can be imported from `msoaxon`
-(#446).
+(#446). `initiation.initiation_fractions` gives the results it gave, and can
+now issue `msoaxon.ShortLeadWarning` when it finds a look-back that is too
+short or cut off (#444).
 
 Published numbers that move, none of them by a change to the model: the
 resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
@@ -286,6 +288,35 @@ tables; the nightly check accepts either set as a whole (#318).
 - `msoaxon.FiresWithoutInputError`: the error of a search on a cell that fires
   before its input starts can now be imported from `msoaxon`, so that a scan
   over many cells can catch exactly this. It is still a `ValueError` (#446).
+- `initiation.initiation_fractions` takes `lead`, the look-back in ms from the
+  last node's spike, as `initiation.spike_sites` does. Its default is the
+  0.6 ms that was fixed before, and at the default the results were the same
+  in the 275 comparisons made with the code before.
+  On `multi.with_axon(internode_length=150)` with the default input, the
+  default `lead` gives 8 of the 25 spikes (32%) to the AIS, and `lead=1.5`
+  gives all 25 (#444).
+- `msoaxon.ShortLeadWarning`: `initiation_fractions` issues it, once a call,
+  when it finds a look-back that is too short (a longer one names another
+  site for some spikes, or finds spikes that this one loses) or cut off (the
+  window starts no earlier than 1.5 ms before the last node's spike, nor than
+  halfway to the previous spike). Its text says which. The warning is a
+  heuristic: it caught these two faults in many of the reads that were tested
+  and missed them in others, so a read without the warning is not proof that
+  the sites are right. Compare with a longer look-back (`lead=math.inf`, or
+  twice the lead). Unchanged fractions do not establish that the sites are
+  right: on the default cell with `freq=550` and `g_e=4e7`, 31 of 32 starts
+  are in the AIS at `lead=0.9` and at `lead=math.inf`, without the warning,
+  and readings from the nearer nodes 7, 11 and 15 (each at `lead` 0.6 and
+  1.0) give 32 of 32. Where the sites matter, compare with a nearer reference
+  even if the fractions agree: [geometry](docs/geometry.md) gives the calls,
+  and lists reads that stayed quiet although nearer references give another
+  count. A call that was silent can now warn: on the default cell,
+  `initiation_fractions(Multi(), freq=600, g_e=3e7)` gives 1 of 4 starts to
+  the AIS, as before, and now the warning (`lead=1.0` gives 3 of 4, without
+  it). `initiation.spike_sites` does not warn. A call in which a spike is
+  named outside the AIS, or at the very start of its window, reads its run
+  once more: the default call, which names 1 of its 25 spikes at node 1, took
+  about 14% more CPU time in the case measured (#444).
 
 ### Changed
 
@@ -548,6 +579,10 @@ tables; the nightly check accepts either set as a whole (#318).
   of these compare native mode before and after the fix; a change from 1.x's
   exact mode can move a threshold further. No published number uses a call
   with two different sites (#443).
+- `initiation.spike_sites` refuses a `lead` that is `Decimal("NaN")`, or a
+  number too large for a float such as `10**400`, with a `ValueError` that
+  names `lead`. They raised `decimal.InvalidOperation` and `OverflowError`.
+  `initiation_fractions` refuses them in the same way (#444).
 - msoaxon no longer uses scipy's sparse matrix classes, which scipy 2.0
   deprecates: with scipy 2.0.0rc1, `python -W error -c "import msoaxon"`
   failed. The Jacobian patterns (`Morphology.jac`, `multi.jac_sparsity`) are
@@ -623,11 +658,17 @@ tables; the nightly check accepts either set as a whole (#318).
   enters, but the default stays: an option for the whole
   current is planned for 2.1. EPSGs and events are right, and no analysis
   function uses a current away from the soma (#441).
-- `initiation.initiation_fractions` looks back 0.6 ms from the last node's
-  spike. On an axon that conducts more slowly (for example
-  `multi.with_axon(internode_length=150)`) it can name a later compartment
-  than the true start. `initiation.spike_sites` takes a longer `lead`
-  ([geometry](docs/geometry.md)) (#444).
+- `initiation.initiation_fractions` can name a later compartment than the
+  true start of a spike when its look-back from the last node's spike (`lead`,
+  0.6 ms by default) does not hold that start: for example at the default
+  `lead` on an axon that conducts more slowly, such as
+  `multi.with_axon(internode_length=150)`. The function now takes a longer
+  `lead`, and warns (`ShortLeadWarning`, see "Added") in many of the reads
+  that were tested where the look-back is too short or cut off; it misses
+  others. A read without the warning is not proof that the sites are right.
+  Compare with a longer `lead`; where the sites matter, compare with a nearer
+  reference even if the fractions agree ([geometry](docs/geometry.md))
+  (#444).
 
 ## 1.14.0 (21 Dec 2026)
 
