@@ -3,8 +3,9 @@
 Names (21 Dec 2026, #321): the package `msoaxon-fast` below is now
 `msoaxon-core`, and the crate `msoaxon-core` below is now `msoaxon-engine`.
 
-Status: plan, for review. No code changes. Written against `main` at
-d856981 (v1.12.1). Updated 30 Nov 2026 with JJ's answers to D1-D9 and the
+Status: carried out. Since 2.0.0 the crate runs both models whole
+(`docs/rust.md`). The text below is the plan as it was written for review,
+with no code changes, against `main` at d856981 (v1.12.1). Updated 30 Nov 2026 with JJ's answers to D1-D9 and the
 kickoff questions Q1-Q6 (#179, "Decision (JJ, 30 Nov 2026)"); D2, D3, D6
 and Q4 went against this plan's first recommendation, and sections 3-6
 follow the answers.

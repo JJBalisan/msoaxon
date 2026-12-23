@@ -195,6 +195,12 @@ _SOMA = (
     "and only the whole array can be given "
     "(`dataclasses.replace(morph, g_ax=...)`)"
 )
+# as docs/migration-2.0.md: 1.x's soma area went into its first axial link too
+_SOMA_AREA = (
+    _NONE + ": the soma's area also fixes its axial coupling. "
+    "`dataclasses.replace(morph, sa=...)` changes the membrane area only, "
+    "which is not the same model (docs/migration-2.0.md)"
+)
 _NA_VHALF = "give `Two(params={'soma_na_vhalf': ..., 'axon_na_vhalf': ...})`"
 # What to use in place of a refused constant, by name. A name that is not here
 # gets its kind's text (_USE_KIND). A test pins that each one is stated.
@@ -212,8 +218,8 @@ USE: dict[str, str] = {
     "`params={'h1': ...}`",
     "constants.G_LK": _ARR.format(f="g_lk")
     + "; or `membrane={'ais_leak_scale': ...}`",
-    "constants.SA": _ARR.format(f="sa"),
-    "constants.SA_CM": _ARR.format(f="sa"),
+    "constants.SA": _SOMA_AREA,
+    "constants.SA_CM": _SOMA_AREA,
     "multi.CAP": _ARR.format(f="cap")
     + "; or `membrane={'ais_cap_scale': ...}`",
     "multi._SOMA_CM": _ARR.format(f="cap"),
