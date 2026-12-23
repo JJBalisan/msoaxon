@@ -290,8 +290,8 @@ tables; the nightly check accepts either set as a whole (#318).
   over many cells can catch exactly this. It is still a `ValueError` (#446).
 - `initiation.initiation_fractions` takes `lead`, the look-back in ms from the
   last node's spike, as `initiation.spike_sites` does. Its default is the
-  0.6 ms that was fixed before, and at the default the results were the same
-  in the 275 comparisons made with the code before.
+  0.6 ms that was fixed before. In 30 comparisons at that default,
+  `initiation_fractions` gave the same fractions as before.
   On `multi.with_axon(internode_length=150)` with the default input, the
   default `lead` gives 8 of the 25 spikes (32%) to the AIS, and `lead=1.5`
   gives all 25 (#444).
@@ -306,8 +306,8 @@ tables; the nightly check accepts either set as a whole (#318).
   twice the lead). Unchanged fractions do not establish that the sites are
   right: on the default cell with `freq=550` and `g_e=4e7`, 31 of 32 starts
   are in the AIS at `lead=0.9` and at `lead=math.inf`, without the warning,
-  and readings from the nearer nodes 7, 11 and 15 (each at `lead` 0.6 and
-  1.0) give 32 of 32. Where the sites matter, compare with a nearer reference
+  and readings with `reference=7`, `11` and `15` (compartment numbers, each
+  at `lead` 0.6 and 1.0) give 32 of 32. Where the sites matter, compare with a nearer reference
   even if the fractions agree: [geometry](docs/geometry.md) gives the calls,
   and lists reads that stayed quiet although nearer references give another
   count. A call that was silent can now warn: on the default cell,
@@ -579,10 +579,10 @@ tables; the nightly check accepts either set as a whole (#318).
   of these compare native mode before and after the fix; a change from 1.x's
   exact mode can move a threshold further. No published number uses a call
   with two different sites (#443).
-- `initiation.spike_sites` refuses a `lead` that is `Decimal("NaN")`, or a
-  number too large for a float such as `10**400`, with a `ValueError` that
-  names `lead`. They raised `decimal.InvalidOperation` and `OverflowError`.
-  `initiation_fractions` refuses them in the same way (#444).
+- For `lead=Decimal("NaN")` and `lead=10**400`, `initiation.spike_sites` now
+  raises a `ValueError` naming `lead`. These calls raised
+  `decimal.InvalidOperation` and `OverflowError`, respectively.
+  `initiation_fractions` refuses both in the same way (#444).
 - msoaxon no longer uses scipy's sparse matrix classes, which scipy 2.0
   deprecates: with scipy 2.0.0rc1, `python -W error -c "import msoaxon"`
   failed. The Jacobian patterns (`Morphology.jac`, `multi.jac_sparsity`) are
