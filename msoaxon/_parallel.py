@@ -191,7 +191,9 @@ def process_pool(
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     _checks.check_environment()
-    _checks.only_plain("max_workers", max_workers, "process_pool")
+    _checks.only_plain(
+        "max_workers", max_workers, "process_pool", whole=True, single=True
+    )
     if max_workers is not None and type(max_workers) is not int:
         # inf was the most the platform takes
         _checks.finite("process_pool", max_workers=max_workers)
@@ -459,7 +461,9 @@ def map_tasks(
     if workers is not None and type(workers) is not int:
         # inf was a worker for every task, -inf and nan none
         _checks.finite("map_tasks", workers=workers)
-    _checks.only_plain("chunksize", chunksize, "map_tasks")
+    _checks.only_plain(
+        "chunksize", chunksize, "map_tasks", whole=True, single=True
+    )
     if type(chunksize) is not int:
         # nan was ignored with one worker and an unnamed error in a pool
         _checks.finite("map_tasks", chunksize=chunksize)

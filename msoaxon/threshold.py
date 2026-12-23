@@ -16,8 +16,10 @@ from msoaxon import (
     _parallel,
     _removed,
     models,
+    multi,
     spiking,
     synaptic,
+    two,
 )
 
 START = _common.START
@@ -245,6 +247,10 @@ def halving_threshold(
     """
     _checks.check_environment()  # before the arguments, as since #321
     _checks.refuse_mode(model_kw)
+    # what both models are handed, before any run and with no point too
+    _checks.handed_on(
+        "model_kw", model_kw, "halving_threshold", multi.mso_axon, two.two_cpt
+    )
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
         _bisect.check_positive(name, value)

@@ -724,12 +724,18 @@ def test_a_holder_that_is_not_plain_is_refused_by_name(
     with pytest.raises(TypeError) as e:
         fn(**{**base, arg: given})
     assert_not_taken(e.value, arg)
-    if holder in ("range", "generator", "iterator", "map", "deque"):
-        assert "Pass list(...) of it" in str(e.value)
-    if holder in ("set", "frozenset", "dict"):
+    text = str(e.value)
+    if _checks._is_single(hint) and arg not in _checks.SEED_NAMES:
+        # no list(...) for an argument that is one number: a list is
+        # refused there by the argument's own check (a seed takes one)
+        assert "Pass list(" not in text and "asarray" not in text, text
+        assert "Pass a list of" not in text, text
+    elif holder in ("range", "generator", "iterator", "map", "deque"):
+        assert "Pass list(...) of it" in text
+    elif holder in ("set", "frozenset", "dict"):
         # list(...) of a dict is its keys, and a set has no order
-        assert "Pass a list of its numbers" in str(e.value)
-        assert "Pass list(" not in str(e.value)
+        assert "Pass a list of its numbers" in text
+        assert "Pass list(" not in text
 
 
 @pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
@@ -2733,9 +2739,9 @@ def test_a_run_refuses_what_is_not_plain_in_a_synparams_changed_later(
     if field == "epsg_tau":
         bad = (0.1, bad)
     syn = later(**{field: bad})
-    # epsg_tau is a bare tuple to the annotations: its own check reads it
-    name = field if field == "epsg_tau" else rf"syn\.{field}"
-    with pytest.raises(TypeError, match=rf"^{name} must be ") as e:
+    # every field of the dataclass is read, epsg_tau (a bare tuple to the
+    # annotations) as the others
+    with pytest.raises(TypeError, match=rf"^syn\.{field} must be ") as e:
         msoaxon.run(cell, stim, 5.0, 10.0, 1.0, 12.0, syn=syn)
     assert isinstance(e.value, _checks.NotPlainError)
 
@@ -2912,3 +2918,468 @@ def test_a_result_is_taken_where_numbers_are_expected(no_run):
     morph = multi.with_dendrites()
     with pytest.raises(RunReachedError):
         msoaxon.run(Multi(morph=morph), *RUN)
+
+
+# --- the rules of the re-check of 23 December ---------------------------------
+# 1. What is refused is refused by its class alone. No method of it runs,
+# neither to decide nor for the message: a conversion of the caller's can
+# do work (a run) and can fail, and its error is not a refusal.
+
+CALLED = []
+SPECIAL = [
+    "__float__",
+    "__index__",
+    "__int__",
+    "__trunc__",
+    "__complex__",
+    "__round__",
+    "__array__",
+    "__iter__",
+    "__len__",
+    "__getitem__",
+    "__contains__",
+    "__reversed__",
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__hash__",
+    "__repr__",
+    "__str__",
+    "__format__",
+    "__bool__",
+    "__neg__",
+    "__pos__",
+    "__abs__",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__mul__",
+    "__rmul__",
+    "__truediv__",
+    "__rtruediv__",
+    "__mod__",
+    "__rmod__",
+    "__call__",
+    "__getattr__",
+    "__bytes__",
+    "__array_ufunc__",
+    "__array_function__",
+]
+
+
+def noted(name):
+    def method(*args, **kw):
+        CALLED.append(name)
+        raise RuntimeError(f"{name} of a refused object was called")
+
+    method.__name__ = name
+    return method
+
+
+def tripwire(*bases, meta=type):
+    """A class of the caller's whose every special method says it ran."""
+    return meta("Tripwire", bases, {name: noted(name) for name in SPECIAL})
+
+
+class TripMeta(type):
+    """A metaclass that says so when the class is compared or asked."""
+
+    __eq__ = noted("metaclass __eq__")
+    __ne__ = noted("metaclass __ne__")
+    __hash__ = noted("metaclass __hash__")
+    __instancecheck__ = noted("metaclass __instancecheck__")
+    __subclasscheck__ = noted("metaclass __subclasscheck__")
+    __repr__ = noted("metaclass __repr__")
+    __getattr__ = noted("metaclass __getattr__")
+
+
+class Liar:
+    """An object whose __class__ is the caller's code."""
+
+    __class__ = property(noted("__class__"))
+
+
+TRIP = {
+    "an object": tripwire(),
+    "a float": tripwire(float),
+    "an int": tripwire(int),
+    "a complex": tripwire(complex),
+    "text": tripwire(str),
+    "a list": tripwire(list),
+    "a tuple": tripwire(tuple),
+    "with a metaclass": tripwire(meta=TripMeta),
+}
+TRIPWIRES = {
+    "an object": lambda v: TRIP["an object"](),
+    "a float": TRIP["a float"],
+    "an int": lambda v: TRIP["an int"](int(v)),
+    "a complex": TRIP["a complex"],
+    "text": lambda v: TRIP["text"](repr(v)),
+    "a list": lambda v: TRIP["a list"]([v]),
+    "a tuple": lambda v: TRIP["a tuple"]((v,)),
+    "with a metaclass": lambda v: TRIP["with a metaclass"](),
+    "with a __class__": lambda v: Liar(),
+}
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+@pytest.mark.parametrize("kind", TRIPWIRES)
+@pytest.mark.parametrize("held", ["itself", "in a list"])
+def test_no_method_of_a_refused_object_is_called(
+    fn, base, arg, hint, kind, held, no_run
+):
+    if kind == "text" and names_text(hint):
+        return  # text is a value there: the function's own check has it
+    given = TRIPWIRES[kind](one_like(fn, base, arg))
+    if held == "in a list":
+        if is_one_number(hint):
+            return
+        given = [*like(fn, base, arg)[:1], given]
+    del CALLED[:]
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given})
+    assert CALLED == []
+    assert_not_taken(e.value, arg)
+    name = "Liar" if kind == "with a __class__" else "Tripwire"
+    assert f"got a test_unusual_inputs.{name} object" in str(e.value)
+
+
+def test_a_conversion_that_runs_a_model_is_not_called():
+    # the call of the review: the object's __float__ runs a model and
+    # fails in the solver; the search must refuse the object unread
+    ran = []
+
+    class Runs:
+        def __float__(self):
+            ran.append(1)
+            msoaxon.run(
+                Two(node=9, model_type="active-H"),
+                "EPSGpair",
+                5.0,
+                5.0,
+                1e20,
+                20.0,
+            )
+            return 0.1
+
+    with pytest.raises(_checks.NotPlainError) as e:
+        coincidence.coincident_threshold(
+            Two(), 0.0, rel_tol=Runs(), ceiling=np.inf
+        )
+    assert ran == []
+    assert "Pass float(...) of it" in str(e.value)  # by its class: it has one
+    assert not getattr(e.value, "from_solver", False)
+
+
+def test_a_message_shows_only_what_python_and_numpy_write():
+    shown = _checks.shown
+    assert shown("4000") == "'4000'" and shown(2 + 0j) == "(2+0j)"
+    assert shown(fractions.Fraction(1, 2)) == "Fraction(1, 2)"
+    assert shown(decimal.Decimal("0.5")) == "Decimal('0.5')"
+    assert shown(range(3)) == "range(0, 3)"
+    assert shown(np.float32(2)) == repr(np.float32(2))
+    assert shown(np.array([1.0, 2.0])) == "array([1., 2.])"
+    assert shown(Millivolts(3.0)) == "a test_unusual_inputs.Millivolts object"
+    assert shown({1: 2}) == "a dict object" and shown(iter(())).startswith("a ")
+    assert shown(object()) == "an object object"
+    assert len(shown("x" * 500)) <= 80
+    # what could hold an object of the caller's is not written out
+    odd = TRIP["an int"](3)
+    del CALLED[:]
+    assert shown(np.array([odd], dtype=object)).startswith("array(..., dtype=")
+    assert shown([odd]) == "a list object" and shown((odd,)) == "a tuple object"
+    name = type("N" * 500, (), {})
+    assert len(shown(name())) < 100
+    module = type("M", (), {"__module__": odd})
+    assert shown(module()) == "a M object"
+    assert CALLED == []
+
+
+# 3. A class is known by being the class. One of the caller's that says it
+# equals float, with float's hash (a metaclass can), is in a set that
+# holds float, and in a tuple of classes too: the gate asks neither.
+
+
+def same_as(cls):
+    """A class of the caller's that says it is cls to == and to hash()."""
+    meta = type(
+        "Same",
+        (type,),
+        {
+            "__eq__": lambda kind, other: other is cls or other is kind,
+            "__hash__": lambda kind: hash(cls),
+        },
+    )
+    return meta(
+        cls.__name__,
+        (),
+        {
+            "__module__": cls.__module__,
+            "__float__": lambda self: 1.0,
+            "__index__": lambda self: 1,
+        },
+    )
+
+
+LOOKED_FOR = (
+    float,
+    int,
+    types.NoneType,
+    bool,
+    str,
+    list,
+    tuple,
+    np.ndarray,
+    np.float64,
+    np.int64,
+    np.random.Generator,
+    constants.TwoGateH,
+    synaptic.DefaultTEnd,
+    coincidence.Relative,
+    msoaxon.Event,
+)
+
+
+@pytest.mark.parametrize("cls", LOOKED_FOR, ids=lambda cls: cls.__name__)
+def test_a_class_can_say_that_it_equals_another(cls):
+    fake = same_as(cls)
+    assert fake in {cls} and fake in (cls,) and fake == cls
+    assert fake is not cls and not issubclass(fake, cls)
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+@pytest.mark.parametrize("cls", LOOKED_FOR, ids=lambda cls: cls.__name__)
+def test_a_class_that_says_it_equals_a_plain_one_is_refused(
+    fn, base, arg, hint, cls, no_run
+):
+    value = same_as(cls)()
+    given = value if is_one_number(hint) else [value, *like(fn, base, arg)[1:]]
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given})
+    assert_not_taken(e.value, arg)
+
+
+def test_the_class_sets_are_asked_by_identity_only():
+    # no `in` of a class in a set, a dict or a tuple of classes is left in
+    # the package: `type(x) in (list, tuple)` asks the class for ==
+    import ast  # noqa: PLC0415
+
+    found = []
+    for path in sorted(pathlib.Path(msoaxon.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Compare):
+                continue
+            if not any(isinstance(op, ast.In | ast.NotIn) for op in node.ops):
+                continue
+            left = ast.unparse(node.left)
+            right = node.comparators[0]
+            words = isinstance(right, ast.Tuple | ast.Constant) and all(
+                isinstance(item, ast.Constant)
+                for item in getattr(right, "elts", [right])
+            )
+            if (left.startswith("type(") or left in ("kind", "cls")) and not (
+                words or path.name == "plotting.py"
+            ):
+                found.append(f"{path.name}:{node.lineno}: {ast.unparse(node)}")
+    assert found == []
+
+
+# 5. What a refusal advises is then taken. For every number of every
+# public function and every form that is refused with advice: the advice
+# is applied, and the call does what it does for the plain number.
+
+ADVISED = {
+    "Pass float(...) of it": float,
+    "Pass int(...) of it": int,
+    "Pass its real part (.real)": lambda x: x.real,
+    "Pass int(...) of its real part": lambda x: int(x.real),
+    "Pass list(...) of it": list,
+    "Pass numpy.asarray(...) of it": np.asarray,
+}
+# advice that is no code: nothing to apply
+WORDS = ("Pass a list of its numbers", "Pass a numpy.ndarray of floats or ints")
+
+
+def as_it_is(item):
+    return item
+
+
+class FloatOnly:
+    def __init__(self, value):
+        self.value = value
+
+    def __float__(self):
+        return float(self.value)
+
+
+class IndexOnly:
+    def __init__(self, value):
+        self.value = value
+
+    def __index__(self):
+        return int(self.value)
+
+
+class Whole(int):
+    """An int of the caller's own kind."""
+
+
+# every refused kind of one number, made of the number itself
+SAME_NUMBER = {
+    "Fraction": fractions.Fraction,
+    "Decimal": lambda v: decimal.Decimal(repr(v)),
+    "complex": complex,
+    "np.complex128": np.complex128,
+    "np.complex64": np.complex64,
+    "text": repr,
+    "bytes": lambda v: repr(v).encode(),
+    "bytearray": lambda v: bytearray(repr(v).encode()),
+    "np.str_": lambda v: np.str_(repr(v)),
+    "float subclass": Millivolts,
+    "np.float64 subclass": type("Long", (np.float64,), {}),
+    "only __float__": FloatOnly,
+}
+SAME_WHOLE = {"int subclass": Whole, "only __index__": IndexOnly}
+SAME_NUMBERS = {
+    "generator": lambda items: (i for i in items),
+    "iterator": iter,
+    "map": lambda items: map(as_it_is, items),
+    "deque": collections.deque,
+    "UserList": collections.UserList,
+    "array.array": lambda items: array.array("d", floats(items)),
+    "memoryview": lambda items: memoryview(np.array(floats(items))),
+    "sequence class": Items,
+    "array giver": Held,
+    "list subclass": OwnList,
+    "tuple subclass": OwnTuple,
+}
+TEXT = ("text", "bytes", "bytearray", "np.str_")
+APPLIED = collections.Counter()
+
+
+def advised(text):
+    """The conversion that a refusal names, or None."""
+    found = [how for words, how in ADVISED.items() if f"{words} (" in text]
+    if not found:
+        assert "Pass " not in text or any(w in text for w in WORDS), text
+        return None
+    assert len(found) == 1, text
+    APPLIED[next(w for w in ADVISED if f"{w} (" in text)] += 1
+    return found[0]
+
+
+# Where the advice gives a plain array and main computes with a list or a
+# tuple only: an array there fails on main as well, without the argument's
+# name. Reported, not changed here (plain inputs do what they did).
+AS_ON_MAIN = {
+    (f"{name}", "array giver of numbers")
+    for name in (
+        "train_resistance-probe_tau",
+        "coincidence_window_edges-reference",
+        "epsg_inv_peak-tau",
+        "epsg_unitary-tau",
+    )
+}
+
+
+def same_outcome(got, usual):
+    """Whether what was advised is taken as the plain number is."""
+    if isinstance(got, _checks.NotPlainError) or (
+        isinstance(got, Exception) and _checks.is_bool(got)
+    ):
+        return False
+    # a plain value that the argument refuses for its size or its sign is
+    # refused in its own words whatever its type
+    return got == usual if isinstance(usual, str) else True
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+def test_what_a_refusal_advises_is_then_taken(fn, base, arg, hint, no_run):
+    value = one_like(fn, base, arg)
+    whole = _checks._is_whole(hint)
+    if whole:
+        value = int(value)
+    forms = {kind: (make, value) for kind, make in SAME_NUMBER.items()}
+    if float(value) == int(value):
+        forms.update((kind, (make, value)) for kind, make in SAME_WHOLE.items())
+    if not is_one_number(hint):
+        items = list(like(fn, base, arg))
+        forms.update(
+            (f"{kind} of numbers", (make, items))
+            for kind, make in SAME_NUMBERS.items()
+        )
+    done = {}  # a call for each value, not for each form: some start a pool
+
+    def call(given):
+        key = (type(given), repr(given))
+        if key not in done:
+            done[key] = outcome(lambda: fn(**{**base, arg: given}))
+        return done[key]
+
+    for kind, (make, plain) in forms.items():
+        usual = call(plain)
+        refusal = outcome(
+            lambda make=make, plain=plain: fn(**{**base, arg: make(plain)})
+        )
+        if kind in TEXT and names_text(hint):
+            continue
+        assert isinstance(refusal, _checks.NotPlainError), (kind, refusal)
+        convert = advised(str(refusal))
+        if convert is None:
+            continue
+        taken = convert(make(plain))
+        got = call(taken)
+        case = (f"{fn.__name__}-{arg}", kind)
+        if case in AS_ON_MAIN:
+            assert not same_outcome(got, usual), "now taken: drop the entry"
+            assert not isinstance(got, _checks.NotPlainError)
+            continue
+        assert same_outcome(got, usual), (kind, str(refusal), got, usual)
+        if whole and plain is value:
+            # an int, not a float that the argument then refuses
+            assert type(taken) is int, (kind, str(refusal))
+
+
+def test_every_kind_of_advice_is_given_somewhere(no_run):
+    # the test above applies each of them, at an argument that takes it
+    seen = set()
+    cases = {case.id: case.values for case in NUMERIC}
+    for name in ("Two-v0", "batch-seed", "interp_g-t_syn"):
+        fn, base, arg, hint = cases[name]
+        APPLIED.clear()
+        test_what_a_refusal_advises_is_then_taken(fn, base, arg, hint, None)
+        assert APPLIED, name
+        seen.update(APPLIED)
+    assert set(seen) == set(ADVISED)
+
+
+@pytest.mark.parametrize(
+    ("given", "taken"),
+    [(7 + 0j, 7), (np.complex128(7), 7), (fractions.Fraction(7), 7)],
+)
+def test_the_advice_for_a_whole_number_is_an_int(given, taken):
+    # the call of the review: a seed of 7+0j was told .real, and 7.0 is
+    # refused as a seed
+    with pytest.raises(_checks.NotPlainError) as e:
+        coincidence.fibre_window(Two(), [0.0], n_trials=1, seed=given)
+    convert = advised(str(e.value))
+    assert convert(given) == taken and type(convert(given)) is int
+    for odd in (7.5 + 0j, 7 + 1j, fractions.Fraction(15, 2), "7.0"):
+        with pytest.raises(_checks.NotPlainError) as e:
+            coincidence.fibre_window(Two(), [0.0], n_trials=1, seed=odd)
+        assert advised(str(e.value)) is None, odd
+
+
+def test_an_argument_that_is_one_number_is_not_told_to_pass_a_list():
+    # the call of the review: Two(v0=range(1)) was told list(...), and
+    # [0] is refused there
+    for given in (range(1), iter([0.0]), collections.deque([0.0]), Held(0.0)):
+        with pytest.raises(_checks.NotPlainError) as e:
+            Two(v0=given)
+        assert "Pass " not in str(e.value), str(e.value)
+    with pytest.raises(ValueError, match="^v0 must be"):
+        Two(v0=[0.0])

@@ -370,6 +370,8 @@ _RUN_NUMBERS = _checks.Numbers(
     frozenset(_RUN_NAMES),
     frozenset(("cell", "stim", "syn", *_RUN_NAMES)),
     open=True,
+    whole=frozenset(("input_node", "input_node2")),
+    single=frozenset(_RUN_NAMES),  # each is one number
 )
 
 
@@ -750,7 +752,7 @@ def response(
     )
     quiet = _or(a["check_quiet"], False)
     syn = _or(a["syn"], None)
-    fixed = type(quiet) in (float, Kept)
+    fixed = type(quiet) is float or type(quiet) is Kept
     if fixed and stim == "Events" and models._kind(cell) == "multi":
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())

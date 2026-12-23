@@ -1350,6 +1350,33 @@ def test_a_conversion_that_fails_a_model_is_not_the_searchs_failure():
     assert Tolerance.converted == 0
 
 
+class OnlyFloat:
+    """No float: an object whose every conversion runs a failing model."""
+
+    converted = 0
+
+    def __float__(self):
+        type(self).converted += 1
+        one_run(SILENT, 1e20)
+        return 1e-4
+
+
+@pytest.mark.parametrize("name", ["rel_tol", "guess", "ceiling", "max_step"])
+def test_an_object_that_only_converts_is_refused_before_it_is_converted(name):
+    # the refusal is made of the object's class alone (#431): neither the
+    # check nor its message calls __float__, so the model inside it never
+    # runs, and its failure is not swallowed as a refusal
+    OnlyFloat.converted = 0
+    given = {"ceiling": math.inf, name: OnlyFloat()}
+    with pytest.raises(
+        TypeError, match=rf"^{name} must be .* is not taken"
+    ) as e:
+        coincidence.coincident_threshold(SILENT, 0.0, **given)
+    assert OnlyFloat.converted == 0
+    assert not _bisect.solver_failed(e.value)
+    assert e.value.__context__ is None and e.value.__cause__ is None
+
+
 def test_a_failure_is_claimed_in_the_solvers_call_and_nowhere_else():
     own = _bisect.Own()
 

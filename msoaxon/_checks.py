@@ -3,8 +3,10 @@
 import dataclasses
 import functools
 import inspect
+import itertools
 import math
 import numbers
+import operator
 import os
 import reprlib
 import types
@@ -114,6 +116,58 @@ _ITEMS = PLAIN - {type(None)}
 # msoaxon's own classes of numbers, which it hands out and takes back: its
 # named tuples (constants.TwoGateH, a Window) and synaptic.DefaultTEnd
 OWN: set[type] = set()
+# A class is known by being the class, never by being equal to it: a
+# class of the caller's can say that it equals float and has float's hash
+# (a metaclass with __eq__ and __hash__), and `kind in PLAIN` would then
+# take it. So every test of a value's class is `is`, or the class's id in
+# one of these sets: id() and type() ask nothing of the value or its class.
+_PLAIN_IDS = frozenset(map(id, PLAIN))
+_is = operator.is_
+_FLOATS = itertools.repeat(float)  # endless: for map() beside a list's types
+_ITEM_IDS = frozenset(map(id, _ITEMS))
+_OWN_IDS: set[int] = set()
+# NumPy's own scalar classes whose text NumPy writes (not numpy.void and
+# numpy.object_, which can hold an object of the caller's)
+_NUMPY_SHOWN = frozenset(
+    id(kind)
+    for kind in {*np.sctypeDict.values(), np.bool_, np.str_, np.bytes_}
+    if kind is not np.void and kind is not np.object_
+)
+_NUMPY_COMPLEX = frozenset(
+    id(kind)
+    for kind in set(np.sctypeDict.values())
+    if issubclass(kind, np.complexfloating)
+)
+
+# A class's own base classes, name, module and attributes, read from the
+# class by type itself: kind.__mro__, isinstance() and hasattr() can be
+# answered by code of the caller's (a metaclass, a __class__ property).
+_mro = type.__dict__["__mro__"].__get__
+_name_of = type.__dict__["__name__"].__get__
+_module_of = type.__dict__["__module__"].__get__
+_dict_of = type.__dict__["__dict__"].__get__
+
+
+def is_a(value: Any, *classes: type) -> bool:
+    """Whether value's class is one of classes or is derived from one.
+
+    What isinstance says, read from the class of the value alone: no
+    __class__ of the value and no __instancecheck__ is asked.
+    """
+    for base in _mro(type(value)):
+        for cls in classes:
+            if base is cls:
+                return True
+    return False
+
+
+def _defines(kind: type, *names: str) -> bool:
+    """Whether a class or one of its bases has one of these attributes.
+
+    What hasattr says of the class, without a __getattr__ of its
+    metaclass.
+    """
+    return any(name in _dict_of(base) for base in _mro(kind) for name in names)
 
 
 def own(cls: type) -> type:
@@ -123,6 +177,7 @@ def own(cls: type) -> type:
     __module__ is not it.
     """
     OWN.add(cls)
+    _OWN_IDS.add(id(cls))
     return cls
 
 
@@ -157,6 +212,7 @@ def only_plain(
     *,
     bools: bool = False,
     whole: bool = False,
+    single: bool = False,
 ) -> None:
     """Raises TypeError unless value is a plain number or plain numbers (#431).
 
@@ -185,7 +241,15 @@ def only_plain(
     so that what the function computes with is what the caller sees.
 
     It only looks: nothing is converted, and a list or a tuple is read as
-    a for loop reads it. A value that is nan or inf is no business of this
+    a for loop reads it. What it refuses it refuses by its class alone:
+    no method of a refused object is called, to decide or for the
+    message (no __float__, __index__, __array__, __iter__, __len__,
+    __eq__, __hash__, __repr__, and no __class__), so code of the
+    caller's does not run in a check, and an error of it is not taken
+    for a refusal. The message shows a value only where Python or NumPy
+    writes it (text, a complex number, a Fraction, a NumPy scalar), and
+    the class's name otherwise. A class is known by being the class, not
+    by being equal to it. A value that is nan or inf is no business of this
     gate: +inf and nan are markers for some arguments, and the checks of
     each argument refuse them where they are none.
 
@@ -198,6 +262,9 @@ def only_plain(
             spiking.count_rising_edges.
         whole: Whether the number is a whole one: the message then says
             int(...) and not float(...).
+        single: Whether the argument is one number and never a list of
+            them: the message then says neither list(...) nor
+            numpy.asarray(...), which the argument's own check refuses.
 
     Raises:
         TypeError: Naming the argument (is_bool says if it is for a bool).
@@ -205,7 +272,7 @@ def only_plain(
         ValueError: For a list or tuple that contains itself.
     """
     kind = type(value)
-    if kind in PLAIN:
+    if id(kind) in _PLAIN_IDS:
         if value is not None or not _path:
             return
         raise fault(
@@ -239,18 +306,27 @@ def only_plain(
             raise fault(
                 _BOOL, f"{name} must be {what}, got {value!r}", name, where
             )
-    elif kind is list or kind is tuple or kind in OWN:
+    elif kind is list or kind is tuple or id(kind) in _OWN_IDS:
         if issubclass(kind, float):  # msoaxon's own float
             return
-        if not _ITEMS.issuperset(map(type, value)):  # that is at C speed
+        # at C speed: all floats, what most lists are, then by the ids
+        if not (
+            all(map(_is, map(type, value), _FLOATS))
+            or _ITEM_IDS.issuperset(map(id, map(type, value)))
+        ):
             inner = _inside(name, value, where, _path)
             for item in value:
-                if type(item) not in _ITEMS:
+                if id(type(item)) not in _ITEM_IDS:
                     only_plain(
                         name, item, where, inner, bools=bools, whole=whole
                     )
         return
-    raise fault(NotPlainError, _not_plain(name, value, whole), name, where)
+    raise fault(
+        NotPlainError,
+        _not_plain(name, value, whole, single and not _path),
+        name,
+        where,
+    )
 
 
 class NotPlainError(TypeError, ValueError):
@@ -262,96 +338,198 @@ class NotPlainError(TypeError, ValueError):
     """
 
 
-def _not_plain(name: str, value: Any, whole: bool = False) -> str:
+def shown(value: Any) -> str:
+    """Returns a value as a message shows it, without code of the caller's.
+
+    repr() of it where Python or NumPy writes that (a number, text, a
+    NumPy scalar or array, a range, a Fraction, a Decimal), cut to 80
+    characters. For anything else "a module.Class object": its __repr__
+    is the caller's code, which may fail or do work.
+    """
+    kind = type(value)
+    if not _safely_shown(value):
+        if kind is np.ndarray:  # one that holds objects
+            return f"array(..., dtype={value.dtype}) of shape {value.shape}"
+        name = _class_name(kind)
+        return f"{'an' if name[:1] in 'aeiouAEIOU' else 'a'} {name} object"
+    text = " ".join(reprlib.repr(value).split())  # an array's has lines
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _safely_shown(value: Any) -> bool:
+    """Whether repr(value) runs only Python's and NumPy's own code."""
+    kind = type(value)
+    key = id(kind)
+    if key in _PLAIN_IDS or key in _NUMPY_SHOWN:
+        return True
+    if kind is np.ndarray:
+        return not value.dtype.hasobject
+    if kind is range:
+        return (
+            type(value.start) is int
+            and type(value.stop) is int
+            and type(value.step) is int
+        )
+    import decimal  # noqa: PLC0415  (only for a refusal)
+    import fractions  # noqa: PLC0415
+
+    if kind is fractions.Fraction:
+        return type(value.numerator) is int and type(value.denominator) is int
+    return any(
+        kind is safe
+        for safe in (str, bytes, bytearray, complex, bool, decimal.Decimal)
+    )
+
+
+def _class_name(kind: type) -> str:
+    """Returns a class as "module.Name", as the class itself has it."""
+    name = _name_of(kind)
+    module = _module_of(kind)
+    if type(module) is str and module not in ("builtins", "numpy"):
+        name = f"{module}.{name}"
+    return name if len(name) <= 80 else name[:77] + "..."
+
+
+def _not_plain(
+    name: str, value: Any, whole: bool = False, single: bool = False
+) -> str:
     """Returns the message for a value that is no plain number or numbers.
 
-    It says what to pass instead only where that is then taken and loses
-    nothing but the type (_converts): no float(...) for a complex number
-    with an imaginary part, a date, a time span or text that is no
-    number, no int(...) for 3.5 or for a seed of "7.0", and no list(...)
-    for a dict (its keys) or a set (no order).
+    It is made from the value's class alone (only_plain). It says what
+    to pass instead only where that is then taken and loses nothing but
+    the type: no float(...) for a complex number with an imaginary part,
+    a date, a time span or text that is no number, no int(...) for 3.5
+    or for a seed of "7.0", no list(...) for a dict (its keys) or a set
+    (no order), and no list(...) at all for an argument that is one
+    number (single).
     """
-    to = "int" if whole else "float"
     kind = type(value)
-    what = kind.__name__
-    if kind.__module__ not in ("builtins", "numpy"):
-        what = f"{kind.__module__}.{what}"
-    shown = " ".join(reprlib.repr(value).split())  # an array's has lines
-    if len(shown) > 80:  # holders in a holder
-        shown = shown[:77] + "..."
-    if isinstance(value, np.ndarray):
+    got = shown(value)
+    what = _class_name(kind)
+    one = f"{name} must be a number, got {got}"
+    only = "an int" if whole else "an int or a float"
+    only = f"{one}: {what} is not taken, only {only} (NumPy's too)"
+    many = (
+        f"{name} must be a number, or a list, a tuple or an array of "
+        f"numbers, got {got}: {what} is not taken"
+    )
+    if is_a(value, np.ndarray):
         if kind is np.ndarray:
             what = f"an array of dtype {value.dtype}"
         return (
             f"{name} must be a plain array of whole or real numbers, got "
-            f"{shown}: {what} is not taken. Pass a numpy.ndarray of floats "
+            f"{got}: {what} is not taken. Pass a numpy.ndarray of floats "
             "or ints (a masked array filled or compressed first)"
         )
-    if isinstance(value, str | bytes | bytearray):
-        hint = f". Pass {to}(...) of it" if _converts(value, whole) else ""
-        return (
-            f"{name} must be a number, got {value!r}: text is not taken{hint}"
-        )
-    holds = any(hasattr(kind, how) for how in ("__iter__", "__getitem__"))
-    if holds and not isinstance(value, np.generic):
-        if isinstance(value, Mapping):
+    if is_a(value, str, bytes, bytearray):
+        to = "int" if whole else "float"
+        hint = f". Pass {to}(...) of it" if _text_converts(value, whole) else ""
+        return f"{one}: text is not taken{hint}"
+    if is_a(value, np.generic):
+        return only + _advice(value, whole)
+    if _defines(kind, "__iter__", "__getitem__"):
+        if is_a(value, dict) or _defines(kind, "keys"):
             hint = "Pass a list of its numbers (list(...) of it is its keys)"
-        elif isinstance(value, set | frozenset):
+        elif is_a(value, set, frozenset):
             hint = "Pass a list of its numbers, in their order (a set has none)"
         else:
             hint = "Pass list(...) of it"
-        return (
-            f"{name} must be a number, or a list, a tuple or an array of "
-            f"numbers, got {shown}: {what} is not taken. {hint}"
-        )
-    if hasattr(kind, "__array__") and not isinstance(value, np.generic):
-        return (
-            f"{name} must be a number, or a list, a tuple or an array of "
-            f"numbers, got {shown}: {what} is not taken. Pass "
-            "numpy.asarray(...) of it"
-        )
-    only = "an int" if whole else "an int or a float"
-    return (
-        f"{name} must be a number, got {shown}: {what} is not taken, only "
-        f"{only} (NumPy's too){_advice(value, whole)}"
-    )
+    elif _defines(kind, "__array__"):
+        hint = "Pass numpy.asarray(...) of it"
+    else:
+        return only + _advice(value, whole)
+    # what holds numbers: no number, and no advice where one number is due
+    return only if single else f"{many}. {hint}"
+
+
+def _text_converts(value: Any, whole: bool) -> bool:
+    """Whether float(...), or int(...), of text is a number.
+
+    Only for Python's and NumPy's own text classes: a text class of the
+    caller's is not read.
+    """
+    kind = type(value)
+    if kind is np.str_:
+        value = str(value)
+    elif kind is np.bytes_:
+        value = bytes(value)
+    elif not (kind is str or kind is bytes or kind is bytearray):
+        return False
+    try:
+        (int if whole else float)(value)
+    except ValueError:
+        return False
+    return True
+
+
+_TO_FLOAT, _TO_INT = ". Pass float(...) of it", ". Pass int(...) of it"
 
 
 def _advice(value: Any, whole: bool) -> str:
-    """What to pass for one value that is no plain number, or nothing."""
-    kind = type(value)
-    if isinstance(value, complex | np.complexfloating):
-        return ". Pass its real part (.real)" if value.imag == 0 else ""
-    if isinstance(value, np.generic) and not isinstance(value, np.number):
-        return ""  # a date, a time span, a record
-    if not hasattr(kind, "__float__") and hasattr(kind, "__index__"):
-        return ". Pass int(...) of it"
-    as_int = whole or isinstance(value, int | np.integer)
-    if not _converts(value, as_int):
-        return ""
-    return f". Pass {'int' if as_int else 'float'}(...) of it"
+    """What to pass for one value that is no plain number, or nothing.
 
-
-def _converts(value: Any, whole: bool) -> bool:
-    """Whether int(value), or float(value), is a number that says the same.
-
-    For the advice of a refusal: int(...) of 3.5, of "7.0" or of an object
-    that only has __float__ is no advice, and neither is float(...) of
-    text that is no number. A float or an int of the caller's own class
-    is not called for it: its conversion is the caller's code.
+    Read from the value's class. A value is looked at only where the
+    class is Python's or NumPy's own (a complex number, a Fraction, a
+    Decimal) or through float's own method (a class derived from float):
+    a conversion of the caller's class is never called. For such a class
+    the advice names the conversion that the class has.
     """
-    if isinstance(value, int):
-        return True
-    if isinstance(value, float):
-        return not whole or float.is_integer(value)
-    try:
-        if not whole:
-            float(value)
-            return True
-        got = int(value)
-        return isinstance(value, str | bytes | bytearray) or bool(got == value)
-    except Exception:  # noqa: BLE001  (whatever the caller's class raises)
-        return False
+    kind = type(value)
+    if kind is complex or id(kind) in _NUMPY_COMPLEX:
+        advice = _advice_complex(value, whole)
+    elif is_a(value, float):
+        fits = not whole or float.is_integer(value)
+        advice = (_TO_INT if whole else _TO_FLOAT) if fits else ""
+    elif is_a(value, int):
+        advice = _TO_INT
+    elif is_a(value, np.generic, complex):
+        advice = ""  # a date, a time span, a record, a class derived from one
+    else:
+        known = _advice_exact(value, whole)
+        if known is not None:
+            advice = known
+        elif _defines(kind, "__index__") and (
+            whole or not _defines(kind, "__float__")
+        ):
+            advice = _TO_INT
+        elif not whole and _defines(kind, "__float__"):
+            advice = _TO_FLOAT
+        else:
+            advice = ""
+    return advice
+
+
+def _advice_complex(value: Any, whole: bool) -> str:
+    """_advice for a complex number of Python's or NumPy's own class."""
+    if value.imag != 0:
+        return ""
+    if not whole:
+        return ". Pass its real part (.real)"
+    if math.isfinite(value.real) and value.real % 1 == 0:
+        return ". Pass int(...) of its real part"
+    return ""
+
+
+def _advice_exact(value: Any, whole: bool) -> str | None:
+    """_advice for a Fraction or a Decimal; None for any other class."""
+    import decimal  # noqa: PLC0415  (only for a refusal)
+    import fractions  # noqa: PLC0415
+
+    kind = type(value)
+    if kind is fractions.Fraction:
+        fits = value.denominator == 1 if whole else abs(value) < _FLOAT_MAX
+    elif kind is decimal.Decimal:
+        if not value.is_finite():
+            fits = not (whole or value.is_snan())
+        else:
+            fits = not whole or value == value.to_integral_value()
+    else:
+        return None
+    return (_TO_INT if whole else _TO_FLOAT) if fits else ""
+
+
+# above any float: float(...) of a Fraction past it is an OverflowError
+_FLOAT_MAX = 2**1024
 
 
 def _inside(
@@ -464,6 +642,8 @@ class Numbers(NamedTuple):
         also: For a number that may be something else by its annotation
             (float | str, int | np.random.Generator), the classes of that.
         whole: The names of the numbers that are whole by their annotation.
+        single: The names of those that are one number by their
+            annotation, never a list or an array of them.
     """
 
     where: str
@@ -473,6 +653,7 @@ class Numbers(NamedTuple):
     open: bool = False
     also: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
     whole: frozenset[str] = frozenset()
+    single: frozenset[str] = frozenset()
 
 
 # what NumPy takes as a seed beside whole numbers
@@ -494,6 +675,8 @@ SEED_NAMES = ("seed", "rng")
 HANDED_ON: dict[str, tuple[type, ...]] = {}
 _NOT_HANDED_ON: set[str] = set()
 _HANDED_WHOLE: set[str] = set()
+_HANDED_SINGLE: set[str] = set()
+_HANDED_MANY: set[str] = set()
 
 
 def numeric_arguments(
@@ -517,13 +700,25 @@ def numeric_arguments(
         if p.name[0] != "_" and _is_number(hints.get(p.name, p.annotation))
     }
     whole = frozenset(name for name in numeric if _is_whole(hints.get(name)))
+    single = frozenset(
+        name
+        for name in numeric
+        if name not in SEED_NAMES and _is_single(hints.get(name))
+    )
     for p in parameters:
         if p.name in numeric and p.name not in _NOT_HANDED_ON:
+            known = p.name in HANDED_ON
             HANDED_ON[p.name] = tuple(
                 {*HANDED_ON.get(p.name, ()), *numeric[p.name]}
             )
             if p.name in whole:
                 _HANDED_WHOLE.add(p.name)
+            # one number only where every function that has it says so
+            if p.name not in single:
+                _HANDED_SINGLE.discard(p.name)
+                _HANDED_MANY.add(p.name)
+            elif not known and p.name not in _HANDED_MANY:
+                _HANDED_SINGLE.add(p.name)
         elif p.name not in numeric and p.kind not in (
             p.VAR_KEYWORD,
             p.VAR_POSITIONAL,
@@ -543,6 +738,7 @@ def numeric_arguments(
         any(p.kind is p.VAR_KEYWORD for p in parameters),
         {name: also for name, also in numeric.items() if also},
         whole,
+        single,
     )
 
 
@@ -550,6 +746,23 @@ def _is_whole(hint: Any) -> bool:
     """Whether a number's annotation says a whole one: int, int | None."""
     members = typing.get_args(hint) or (hint,)
     return int in members and float not in members
+
+
+def _is_single(hint: Any) -> bool:
+    """Whether a number's annotation says one number: float, int | None.
+
+    Not one that names an array, a tuple or a sequence (np.ndarray,
+    tuple[float, float], Sequence[float], constants.TwoGateH), alone or
+    in a union.
+    """
+    if typing.get_origin(hint) in (types.UnionType, typing.Union):
+        return all(map(_is_single, typing.get_args(hint)))
+    return (
+        isinstance(hint, type)
+        and hint is not np.ndarray
+        and typing.get_origin(hint) is None
+        and not issubclass(hint, tuple | list)
+    )
 
 
 def _also(hint: Any) -> tuple[type, ...]:
@@ -588,11 +801,12 @@ def plain_arguments(
         TypeError: Naming the argument and the function (only_plain).
     """
     names = numbers.names
+    plain = _PLAIN_IDS
     for at, value in enumerate(args):
-        if type(value) not in PLAIN and at < len(names):
+        if id(type(value)) not in plain and at < len(names):
             _argument(numbers, names[at], value)
     for name, value in kw.items():
-        if type(value) not in PLAIN:
+        if id(type(value)) not in plain:
             _argument(numbers, name, value)
 
 
@@ -607,40 +821,100 @@ def _argument(numbers: Numbers, name: str, value: Any) -> None:
     if name in numbers.numeric:
         also = numbers.also.get(name, ())
         whole = name in numbers.whole
+        single = name in numbers.single
     elif numbers.open and name in HANDED_ON and name not in numbers.takes:
         also = HANDED_ON[name]
         whole = name in _HANDED_WHOLE
+        single = name in _HANDED_SINGLE
     else:
         held(
-            type(value).__name__ if name == "self" else name,
+            _name_of(type(value)) if name == "self" else name,
             value,
             numbers.where,
         )
         return
-    if not isinstance(value, also):
-        only_plain(name, value, numbers.where, whole=whole)
-    elif type(value) in HELD:  # a Relative as the criterion
-        plain_fields(value, name, numbers.where)
+    if not is_a(value, *also):
+        only_plain(name, value, numbers.where, whole=whole, single=single)
+    else:  # a Relative as the criterion
+        held(name, value, numbers.where)
+
+
+def handed_on(
+    name: str, given: Any, where: str, *targets: Callable[..., Any]
+) -> None:
+    """Raises TypeError for a number that is not plain in a dict of keywords.
+
+    For a function that is given the keywords of the functions it calls
+    as a dict (model_kw, kw): they are checked when the function is
+    entered, in its own name ("model_kw['max_step'] ... of
+    halving_threshold()"), also when it then runs nothing. A keyword is
+    a number if it is one of a target's, or, without targets, of every
+    function that has it (HANDED_ON). An input object among them is read
+    as an argument is (held).
+
+    Args:
+        name: The argument that holds the keywords.
+        given: Its value. What is no dict passes: the function's own
+            check says so.
+        where: The function.
+        *targets: The functions that the keywords reach, each with its
+            numbers (msoaxon_numbers).
+    """
+    if type(given) is not dict:
+        return
+    found = [fn.msoaxon_numbers for fn in targets]  # type: ignore[attr-defined]
+    for key, value in given.items():
+        if id(type(value)) in _PLAIN_IDS or type(key) is not str:
+            continue
+        inner = f"{name}[{key!r}]"
+        for target in found:
+            if key in target.numeric:
+                also = target.also.get(key, ())
+                whole = key in target.whole
+                single = key in target.single
+                break
+        else:
+            if found or key not in HANDED_ON:
+                held(inner, value, where)
+                continue
+            also = HANDED_ON[key]
+            whole = key in _HANDED_WHOLE
+            single = key in _HANDED_SINGLE
+        if not is_a(value, *also):
+            only_plain(inner, value, where, whole=whole, single=single)
+        else:
+            held(inner, value, where)
+
+
+def input_class_of(value: Any) -> type | None:
+    """Returns the input class that value is an object of, or None.
+
+    The class itself or one derived from it: a function computes with
+    the fields of a Relative of the caller's own class as with any
+    other.
+    """
+    for base in _mro(type(value)):
+        if id(base) in _HELD_IDS:
+            return base
+    return None
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
     """Raises TypeError for a number that is not plain in an input object.
 
     For an argument that is an Event, an Inhibition, a Relative, a
-    PairSource or a SynParams, or a list or tuple of them (of lists of
-    them too: the event lists of a trial). Anything else passes unread.
+    PairSource or a SynParams, an object of a class derived from one of
+    them, or a list or tuple of them (of lists of them too: the event
+    lists of a trial). Anything else passes unread.
     """
     kind = type(value)
-    if kind in HELD:
+    if kind is list or kind is tuple:
+        if _deep and not _PLAIN_IDS.issuperset(map(id, map(type, value))):
+            for at, item in enumerate(value):
+                if id(type(item)) not in _PLAIN_IDS:
+                    held(f"{name}[{at}]", item, where, _deep - 1)
+    elif input_class_of(value) is not None:
         plain_fields(value, name, where)
-    elif (
-        (kind is list or kind is tuple)
-        and _deep
-        and not PLAIN.issuperset(map(type, value))
-    ):
-        for at, item in enumerate(value):
-            if type(item) not in PLAIN:
-                held(f"{name}[{at}]", item, where, _deep - 1)
 
 
 # What a model or a builder says to the letter, because stored tests hold
@@ -739,36 +1013,59 @@ def numbers_first(
 
 
 # The fields of an input class: those that are numbers, each with the
-# classes that its annotation names beside numbers (_also) and whether it
-# is whole, and the names of the others. Read once for each class.
-_Fields = tuple[tuple[tuple[str, tuple[type, ...], bool], ...], tuple[str, ...]]
-_NUMERIC_FIELDS: dict[type, _Fields] = {}
+# classes that its annotation names beside numbers (_also), whether it is
+# whole and whether it is one number, and the names of the others. Read
+# once for each class, and kept with the class under its id.
+_Fields = tuple[
+    tuple[tuple[str, tuple[type, ...], bool, bool], ...], tuple[str, ...]
+]
+_NUMERIC_FIELDS: dict[int, tuple[type, _Fields]] = {}
 # the input classes whose objects are read where they are an argument
 # (held): an Event, an Inhibition, a Relative, a SynParams, a source
 HELD: set[type] = set()
+_HELD_IDS: set[int] = set()
 
 
 def input_class(cls: type) -> type:
     """Marks a dataclass of inputs whose numbers a function computes with.
 
-    An object of it is then read wherever it is an argument (held), by
-    the class itself.
+    An object of it, or of a class derived from it, is then read
+    wherever it is an argument (held).
     """
     HELD.add(cls)
+    _HELD_IDS.add(id(cls))
     return cls
 
 
+def _names_input(hint: Any) -> bool:
+    """Whether an annotation names an input class: tuple[Event, ...]."""
+    if isinstance(hint, type):
+        return id(hint) in _HELD_IDS
+    return any(map(_names_input, typing.get_args(hint)))
+
+
 def _fields(cls: type) -> _Fields:
-    """Reads which fields of a dataclass are numbers, once."""
+    """Reads which fields of a dataclass are numbers, once.
+
+    Of an input class every field is, unless its annotation names an
+    input class (the events of a SynParams, the inh of a PairSource): a
+    field without a number in its annotation too (epsg_tau: tuple), so
+    that none is left out because of how it is annotated. Of any other
+    dataclass (a cell, with its model_type) those annotated as numbers.
+    """
     hints = _hints(cls)
+    every = id(cls) in _HELD_IDS
     numeric, others = [], []
     for f in dataclasses.fields(cls):
         hint = hints.get(f.name, f.type)
-        if _is_number(hint):
-            numeric.append((f.name, _also(hint), _is_whole(hint)))
-        else:
+        if _names_input(hint) or not (every or _is_number(hint)):
             others.append(f.name)
-    found = _NUMERIC_FIELDS[cls] = (tuple(numeric), tuple(others))
+        else:
+            numeric.append(
+                (f.name, _also(hint), _is_whole(hint), _is_single(hint))
+            )
+    found = (tuple(numeric), tuple(others))
+    _NUMERIC_FIELDS[id(cls)] = (cls, found)
     return found
 
 
@@ -788,23 +1085,29 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
         where: That function. Without it the message is about the field
             of the class, and stays so (settle): for a __post_init__.
     """
-    cls = type(obj)
-    numeric, others = _NUMERIC_FIELDS.get(cls) or _fields(cls)
-    for field, also, whole in numeric:
+    # the fields are the input class's, also for a class derived from it
+    cls = input_class_of(obj) or type(obj)
+    known = _NUMERIC_FIELDS.get(id(cls))
+    numeric, others = known[1] if known else _fields(cls)
+    for field, also, whole, single in numeric:
         value = getattr(obj, field)
-        if type(value) in PLAIN or isinstance(value, also):
+        if id(type(value)) in _PLAIN_IDS or is_a(value, *also):
             continue
         if where:
-            only_plain(f"{name}.{field}", value, where, whole=whole)
+            only_plain(
+                f"{name}.{field}", value, where, whole=whole, single=single
+            )
         else:
             try:
-                only_plain(field, value, cls.__name__, whole=whole)
+                only_plain(
+                    field, value, cls.__name__, whole=whole, single=single
+                )
             except (TypeError, ValueError) as error:
                 settle(error)
                 raise
     for field in others:
         value = getattr(obj, field)
-        if type(value) not in PLAIN:
+        if id(type(value)) not in _PLAIN_IDS:
             inner = f"{name}.{field}" if where else field
             held(inner, value, where or cls.__name__)
 
@@ -932,7 +1235,7 @@ def check_seed(
         TypeError: For what is no plain number (only_plain), and for a
             float, which NumPy takes as no seed, whole or not.
     """
-    if generator and isinstance(value, _SEEDS):
+    if generator and is_a(value, *_SEEDS):
         return
     only_plain(name, value, where, whole=True)
     held = scalar(value)
@@ -980,7 +1283,7 @@ def finite(_where: str = "", /, **values: Any) -> None:
         elif kind is int:
             continue
         else:
-            only_plain(name, value, _where)
+            only_plain(name, value, _where, single=True)
             if not (
                 isinstance(value, np.generic | float)
                 or (kind is np.ndarray and value.size == 1)
@@ -1105,7 +1408,7 @@ def whole(name: str, value: Any, where: str = "") -> int:
     """
     if type(value) is int:
         return value
-    only_plain(name, value, where)
+    only_plain(name, value, where, whole=True, single=True)
     number = (
         value.item()
         if np.shape(value) == () and hasattr(value, "item")

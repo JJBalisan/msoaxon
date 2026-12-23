@@ -45,6 +45,12 @@ _FIXED = (
 )
 
 
+def _is_fixed(value: Any) -> bool:
+    """Whether a value's class is one of _FIXED, the class itself."""
+    kind = type(value)
+    return any(kind is fixed for fixed in _FIXED)
+
+
 def _kept(name: str, value: Any) -> Any:
     """Returns a cell's setting as a value nothing outside can change.
 
@@ -71,7 +77,7 @@ def _kept(name: str, value: Any) -> Any:
         value, str | bytes
     ):
         return tuple(_kept(name, item) for item in value)
-    if type(value) in _FIXED:
+    if _is_fixed(value):
         return value
     if isinstance(value, np.generic):
         value = value.item()
@@ -86,7 +92,7 @@ def _kept(name: str, value: Any) -> Any:
     ):
         if isinstance(value, plain) and type(value) is not bool:
             value = own(value)
-    if type(value) not in _FIXED:
+    if not _is_fixed(value):
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
             f"a cell can keep unchanged, got {value!r}"

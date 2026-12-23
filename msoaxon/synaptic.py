@@ -597,6 +597,16 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
         (epsg_inv_peak per event) and e_rev, one entry per event.
     """
     _checks.held("events", events, "event_arrays")
+    # a list or a tuple only, as held: an iterator is read once, below
+    listed = type(events) is list or type(events) is tuple
+    for i, e in enumerate(events if listed else ()):
+        if _checks.input_class_of(e) is None:
+            # no Event, but an object with an Event's fields: its numbers
+            # are read below as an Event's are
+            for name in ("t", "node", "g", "tau", "e_rev"):
+                _checks.only_plain(
+                    f"events[{i}].{name}", getattr(e, name), "event_arrays"
+                )
     out = {
         "t": np.array([e.t for e in events], dtype=float),
         "k": np.array([e.node - 1 for e in events], dtype=np.intp),

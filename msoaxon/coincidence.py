@@ -333,7 +333,7 @@ def _check_source(source: synaptic.Source | None, t_end: float = T_END) -> None:
         ValueError: See synaptic.check_events (but for the number of
             compartments, which the runs check).
     """
-    if type(source) in (synaptic.Fixed, synaptic.PairSource):
+    if type(source) is synaptic.Fixed or type(source) is synaptic.PairSource:
         synaptic.check_events(source(0.0, 1.0), None, t_end)
 
 

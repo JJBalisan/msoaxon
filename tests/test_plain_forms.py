@@ -130,8 +130,14 @@ def test_a_seed_of_none_is_taken():
     [np.random.default_rng(9), np.random.SeedSequence(9), np.random.PCG64(9)],
     ids=["Generator", "SeedSequence", "PCG64"],
 )
-def test_a_batch_and_a_table_take_a_whole_seed_only(seed):
-    # as before: a batch derives one seed for each cell from it
+def test_a_batch_and_a_table_take_no_generator_as_a_seed(seed):
+    # as before: a batch derives one seed for each cell from it, of a
+    # whole number, a sequence of whole numbers or None
+    for taken in (7, [1, 2], (1, 2), None):
+        rows = msoaxon.batch(
+            measure.passive_response, [Two()], workers=1, seed=taken
+        )
+        assert rows[0].get("error") is None
     with pytest.raises(
         TypeError, match=r"^seed must be .* \(seed of batch\(\)\)$"
     ):
@@ -142,7 +148,115 @@ def test_a_batch_and_a_table_take_a_whole_seed_only(seed):
 
 # --- a field set after the object was made ------------------------------------
 
+# Every input class, and a class of the caller's derived from it: a
+# function computes with the fields of either, so both are read alike.
+INPUT_CLASSES = (
+    Event,
+    Inhibition,
+    PairSource,
+    SynParams,
+    synaptic.Fixed,
+    coincidence.Relative,
+)
+DERIVED = {cls: type(f"My{cls.__name__}", (cls,), {}) for cls in INPUT_CLASSES}
+_derived = False
+
+
+@pytest.fixture(autouse=True, params=["the class", "a class derived from it"])
+def which_class(request):
+    """Runs every test here with the input classes and with derived ones."""
+    global _derived  # noqa: PLW0603  (the tests' make() reads it)
+    _derived = request.param != "the class"
+    yield
+    _derived = False
+
+
+def make(cls, *args, **kw):
+    """An object of an input class, or of the caller's class derived from it."""
+    return (DERIVED[cls] if _derived else cls)(*args, **kw)
+
+
+def test_the_input_classes_are_the_ones_tried():
+    assert set(INPUT_CLASSES) == _checks.HELD
+
+
+def test_every_field_of_an_input_class_is_read():
+    # from the dataclass itself: a field is a number (the gate reads it)
+    # unless it holds input objects, which are read in their turn. None is
+    # left out for the way it is annotated (epsg_tau: tuple)
+    objects = {
+        synaptic.Fixed: "events",
+        SynParams: "events",
+        PairSource: "inh",
+    }
+    for cls in INPUT_CLASSES:
+        numeric, others = _checks._fields(cls)
+        names = [name for name, *_ in numeric]
+        every = [f.name for f in dataclasses.fields(cls)]
+        assert sorted([*names, *others]) == sorted(every), cls
+        held = [name for name in every if name == objects.get(cls)]
+        assert all(name in every for name in [objects.get(cls)] if name), cls
+        assert list(others) == held, cls
+    assert "epsg_tau" in fields(SynParams)
+
+
+def test_a_field_that_a_derived_class_adds_is_its_own():
+    @dataclasses.dataclass(frozen=True)
+    class Named(coincidence.Relative):
+        label: str = "mine"
+
+    # the fields read are Relative's: msoaxon computes with no other
+    assert coincidence.spike_criterion(Two(), Named(0.5)) == pytest.approx(
+        coincidence.spike_criterion(Two(), coincidence.Relative(0.5))
+    )
+
+
+CALLED = []
+
+
+class Tripwire:
+    """An object of the caller's that says so when one of its methods runs."""
+
+    def _noted(name):  # noqa: N805
+        def method(*args, **kw):
+            CALLED.append(name)
+            raise RuntimeError(f"{name} of a refused object was called")
+
+        return method
+
+    for _name in [
+        "__float__",
+        "__index__",
+        "__int__",
+        "__array__",
+        "__iter__",
+        "__len__",
+        "__getitem__",
+        "__eq__",
+        "__hash__",
+        "__repr__",
+        "__str__",
+        "__format__",
+        "__bool__",
+        "__lt__",
+        "__gt__",
+        "__le__",
+        "__ge__",
+        "__neg__",
+        "__getattr__",
+    ]:
+        locals()[_name] = _noted(_name)
+
+
+@pytest.fixture(autouse=True)
+def nothing_of_a_refused_object_runs():
+    del CALLED[:]
+    yield
+    assert CALLED == []
+
+
 BAD = {
+    "an object of the caller's": Tripwire(),
     "Fraction": fractions.Fraction(1, 2),
     "text": "0.5",
     "bool": True,
@@ -195,7 +309,7 @@ EVENT_FIELDS = fields(Event)
 HOLD = {
     "list": lambda e: [e],
     "tuple": lambda e: (e,),
-    "Fixed": lambda e: synaptic.Fixed((e,)),
+    "Fixed": lambda e: make(synaptic.Fixed, (e,)),
 }
 
 
@@ -210,18 +324,18 @@ def test_an_event_changed_later_is_refused_by_every_reader(
     no_source = reader not in SOURCE_READERS and not fixed_only
     if (hold == "Fixed") is no_source or (fixed_only and hold != "Fixed"):
         pytest.skip("the reader does not take this holder")
-    event = changed(Event(5.0, 1, 30.0), field, BAD[kind])
+    event = changed(make(Event, 5.0, 1, 30.0), field, BAD[kind])
     refused(lambda: FORMS[reader][1](HOLD[hold](event)), field)
 
 
 @pytest.mark.parametrize("field", EVENT_FIELDS)
 @pytest.mark.parametrize("kind", BAD)
 def test_an_event_changed_later_is_refused_in_a_trial_and_a_source(field, kind):
-    event = changed(Event(5.0, 1, 30.0), field, BAD[kind])
+    event = changed(make(Event, 5.0, 1, 30.0), field, BAD[kind])
     refused(
         lambda: coincidence.spiking_trials(Two(), [[event]], workers=1), field
     )
-    refused(lambda: synaptic.Fixed((event,))(0.0, 2.0), field)
+    refused(lambda: make(synaptic.Fixed, (event,))(0.0, 2.0), field)
     refused(lambda: synaptic.as_source([event])(0.0, 2.0), field)
 
 
@@ -233,14 +347,14 @@ def test_a_pair_source_changed_later_is_refused_by_every_reader(
 ):
     if field == "node2" and kind == "bool":
         pytest.skip("covered by node")
-    source = changed(PairSource(), field, BAD[kind])
+    source = changed(make(PairSource), field, BAD[kind])
     refused(lambda: FORMS[reader][1](source), field)
 
 
 @pytest.mark.parametrize("field", fields(PairSource))
 @pytest.mark.parametrize("kind", BAD)
 def test_a_pair_source_changed_later_refuses_its_own_call(field, kind):
-    source = changed(PairSource(), field, BAD[kind])
+    source = changed(make(PairSource), field, BAD[kind])
     refused(lambda: source(0.1, 10.0), field)
 
 
@@ -255,11 +369,13 @@ INH_READERS = [
 def test_an_inhibition_changed_later_is_refused_by_every_reader(
     reader, field, kind
 ):
-    inh = Inhibition(-0.3, 5.0)
+    inh = make(Inhibition, -0.3, 5.0)
     if reader in INH_READERS:
         # PairSource(inh=...) itself reads it when it is made: change it after
         source = (
-            PairSource(inh=inh) if reader.startswith("PairSource") else None
+            make(PairSource, inh=inh)
+            if reader.startswith("PairSource")
+            else None
         )
         changed(inh, field, BAD[kind])
         if reader == "PairSource inh":
@@ -272,7 +388,7 @@ def test_an_inhibition_changed_later_is_refused_by_every_reader(
         else:
             refused(lambda: FORMS[reader][1](inh), field)
     else:
-        source = PairSource(inh=inh)
+        source = make(PairSource, inh=inh)
         changed(inh, field, BAD[kind])
         refused(lambda: FORMS[reader][1](source), field)
 
@@ -285,18 +401,14 @@ CRITERION_READERS = [
 @pytest.mark.parametrize("reader", CRITERION_READERS)
 @pytest.mark.parametrize("kind", BAD)
 def test_a_relative_changed_later_is_refused_by_every_reader(reader, kind):
-    criterion = changed(coincidence.Relative(0.5), "fraction", BAD[kind])
+    criterion = changed(make(coincidence.Relative, 0.5), "fraction", BAD[kind])
     refused(lambda: FORMS[reader][1](criterion), "fraction")
 
 
 SYN_READERS = [
     name for name, (forms, _) in FORMS.items() if forms is KINDS["syn"]
 ]
-SYN_FIELDS = [
-    f.name
-    for f in dataclasses.fields(SynParams)
-    if f.name in {name for name, _, _ in _checks._fields(SynParams)[0]}
-]
+SYN_FIELDS = fields(SynParams)
 
 
 @pytest.mark.parametrize("reader", SYN_READERS)
@@ -305,15 +417,15 @@ SYN_FIELDS = [
 def test_a_synparams_changed_later_is_refused_by_every_reader(
     reader, field, kind
 ):
-    syn = changed(SynParams(t_end=6.0), field, BAD[kind])
+    syn = changed(make(SynParams, t_end=6.0), field, BAD[kind])
     refused(lambda: FORMS[reader][1](syn), field)
 
 
 @pytest.mark.parametrize("reader", SYN_READERS)
 @pytest.mark.parametrize("field", EVENT_FIELDS)
 def test_an_event_changed_later_in_a_synparams_is_refused(reader, field):
-    event = Event(5.0, 1, 30.0)
-    syn = SynParams(t_end=6.0, events=(event,))
+    event = make(Event, 5.0, 1, 30.0)
+    syn = make(SynParams, t_end=6.0, events=(event,))
     changed(event, field, BAD["Fraction"])
     refused(lambda: FORMS[reader][1](syn), field)
 
@@ -443,6 +555,238 @@ def test_what_is_handed_on_is_checked_when_the_function_is_entered(
     assert text.endswith(f" ({name} of {fn}())"), text
 
 
+# Every public function that hands keywords on to another, by how it is
+# given them. A new one must be put here, with a test of its entry.
+# (msoaxon.plotting hands its **kw to matplotlib, to no function of
+# msoaxon's: it is not among the modules read here.)
+FORWARDERS = {
+    # **kw: each is a call that takes a keyword of what it hands on to
+    "run **kw": lambda **kw: msoaxon.run(
+        Two(), "step", 5.0, 10.0, 100.0, 12.0, **kw
+    ),
+    "bilateral_spike_probability **drive": lambda **kw: FIBRES[
+        "bilateral_spike_probability"
+    ]([], **kw),
+    "fibre_window **kw": lambda **kw: FIBRES["fibre_window"]([], **kw),
+    "itd_tuning **kw": lambda **kw: FIBRES["itd_tuning"]([], **kw),
+    "bilateral_events **kw": lambda **kw: synaptic.bilateral_events(
+        0.0, np.random.default_rng(1), **kw
+    ),
+    "subthreshold_resonance_scan **kw": lambda **kw: (
+        resonance.subthreshold_resonance_scan(Two(), workers=1, **kw)
+    ),
+    "spike_resonance_scan **kw": lambda **kw: resonance.spike_resonance_scan(
+        Two(), workers=1, **kw
+    ),
+    "epsg_resonance_scan **kw": lambda **kw: resonance.epsg_resonance_scan(
+        Two(), workers=1, **kw
+    ),
+    # a dict of keywords
+    "halving_threshold model_kw": lambda **kw: threshold.halving_threshold(
+        "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw=kw
+    ),
+    "best_frequency kw": lambda **kw: resonance.best_frequency(
+        resonance.soma_impedance,
+        Two(),
+        [50.0, 100.0],
+        maximum=True,
+        workers=1,
+        kw=kw,
+    ),
+}
+# a keyword of each that is a number of what it hands on to, and where
+# the refusal says it is
+HANDED = {
+    "run **kw": ("max_step", "max_step", "msoaxon.run"),
+    "bilateral_spike_probability **drive": ("g", "g", None),
+    "fibre_window **kw": ("g", "g", None),
+    "itd_tuning **kw": ("g", "g", None),
+    "bilateral_events **kw": ("g", "g", None),
+    "subthreshold_resonance_scan **kw": ("amp", "amp", None),
+    "spike_resonance_scan **kw": ("amp", "amp", None),
+    "epsg_resonance_scan **kw": ("amp", "amp", None),
+    "halving_threshold model_kw": (
+        "max_step",
+        "model_kw['max_step']",
+        "halving_threshold",
+    ),
+    "best_frequency kw": ("amp", "kw['amp']", "best_frequency"),
+}
+# batch has its own contract: see test_a_batch_keeps_a_wrong_keyword_in_its_row
+BATCH = "batch **kw"
+# no keywords of another function: a dict of arrays or of a cell's
+# settings (each has its own check and tests), and what is no dict
+NO_KEYWORDS = {
+    "event_currents ev",
+    "first_input ev",
+    "Multi membrane",
+    "Two params",
+    "warn_rest model_kw",
+}
+
+
+def forwarders():
+    """Every public callable with **kw or a dict of keywords, by its name."""
+    found = set()
+    for name, fn in public().items():
+        if inspect.isclass(fn) and issubclass(fn, tuple | BaseException):
+            continue
+        try:
+            parameters = inspect.signature(fn).parameters.values()
+        except (TypeError, ValueError):
+            continue
+        for p in parameters:
+            if p.kind is p.VAR_KEYWORD:
+                found.add(f"{name} **{p.name}")
+            elif "dict" in str(p.annotation) or p.name in (
+                "kw",
+                "model_kw",
+                "membrane",
+                "params",
+            ):
+                found.add(f"{name} {p.name}")
+    return found
+
+
+def test_every_function_that_hands_keywords_on_is_listed():
+    assert set(FORWARDERS) == set(HANDED)
+    assert forwarders() == {*FORWARDERS, BATCH, *NO_KEYWORDS}
+
+
+@pytest.mark.parametrize("fn", FORWARDERS)
+@pytest.mark.parametrize("kind", BAD)
+def test_every_forwarder_checks_what_it_hands_on_at_its_entry(fn, kind):
+    key, name, where = HANDED[fn]
+    where = where or fn.split()[0]
+    if kind == "text" and key == "max_step":
+        pytest.skip("max_step is a number or a word")
+    with pytest.raises(TypeError) as e:
+        FORWARDERS[fn](**{key: BAD[kind]})
+    assert isinstance(e.value, _checks.NotPlainError) or _checks.is_bool(
+        e.value
+    ), repr(e.value)
+    text = str(e.value)
+    assert text.startswith(f"{name} must be "), text
+    assert text.endswith(f" ({name} of {where}())"), text
+
+
+def test_the_calls_of_the_review_that_were_handed_on_are_refused():
+    half = fractions.Fraction(1, 2)
+    with pytest.raises(
+        TypeError,
+        match=r"^model_kw\['max_step'\] must be .* of halving_threshold\(\)\)$",
+    ):
+        threshold.halving_threshold(
+            "EPSGpair",
+            0,
+            3,
+            10.0,
+            100.0,
+            workers=1,
+            model_kw={"max_step": half},
+        )
+    with pytest.raises(
+        TypeError, match=r"^model_kw\['max_step'\] .* of halving_threshold"
+    ):
+        threshold.halving_threshold(
+            "EPSGpair",
+            1,
+            3,
+            10.0,
+            100.0,
+            workers=1,
+            model_kw={"max_step": half},
+        )
+    with pytest.raises(
+        TypeError, match=r"^kw\['cycles'\] must be .* of best_frequency\(\)\)$"
+    ):
+        resonance.best_frequency(
+            resonance.soma_impedance,
+            Two(),
+            [50.0, 100.0],
+            maximum=True,
+            workers=1,
+            kw={"cycles": True},
+        )
+    # a plain keyword is handed on as before
+    assert threshold.halving_threshold(
+        "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw={"max_step": 0.01}
+    ) == ([], [])
+    # an input object among the keywords is read too
+    syn = changed(make(SynParams, t_end=6.0), "gE", half)
+    with pytest.raises(TypeError, match=r"^model_kw\['syn'\]\.gE must be "):
+        threshold.halving_threshold(
+            "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw={"syn": syn}
+        )
+
+
+@pytest.mark.parametrize("kind", ["Fraction", "text", "bool", "complex"])
+def test_a_batch_keeps_a_wrong_keyword_in_its_row(kind):
+    # batch's contract, as before #431: what a row's call raises is that
+    # row's "error", and the other rows are computed. A keyword that is
+    # no plain number is such an error, in every row, in the quantity's
+    # name. So with no cell there is no row and no error: the exception
+    # to "checked when the function is entered", stated in docs/port.md
+    rows = msoaxon.batch(
+        measure.passive_response, [Two(), Two()], workers=1, amp=BAD[kind]
+    )
+    assert len(rows) == 2
+    for row in rows:
+        assert "value" not in row
+        assert re.search(
+            r"^(NotPlain|Type)Error: amp must be .* "
+            r"\(amp of passive_response\(\)\)$",
+            row["error"],
+        ), row["error"]
+    assert (
+        msoaxon.batch(measure.passive_response, [], workers=1, amp=BAD[kind])
+        == []
+    )
+    # a keyword that the quantity does not have is refused at once, as before
+    with pytest.raises(TypeError, match="unexpected keyword argument 'nope'"):
+        msoaxon.batch(measure.passive_response, [], workers=1, nope=1)
+    # and batch's own numbers are checked when it is entered
+    with pytest.raises(
+        TypeError, match=r"^seed must be .* \(seed of batch\(\)\)$"
+    ):
+        msoaxon.batch(measure.passive_response, [], workers=1, seed=BAD[kind])
+    with pytest.raises(TypeError, match=r"^workers must be .* of batch\(\)\)$"):
+        msoaxon.batch(measure.passive_response, [], workers=BAD[kind])
+
+
+# --- an object that only says it is an Event ----------------------------------
+
+
+class LikeEvent:
+    """No Event: an object with an Event's fields, and an odd time."""
+
+    t = fractions.Fraction(5)
+    node = 1
+    g = 30.0
+    tau = (0.1, 0.18)
+    e_rev = 0.0
+
+
+class SaysEvent(LikeEvent):
+    """No Event either: its __class__ says that it is one."""
+
+    __class__ = Event
+
+
+@pytest.mark.parametrize("reader", EVENT_READERS)
+@pytest.mark.parametrize("cls", [LikeEvent, SaysEvent])
+def test_what_is_only_like_an_event_is_not_computed_with(reader, cls):
+    assert isinstance(SaysEvent(), Event)  # Python believes it
+    if reader.split()[0] in ("Fixed", "as_source", "SynParams"):
+        pytest.skip("it only holds the events: the run that reads them refuses")
+    with pytest.raises((TypeError, ValueError)):
+        FORMS[reader][1]([cls()])
+    with pytest.raises(_checks.NotPlainError, match=r"^events\[0\]\.t must be"):
+        synaptic.event_arrays([cls()])
+    with pytest.raises(_checks.NotPlainError, match=r"^events\[0\]\.t must be"):
+        synaptic.check_events([cls()], None, 20.0)
+
+
 @pytest.mark.parametrize(
     "scan",
     [
@@ -526,7 +870,12 @@ ADVICE = [
         "Pass int(...) of it",
         "float(",
     ),
-    (lambda: Two(v0=range(3)), "Pass list(...) of it", "float("),
+    (lambda: Two(v0=range(3)), "range is not taken, only an int", "Pass "),
+    (
+        lambda: coincidence.coincident_threshold_curve(Two(), range(3)),
+        "Pass list(...) of it",
+        "float(",
+    ),
     # no advice that would not be taken, or that would lose something
     (lambda: Two(node=fractions.Fraction(7, 2)), "is not taken", "Pass"),
     (lambda: Two(node="3.0"), "text is not taken", "Pass"),

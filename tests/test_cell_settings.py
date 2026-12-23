@@ -173,7 +173,8 @@ def test_a_number_of_a_class_that_can_change_is_refused():
             return hash(self.x)
 
     with pytest.raises(
-        TypeError, match="^ih_tau_fit must be a number, got 79.0"
+        TypeError,
+        match="^ih_tau_fit must be a number, got a test_cell_settings.Number ",
     ):
         Two(params={"ih_tau_fit": [Number(79.0), 417.0, -61.5, 800.0]})
 
@@ -214,5 +215,8 @@ def test_a_text_class_is_kept_as_the_value_it_holds():
     kept = Two(params={"klt_to_leak": Mode.CHORD})
     assert kept == Two(params={"klt_to_leak": "chord"})
     assert type(dict(kept.params)["klt_to_leak"]) is str
-    with pytest.raises(TypeError, match="^gNa2 must be a number, got 100.0"):
+    with pytest.raises(
+        TypeError,
+        match="^gNa2 must be a number, got a test_cell_settings.Odd object",
+    ):
         Two(params={"gNa2": Odd(100.0)})

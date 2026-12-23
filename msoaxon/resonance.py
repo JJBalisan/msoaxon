@@ -677,6 +677,7 @@ def best_frequency(
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
         _checks.refuse_mode(kw)  # as each of its runs would
+        _checks.handed_on("kw", kw, "best_frequency", fn)
         # fn's own first two arguments (1.x's model and f or rate, now
         # cell and f or rate): refused before any pool gets work
         for k in kw:

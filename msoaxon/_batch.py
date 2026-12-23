@@ -95,7 +95,7 @@ def batch(
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)
     _checks.check_seed("seed", seed, "batch", generator=False)
-    _checks.only_plain("workers", workers, "batch")
+    _checks.only_plain("workers", workers, "batch", whole=True, single=True)
     if isinstance(workers, float | np.floating):
         _checks.finite("batch", workers=workers)  # as map_tasks
     sig = inspect.signature(quantity)

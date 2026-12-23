@@ -746,8 +746,19 @@ def _is_objects(value: Any) -> bool:
     )
 
 
-# what _plain returns as it is, tested first: each two_cpt run has 40 settings
-_as_they_are = frozenset({float, int, str, bool, type(None)})
+def _as_it_is(value: Any) -> bool:
+    """Whether _plain returns a value as it is, by its class itself.
+
+    Tested first: each two_cpt run has 40 settings.
+    """
+    kind = type(value)
+    return (
+        kind is float
+        or kind is int
+        or kind is str
+        or kind is bool
+        or value is None
+    )
 
 
 def _no_iterators(value: Any) -> Any:
@@ -804,7 +815,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     """
     numbers = _checks.numeric_arguments(build)
     where, _, numeric = numbers[:3]
-    also = numbers.also
+    also, whole, single = numbers.also, numbers.whole, numbers.single
     _checks.FORWARDED.update(numbers.takes)
 
     @functools.wraps(build)
@@ -815,15 +826,15 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             kind = type(v)
             if kind is float or kind is int or v is None:
                 continue
-            if k in numeric and not isinstance(v, also.get(k, ())):
-                _checks.only_plain(k, v, where)
-            if kind not in _as_they_are:
+            if k in numeric and not _checks.is_a(v, *also.get(k, ())):
+                _checks.only_plain(
+                    k, v, where, whole=k in whole, single=k in single
+                )
+            if kind is not str and kind is not bool:
                 kw[k] = _plain(v)
         if args:
             _checks.plain_arguments(numbers, args, _checks.NO_KEYWORDS)
-            args = tuple(
-                a if type(a) in _as_they_are else _plain(a) for a in args
-            )
+            args = tuple(a if _as_it_is(a) else _plain(a) for a in args)
         try:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1379,7 +1390,7 @@ def _owned(value: Any) -> Any:
         return tuple(map(_owned, value.tolist()))
     if isinstance(value, np.ndarray):
         return np.ndarray(value.shape, value.dtype, value.tobytes())
-    if type(value) in (list, tuple):
+    if type(value) is list or type(value) is tuple:
         return tuple(map(_owned, value))
     if isinstance(value, tuple) and hasattr(value, "_make"):  # NamedTuple
         return value._make(map(_owned, value))

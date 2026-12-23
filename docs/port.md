@@ -239,9 +239,10 @@ These are no numbers, and stay as they are:
 
 - `events`: a callable or a `PairSource`, or a list, a tuple or an iterator of
   `Event` objects;
-- `Event`, `Inhibition`, `Relative`, `PairSource` and `SynParams` objects (their
-  numbers follow the rule, also when a field is set later: every function that
-  is given one checks it again before it computes);
+- `Event`, `Inhibition`, `Relative`, `PairSource` and `SynParams` objects, and
+  objects of a class of your own derived from one of them (their numbers
+  follow the rule, every field of them, also when a field is set later: every
+  function that is given one checks it again before it computes);
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
 - a `Morphology`;
@@ -252,7 +253,8 @@ These are no numbers, and stay as they are:
 - a seed that is a NumPy `Generator`, `SeedSequence`, `BitGenerator` or
   `RandomState`, in `spike_probability`, `bilateral_spike_probability`,
   `fibre_window`, `itd_tuning`, `fibre_events` and `bilateral_events`
-  (`batch` and `SynParams.random_in` take a whole number only, as before);
+  (`batch` takes a whole number, a sequence of whole numbers or `None`, and
+  `SynParams.random_in` a whole number only, both as before);
 - the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
   given to the window functions;
 - flags such as `rebalance_rest=True`, and the markers of
@@ -262,14 +264,33 @@ What msoaxon hands out is taken back where it holds numbers: its named tuples
 (`constants.TwoGateH` and `HTau`, a `Window`, a `SomaGrid` and the other
 results), its arrays, its `np.float64` results and `synaptic.DefaultTEnd`.
 These are known by the classes themselves: a class of your own with the same
-name, or one that says it is NumPy's or msoaxon's, is refused.
+name, one that says it is NumPy's or msoaxon's, or one that says it equals
+`float` (a metaclass can) is refused.
 
-A keyword that a function hands on to another (the `g`, `tau` or `nodes` that
-`bilateral_spike_probability` gives to the fibres) is checked when the function
-is entered, also when there is nothing to compute, and the error names the
-function that was called. The error says what to pass instead only where that
-is then taken and loses nothing: `int(...)` for a seed or a count, no
-`float(...)` for a complex number with an imaginary part.
+What is refused is refused by its class alone. No method of the object is
+called, neither to decide nor for the message: not `__float__`, `__index__`,
+`__array__`, `__iter__`, `__len__`, `__eq__`, `__hash__` or `__repr__`. So a
+conversion of your own never runs inside a check, and an error of it is never
+taken for a refusal. The message shows the value where Python or NumPy writes
+it (text, a complex number, a `Fraction`, a NumPy scalar) and the class
+otherwise: `got a mypackage.Volts object`.
+
+A keyword that a function hands on to another is checked when the function is
+entered, also when there is nothing to compute, and the error names the
+function that was called: the `g`, `tau` or `nodes` that
+`bilateral_spike_probability` gives to the fibres, a scan's `amp`, and the
+keywords in `model_kw=` of `threshold.halving_threshold` and in `kw=` of
+`resonance.best_frequency` (`model_kw['max_step'] must be ... of
+halving_threshold()`). The one exception is `batch`: what a row's call raises
+is that row's `"error"`, as before, so a keyword of the quantity that is no
+plain number is refused in every row, in the quantity's name, and with no cell
+there is no row and no error. `batch`'s own `seed` and `workers` are checked
+when it is entered.
+
+The error says what to pass instead only where that is then taken and loses
+nothing: `int(...)` for a seed or a count (`int(...)` of the real part for
+`7+0j`), no `float(...)` for a complex number with an imaginary part, and no
+`list(...)` for an argument that is one number.
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
