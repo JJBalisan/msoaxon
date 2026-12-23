@@ -2138,6 +2138,21 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     return np.concatenate([np.full(n, float(v0)), *mem.y0_gates])
 
 
+def _first_input(stim_type: str, decide: bool | str, s: Any) -> float | None:
+    """When the first event with a conductance starts [ms], for a search.
+
+    Events of no conductance are no input: the check for a cell that fires
+    before its input (_solve.integrate's `lead`) reads up to the first that
+    has one. None for another stimulus, for a run that is no search's, and
+    for a run with no conductance at all (a search's probe at zero, which
+    has its own test).
+    """
+    if stim_type != "Events" or decide not in ("search", "checked"):
+        return None
+    real = s.events["t"][s.events["g"] != 0]
+    return float(real.min()) if real.size else None
+
+
 @_checks.no_mode
 def mso_axon(
     stim_type: str,
@@ -2337,16 +2352,15 @@ def mso_axon(
     build = _fast.build_native
     rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
     quiet_rhs = build("none", s, input_node, active, mem, morph)
+    key = ("mso", model_type, float(v0), _contents(mem))
+    until = _first_input(stim_type, _decide, s)
     quiet = None
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at
     # t == start are still stimulus-free.
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
-        quiet = (
-            ("mso", model_type, float(v0), _contents(mem)),
-            quiet_rhs,
-        )
+        quiet = key, quiet_rhs
     return _solve.integrate(
         rhs,
         y0,
@@ -2362,6 +2376,7 @@ def mso_axon(
         decide=_decide,
         n_volt=morph.n,
         own=_own,
+        lead=None if until is None else (key, quiet_rhs, until),
     )
 
 

@@ -1023,6 +1023,7 @@ def _window(
         delay: float,
         search: bool = False,
         at: tuple[str, int, int | None] = site,
+        check_quiet: bool = False,  # the earlier EPSG stays at START
     ) -> Any:
         return _respond(
             model,
@@ -1035,13 +1036,15 @@ def _window(
             model_kw,
             factor=factor,
             search=search,
-            check_quiet=False,  # the earlier EPSG stays at START
+            check_quiet=check_quiet,
         )
 
     # the searches take it that delay 0 spikes. A computed th0 makes it so;
     # a given one may be below the real threshold, where they would close
     # on any delay that happens to spike (a firing range need not hold 0)
-    if threshold0 is not None and not respond(0.0)[0]:
+    # (with a given th0 no search has looked at the cell before its input:
+    # this run does, as the searches below do for the others, #430)
+    if threshold0 is not None and not respond(0.0, check_quiet=True)[0]:
         return np.nan, th0
 
     def twice_edge(at: tuple[str, int, int | None]) -> float:

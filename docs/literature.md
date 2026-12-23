@@ -295,8 +295,18 @@ search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 (#280); they used to return a threshold for the cell as the spike left it.
 In the 45-compartment model they look at every compartment there, not only at
-the cell's `node`: a cell started above about −62 mV without `rebalance_rest`
-fires in its far axon, 5 mV high at the default node (#430).
+the cell's `node`: with the other membrane settings at their defaults, a cell
+started above about −62 mV without `rebalance_rest` fires in its far axon,
+5 mV high at the default node (#430). A compartment counts as fired there if
+at one moment it stands more than the criterion above its own starting
+voltage, and its voltage less the soma's has grown by more than the criterion
+since the start. Both are needed: a cell that rests with its far axon above
+its soma (one rebalanced at −80 mV, 11.8 mV) is searched, and so is one whose
+soma only falls (`klt_to_leak="chord"` from −60 mV, where no compartment
+rises and no spike is fired). Events of zero conductance do not shorten the
+stretch that is read. An input that starts within about 0.2 ms of the run's
+start leaves no stretch long enough to show the spike of a start, so such a
+call is not checked.
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak

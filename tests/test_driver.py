@@ -311,7 +311,7 @@ def test_the_rust_delay_search_counts_the_quiet_prefixs_peak(monkeypatch):
     # off rest on purpose, which NotAtRestWarning says (deep review B2).
     # Its far axon fires at the start, so a search refuses it since #430:
     # that check is taken out here, as the test is about the node's peaks
-    monkeypatch.setattr(_solve, "_highest", lambda *_: None)
+    monkeypatch.setattr(_solve, "start_up_spike", lambda *_: None)
     with pytest.warns(msoaxon.NotAtRestWarning):
         off = Multi(-58.0, membrane={"soma_na_vhalf": -62.5})
         cell = models._resolve(off)
