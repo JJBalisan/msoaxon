@@ -437,15 +437,14 @@ def _fires_alone(
     kw = dict(cell.kw or {})
     settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
     cell = cell._replace(kw=kw)
-    criterion = settings.get("criterion")
+    criterion, more = settings.get("criterion"), ""
     if isinstance(criterion, Relative):
         del settings["criterion"]
-    function = f"coincidence.{fn}"
-    text = _dispatch.named(function, cell, error, **settings)
-    if isinstance(criterion, Relative):
-        head = f"{function}({_dispatch.describe(cell, **settings)}"
-        shown = f"coincidence.Relative({models._code(criterion.fraction)})"
-        text = f"{head}, criterion={shown}{text[len(head) :]}"
+        shown = models._code(criterion.fraction)
+        more = f", criterion=coincidence.Relative({shown})"
+    text = _dispatch.named(
+        f"coincidence.{fn}", cell, error, more=more, **settings
+    )
     return _bisect.FiresWithoutInputError(text)
 
 

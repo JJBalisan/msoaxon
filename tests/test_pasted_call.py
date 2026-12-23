@@ -385,3 +385,17 @@ def test_a_relative_fraction_of_numpy_is_shown_as_a_plain_number():
     shown = head(message)
     assert "np." not in shown
     assert raised(lambda: eval(shown, dict(NAMES))) == message  # noqa: S307
+
+
+def test_a_narrow_relative_fraction_is_said_to_be_no_code():
+    """The note was decided before the criterion was put in (third review)."""
+    fraction = np.float32(0.01)
+    message = raised(
+        lambda: coincidence.coincident_threshold(
+            BY_6_MV, criterion=coincidence.Relative(fraction)
+        )
+    )
+    shown = call_with_a_part_to_replace(message)
+    assert shown.endswith("criterion=coincidence.Relative(<a float32>))")
+    filled = shown.replace("<a float32>", "np.float32(0.01)")
+    assert raised(lambda: eval(filled, {**NAMES, "np": np})) == message  # noqa: S307

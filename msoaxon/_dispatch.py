@@ -769,6 +769,7 @@ def named(
     error: object,
     *,
     given: models.AnyCell | None = None,
+    more: str = "",
     **settings: object,
 ) -> str:
     """Returns "function(cell, ...): error", saying where the cell is not code.
@@ -778,9 +779,10 @@ def named(
         cell: The cell it was called with.
         error: The error's text.
         given: The cell as the user gave it, as describe() takes it.
+        more: Code to end the call with, after the settings (", name=...").
         **settings: Further settings of the call, as describe() takes them.
     """
-    config = describe(cell, given=given, **settings)
+    config = describe(cell, given=given, **settings) + more
     note = ""
     if models.PLACEHOLDER.search(config):
         note = (
