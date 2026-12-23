@@ -9,11 +9,12 @@ machine, in turns. The cases are in `scripts/compare_matlab/cases.json`: traces
 of `EPSGpair`, `EPSG`, `step` and `ramp` runs, the rest, thresholds over the
 delay of an EPSG pair, the rheobase and one `Synaptic` input. The workflow
 writes a page with both sides' values and their differences, the accuracy of
-each side against a much tighter tolerance, and the speeds. The page is the
-job summary of the workflow's run, and the raw results are its artifact. It
-gives no cause and no verdict: the causes of differences are examined by hand
-from the raw files. No run's results are stored in this repository, so this
-page gives none of them.
+each side against a much tighter tolerance, the speeds, the start-up and the
+size of both. The page is the job summary of the workflow's run, and the raw
+results are its artifact. It gives no cause and no verdict: the causes of
+differences are examined by hand from the raw files.
+[msoaxon against the MATLAB code](compare-matlab.md) holds the page of one
+named run for 2.0.0, with the cause of each difference.
 
 The tests run no MATLAB. What they and the earlier work checked:
 
