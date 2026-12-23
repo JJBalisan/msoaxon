@@ -434,6 +434,7 @@ def ap_amplitude(
     cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)
+    _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
     t0, _ = _dispatch._run(
         models._Resolved(

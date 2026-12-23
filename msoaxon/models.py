@@ -317,7 +317,11 @@ def _resolve(cell: AnyCell) -> _Resolved:
                 kw["morph"] = kw["mem"].morph
         if not multi.starts_at_rest(cell.v0, kw.get("mem")):
             _common.warn_deferred(
-                _common.not_at_rest(float(cell.v0), _rebalanced(cell)),
+                _common.not_at_rest(
+                    float(cell.v0),
+                    _rebalanced(cell),
+                    multi.moves_klt(kw.get("mem")),
+                ),
                 _common.NotAtRestWarning,
             )
         return _Resolved("multi", cell.v0, cell.node, kw)

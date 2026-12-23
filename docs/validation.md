@@ -160,7 +160,10 @@ The runs that meet one of these stimulus quirks issue `msoaxon.StimulusWarning`
 (a 45-compartment ramp that starts before 5 ms, a 2-CPT `ramp2` whose start is
 not 5, an EPSG cut off by a stop that removes more than 1% of its conductance,
 which with the default kinetics is any stop less than 0.97 ms after the onset,
-and a sine of `f = 0`). Its text depends on the arguments only, so a search or
+a sine of `f = 0`, and in the 45-compartment model a `step`, `ramp`, `ramp2`,
+`sine`, `Synaptic` or `SynapticPair` at an `input_node` other than 1, with the
+factor: the area of that compartment over the soma's, 1/422 at compartment 3).
+Its text depends on the arguments only, so a search or
 a sweep shows it once. The results stay as above.
 - `TwoCpt.m` has calibrated axonal Na (`gNa2`) only for nodes 3 (119) and 5
   (25.5). Every other node gets the placeholder 140, so 2-CPT runs at those

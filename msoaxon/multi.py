@@ -1544,7 +1544,8 @@ def membrane(
         membrane built from mem.morph starts from the original densities.
 
     Raises:
-        ValueError: If dendrite_klt_scale or dendrite_kht_scale is set
+        ValueError: If rebalance_rest is not True or False, dendrite_klt_scale
+            or dendrite_kht_scale is set
             for a morphology without dendrites, klt_to_leak is not
             None, "chord" or "slope", "slope" at a v0 where KLT has no
             positive slope conductance, axon_rest is set without
@@ -1567,6 +1568,8 @@ def membrane(
         UnstableRestWarning: If a rebalanced rest is unstable.
     """
     given = dict(locals())  # first, so that it is the arguments alone
+    # the text "False" is true to Python, and would rebalance (#446)
+    _checks.check_flags(rebalance_rest=rebalance_rest)
     morph = morph or LUMPED
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
@@ -2028,6 +2031,11 @@ def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
     return float(v0) == _V0 and built == _V0
 
 
+def moves_klt(mem: Membrane | None) -> bool:
+    """Returns whether mem was built with klt_to_leak."""
+    return mem is not None and dict(mem.settings).get("klt_to_leak") is not None
+
+
 def _warn_not_at_rest(
     v0: float, mem: Membrane | None, morph: Morphology
 ) -> None:
@@ -2047,7 +2055,8 @@ def _warn_not_at_rest(
         args.append("morph=<your morphology>")
     paste = f"mem=multi.membrane({', '.join(args)})"
     _common.warn_deferred(
-        _common.not_at_rest(float(v0), paste), _common.NotAtRestWarning
+        _common.not_at_rest(float(v0), paste, moves_klt(mem)),
+        _common.NotAtRestWarning,
     )
 
 
@@ -2113,8 +2122,11 @@ def mso_axon(
         stim_type: One of MSO_STIM_TYPES. What `start`, `stop` and `I`
             mean depends on it:
 
-            - step, sine: current [pA] on from start to stop (step always
-              into the soma);
+            - step: current I [pA] on from start to stop, always into the
+              soma, whatever input_node is;
+            - sine: I sin(2 pi f (t - start)) [pA] from start to stop,
+              half-wave rectified: the negative half is zero, so its mean
+              is I/pi (f is syn.f);
             - ramp: rises from 0 at start to I [pA] at stop, then off,
               and only after t = 5 ms (msoAxon.m's hardcoded 5): one that
               starts earlier is off until 5 ms and then jumps on, and one
@@ -2144,7 +2156,12 @@ def mso_axon(
         t_end: End time [ms].
         v0: Initial and (unless mem says otherwise) leak reversal
             potential [mV].
-        input_node: Where the stimulus enters.
+        input_node: Where the stimulus enters. Only the EPSGs do so as
+            their arguments say. A ramp, ramp2, sine, Synaptic or
+            SynapticPair at another compartment than the soma is that
+            compartment's area over the soma's of what I or syn says
+            (1/422 at compartment 3, 1/4220 at a node of Ranvier), and a
+            step enters the soma (msoAxon.m's, kept; StimulusWarning).
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
@@ -2194,7 +2211,8 @@ def mso_axon(
         msoaxon.StimulusWarning: If the stimulus gives no input or another
             one than its arguments say: an EPSG cut off by a stop that
             removes more than 1% of it, a ramp that starts before 5 ms, a
-            sine of f = 0.
+            sine of f = 0, and a current or a Synaptic input at an
+            input_node other than 1 (see input_node).
         msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
             other than -68 mV and a mem that is not rebalanced
             (starts_at_rest): the cell is then not at rest at v0.
@@ -2239,7 +2257,10 @@ def mso_axon(
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
     _common.warn_short_input(stim_type, stop, t_end, syn)
-    _common.warn_stimulus("multi", stim_type, start, stop, syn)
+    share = float(morph.sa[input_node - 1] / morph.sa[0])
+    _common.warn_stimulus(
+        "multi", stim_type, start, stop, syn, input_node, share
+    )
     # frame 1 is no_mode's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):

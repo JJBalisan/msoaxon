@@ -449,7 +449,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Events` | The same waveform for each `Event`, with its own peak `g` in nS and time constants; `I` is a number without a unit that multiplies every `g` | as above |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
-| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
+| `step`, `ramp`, `ramp2`, `sine` | Current `I` [pA]; sine at `f` = 200 Hz, half-wave rectified in both models: `I` sin(2π`f`(t − `start`)) where that is positive and zero in the negative half, so its mean is `I`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
 `SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
@@ -462,7 +462,27 @@ for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
 you mean, to silence it. A run with no `syn` at all gets a table of its own
 length.
 
-A stimulus site a call would not use is an error (#281). The coincidence
+In the 45-compartment model only the EPSGs (`EPSG`, `EPSGpair`,
+`EPSGbilateral`, `Events`) enter a compartment other than the soma as their
+arguments say. `msoAxon.m` divides the other inputs by the soma's area, and
+that is kept (docs/validation.md, "Quirks kept on purpose"):
+
+- A `ramp`, `ramp2` or `sine` at another `input_node` puts `I` times that
+  compartment's area over the soma's into it: `I`/422 at compartment 3, the
+  distal AIS, and `I`/4220 at a node of Ranvier. For `I` pA there, multiply `I`
+  by that number.
+- A `Synaptic` or `SynapticPair` input away from the soma is scaled the same
+  way: its conductance there is 1/422 of the table's at compartment 3.
+- A `step` enters the soma, whatever `input_node` is.
+
+Such a run issues `msoaxon.StimulusWarning` with the factor, and its result
+is as before. In the two-compartment model an `input_node` other than 1 gives
+the axon compartment the whole current. No analysis function and no published
+number uses a current away from the soma.
+
+A second stimulus site a call would not use (`input_node2`) is an error
+(#281); an `input_node` it would not use is not: a `step` away from the soma
+warns as above, and `Events` ignores it. The coincidence
 functions take no `stim` since 2.0.0 (#323): `input_node2` puts the second EPSG
 of the pair at another site, as `stim="EPSGbilateral"` did, and without it both
 enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
