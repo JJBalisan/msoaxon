@@ -135,7 +135,9 @@ def test_the_readme_links_to_the_release_it_installs():
         "CONTRIBUTING.md",
         "LICENSE",
     }
-    # v1.14.0 keeps the MATLAB files
+    # v1.14.0 keeps the MATLAB files, and nothing else is read there
+    old = {path for ref, path in links if ref == "v1.14.0"}
+    assert old and all(path.endswith((".m", ".mat")) for path in old)
     assert {ref for ref, _ in links} == {"main", "v1.14.0", f"v{release}"}
     assert f"tree/v{release}/scripts)" in text
 

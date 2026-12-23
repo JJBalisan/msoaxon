@@ -275,8 +275,8 @@ width against a resonance, a mismatch of measure.
   Hz. The solver's largest step, a 64th of the period, adds a smaller error:
   against a step 8 times finer, |Z| reads 0.03 to 0.09% low (20 to 800 Hz,
   both models; 0.07% on average), and the amount changes from one frequency to
-  the next, a ripple of about 0.06%. The peak is flat, within 0.06% of its top
-  over 13 Hz, so the ripple can move the resonance frequency a little: with a
+  the next, a ripple of about 0.06%. The peak is broad, so a small change in
+  the measured |Z| can move the resonance frequency a little: with a
   largest step of 0.002 ms, `f_res` of the default scan moved by 0.6 Hz
   (45-compartment) and 0.1 Hz (2-compartment).
   Q is the peak over |Z| at 20 Hz, not over the input

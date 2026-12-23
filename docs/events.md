@@ -91,8 +91,11 @@ moves the first onset instead (the second EPSG comes before `start`). For a
 cell that is not at rest at its start the two can then differ slightly:
 `Multi()` with sites 1 and 2 gives 0.77071 ms by `coincidence_window` and
 0.77043 ms from the edges of `PairSource(node=2, node2=1)`; a rebalanced cell
-gives the same width both ways. These widths are at a margin of 10%. At the
-3% of the tables on these pages `coincidence_window` gives 0.5409 ms.
+gives the same width both ways. Both widths are at a margin of 10% above the
+plain pair's threshold at delay 0: the second is from
+`coincidence_window_edges` with `reference=(0.0, win.th0)`, where `win` is the
+plain pair's window. At the 3% of the tables on these pages
+`coincidence_window` gives 0.5409 ms.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):

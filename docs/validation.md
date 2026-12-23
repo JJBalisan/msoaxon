@@ -39,12 +39,11 @@ The tests run no MATLAB. What they and the earlier work checked:
     error in the original runs or a code change after the jpgs were made (they
     came from an older 11-point `BinarySearch.m`). Telling those apart needs
     MATLAB.
-- **Not validated numerically by the tests:** `step`, `ramp`, `ramp2`, `sine`,
-  `EPSG`, and the synaptic inputs. Every stimulus, graph type and threshold
-  sweep runs, and the traces look physiologically sensible, but the tests have
-  no reference output to compare against. The MATLAB comparison above runs
-  `step`, `ramp`, `EPSG` and `Synaptic` cases; `ramp2` and `sine` are not among
-  its cases.
+- **Not compared with MATLAB by the tests:** `step`, `ramp`, `ramp2`, `sine`,
+  `EPSG`, and the synaptic inputs. The tests compare their traces with the
+  independent Python reference model (`tests/reference`), not with output of
+  the original MATLAB code. The MATLAB comparison above runs `step`, `ramp`,
+  `EPSG` and `Synaptic` cases; `ramp2` and `sine` are not among its cases.
 
 ## Deliberate differences
 
