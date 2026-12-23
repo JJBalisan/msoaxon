@@ -1405,20 +1405,35 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     swapped = _swapped(run[3])
     if swapped is None:
         return _ordered_trials(model, trials, run)
-    hits = [False] * len(trials)
-    for second_first, sites in ((False, run[3]), (True, swapped)):
-        chosen = [
-            i
-            for i, (_, t1, t2) in enumerate(trials)
-            if (t2 < t1) is second_first
-        ]
-        if chosen:
-            done = _ordered_trials(
-                model, [trials[i] for i in chosen], [*run[:3], sites, *run[4:]]
-            )
-            for i, hit in zip(chosen, done, strict=True):
-                hits[i] = hit
-    return hits
+    # a plain bool per trial: an onset from a NumPy delay compares to a
+    # NumPy bool, which is neither True nor False itself. Each trial is in
+    # the one group or the other
+    late = [bool(t2 < t1) for _, t1, t2 in trials]
+    groups = (
+        ([i for i, second_first in enumerate(late) if not second_first], run),
+        (
+            [i for i, second_first in enumerate(late) if second_first],
+            [*run[:3], swapped, *run[4:]],
+        ),
+    )
+    hits: list[bool | None] = [None] * len(trials)
+    for chosen, group_run in groups:
+        if not chosen:
+            continue
+        group = [trials[i] for i in chosen]
+        try:
+            done = _ordered_trials(model, group, group_run)
+        except ValueError:
+            if group_run is not run and not groups[0][0]:
+                # no trial has run with the sites as the caller gave them:
+                # if a site is wrong, that run names the caller's argument
+                _ordered_trials(model, group[:1], run)
+            raise
+        for i, hit in zip(chosen, done, strict=True):
+            hits[i] = hit
+    if None in hits:
+        raise RuntimeError("spike_probability left a trial out")
+    return hits  # type: ignore[return-value]
 
 
 def _ordered_trials(
@@ -1512,7 +1527,8 @@ def _probability_trials(
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
-    # 16 trials a task: one pair run's setup, all in Rust
+    # up to 16 trials a task, all in Rust: one pair run's setup, or two
+    # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
     done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
@@ -2691,7 +2707,10 @@ def spike_probability(
     its own site: the one at input_node2 comes `delay` after the one at
     input_node, so before it for a negative delay, and also where the
     jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
-    was always at input_node, so the sign of a delay was lost).
+    was always at input_node, so the sign of a delay was lost). This
+    holds for any two different sites. For mirror-image sites it is the
+    same cell seen in a mirror, so the results are those of 2.0.0rc1 but
+    for a trial within rounding (about 1e-10 nS) of its threshold.
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:

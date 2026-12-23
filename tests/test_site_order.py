@@ -138,3 +138,90 @@ def test_two_orders_are_two_native_calls(monkeypatch):
     calls.clear()
     coincidence.spike_probability(Two(), [-0.2, 0.2], 50.0, n_trials=1, **kw)
     assert calls == [("EPSGpair", 1, None)]
+
+
+# --- the order by value, whatever the delays' type (review of #454) ----------
+
+MIRROR = {"input_node": 46, "input_node2": 51}
+
+
+@pytest.mark.parametrize(
+    ("delays", "want"),
+    [
+        (np.array([-0.2, 0.2]), [0.0, 1.0]),
+        (np.array([0.2]), [1.0]),  # was [0]: no trial was run at all
+        ([0.2, np.float64(0.2), 0.2], [1.0, 1.0, 1.0]),
+        ([np.float64(-0.2), -0.2, np.float32(0.2)], [0.0, 0.0, 1.0]),
+        ((-0.2, 0.2), [0.0, 1.0]),
+    ],
+)
+def test_numpy_delays_are_the_delays_of_a_list(delays, want):
+    """A NumPy bool is neither True nor False itself: compare by value."""
+    got = coincidence.spike_probability(CELL, delays, 65.0, **SITES, **NO_NOISE)
+    assert got.tolist() == want
+
+
+@pytest.mark.parametrize("amplitude", [50.0, 56.0])
+def test_mirror_sites_take_numpy_delays_too(amplitude):
+    """46 and 51: 52.99 nS at +-0.2 ms and 46.26 at 0."""
+    delays = [-0.2, 0.0, 0.2]
+    want = [0.0, 1.0, 0.0] if amplitude < 52.0 else [1.0, 1.0, 1.0]
+    for given in (delays, np.array(delays), [np.float64(d) for d in delays]):
+        got = coincidence.spike_probability(
+            CELL, given, amplitude, **MIRROR, **NO_NOISE
+        )
+        assert got.tolist() == want
+
+
+def test_a_seeded_call_does_not_depend_on_the_delays_type():
+    kw = {"n_trials": 20, "jitter": 0.15, "seed": 3, "workers": 1}
+    delays = [-0.2, 0.0, 0.2]
+    want = coincidence.spike_probability(CELL, delays, 65.0, **SITES, **kw)
+    got = coincidence.spike_probability(
+        CELL, np.array(delays), 65.0, **SITES, **kw
+    )
+    assert np.array_equal(got, want)
+    assert 0 < want[0] < 1
+
+
+def test_a_chunk_runs_every_trial_whatever_its_numbers_are(runs):
+    there, back = ("EPSGbilateral", 50, 51), ("EPSGbilateral", 51, 50)
+    five, later = np.float64(5.0), np.float64(5.2)
+    trials = [(1.0, five, later), (1.0, later, five), (1.0, 5.0, later)]
+    assert chunk(there, trials) == [True, False, True]
+    assert len(runs) == len(trials)
+    assert [site for site, _, _ in runs] == [there, there, back]
+
+
+@pytest.mark.parametrize(
+    "delays", [[0.2], [-0.2], np.array([-0.2]), [-0.2, 0.2]]
+)
+def test_a_wrong_site_is_named_as_the_caller_gave_it(delays):
+    """The exchanged run would call input_node2 the input_node."""
+    with pytest.raises(ValueError, match="input_node2 in 1..45, got 99"):
+        coincidence.spike_probability(
+            Multi(), delays, 40.0, input_node2=99, **NO_NOISE
+        )
+    with pytest.raises(ValueError, match=r"input_node must be 1..45 .*got 99"):
+        coincidence.spike_probability(
+            Multi(), delays, 40.0, input_node=99, input_node2=2, **NO_NOISE
+        )
+
+
+@pytest.mark.parametrize("delays", [[0.2], [-0.2], np.array([0.2, -0.2])])
+def test_two_refuses_a_second_site_at_any_delay(delays):
+    with pytest.raises(ValueError, match="multi-compartment model"):
+        coincidence.spike_probability(
+            Two(), delays, 50.0, input_node2=2, **NO_NOISE
+        )
+
+
+def test_another_error_of_the_exchanged_run_stays_its_own(monkeypatch):
+    def ordered(_model, _trials, run):
+        if run[3][1] == 51:
+            raise ValueError("the exchanged run's own")
+        return [True]
+
+    monkeypatch.setattr(coincidence, "_ordered_trials", ordered)
+    with pytest.raises(ValueError, match="the exchanged run's own"):
+        chunk(("EPSGbilateral", 50, 51), [(1.0, 5.2, 5.0)])
