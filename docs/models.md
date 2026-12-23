@@ -470,4 +470,7 @@ enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
 sites. The sites are for calls without `events=`: with them, which bring their
 own compartments, `input_node2` and an `input_node` other than 1 raise, unless
 the criterion of `coincident_threshold` or its curve is a `Relative` one, whose
-reference spike is measured with the pair at those sites.
+reference spike is measured with the pair at those sites. Without them a
+`Relative` criterion's reference follows the events: their own time constants
+and compartments, with their pre-pulses and inhibition (#428; the table in
+[literature.md](literature.md)).

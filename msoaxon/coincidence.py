@@ -84,6 +84,36 @@ class Relative:
     criterion=Relative(0.5) asks for axon - soma to reach half of
     axon_spike_height() for the same configuration, instead of FACTOR mV.
 
+    The height is that of the call's own EPSG pair, coincident, at twice
+    its 10 mV threshold: the reference follows the call (#428).
+
+    - A call with the pair (no events): the pair with its epsg_tau, at its
+      input_node and input_node2.
+    - events=synaptic.PairSource(...): the source's pair, with its tau,
+      node and node2.
+    - dt_inh= or inh= (or a PairSource with inh=): that pair with the
+      IPSG, at its own peak and timing, so the spike the cell fires under
+      the inhibition.
+    - A pre-pulse (prepulse_coincident_thresholds(), or a PairSource with
+      pre=): the pair with the pre-pulse; the threshold with no pre-pulse
+      keeps the plain pair's.
+    - Event lists (spiking_trials(), or a tuple of events): the pair read
+      from all the excitatory events (reversal at or above 0 mV) together.
+      Its time constants are those that carry the most peak conductance,
+      and its sites the one or two compartments that receive the most;
+      a tie goes to the shorter time constants and the lower compartment.
+    - bilateral_spike_probability(), fibre_window() and itd_tuning(): one
+      EPSG a side with the drive's tau, at its nodes.
+    - An event source that is a function of your own cannot be read: the
+      pair with the call's epsg_tau, at its input_node and input_node2.
+
+    Where a call with events also names the pair, with an epsg_tau other
+    than the default or an input_node other than 1 or an input_node2,
+    that setting of the reference is the call's, as in 2.0. With the
+    default time constants and sites and no inhibition or pre-pulse the
+    reference is the plain pair's, as it always was. In two_cpt a pair has
+    one site: the soma (1) or the axon.
+
     Attributes:
         fraction: The fraction of the spike height, strictly between 0
             and 1.
@@ -441,6 +471,7 @@ def _threshold(
         stim=stim,
         input_node=input_node,
         input_node2=input_node2,
+        source=source,
     )
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
@@ -454,7 +485,9 @@ def _threshold(
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
             # `known`, whatever the search missed on its way
-            known = _known_firing(criterion, cell, delay, epsg_tau, site)
+            known = _known_firing(
+                criterion, cell, delay, epsg_tau, site, source
+            )
             if known is not None and known <= ceiling:
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
@@ -494,30 +527,22 @@ def _known_firing(
     delay: float,
     epsg_tau: tuple[float, float],
     site: tuple[str, int, int | None],
+    source: synaptic.Source | None = None,
 ) -> float | None:
     """An amplitude known to fire by a Relative criterion, or None.
 
-    The reference spike's run (_spike_height): HEIGHT_AT times the plain
-    pair's threshold, at delay 0, with these time constants and sites. Its
-    peak is the height, above any fraction of it, so a search over the same
-    drive fires there; an event source's (its own pair, with a prepulse or
-    another shape) mostly does, and the search checks it. None for a float
-    criterion or another delay. The pair's threshold is searched again, as
-    _spike_height's own run is not kept: only when a search gave inf.
+    The reference spike's run (_reference): HEIGHT_AT times the reference
+    pair's threshold, at delay 0. Its peak is the height, above any
+    fraction of it, so a search over the same drive fires there; a source
+    of the caller's own (another shape) mostly does, and the search checks
+    it. None for a float criterion or another delay. The pair's threshold
+    is searched again, as the height's own run is not kept: only when a
+    search gave inf.
     """
     if not isinstance(criterion, Relative) or delay != 0.0:
         return None
-    stim, input_node, input_node2 = site
-    th = _threshold(
-        cell,
-        0.0,
-        epsg_tau,
-        HEIGHT_REL_TOL,
-        stim=stim,
-        input_node=input_node,
-        input_node2=input_node2,
-        criterion=FACTOR,
-    )
+    ref = _reference(cell.model, source, epsg_tau, *site)
+    th = _reference_threshold(cell, ref)
     return HEIGHT_AT * th if math.isfinite(th) else None
 
 
@@ -749,7 +774,9 @@ def _threshold_curve(
             _check_pair_delay(float(d), "each delay")
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     cell = models._Resolved(model, v0, node, model_kw or {})
-    site["criterion"] = _resolve_criterion(criterion, cell, epsg_tau, **site)
+    site["criterion"] = _resolve_criterion(
+        criterion, cell, epsg_tau, **site, source=source
+    )
     shown = _shown(input_node, input_node2, site["criterion"], source)
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
@@ -1048,7 +1075,10 @@ def _best_delay(
             "the second would start before the run"
         )
     factor = _resolve_criterion(
-        criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
+        criterion,
+        models._Resolved(model, v0, node, model_kw),
+        epsg_tau,
+        source=source,
     )
     if named is None:
         shown = _shown(criterion=factor, source=source)
@@ -1134,9 +1164,10 @@ def _window_edges(
 ) -> WindowEdges:
     """coincidence_window_edges's body, on a resolved cell.
 
-    `site` is (stim, input_node, input_node2) of the pair whose spike a
-    Relative criterion is measured against. `named`: see _threshold; None:
-    coincidence_window_edges with this call's own.
+    `site` is (stim, input_node, input_node2) of the call: a Relative
+    criterion's reference pair is there, unless the events bring their own
+    (_reference). `named`: see _threshold; None: coincidence_window_edges
+    with this call's own.
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("margin", margin)
@@ -1160,6 +1191,7 @@ def _window_edges(
         stim=stim,
         input_node=input_node,
         input_node2=input_node2,
+        source=source,
     )
     if named is None:
         shown = {"margin": margin, **_shown(criterion=factor, source=source)}
@@ -1227,15 +1259,21 @@ def _trial_spikes(
     criterion: Criterion = FACTOR,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    source: synaptic.Source | None = None,
 ) -> np.ndarray:
     """spiking_trials's body, on a resolved cell.
 
-    `site` as in _window_edges; `epsg_tau` is the time constants of a
-    Relative criterion's reference pair.
+    `site` as in _window_edges; `epsg_tau` is the call's. `source` is what
+    the lists were drawn from, for a Relative criterion's reference pair
+    (_reference); None: the lists themselves, all their events as one
+    fixed list.
     """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
     stim, input_node, input_node2 = site
+    lists = [tuple(ev) for ev in event_lists]
+    if source is None and isinstance(criterion, Relative):
+        source = synaptic.Fixed(tuple(e for ev in lists for e in ev))
     factor = _resolve_criterion(
         criterion,
         models._Resolved(model, v0, node, model_kw),
@@ -1243,8 +1281,8 @@ def _trial_spikes(
         stim=stim,
         input_node=input_node,
         input_node2=input_node2,
+        source=source,
     )
-    lists = [tuple(ev) for ev in event_lists]
     tasks = [
         (model, lists[i : i + 16], node, v0, model_kw, factor)
         for i in range(0, len(lists), 16)
@@ -1470,7 +1508,8 @@ def _probability_events(
 ) -> np.ndarray:
     """Does spike_probability for an event source.
 
-    `site` and `epsg_tau`: see _trial_spikes.
+    `site` and `epsg_tau`: see _trial_spikes. A Relative criterion's
+    reference follows the source, not the trials' jittered events.
     """
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
@@ -1509,6 +1548,7 @@ def _probability_events(
         criterion=criterion,
         site=site,
         epsg_tau=epsg_tau,
+        source=source,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
 
@@ -1644,6 +1684,210 @@ def _spike_height(
     return height
 
 
+class _Reference(NamedTuple):
+    """The pair whose spike a Relative criterion is a fraction of (#428).
+
+    Attributes:
+        tau: Its EPSGs' (rise, decay) time constants [ms].
+        stim: Its stimulus: "EPSGpair", or "EPSGbilateral" at two sites.
+        node: Where its (first) EPSG enters.
+        node2: Where the second enters, or None for node.
+        source: The pair as an event source, with the call's pre-pulses or
+            IPSG; None: the plain pair.
+    """
+
+    tau: tuple[float, float]
+    stim: str
+    node: int
+    node2: int | None
+    source: synaptic.PairSource | None
+
+
+def _events_pair(
+    events: Sequence[synaptic.Event], model: str
+) -> tuple[tuple[float, float], int, int | None] | None:
+    """The pair an event list stands for: (tau, node, node2), or None.
+
+    From its excitatory events, those with a reversal at or above 0 mV and
+    a peak above 0: their time constants, and the one or two compartments
+    they enter (the lower number first). Where they differ, the time
+    constants that carry the most peak conductance, and the two
+    compartments that receive the most (#428). A tie goes to the shorter
+    time constants and the lower compartment. In two_cpt every compartment
+    but 1 is the axon's, and a pair has one site: the one that receives
+    the most. None if no event is excitatory.
+    """
+    by_tau: dict[tuple[float, float], float] = {}
+    by_node: dict[int, float] = {}
+    for e in events:
+        if not isinstance(e, synaptic.Event) or not (e.e_rev >= 0 and e.g > 0):
+            continue
+        tau = tuple(float(x) for x in e.tau)
+        at = e.node if model != "two" or e.node == 1 else 2
+        by_tau[tau] = by_tau.get(tau, 0.0) + e.g
+        by_node[at] = by_node.get(at, 0.0) + e.g
+    if not by_tau:
+        return None
+    tau = min(by_tau, key=lambda k: (-by_tau[k], k))
+    most = sorted(by_node, key=lambda n: (-by_node[n], n))
+    most = sorted(most[: 1 if model == "two" else 2])
+    return tau, most[0], most[1] if len(most) == 2 else None
+
+
+def _reference(
+    model: str,
+    source: synaptic.Source | None,
+    epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    stim: str = "EPSGpair",
+    input_node: int = 1,
+    input_node2: int | None = None,
+) -> _Reference:
+    """The reference pair of a call: a Relative criterion follows the call.
+
+    The reference spike is that of the call's own pair, coincident (#428):
+
+    - No events: the pair with the call's epsg_tau, at input_node and
+      input_node2.
+    - A synaptic.PairSource (also the one dt_inh and inh build): the
+      source's pair, with its tau, node and node2, and with its pre-pulses
+      and its IPSG at their own timing: the spike that the cell fires
+      under them.
+    - A fixed list of events (and spiking_trials's lists, taken together):
+      the pair that _events_pair reads from its excitatory events.
+    - Another source, a function of the caller's: it cannot be read, so the
+      pair with the call's epsg_tau, at input_node and input_node2.
+
+    Where the call names the pair itself, with an epsg_tau other than the
+    default, or an input_node other than 1 or an input_node2, the call's
+    value is taken for that setting, as before #428: a call cannot tell a
+    default from a value left out. With the default time constants and
+    sites and no pre-pulse or IPSG, the reference is the plain pair it
+    always was.
+    """
+    tau = tuple(float(x) for x in epsg_tau)
+    own = None
+    if type(source) is synaptic.PairSource:
+        own = tuple(float(x) for x in source.tau), source.node, source.node2
+        if model == "two":
+            own = own[0], own[1], None  # two_cpt has no pair at two sites
+    elif type(source) is synaptic.Fixed:
+        own = _events_pair(source.events, model)
+    if own is None:
+        return _Reference(tau, stim, input_node, input_node2, None)
+    if tau == tuple(float(x) for x in synaptic.EPSG_TAU):
+        tau = own[0]
+    node, node2 = input_node, input_node2
+    if input_node == 1 and input_node2 is None:
+        _, node, node2 = own
+        stim = _pair_stim(node2)
+    held = None
+    if type(source) is synaptic.PairSource and (
+        source.pre or source.inh is not None
+    ):
+        held = dataclasses.replace(source, tau=tau, node=node, node2=node2)
+    return _Reference(tau, stim, node, node2, held)
+
+
+def _reference_threshold(cell: models._Resolved, ref: _Reference) -> float:
+    """The reference pair's coincident threshold at the 10 mV criterion."""
+    if ref.source is not None:
+        return _threshold(cell, 0.0, ref.tau, HEIGHT_REL_TOL, events=ref.source)
+    return _threshold(
+        cell,
+        0.0,
+        ref.tau,
+        HEIGHT_REL_TOL,
+        stim=ref.stim,
+        input_node=ref.node,
+        input_node2=ref.node2,
+        criterion=FACTOR,
+    )
+
+
+def _source_key(source: synaptic.PairSource) -> tuple[Any, ...]:
+    """A PairSource's settings, hashably, for _source_height's cache."""
+    inh = source.inh
+    return (
+        float(source.start),
+        tuple(float(x) for x in source.tau),
+        int(source.node),
+        source.node2,
+        tuple((float(dt), float(g)) for dt, g in source.pre),
+        None
+        if inh is None
+        else (
+            float(inh.dt),
+            float(inh.g),
+            tuple(float(x) for x in inh.tau),
+            float(inh.e_rev),
+            int(inh.node),
+        ),
+    )
+
+
+def _source_height(
+    cell: models._Resolved, source: synaptic.PairSource
+) -> float:
+    """The spike height of a pair with pre-pulses or an IPSG (#428).
+
+    As _spike_height, for the pair as an event source: the largest
+    axon - soma of the source at delay 0 and HEIGHT_AT times its own 10 mV
+    threshold there, run to T_END with no spike stop. The pre-pulses and
+    the IPSG keep their peaks and their timing against the first EPSG. It
+    is cached like the plain pair's.
+
+    Raises:
+        ValueError: If the source does not spike up to the ceiling, or the
+            cell fires with no input.
+    """
+    model, v0, node, model_kw = cell
+    model_kw = model_kw or {}
+    v0, node = float(v0), _checks.whole("node", node)
+    cell = models._Resolved(model, v0, node, model_kw)
+
+    def key() -> tuple[Any, ...]:
+        return (
+            "source",
+            _source_key(source),
+            _height_key(model, node, v0, source.tau, model_kw),
+        )
+
+    made = key()
+    height = _HEIGHTS.get(made)
+    if height is not None:
+        _dispatch.warn_again(cell, source.node)
+        return height
+    th = _threshold(cell, 0.0, source.tau, HEIGHT_REL_TOL, events=source)
+    if not np.isfinite(th):
+        raise ValueError(
+            _dispatch.named(
+                "coincidence.coincident_threshold",
+                cell,
+                "no EPSG pair up to the ceiling spikes with these "
+                "pre-pulses or this inhibition, so there is no spike "
+                "height for a Relative criterion to be a fraction of; "
+                "give the criterion in mV",
+                delay=0.0,
+                events=source,
+            )
+        )
+    t, x = _dispatch._run(
+        cell,
+        "Events",
+        0.0,
+        0.0,
+        1.0,
+        T_END,
+        input_node=1,
+        syn=synaptic.event_syn(source, 0.0, HEIGHT_AT * th, T_END),
+    )
+    axon = _dispatch.axon_column(cell)
+    height = float((x[:, axon] - x[:, 0]).max())
+    if made == key():  # see _spike_height
+        _solve.store(_HEIGHTS, _HEIGHTS_SIZE, made, height)
+    return height
+
+
 def _resolve_criterion(
     criterion: Criterion,
     cell: models._Resolved,
@@ -1652,19 +1896,28 @@ def _resolve_criterion(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
+    source: synaptic.Source | None = None,
 ) -> float:
-    """spike_criterion's body, on a resolved cell."""
+    """spike_criterion's body, on a resolved cell.
+
+    `source` is the call's event source, which a Relative criterion's
+    reference pair follows (_reference); None: the plain pair.
+    """
     model, v0, node, model_kw = cell
     _check_site(stim, input_node2)
     if not isinstance(criterion, Relative):
         _bisect.check_positive("criterion", criterion)
         return criterion
+    cell = models._Resolved(model, v0, node, model_kw)
+    ref = _reference(model, source, epsg_tau, stim, input_node, input_node2)
+    if ref.source is not None:
+        return criterion.fraction * _source_height(cell, ref.source)
     return criterion.fraction * _spike_height(
-        models._Resolved(model, v0, node, model_kw),
-        epsg_tau=epsg_tau,
-        stim=stim,
-        input_node=input_node,
-        input_node2=input_node2,
+        cell,
+        epsg_tau=ref.tau,
+        stim=ref.stim,
+        input_node=ref.node,
+        input_node2=ref.node2,
     )
 
 
@@ -1716,8 +1969,24 @@ def _bilateral_probability(
         workers,
         executor,
         criterion=criterion,
+        source=_drive_pair(drive),
     )
     return hits.reshape(repeats, len(delays), n_trials).mean(axis=2)
+
+
+def _drive_pair(drive: dict[str, Any]) -> synaptic.PairSource | None:
+    """The pair that the two sides of a fibre drive stand for (#428).
+
+    One EPSG a side, with the drive's tau and at its nodes: what a Relative
+    criterion's reference follows (_reference). None where nodes is not two
+    compartments, which synaptic.bilateral_events refuses.
+    """
+    nodes = drive.get("nodes", (1, 1))
+    if np.shape(nodes) != (2,):
+        return None
+    a, b = (_checks.whole("nodes", n) for n in nodes)
+    tau = tuple(drive.get("tau", synaptic.EPSG_TAU))
+    return synaptic.PairSource(tau=tau, node=a, node2=None if a == b else b)
 
 
 def _drive_refusal(
@@ -1855,30 +2124,39 @@ def _prepulse_thresholds(
     sources.insert(0, synaptic.PairSource(tau=tuple(epsg_tau)))
     for source in sources:
         _check_source(source)
-    factor = _resolve_criterion(
-        criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
-    )
-    shown: dict[str, Any] = {"pre_dts": [float(dt) for dt in pre_dts]}
-    shown |= {} if g_pre == 37.0 else {"g_pre": g_pre}
-    shown |= {} if delay == 0.0 else {"delay": delay}
-    shown |= _shown(criterion=factor)
-    del shown["input_node"]  # the pair is at the soma: no site to give
-    tasks = [
-        (
-            (
-                models._Resolved(model, v0, node, model_kw or {}),
-                delay,
-                tuple(epsg_tau),
-                rel_tol,
-            ),
-            {
-                "events": src,
-                "criterion": factor,
-                "named": ("prepulse_coincident_thresholds", shown),
-            },
+    # a Relative criterion's reference is each source's own: the plain
+    # pair's, then the pair's with each pre-pulse (#428). A float is itself
+    factors = [
+        _resolve_criterion(
+            criterion,
+            models._Resolved(model, v0, node, model_kw),
+            epsg_tau,
+            source=src,
         )
         for src in sources
     ]
+    shown: dict[str, Any] = {"pre_dts": [float(dt) for dt in pre_dts]}
+    shown |= {} if g_pre == 37.0 else {"g_pre": g_pre}
+    shown |= {} if delay == 0.0 else {"delay": delay}
+    tasks = []
+    for src, factor in zip(sources, factors, strict=True):
+        named = shown | _shown(criterion=factor)
+        del named["input_node"]  # the pair is at the soma: no site to give
+        tasks.append(
+            (
+                (
+                    models._Resolved(model, v0, node, model_kw or {}),
+                    delay,
+                    tuple(epsg_tau),
+                    rel_tol,
+                ),
+                {
+                    "events": src,
+                    "criterion": factor,
+                    "named": ("prepulse_coincident_thresholds", named),
+                },
+            )
+        )
     th = _parallel.map_tasks(_threshold_task, tasks, workers, executor)
     return th[0], np.array(th[1:])
 
@@ -1961,9 +2239,14 @@ def coincident_threshold(
             of it for a callable (nS if it is the peak); `delay` goes to
             the source (a plain tuple has none: pass 0.0), and
             input_node, input_node2 and epsg_tau do not apply to it. A
-            Relative criterion's spike height is still
-            measured with the EPSG pair they name; without one, an
-            input_node other than 1 or an input_node2 is an error.
+            Relative criterion's spike height follows the events (see
+            Relative): a PairSource's own pair, with its pre-pulses and
+            IPSG, or the pair read from a tuple's events. An epsg_tau
+            other than the default, an input_node other than 1 or an
+            input_node2 names that setting of the reference pair
+            instead, as it does for a source that is a function of your
+            own; without a Relative criterion, an input_node other than
+            1 or an input_node2 is an error.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -2179,8 +2462,8 @@ def coincidence_window(
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()). A given
             threshold0 must have been found with the same one. A Relative
-            one's spike is the pair's at input_node and input_node2, with
-            dt_inh or inh too.
+            one's spike is the pair's at input_node and input_node2; with
+            dt_inh or inh it is that pair's with the IPSG (see Relative).
         events: An event source (see coincident_threshold()) to measure instead
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
@@ -2642,8 +2925,10 @@ def spike_probability(
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker. A Relative one's spike is
-            the pair's at input_node and input_node2 with epsg_tau, with
-            dt_inh, inh or events too.
+            the pair's at input_node and input_node2 with epsg_tau; with
+            dt_inh or inh it is that pair's with the IPSG, and with events
+            it follows the source (see Relative), not the trials' jittered
+            events.
         events: An event source or tuple (see coincident_threshold()), or None.
         dt_inh: The IPSG onset relative to the pair's first EPSG [ms]
             (see coincidence_window()).
@@ -2710,7 +2995,12 @@ def spiking_trials(
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()), resolved
-            here once rather than in every worker.
+            here once rather than in every worker. A Relative one's spike
+            is that of the pair read from all the lists' excitatory
+            events together (see Relative): the time constants that
+            carry the most peak conductance, at the one or two
+            compartments that receive the most. Give the criterion in mV
+            (spike_criterion()) where another reference is meant.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -2767,7 +3057,10 @@ def bilateral_spike_probability(
         seed: Seed of the generator.
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
-        criterion: The spike criterion (see coincident_threshold()).
+        criterion: The spike criterion (see coincident_threshold()). A
+            Relative one's spike is that of one EPSG a side with the
+            drive's tau, at its nodes (see Relative); fibre_window() and
+            itd_tuning() pass theirs here.
         max_step: The solver's largest step [ms]; None: the function's default.
         **drive: Further synaptic.bilateral_events arguments: n, g,
             g_sd, jitter, release_p, nodes, tau, rate, duration. The
@@ -3010,7 +3303,13 @@ def prepulse_coincident_thresholds(
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()), resolved
-            here once rather than in every worker.
+            here once rather than in every worker. A Relative one is a
+            fraction of the spike under each pre-pulse for its threshold,
+            and of the plain pair's for th0 (see Relative): the pre-pulse
+            lowers the spike (by 6 to 8% in the 45-compartment model), so
+            the rise then compares thresholds at different criteria in mV. Give
+            the criterion in mV (spike_criterion()) for one criterion
+            throughout.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:

@@ -319,6 +319,33 @@ configuration: model, node, `v0`, EPSG kinetics, stimulus sites and every model
 keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
+
+The reference spike of a `Relative` criterion follows the call (#428): it is the
+spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
+
+| The call | Its reference pair |
+|---|---|
+| the pair (no `events=`) | the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+| `events=PairSource(...)` | the source's pair: its `tau`, `node` and `node2` |
+| `dt_inh=` or `inh=`, or a `PairSource` with `inh=` | that pair with the IPSG at its own peak and timing: the spike the cell fires under the inhibition |
+| `prepulse_coincident_thresholds`, or a `PairSource` with `pre=` | the pair with the pre-pulse, for the threshold after that pre-pulse; the threshold with no pre-pulse keeps the plain pair's |
+| `spiking_trials`' event lists, or a tuple of events | the pair read from all the excitatory events (reversal at or above 0 mV) together: the time constants that carry the most peak conductance, at the one or two compartments that receive the most. A tie goes to the shorter time constants and the lower compartment |
+| `bilateral_spike_probability`, `fibre_window`, `itd_tuning` | one EPSG a side with the drive's `tau`, at its `nodes` |
+| `events=` a function of your own | it cannot be read: the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+
+Where a call with `events=` also names the pair, with an `epsg_tau` other than
+the default or an `input_node` other than 1 or an `input_node2`, that setting
+of the reference is the call's, as in 2.0. `two_cpt` has one site for a pair:
+the soma (1) or the axon. With the default time constants and sites and no
+inhibition or pre-pulse the reference is the plain pair's, and every result is
+what it was. Up to 2.0 the reference was the plain pair with the call's
+`epsg_tau` and sites in all these cases. In the 45-compartment model the spike
+is 38.43 mV for the plain pair, 38.00 mV with `tau=(0.2, 0.6)`, 38.48 mV under
+a 40 nS IPSG 0.2 ms before the pair, 35.51 mV after a 37 nS pre-pulse 0.75 ms
+before it, and 19.61 mV for a pair at compartment 3, so only the last changes a
+criterion much. For another reference, give the criterion in mV:
+`coincidence.spike_criterion()` turns a `Relative` one into mV for the pair you
+name.
 The MATLAB ports (`threshold.halving_threshold`, `spiking`,
 `combine_all.py --factor`) keep their absolute 10 and 30 mV: those values are
 part of what they reproduce.
