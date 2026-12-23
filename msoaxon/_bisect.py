@@ -383,9 +383,11 @@ class Own:
 
     A search hands its Own down with each run of its own (the private
     `_own` of the models, which take nothing else there), and it reaches
-    the one place where the solver is called, _fast._solver. A failure of
+    the place where the solver is called, _fast._solver. A failure of
     the solver in that call is claimed there for this search
-    (`own.failed(e)`), and nowhere else: every argument of the call, each
+    (`own.claim(e)`), and where the solver cannot be built for the run
+    (_fast.Native._integrator_for, which makes the same error), and
+    nowhere else: every argument of the call, each
     conversion and each cache key, is made before it, so no code of a
     caller's runs where a failure is claimed. A failure that came through
     the caller's code was never claimed: a source that runs a search of

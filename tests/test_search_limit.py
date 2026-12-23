@@ -1264,3 +1264,86 @@ def test_unbounded_lists_a_failed_amplitude_once():
     assert failed >= 1000.0
     assert "other amplitudes the search tried: 25.0 nS. These" in text
     assert asked.count(25.0) == asked.count(failed) == 1  # and run once
+
+
+# --- fifth review of #467: only what the search uses is copied ---------------
+
+
+class Counted(tuple):  # noqa: SLOT001
+    """Time constants that count their readings."""
+
+    reads = 0  # counted per object from here
+
+    def __iter__(self):
+        self.reads = getattr(self, "reads", 0) + 1
+        return super().__iter__()
+
+
+def _wrapped(delay, amp):
+    return synaptic.PairSource()(delay, amp)
+
+
+@pytest.mark.parametrize("events", [synaptic.PairSource(), _wrapped])
+def test_kinetics_that_a_source_replaces_are_not_read(events):
+    # with a source and a criterion in mV epsg_tau does not apply: None
+    # was a TypeError with ceiling=inf, and fine with a finite ceiling
+    plain = coincidence.coincident_threshold(models.Two(), events=events)
+    for epsg_tau in (None, iter(()), Counted(synaptic.EPSG_TAU)):
+        got = coincidence.coincident_threshold(
+            models.Two(), events=events, epsg_tau=epsg_tau, ceiling=math.inf
+        )
+        assert got == plain
+    assert getattr(epsg_tau, "reads", 0) == 0
+
+
+def test_kinetics_shared_with_the_source_are_read_as_with_a_ceiling():
+    reads = []
+    for ceiling in (2000.0, math.inf):
+        tau = Counted(synaptic.EPSG_TAU)
+        got = coincidence.coincident_threshold(
+            models.Two(),
+            events=synaptic.PairSource(tau=tau),
+            epsg_tau=tau,
+            ceiling=ceiling,
+        )
+        assert got == coincidence.coincident_threshold(models.Two(), 0.0)
+        reads.append(tau.reads)
+    assert reads == [2, 2]
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {},
+        {"criterion": coincidence.Relative(0.5)},
+        {
+            "events": synaptic.PairSource(),
+            "criterion": coincidence.Relative(0.5),
+        },
+        {"events": _wrapped, "criterion": coincidence.Relative(0.5)},
+    ],
+    ids=["pair", "pair relative", "source relative", "callable relative"],
+)
+def test_no_ceiling_reads_the_kinetics_as_often_as_a_ceiling_does(kw):
+    seen = []
+    for ceiling in (2000.0, math.inf):
+        tau = Counted(synaptic.EPSG_TAU)
+        value = coincidence.coincident_threshold(
+            models.Two(), epsg_tau=tau, ceiling=ceiling, **kw
+        )
+        seen.append((value, tau.reads))
+    assert seen[0] == seen[1]
+    assert seen[0][1] >= 1
+
+
+def test_a_pair_with_no_ceiling_still_holds_its_kinetics():
+    # the pair's runs do use epsg_tau: an iterator serves the search and
+    # what follows its failure
+    with pytest.warns(msoaxon.SearchLimitWarning):
+        got = coincidence.coincident_threshold(
+            models.Two(model_type="active-H", node=9),
+            0.0,
+            epsg_tau=iter(synaptic.EPSG_TAU),
+            ceiling=math.inf,
+        )
+    assert got == math.inf

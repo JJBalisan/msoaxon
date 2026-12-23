@@ -152,7 +152,9 @@ def _solver(
     starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
     which _bisect.solver_failed reads. A search with ceiling=inf ends at
     such a failure on a run of its own (#429): `own` is that search, and
-    the failure is claimed for it here and only here. The arguments are
+    the failure is claimed for it here, and in _integrator_for where the
+    solver refuses to be built for a run (the same error, made there),
+    and nowhere else. The arguments are
     made before this call, so a conversion or a key that runs a caller's
     code is not part of it. A RuntimeError of any other origin, an event
     source's own included, has no mark and is never taken for one.
