@@ -652,9 +652,77 @@ def test_every_search_with_a_ceiling_ends_at_the_solvers_failure(name):
     assert text.count(" nS") == (4 if unit == "nS" else 0)
     assert "1e6" not in text  # review 4: that ceiling can fail itself
     assert float(guess) < 1e6 < float(last)
-    # inf claims no more than a finite ceiling in that range, which is quiet
+    # inf claims no more than a finite ceiling in that range, which is
+    # quiet, or raises the solver's error as the text says it can: a
+    # train's search also scans down from its ceiling, at amplitudes the
+    # search with none did not run (the next test), and where one of them
+    # fails differs between platforms (train-Two: on Linux and macOS)
     for ceiling in (1e6, float(last)):
-        assert caught(lambda c=ceiling: search(ceiling=c)) == (math.inf, [])
+        try:
+            assert caught(lambda c=ceiling: search(ceiling=c)) == (
+                math.inf,
+                [],
+            )
+        except RuntimeError as e:
+            assert name in TRAINS, name
+            assert _bisect.solver_failed(e), e
+
+
+def _recorded(monkeypatch, runs):
+    """Keeps each of _dispatch.response's runs: amplitude -> (ran, call)."""
+    real = _dispatch.response
+
+    def response(*a, **kw):
+        call = (a, {k: v for k, v in kw.items() if k != "_own"})
+        try:
+            out = real(*a, **kw)
+        except RuntimeError:
+            runs[a[4]] = (False, call)
+            raise
+        runs[a[4]] = (True, call)
+        return out
+
+    monkeypatch.setattr(_dispatch, "response", response)
+    return real
+
+
+# CI on Linux and macOS: where the solver fails out there differs between
+# platforms, so what the text says is tested on the runs of the platform
+@pytest.mark.parametrize("name", TRAINS)
+def test_a_trains_text_is_true_of_the_runs_where_it_was_made(name, monkeypatch):
+    search, _ = SEARCHES[name]
+    runs = {}
+    with monkeypatch.context() as m:
+        real = _recorded(m, runs)
+        _, (w,) = caught(lambda: search(ceiling=math.inf))
+    guess, last, failed = (float(x) for x in amplitudes(str(w.message)))
+    # "the largest that ran": that run again, by itself, runs and is silent
+    a, kw = runs[last][1]
+    assert runs[last][0] and real(*a, **kw)[0] is False
+    # "at the next the solver failed": so it does again
+    a, kw = runs[failed][1]
+    assert not runs[failed][0]
+    with pytest.raises(RuntimeError, match=r"integration failed on \["):
+        real(*a, **kw)
+    # a finite ceiling within the range: the same search with its runs in
+    # Python, where each can be seen. It is quiet, or it raises at an
+    # amplitude that the search with no ceiling did not run
+    ran = {x for x, (ok, _) in runs.items() if ok}
+    for ceiling in (1e6, last):
+        mine = {}
+        with monkeypatch.context() as m:
+            _recorded(m, mine)
+            m.setattr(_dispatch, "search", lambda *a, **kw: None)
+            try:
+                assert caught(lambda c=ceiling: search(ceiling=c)) == (
+                    math.inf,
+                    [],
+                )
+            except RuntimeError as e:
+                assert _bisect.solver_failed(e), e
+                (bad,) = (x for x, (ok, _) in mine.items() if not ok)
+                assert bad not in ran, (name, ceiling, bad, guess, last)
+                assert guess < bad <= ceiling, (name, ceiling, bad)
 
 
 # review 5: a train's threshold is the lowest firing range at least 0.1% wide,

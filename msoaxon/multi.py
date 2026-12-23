@@ -2160,7 +2160,7 @@ def mso_axon(
     *,
     tol: float | None = None,
     _decide: bool | str = False,
-    _own: _bisect.Own | None = None,
+    _own: Any = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """Runs the multi-compartment model.
 
