@@ -254,7 +254,10 @@ read after every argument of the call is converted, as it then is. The
 solver's own matrices and vectors are not covered:
 diffsol and faer build them with no way to fail, and their size is the number
 of compartments. A model with more compartments than memory holds can still end
-the process.
+the process. Nor are the few small objects of fixed size that every call makes
+for Python (an array's header, a float for an error's text, what is made while
+the arguments are read or an error is raised): pyo3 and numpy's crate panic if
+Python has no memory for one. The module's docstring says both.
 
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and describes the two stops; `_solve.integrate` hands every segment after

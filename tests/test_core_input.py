@@ -1180,6 +1180,99 @@ def test_an_entry_too_many_is_not_converted():
     assert not ran
 
 
+# --- the fifth review: the first borrow of a process, a stimulus's times
+
+FIRST_CALL = """
+import builtins, sys
+import msoaxon_core
+import numpy as np
+
+multiarray = sys.modules["numpy._core.multiarray"]
+print("ready at import:", "_RUST_NUMPY_BORROW_CHECKING_API" in vars(multiarray))
+seen, real = [], builtins.__import__
+
+
+def watch(name, *args, **kwargs):
+    seen.append(name)
+    return real(name, *args, **kwargs)
+
+
+class Point:
+    def __float__(self):
+        seen.append("x")
+        return 1.5
+
+
+x = np.arange(4.0)
+builtins.__import__ = watch
+try:
+    y = msoaxon_core.interp(x, x, Point())
+finally:
+    builtins.__import__ = real
+print("first call:", y, seen)
+"""
+
+
+def test_the_first_call_of_a_process_sets_nothing_up():
+    """numpy's crate imports numpy and builds its table of borrows at its
+    first borrow. That is Python's code: it runs when the module is
+    imported, not between an array's last check and its borrow."""
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", FIRST_CALL],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.splitlines() == [
+        "ready at import: True",
+        "first call: 1.5 ['x']",
+    ]
+
+
+def _with_times(model, kind, **times):
+    """Builds `model`'s right-hand side with stimulus `kind` at `times`."""
+    stim = {"stim_type": kind, "start": 0.1, "stop": 0.6, "amp": 20.0} | times
+    if model == "two":
+        return _two_rhs(
+            kind, **{k: v for k, v in stim.items() if k != "stim_type"}
+        )
+    real = _fast._ext.MultiRhs
+    _fast._ext.MultiRhs = lambda **kw: real(**{**kw, **stim})
+    try:
+        return test_fast_arrays._multi_rhs()
+    finally:
+        _fast._ext.MultiRhs = real
+
+
+@pytest.mark.parametrize("kind", ["step", "sine", "EPSG", "EPSGpair"])
+@pytest.mark.parametrize("model", sorted(RHS))
+def test_a_stimulus_built_directly_has_its_times_checked(model, kind):
+    """As `_common.check_stimulus` checks them. Before: a NaN time gave a
+    resting run in silence, or a derivative of NaN."""
+    rhs, y0 = _with_times(model, kind)
+    assert np.isfinite(rhs(0.25, y0)).all()
+    for bad in (nan, inf, -inf):
+        with pytest.raises(ValueError, match="^start must be finite, got "):
+            _with_times(model, kind, start=bad)
+    for bad in (nan, -inf):
+        with pytest.raises(ValueError, match="^stop must be finite or inf, "):
+            _with_times(model, kind, stop=bad)
+    # an input that stays on
+    rhs, y0 = _with_times(model, kind, stop=inf)
+    assert np.isfinite(rhs(0.25, y0)).all()
+
+
+@pytest.mark.parametrize("model", sorted(RHS))
+def test_a_ramp_needs_a_finite_stop_and_no_input_needs_no_time(model):
+    for bad in (nan, inf, -inf):
+        with pytest.raises(ValueError, match="^stop must be finite, got "):
+            _with_times(model, "ramp", stop=bad)
+    _with_times(model, "ramp")
+    _with_times(model, "none", start=nan, stop=nan)
+
+
 # last: its cases are every `_case_` above
 @pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
 @pytest.mark.parametrize("case", sorted(UNDER_A_CAP))

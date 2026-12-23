@@ -177,7 +177,11 @@ impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
                 .import("numpy")?
                 .call_method("array", (&ob,), Some(&order))?;
         }
+        // numpy's borrow machinery is ready (`ready_to_borrow`, at import),
+        // so taking the borrow runs no Python; and the borrowed array is
+        // checked whole again, type and dimensions too
         let a = typed::<T, D>(&ob)?.try_readonly()?;
+        typed::<T, D>(a.as_any())?;
         if !whole(&a) {
             return Err(PyValueError::new_err(
                 "an array argument changed while it was read",
@@ -185,6 +189,20 @@ impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
         }
         Ok(f(a.as_array()))
     }
+}
+
+/// Makes numpy's crate ready to borrow, with an array of this module's own:
+/// its first borrow in a process imports `numpy._core.multiarray` and sets
+/// up a table shared with other extensions, which is Python's code, and
+/// that must not run between an argument's last check and its borrow
+/// (`Arr::read`). Called once, when the module is imported.
+fn ready_to_borrow(py: Python<'_>) -> PyResult<()> {
+    // the checks of `Arr::read` too, so each has run once
+    let own = PyArray1::<f64>::zeros(py, 1, false).into_any();
+    own.cast::<PyArray1<f64>>()?.try_readonly()?;
+    PyArray1::<i64>::zeros(py, 1, false).try_readonly()?;
+    PyArray2::<f64>::zeros(py, [1, 1], false).try_readonly()?;
+    Ok(())
 }
 
 /// A Python sequence argument as a `Vec`, or MemoryError where pyo3's own
@@ -2014,6 +2032,15 @@ fn python_version(cargo: &str) -> String {
 }
 
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
+///
+/// Memory, for a direct caller: what the caller sets the size of (arrays,
+/// sequences, tables, keys, a trajectory, the answers) raises MemoryError
+/// if it does not fit. Two things are not covered, and can end the
+/// process when memory is short. The solver's own matrices and vectors,
+/// whose size is the number of compartments. And the few small objects of
+/// fixed size that every call makes for Python (an array's header, a
+/// float for an error's text, what is made while the arguments are read
+/// or an error is raised).
 // `gil_used = true`: what pyo3 0.25 declared for every module. From 0.28 a
 // module says by default that it is safe without the GIL; that was never
 // tested here, so a free-threaded Python turns its GIL on for this module.
@@ -2022,6 +2049,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
+    ready_to_borrow(m.py())?;
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;

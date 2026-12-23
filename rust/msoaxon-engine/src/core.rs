@@ -647,6 +647,33 @@ pub(crate) fn zeros(n: usize) -> Result<Vec<f64>, CoreError> {
     Ok(v)
 }
 
+/// The times of a stimulus built directly, checked as
+/// `_common.check_stimulus` checks them for msoaxon's own calls (#435):
+/// `start` finite, `stop` finite or +inf (an input that stays on), and
+/// finite for the ramps, whose slope it sets. A NaN time gave a resting
+/// run in silence, or a derivative that is no number. "Events" reads
+/// neither (its onsets are in its table), and "none" has no input.
+pub(crate) fn check_stim_times(stim_type: &str, start: f64, stop: f64) -> Result<(), CoreError> {
+    if matches!(stim_type, "none" | "Events") {
+        return Ok(());
+    }
+    if !start.is_finite() {
+        return Err(CoreError::new(format!(
+            "start must be finite, got {}",
+            shown(start)
+        )));
+    }
+    let ramp = matches!(stim_type, "ramp" | "ramp2");
+    if stop.is_nan() || stop == f64::NEG_INFINITY || (ramp && stop.is_infinite()) {
+        let must = if ramp { "finite" } else { "finite or inf" };
+        return Err(CoreError::new(format!(
+            "stop must be {must}, got {}",
+            shown(stop)
+        )));
+    }
+    Ok(())
+}
+
 /// `x` as Python writes a float that is not finite, for an error's text.
 pub(crate) fn shown(x: f64) -> String {
     if x.is_nan() {
@@ -1357,6 +1384,7 @@ impl MultiRhs {
             })?),
             other => return Err(CoreError::new(format!("unknown stim_type {other:?}"))),
         };
+        check_stim_times(stim_type, start, stop)?;
         Ok(MultiRhs {
             n,
             g_na,
@@ -2698,6 +2726,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_times_of_a_stimulus_are_checked_as_python_checks_them() {
+        // #435: a NaN time was a resting run, or a derivative of NaN
+        let (nan, inf) = (f64::NAN, f64::INFINITY);
+        let said = |kind: &str, start, stop| check_stim_times(kind, start, stop).err().map(|e| e.0);
+        let kinds = [
+            "step",
+            "ramp",
+            "ramp2",
+            "sine",
+            "Synaptic",
+            "SynapticPair",
+            "EPSG",
+            "EPSGpair",
+            "EPSGbilateral",
+        ];
+        for kind in kinds {
+            assert_eq!(said(kind, 1.0, 2.0), None, "{kind}");
+            for (bad, text) in [(nan, "nan"), (inf, "inf"), (-inf, "-inf")] {
+                let want = format!("start must be finite, got {text}");
+                assert_eq!(said(kind, bad, 2.0), Some(want), "{kind}");
+            }
+            let ramp = kind.starts_with("ramp");
+            let must = if ramp { "finite" } else { "finite or inf" };
+            for (bad, text) in [(nan, "nan"), (-inf, "-inf")] {
+                let want = format!("stop must be {must}, got {text}");
+                assert_eq!(said(kind, 1.0, bad), Some(want), "{kind}");
+            }
+            // an input that stays on, but for a ramp, whose slope it sets
+            assert_eq!(said(kind, 1.0, inf).is_some(), ramp, "{kind}");
+        }
+        for kind in ["none", "Events"] {
+            assert_eq!(said(kind, nan, nan), None, "{kind}");
+        }
+        // and both models ask
+        let spec = StimSpec {
+            stim_type: "step".to_string(),
+            start: nan,
+            ..StimSpec::default()
+        };
+        let e = MultiRhs::new(model_params(), &spec).unwrap_err();
+        assert_eq!(e.0, "start must be finite, got nan");
+    }
+
+    #[test]
     fn try_eval_is_eval_bit_for_bit() {
         // #435: the binding's f(t, x) asks for its work space with a check;
         // the numbers are eval's, also where two events share a compartment
@@ -3158,6 +3230,8 @@ pub(crate) mod tests {
         assert!(msg.contains("events k=45 is not in 0..45"), "{msg}");
         let msg = build(&|s| s.events.as_mut().unwrap().g.push(1.0)).unwrap();
         assert!(msg.contains("events g has 4 entries, expected 3"), "{msg}");
+        // "Events" reads neither start nor stop
+        assert_eq!(build(&|s| (s.start, s.stop) = (f64::NAN, f64::NAN)), None);
         // #435: an onset that is no time was taken, and the rates were NaN
         for (bad, text) in [
             (f64::NAN, "nan"),

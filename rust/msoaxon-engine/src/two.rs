@@ -576,6 +576,7 @@ impl TwoCptRhs {
             "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, event_cpt)?),
             other => return Err(CoreError(format!("unknown stim_type {other:?}"))),
         };
+        crate::core::check_stim_times(stim_type, start, stop)?;
         let soma_input = p.iapp_loc == 1.0;
         let kht2_on = p.g_kht2 != 0.0;
         let m_on = p.g_m1 != 0.0 || p.g_m2 != 0.0 || kht2_on;
