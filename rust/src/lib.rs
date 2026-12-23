@@ -1470,7 +1470,10 @@ fn python_version(cargo: &str) -> String {
 }
 
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
-#[pymodule]
+// `gil_used = true`: what pyo3 0.25 declared for every module. From 0.28 a
+// module says by default that it is safe without the GIL; that was never
+// tested here, so a free-threaded Python turns its GIL on for this module.
+#[pymodule(gil_used = true)]
 fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
