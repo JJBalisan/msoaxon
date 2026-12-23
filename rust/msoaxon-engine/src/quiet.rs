@@ -224,8 +224,9 @@ mod tests {
         assert!(cache.get(&[0]).is_none());
         assert_eq!(cache.bytes(), room(&cache, &[1]));
         assert!(cache.bytes() <= limit);
-        // and one whose room alone is over the limit is not kept
-        let big = cache.insert(vec![2], roomy(10, 60));
+        // and one whose room alone is over the limit is not kept: 32 bytes
+        // a row of room, so one row more than the limit holds
+        let big = cache.insert(vec![2], roomy(10, limit / 32 + 1));
         assert_eq!(*big, rows(10));
         assert!(cache.get(&[2]).is_none() && cache.get(&[1]).is_some());
         // what goes takes exactly what it brought: nothing is left over
