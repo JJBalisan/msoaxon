@@ -324,11 +324,12 @@ def _advice(value: Any, whole: bool) -> str:
         return ". Pass its real part (.real)" if value.imag == 0 else ""
     if isinstance(value, np.generic) and not isinstance(value, np.number):
         return ""  # a date, a time span, a record
-    if whole or isinstance(value, int | np.integer):
-        return ". Pass int(...) of it" if _converts(value, True) else ""
     if not hasattr(kind, "__float__") and hasattr(kind, "__index__"):
         return ". Pass int(...) of it"
-    return ". Pass float(...) of it" if _converts(value, False) else ""
+    as_int = whole or isinstance(value, int | np.integer)
+    if not _converts(value, as_int):
+        return ""
+    return f". Pass {'int' if as_int else 'float'}(...) of it"
 
 
 def _converts(value: Any, whole: bool) -> bool:
@@ -336,8 +337,13 @@ def _converts(value: Any, whole: bool) -> bool:
 
     For the advice of a refusal: int(...) of 3.5, of "7.0" or of an object
     that only has __float__ is no advice, and neither is float(...) of
-    text that is no number.
+    text that is no number. A float or an int of the caller's own class
+    is not called for it: its conversion is the caller's code.
     """
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return not whole or float.is_integer(value)
     try:
         if not whole:
             float(value)

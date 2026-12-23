@@ -1175,6 +1175,9 @@ def test_every_public_annotation_is_one_of_the_forms_read():
         "epsg_near-decay",
         "epsg_floor-rise",
         "epsg_floor-decay",
+        # private: an Own of a search or None (_bisect.own_or_none)
+        "two_cpt-_own",
+        "mso_axon-_own",
     }
 
 
@@ -2814,7 +2817,8 @@ def test_markers_that_are_bools_are_still_counted():
 # every class of msoaxon's that is a tuple, a float, an int, a list or an
 # array: these, and no class of the caller's, pass the gate
 OWN_CLASSES = {
-    "Numbers", "Decision", "SpikeStop", "SettledStop", "GNa2Calibration",
+    "Numbers", "Held", "Decision", "SpikeStop", "SettledStop",
+    "GNa2Calibration",
     "WindowEdges", "Window", "LowestThreshold", "FibreWindow", "ItdTuning",
     "PrepulseThresholds", "HTau", "TwoGateH", "GateFits", "SomaGrid",
     "Passive", "Tuning", "TrainResistance", "_Resolved", "_Densities",

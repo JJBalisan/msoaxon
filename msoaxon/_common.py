@@ -449,7 +449,14 @@ def input_error(
             if stim_type in ("Synaptic", "SynapticPair")
             else f"amplitude {I!r}"
         )
-        return RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        # the solver's mark and the search that claimed the failure
+        # (_bisect.solver_failed, Own.claim) stay on it: a search with no
+        # ceiling ends at its own failure, and knows it by them (#429)
+        for mark in ("from_solver", "search"):
+            if hasattr(error, mark):
+                setattr(named, mark, getattr(error, mark))
+        return named
     short = "max_step is too short to step at "
     if isinstance(error, ValueError) and text.startswith(short):
         at = text.removeprefix(short)

@@ -620,7 +620,18 @@ def generator_source(delay, amp):
     yield synaptic.Event(5.0, g=amp)
 
 
-@pytest.mark.parametrize("source", [lazy_source, generator_source])
+def test_time_constants_of_a_callers_class_are_refused_and_not_read():
+    # only plain numbers are taken (#431): the class's code never runs, so
+    # it cannot run a model while a run's inputs are made
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(TypeError, match=r"^tau must be .* is not taken"):
+            coincidence.coincident_threshold(
+                SILENT, 0.0, events=lazy_source, ceiling=math.inf
+            )
+
+
+@pytest.mark.parametrize("source", [generator_source])
 def test_a_solver_failure_while_a_runs_inputs_are_made_is_raised(source):
     with pytest.raises(RuntimeError, match=r"integration failed on \["):
         msoaxon.run(SILENT, "EPSGpair", 5.0, 5.0, 1e20, 20.0)
@@ -1258,16 +1269,15 @@ def test_the_runs_after_a_failure_are_of_the_inputs_the_search_was_built_from():
         )
 
     plain, (said,) = search(synaptic.EPSG_TAU)
-    Kinetics.read = 0
-    found, (w,) = search(Kinetics(synaptic.EPSG_TAU))
-    assert Kinetics.read == 2  # as with a finite ceiling: no reading more
+    found, (w,) = search(list(synaptic.EPSG_TAU))
     assert found == plain == math.inf
     assert str(w.message) == str(said.message)
+    # time constants that could read as others later are a class of the
+    # caller's: only plain numbers are taken (#431), and it is never read
     Kinetics.read = 0
-    coincidence.coincident_threshold(
-        SILENT, 0.0, events=synaptic.PairSource(tau=Kinetics((0.1, 0.18)))
-    )
-    assert Kinetics.read == 2
+    with pytest.raises(TypeError, match=r"^tau must be .* is not taken"):
+        search(Kinetics(synaptic.EPSG_TAU))
+    assert Kinetics.read == 0
 
 
 def test_time_constants_that_can_be_read_once_do_for_the_whole_search():
@@ -1276,11 +1286,18 @@ def test_time_constants_that_can_be_read_once_do_for_the_whole_search():
     )
     found, (w,) = caught(
         lambda: coincidence.coincident_threshold(
-            SILENT, 0.0, epsg_tau=iter((0.1, 0.18)), ceiling=math.inf
+            SILENT, 0.0, epsg_tau=[0.1, 0.18], ceiling=math.inf
         )
     )
     assert found == plain == math.inf
     assert str(w.message) == str(said.message)
+    # an iterator is no plain holder of numbers (#431): refused, not read
+    once = iter((0.1, 0.18))
+    with pytest.raises(TypeError, match=r"^epsg_tau must be .* is not taken"):
+        coincidence.coincident_threshold(
+            SILENT, 0.0, epsg_tau=once, ceiling=math.inf
+        )
+    assert list(once) == [0.1, 0.18]
 
 
 class Tolerance(float):
@@ -1296,14 +1313,14 @@ class Tolerance(float):
 
 
 def test_a_conversion_that_fails_a_model_is_not_the_searchs_failure():
+    # a float of the caller's own class is refused before it is converted
+    # (#431), so its conversion cannot run a model inside the search
     Tolerance.converted = 0
-    with pytest.raises(RuntimeError, match="integration failed") as e:
+    with pytest.raises(TypeError, match=r"^rel_tol must be .* is not taken"):
         coincidence.coincident_threshold(
             SILENT, 0.0, rel_tol=Tolerance(1e-4), ceiling=math.inf
         )
-    assert Tolerance.converted >= 2
-    assert _bisect.solver_failed(e.value)
-    assert getattr(e.value, "search", None) is None  # no search's own
+    assert Tolerance.converted == 0
 
 
 def test_a_failure_is_claimed_in_the_solvers_call_and_nowhere_else():
@@ -1443,18 +1460,23 @@ def test_kinetics_that_a_source_replaces_are_not_read(events):
     # with a source and a criterion in mV epsg_tau does not apply: None
     # was a TypeError with ceiling=inf, and fine with a finite ceiling
     plain = coincidence.coincident_threshold(models.Two(), events=events)
-    for epsg_tau in (None, iter(()), Counted(synaptic.EPSG_TAU)):
+    for epsg_tau in (None, synaptic.EPSG_TAU, [0.3, 0.9]):
         got = coincidence.coincident_threshold(
             models.Two(), events=events, epsg_tau=epsg_tau, ceiling=math.inf
         )
         assert got == plain
+    # what is no plain holder is refused by name, used or not (#431)
+    for epsg_tau in (iter(()), Counted(synaptic.EPSG_TAU)):
+        with pytest.raises(TypeError, match=r"^epsg_tau must be .* not taken"):
+            coincidence.coincident_threshold(
+                models.Two(), events=events, epsg_tau=epsg_tau, ceiling=math.inf
+            )
     assert getattr(epsg_tau, "reads", 0) == 0
 
 
 def test_kinetics_shared_with_the_source_are_read_as_with_a_ceiling():
-    reads = []
     for ceiling in (2000.0, math.inf):
-        tau = Counted(synaptic.EPSG_TAU)
+        tau = list(synaptic.EPSG_TAU)
         got = coincidence.coincident_threshold(
             models.Two(),
             events=synaptic.PairSource(tau=tau),
@@ -1462,8 +1484,13 @@ def test_kinetics_shared_with_the_source_are_read_as_with_a_ceiling():
             ceiling=ceiling,
         )
         assert got == coincidence.coincident_threshold(models.Two(), 0.0)
-        reads.append(tau.reads)
-    assert reads == [2, 2]
+        assert tau == list(synaptic.EPSG_TAU)
+    # readings cannot be counted any more: a tuple of the caller's own
+    # class is refused when the source is made (#431)
+    counted = Counted(synaptic.EPSG_TAU)
+    with pytest.raises(TypeError, match=r"^tau must be .* is not taken"):
+        synaptic.PairSource(tau=counted)
+    assert counted.reads == 0
 
 
 @pytest.mark.parametrize(
@@ -1482,23 +1509,37 @@ def test_kinetics_shared_with_the_source_are_read_as_with_a_ceiling():
 def test_no_ceiling_reads_the_kinetics_as_often_as_a_ceiling_does(kw):
     seen = []
     for ceiling in (2000.0, math.inf):
-        tau = Counted(synaptic.EPSG_TAU)
+        tau = list(synaptic.EPSG_TAU)
         value = coincidence.coincident_threshold(
             models.Two(), epsg_tau=tau, ceiling=ceiling, **kw
         )
-        seen.append((value, tau.reads))
+        seen.append(value)
+        # readings cannot be counted any more (#431): a tuple of the
+        # caller's own class is refused, with and without a ceiling
+        counted = Counted(synaptic.EPSG_TAU)
+        with pytest.raises(TypeError, match=r"^epsg_tau must be .* not taken"):
+            coincidence.coincident_threshold(
+                models.Two(), epsg_tau=counted, ceiling=ceiling, **kw
+            )
+        assert counted.reads == 0
     assert seen[0] == seen[1]
-    assert seen[0][1] >= 1
 
 
 def test_a_pair_with_no_ceiling_still_holds_its_kinetics():
-    # the pair's runs do use epsg_tau: an iterator serves the search and
-    # what follows its failure
+    # the pair's runs do use epsg_tau: a list serves the search and what
+    # follows its failure (an iterator is refused by name since #431)
     with pytest.warns(msoaxon.SearchLimitWarning):
         got = coincidence.coincident_threshold(
+            models.Two(model_type="active-H", node=9),
+            0.0,
+            epsg_tau=list(synaptic.EPSG_TAU),
+            ceiling=math.inf,
+        )
+    assert got == math.inf
+    with pytest.raises(TypeError, match=r"^epsg_tau must be .* is not taken"):
+        coincidence.coincident_threshold(
             models.Two(model_type="active-H", node=9),
             0.0,
             epsg_tau=iter(synaptic.EPSG_TAU),
             ceiling=math.inf,
         )
-    assert got == math.inf
