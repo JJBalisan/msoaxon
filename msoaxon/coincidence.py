@@ -1265,7 +1265,37 @@ def _event_trial(args: tuple[Any, ...]) -> bool:
     )
 
 
+def _swapped(
+    site: tuple[str, int, int | None],
+) -> tuple[str, int, int | None] | None:
+    """A pair's site with its two compartments exchanged, or None (#443).
+
+    None where both EPSGs enter one compartment: their order is then all
+    the same.
+    """
+    stim, input_node, input_node2 = site
+    if input_node2 is None or input_node2 == input_node:
+        return None
+    return stim, input_node2, input_node
+
+
 def _trial(args: tuple[Any, ...]) -> bool:
+    """One (amp, t1, t2) trial: t1 is input_node's onset, t2 input_node2's.
+
+    A run has its earlier EPSG at the first site. So where the second
+    site's EPSG comes first (a negative delay, or jitter), the sites are
+    exchanged for that trial, and each EPSG stays at its own (#443).
+    """
+    model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
+    if t2 < t1:
+        site = _swapped(site) or site
+    return _ordered_trial(
+        (model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor)
+    )
+
+
+def _ordered_trial(args: tuple[Any, ...]) -> bool:
+    """_trial with the earlier EPSG at the site's first compartment."""
     model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
     first, second = min(t1, t2), max(t1, t2)
     return _spikes(
@@ -1283,13 +1313,40 @@ def _trial(args: tuple[Any, ...]) -> bool:
 
 
 def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """_trial over (amp, t1, t2) trials, in one Rust call."""
+    """_trial over (amp, t1, t2) trials, in one Rust call, or two.
+
+    With two sites, the trials whose second site's EPSG comes first are
+    run apart, with the sites exchanged (see _trial): a second Rust call.
+    """
     model, trials, *run = args
+    swapped = _swapped(run[3])
+    if swapped is None:
+        return _ordered_trials(model, trials, run)
+    hits = [False] * len(trials)
+    for second_first, sites in ((False, run[3]), (True, swapped)):
+        chosen = [
+            i
+            for i, (_, t1, t2) in enumerate(trials)
+            if (t2 < t1) is second_first
+        ]
+        if chosen:
+            done = _ordered_trials(
+                model, [trials[i] for i in chosen], [*run[:3], sites, *run[4:]]
+            )
+            for i, hit in zip(chosen, done, strict=True):
+                hits[i] = hit
+    return hits
+
+
+def _ordered_trials(
+    model: str, trials: list[tuple[float, float, float]], run: Sequence[Any]
+) -> list[bool]:
+    """_ordered_trial over (amp, t1, t2) trials, in one Rust call."""
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a _run stand-in
-        return [_trial((model, *trial, *run)) for trial in trials]
+        return [_ordered_trial((model, *trial, *run)) for trial in trials]
     done = search.pair_trials(run[2], trials, _dispatch.STOP_WHEN_SETTLED)
     return [spiked for spiked, _ in done]
 
@@ -2537,8 +2594,11 @@ def spike_probability(
 
     This checks threshold_curve_width's shortcut. Noise per trial: the pair's
     amplitude scaled by N(1, amp_cv), and each EPSG's onset jittered by
-    N(0, jitter) ms independently. For EPSGbilateral the earlier EPSG is
-    always at input_node.
+    N(0, jitter) ms independently. With input_node2 each EPSG stays at
+    its own site: the one at input_node2 comes `delay` after the one at
+    input_node, so before it for a negative delay, and also where the
+    jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
+    was always at input_node, so the sign of a delay was lost).
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:
