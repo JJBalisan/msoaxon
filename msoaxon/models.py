@@ -438,19 +438,29 @@ def _constant_name(value: object) -> str | None:
 
 
 def _scalar(value: object) -> str | None:
-    """Returns a plain Python spelling of None, a bool, str or number."""
-    if isinstance(value, str):
+    """Returns a plain Python spelling of None, a bool, str or number.
+
+    Of Python's own types and NumPy's only, by the type itself: a class of
+    the caller's has methods of its own (__str__, __int__, __float__),
+    which must not decide what a message shows (#460).
+    """
+    kind = type(value)
+    if kind in (str, np.str_):
         return repr(str(value))  # not np.str_('x')
-    if value is None or isinstance(value, bool):
+    if value is None or kind is bool:
         return repr(value)
-    if isinstance(value, np.bool_):
+    if kind is np.bool_:
         return repr(bool(value))
-    if isinstance(value, int | np.integer):
+    if kind is int or (
+        issubclass(kind, np.integer)
+        and not issubclass(kind, np.timedelta64)
+        and kind.__module__ == np.__name__
+    ):
         return repr(int(value))
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if isinstance(value, float):
+    if kind in (float, np.float64):
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None
@@ -465,9 +475,13 @@ def _code(value: object) -> str:
     morphology>" or "<a ...>": that is not code, and the message that holds
     it says so (_dispatch.named).
     """
-    text = _scalar(value) or _constant_name(value)
-    if text is None:
-        text = _container(value)
+    try:
+        text = _scalar(value) or _constant_name(value)
+        if text is None:
+            text = _container(value)
+    except Exception:  # noqa: BLE001  (a message's text must not fail)
+        # an int too long for Python to print (#460): no short form either
+        text = None
     if text is None:
         shown = (
             "your morphology"
@@ -480,19 +494,19 @@ def _code(value: object) -> str:
 
 def _container(value: object) -> str | None:
     """Returns the code of a tuple, list, dict or constants tuple, or None."""
-    if isinstance(value, tuple) and hasattr(value, "_fields"):
+    if isinstance(value, tuple) and hasattr(type(value), "_fields"):
         if type(value).__module__ != constants.__name__:
             return None
         args = ", ".join(
             f"{k}={_code(v)}" for k, v in zip(value._fields, value, strict=True)
         )
         return f"constants.{type(value).__name__}({args})"
-    if isinstance(value, tuple | list):
+    if type(value) in (tuple, list):  # not a class of the caller's
         inner = ", ".join(_code(v) for v in value)
-        if isinstance(value, list):
+        if type(value) is list:
             return f"[{inner}]"
         return f"({inner},)" if len(value) == 1 else f"({inner})"
-    if isinstance(value, dict):
+    if type(value) is dict:
         inner = ", ".join(f"{_code(k)}: {_code(v)}" for k, v in value.items())
         return f"{{{inner}}}"
     return None
