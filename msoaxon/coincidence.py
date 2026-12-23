@@ -2728,7 +2728,8 @@ def spike_probability(
     a delay of a narrower type (float32, float16) is now read as that
     same number in double precision; 2.0.0rc1 added it to the onset in
     the narrow type, which rounded the onset: a float16 delay of 0.2 ms
-    at mirror-image sites has its threshold about 0.06 nS higher now.
+    at the mirror-image sites 46 and 51 of multi.with_dendrites() has
+    its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).
 
     The first onset is 5 ms before jitter, and the second is 5 ms plus the
     delay. At delay 0 the two coincide before jitter, and jitter can make
