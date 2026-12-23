@@ -753,7 +753,9 @@ def check_seed(name: str, value: Any, where: str = "") -> None:
     refuse_bool(name, value, where)
     held = scalar(value)
     if isinstance(held, int | np.integer) and held < 0:
-        raise ValueError(f"{name} must be >= 0, got {value!r}")
+        raise fault(
+            ValueError, f"{name} must be >= 0, got {value!r}", name, where
+        )
 
 
 def finite(_where: str = "", /, **values: Any) -> None:

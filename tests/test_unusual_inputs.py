@@ -2621,3 +2621,9 @@ def test_the_default_calls_of_the_changed_functions_run():
     assert pre.th0 == pytest.approx(window.th0, rel=1e-3)
     assert len(pre.thresholds) == 3
     assert somatic.step_fires(cell, 3000.0) in (True, False)
+
+
+def test_a_negative_seed_names_batch():
+    with pytest.raises(ValueError, match=r"seed must be >= 0, got -1") as info:
+        msoaxon.batch(measure.passive_response, [Two()], seed=-1)
+    assert str(info.value).endswith("(seed of batch())")
