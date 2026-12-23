@@ -406,10 +406,20 @@ def _is_default(value: object, default: object) -> bool:
         return False
     try:
         if isinstance(default, tuple):  # time constants, as any sequence
-            return tuple(value) == default  # type: ignore[arg-type]
-        return bool(value == default)
+            given = tuple(value)  # type: ignore[arg-type]
+            return all(map(_plain, given)) and given == default
+        return _plain(value) and bool(value == default)
     except (TypeError, ValueError):
         return False
+
+
+def _plain(value: object) -> bool:
+    """Whether a number computes as Python's own of the same value.
+
+    np.float16(0.1) == 0.1 is True to NumPy, which compares in the
+    narrower type, and a run with it is still another run.
+    """
+    return not isinstance(value, np.floating) or isinstance(value, np.float64)
 
 
 def _fires_alone(
@@ -434,7 +444,7 @@ def _fires_alone(
     text = _dispatch.named(function, cell, error, **settings)
     if isinstance(criterion, Relative):
         head = f"{function}({_dispatch.describe(cell, **settings)}"
-        shown = f"coincidence.Relative({criterion.fraction!r})"
+        shown = f"coincidence.Relative({models._code(criterion.fraction)})"
         text = f"{head}, criterion={shown}{text[len(head) :]}"
     return _bisect.FiresWithoutInputError(text)
 

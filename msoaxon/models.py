@@ -432,7 +432,10 @@ def _scalar(value: object) -> str | None:
         return repr(bool(value))
     if isinstance(value, int | np.integer):
         return repr(int(value))
-    if isinstance(value, float | np.floating):
+    # not a float16 or float32: it computes in its own type, and 0.1 as one
+    # is another number, so it is no plain Python one (review of #453);
+    # np.float64 is a float
+    if isinstance(value, float):
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None
