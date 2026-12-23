@@ -251,7 +251,7 @@ new files can use `meta.get("mode")`.
 | `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
 | `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
 | `multi.mso_axon(..., mem=m)` with a membrane built by `multi.membrane` | the same, and `msoaxon.run(Multi(v0), ..., mem=m)`: of the functions that take a cell, `msoaxon.run` alone still takes `mem=`, for a `Multi`. `NotAtRestWarning` goes by that membrane |
-| a `"sine"`, `"ramp"` or `"ramp2"` in the 45-compartment model at an `input_node` other than 1, as `_dispatch.run_model("multi", "sine", ..., input_node=3)` | the same result, and, when that compartment's area differs from the soma's, a `msoaxon.StimulusWarning` that says what enters: the amplitude times that compartment's area over the soma's (1/422 at compartment 3 of the default morphology, 1/4220 at a node of Ranvier), with the number to multiply by. For `"Synaptic"` and `"SynapticPair"`, `amp` is required but ignored, and the same factor applies to the conductance set by `SynParams.gE`. A `"step"` enters the soma whatever `input_node` is, and always warns there. EPSGs, `Events` and the two-compartment model do not warn about the site |
+| a `"sine"`, `"ramp"` or `"ramp2"` in the 45-compartment model at an `input_node` other than 1, as `_dispatch.run_model("multi", "sine", ..., input_node=3)` | the same result, and, when that compartment's area differs from the soma's, a `msoaxon.StimulusWarning` that says what enters: the amplitude times that compartment's area over the soma's (1/422 at compartment 3 of the default morphology, 1/4220 at a node of Ranvier), with the number to multiply by. For `"Synaptic"` and `"SynapticPair"`, `amp` is required but ignored, and the same factor applies to the conductance set by `SynParams.gE`. A `"step"` enters the soma whatever `input_node` is, and warns whenever `input_node` is other than 1. EPSGs, `Events` and the two-compartment model do not warn about the site |
 | `two.get_params(v0, 1, ...)`, node 0 or −1: the coupling of node 45, 44 or 43, with the soma's area for node 1; `two.get_params(v0, 3, 1, "active-ful")`: no channels at all | a `ValueError`, as `two_cpt` gives: `node` must be 2..45, `input_node` 1..45 and `model_type` one of the model types. Valid calls give the same parameters, to the bit |
 
 ## Events and input sites
@@ -429,8 +429,8 @@ number:
 
 - The `lowest_threshold` rows: with a `span` above the default 0.5 ms the
   search of a plain pair could miss the dip near delay 0 and end on a side dip
-  or on the flat part of the curve. It now checks a grid of delays at most
-  0.05 ms apart, and keeps the threshold at delay 0 if that is lower. For
+  or on the flat part of the curve. Where the threshold at delay 0 is finite,
+  it now checks a grid of delays at most 0.05 ms apart, and keeps the threshold at delay 0 if that is lower. For
   `Two()` and `Multi()` the default call gives the same result as before this
   correction, to the bit, with 21 more runs. Other cells can give a lower
   threshold even at the default span: `Multi(node=2)` gives 53.18964 nS,

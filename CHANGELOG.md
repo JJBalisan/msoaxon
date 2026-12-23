@@ -457,8 +457,9 @@ tables; the nightly check accepts either set as a whole (#318).
   side dip of the threshold curve, or a point on its flat part, and not the
   minimum: `lowest_threshold(Two(), span=3.0)` gave 84.1 nS at 2.35 ms, where
   the threshold at delay 0 is 47.76 nS. Even `span=2.1` gave 95.5 nS, on the
-  flat part. The plain pair is now checked on a grid of delays, as a source
-  with inhibition or a pre-pulse already was; the grid is never coarser than
+  flat part. Where the threshold at delay 0 is finite, the plain pair is now
+  checked on a grid of delays, as a source with inhibition or a pre-pulse
+  already was; the grid is never coarser than
   0.05 ms (it was 21 delays whatever the span); and the result is never above
   the threshold at delay 0. A dip narrower than the grid's spacing can still
   be missed. For `Two()` and `Multi()` the default `span=0.5` gives the same
@@ -466,10 +467,11 @@ tables; the nightly check accepts either set as a whole (#318).
   of 0.61 s on the computer used). Other cells can give a lower threshold even at the default
   span: `Multi(node=2)` gives 53.18964 nS at delay 0, where it gave
   53.18978 nS at 0.00004 ms. A wider span can do so for the default cells
-  too (`Multi()` with `span=1.0`: 48.007833 nS, was 48.007851). The same
-  search gives `coincidence_window` and `coincidence_window_edges` their
-  reference threshold when they are given `events`, `dt_inh` or `inh`, so
-  with a `PairSource` without inhibition or a pre-pulse they change with it:
+  too (`Multi()` with `span=1.0`: 48.007833 nS, was 48.007851). `coincidence_window`
+  takes its reference threshold from this search when it is given `events`,
+  `dt_inh` or `inh`, and `coincidence_window_edges` when it is given `events`
+  and no `reference`, so with a `PairSource` without inhibition or a
+  pre-pulse they change with it:
   `coincidence_window(Multi(node=2), 0.03, events=synaptic.PairSource())` is
   0.191271 ms, was 0.191279 ms. `coincidence_window` without any of the three
   does not use this search. A source with inhibition or a
