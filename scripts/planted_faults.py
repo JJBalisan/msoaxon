@@ -78,6 +78,8 @@ SWITCH_VARIABLE = "MSOAXON_MUTANT"
 # the script's own folder in a copy: the mark, the saved files, the log
 OWN = ".planted_faults"
 MARK = "copy"
+# a file on its way to its place: written whole here, then moved there
+TEMP = ".planted-new"
 # what a run must not take from the caller: a mode or options of theirs, or
 # another checkout's package
 DROPPED = ("MSOAXON_MODE", "PYTEST_ADDOPTS", "PYTHONPATH", SWITCH_VARIABLE)
@@ -117,14 +119,33 @@ def _encode(text: str, like: bytes) -> bytes:
     return text.encode("utf-8")
 
 
-def _replace(path: pathlib.Path, raw: bytes) -> None:
-    """Gives path the content raw in one step: whole, or not at all."""
-    new = path.with_name(path.name + ".planted-new")
+def _within(root: pathlib.Path, path: pathlib.Path) -> pathlib.Path:
+    """Returns path if it lies inside root and no link leads to it.
+
+    Raises:
+        PlantError: The path leaves root (.., a link, a junction) or is a
+            link itself. It need not exist.
+    """
+    real = path.resolve()
+    if root not in real.parents or real != path.absolute() or path.is_symlink():
+        raise PlantError(f"{path} is not a path of its own inside {root}")
+    return path
+
+
+def _replace(root: pathlib.Path, path: pathlib.Path, raw: bytes) -> None:
+    """Gives path the content raw in one step: whole, or not at all.
+
+    The content is written beside path first. That file is held to root
+    as path is, and a kill can leave it there: unfinished() finds it.
+    """
+    new = _within(root, path.with_name(path.name + TEMP))
+    if new.exists() and not new.is_file():
+        raise PlantError(f"{new} is in the way and is no file")
     with open(new, "wb") as f:
         f.write(raw)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(new, path)
+    os.replace(new, _within(root, path))
 
 
 def problems(root: pathlib.Path = REPO) -> list[str]:
@@ -210,31 +231,55 @@ def target(root: pathlib.Path, file: str) -> pathlib.Path:
             link itself, or is no file.
     """
     path = root / file
-    real = path.resolve()
-    if (
-        root not in real.parents
-        or real != path.absolute()
-        or path.is_symlink()
-        or not path.is_file()
-    ):
+    try:
+        _within(root, path)
+    except PlantError:
+        path = None
+    if path is None or not path.is_file():
         raise PlantError(f"{file} is not a file of its own inside {root}")
     return path
 
 
 def leftover(root: pathlib.Path) -> list[pathlib.Path]:
-    """Returns the files saved in root by a run that did not put them back."""
+    """Returns the files saved whole by a run that did not put them back."""
     saved = root / OWN / "backup"
-    return sorted(p for p in saved.rglob("*") if p.is_file())
+    return sorted(
+        p for p in saved.rglob("*") if p.is_file() and p.suffix != TEMP
+    )
+
+
+def unfinished(root: pathlib.Path) -> list[pathlib.Path]:
+    """Returns the files a kill left half-way: written, but not moved.
+
+    They are beside a saved file, or beside a file that the table names.
+    None of them is a saved file, and none is needed: the file each was
+    meant for is still whole.
+    """
+    saved = root / OWN / "backup"
+    found = {p for p in saved.rglob("*" + TEMP) if p.is_file()}
+    data = table()
+    edits = [e for f in data["fault"].values() for e in f.get("edit", [])]
+    for e in [*edits, *data["switch"]]:
+        beside = root / (e["file"] + TEMP)
+        if beside.is_file():
+            found.add(beside)
+    return sorted(found)
 
 
 def restore(root: pathlib.Path) -> int:
-    """Puts every saved file back in its place; returns how many."""
+    """Puts every saved file back in its place; returns how many.
+
+    Also takes away what a kill left half-way (unfinished()).
+    """
     saved = root / OWN / "backup"
     files = leftover(root)
     for backup in files:
+        _within(root, backup)
         path = target(root, backup.relative_to(saved).as_posix())
-        _replace(path, backup.read_bytes())
+        _replace(root, path, backup.read_bytes())
         backup.unlink()
+    for half in unfinished(root):
+        _within(root, half).unlink()
     return len(files)
 
 
@@ -247,18 +292,18 @@ def plant(root: pathlib.Path, edits: list[dict[str, str]], fid: str) -> None:
     """
     for e in edits:
         path = target(root, e["file"])
-        backup = root / OWN / "backup" / e["file"]
+        backup = _within(root, root / OWN / "backup" / e["file"])
         raw = path.read_bytes()
         if not backup.exists():
             backup.parent.mkdir(parents=True, exist_ok=True)
-            _replace(backup, raw)
+            _replace(root, backup, raw)
         text = _read(path)
         if text.count(e["old"]) != 1:
             raise PlantError(
                 f"{fid}: {e['file']}: {text.count(e['old'])} times, "
                 f"not 1: {e['old']!r}"
             )
-        _replace(path, _encode(text.replace(e["old"], e["new"]), raw))
+        _replace(root, path, _encode(text.replace(e["old"], e["new"]), raw))
 
 
 def write_switches(root: pathlib.Path) -> int:
@@ -289,7 +334,7 @@ def write_switches(root: pathlib.Path) -> int:
     # every text is ready before the first file changes, and each file
     # changes in one step
     for path, text in texts.items():
-        _replace(path, _encode(text, path.read_bytes()))
+        _replace(root, path, _encode(text, path.read_bytes()))
     return len(switches)
 
 
@@ -337,7 +382,9 @@ def check_setting(python: str, root: pathlib.Path, switches: set[int]) -> None:
     where = pathlib.Path(
         _probe(python, root, "import msoaxon; print(msoaxon.__file__)")
     ).resolve()
-    if root not in where.parents:
+    # exactly the copy's own file: an installed copy of the package inside
+    # the copy's folder (a .venv there) would not have the planted faults
+    if where != (root / "msoaxon" / "__init__.py").resolve():
         raise PlantError(
             f"{python} imports msoaxon from {where}, not {root}: install "
             f"the copy in it (`uv pip install --no-deps -e {root}`)"
@@ -420,7 +467,7 @@ def run_one(fid: str, fault: dict[str, Any], a: argparse.Namespace) -> str:
         (a run ended in another way, or the crate did not compile).
     """
     root: pathlib.Path = a.dir
-    if leftover(root):
+    if leftover(root) or unfinished(root):
         raise PlantError(
             f"{root} has files of a run that did not end: "
             f"`planted_faults.py restore {root}` first"

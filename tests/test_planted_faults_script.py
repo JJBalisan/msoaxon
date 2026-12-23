@@ -175,16 +175,45 @@ def test_a_fault_that_does_not_fit_is_not_counted(pf, small, capsys):
     assert "no such fault: P09" in capsys.readouterr().err
 
 
-def test_another_checkout_s_package_is_refused(pf, small, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    "where",
+    [
+        # another checkout's package
+        "../other/msoaxon/__init__.py",
+        # 484: a copy of the package installed inside the copy's folder:
+        # child scripts would import it, without the planted faults
+        ".venv/Lib/site-packages/msoaxon/__init__.py",
+        "msoaxon/sub/__init__.py",
+    ],
+)
+def test_only_the_copy_s_own_package_will_do(
+    pf, small, monkeypatch, capsys, where
+):
     # without the copy's own msoaxon no test could see a fault, and every
-    # fault would count as one that survived. The copy's top as the
-    # working folder is not enough: this interpreter has this checkout's
-    monkeypatch.undo()
-    monkeypatch.setattr(pf, "table", lambda: TABLE)
-    assert pf.main(["run", str(small), "--python", sys.executable]) == 2
-    err = capsys.readouterr().err
-    assert "imports msoaxon from" in err and f"not {small}" in err
-    assert "install the copy in it" in err
+    # fault would count as one that survived
+    path = small / where
+    path.parent.mkdir(parents=True)
+    path.write_text("")
+    monkeypatch.setattr(pf, "_probe", lambda *_: str(path))
+    assert pf.main(["run", str(small)]) == 2
+    got = capsys.readouterr()
+    assert got.out == ""
+    assert f"imports msoaxon from {path.resolve()}, not {small}" in got.err
+    assert "install the copy in it" in got.err
+
+
+def test_the_interpreter_is_asked_as_a_test_s_child_would_be(
+    pf, small, monkeypatch
+):
+    monkeypatch.undo()  # the real _probe
+    # from a folder that is not the copy's top, and without PYTHONPATH
+    monkeypatch.setenv("PYTHONPATH", str(small))
+    code = "import os; print(os.getcwd()); print(os.environ.get('PYTHONPATH'))"
+    cwd, path = pf._probe(sys.executable, small, code).splitlines()
+    assert pathlib.Path(cwd).resolve() == (small / pf.OWN).resolve()
+    assert path == "None"
+    with pytest.raises(pf.PlantError, match="cannot run 'import no_such"):
+        pf._probe(sys.executable, small, "import no_such_module_here")
 
 
 def test_a_rust_fault_needs_its_switch_in_the_copy(
@@ -321,3 +350,76 @@ def test_without_rust_only_the_python_half_is_planted(
         ["B14", "caught"],
     ]
     assert out[3] == "1 of 1 caught"
+
+
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_kill_between_writing_a_file_and_moving_it(
+    pf, small, monkeypatch, capsys, at
+):
+    # 484: a kill before the saved file was in place left `x.py.planted-new`
+    # in the folder of saved files; restore took it for a saved file, found
+    # no source for it and failed, and no run could start again
+    path = small / "msoaxon" / "x.py"
+    before = path.read_bytes()
+    moves = []
+
+    def killed(src, dst):
+        moves.append(dst)
+        if len(moves) == at:
+            raise KeyboardInterrupt
+        return os_replace(src, dst)
+
+    os_replace = pf.os.replace
+    monkeypatch.setattr(pf.os, "replace", killed)
+    with pytest.raises(KeyboardInterrupt):
+        pf.plant(small, TABLE["fault"]["P01"]["edit"], "P01")
+    monkeypatch.setattr(pf.os, "replace", os_replace)
+    assert path.read_bytes() == before  # the source was not reached
+    backup = small / pf.OWN / "backup" / "msoaxon"
+    if at == 1:  # the saved file was written, not moved
+        assert pf.leftover(small) == []
+        assert pf.unfinished(small) == [backup / "x.py.planted-new"]
+    else:  # saved; the planted source was written, not moved
+        assert pf.leftover(small) == [backup / "x.py"]
+        assert pf.unfinished(small) == [path.with_name("x.py.planted-new")]
+    assert pf.main(["run", str(small), "P02"]) == 2
+    assert "files of a run that did not end" in capsys.readouterr().err
+    assert pf.main(["restore", str(small)]) == 0
+    assert capsys.readouterr().out.startswith(f"{at - 1} files put back")
+    assert path.read_bytes() == before
+    assert pf.leftover(small) == pf.unfinished(small) == []
+    assert not list(small.rglob("*.planted-new"))
+    assert pf.main(["run", str(small), "P01", "--first"]) == 0
+
+
+def test_the_saved_and_half_way_files_are_held_to_the_copy_too(pf, small):
+    outside = small.parent / "elsewhere"
+    outside.mkdir()
+    edits = TABLE["fault"]["P01"]["edit"]
+    before = (small / "msoaxon" / "x.py").read_bytes()
+    try:
+        (small / pf.OWN / "backup").symlink_to(outside, True)
+    except OSError:
+        pytest.skip("no right to make a link here")
+    with pytest.raises(pf.PlantError, match="not a path of its own inside"):
+        pf.plant(small, edits, "P01")
+    assert list(outside.iterdir()) == []
+    assert (small / "msoaxon" / "x.py").read_bytes() == before
+
+
+def test_a_path_out_of_the_copy_is_no_place_for_any_file(pf, small):
+    for path in (
+        small / ".." / "x.py",
+        small / pf.OWN / "backup" / ".." / ".." / ".." / "x.py",
+        small.parent / "x.py.planted-new",
+    ):
+        with pytest.raises(pf.PlantError, match="not a path of its own"):
+            pf._within(small, path)
+        with pytest.raises(pf.PlantError, match="not a path of its own"):
+            pf._replace(small, path, b"no")
+    assert not (small.parent / "x.py").exists()
+    assert not list(small.parent.glob("*.planted-new"))
+    # a folder where the half-way file would go
+    (small / "msoaxon" / "x.py.planted-new").mkdir()
+    with pytest.raises(pf.PlantError, match="is in the way"):
+        pf._replace(small, small / "msoaxon" / "x.py", b"no")
