@@ -19,8 +19,13 @@ from msoaxon import _checks
 _NCOLS = {"two": 2, "Two": 2, "multi": 45, "Mult": 45}
 
 
-def _floats(name: str, values: Any, ndim: int) -> np.ndarray:
+def _floats(
+    name: str, values: Any, ndim: int, bools: bool = False
+) -> np.ndarray:
     """Returns values as an array of ndim dimensions, all finite.
+
+    They are read once, and True or False among them is refused, unless
+    `bools` says that they are markers, which may be bools.
 
     Whole numbers become float64, so that a difference of two cannot wrap
     round (uint8 10 - 2 is 8, and 2 - 10 is 248); floats keep their type.
@@ -29,6 +34,8 @@ def _floats(name: str, values: Any, ndim: int) -> np.ndarray:
         ValueError: If values are not numbers, have another number of
             dimensions or are not all finite.
     """
+    if not bools:
+        values = _checks.held(name, values)
     try:
         array = np.asarray(values)
         if not np.issubdtype(array.dtype, np.floating):
@@ -39,7 +46,8 @@ def _floats(name: str, values: Any, ndim: int) -> np.ndarray:
         raise ValueError(
             f"{name} must be {ndim}-dimensional, got shape {array.shape}"
         )
-    _checks.check_all_finite(name, array)
+    for value in array[~np.isfinite(array)].flat:  # as check_all_finite
+        raise ValueError(f"{name} must be finite, got {float(value)!r}")
     return array
 
 
@@ -104,7 +112,7 @@ def count_rising_edges(col: np.ndarray | Sequence[float]) -> int:
         ValueError: If col is not one column of finite numbers (a 2-D
             array would be summed over its columns).
     """
-    col = _floats("col", col, 1)
+    col = _floats("col", col, 1, bools=True)
     return int(np.sum((col[1:] > 0) & (col[:-1] <= 0)))
 
 
@@ -177,6 +185,7 @@ def matlab_round(x: float, digits: int = 0) -> float:
     Returns:
         The rounded value.
     """
+    _checks.finite(x=x, digits=digits)
     scale = 10.0**digits
     n = math.copysign(math.floor(abs(x) * scale + 0.5), x)
     if digits > 0:

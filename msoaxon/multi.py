@@ -802,6 +802,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     """
     numbers = _checks.numeric_arguments(build)
     where, _, numeric = numbers[:3]
+    pairs = numbers.pairs
     plain = _checks.PLAIN
     _checks.FORWARDED.update(numbers.takes)
 
@@ -814,12 +815,25 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             if kind in plain:
                 continue
             if k in numeric:
-                _checks.refuse_bool(k, v, where)
+                # read once (held): a sequence class is a list from here
+                read = _checks.paired if k in pairs else _checks.held
+                kw[k] = read(k, v, where)
+                if kw[k] is not v and type(kw[k]) is np.ndarray:
+                    # a memoryview's numbers: a cell keeps them as Python's
+                    kw[k] = tuple(kw[k].tolist())
             if kind not in _as_they_are:
-                kw[k] = _plain(v)
+                # an iterator is read once, here, and the tuple of it is
+                # what is checked and what the builder gets
+                was = kw[k]
+                kw[k] = _plain(was)
+                if k in numeric and kw[k] is not was:
+                    _checks.refuse_bool(k, kw[k], where)
         if args:
+            args = _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)  # type: ignore[assignment]
+            args = tuple(
+                a if type(a) in _as_they_are else _plain(a) for a in args
+            )
             _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
-        args = (a if type(a) in _as_they_are else _plain(a) for a in args)
         try:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1337,7 +1351,7 @@ def _densities(
         g_m[ais] = m_density[1]
         g_m[labels == "node"] = m_density[2]
         g_m = g_m * conductance
-    cap, leak = map(float, ais_scales)
+    cap, leak = map(float, _checks.listed("ais_scales", ais_scales))
     return _Densities(
         cap=np.where(ais, morph.cap * cap, morph.cap),
         g_na=morph.g_na * conductance,
@@ -2091,7 +2105,8 @@ def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
         v0: The run's v0 [mV].
         mem: The run's membrane; None is membrane(v0).
     """
-    _checks.refuse_bool("v0", v0, "starts_at_rest")
+    if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
+        _checks.finite("starts_at_rest", v0=v0)
     if mem is not None and mem.y0_gates is not None:
         return mem.v_rest is not None or float(v0) == float(mem.v0)
     built = float(v0) if mem is None else float(mem.v0)
@@ -2145,7 +2160,8 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
         The state vector, mem.blocks * morph.n long, in the module
         docstring's layout.
     """
-    _checks.refuse_bool("v0", v0, "initial_state")
+    if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
+        _checks.finite("initial_state", v0=v0)
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0

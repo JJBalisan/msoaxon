@@ -131,7 +131,11 @@ def check_v0(v0: float, where: str = "") -> None:
     except (ValueError, TypeError) as error:
         text = getattr(error, "msoaxon_fault", (str(error),))[0]
         raise _checks.fault(type(error), text, "v0", where) from None
-    if not low <= v0 <= high:
+    try:
+        number = float(v0)  # a number of the caller's own may not compare
+    except OverflowError:  # an int past any float
+        number = math.inf if v0 > 0 else -math.inf
+    if not low <= number <= high:
         raise _checks.fault(
             ValueError,
             f"v0 must be from {low:g} to {high:g} mV, got {v0!r}",
@@ -260,8 +264,8 @@ def check_stimulus(
     """
     check_v0(v0, where)
     if stop_on_spike is not None:
-        _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
-        if stop_on_spike < 0:
+        _checks.check_number(stop_on_spike=stop_on_spike)
+        if stop_on_spike < 0:  # -inf too: before the check below
             raise _checks.fault(
                 ValueError,
                 f"stop_on_spike must be >= 0, got {stop_on_spike!r}: it is "
@@ -270,6 +274,7 @@ def check_stimulus(
                 "stop_on_spike",
                 where,
             )
+        _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)
@@ -280,14 +285,19 @@ def check_stimulus(
     if isinstance(syn, synaptic.SynParams):
         syn.refuse_bools()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
-        synaptic.check_epsg_tau(syn.epsg_tau)  # it may have been set since
+        # it may have been set since
+        synaptic.check_epsg_tau(syn.epsg_tau, "SynParams")
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
         fields = ("t_end", "freq", "gE", "VsynE")
         if stim_type == "SynapticPair":
             fields += ("diff",)
-    else:
-        _checks.check_finite(I=I)
+    elif not (type(I) is float and math.isfinite(I)):
+        try:
+            _checks.check_finite(I=I)
+        except ValueError as error:
+            # the caller of msoaxon.run gave it as amp (_dispatch.run)
+            raise _checks.fault(ValueError, str(error), "I", where) from None
     _checks.check_finite(
         **{f"syn.{name}": getattr(syn, name) for name in fields}
     )
@@ -304,7 +314,10 @@ def check_span(start: float, stop: float) -> None:
 def _one_number(**value: Any) -> None:
     """Raises ValueError unless the one value given is a single number."""
     ((name, held),) = value.items()
-    if np.ndim(held) != 0:  # an empty array has no truth value
+    if np.ndim(held) != 0 and not (
+        # one masked number ran as that number, and still does
+        isinstance(held, np.ma.MaskedArray) and held.size == 1
+    ):  # an empty array has no truth value
         raise ValueError(f"{name} must be one number, got {held!r}")
     _checks.check_number(**value)
 
@@ -621,7 +634,7 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
     """
     # math: NumPy's functions follow the caller's errstate at an underflow
     rise, decay = sorted(map(float, tau))  # the same either way round
-    if synaptic.epsg_near(rise, decay):  # the same, without the cancellation
+    if synaptic._near(rise, decay):  # the same, without the cancellation
         k = (decay - rise) / rise / decay
         return math.exp(-t / decay) * (
             1 - rise * math.expm1(-t * k) / (decay - rise)
@@ -1028,7 +1041,7 @@ def stimulus(
         g_syn=g_syn,
         VsynE=v_syn,
         diff=diff,
-        inv_peak=synaptic.epsg_inv_peak(tuple(syn.epsg_tau)),
+        inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau)),
         slope=slope,
         t_top=t_top,
         t_end_local=t_end_local,

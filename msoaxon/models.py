@@ -117,14 +117,17 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
-    for k, v in pairs:
+    kept = tuple((k, _kept(k, v)) for k, v in pairs)
+    # what the cell keeps, and so what its runs read: an iterator is a
+    # tuple by now, read once
+    for k, v in kept:
         if k in numeric:
             try:
                 _checks.refuse_bool(k, v, cell)
             except TypeError as error:
                 _checks.settle(error)
                 raise
-    return tuple((k, _kept(k, v)) for k, v in pairs)
+    return kept
 
 
 def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:

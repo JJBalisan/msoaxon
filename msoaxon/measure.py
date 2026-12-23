@@ -50,7 +50,8 @@ def soma_voltage(
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
             is before t0, t is empty or falls anywhere, x is not one
-            row per time, or the grid has a time before the run's first
+            row per time or its soma voltage (column 0) is not finite,
+            or the grid has a time before the run's first
             or after its last (a run that stopped on a spike ends there:
             np.interp would hold its last voltage as a plateau).
     """
@@ -59,14 +60,18 @@ def soma_voltage(
     # test gives t0=False (tests/test_wrong_input_numbers.py)
     if t0 is False:
         t0 = 0
-    _checks.refuse_bools(
+    t, x, v0, t0, t1, dt = _checks.refuse_bools(
         _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
     )
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     _bisect.check_positive("dt", dt)
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
-    _checks.check_run(t, x)
+    try:
+        t, x = _checks.check_run(t, x)
+    except (TypeError, ValueError) as error:
+        _checks.name_caller(error, _SOMA_VOLTAGE)
+        raise
     # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
     # up along the grid, or make one more step of it
     t0, t1, dt = (
@@ -84,7 +89,13 @@ def soma_voltage(
             f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
             f"has {t[0]!r} to {t[-1]!r} ms"
         )
-    return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
+    soma = x[:, 0]
+    if not np.isfinite(soma).all():  # np.interp hands a nan on
+        raise ValueError(
+            "x must be finite in column 0, the soma's voltage: no run gives "
+            "nan or inf"
+        )
+    return SomaGrid(g, np.interp(g, t, soma) - v0)
 
 
 # soma_voltage's numbers: it checks them itself, after its one exception
@@ -188,7 +199,7 @@ def passive_response(
             "amp",
             "passive_response",
         )
-    n_grid = _checks.count("n_grid", n_grid)
+    n_grid = _checks.whole("n_grid", n_grid, "passive_response")
     if n_grid < MIN_GRID:
         raise _checks.fault(
             ValueError,
@@ -258,8 +269,8 @@ def tuning_summary(
             [0, 1] (a negative weight puts the centroid outside x).
     """
     _checks.check_environment()
-    _checks.check_curve("x", x, "p", p)
-    _checks.check_all_finite("p", p)
+    x, p = _checks.check_curve("x", x, "p", p)
+    p = _checks.check_all_finite("p", p)
     if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
         raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
     x, p = np.asarray(x, float), np.asarray(p, float)
@@ -364,7 +375,7 @@ def train_resistance(
     )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
-    _checks.check_tau("probe_tau", probe_tau)
+    probe_tau = _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("rate", rate)
     n = _checks.count("n", n)
     if probe == 0:

@@ -243,7 +243,7 @@ def spike_sites(
     _checks.check_environment()
     morph = morph or multi.LUMPED
     n = morph.n
-    _checks.check_run(t, x, n)
+    t, x = _checks.check_run(t, x, n)
     _check_columns(x, morph)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
     _checks.check_not_negative(lead=lead)  # else a window may be backwards

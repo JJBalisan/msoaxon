@@ -657,7 +657,7 @@ def _calibrate_gna2(
     _checks.check_number(ceiling=ceiling)
     if not ceiling > target:
         raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
-    lo, hi = bracket
+    lo, hi = _checks.listed("bracket", bracket)  # once
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
@@ -779,7 +779,7 @@ def _threshold_curve(
     """coincident_threshold_curve's body, on a resolved cell."""
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
-    _checks.check_all_finite("delays", delays)
+    delays = _checks.check_all_finite("delays", delays)
     _check_site(
         stim,
         input_node2,
@@ -844,8 +844,10 @@ def _half_width(
     _checks.refuse_bool("margin", margin)
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
-    _checks.check_all_finite("delays", delays)
-    _checks.check_curve("delays", delays, "thresholds", thresholds)
+    delays = _checks.check_all_finite("delays", delays)
+    delays, thresholds = _checks.check_curve(
+        "delays", delays, "thresholds", thresholds
+    )
     delays, thresholds = (
         _checks.whole_array(delays),
         _checks.whole_array(thresholds),
@@ -1504,7 +1506,7 @@ def _probability_trials(
 ) -> np.ndarray:
     """spike_probability's body, on a resolved cell."""
     model, v0, node, model_kw = cell
-    _checks.check_all_finite("delays", delays)
+    delays = _checks.check_all_finite("delays", delays)
     _checks.check_finite(
         amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
     )
@@ -1704,6 +1706,8 @@ def _spike_height(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     # whole, or Python's floats, before they enter the key: a float32 has the
     # key of its double, and in float32 the runs give another height
+    # read once (listed): an iterator has one reading
+    epsg_tau = _checks.listed("epsg_tau", epsg_tau)
     v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
     node = _checks.whole("node", node)
     site |= {
@@ -1823,7 +1827,7 @@ def _bilateral_probability(
 ) -> np.ndarray:
     """bilateral_spike_probability's body, on a resolved cell."""
     model, v0, node, model_kw = cell
-    _checks.check_all_finite("delays", delays)
+    delays = _checks.check_all_finite("delays", delays)
     n_trials = _checks.count("n_trials", n_trials)
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
@@ -1918,7 +1922,7 @@ def _fibre_window_trials(
 ) -> tuple[np.ndarray, list[dict[str, float]]]:
     """fibre_window's body, on a resolved cell."""
     model, v0, node, model_kw = cell
-    _checks.check_increasing("delays", delays)
+    delays = _checks.check_increasing("delays", delays)
     prob = _bilateral_probability(
         cell,
         delays,
@@ -1945,7 +1949,7 @@ def _itd_sweep(
     model, v0, node, model_kw = cell
     if itds is None:
         itds = np.round(np.linspace(-0.5, 0.5, 11), 4)
-    _checks.check_increasing("itds", itds)
+    itds = _checks.check_increasing("itds", itds)
     prob = _bilateral_probability(
         cell,
         itds,
@@ -1974,7 +1978,7 @@ def _prepulse_thresholds(
     """prepulse_coincident_thresholds's body, on a resolved cell."""
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
-    _checks.check_all_finite("pre_dts", pre_dts)
+    pre_dts = _checks.check_all_finite("pre_dts", pre_dts)
     _checks.check_finite(g_pre=g_pre, delay=delay)
     if not g_pre >= 0:  # as fibre_events' g (#431)
         raise _checks.fault(

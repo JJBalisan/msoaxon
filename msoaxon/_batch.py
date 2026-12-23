@@ -94,7 +94,8 @@ def batch(
     if _checks.internal(getattr(quantity, "__module__", None) or ""):
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)
-    _checks.check_seed("seed", seed)
+    _checks.check_seed("seed", seed, "batch")
+    _checks.refuse_bool("workers", workers, "batch")
     sig = inspect.signature(quantity)
     seeded = "seed" in sig.parameters
     sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row

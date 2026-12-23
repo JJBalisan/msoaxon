@@ -1260,7 +1260,7 @@ def applied_current(  # noqa: PLR0911
             s.I
             * (0 - V1)
             * float(te >= 0)
-            * synaptic.epsg_unitary(te, s.epsg_tau, s.inv_peak)
+            * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
         )
     if stim_type == "EPSGpair":
         te = t - s.start
@@ -1269,10 +1269,9 @@ def applied_current(  # noqa: PLR0911
             s.I
             * (0 - V1)
             * (
-                float(te >= 0)
-                * synaptic.epsg_unitary(te, s.epsg_tau, s.inv_peak)
+                float(te >= 0) * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
                 + float(te >= td)
-                * synaptic.epsg_unitary(te - td, s.epsg_tau, s.inv_peak)
+                * synaptic._unitary(te - td, s.epsg_tau, s.inv_peak)
             )
         )
     raise ValueError(f"unknown stimType {stim_type!r}")

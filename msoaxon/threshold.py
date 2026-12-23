@@ -45,8 +45,10 @@ def sweep_setting(
 
     Raises:
         ValueError: If the threshold search doesn't support stim_type,
-            "Synaptic" and "SynapticPair" included.
+            "Synaptic" and "SynapticPair" included, or if i or
+            epsg_pair_dt is not finite.
     """
+    _checks.finite(i=i, epsg_pair_dt=epsg_pair_dt)
     syn = synaptic.SynParams(t_end=T_END)
     if stim_type == "step":
         return 15.0, syn, None

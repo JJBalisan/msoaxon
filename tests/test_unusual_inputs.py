@@ -8,6 +8,7 @@ calls run as before.
 """
 
 import collections
+import collections.abc
 import dataclasses
 import enum
 import inspect
@@ -28,6 +29,7 @@ from msoaxon import (
     _common,
     _solve,
     coincidence,
+    constants,
     initiation,
     measure,
     multi,
@@ -108,9 +110,10 @@ def test_soma_voltage_keeps_any_baseline():
 def test_a_run_refuses_a_stop_on_spike_below_0(cell, level, no_run):
     with pytest.raises(ValueError, match="stop_on_spike must be") as e:
         msoaxon.run(cell, *RUN, stop_on_spike=level)
-    if level == level and level != -float("inf"):
+    if level == level:  # -inf too: it is below 0, not only "not finite"
         assert "must be >= 0" in str(e.value)
         assert "rise above the soma" in str(e.value)
+        assert str(e.value).endswith(" (stop_on_spike of msoaxon.run())")
 
 
 @CELLS
@@ -156,6 +159,9 @@ def test_a_pre_pulse_of_0_or_more_is_taken(g_pre, no_run):
 # --- True and False are not numbers -------------------------------------------
 
 T = np.linspace(0.0, 1.0, 10)
+T2 = np.array([0.0, 1.0])
+X2 = np.zeros((2, 45))
+NAN, INF = float("nan"), float("inf")
 # what a required argument is given while another one is tried
 BASE = {
     "cell": Two(),
@@ -225,6 +231,8 @@ OWN = {
     "Fixed.__call__": {"self": synaptic.Fixed((Event(5.0),))},
     "PairSource.__call__": {"self": synaptic.PairSource()},
 }
+# keywords that these take through **kw: no pool, whose runs would be real
+EXTRA = {"fibre_window": {"workers": 1}, "itd_tuning": {"workers": 1}}
 # The modules whose public functions and classes take the inputs of a run
 # or read its result. constants (the gates' formulas) and plotting (the
 # figures' helpers) take what msoaxon made, and are not looked at.
@@ -290,6 +298,43 @@ def public_callables():
     ]
 
 
+# What says "a number" in an annotation, written here by hand. The cases
+# below are found with this list and not with msoaxon's own reading of the
+# annotations (_checks._is_number), so that a kind of input which that
+# reading misses is still tried: the two named tuples are settings of the
+# models that are made of numbers, and it used to miss them.
+NUMBER_TYPES = (float, int, np.ndarray)
+NUMBER_TUPLES = (constants.TwoGateH, constants.HTau)
+SEQUENCE_TYPES = (tuple, list, collections.abc.Sequence)
+
+
+def says_numbers(hint):
+    """Whether an annotation is of a number, or of a sequence of numbers."""
+    if hint in NUMBER_TYPES or hint in NUMBER_TUPLES:
+        return True
+    members = typing.get_args(hint)
+    origin = typing.get_origin(hint)
+    if origin in (types.UnionType, typing.Union):
+        return bool not in members and any(map(says_numbers, members))
+    return origin in SEQUENCE_TYPES and says_numbers(members[0])
+
+
+def test_the_named_tuples_of_numbers_are_the_ones_listed():
+    # a new named tuple of numbers in constants is a setting to try too
+    found = {
+        obj
+        for obj in vars(constants).values()
+        if inspect.isclass(obj)
+        and issubclass(obj, tuple)
+        and hasattr(obj, "_fields")
+        and all(
+            hint in NUMBER_TYPES or hint in NUMBER_TUPLES
+            for hint in typing.get_type_hints(obj).values()
+        )
+    }
+    assert found == set(NUMBER_TUPLES)
+
+
 def numeric_cases():
     """(function name, function, its other arguments, a number of its)."""
     cases = []
@@ -302,9 +347,10 @@ def numeric_cases():
             if p.default is p.empty
             and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)
         }
+        base.update(EXTRA.get(name, {}))
         for arg, p in parameters.items():
             hint = hints.get(arg, p.annotation)
-            if arg[0] != "_" and arg != "self" and _checks._is_number(hint):
+            if arg[0] != "_" and arg != "self" and says_numbers(hint):
                 cases.append(
                     pytest.param(fn, base, arg, hint, id=f"{name}-{arg}")
                 )
@@ -369,6 +415,9 @@ def test_the_numbers_of_the_public_functions_are_found():
         "starts_at_rest-v0",
         "initial_state-v0",
         "sweep_x-epsg_pair_dt",
+        "membrane-ih_two_gate",
+        "get_params-ih_two_gate",
+        "two_cpt-ih_two_gate",
     } <= ids
     # a flag is no number: these stay as they are
     assert (
@@ -388,6 +437,42 @@ def is_one_number(hint):
     union = typing.get_origin(hint) in (types.UnionType, typing.Union)
     members = set(typing.get_args(hint)) if union else {hint}
     return members <= {float, int, types.NoneType, np.random.Generator}
+
+
+class Items:
+    """A sequence class of the caller's: items and a length, no more."""
+
+    def __init__(self, items):
+        self.items = list(items)
+
+    def __getitem__(self, at):
+        return self.items[at]
+
+    def __len__(self):
+        return len(self.items)
+
+
+class Held:
+    """Something NumPy can make an array of, and that cannot be iterated."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def __array__(self, dtype=None, copy=None):
+        return np.asarray(self.values, dtype=dtype)
+
+    def __iter__(self):
+        raise TypeError("no iteration")
+
+
+class Once:
+    """Numbers that can be read once: every reading uses the same iterator."""
+
+    def __init__(self, items):
+        self.left = iter(items)
+
+    def __iter__(self):
+        return self.left
 
 
 class OwnList(list):
@@ -413,6 +498,23 @@ HOLDERS = {
     "deque": collections.deque,
     "array of objects": lambda items: np.array(list(items), dtype=object),
     "array of bools": lambda items: np.array([bool(i) for i in items]),
+    "sequence class": Items,
+    "memoryview": lambda items: memoryview(np.array([bool(i) for i in items])),
+    "array giver": lambda items: Held([bool(i) for i in items]),
+    "masked objects": lambda items: np.ma.array(
+        list(items), mask=[type(i) is bool for i in items], dtype=object
+    ),
+    "record array": lambda items: np.array(
+        [(bool(i),) for i in items], dtype=[("value", "?")]
+    ),
+}
+# What can be read only once. A function either refuses one (as NumPy
+# does, which takes an iterator for one object) or reads it once and
+# computes from what it read.
+ONE_READING = {
+    "iterator": iter,
+    "generator": lambda items: (item for item in items),
+    "one reading": Once,
 }
 
 
@@ -458,6 +560,83 @@ def test_a_bool_is_refused_in_whatever_holds_the_numbers(
         fn(**{**base, arg: HOLDERS[holder](items)})
 
 
+def outcome(call):
+    """What a call does: "run", "returned", or the error it raises."""
+    try:
+        call()
+    except RunReachedError:
+        return "run"
+    except Exception as error:  # noqa: BLE001  (any refusal is an outcome)
+        return error
+    return "returned"
+
+
+FUNCTIONS = [case for case in SEQUENCES if not inspect.isclass(case.values[0])]
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), FUNCTIONS)
+@pytest.mark.parametrize("holder", ONE_READING)
+def test_what_can_be_read_once_is_read_once_and_checked(
+    fn, base, arg, hint, holder, no_run
+):
+    # where the numbers are taken from an iterator, a bool among them is
+    # refused, and the numbers are used: reading them to check them, and
+    # then again to compute, would leave nothing the second time
+    items = list(like(fn, base, arg))
+    make = ONE_READING[holder]
+    if "workers" in inspect.signature(fn).parameters:
+        base = {**base, "workers": 1}  # no pool: its runs would be real
+    plain = outcome(lambda: fn(**{**base, arg: tuple(items)}))
+    read_once = outcome(lambda: fn(**{**base, arg: make(items)}))
+    if isinstance(read_once, Exception):
+        return  # refused, as before: nothing was computed from it
+    assert read_once == plain
+    for at in (0, -1):
+        flagged = list(items)
+        flagged[at] = True
+        given = make(flagged)
+        error = outcome(lambda: fn(**{**base, arg: given}))  # noqa: B023
+        if list(given) == flagged:
+            continue  # never read: the function has no use for it here
+        assert isinstance(error, TypeError), error
+        assert BOOL_MESSAGE.format(arg).split(" must")[0] in str(error)
+
+
+def test_some_functions_do_take_an_iterator(no_run):
+    # so that the test above is not empty
+    took = {
+        case.id
+        for case in FUNCTIONS
+        if not isinstance(
+            outcome(
+                lambda: case.values[0](  # noqa: B023
+                    **{
+                        **case.values[1],  # noqa: B023
+                        **(
+                            {"workers": 1}
+                            if "workers"
+                            in inspect.signature(case.values[0]).parameters  # noqa: B023
+                            else {}
+                        ),
+                        case.values[2]: iter(like(*case.values[:3])),  # noqa: B023
+                    }
+                )
+            ),
+            Exception,
+        )
+    }
+    assert {
+        "ipsg-tau",
+        "current_event-tau",
+        "epsc_train-tau",
+        "epsg_inv_peak-tau",
+        "epsg_unitary-tau",
+        "fibre_events-tau",
+        "membrane-ih_tau_fit",
+        "get_params-ih_tau_fit",
+    } <= took, took
+
+
 def test_there_are_sequences_among_the_numbers():
     ids = {case.id for case in SEQUENCES}
     assert len(ids) > 40
@@ -475,9 +654,8 @@ def test_there_are_sequences_among_the_numbers():
     } <= ids
 
 
-# The cases above are found by the code's own reading of the annotations
-# (_checks._is_number). These are written by hand, so that a number which
-# that reading misses is still tried: (the call, the argument, its function).
+# These are written by hand, call by call: (the call, the argument, its
+# function).
 X45 = np.full((10, 45), -68.0)
 BY_HAND = [
     (lambda: Multi(v0=True), "v0", "Multi"),
@@ -560,7 +738,7 @@ BY_HAND = [
     ),
     (lambda: synaptic.ipsg(True), "t", "ipsg"),
     # an iterator is read by ipsg, and the Event checks what it read
-    (lambda: synaptic.ipsg(5.0, tau=(v for v in (True, 1.5))), "tau", "Event"),
+    (lambda: synaptic.ipsg(5.0, tau=(v for v in (True, 1.5))), "tau", "ipsg"),
     (
         lambda: synaptic.event_syn(synaptic.PairSource(), True, 1.0, 20.0),
         "delay",
@@ -830,6 +1008,33 @@ def test_the_annotation_forms_that_are_read():
     _checks.refuse_bools(
         numbers, (1.0,), {"h": True, "i": True, "j": True, "k": True}
     )
+    # the numbers that can only be a tuple: an iterator is read once there
+    assert numbers.pairs == {"c"}
+    args = _checks.refuse_bools(numbers, (1.0, None, iter([(0.0, 1.0)])), {})
+    assert list(args) == [1.0, None, ((0.0, 1.0),)]
+    left = iter([1.0])
+    assert _checks.refuse_bools(numbers, (1.0, None, (), left), {})[3] is left
+    assert list(left) == [1.0]  # d may be an array: not read here
+
+
+class Labelled(typing.NamedTuple):
+    """A named tuple with a field that is no number."""
+
+    name: str
+    value: float
+
+
+def test_a_named_tuple_of_numbers_is_read_as_numbers():
+    def fn(
+        gate: constants.TwoGateH | None = None,
+        tau: constants.HTau | None = None,
+        other: Labelled | None = None,
+        flags: tuple[bool, ...] = (),
+    ):
+        return gate
+
+    # one field that is no number, and nothing says that the rest are
+    assert _checks.numeric_arguments(fn).numeric == {"gate", "tau"}
 
 
 def test_an_annotation_that_cannot_be_resolved_reads_as_no_number():
@@ -958,33 +1163,393 @@ def test_a_pre_pulse_in_a_named_tuple_is_taken():
     assert [e.g for e in source(0.1, 10.0)] == [1.0, 2.0, 10.0, 10.0]
 
 
-def test_what_cannot_hold_a_bool_is_not_read():
-    # text, bytes, a range and a mapping hold none; an iterator would be
-    # used up, so the function that reads it checks what it read
+class Untouchable:
+    """One number that fails if anything but float() is asked of it."""
+
+    value = 2.0
+
+    @classmethod
+    def of(cls, value):
+        number = cls()
+        number.value = value
+        return number
+
+    def __float__(self):
+        return self.value
+
+    def __iter__(self):
+        raise AssertionError("a number was iterated")
+
+    def __len__(self):
+        raise AssertionError("a number was measured")
+
+    def __getitem__(self, at):
+        raise AssertionError("a number was indexed")
+
+    def __bool__(self):
+        raise AssertionError("a number was asked for its truth")
+
+
+def test_looking_for_a_bool_reads_nothing():
+    # the look runs no code of the caller's: an iterator is left whole, one
+    # number is not iterated, and a class of the caller's is not read
     for value in ("True", b"\x01", range(2), {"a": True}, iter([True])):
         _checks.refuse_bool("value", value)
-    left = iter([1.0, 2.0])
+    left = iter([True, 2.0])
     _checks.refuse_bool("value", left)
-    assert list(left) == [1.0, 2.0]
+    assert _checks.held("value", left) is left
+    assert list(left) == [True, 2.0]
+    for value in (Untouchable(), Once([True]), Held([True]), Items([True])):
+        _checks.refuse_bool("value", value)
+    number = Untouchable()
+    assert _checks.held("value", number) is number
 
 
-class Held:
-    """Something NumPy can make an array of, and that cannot be iterated."""
-
-    def __init__(self, values):
-        self.values = values
-
-    def __array__(self, dtype=None, copy=None):
-        return np.asarray(self.values, dtype=dtype)
+def test_a_number_with_only_float_runs_as_before():
+    # this gave "scalar has no components": the check iterated the amp
+    t, x = msoaxon.run(Two(), "step", 0.0, 1.0, Untouchable(), 0.1)
+    same = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1)
+    assert np.array_equal(t, same[0]) and np.array_equal(x, same[1])
 
 
-def test_what_numpy_can_make_an_array_of_is_read():
+def test_what_is_read_once_is_what_is_computed_from():
+    # held(): a sequence class becomes a list, read once; what gives its
+    # own array becomes that array; Python's containers and arrays stay
+    assert _checks.held("value", Items([1.0, 2.0])) == [1.0, 2.0]
+    assert _checks.held("value", Items([Items([1.0]), Items([2.0])])) == [
+        [1.0],
+        [2.0],
+    ]
+    array = _checks.held("value", Held([1.0, 0.0]))
+    assert type(array) is np.ndarray and array.tolist() == [1.0, 0.0]
+    view = _checks.held("value", memoryview(np.array([1.0, 2.0])))
+    assert type(view) is np.ndarray and view.tolist() == [1.0, 2.0]
+    for same in ([1.0], (1.0,), np.array([1.0]), collections.deque([1.0])):
+        assert _checks.held("value", same) is same
+    for bad in (
+        Items([1.0, True]),
+        Items([Items([np.True_])]),
+        Held([True, False]),
+        memoryview(np.array([True])),
+    ):
+        with pytest.raises(TypeError, match="value must be "):
+            _checks.held("value", bad)
+
+
+def test_listed_reads_an_iterator_once():
+    # listed(): what a loop or tuple() would read, read once
+    left = iter([0.2, 1.5])
+    assert _checks.listed("tau", left) == (0.2, 1.5)
+    assert list(left) == []
+    pair = (0.2, 1.5)
+    assert _checks.listed("tau", pair) is pair
+    with pytest.raises(TypeError, match="tau must be a number, not a bool"):
+        _checks.listed("tau", iter([True, 1.5]))
+
+
+def test_a_container_that_contains_itself_is_refused_by_name():
+    # these gave RecursionError
+    cyclic = []
+    cyclic.append(cyclic)
+    with pytest.raises(ValueError, match="soma must not contain itself") as e:
+        spiking.spike_indices(cyclic, [0], 1)
+    assert str(e.value).endswith(" (soma of spike_indices())")
+    array = np.empty(1, object)
+    array[0] = array
+    with pytest.raises(ValueError, match="pre must not contain itself") as e:
+        synaptic.PairSource(pre=array)
+    assert str(e.value).endswith(" (pre of PairSource())")
+    own = Items([])
+    own.items.append(own)
+    with pytest.raises(ValueError, match="delays must not contain itself"):
+        CURVE(Two(), own, workers=1)
+    deep = [1.0]
+    for _ in range(100):
+        deep = [deep]
+    with pytest.raises(ValueError, match="nested more than 64 deep"):
+        _checks.refuse_bool("value", deep)
+
+
+# --- the third review: valid calls that the check had changed ---------------
+
+
+def test_pre_pulses_that_can_be_read_once_are_still_given():
+    # the check read them first, and the source then had none
+    source = synaptic.PairSource(pre=Once([(-0.5, 37.0)]))
+    assert [(e.t, e.g) for e in source(0.1, 10.0)] == [
+        (4.5, 37.0),
+        (5.0, 10.0),
+        (5.1, 10.0),
+    ]
+
+
+def test_time_constants_that_can_be_read_once_are_still_given():
+    assert synaptic.ipsg(1.0, tau=Once([0.2, 1.5])).tau == (0.2, 1.5)
+    assert synaptic.current_event(1.0, 2.0, tau=iter([0.2, 1.5])).tau == (
+        0.2,
+        1.5,
+    )
+    train = synaptic.epsc_train(3, 100.0, 2.0, tau=Once([0.2, 1.5]))
+    assert [e.tau for e in train] == [(0.2, 1.5)] * 3
+    assert synaptic.epsg_inv_peak(iter([0.2, 1.5])) == synaptic.epsg_inv_peak(
+        (0.2, 1.5)
+    )
+    plain = synaptic.epsg_unitary(0.3, (0.2, 1.5))
+    assert synaptic.epsg_unitary(0.3, iter([0.2, 1.5])) == plain
+    # an array's numbers stay NumPy's, as they were
+    tau = synaptic.ipsg(1.0, tau=(x for x in np.array([1.0, 2.0]))).tau
+    assert [type(x) for x in tau] == [np.float64, np.float64]
+
+
+def test_what_gives_its_own_array_is_not_iterated():
+    # a data frame iterates over its column names; np.asarray is its values
+    class Frame(Held):
+        def __iter__(self):
+            return iter(("soma", "axon"))
+
+    marks = spiking.spiking(Frame([[0.0, 1.0], [1.0, 1.0]]), 0.5, "two")
+    assert marks.tolist() == [[0.0, 1.0], [0.0, 0.0]]
+    with pytest.raises(TypeError, match="x must be numbers, not bools"):
+        spiking.spiking(Frame([[False, True], [True, True]]), 0.5, "two")
+
+
+# --- the third review: bools that still reached a calculation ---------------
+
+GATE = constants.IH_TWO_GATE_KHURANA_2011
+BOOL_GATES = [
+    GATE._replace(fast_share=True),
+    GATE._replace(fast_share=np.True_),
+    GATE._replace(fast=GATE.fast._replace(a=True)),
+    GATE._replace(slow=GATE.slow._replace(k_b=np.False_)),
+    (True, tuple(GATE.fast), tuple(GATE.slow)),
+    [0.5, list(GATE.fast), [*GATE.slow[:-1], True]],
+]
+
+
+@pytest.mark.parametrize("gate", BOOL_GATES, ids=range(len(BOOL_GATES)))
+@pytest.mark.parametrize(
+    ("call", "where"),
+    [
+        (lambda g: multi.membrane(-68.0, ih_two_gate=g), "membrane"),
+        (
+            lambda g: two.get_params(-68.0, 3, 1, "active-full", ih_two_gate=g),
+            "get_params",
+        ),
+        (lambda g: Two(params={"ih_two_gate": g}), "Two"),
+        (lambda g: Multi(membrane={"ih_two_gate": g}), "Multi"),
+        (lambda g: msoaxon.two_cpt(*RUN[:4], ih_two_gate=g), "two_cpt"),
+        (
+            lambda g: constants.two_gate_h(
+                g, constants.IH_TAU_DORSAL_BAUMANN_2013
+            ),
+            "",
+        ),
+    ],
+    ids=["membrane", "get_params", "Two", "Multi", "two_cpt", "constants"],
+)
+def test_a_bool_in_the_two_gate_setting_is_refused(gate, call, where, no_run):
+    # fast_share=True was a share of 1.0, in both models
+    with pytest.raises(TypeError) as e:
+        call(gate)
+    text = str(e.value)
+    assert text.startswith("ih_two_gate must be a number, not a bool, got ")
+    if where:
+        assert text.endswith(f" (ih_two_gate of {where}())"), text
+
+
+def test_the_two_gate_setting_itself_is_taken(no_run):
+    assert multi.membrane(-68.0, ih_two_gate=GATE) is not None
+    plain = (GATE.fast_share, tuple(GATE.fast), list(GATE.slow))
+    assert (
+        constants.two_gate_h(plain, constants.IH_TAU_DORSAL_BAUMANN_2013)
+        == GATE
+    )
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Two(params={"ih_two_gate": GATE}), *RUN)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda fit: Two(params={"ih_tau_fit": fit}),
+        lambda fit: Multi(membrane={"ih_tau_fit": fit}),
+        lambda fit: multi.membrane(-68.0, ih_tau_fit=fit),
+        lambda fit: two.get_params(-68.0, 3, 1, "active-full", ih_tau_fit=fit),
+        lambda fit: constants.gate_fits(4.0, fit),
+    ],
+    ids=["Two", "Multi", "membrane", "get_params", "constants"],
+)
+@pytest.mark.parametrize("holder", ["iterator", "generator", "list"])
+def test_a_bool_in_a_fit_that_is_read_once_is_refused(call, holder):
+    # a generator with True gave the coefficient 1.0
+    make = {**ONE_READING, "list": list}[holder]
+    with pytest.raises(TypeError, match="ih_tau_fit must be a number, not a"):
+        call(make([True, 2.0, 3.0, 4.0]))
+    call(make(list(constants.IH_TAU_DORSAL_BAUMANN_2013)))
+
+
+def test_a_curve_of_the_axon_with_a_bool_is_refused():
+    with pytest.raises(TypeError, match="ih_axon_curve must be a number"):
+        constants.h_axon_curve(iter([True, 8.0]))
+    assert constants.h_axon_curve(iter([-80.0, 8.0])) == (-80.0, 8.0)
+
+
+@pytest.mark.parametrize(
+    "pre",
+    [
+        iter([(True, 2.0)]),
+        ((dt, 2.0) for dt in [True]),
+        Once([(0.5, np.True_)]),
+        {(True, 2.0): 0},
+        [iter([True, 2.0])],
+    ],
+    ids=["iterator", "generator", "one reading", "dict", "inner iterator"],
+)
+def test_a_pre_pulse_read_at_the_call_is_checked_at_the_call(pre):
+    # nothing reads these when the source is made; the event was at 6 ms
+    source = synaptic.PairSource(pre=pre)
+    with pytest.raises(TypeError) as e:
+        source(0.0, 1.0)
+    assert str(e.value).startswith("pre must be a number, not a bool, got ")
+    assert str(e.value).endswith(" (pre of PairSource())")
+
+
+def test_a_pre_pulse_changed_after_the_source_was_made_is_checked():
+    pre = [[0.0, 2.0]]
+    source = synaptic.PairSource(pre=pre)
+    assert len(source(0.0, 1.0)) == 3
+    pre[0][0] = True
+    with pytest.raises(TypeError, match="pre must be a number, not a bool"):
+        source(0.0, 1.0)
+
+
+def test_time_constants_changed_after_the_source_was_made_are_checked():
+    tau = [0.1, 0.18]
+    source = synaptic.PairSource(tau=tau)
+    assert len(source(0.0, 1.0)) == 2
+    tau[0] = True
+    with pytest.raises(TypeError, match="tau must be a number, not a bool"):
+        source(0.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        Event(5.0, tau=[0.1, 0.18]),
+        Event(5.0, tau=Items([0.1, 0.18])),
+    ],
+    ids=["list", "sequence class"],
+)
+@CELLS
+def test_an_events_numbers_are_checked_as_the_run_reads_them(
+    cell, event, no_run
+):
+    syn = msoaxon.SynParams(t_end=12.0, events=(event,))
+    with pytest.raises(RunReachedError):
+        msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+    holder = event.tau.items if isinstance(event.tau, Items) else event.tau
+    holder[0] = True
+    try:
+        with pytest.raises(TypeError, match=r"events\[0\]\.tau must be a num"):
+            msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
+    finally:
+        holder[0] = 0.1
+
+
+def test_the_arrays_of_event_currents_are_checked():
+    ev = dict(synaptic.event_arrays((Event(5.0),)))
+    v = np.array([-68.0])
+    assert synaptic.event_currents(5.2, v, ev, 1.0).shape == (1,)
+    for key in ("t", "g", "rise", "decay", "inv_peak", "e_rev"):
+        with pytest.raises(TypeError) as e:
+            synaptic.event_currents(5.2, v, {**ev, key: np.array([True])}, 1.0)
+        assert str(e.value).startswith(f"ev[{key!r}] must be numbers, not b")
+        assert str(e.value).endswith(f" (ev[{key!r}] of event_currents())")
+    with pytest.raises(TypeError, match="v must be numbers, not bools"):
+        synaptic.event_currents(5.2, memoryview(np.array([True])), ev, 1.0)
+
+
+@pytest.mark.parametrize("fn", [synaptic.epsg_near, synaptic.epsg_floor])
+def test_the_two_helpers_of_the_waveform_refuse_a_bool(fn):
+    # epsg_near(True, 0.18) was False, epsg_floor(True, 0.18) -0.18
+    for given in ((True, 0.18), (0.1, np.True_), (np.array([True]), 0.18)):
+        with pytest.raises(TypeError, match="(rise|decay) must be ") as e:
+            fn(*given)
+        assert str(e.value).endswith(f" of {fn.__name__}())")
+    assert fn(0.1, 0.18) == fn(np.array([0.1]), np.array([0.18]))[0]
+
+
+@pytest.mark.parametrize(
+    ("call", "arg"),
+    [
+        (lambda: initiation.spike_sites(memoryview(T2.astype(bool)), X2), "t"),
+        (
+            lambda: initiation.spike_sites(
+                T2, memoryview(np.zeros((2, 45), bool))
+            ),
+            "x",
+        ),
+        (
+            lambda: measure.soma_voltage(
+                memoryview(np.array([False, True])), X2, 0.0, 0.0, 1.0, 0.5
+            ),
+            "t",
+        ),
+        (
+            lambda: measure.soma_voltage(
+                T2, memoryview(np.zeros((2, 45), bool)), 0.0, 0.0, 1.0, 0.5
+            ),
+            "x",
+        ),
+        (
+            lambda: spiking.spiking(
+                memoryview(np.zeros((2, 45), bool)), 1, "multi"
+            ),
+            "x",
+        ),
+        (
+            lambda: spiking.spike_indices(
+                np.array([(True,), (False,)], dtype=[("b", "?")]), [1, 3], 1
+            ),
+            "soma",
+        ),
+        (
+            lambda: spiking.spike_indices(
+                np.ma.array([True, 0.0], mask=[True, False], dtype=object),
+                [1.0, 2.0],
+                0.5,
+            ),
+            "soma",
+        ),
+        (lambda: spiking.spike_indices(Items([0.0, True]), [1, 3], 1), "soma"),
+    ],
+    ids=[
+        "sites t",
+        "sites x",
+        "soma t",
+        "soma x",
+        "spiking x",
+        "record array",
+        "masked objects",
+        "sequence class",
+    ],
+)
+def test_bools_that_numpy_reads_without_a_loop_are_no_run(call, arg):
+    with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)) as e:
+        call()
+    assert f" ({arg} of " in str(e.value)
+
+
+def test_a_record_array_of_numbers_is_not_looked_into_further():
+    # only its bools are refused: what NumPy then makes of it is NumPy's
+    record = np.array([(1.0,), (2.0,)], dtype=[("v", "f8")])
+    _checks.refuse_bool("value", record)
+    nested = np.array([((True,),)], dtype=[("a", [("b", "?")])])
     with pytest.raises(TypeError, match="value must be numbers, not bools"):
-        _checks.refuse_bool("value", Held([True, False]))
-    _checks.refuse_bool("value", Held([1.0, 0.0]))
-
-
-T2 = np.array([0.0, 1.0])
+        _checks.refuse_bool("value", nested)
+    sub = np.zeros(1, dtype=[("a", "?", (2,))])
+    with pytest.raises(TypeError, match="value must be numbers, not bools"):
+        _checks.refuse_bool("value", sub)
 
 
 @pytest.mark.parametrize(
@@ -1270,6 +1835,311 @@ def test_the_pool_helpers_refuse_a_bool_too():
         msoaxon.process_pool(True)
 
 
+@pytest.mark.parametrize(
+    ("call", "end"),
+    [
+        (lambda: Event(5.0, node=True), "(node of Event())"),
+        (lambda: Event(5.0, node=np.True_), "(node of Event())"),
+        (
+            lambda: msoaxon.batch(measure.passive_response, [Two()], seed=True),
+            "(seed of batch())",
+        ),
+        (
+            lambda: msoaxon.batch(
+                measure.passive_response, [Two()], workers=True
+            ),
+            "(workers of batch())",
+        ),
+        (
+            lambda: synaptic.check_epsg_tau((True, 2.0)),
+            "(epsg_tau of check_epsg_tau())",
+        ),
+        (
+            lambda: msoaxon.SynParams(epsg_tau=(True, 2.0)),
+            "(epsg_tau of SynParams())",
+        ),
+        (lambda: msoaxon.process_pool(True), "(max_workers of process_pool())"),
+        (
+            lambda: msoaxon.map_tasks(abs, [1], chunksize=True),
+            "(chunksize of map_tasks())",
+        ),
+        (
+            lambda: msoaxon.map_tasks(abs, [1], workers=True),
+            "(workers of map_tasks())",
+        ),
+    ],
+    ids=[
+        "Event node",
+        "Event node numpy",
+        "batch seed",
+        "batch workers",
+        "check_epsg_tau",
+        "SynParams epsg_tau",
+        "process_pool",
+        "chunksize",
+        "map_tasks workers",
+    ],
+)
+def test_the_bool_refusals_that_lacked_their_function_have_it(call, end):
+    with pytest.raises(TypeError, match="must be a number, not a bool") as e:
+        call()
+    assert str(e.value).endswith(end), str(e.value)
+
+
+@pytest.mark.parametrize("amp", [float("nan"), float("inf"), np.float32("nan")])
+def test_a_run_names_its_amp_and_not_the_models_i(amp, no_run):
+    # the caller of run gave amp; the model calls it I
+    for cell in (Two(), Multi()):
+        with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+            msoaxon.run(cell, "step", 0.0, 1.0, amp, 0.1)
+        assert str(e.value).endswith(" (amp of msoaxon.run())")
+    with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+        msoaxon.two_cpt("step", 0.0, 1.0, amp, 3, "active-full", 0.1, -68.0, 1)
+    assert str(e.value).endswith(" (I of two_cpt())")
+    with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+        msoaxon.mso_axon("step", 0.0, 1.0, amp, 3, "active-full", 0.1, -68.0, 1)
+    assert str(e.value).endswith(" (I of mso_axon())")
+
+
+@pytest.mark.parametrize("workers", [float("inf"), -float("inf"), NAN])
+def test_a_number_of_workers_is_finite(workers):
+    # inf ran a worker for each task, -inf none
+    with pytest.raises(ValueError, match="workers must be finite, got ") as e:
+        msoaxon.map_tasks(abs, [1, 2], workers=workers)
+    assert str(e.value).endswith(" (workers of map_tasks())")
+    with pytest.raises(ValueError, match="workers must be finite, got "):
+        msoaxon.batch(measure.passive_response, [Two()], workers=workers)
+    assert msoaxon.map_tasks(abs, [-1, 2], workers=1.0) == [1, 2]
+
+
+def test_a_number_of_the_callers_own_kind_is_taken_as_before():
+    # float() is all that these give; a comparison with one raised
+    assert Two(v0=Untouchable.of(-60.0)).v0 is not None
+    assert Multi(v0=Untouchable.of(-60.0)).v0 is not None
+    with pytest.raises(ValueError, match="v0 must be from -150 to 50 mV"):
+        Two(v0=Untouchable.of(60.0))
+    masked = np.ma.array([0.5], mask=False)  # one masked number ran, too
+    assert msoaxon.run(Two(), "step", 0.0, 1.0, 100.0, masked)[0][-1] == 0.5
+
+
+# --- nan and inf that came out as a result (third review) --------------------
+
+NOT_FINITE = [
+    (lambda: synaptic.current_event(5.0, INF), "amp", "current_event"),
+    (lambda: synaptic.current_event(NAN, 1.0), "t", "current_event"),
+    (lambda: synaptic.current_event(5.0, 1.0, tau=(0.1, INF)), "tau", "curr"),
+    (lambda: synaptic.epsc_train(2, 100, NAN), "amp", "epsc_train"),
+    (lambda: synaptic.epsc_train(2, 100, 1.0, t0=-INF), "t0", "epsc_train"),
+    (lambda: synaptic.epsc_train(2, 100, 1.0, tau=(NAN, 1.0)), "tau", "epsc"),
+    (lambda: synaptic.ipsg(INF), "t", "ipsg"),
+    (lambda: synaptic.ipsg(1.0, g=NAN), "g", "ipsg"),
+    (lambda: synaptic.ipsg(1.0, e_rev=INF), "e_rev", "ipsg"),
+    (lambda: synaptic.ipsg(1.0, tau=iter([0.2, NAN])), "tau", "ipsg"),
+    (lambda: synaptic.PairSource()(INF, 1.0), "delay", "PairSource.__call__"),
+    (lambda: synaptic.PairSource()(0.1, NAN), "amp", "PairSource.__call__"),
+    (
+        lambda: synaptic.Fixed((Event(5.0),))(0.0, INF),
+        "amp",
+        "Fixed.__call__",
+    ),
+    (
+        lambda: synaptic.event_syn(synaptic.PairSource(), NAN, 1.0, 12.0),
+        "delay",
+        "event_syn",
+    ),
+    (
+        lambda: synaptic.event_syn(synaptic.PairSource(), 0.1, -INF, 12.0),
+        "amp",
+        "event_syn",
+    ),
+    (lambda: synaptic.epsg_inv_peak((0.1, INF)), "tau", "epsg_inv_peak"),
+    (lambda: synaptic.epsg_inv_peak(iter([NAN, 1.0])), "tau", "epsg_inv_peak"),
+    (lambda: synaptic.epsg_unitary(0.3, (0.1, INF)), "tau", "epsg_"),
+    (
+        lambda: synaptic.epsg_unitary(0.3, (0.1, 0.18), inv_peak=NAN),
+        "inv_peak",
+        "epsg_unitary",
+    ),
+    (lambda: synaptic.interp_g(T, T, NAN), "t", "interp_g"),
+    (
+        lambda: synaptic.event_currents(NAN, np.zeros(1), EV, 1.0),
+        "t",
+        "event_currents",
+    ),
+    (
+        lambda: synaptic.event_currents(5.2, np.zeros(1), EV, INF),
+        "scale",
+        "event_currents",
+    ),
+    (lambda: threshold.sweep_x("EPSGpair", 2, NAN), "epsg_pair_dt", "sweep_x"),
+    (
+        lambda: threshold.sweep_setting("EPSGpair", 2, INF),
+        "epsg_pair_dt",
+        "sweep_setting",
+    ),
+    (lambda: threshold.sweep_setting("ramp", NAN), "i", "sweep_setting"),
+    (
+        lambda: multi.initial_state(multi.LUMPED, multi.membrane(-68.0), NAN),
+        "v0",
+        "initial_state",
+    ),
+    (lambda: multi.starts_at_rest(INF, None), "v0", "starts_at_rest"),
+    (lambda: spiking.matlab_round(INF), "x", "matlab_round"),
+    (lambda: spiking.matlab_round(1.234, -INF), "digits", "matlab_round"),
+]
+EV = synaptic.event_arrays((Event(5.0),))
+
+
+@pytest.mark.parametrize(
+    ("call", "arg", "where"),
+    NOT_FINITE,
+    ids=[
+        f"{where}-{arg}-{at}" for at, (_, arg, where) in enumerate(NOT_FINITE)
+    ],
+)
+def test_a_number_that_is_not_finite_does_not_come_out_as_a_result(
+    call, arg, where
+):
+    # current_event(5, inf) was an event of g=inf, sweep_x(..., nan) nan
+    with pytest.raises(ValueError, match=f"^{arg} must be finite, got ") as e:
+        call()
+    assert f" ({arg} of {where}" in str(e.value), str(e.value)
+
+
+def test_a_table_of_the_noise_needs_finite_settings():
+    for field in ("gE", "freq"):
+        syn = msoaxon.SynParams(t_end=0.1)
+        setattr(syn, field, NAN)
+        with pytest.raises(ValueError, match=f"syn.{field} must be finite"):
+            synaptic.synaptic(syn)
+
+
+def test_a_soma_voltage_that_is_not_finite_is_no_run():
+    x = np.zeros((2, 45))
+    x[1, 0] = NAN
+    with pytest.raises(ValueError, match="x must be finite in column 0"):
+        measure.soma_voltage(T2, x, 0.0, 0.0, 1.0, 0.5)
+    x[1, 0], x[1, 1] = 0.0, NAN  # the other columns are not read
+    assert measure.soma_voltage(T2, x, 0.0, 0.0, 1.0, 0.5).v.tolist() == [0, 0]
+
+
+# Where nan or an infinity is taken on purpose: (function-argument, value)
+# and why. Every other number of every public function refuses all three
+# (the test below), so a new argument is tried unless it is added here.
+ANY_MAX_STEP = "+inf: no limit on the solver's step (documented)"
+STORED = "an input class holds what it is given; the run that reads it refuses"
+UNUSED = "not read in this call (events or a criterion in mV are given)"
+KEPT = {
+    ("max_step", "+inf"): ANY_MAX_STEP,
+    ("run-stop", "+inf"): "an input that stays on (documented)",
+    ("mso_axon-stop", "+inf"): "an input that stays on (documented)",
+    ("two_cpt-stop", "+inf"): "an input that stays on (documented)",
+    ("mso_axon-stop_on_spike", "+inf"): "never stops on a spike (documented)",
+    ("two_cpt-stop_on_spike", "+inf"): "never stops on a spike (documented)",
+    ("ceiling", "+inf"): "no ceiling on the search (documented)",
+    ("spike_sites-lead", "+inf"): "no limit on the lead (documented)",
+    ("spike_sites-rise", "+inf"): "no site ever rises: no spikes (documented)",
+    (
+        "with_dendrites-klt_lambda",
+        "+inf",
+    ): "a flat KLT gradient (a stored test)",
+    ("coincidence_window-threshold0", "nan"): (
+        "a threshold that was not found: a nan width (documented, stored tests)"
+    ),
+    ("coincidence_window-threshold0", "+inf"): (
+        "a threshold that was not found: a nan width (documented, stored tests)"
+    ),
+    ("coincidence_window_edges-reference", "nan"): (
+        "lowest_threshold's (nan, inf) where nothing fires: nan edges"
+    ),
+    ("coincidence_window_edges-reference", "+inf"): (
+        "lowest_threshold's (nan, inf) where nothing fires: nan edges"
+    ),
+    ("threshold_curve_width-margin", "+inf"): (
+        "no threshold is above an infinite level: nan (a stored test)"
+    ),
+    ("threshold_curve_width-thresholds", "nan"): "nothing found there (docs)",
+    ("threshold_curve_width-thresholds", "+inf"): "nothing fires there (docs)",
+    ("threshold_curve_width-thresholds", "-inf"): "as nan and inf: not < 0",
+    ("event_syn-t_end", "+inf"): STORED,
+    ("coincidence_window_edges-epsg_tau", "nan"): UNUSED,
+    ("coincidence_window_edges-epsg_tau", "+inf"): UNUSED,
+    ("coincidence_window_edges-epsg_tau", "-inf"): UNUSED,
+    **{
+        (f"spike_criterion-{arg}", value): UNUSED
+        for arg in ("epsg_tau", "input_node", "input_node2", "max_step")
+        for value in ("nan", "+inf", "-inf")
+    },
+}
+INPUT_CLASSES = (
+    Event,
+    synaptic.Inhibition,
+    synaptic.PairSource,
+    msoaxon.SynParams,
+)
+KEPT_FIELDS = {"Multi-tol": STORED, "Two-tol": STORED}
+
+
+def kept(case_id, fn, arg, label):
+    """Why a value that is not finite is taken here, or None."""
+    if fn in INPUT_CLASSES or case_id in KEPT_FIELDS:
+        return STORED
+    return KEPT.get((case_id, label)) or KEPT.get((arg, label))
+
+
+NOT_ARRAYS = [case for case in NUMERIC if case.values[3] is not np.ndarray]
+
+
+@pytest.mark.parametrize(
+    ("fn", "base", "arg", "hint", "case_id"),
+    [pytest.param(*case.values, case.id, id=case.id) for case in NOT_ARRAYS],
+)
+@pytest.mark.parametrize(
+    ("label", "bad"),
+    [("nan", NAN), ("+inf", INF), ("-inf", -INF)],
+    ids=["nan", "+inf", "-inf"],
+)
+def test_every_number_refuses_nan_and_inf_but_for_the_ones_listed(
+    fn, base, arg, hint, case_id, label, bad, no_run
+):
+    given = bad if is_one_number(hint) else (*like(fn, base, arg)[:-1], bad)
+    if "workers" in inspect.signature(fn).parameters and arg != "workers":
+        base = {**base, "workers": 1}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = outcome(lambda: fn(**{**base, arg: given}))
+    if kept(case_id, fn, arg, label):
+        return
+    assert isinstance(out, ValueError | TypeError | OverflowError), (
+        f"{case_id} takes {label}: {out!r}"
+    )
+
+
+def test_the_listed_exceptions_are_still_taken(no_run):
+    # so that the list above does not keep what is refused by now
+    cases = {case.id: case.values for case in NOT_ARRAYS}
+    values = {"nan": NAN, "+inf": INF, "-inf": -INF}
+    for (name, label), why in KEPT.items():
+        ids = (
+            [name] if name in cases else [i for i in cases if i.endswith(name)]
+        )
+        assert ids, name
+        taken = False
+        for case_id in ids:
+            fn, base, arg, hint = cases[case_id]
+            bad = values[label]
+            given = (
+                bad if is_one_number(hint) else (*like(fn, base, arg)[:-1], bad)
+            )
+            if "workers" in inspect.signature(fn).parameters:
+                base = {**base, "workers": 1}
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                out = outcome(lambda: fn(**{**base, arg: given}))  # noqa: B023
+            taken = taken or not isinstance(out, Exception)
+        assert taken, (name, label, why)
+
+
 def test_a_flag_is_still_a_bool():
     mem = multi.membrane(-68.0, rebalance_rest=np.True_)
     assert ("rebalance_rest", True) in mem.settings
@@ -1363,7 +2233,7 @@ def test_passive_response_refuses_an_amp_that_is_not_finite(amp, no_run):
         measure.passive_response(Two(), amp=amp)
 
 
-@pytest.mark.parametrize("n_grid", [2, 10, measure.MIN_GRID - 1])
+@pytest.mark.parametrize("n_grid", [0, -5, 2, 10, measure.MIN_GRID - 1])
 def test_passive_response_refuses_a_grid_too_coarse_for_tau(n_grid, no_run):
     with pytest.raises(ValueError) as e:
         measure.passive_response(Two(), n_grid=n_grid)
