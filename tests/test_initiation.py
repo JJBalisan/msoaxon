@@ -659,6 +659,18 @@ def test_a_nearer_reference_finds_the_starts_of_the_slowest_axon():
     near = initiation.spike_sites(t, x, morph, reference=NODES[5], lead=1.0)
     assert len(near) == len(far) == 25
     assert initiation.site_fractions(near, morph).ais == 1.0
+    # docs/geometry.md: a nearer reference's lead matters as much
+    for reference, lead, ais in (
+        (21, 0.6, 0),
+        (21, 1.0, 25),
+        (9, 0.6, 25),
+        (9, 1.5, 3),
+    ):
+        near = initiation.spike_sites(
+            t, x, morph, reference=reference, lead=lead
+        )
+        f = initiation.site_fractions(near, morph)
+        assert (round(f.ais * 25), f.n_spikes) == (ais, 25), (reference, lead)
 
 
 @pytest.mark.parametrize(

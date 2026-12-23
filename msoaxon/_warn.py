@@ -43,7 +43,9 @@ class ShortLeadWarning(UserWarning):
 
     Reads that gave no warning, and that nearer references contradict,
     were observed. docs/geometry.md lists them with all settings. Three
-    of them, each with agreeing nearer references:
+    of them, each with agreeing nearer references (the lead at which a
+    count changes moves by about 0.001 ms between machines; these leads
+    are 0.01 ms or more from a change on those tried):
 
     - Unchanged with a longer lead: internodes of 165 um, freq=450,
       g_e=1.04e8, random_in=1, t_end=40 give 14 of 15 starts to the AIS
@@ -51,14 +53,14 @@ class ShortLeadWarning(UserWarning):
       of 15. The default cell at freq=550, g_e=4e7 gives 31 of 32 at
       leads 0.9, 1.0, 1.2 and inf; the references give 32 of 32.
     - Weak input: internodes of 135 um, freq=450, t_end=40 give 3 of 5
-      at lead=0.7 and 5 of 5 at 0.835.
+      at lead=0.7 and 5 of 5 at 0.87.
     - Unequal internodes: internodes of 80 um after a first one of 400
-      um, freq=200, g_e=1.04e8, t_end=20 give 0 of 3 at lead=0.4 and 3
-      of 3 at 0.42. A later, shorter AIS (ais_length=16, ais_start=2,
+      um, freq=200, g_e=1.04e8, t_end=20 give 0 of 3 at lead=0.38 and
+      3 of 3 at 0.45. A later, shorter AIS (ais_length=16, ais_start=2,
       freq=475, g_e=1.04e8, random_in=31, t_end=16.75: 5 of 6 at
-      lead=0.6, 6 of 6 at 0.616) and a high rate (internodes of 151 um,
+      lead=0.6, 6 of 6 at 0.65) and a high rate (internodes of 151 um,
       ais_length=24, freq=650, g_e=1.04e8, random_in=73, t_end=9.4: 1
-      of 2 at lead=0.994, 2 of 2 at 0.995) gave the same.
+      of 2 at lead=0.96, 2 of 2 at 1.03) gave the same.
 
     A wider window is also not always the better one: with weak input it
     can take an EPSP's peak in the AIS for the start (internodes of 150
