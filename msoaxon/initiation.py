@@ -53,7 +53,8 @@ midpoint to the previous spike. Where the conduction time is longer than
 that, or the spikes follow each other too closely, read the run with a
 nearer reference node. initiation_fractions warns (ShortLeadWarning) when
 its spikes show either, by a heuristic that can miss it; spike_sites does
-not warn.
+not warn. A wider window is not always the better one: with weak input it
+can take an EPSP's peak in the AIS for the start of a spike.
 """
 
 import dataclasses
@@ -110,6 +111,15 @@ SPACING = 1e-5
 # with_axon(ais_start=4) never warn; with_axon(internode_length=200) always
 # warns at LEAD and internode_length=400 at every lead.
 EDGE = 0.05
+# ShortLeadWarning: a compartment's rise belongs to the same travelling
+# spike as its neighbour's if it leads by no more than HOPS times the delay
+# from that neighbour to the next one down the axon. The delay into a
+# compartment is 0.6 to 1.9 times the delay out of it across internodes of
+# 60 to 400 um and AIS lengths of 20 to 40 um; an EPSP's peak in the AIS
+# leads a node's start by 20 times that delay or more.
+HOPS = 3.0
+# two reads of one rise agree to this [ms]
+_SAME = 1e-6
 # the groups site_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
 
@@ -356,12 +366,15 @@ def _window_starts(
     return out
 
 
-def _at_start(s: Spike, start: float, morph: multi.Morphology) -> bool:
+def _at_start(
+    s: Spike, start: float, morph: multi.Morphology, hops: float = 1.0
+) -> bool:
     """Returns whether a spike's site rises at the very start of its window.
 
     That is within EDGE of the start. For a site at a node also within
-    the time the rise takes from there to the next node: at that pace the
-    compartment before the site would have risen before the window.
+    `hops` times the time the rise takes from there to the next node: at
+    that pace the compartment before the site would have risen before the
+    window.
     """
     margin = s.time - start
     if morph.labels[s.compartment - 1] == "node":
@@ -370,8 +383,51 @@ def _at_start(s: Spike, start: float, morph: multi.Morphology) -> bool:
         if len(after):
             hop = s.times[after[0]] - s.time
             if hop > 0:  # not for nan
-                return bool(margin <= max(EDGE, hop))
+                return bool(margin <= max(EDGE, hops * hop))
     return bool(margin <= EDGE)
+
+
+def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
+    """Returns where the spike that reached a site came from, 1-indexed.
+
+    Read in the widest window: from the site named with the given lead,
+    step up the axon for as long as the next compartment with a rise
+
+    - has that rise in the widest window only, not with the given lead:
+      a rise that the given window held was judged there (a compartment
+      that follows the soma is not a site), and is not a matter of lead;
+    - leads by no more than HOPS times the delay of the step before (at
+      first: the delay from the site to the next compartment down the
+      axon). Such a rise is the same spike on its way.
+
+    The given window's start is not asked, only what was read in it. So
+    no lead lies between the one that names a site too late and the one
+    that warns of it: the compartment up the axon is either read, and
+    then named, or not read, and then found here.
+
+    Args:
+        s: The spike as read with the given lead.
+        wide: The same spike as read with the widest window.
+        morph: The morphology the run used.
+    """
+    eligible = _sites(morph, SITE_LABELS)
+    times = wide.times
+    at = s.compartment - 1
+    if not np.isfinite(times[at]):
+        return s.compartment
+    below = [j for j in eligible[eligible > at] if times[j] > times[at]]
+    if not below:
+        return s.compartment
+    hop = times[below[0]] - times[at]
+    for j in eligible[eligible < at][::-1]:
+        if not np.isfinite(times[j]):
+            continue
+        delay = times[at] - times[j]
+        seen = abs(s.times[j] - times[j]) < _SAME  # False for nan
+        if seen or not 0 < delay <= HOPS * hop:
+            break
+        at, hop = j, delay
+    return int(at) + 1
 
 
 def _doubts(
@@ -383,16 +439,25 @@ def _doubts(
 ) -> tuple[int, int]:
     """Counts the spikes whose start the look-back window may have cut off.
 
-    Only a spike whose site rises at the very start of its window
-    (_at_start) is looked at. It is read again with the widest window
-    there is (lead = inf: back to REACH or the previous spike):
+    A spike is looked at if its site is not in the AIS, or rises at the
+    very start of its window (_at_start). It is read again with the
+    widest window there is (lead = inf: back to REACH, the previous spike
+    or the start of the run). It is doubted if in that read the spike
+    travelled to its site from further up the axon (_travelled_from), or
+    if its site is at the very start of its own window. A doubted spike:
 
-    - If its site is at a node at the very start of that window too, the
-      window cannot show where it starts. It counts as cut.
-    - Else, if the widest window names a site of another group (GROUPS),
+    - If the widest window's site is at a node at the very start of that
+      window too (within HOPS delays), the window cannot show where the
+      spike starts. It counts as cut. So does a spike at the start of the
+      run for which the widest window names another group.
+    - Else, if it travelled from another group (GROUPS), or its site is at
+      the start of its window and the widest window names another group,
       it counts as short: a longer lead changes the result. This holds
       also where the widest window finds the AIS at its very start.
-    - Else it is not counted: the window was tight, but enough.
+    - Else it is not counted: the window was enough.
+
+    A site in the AIS that is well inside its window is not read again:
+    up the axon from the AIS there is only the AIS.
 
     Spikes that this lead does not find at all, and the widest window
     does, count as short too: with a lead near 0 every spike can be lost.
@@ -407,13 +472,19 @@ def _doubts(
     Returns:
         (short, cut): the numbers of such spikes.
     """
+    group = _groups(morph)
     starts = _window_starts(t, x, morph, spikes, lead)
-    tight = [
-        (s, k)
+    looked = [
+        (s, k, _at_start(s, start, morph))
         for s, (k, start, _) in zip(spikes, starts, strict=True)
-        if k >= 0 and _at_start(s, start, morph)
+        if k >= 0
     ]
-    if not tight and len(spikes) >= _risen(t, x, morph):
+    looked = [
+        (s, k, tight)
+        for s, k, tight in looked
+        if tight or group(s.compartment) != "AIS"
+    ]
+    if not looked and len(spikes) >= _risen(t, x, morph):
         return 0, 0
     wide = spike_sites(t, x, morph, lead=math.inf)
     widest = {
@@ -422,16 +493,24 @@ def _doubts(
             wide, _window_starts(t, x, morph, wide, math.inf), strict=True
         )
     }
-    group = _groups(morph)
+    first = float(np.asarray(t, np.float64)[0])
     short = max(len(wide) - len(spikes), 0)
     cut = 0
-    for s, k in tight:
+    for s, k, tight in looked:
         if k not in widest:
             continue
         w, start = widest[k]
-        if _at_start(w, start, morph) and group(w.compartment) != "AIS":
-            cut += 1
-        elif group(w.compartment) != group(s.compartment):
+        here = group(s.compartment)
+        came = _travelled_from(s, w, morph)
+        if not tight and came == s.compartment:
+            continue
+        moved = group(came) != here or (tight and group(w.compartment) != here)
+        if _at_start(w, start, morph, HOPS):
+            if group(w.compartment) != "AIS" or (moved and start == first):
+                cut += 1
+            elif moved:
+                short += 1
+        elif moved:
             short += 1
     return short, cut
 
@@ -466,11 +545,12 @@ def _doubt_text(lead: float, short: int, cut: int) -> str:
     if cut:
         parts.append(
             "The widest window does not seem to hold the start of some "
-            "spikes: a node rises at its very start. It starts no earlier "
-            f"than {REACH:g} ms before the last node's spike, nor than "
-            "halfway to the previous spike, so a longer lead will probably "
-            "not help there. Read the run with initiation.spike_sites and "
-            "a nearer reference node, or lower the input rate."
+            "spikes: their earliest rise is at its very start. It starts no "
+            f"earlier than {REACH:g} ms before the last node's spike, nor "
+            "than halfway to the previous spike, nor than the run, so a "
+            "longer lead will probably not help there. Read the run with "
+            "initiation.spike_sites and a nearer reference node, or lower "
+            "the input rate."
         )
     parts.append(
         'To silence this: warnings.simplefilter("ignore", '
@@ -511,10 +591,12 @@ def initiation_fractions(
     on internodes of 200 um), no `lead` shows the start: make the run with
     msoaxon.run and read it with spike_sites and a nearer `reference`.
 
-    The function issues ShortLeadWarning when its spikes show one or the
-    other, each with its own text. That is a heuristic (see the class): it
-    can miss a window that is too short, and a quiet run is not proven
-    right.
+    The function issues ShortLeadWarning, once a call, when its spikes
+    show one or the other; the text says which. That is a heuristic (see
+    the class): it can miss a window that is too short, and a quiet run is
+    not proven right. With weak input (freq=200, g_e=5e6) on internodes of
+    150 um, 3 of 14 named starts change between lead=0.6 and lead=1.5
+    without a warning.
 
     Args:
         cell: The model. cell.node is only range-checked: mso_axon reads

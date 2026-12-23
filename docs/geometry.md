@@ -45,10 +45,13 @@ a `lead` of 1.5 ms finds 7 of 41 starts in the AIS. There, make the run with
 with a `lead` for the conduction time to that node and not much more: both
 cases then have every start in the AIS. `initiation_fractions` issues
 `msoaxon.ShortLeadWarning` for either case, once a call, and its text says
-which of the two it found. It is a
-heuristic that looks for spikes whose earliest rise is at the very start of
-their window: it can miss a window that is too short, so a quiet run is not
-proven right. `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
+which of the two it found. It is a heuristic: it reads each spike that is not
+named in the AIS again with the widest window, and asks whether the spike
+travelled to its site from further up the axon. It can miss a window that is
+too short, so a quiet run is not proven right, and a silent miss need not be
+small: with weak input (`freq=200`, `g_e=5e6`) on internodes of 150 µm, 3 of 14 named starts change between `lead=0.6` and `lead=1.5` without a warning,
+and neither read is known to be right (a wider window can take an EPSP's peak
+in the AIS for the start). `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
 ### Sweeps of the axon geometry (#81)
 

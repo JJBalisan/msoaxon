@@ -117,7 +117,12 @@ def test_initiation():
     spikes = initiation.spike_sites(t, x, morph)
     old = initiation.site_fractions(spikes, morph)
     assert len(spikes) > 0
-    assert initiation.initiation_fractions(cell, **kw) == old
+    # this cell is not at rest and fires as the run begins: the first
+    # spike has no settled start, and no longer lead is promised to help
+    with pytest.warns(msoaxon.ShortLeadWarning, match="probably not help") as w:
+        assert initiation.initiation_fractions(cell, **kw) == old
+    said = [str(m.message) for m in w if m.category is msoaxon.ShortLeadWarning]
+    assert len(said) == 1 and "pass a longer lead" not in said[0]
     assert old != initiation.initiation_fractions(Multi(morph=morph), **kw)
     t, x = msoaxon.run(cell, "Synaptic", 5.0, 20.0, 0.0, 20.0, syn=syn)
     new = initiation.spike_sites(t, x, morph)

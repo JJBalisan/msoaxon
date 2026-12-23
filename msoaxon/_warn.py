@@ -10,25 +10,31 @@ class ShortLeadWarning(UserWarning):
 
     initiation.initiation_fractions issues this, once a call. Its text
     names the lead and one or both of two reasons. Both rest on a
-    heuristic: a spike is doubted when the earliest steepest rise it has
-    is at the very start of its look-back window, within initiation.EDGE
-    (0.05 ms), or for a node within the time the rise takes to the next
-    node.
+    heuristic. Each spike that is not named in the AIS is read again with
+    the widest window there is. It is doubted when that read shows the
+    spike travelling to its site from further up the axon: a compartment
+    there rises, in the widest window only, no more than initiation.HOPS
+    (3) hop delays before its neighbour. A spike whose site rises at the
+    very start of its window (initiation.EDGE, 0.05 ms) is doubted too.
 
-    - The lead is too short: read with the widest window there is, such a
-      spike starts in another group of compartments, or a spike is found
-      that this lead loses. Give a `lead` that covers the conduction time
-      from the start site to the last node.
+    - The lead is too short: such a spike comes from another group of
+      compartments, or a spike is found that this lead loses. Give a
+      `lead` that covers the conduction time from the start site to the
+      last node.
     - A longer lead will probably not help: with the widest window too,
-      such a spike is named at a node at the very start of the window.
-      The window never reaches further back than 1.5 ms before the last
-      node's spike (REACH), or than halfway to the previous spike. Read
-      the run with initiation.spike_sites and a nearer reference node, or
-      lower the input rate.
+      such a spike is named at a node at the very start of the window,
+      or it fires as the run begins. The window never reaches further
+      back than 1.5 ms before the last node's spike (REACH), than halfway
+      to the previous spike, or than the run. Read the run with
+      initiation.spike_sites and a nearer reference node, or lower the
+      input rate.
 
-    The warning can be missed, and a run without it is not proven right:
-    a start further before the window than one node's delay leaves a later
-    node's rise well inside the window. A spike whose AIS has no rise in
-    the window does not count by itself: a spike that starts at a node
-    looks like that.
+    The warning can be missed, and a run without it is not proven right.
+    A wider window can also take an EPSP's peak in the AIS for the start
+    of a spike, so a site that changes with the lead does not warn by
+    itself: with weak input (freq=200, g_e=5e6) on internodes of 150 um,
+    3 of 14 named starts change between lead=0.6 and lead=1.5 without a
+    warning, and neither read is known to be right. A spike whose AIS
+    has no rise in the window does not count by itself either: a spike
+    that starts at a node looks like that.
     """

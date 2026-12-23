@@ -767,7 +767,94 @@ def test_an_ais_rise_at_the_widest_windows_edge_still_counts(lead, ais, texts):
     assert kinds(caught) == texts
 
 
-def test_a_first_spike_at_the_start_of_the_trace_is_short_too():
+@pytest.mark.parametrize(
+    ("internode", "lead", "ais"),
+    [
+        (250, 1.035, 7),
+        (250, 1.036, 7),
+        (250, 1.037, 8),
+        (310, 1.30, 7),
+        (310, 1.31, 7),
+        (310, 1.32, 8),
+    ],
+)
+def test_no_lead_lies_between_a_wrong_site_and_its_warning(
+    internode, lead, ais
+):
+    """The third review's cases: quiet at 1.036 with 7 of 8 in the AIS.
+
+    Node 1 was named 0.0538 ms into its window, and the delay to node 2
+    is 0.0534 ms: "at the very start" by the next hop's delay just missed
+    it. The AIS leads node 1 by 0.060 ms. Now the widest window's read is
+    asked where the spike came from, not the window's start.
+    """
+    morph = multi.with_axon(internode_length=internode)
+    f, caught = fractions(morph, freq=200.0, g_e=1.04e8, t_end=40.0, lead=lead)
+    assert (f.n_spikes, round(f.ais * f.n_spikes)) == (8, ais)
+    assert kinds(caught) == ([SHORT] if ais < 8 else [])
+
+
+def test_a_spike_is_followed_up_the_axon_in_the_widest_read():
+    came, hops = initiation._travelled_from, initiation.HOPS
+    assert hops == 3.0
+    a, b = AIS
+    n1, n2, n3 = NODES[:3]
+
+    def both(narrow, **wide):
+        return spike(n2, **narrow), spike(a, **wide), multi.LUMPED
+
+    late = {f"c{n2}": 5.0, f"c{n3}": 5.125}  # the given lead read these
+    # node 1 and the AIS rose before the window, a hop of 0.125 ms apart
+    wide = {f"c{b}": 4.75, f"c{n1}": 4.875, **late}
+    assert came(*both(late, **wide)) == b
+    # as far as the pace holds: HOPS times the hop before, and no more
+    for lag, site in ((0.375, b), (0.376, n1), (2.0, n1)):
+        far = {f"c{b}": 4.875 - lag, f"c{n1}": 4.875, **late}
+        assert came(*both(late, **far)) == site
+    # a compartment without a rise is passed over
+    assert came(*both(late, **{f"c{b}": 4.75, **late})) == b
+    assert came(*both(late, **{f"c{b}": 4.5, **late})) == n2
+    # a rise that the given lead read too was judged there: no step
+    seen = {f"c{n1}": 4.875, **late}
+    assert came(*both(seen, **wide)) == n2
+    assert came(*both({f"c{n1}": 4.9375, **late}, **wide)) == b  # another rise
+    # up the axon nothing rose first, or nothing rose after the site
+    assert came(*both(late, **{f"c{n1}": 5.0625, **late})) == n2
+    assert came(*both(late, **{f"c{n1}": 5.0, **late})) == n2
+    alone = {f"c{n2}": 5.0}
+    assert came(*both(alone, **{f"c{n1}": 4.875, **alone})) == n2
+    assert (
+        came(spike(n2, **late), spike(a, **{f"c{a}": 4.0}), multi.LUMPED) == n2
+    )
+
+
+@pytest.mark.parametrize(
+    ("morph", "kw", "ais", "wider"),
+    [
+        # a compartment that follows the soma is not a site: the given
+        # window read the AIS's rise and did not take it
+        (multi.with_dendrites(), {"g_e": 8e6, "random_in": 7}, 17, 19),
+        # a known limit, in docs/geometry.md: 3 of 14 starts change
+        # between the leads, and neither read is known to be right
+        (
+            multi.with_axon(internode_length=150),
+            {"freq": 200.0, "g_e": 5e6},
+            11,
+            14,
+        ),
+    ],
+    ids=["dendrites", "150 um"],
+)
+def test_with_weak_input_a_wider_window_names_more_ais_starts_in_silence(
+    morph, kw, ais, wider
+):
+    f, caught = fractions(morph, **kw)
+    assert (round(f.ais * f.n_spikes), caught) == (ais, [])
+    f, caught = fractions(morph, lead=1.5, **kw)
+    assert (round(f.ais * f.n_spikes), caught) == (wider, [])
+
+
+def test_a_first_spike_at_the_start_of_the_trace_is_doubted_too():
     # the AIS rises 0.01 ms into the trace, the last node 0.85 ms later:
     # the widest window starts with the trace, so the AIS is at its edge
     onsets = {
@@ -780,7 +867,8 @@ def test_a_first_spike_at_the_start_of_the_trace_is_short_too():
     (wide,) = initiation.spike_sites(t, x, lead=math.inf)
     assert wide.compartment in AIS
     assert initiation._at_start(wide, t[0], multi.LUMPED)
-    assert initiation._doubts(t, x, multi.LUMPED, spikes, 0.59) == (1, 0)
+    # the run may have begun inside the spike: no lead settles its start
+    assert initiation._doubts(t, x, multi.LUMPED, spikes, 0.59) == (0, 1)
     assert initiation._doubts(t, x, multi.LUMPED, [wide], math.inf) == (0, 0)
 
 
