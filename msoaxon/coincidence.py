@@ -478,7 +478,10 @@ def _is_default(value: object, default: object) -> bool:
         return len(value) == len(default) and all(
             _is_default(v, d) for v, d in pairs
         )
-    return _plain(value) and bool(value == default)
+    try:
+        return _plain(value) and bool(value == default)
+    except Exception:  # noqa: BLE001  (then it is no default)
+        return False
 
 
 def _plain(value: object) -> bool:
@@ -493,9 +496,13 @@ def _plain(value: object) -> bool:
     kind = type(value)
     if kind in (bool, int, float, str):
         return True
-    if not issubclass(kind, np.generic) or kind.__module__ != np.__name__:
+    # of NumPy's scalars, the numbers only: a record (np.void) cannot be
+    # compared with a number, and a text or a date is none
+    if kind.__module__ != np.__name__:
         return False
-    return not issubclass(kind, np.floating) or kind is np.float64
+    if issubclass(kind, np.timedelta64):  # an integer to NumPy, no number
+        return False
+    return kind in (np.bool_, np.float64) or issubclass(kind, np.integer)
 
 
 # for _threshold's `named`: leave the error of a cell that fires alone as it

@@ -452,7 +452,9 @@ def _scalar(value: object) -> str | None:
     if kind is np.bool_:
         return repr(bool(value))
     if kind is int or (
-        issubclass(kind, np.integer) and kind.__module__ == np.__name__
+        issubclass(kind, np.integer)
+        and not issubclass(kind, np.timedelta64)
+        and kind.__module__ == np.__name__
     ):
         return repr(int(value))
     # not a float16 or float32: it computes in its own type, and 0.1 as one

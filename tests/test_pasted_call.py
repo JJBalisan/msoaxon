@@ -1277,7 +1277,11 @@ def test_delays_that_cannot_be_listed_leave_the_error_as_it_was():
     ],
 )
 def test_an_array_is_never_taken_for_a_scalar_default(seed, shown):
-    """np.array([0]) == 0 holds, and seeds another generator than 0."""
+    """np.array([0]) == 0 holds, but it is another argument than 0.
+
+    (It seeds the same generator as 0 in NumPy 2.5; the printed call must
+    still be the call that was made.)
+    """
     with pytest.raises(ValueError, match="no EPSG pair") as err:
         coincidence.bilateral_spike_probability(
             Two(v0=-10),
@@ -1295,3 +1299,80 @@ def test_an_array_is_never_taken_for_a_scalar_default(seed, shown):
     assert not coincidence._is_default(np.array([0.1, 0.18]), (0.1, 0.18))
     assert coincidence._is_default([0.1, 0.18], (0.1, 0.18))
     assert not coincidence._is_default([0.1, np.float32(0.18)], (0.1, 0.18))
+
+
+# --- telling a default does not change what a call does (#479, third review) --
+
+VOID = (np.void(b"01"), 0.18)
+RECORD = np.array([(1,)], dtype=[("v", "i")])[0]
+SEARCHES = {
+    "curve": lambda **kw: coincidence.coincident_threshold_curve(
+        Two(), [0.0], workers=1, **kw
+    ),
+    "window": lambda **kw: coincidence.coincidence_window(Two(), 0.03, **kw),
+    "lowest": lambda **kw: coincidence.lowest_threshold(Two(), **kw),
+    "probability": lambda **kw: coincidence.spike_probability(
+        Two(), [0.0], 50.0, n_trials=2, workers=1, **kw
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+def test_a_numpy_record_among_the_settings_is_no_error_of_the_text(name):
+    """As on main: a63198b..f4d935b compared it with the default, a TypeError.
+
+    With an event source the call's epsg_tau is not used (the source has
+    its own kinetics), so the call succeeds whatever it holds.
+    """
+    source = synaptic.PairSource()
+    got = SEARCHES[name](events=source, epsg_tau=VOID)
+    want = SEARCHES[name](events=source)
+    assert np.array_equal(np.asarray(got), np.asarray(want))
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+@pytest.mark.parametrize("events", [None, synaptic.PairSource()])
+def test_a_record_for_a_criterion_is_refused_as_before(name, events):
+    """main's ValueError, not the TypeError of comparing it with 10.0."""
+    kw = {} if events is None else {"events": events}
+    with pytest.raises(ValueError, match="criterion must be a number, got"):
+        SEARCHES[name](criterion=RECORD, **kw)
+
+
+def test_only_numbers_of_numpy_can_be_a_default():
+    for value in (
+        np.void(b"01"),
+        RECORD,
+        np.str_("x"),
+        np.bytes_(b"x"),
+        np.datetime64("2026-01-01"),
+        np.timedelta64(1, "s"),
+        np.complex128(0.1),
+        np.float32(0.1),
+        np.longdouble(0.1),
+    ):
+        assert not coincidence._plain(value), type(value)
+        assert models._code(value) == f"<a {type(value).__name__}>" or (
+            type(value) is np.str_
+        )
+        for default in (0.1, 0, "x", (0.1, 0.18), True):
+            assert coincidence._is_default(value, default) is False
+        assert not coincidence._is_default((value, 0.18), (0.1, 0.18))
+    for value, default in ((np.float64(0.1), 0.1), (np.int32(3), 3)):
+        assert coincidence._is_default(value, default)
+    assert coincidence._is_default(np.bool_(True), True)
+
+
+def test_time_constants_from_an_iterator_are_read_once_by_the_search():
+    """One more change of behaviour, kept (third review of #479).
+
+    On main the curve's text was prepared from epsg_tau before its runs,
+    which read an iterator to its end: the call then failed with "not
+    enough values to unpack". Nothing reads it for the text now, and the
+    call returns the curve.
+    """
+    got = coincidence.coincident_threshold_curve(
+        Two(), [0.0], epsg_tau=iter((0.1, 0.18)), workers=1
+    )
+    want = coincidence.coincident_threshold_curve(Two(), [0.0], workers=1)
+    assert np.array_equal(got, want)
