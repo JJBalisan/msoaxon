@@ -1,4 +1,10 @@
-"""The weekly audit of the locked packages (#445) runs, and blocks nothing."""
+"""The weekly audit of the locked packages (#445) runs, and blocks nothing.
+
+The workflows are read as text, without their comments and blank lines: the
+tests have no YAML reader. Each check below was tried against the fault it is
+there for (a `pull_request:` trigger, a daily schedule, `echo` before a
+command, a report on `push`, another workflow started by this one).
+"""
 
 import pathlib
 import re
@@ -9,31 +15,114 @@ pytestmark = pytest.mark.repository(".github/workflows")
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
 
 
-def _triggers(text):
-    """Returns the keys of a workflow's `on:` block."""
-    block = text.split("\non:\n")[1].split("\n\n")[0]
-    return re.findall(r"^  (\w+):", block, re.M)
+def _lines(name):
+    """Returns a workflow's lines that say something, comments cut off."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    cut = (re.sub(r"(^|\s+)#.*$", "", line) for line in text.splitlines())
+    return [line.rstrip() for line in cut if line.strip()]
 
 
-def test_the_audit_is_scheduled_and_no_check_of_a_pull_request():
-    text = (WORKFLOWS / "audit.yml").read_text(encoding="utf-8")
-    assert _triggers(text) == ["schedule", "workflow_dispatch"]
-    # both locks, each as it is in the repository
-    assert "audit --file rust/Cargo.lock --deny yanked" in text
-    assert "uv audit --locked" in text
+def _block(lines, head):
+    """Returns the line `head` and the deeper-indented lines after it."""
+    start = lines.index(head)
+    depth = len(head) - len(head.lstrip())
+    end = start + 1
+    while end < len(lines) and re.match(rf" {{{depth + 1},}}\S", lines[end]):
+        end += 1
+    return lines[start:end]
 
 
-def test_a_red_audit_opens_an_issue():
-    report = (WORKFLOWS / "nightly-report.yml").read_text(encoding="utf-8")
-    audit = (WORKFLOWS / "audit.yml").read_text(encoding="utf-8")
-    name = re.search(r"^name: (.+)$", audit, re.M)
-    listed = re.search(r"^    workflows: \[(.+)\]$", report, re.M).group(1)
-    assert name.group(1) in [w.strip(' "') for w in listed.split(",")]
-    assert '"audit.yml/runs?event=schedule&"' in report
+def _runs(job):
+    """Returns each `run:` of a job's lines, a script as its lines."""
+    out = []
+    for i, line in enumerate(job):
+        if found := re.fullmatch(r"\s+(- )?run: (.+)", line):
+            if found.group(2) != "|":
+                out.append([found.group(2)])
+                continue
+            depth = len(line) - len(line.lstrip())
+            depth += 2 if found.group(1) else 0
+            script = []
+            for later in job[i + 1 :]:
+                if not re.match(rf" {{{depth + 1},}}\S", later):
+                    break
+                script.append(later.strip())
+            out.append(script)
+    return out
+
+
+def _started_by(name):
+    """Returns the workflow names whose runs start the workflow `name`."""
+    text = "\n".join(_lines(name))
+    listed = re.findall(r"\bworkflows:\s*\[([^\]]*)\]", text)
+    listed += re.findall(r"\bworkflows:\n((?:\s+- .*\n?)+)", text)
+    names = re.split(r"[,\n]", ",".join(listed))
+    return sorted({n.strip(" -\"'") for n in names} - {""})
+
+
+def test_the_audit_runs_on_mondays_and_by_hand_only():
+    """All of `on:`: no pull request, push or tag starts it."""
+    assert _block(_lines("audit.yml"), "on:") == [
+        "on:",
+        "  schedule:",
+        '    - cron: "23 5 * * 1"',
+        "  workflow_dispatch:",
+    ]
+
+
+def test_both_jobs_run_their_audit_and_can_fail():
+    lines = _lines("audit.yml")
+    assert lines[0] == "name: audit"
+    crates = _runs(_block(lines, "  crates:"))
+    assert len(crates) == 1
+    assert crates[0][0] == "set -euo pipefail"
+    assert sum(line.endswith("| sha256sum -c -") for line in crates[0]) == 1
+    audit = '"$RUNNER_TEMP/$name/cargo-audit" audit'
+    assert crates[0][-1] == f"{audit} --file rust/Cargo.lock --deny yanked"
+    python = _runs(_block(lines, "  python:"))
+    assert python == [["uv audit --locked --preview-features audit-command"]]
+    # nothing that would let a finding pass, or leave a job out
+    text = "\n".join(lines)
+    passes = r"continue-on-error|\|\| *true|\|\| *:|^\s+if:"
+    assert not re.search(passes, text, re.M)
+    assert not re.search(r"--ignore|--no-dev|--no-group|--only-", text)
+    jobs = "\n".join(_block(lines, "jobs:"))
+    assert re.findall(r"^  (\w+):$", jobs, re.M) == ["crates", "python"]
+
+
+def test_a_red_scheduled_audit_opens_an_issue():
+    lines = _lines("nightly-report.yml")
+    assert "audit" in _started_by("nightly-report.yml")
+    # a scheduled run of any of them, and nightly's by hand
+    condition = " ".join(x.strip() for x in _block(lines, "    if: >-")[1:])
+    assert condition == (
+        "${{ github.event.workflow_run.event == 'schedule'"
+        " || (github.event.workflow_run.event == 'workflow_dispatch'"
+        " && github.event.workflow_run.name == 'nightly') }}"
+    )
+    # the reports of the last 7 days that failed are made up for
+    assert '"audit.yml/runs?event=schedule&"' in "\n".join(lines)
 
 
 def test_no_other_workflow_waits_for_the_audit():
-    for path in WORKFLOWS.glob("*.y*ml"):
-        if path.name not in ("audit.yml", "nightly-report.yml"):
-            text = path.read_text(encoding="utf-8")
-            assert "audit.yml" not in text, path.name
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        if path.name in ("audit.yml", "nightly-report.yml"):
+            continue
+        assert "audit" not in _started_by(path.name), path.name
+        assert "audit.yml" not in "\n".join(_lines(path.name)), path.name
+
+
+def test_the_readers_read_these_files():
+    """They find what is there: the tests above do not pass on nothing."""
+    assert _started_by("rerun-dropped.yml") == [
+        "nightly",
+        "tests",
+        "wheels",
+        "wheels (macOS)",
+        "wheels (main)",
+    ]
+    block = ["a:", "  workflows:", "    - audit", '    - "x y"', "b:"]
+    text = "\n".join(block)
+    assert re.findall(r"\bworkflows:\n((?:\s+- .*\n?)+)", text)
+    job = ["    steps:", "      - run: |", "          a", "          b"]
+    assert _runs(job) == [["a", "b"]]
