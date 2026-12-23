@@ -121,18 +121,23 @@ def compatible(expression: str) -> str:
 
 
 def read(path: pathlib.Path) -> str:
-    """Returns a licence file, or the comment at the top of a source file."""
+    """Returns a licence file, or a source file's first comment with one.
+
+    That is the first block of `//` lines that names a licence: pyo3 0.30
+    has a line of its own above the one in src/buffer.rs.
+    """
     text = path.read_text(encoding="utf-8")
+    wanted = re.compile("copyright|licen[cs]e|permission", re.I)
     if path.suffix == ".rs":
-        lines = text.splitlines()
-        start = next(i for i, x in enumerate(lines) if x.startswith("// "))
-        comment = []
-        for line in lines[start:]:
-            if not re.match(r"//(\s|$)", line):
-                break
-            comment.append(line[2:].removeprefix(" "))
-        text = "\n".join(comment)
-    if not re.search("copyright|licen[cs]e|permission", text, re.I):
+        blocks, comment = [], []
+        for line in [*text.splitlines(), ""]:
+            if re.match(r"//(\s|$)", line):
+                comment.append(line[2:].removeprefix(" "))
+            elif comment:
+                blocks.append("\n".join(comment))
+                comment = []
+        text = next(filter(wanted.search, blocks), "")
+    if not wanted.search(text):
         raise ValueError(f"no licence in {path}")
     # form feeds and spaces at the ends of lines, which only make noise
     lines = [x.rstrip() for x in text.replace("\f", "\n").splitlines()]
