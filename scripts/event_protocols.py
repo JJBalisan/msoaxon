@@ -31,7 +31,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import coincidence, measure, plotting
+from msoaxon import coincidence, measure
 
 MODELS = {"45-compartment": "multi", "2-cpt, TwoCpt.m": "two"}
 CELLS = {"multi": msoaxon.Multi(), "two": msoaxon.Two()}
@@ -219,6 +219,9 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
             ("itd", coincidence.itd_tuning),
         )
     }
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
     res["meta"] = {**plotting.meta(vars(a)), "seeds": seeds}
     (out / "event_protocols.json").write_text(json.dumps(res, indent=1))
     print(f"\nsaved {out}/event_protocols.json")

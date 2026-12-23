@@ -16,7 +16,7 @@ import json
 from typing import Any
 
 import msoaxon
-from msoaxon import coincidence, initiation, multi, plotting
+from msoaxon import coincidence, initiation, multi
 
 FREQS = (200.0, 350.0, 500.0, 800.0)  # input frequency [Hz]
 GES = (0.65e7, 1.3e7, 2.6e7, 5.2e7, 1.04e8)  # 1.3e7 is SynParams' default
@@ -140,6 +140,9 @@ def main() -> None:
         with open(a.json, "w") as f:
             # which run this file is from (448): a --quick file had no
             # mark. `seeds` are those run, which --quick cuts to the first
+            # imported here, not at the top: pool workers re-import this script
+            from msoaxon import plotting
+
             meta = {**plotting.meta(vars(a)), "seeds": list(seeds)}
             record = {"sustained": results, "pair": pair, "meta": meta}
             json.dump(record, f, indent=1)

@@ -29,7 +29,6 @@ from msoaxon import (
     constants,
     measure,
     multi,
-    plotting,
     somatic,
     synaptic,
     two,
@@ -335,6 +334,9 @@ def main() -> None:
     print(table(results))
     # which run this file is from (448): a --quick file had no mark. No
     # seed: nothing here is drawn at random
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
     record = {**results, "meta": {**plotting.meta(vars(a)), "seeds": []}}
     (out / "na_availability.json").write_text(json.dumps(record, indent=1))
     print(f"\nsaved {out}/na_availability.json")

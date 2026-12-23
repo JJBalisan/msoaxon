@@ -57,7 +57,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import coincidence, measure, multi, plotting, synaptic
+from msoaxon import coincidence, measure, multi, synaptic
 
 EPSG = (0.1, 0.3)  # Myoga et al 2014
 MARGIN = 0.03
@@ -400,6 +400,9 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
     # which run this file is from (448): a --quick file had no mark. The
     # noisy check draws its trials with spike_probability's default seed
     seed = inspect.signature(coincidence.spike_probability).parameters["seed"]
+    # imported here, not at the top: pool workers re-import this script
+    from msoaxon import plotting
+
     res["meta"] = {**plotting.meta(vars(a)), "seeds": [seed.default]}
     (out / "inhibition_window.json").write_text(json.dumps(res, indent=1))
     print(f"\nsaved {out}/inhibition_window.json")
