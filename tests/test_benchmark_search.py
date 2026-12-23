@@ -9,6 +9,7 @@ stop must be counted as a mismatch on both paths.
 
 import collections
 import importlib.util
+import json
 import pathlib
 
 import numpy as np
@@ -173,3 +174,50 @@ def test_a_search_from_python_is_counted_by_its_probes(monkeypatch):
     assert "search" not in calls  # its first run checks the cell
     assert stats["runs"] == len(calls) > 1
     assert stats["sim_ms"] > 0
+
+
+@pytest.fixture
+def bench(monkeypatch):
+    """The script as a module, with _dispatch's functions put back after."""
+    for name in ("_run", "spikes", "response", "search", "STOP_WHEN_SETTLED"):
+        monkeypatch.setattr(_dispatch, name, getattr(_dispatch, name))
+    return _load_benchmark()
+
+
+def test_a_whole_search_is_not_counted_and_the_pass_from_python_is(bench):
+    """448: every search printed "runs 0": they run whole in Rust now."""
+    stats = collections.defaultdict(float)
+    bench.instrument(stats, False)
+    assert stats["from_python"] == 0.0
+    search = bench.cases()[6][2]  # EPSG pair two, delay 0.1
+    whole = search(1e-3)
+    assert stats["runs"] == 0  # no run of it comes back to Python
+    stats["from_python"] = 1.0
+    assert search(1e-3) == whole
+    assert stats["runs"] > 1 and stats["sim_ms"] > stats["runs"]
+
+
+def test_the_benchmark_prints_counts_that_are_not_zero(
+    bench, monkeypatch, tmp_path, capsys
+):
+    two = [c for c in bench.cases() if c[0] == "EPSG pair two, delay 0.1"]
+    monkeypatch.setattr(bench, "cases", lambda: two)
+    monkeypatch.setattr(
+        "sys.argv", ["benchmark_search.py", "--out", str(tmp_path)]
+    )
+    bench.main()
+    saved = json.loads((tmp_path / "settled-stop_tol0.0001.json").read_text())
+    (row,) = saved["rows"]
+    assert row["runs"] > 1 and row["sim_ms"] > 0 and row["wall_s"] > 0
+    assert row["counted_pass_same_value"] is True
+    assert saved["total"]["runs"] == row["runs"]
+    assert "second pass" in saved["counted"]
+    out = capsys.readouterr().out
+    assert f"runs {row['runs']:4d}" in out and "runs    0" not in out
+    assert "returned the same value each time" in out
+
+
+def test_the_help_says_which_pass_is_timed_and_which_is_counted(bench):
+    text = " ".join(bench.__doc__.split())
+    assert "whole in Rust" in text and "second pass" in text
+    assert "are not counted" not in text
