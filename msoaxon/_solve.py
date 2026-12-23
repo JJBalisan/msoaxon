@@ -259,6 +259,7 @@ def integrate(
     quiet: tuple[Hashable, "_fast.Native"] | None = None,
     stop_event: Event | list[Event] | None = None,
     decide: bool | str = False,
+    own: _bisect.Own | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
@@ -293,6 +294,11 @@ def integrate(
             run's own prefix (for probes whose first onset may move).
             "trials": return Native.event_trials over this "Events" run
             (quiet given), solving nothing here.
+        own: The search this run is a probe of, if that search ends at
+            its own solver failure (_bisect.Own): the calls of the solver
+            here are its own, and so is the call of a Search returned.
+            Every input is made and checked before this function, so no
+            code of a caller's runs in them. Not for "trials".
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
@@ -312,9 +318,10 @@ def integrate(
     y = np.asarray(y0, dtype=float)
     prefix = None
     if quiet is not None and cuts:
-        prefix = quiet[1].quiet_prefix(
-            quiet[0], cuts[0], y, rtol, atol, max_step
-        )
+        with _bisect.runs_of(own):
+            prefix = quiet[1].quiet_prefix(
+                quiet[0], cuts[0], y, rtol, atol, max_step
+            )
         y = prefix[1][:, -1]
         edges = edges[1:]
     spike = _spike_stop(stop_event) if decide else None
@@ -324,20 +331,27 @@ def integrate(
         _bisect.check_quiet_prefix(early, spike.factor, first)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
-        return rhs.search(
-            edges,
-            y,
-            rtol,
-            atol,
-            max_step,
-            stop_event,
-            early,
-            quiet=None if prefix is None else (quiet[1], np.asarray(y0, float)),
-        )
+        with _bisect.runs_of(own):
+            search = rhs.search(
+                edges,
+                y,
+                rtol,
+                atol,
+                max_step,
+                stop_event,
+                early,
+                quiet=None
+                if prefix is None
+                else (quiet[1], np.asarray(y0, float)),
+            )
+        if own is not None:
+            search.own = own
+        return search
     if decide:
-        spiked, peak, t_last = rhs.decide_segments(
-            edges, y, rtol, atol, max_step, stop_event
-        )
+        with _bisect.runs_of(own):
+            spiked, peak, t_last = rhs.decide_segments(
+                edges, y, rtol, atol, max_step, stop_event
+            )
         # the prefix's rows count towards the peak too
         return Decision(spiked, float(np.max([early, peak])), t_last)
     t, sol_y, _ = rhs.run_segments(edges, y, rtol, atol, max_step, stop_event)

@@ -382,18 +382,22 @@ def _threshold(
     cell, stim, start, stop, t_end, syn = run
     guess = _bisect.start(guess, ceiling)
 
-    # the runs of this search, each call of the solver inside `with mine`:
-    # no code of a caller's runs in them (_dispatch.unbounded)
-    mine = _bisect.Own()
+    # with no ceiling the search ends at its own solver failure (#429):
+    # its runs are marked as its own down at the call of the solver, and
+    # those in Python are kept (_dispatch.unbounded)
+    mine = _bisect.Own() if ceiling == math.inf else None
+    marked = {} if mine is None else {"_own": mine}
 
     def respond(amp: float) -> tuple[bool, float]:
-        with mine:
-            return _dispatch.response(
-                *(cell, stim, start, stop, amp, t_end),
-                input_node=1,
-                syn=syn,
-                factor=FACTOR,
-            )
+        return _dispatch.response(
+            *(cell, stim, start, stop, amp, t_end),
+            input_node=1,
+            syn=syn,
+            factor=FACTOR,
+            **marked,
+        )
+
+    probes = None if mine is None else _bisect.Probes(respond, mine)
 
     def find(ceiling: float, own: _bisect.Response | None = None) -> float:
         # the call's ceiling, or the guess after a failed search with none;
@@ -401,24 +405,24 @@ def _threshold(
         if own is not None:
             return _bisect.lowest_crossing(own, guess, ceiling, rel_tol, FACTOR)
         if not guess > ceiling:
-            with mine:
-                search = _dispatch.search(
-                    *(cell, stim, start, stop, guess, t_end),
-                    input_node=1,
-                    syn=syn,
-                    factor=FACTOR,
-                )
-                if search is not None:
-                    return search(guess, ceiling, rel_tol, scan=True)
-        return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
+            search = _dispatch.search(
+                *(cell, stim, start, stop, guess, t_end),
+                input_node=1,
+                syn=syn,
+                factor=FACTOR,
+                **marked,
+            )
+            if search is not None:
+                return search(guess, ceiling, rel_tol, scan=True)
+        return _bisect.lowest_crossing(
+            probes or respond, guess, ceiling, rel_tol, FACTOR
+        )
 
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
     unit = "nS" if stim == "Events" else "pA"
     return _dispatch.unbounded(
-        *(find, respond, guess, ceiling, FACTOR, unit),
-        mine,
-        width=_bisect.MIN_WIDTH,
+        find, probes, guess, ceiling, FACTOR, unit, width=_bisect.MIN_WIDTH
     )
 
 
