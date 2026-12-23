@@ -92,6 +92,8 @@ def test_the_error_names_a_node_that_works():
     with pytest.raises(ValueError, match="node 1 is the soma") as e:
         somatic.rheobase_current(SOMA)
     assert "Give the cell a node from 2 up" in str(e.value)
+    # another morphology has its distal AIS elsewhere (review of #452)
+    assert "is the distal AIS of the default morphology" in str(e.value)
     assert np.isfinite(somatic.rheobase_current(Multi(node=2), rel_tol=0.05))
 
 
@@ -260,3 +262,36 @@ def test_an_unknown_keyword_of_run_keeps_its_text():
         "keywords are: input_node, syn, max_step, stop_on_spike, input_node2, "
         "stop_when_settled."
     )
+
+
+# --- found in review of #452 --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("first", "then"), [(True, 1), (False, 0), (True, 1.0)]
+)
+def test_a_flag_is_checked_before_the_membrane_cache(first, then):
+    """1 == True, so the cache gave the membrane built for True."""
+    step = "step", 1, 2, 0.0, 3.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        msoaxon.run(Multi(membrane={"rebalance_rest": first}), *step)
+        with pytest.raises(ValueError, match="rebalance_rest must be True"):
+            msoaxon.run(Multi(membrane={"rebalance_rest": then}), *step)
+
+
+def test_run_with_mem_warns_for_that_membrane():
+    mem = multi.membrane(-60.0, klt_to_leak="chord")
+    text, _ = not_at_rest(
+        lambda: msoaxon.run(Multi(v0=-60.0), "step", 1, 2, 0.0, 5.0, mem=mem)
+    )
+    assert "goes back toward" not in text
+    assert "klt_to_leak='chord', rebalance_rest=True" in text
+
+
+def test_run_with_a_rebalanced_mem_does_not_warn():
+    mem = multi.membrane(-60.0, klt_to_leak="chord", rebalance_rest=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.NotAtRestWarning)
+        _, x = msoaxon.run(Multi(v0=-60.0), "step", 1, 2, 0.0, 5.0, mem=mem)
+    assert x[-1, 0] == pytest.approx(-60.0, abs=0.05)

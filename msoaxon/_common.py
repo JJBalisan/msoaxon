@@ -720,6 +720,9 @@ def stimulus_quirk(
     if model == "multi":
         texts.append(site_quirk(stim_type, input_node, share))
     texts = [text for text in texts if text is not None]
+    if len(texts) == 2 and "gives no input" in texts[0]:
+        # the factor is of an input, and this run has none
+        return " Also, once it gives an input: ".join(texts)
     return " Also: ".join(texts) if texts else None
 
 
@@ -736,7 +739,8 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
     if stim_type == "sine" and syn.f == 0:
         return (
             "a sine of f = 0 gives no input: its wave, sin(2 pi f (t - "
-            "start)), is 0 throughout. Give SynParams(f=...) in Hz."
+            "start) / 1000) with t in ms, is 0 throughout. Give "
+            "SynParams(f=...) in Hz."
         )
     if model == "multi" and stim_type == "EPSG":
         if stop <= start:
