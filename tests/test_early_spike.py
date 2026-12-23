@@ -13,6 +13,7 @@ import pytest
 from msoaxon import (
     _bisect,
     _fast,
+    _solve,
     coincidence,
     models,
     multi,
@@ -302,3 +303,80 @@ def test_a_delay_only_the_grid_tries_is_checked(monkeypatch):
         coincidence.lowest_threshold(
             models.Multi(v0=-55.0), events=events, criterion=6.0, rel_tol=0.01
         )
+
+
+# fourth review of #468: the watched node crosses the criterion once, at
+# 1.27 ms, with no input: after the protocol's stretch (0.1 ms) and before
+# what a probe at zero still lists
+EDGE = models.Multi(-62.5, morph=multi.with_axon(ais_length=50.0))
+_EDGE_PAIR = synaptic.PairSource(
+    start=0.1, inh=synaptic.Inhibition(dt=2.0, g=1.0)
+)
+
+
+def _edge_exact(delay, g):
+    return _EDGE_PAIR(delay, g)
+
+
+def _edge_compact(delay, g):
+    """At zero: the IPSG at 2.1 ms alone."""
+    return tuple(e for e in _EDGE_PAIR(delay, g) if e.g != 0)
+
+
+def _edge_marked(delay, g):
+    return (synaptic.Event(0.1, 1, 0.0), *_edge_compact(delay, g))
+
+
+def _edge_gap(delay, g):  # noqa: ARG001
+    """#280's source for this cell: at zero one inert event, at 5 ms."""
+    if g == 0:
+        return (synaptic.Event(5.0, 1, 0.0),)
+    return (synaptic.Event(0.1, 1, g),)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize(
+    "source", [_EDGE_PAIR, _edge_exact, _edge_compact, _edge_marked, _edge_gap]
+)
+@pytest.mark.parametrize("guess", [40.0, 50.0])
+def test_a_crossing_between_the_stretch_and_the_first_listed_event(
+    source, guess
+):
+    # compact returned 17.360254 nS and 17.359669: the probe at zero ran
+    # its quiet prefix to 2.1 ms, checked the stretch to 0.1 ms, and watched
+    # for a spike from 2.1 ms on only
+    for search in (coincidence.coincident_threshold, somatic.rheobase_current):
+        with pytest.raises(
+            _bisect.FiresWithoutInputError, match=r"with no input \(x = 0"
+        ):
+            search(EDGE, events=source, guess=guess)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_the_same_crossing_in_the_default_morphology():
+    pair = synaptic.PairSource(
+        start=0.1, inh=synaptic.Inhibition(dt=1.0, g=1.0)
+    )
+
+    def compact(delay, g):
+        return tuple(e for e in pair(delay, g) if e.g != 0)
+
+    cell = models.Multi(-62.0)
+    for source in (pair, compact):
+        for search in (
+            coincidence.coincident_threshold,
+            somatic.rheobase_current,
+        ):
+            with pytest.raises(_bisect.FiresWithoutInputError):
+                search(cell, events=source, guess=50.0, criterion=4.65)
+
+
+def test_the_watched_node_is_read_from_the_end_of_the_stretch():
+    spike = _solve.SpikeStop(axon_col=2, factor=10.0)
+    t = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
+    y = np.zeros((4, 5))
+    y[2] = [0.0, 12.0, 4.0, 10.0, 3.0]  # axon - soma: the soma stays at 0
+    # the crossing at 0.5 ms is the stretch's; the one at 1.5 ms is the run's
+    assert _solve._spike_after((t, y), spike, 0.5) == (True, 12.0, 1.5)
+    assert _solve._spike_after((t, y), spike, 0.0) == (True, 12.0, 0.5)
+    assert _solve._spike_after((t, y), spike, 1.5) is None

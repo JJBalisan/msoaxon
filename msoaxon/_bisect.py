@@ -723,12 +723,18 @@ class FiresWithoutInputError(ValueError):
     search over events that is the stretch up to the first event with a
     conductance, as the events are given (events of zero conductance do
     not shorten it, wherever they are listed; a list with no conductance
-    at all is read to the end of the run). For events at fixed times it
-    is one stretch for every amplitude the search tries, zero included,
-    and for a source, a list and a PairSource of the same events. A
-    source that moves its onsets with the amplitude has no one stretch:
-    each of its probes is checked up to its own first event with a
-    conductance (#280), and the probe at zero up to that of the guess.
+    at all is read to the end of the run). Each probe at an amplitude
+    that is not zero is checked up to its own first event with a
+    conductance (#280); the probe at zero, which has none of its own,
+    up to that of the guess, and from there on it is watched at the
+    cell's node like any run, also before the first event it still
+    lists. So for events at fixed times it is one stretch for every
+    amplitude the search tries, and a source, a list and a PairSource of
+    the same events are treated alike; a source that moves its onsets
+    with the amplitude has no one stretch. (The probe at zero is made
+    only when the guess fires, as it always was: a cell that crosses at
+    its node with no input, after the input's start, is refused from a
+    guess that fires and searched from one that does not.)
     The stretch is read whenever there is one, and it may end before the
     crossing: the default cell started at -60 mV has passed the
     criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that
