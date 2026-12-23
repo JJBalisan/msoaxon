@@ -976,6 +976,39 @@ SILENT_TODAY = {
         {"freq": 450.0, "g_e": 1.04e8, "t_end": 30.0},
         {0.6: (9, 10, False), 0.722: (10, 10, False)},
     ),
+    # references 9, 13 and 17 give 3 of 3
+    "unequal internodes": (
+        A(internode_length=80, internode_scale=np.r_[5.0, np.ones(20)]),
+        {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0},
+        {
+            0.4: (0, 3, False),
+            0.41: (2, 3, False),
+            0.42: (3, 3, False),
+            math.inf: (3, 3, False),
+        },
+    ),
+    # references 10, 14 and 18 give 6 of 6
+    "a later, shorter AIS": (
+        A(ais_length=16, ais_start=2),
+        {"freq": 475.0, "g_e": 1.04e8, "random_in": 31, "t_end": 16.75},
+        {0.6: (5, 6, False), 0.615: (5, 6, False), 0.616: (6, 6, False)},
+    ),
+    # references 9, 13 and 17 give 2 of 2
+    "a high rate": (
+        A(internode_length=151, ais_length=24),
+        {"freq": 650.0, "g_e": 1.04e8, "random_in": 73, "t_end": 9.4},
+        {0.994: (1, 2, False), 0.995: (2, 2, False)},
+    ),
+    # references 7, 11 and 15 give 32 of 32: a longer lead does not settle it
+    "the default cell, unchanged by a longer lead": (
+        multi.LUMPED,
+        {"freq": 550.0, "g_e": 4e7},
+        {
+            0.6: (27, 32, True),
+            0.9: (31, 32, False),
+            math.inf: (31, 32, False),
+        },
+    ),
 }
 
 
@@ -993,6 +1026,66 @@ def test_what_the_warning_sees_and_what_it_does_not(case):
         f, caught = fractions(morph, lead=lead, **kw)
         assert (round(f.ais * f.n_spikes), f.n_spikes) == (ais, n), lead
         assert bool(caught) is warns, lead
+
+
+def public_reading(
+    morph, reference, lead, freq, g_e, random_in=1396, t_end=100.0
+):
+    """A nearer reference, read as docs/geometry.md says: public calls only."""
+    syn = msoaxon.SynParams(t_end=t_end, freq=freq, gE=g_e, random_in=random_in)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        t, x = msoaxon.run(
+            Multi(morph=morph), "Synaptic", 5.0, t_end, 0.0, t_end, syn=syn
+        )
+    spikes = initiation.spike_sites(t, x, morph, reference=reference, lead=lead)
+    f = initiation.site_fractions(spikes, morph)
+    return round(f.ais * f.n_spikes), f.n_spikes
+
+
+def test_fractions_that_no_longer_change_can_differ_from_nearer_references():
+    """The default cell at 550 Hz, g_e=4e7: 31 of 32 from lead 0.9 to inf.
+
+    No warning, and the fractions no longer change with the lead. The
+    references the docs name give 32 of 32, by the public route they give.
+    """
+    kw = {"freq": 550.0, "g_e": 4e7}
+    for lead in (1.0, 1.2):
+        f, caught = fractions(lead=lead, **kw)
+        assert (round(f.ais * f.n_spikes), f.n_spikes, caught) == (31, 32, [])
+    for reference in (7, 11, 15):
+        assert multi.LUMPED.labels[reference - 1] == "node"
+        for lead in (0.6, 1.0):
+            assert public_reading(multi.LUMPED, reference, lead, **kw) == (
+                32,
+                32,
+            )
+
+
+def test_the_public_route_reads_the_run_that_initiation_fractions_reads():
+    """Unequal internodes: 0 of 3 at lead=0.4 in silence, references 3 of 3."""
+    morph = A(internode_length=80, internode_scale=np.r_[5.0, np.ones(20)])
+    kw = {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0}
+    f, caught = fractions(morph, lead=0.4, **kw)
+    last = max(i + 1 for i, label in enumerate(morph.labels) if label == "node")
+    assert (
+        public_reading(morph, last, 0.4, **kw)
+        == (0, 3)
+        == (round(f.ais * 3), f.n_spikes)
+    )
+    assert caught == []
+    for reference in (9, 13, 17):
+        assert morph.labels[reference - 1] == "node"
+        for lead in (0.6, 1.0):
+            assert public_reading(morph, reference, lead, **kw) == (3, 3)
+
+
+def test_the_short_message_does_not_say_that_settled_fractions_are_right():
+    _, caught = fractions(A(internode_length=150))
+    (text,) = (str(w.message) for w in caught)
+    assert SHORT in text and "do not establish that the sites are right" in text
+    assert "initiation.spike_sites and a nearer reference" in text
+    assert "to see that" not in text and "to be sure" not in text.lower()
 
 
 def test_a_default_cell_can_warn_where_nearer_references_agree():

@@ -10,11 +10,16 @@ class ShortLeadWarning(UserWarning):
 
     initiation.initiation_fractions issues this, once a call, when it
     finds a look-back (`lead`) that is too short or cut off. It is a
-    heuristic: it caught these faults in the cases that were tested, and
-    a read without the warning is not proof that the sites are right. To
-    be sure, read again with a longer lead (math.inf, or twice the lead)
-    and see whether the fractions change; if they do, compare with
-    initiation.spike_sites and a nearer reference node.
+    heuristic: it caught these faults in many of the reads that were
+    tested and missed them in others (below), so a read without the
+    warning is not proof that the sites are right.
+    Compare with a longer lead (math.inf, or twice the lead). Unchanged
+    fractions do not establish that the sites are right. Where the sites
+    matter, compare with a nearer reference even if the fractions agree:
+    make the run with msoaxon.run (stimulus "Synaptic", syn=SynParams),
+    read it with initiation.spike_sites(t, x, morph, reference=...,
+    lead=...) and sort the spikes with initiation.site_fractions.
+    docs/geometry.md gives the call.
 
     The text names the lead in full and one or both of two reasons:
 
@@ -36,16 +41,29 @@ class ShortLeadWarning(UserWarning):
       initiation.spike_sites and a nearer reference node, or lower the
       input rate.
 
-    Wrong reads that gave no warning were observed (docs/geometry.md
-    lists them with all settings). Examples, each against nearer
-    references: internodes of 135 um at freq=450, default g_e, t_end=40
-    give 3 of 5 starts to the AIS at lead=0.7 and 5 of 5 from 0.835;
-    internodes of 165 um at freq=450, g_e=1.04e8, random_in=1, t_end=40
-    give 14 of 15 at every tested lead from 0.8 to inf, and the
-    references 15 of 15. A wider window is also not always the better
-    one: with weak input it can take an EPSP's peak in the AIS for the
-    start (internodes of 150 um, freq=200, g_e=5e6: 11 of 14 at lead=0.6,
-    14 of 14 at 1.5, and neither is known to be right). A spike whose
-    AIS has no rise in the window does not count by itself: a spike that
-    starts at a node looks like that.
+    Reads that gave no warning, and that nearer references contradict,
+    were observed. docs/geometry.md lists them with all settings. Three
+    of them, each with agreeing nearer references:
+
+    - Unchanged with a longer lead: internodes of 165 um, freq=450,
+      g_e=1.04e8, random_in=1, t_end=40 give 14 of 15 starts to the AIS
+      at leads 0.8, 1.0, 1.5, 1.6, 2.0 and inf; the references give 15
+      of 15. The default cell at freq=550, g_e=4e7 gives 31 of 32 at
+      leads 0.9, 1.0, 1.2 and inf; the references give 32 of 32.
+    - Weak input: internodes of 135 um, freq=450, t_end=40 give 3 of 5
+      at lead=0.7 and 5 of 5 at 0.835.
+    - Unequal internodes: internodes of 80 um after a first one of 400
+      um, freq=200, g_e=1.04e8, t_end=20 give 0 of 3 at lead=0.4 and 3
+      of 3 at 0.42. A later, shorter AIS (ais_length=16, ais_start=2,
+      freq=475, g_e=1.04e8, random_in=31, t_end=16.75: 5 of 6 at
+      lead=0.6, 6 of 6 at 0.616) and a high rate (internodes of 151 um,
+      ais_length=24, freq=650, g_e=1.04e8, random_in=73, t_end=9.4: 1
+      of 2 at lead=0.994, 2 of 2 at 0.995) gave the same.
+
+    A wider window is also not always the better one: with weak input it
+    can take an EPSP's peak in the AIS for the start (internodes of 150
+    um, freq=200, g_e=5e6: 11 of 14 at lead=0.6, 14 of 14 at 1.5, and
+    neither is known to be right). A spike whose AIS has no rise in the
+    window does not count by itself: a spike that starts at a node looks
+    like that.
     """

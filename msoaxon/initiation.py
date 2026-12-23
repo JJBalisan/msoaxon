@@ -44,8 +44,8 @@ For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
 `lead` must cover the conduction time from the start site to the reference
-node. LEAD suits the default axon, where the AIS leads the last node by
-0.35-0.4 ms. On an axon that conducts more slowly the true start falls before
+node. LEAD was tuned to the default axon, where the AIS leads the last node
+by 0.35-0.4 ms. On an axon that conducts more slowly the true start falls before
 the window, and a later compartment is named (issue #444): give a longer
 `lead` there. A lead helps only so far: the window never starts earlier than
 REACH (1.5 ms) before the reference's rise through `rise`, nor than the
@@ -53,7 +53,8 @@ midpoint to the previous spike. Where the conduction time is longer than
 that, or the spikes follow each other too closely, read the run with a
 nearer reference node. initiation_fractions warns (ShortLeadWarning) when
 its spikes show either, by a heuristic: a read without the warning is not
-proven right (compare with a longer lead); spike_sites does not warn. A
+proven right (compare with a longer lead, and with a nearer reference where
+the sites matter); spike_sites does not warn. A
 wider window is not always the better one: with weak input it can take an
 EPSP's peak in the AIS for the start of a spike.
 """
@@ -109,9 +110,10 @@ SPACING = 1e-5
 # start of its look-back window (_at_start, _doubts). Measured at gE 5e6 to
 # 1.04e8, 200 to 600 Hz, seeds 1396 and 7, leads 0.6, 0.9, 1.5 and inf: on
 # the default axon, with_dendrites(), with_axon(ais_length=24) and
-# with_axon(ais_start=4) this test gave no warning;
-# with_axon(internode_length=200) warned at LEAD in each run and
-# internode_length=400 at each of these leads.
+# with_axon(ais_start=4) this test by itself gave no warning (the whole
+# check gives one in these 380 reads: the default axon at 600 Hz, gE 3e7,
+# LEAD, by _ais_led); with_axon(internode_length=200) warned at LEAD in
+# each run and internode_length=400 at each of these leads.
 EDGE = 0.05
 # ShortLeadWarning: a compartment's rise belongs to the same travelling
 # spike as its neighbour's if it leads by no more than HOPS times the delay
@@ -126,7 +128,9 @@ HOPS = 3.0
 # The same for the step from the AIS to node 1 alone (_ais_led): there the
 # delay was 3 to 9 times the next one in most of the misses that HOPS left.
 # With 9 no read warned at a count on which nearer references agreed (408
-# traces, 36 leads each), nor did the default cells' controls.
+# traces, 36 leads each). Of 380 reads of the default cells one warns: the
+# default axon at 600 Hz, gE 3e7, LEAD reads 1 of 4 starts in the AIS, and
+# nearer references 3 of 4.
 AIS_HOPS = 9.0
 # two reads of one rise agree to this [ms]
 _SAME = 1e-6
@@ -430,7 +434,8 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
     the compartment up the axon is either read, and then named, or not
     read, and then looked for here. Whether it is found depends on
     HOPS, so a spike whose delays are less even than that is not
-    followed, and its wrong site is not warned of.
+    followed here. _ais_led catches some of those; the others are not
+    warned of.
 
     Args:
         s: The spike as read with the given lead.
@@ -510,7 +515,7 @@ def _doubts(
       the start of its window and the widest window names another group,
       it counts as short: a longer lead changes the result. This holds
       also where the widest window finds the AIS at its very start.
-    - Else it is not counted: the window was enough.
+    - Else it is not counted: no warning condition was met.
 
     A site in the AIS that is well inside its window is not read again:
     up the axon from the AIS there is only the AIS.
@@ -599,8 +604,10 @@ def _doubt_text(lead: float, short: int, cut: int) -> str:
             "A longer look-back names another site for some spikes, or "
             "finds spikes that this one loses. lead must cover the "
             "conduction time from the start site to the last node: pass a "
-            "longer lead, and compare with a still longer one (math.inf) "
-            "to see that the fractions no longer change."
+            "longer lead. Fractions that no longer change with the lead do "
+            "not establish that the sites are right: where they matter, "
+            "also read the run with initiation.spike_sites and a nearer "
+            "reference node."
         )
     if cut:
         parts.append(
@@ -648,16 +655,20 @@ def initiation_fractions(
     than 1.5 ms (REACH) before the last node's spike, nor than halfway to
     the previous spike. If the conduction time is longer than that
     (internodes of 400 um), or the spikes come too closely (600 Hz input
-    on internodes of 200 um), no `lead` shows the start: make the run with
-    msoaxon.run and read it with spike_sites and a nearer `reference`.
+    on internodes of 200 um), a longer `lead` does not show the start:
+    make the run with msoaxon.run and read it with spike_sites and a
+    nearer `reference`.
 
     The function issues ShortLeadWarning, once a call, when its spikes
     show one or the other; the text says which. That is a heuristic (see
-    the class): a call without the warning is not proven right. To be
-    sure, call again with a longer lead (math.inf, or twice the lead) and
-    see whether the fractions change. Internodes of 135 um at freq=450
-    and t_end=40 give 3 of 5 starts to the AIS at lead=0.7 without a
-    warning, and 5 of 5 from 0.835.
+    the class): a call without the warning is not proven right. Compare
+    with a longer lead (math.inf, or twice the lead). Unchanged fractions
+    do not establish that the sites are right: internodes of 165 um at
+    freq=450, g_e=1.04e8, random_in=1, t_end=40 give 14 of 15 starts to
+    the AIS at leads 0.8, 1.0, 1.5, 1.6, 2.0 and inf without a warning,
+    and nearer references 15 of 15. Where the sites matter, compare
+    with a nearer reference (msoaxon.run, then spike_sites with
+    `reference`, then site_fractions) even if the fractions agree.
 
     Args:
         cell: The model. cell.node is only range-checked: mso_axon reads
