@@ -436,10 +436,11 @@ def test_the_readout_is_the_references_on_noisy_uneven_traces():
         assert len(same_spikes(t[keep], x)) > 15
 
 
-SLOW = {
-    150: (0.32, 0.68, 0.0, 0.0),
-    200: (0.0, 0.0, 0.0, 1.0),
-}
+# where the default lead names the starts of a slow axon. At 150 um the
+# count of AIS starts climbs from 4 to 23 of 25 between leads 0.59 and
+# 0.61, and at 0.6 it is within 0.001 ms of a change on either side (8
+# of 25 on the machines tried): the test asks for the kind, not the count
+SLOW = {150: "node1", 200: "other"}
 SHORT, CUT = "pass a longer lead", "a longer lead will probably not help"
 
 
@@ -459,13 +460,40 @@ def kinds(caught):
     return [k for w in caught for k in (SHORT, CUT) if k in str(w.message)]
 
 
+def run_of(morph=None, **kw):
+    """initiation_fractions' run by the public route: (t, x, morph)."""
+    given = {"freq": 350.0, "g_e": 1.3e7, "random_in": 1396, "t_end": 100.0}
+    freq, g_e, random_in, t_end = ({**given, **kw}[k] for k in given)
+    syn = msoaxon.SynParams(t_end=t_end, freq=freq, gE=g_e, random_in=random_in)
+    cell = Multi() if morph is None else Multi(morph=morph)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        t, x = msoaxon.run(cell, "Synaptic", 5.0, t_end, 0.0, t_end, syn=syn)
+    return t, x, morph or multi.LUMPED
+
+
+def read(run, lead):
+    """What initiation_fractions gives for that run at `lead`.
+
+    Its own steps after the run, so that many leads cost one run:
+    (AIS starts, spikes, the reasons its warning would give).
+    """
+    t, x, morph = run
+    found = initiation.spike_sites(t, x, morph, lead=lead)
+    short, cut = initiation._doubts(t, x, morph, found, lead)
+    f = initiation.site_fractions(found, morph)
+    ais = round(f.ais * f.n_spikes) if f.n_spikes else 0
+    return ais, f.n_spikes, [k for k, n in ((SHORT, short), (CUT, cut)) if n]
+
+
 @pytest.mark.parametrize("internode", [150, 200])
 def test_a_slow_axon_warns_that_the_lead_is_too_short(internode):
     # 444: the true start is before the 0.6 ms window, so a later
     # compartment is named, and nothing said so
     morph = multi.with_axon(internode_length=internode)
     short, caught = fractions(morph)
-    assert (short.ais, short.node1, short.node2, short.other) == SLOW[internode]
+    assert short.ais < 0.95 and getattr(short, SLOW[internode]) > 0.05
+    assert short.ais + getattr(short, SLOW[internode]) == pytest.approx(1.0)
     (one,) = caught  # once a call, not once a spike
     text = str(one.message)
     assert "lead=0.6 ms" in text and "conduction time" in text
@@ -751,50 +779,6 @@ def test_short_and_cut_are_told_apart_on_known_traces():
 
 
 @pytest.mark.parametrize(
-    ("lead", "ais", "texts"),
-    [(0.765, 3, [SHORT]), (0.795, 12, [SHORT]), (0.805, 13, [])],
-)
-def test_an_ais_rise_at_the_widest_windows_edge_still_counts(lead, ais, texts):
-    """The second review's case: at 0.795 one start was wrong, in silence.
-
-    Internodes of 151 um at 600 Hz. The widest window finds that spike's
-    AIS rise at its very start, and the changed group was not looked at.
-    A nearer reference shows all 13 starting in the AIS.
-    """
-    morph = multi.with_axon(internode_length=151)
-    f, caught = fractions(morph, freq=600.0, g_e=1.04e8, t_end=40.0, lead=lead)
-    assert (f.n_spikes, round(f.ais * f.n_spikes)) == (13, ais)
-    assert kinds(caught) == texts
-
-
-@pytest.mark.parametrize(
-    ("internode", "lead", "ais"),
-    [
-        (250, 1.035, 7),
-        (250, 1.036, 7),
-        (250, 1.037, 8),
-        (310, 1.30, 7),
-        (310, 1.31, 7),
-        (310, 1.32, 8),
-    ],
-)
-def test_no_lead_lies_between_a_wrong_site_and_its_warning(
-    internode, lead, ais
-):
-    """The third review's cases: quiet at 1.036 with 7 of 8 in the AIS.
-
-    Node 1 was named 0.0538 ms into its window, and the delay to node 2
-    is 0.0534 ms: "at the very start" by the next hop's delay just missed
-    it. The AIS leads node 1 by 0.060 ms. Now the widest window's read is
-    asked where the spike came from, not the window's start.
-    """
-    morph = multi.with_axon(internode_length=internode)
-    f, caught = fractions(morph, freq=200.0, g_e=1.04e8, t_end=40.0, lead=lead)
-    assert (f.n_spikes, round(f.ais * f.n_spikes)) == (8, ais)
-    assert kinds(caught) == ([SHORT] if ais < 8 else [])
-
-
-@pytest.mark.parametrize(
     ("internode", "kw", "reads"),
     [
         # the 1.5 ms reach: the node is 0.0746 ms into the widest window,
@@ -905,50 +889,95 @@ def test_the_ais_before_node_1_may_lead_by_more_hops():
 
 
 A = multi.with_axon
-# (axon, input, {lead: (AIS starts, spikes, warns)}), each checked against
-# nearer references, which give every one of these spikes to the AIS
-CAUGHT_BY_THE_AIS_RULE = {
-    # the first internode 2.5 times as long: 3.75 to 4.64 hop delays
+STRONG = {"freq": 200.0, "g_e": 1.04e8, "t_end": 40.0}
+# (axon, input, spikes, (from, to)): nearer references give every one of
+# these spikes to the AIS. At the lead `from` some are named at a node, at
+# `to` none. The lead at which the last one reaches the AIS was found to
+# 0.001 ms on one machine, and other machines put it elsewhere (their
+# solver steps differ), so no single lead is pinned: every lead from
+# `from` to `to` in steps of 0.001 ms is read.
+EDGES = {
+    # the second review: at 0.795 one start was wrong, in silence. The
+    # widest window finds that spike's AIS rise at its very start
+    "151 um at 600 Hz": (
+        A(internode_length=151),
+        {"freq": 600.0, "g_e": 1.04e8, "t_end": 40.0},
+        13,
+        (0.74, 0.84),
+    ),
+    # the third review: quiet at 1.036 with 7 of 8. Node 1 was named
+    # 0.0538 ms into its window, and the delay to node 2 is 0.0534 ms
+    "250 um": (A(internode_length=250), STRONG, 8, (1.0, 1.07)),
+    "310 um": (A(internode_length=310), STRONG, 8, (1.27, 1.36)),
+    # the fifth review, caught by the AIS rule. The first internode 2.5
+    # times as long: 3.75 to 4.64 hop delays
     "unequal internodes": (
         A(internode_length=140, internode_scale=np.r_[2.5, np.ones(20)]),
         {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0},
-        {0.6: (0, 3, True), 0.607: (1, 3, True), 0.608: (3, 3, False)},
+        3,
+        (0.57, 0.64),
     ),
     "strong input": (
         A(internode_length=230),
         {"freq": 650.0, "g_e": 1.04e8, "random_in": 73, "t_end": 30.0},
-        {1.077: (1, 2, True), 1.078: (2, 2, False)},
+        2,
+        (1.04, 1.11),
     ),
     "a later AIS": (
         A(internode_length=150, ais_start=8),
         {"freq": 550.0, "g_e": 2.6e7, "random_in": 17, "t_end": 30.0},
-        {0.711: (1, 3, True), 0.82: (2, 3, True), 0.821: (3, 3, False)},
+        3,
+        (0.68, 0.86),
     ),
-    "a short AIS": (
-        A(ais_length=5),
-        {"freq": 200.0, "g_e": 1.04e8, "t_end": 40.0},
-        {0.427: (7, 8, True), 0.428: (8, 8, False)},
-    ),
+    "a short AIS": (A(ais_length=5), STRONG, 8, (0.39, 0.46)),
 }
+
+
+@pytest.mark.parametrize("case", EDGES.values(), ids=EDGES)
+def test_no_lead_lies_between_a_wrong_count_and_its_warning(case):
+    """Across the change: fewer AIS starts than there are warn, all do not.
+
+    The reviews found leads just below the change that were wrong in
+    silence. Wherever the change falls on this machine, each lead on
+    either side of it is read.
+    """
+    morph, kw, n, (lo, hi) = case
+    run = run_of(morph, **kw)
+    leads = [
+        round(lo + 0.001 * k, 3) for k in range(round((hi - lo) / 0.001) + 1)
+    ]
+    got = [read(run, lead) for lead in leads]
+    for lead, (ais, found, said) in zip(leads, got, strict=True):
+        assert found == n, lead
+        assert said == ([SHORT] if ais < n else []), (lead, ais)
+    assert got[0][0] < n == got[-1][0]
+    # and the function itself says the same at both ends
+    for lead, (ais, _, said) in ((lo, got[0]), (hi, got[-1])):
+        f, caught = fractions(morph, lead=lead, **kw)
+        assert (round(f.ais * n), f.n_spikes, kinds(caught)) == (ais, n, said)
+
+
 # LIMITS. These reads are wrong by nearer references, or differ from a
 # longer lead, and give no warning. docs/geometry.md and ShortLeadWarning's
 # docstring state them: when a change makes one of these warn, or changes
-# its numbers, change those texts too.
+# its numbers, change those texts too. Each lead here is 0.01 ms or more
+# from the nearest change of its count or of its warning, as measured on
+# Windows, Linux and macOS (the leads of the changes differ between them).
 SILENT_TODAY = {
     "weak input, 135 um": (
         A(internode_length=135),
         {"freq": 450.0, "t_end": 40.0},
         {
-            0.6: (2, 5, True),
-            0.7: (3, 5, False),
-            0.83: (4, 5, False),
-            0.835: (5, 5, False),
+            0.62: (2, 5, True),
+            0.75: (3, 5, False),
+            0.822: (4, 5, False),
+            0.9: (5, 5, False),
         },
     ),
     "weak input, 135 um, 300 Hz": (
         A(internode_length=135),
         {"freq": 300.0, "random_in": 1, "t_end": 40.0},
-        {0.5: (0, 9, True), 0.55: (8, 9, False), 0.9: (9, 9, False)},
+        {0.5: (0, 9, True), 0.7: (8, 9, False), 1.0: (9, 9, False)},
     ),
     # references 9, 13 and 17 give 15 of 15
     "a node at many leads": (
@@ -956,7 +985,7 @@ SILENT_TODAY = {
         {"freq": 450.0, "g_e": 1.04e8, "random_in": 1, "t_end": 40.0},
         {
             0.65: (0, 15, True),
-            0.8: (14, 15, False),
+            0.9: (14, 15, False),
             2.0: (14, 15, False),
             math.inf: (14, 15, False),
         },
@@ -965,46 +994,41 @@ SILENT_TODAY = {
         A(ais_length=10),
         {"t_end": 40.0},
         {
-            0.416: (3, 7, True),
-            0.417: (4, 7, False),
-            0.6: (5, 7, False),
+            0.2: (0, 7, True),
+            0.45: (4, 7, False),
+            0.55: (5, 7, False),
             1.0: (7, 7, False),
         },
     ),
     "an EPSP's peak, default cell": (
         multi.LUMPED,
         {"freq": 450.0, "g_e": 1.04e8, "t_end": 30.0},
-        {0.6: (9, 10, False), 0.722: (10, 10, False)},
+        {0.6: (9, 10, False), 0.8: (10, 10, False)},
     ),
     # references 9, 13 and 17 give 3 of 3
     "unequal internodes": (
         A(internode_length=80, internode_scale=np.r_[5.0, np.ones(20)]),
         {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0},
-        {
-            0.4: (0, 3, False),
-            0.41: (2, 3, False),
-            0.42: (3, 3, False),
-            math.inf: (3, 3, False),
-        },
+        {0.38: (0, 3, False), 0.45: (3, 3, False), math.inf: (3, 3, False)},
     ),
     # references 10, 14 and 18 give 6 of 6
     "a later, shorter AIS": (
         A(ais_length=16, ais_start=2),
         {"freq": 475.0, "g_e": 1.04e8, "random_in": 31, "t_end": 16.75},
-        {0.6: (5, 6, False), 0.615: (5, 6, False), 0.616: (6, 6, False)},
+        {0.58: (5, 6, False), 0.65: (6, 6, False)},
     ),
     # references 9, 13 and 17 give 2 of 2
     "a high rate": (
         A(internode_length=151, ais_length=24),
         {"freq": 650.0, "g_e": 1.04e8, "random_in": 73, "t_end": 9.4},
-        {0.994: (1, 2, False), 0.995: (2, 2, False)},
+        {0.96: (1, 2, False), 1.03: (2, 2, False)},
     ),
     # references 7, 11 and 15 give 32 of 32: a longer lead does not settle it
     "the default cell, unchanged by a longer lead": (
         multi.LUMPED,
         {"freq": 550.0, "g_e": 4e7},
         {
-            0.6: (27, 32, True),
+            0.55: (27, 32, True),
             0.9: (31, 32, False),
             math.inf: (31, 32, False),
         },
@@ -1012,15 +1036,8 @@ SILENT_TODAY = {
 }
 
 
-@pytest.mark.parametrize(
-    "case",
-    [*CAUGHT_BY_THE_AIS_RULE.values(), *SILENT_TODAY.values()],
-    ids=[
-        *(f"caught: {k}" for k in CAUGHT_BY_THE_AIS_RULE),
-        *(f"limit: {k}" for k in SILENT_TODAY),
-    ],
-)
-def test_what_the_warning_sees_and_what_it_does_not(case):
+@pytest.mark.parametrize("case", SILENT_TODAY.values(), ids=SILENT_TODAY)
+def test_what_the_warning_does_not_see(case):
     morph, kw, reads = case
     for lead, (ais, n, warns) in reads.items():
         f, caught = fractions(morph, lead=lead, **kw)
@@ -1063,13 +1080,13 @@ def test_fractions_that_no_longer_change_can_differ_from_nearer_references():
 
 
 def test_the_public_route_reads_the_run_that_initiation_fractions_reads():
-    """Unequal internodes: 0 of 3 at lead=0.4 in silence, references 3 of 3."""
+    """Unequal internodes: 0 of 3 at lead=0.38 in silence, references 3 of 3."""
     morph = A(internode_length=80, internode_scale=np.r_[5.0, np.ones(20)])
     kw = {"freq": 200.0, "g_e": 1.04e8, "t_end": 20.0}
-    f, caught = fractions(morph, lead=0.4, **kw)
+    f, caught = fractions(morph, lead=0.38, **kw)
     last = max(i + 1 for i, label in enumerate(morph.labels) if label == "node")
     assert (
-        public_reading(morph, last, 0.4, **kw)
+        public_reading(morph, last, 0.38, **kw)
         == (0, 3)
         == (round(f.ais * 3), f.n_spikes)
     )
@@ -1183,13 +1200,15 @@ def test_a_first_spike_at_the_start_of_the_trace_is_doubted_too():
 
 
 def test_a_lead_that_loses_every_spike_warns_and_silence_does_not():
-    # lead=0: no compartment has its rise in the window, so no spike is
-    # reported. The default lead finds four, all in the AIS
+    # lead=0: the window has no width before the last node's rise, so
+    # spikes are lost (all four on most machines; whether a rise at the
+    # window's very start counts is a tie that rounding decides). The
+    # default lead finds four, all in the AIS
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     f, caught = fractions(**kw)
     assert (f.n_spikes, f.ais, caught) == (4, 1.0, [])
     f, caught = fractions(lead=0.0, **kw)
-    assert f.n_spikes == 0 and kinds(caught) == [SHORT]
+    assert f.n_spikes < 4 and f.ais != 1.0 and kinds(caught) == [SHORT]
     text = str(caught[0].message)
     assert "lead=0.0 ms" in text and "finds spikes that this one loses" in text
     # a trace without a spike stays quiet, at any lead
@@ -1224,7 +1243,7 @@ def test_the_warning_is_exported_and_reaches_pool_workers():
 @pytest.mark.parametrize("workers", [1, 2])
 def test_as_an_error_it_fails_its_own_row_of_a_batch_only(workers):
     """It was not in the pool's list: with two workers the batch raised."""
-    cells = [Multi(), Multi(morph=multi.with_axon(internode_length=150))]
+    cells = [Multi(), Multi(morph=multi.with_axon(internode_length=200))]
     with warnings.catch_warnings():
         warnings.simplefilter("error", msoaxon.ShortLeadWarning)
         good, bad = msoaxon.batch(
@@ -1239,7 +1258,7 @@ def test_from_a_pool_it_is_issued_once_in_the_parent(workers):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("default")
         got = _parallel.map_tasks(
-            _fractions_task, [150, 150, 100], workers=workers
+            _fractions_task, [200, 200, 100], workers=workers
         )
     assert len(got) == 3
     ours = [w for w in caught if w.category is msoaxon.ShortLeadWarning]
@@ -1249,18 +1268,19 @@ def test_from_a_pool_it_is_issued_once_in_the_parent(workers):
 def test_the_warning_prints_the_lead_in_full():
     """The fifth review's case: the lead as printed was another read.
 
-    lead 1.0368065844364467 gives 7 of 8 and warns. Rounded to six
-    digits, 1.03681, it gives 8 of 8 without a warning.
+    There a lead of 1.0368065844364467 warned, and 1.03681, as "%g"
+    prints it, was a read of another count without a warning. The text
+    gives the lead's repr, which is that float and no other.
     """
     morph = multi.with_axon(internode_length=250)
-    kw = {"freq": 200.0, "g_e": 1.04e8, "t_end": 40.0}
-    lead = 1.0368065844364467
-    f, (one,) = fractions(morph, lead=lead, **kw)
-    assert round(f.ais * f.n_spikes) == 7
-    assert "lead=1.0368065844364467 ms" in str(one.message)
-    f, caught = fractions(morph, lead=1.03681, **kw)
-    assert (round(f.ais * f.n_spikes), caught) == (8, [])
+    lead = 1.0168065844364467  # some starts at node 1, on any machine
+    assert f"{lead:g}" == "1.01681" != repr(lead)
+    f, (one,) = fractions(morph, lead=lead, **STRONG)
+    assert f.ais < 1.0 and kinds([one]) == [SHORT]
+    assert "lead=1.0168065844364467 ms" in str(one.message)
+    assert float(str(one.message).split("lead=")[1].split(" ms")[0]) == lead
     assert "lead=inf ms" in initiation._doubt_text(math.inf, 1, 0)
+    assert "lead=0.1 ms" in initiation._doubt_text(0.1, 1, 0)
 
 
 @pytest.mark.parametrize("nan", ["NaN", "sNaN"])
