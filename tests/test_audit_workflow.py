@@ -71,7 +71,10 @@ def test_the_audit_runs_on_mondays_and_by_hand_only():
 
 
 # what would let a finding pass, or skip a job or a step
-_PASSES = r"continue-on-error|\|\| *true|\|\| *:|^\s+(?:- )?if:"
+_PASSES = (
+    r"continue-on-error|\|\|\s*true|\|\|\s*:"
+    r"|^\s*(?:-\s+)?[\"']?if[\"']?\s*:"
+)
 
 
 @pytest.mark.parametrize(
@@ -79,6 +82,10 @@ _PASSES = r"continue-on-error|\|\| *true|\|\| *:|^\s+(?:- )?if:"
     [
         "    if: false",
         "      - if: false",
+        "      -  if: false",
+        "      -\tif: false",
+        '      - "if": false',
+        "      - if : false",
         "        if: ${{ false }}",
         "        continue-on-error: true",
         "        run: uv audit --locked || true",
