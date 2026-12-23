@@ -338,11 +338,13 @@ def test_the_check_for_another_minimum_costs_one_run_per_delay(monkeypatch):
     assert (min(seen), max(seen)) == (-0.5, 0.5)
     silent = (False, 0.0)
     assert lowest(models.Two(), inh)[0] == checked
-    # without inhibition there is no check
+    # without inhibition the same check, since #442: a wide span's side dip
     silent = None
     seen.clear()
-    lowest(models.Two(), None)
-    assert not seen
+    plain, _ = lowest(models.Two(), None)
+    assert len(seen) == coincidence.GRID_DELAYS
+    silent = (False, 0.0)
+    assert lowest(models.Two(), None)[0] == plain
 
 
 @pytest.mark.parametrize("rel_tol", [1e-3, 0.1, 0.4999, 0.5, 0.6, 1.0, 1e308])
