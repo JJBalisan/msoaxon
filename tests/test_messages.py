@@ -414,6 +414,7 @@ def test_a_function_that_takes_a_cell_names_what_replaces_a_1x_keyword(
     taken = inspect.signature(fn).parameters
     if next(iter(taken)) != "cell":
         pytest.skip("its first argument is a function, not the cell")
+    assert _removed._takes_a_cell(fn)
     for key, instead in _removed.CELL_KEYWORDS.items():
         if key in taken:
             continue
@@ -431,6 +432,59 @@ def test_a_function_that_takes_a_cell_names_what_replaces_a_1x_keyword(
         "node",
         "mode",
     }
+
+
+STARS = {
+    "subthreshold_resonance_scan": lambda **k: (
+        resonance.subthreshold_resonance_scan(
+            Two(), freqs=(100.0, 200.0, 300.0), workers=1, **k
+        )
+    ),
+    "spike_resonance_scan": lambda **k: resonance.spike_resonance_scan(
+        Two(), freqs=(100.0, 200.0, 300.0), workers=1, **k
+    ),
+    "epsg_resonance_scan": lambda **k: resonance.epsg_resonance_scan(
+        Two(), freqs=(100.0, 200.0, 300.0), workers=1, **k
+    ),
+    "bilateral_spike_probability": lambda **k: (
+        coincidence.bilateral_spike_probability(
+            Two(), [0.0], n_trials=1, workers=1, **k
+        )
+    ),
+    "fibre_window": lambda **k: coincidence.fibre_window(
+        Two(), [0.0], n_trials=1, repeats=1, **k
+    ),
+    "itd_tuning": lambda **k: coincidence.itd_tuning(
+        Two(), [0.0], n_trials=1, **k
+    ),
+}
+OLD_VALUES = {
+    "mem": None,
+    "model_kw": {"tol": 1e-5},
+    "model": "two",
+    "v0": -60.0,
+    "node": 5,
+}
+
+
+@pytest.mark.parametrize("name", STARS)
+@pytest.mark.parametrize("key", OLD_VALUES)
+def test_a_function_with_stars_names_what_replaces_a_1x_keyword(name, key):
+    # these hand their ** on, so the refusal comes from further in
+    assert {f"msoaxon.{m}.{name}" for m in ("resonance", "coincidence")} & (
+        TAKE_STARS
+    )
+    e = refused(lambda: STARS[name](**{key: OLD_VALUES[key]}))
+    assert type(e) is TypeError
+    assert str(e).startswith(f"{name}() got ")
+    assert (
+        f"{key}= was removed in msoaxon 2.0; {_removed.CELL_KEYWORDS[key]} "
+        f"(see {_removed.GUIDE})."
+    ) in str(e)
+    # mode= has its own text there
+    e = refused(lambda: STARS[name](mode="native"))
+    assert "native is the only mode" in str(e)
+    assert set(STARS) == {n.rsplit(".", 1)[1] for n in TAKE_STARS}
 
 
 @pytest.mark.parametrize(

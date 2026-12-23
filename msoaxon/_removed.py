@@ -100,15 +100,26 @@ KEYWORDS.update(
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)
 CELL_KEYWORDS: dict[str, str] = {
-    "mem": "give the settings to the cell: Multi(membrane={...})",
-    "model_kw": "give the settings to the cell: Two(params={...}) or "
-    "Multi(membrane={...}); max_step is a keyword of this function where it "
-    "takes it",
-    "model": "the cell says which model: Multi(...) or Two(...)",
-    "v0": "it is the cell's: Multi(v0=...) or Two(v0=...)",
-    "node": "it is the cell's: Multi(node=...) or Two(node=...)",
+    "mem": "give its settings to the cell you pass: Multi(membrane={...})",
+    "model_kw": "give its settings to the cell you pass: Two(params={...}) "
+    "or Multi(membrane={...}), with tol and model_type as the cell's own "
+    "arguments; max_step is a keyword of this function where it takes it, "
+    "and msoaxon.run still takes stop_on_spike",
+    "model": "the cell you pass says which model: a Multi or a Two",
+    "v0": "set it on the cell you pass, as in Two(v0=...) or Multi(v0=...)",
+    "node": "set it on the cell you pass, as in Two(node=...) or "
+    "Multi(node=...)",
     "mode": "leave it out: native is the only mode",
 }
+
+
+def cell_keyword(name: str) -> str | None:
+    """The sentence for a 1.x keyword that the cell holds now, or None."""
+    instead = CELL_KEYWORDS.get(name)
+    if instead is None:
+        return None
+    return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."
+
 
 # 1.x exported these from msoaxon itself too
 PACKAGE = {
@@ -166,10 +177,8 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     """
     where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
     instead = KEYWORDS.get(where, {}).get(name)
-    if instead is None and _takes_a_cell(fn):
-        instead = CELL_KEYWORDS.get(name)
     if instead is None:
-        return None
+        return cell_keyword(name) if _takes_a_cell(fn) else None
     return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."
 
 

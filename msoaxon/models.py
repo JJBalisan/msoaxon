@@ -24,6 +24,7 @@ from msoaxon import (
     _checks,
     _common,
     _keywords,
+    _removed,
     _watch,
     constants,
     multi,
@@ -407,7 +408,9 @@ def _twice(
     """Raises Python's TypeError for the first of names among given."""
     for name in given:
         if name in names:
-            raise TypeError(f"{fn}() got multiple values for {what} {name!r}")
+            text = f"{fn}() got multiple values for {what} {name!r}"
+            removed = _removed.cell_keyword(name)  # a 1.x call's keyword
+            raise TypeError(text if removed is None else f"{text}. {removed}")
 
 
 def _constant_name(value: object) -> str | None:

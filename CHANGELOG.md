@@ -410,9 +410,10 @@ tables; the nightly check accepts either set as a whole (#318).
   `Two()` with `span=3.0`, 84.1 nS at 2.35 ms, where the threshold at delay 0
   is 47.8 nS. The default `span=0.5` is right (#442).
 - `coincidence.spike_probability` with `input_node2` at a site that is not the
-  mirror image of `input_node` ignores the sign of a delay: the earlier EPSG
-  is always at `input_node`. `events=synaptic.PairSource(node=..., node2=...)`
-  keeps each EPSG at its own site (#443).
+  mirror image of `input_node`, and without `dt_inh` or `inh`, ignores the
+  sign of a delay: the earlier EPSG is always at `input_node`.
+  `events=synaptic.PairSource(node=..., node2=...)` keeps each EPSG at its own
+  site (#443).
 - `initiation.initiation_fractions` looks back 0.6 ms from the last node's
   spike. On an axon that conducts more slowly (for example
   `multi.with_axon(internode_length=150)`) it can name a later compartment

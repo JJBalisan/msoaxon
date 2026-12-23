@@ -19,10 +19,12 @@ pip install msoaxon==2.0.0rc1
 [tell us what breaks](https://github.com/JJBalisan/msoaxon/issues). Give the
 version exactly as shown, in a new virtual environment with Python 3.11 or
 newer. For results you publish, keep 1.14.0 until 2.0.0 is out. There are
-wheels for Linux, macOS and Windows, so this needs no compiler there.
+wheels for CPython on Linux (glibc; x86_64 and aarch64), macOS (arm64 and
+x86_64) and Windows (x86_64), so this needs no compiler there.
 
-To work on the code, or to run the scripts named below (they are in the
-repository and in the source package, not in the wheel):
+To work on the code, or to run the scripts in the table below (they are in
+the repository and in the source package, not in the wheel; the quickstart
+script is in the repository only):
 
 ```bash
 git clone https://github.com/JJBalisan/msoaxon
