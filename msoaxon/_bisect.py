@@ -513,7 +513,15 @@ REST_HINT = (
 
 
 class FiresWithoutInputError(ValueError):
-    """The cell fires with no input, so no smallest firing input exists."""
+    """The cell fires with no input, so no smallest firing input exists.
+
+    The searches raise it (thresholds, rheobase, curves, windows, resonance)
+    when the cell passes the spike criterion before its input starts, or
+    with an input of zero: v0 is then not a resting potential of the cell,
+    or the cell is spontaneously active. It is a ValueError, and
+    msoaxon.FiresWithoutInputError, so that a scan over many cells can
+    catch this case alone.
+    """
 
 
 def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:

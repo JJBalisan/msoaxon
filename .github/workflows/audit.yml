@@ -1,0 +1,60 @@
+name: audit
+
+# Every Monday (and by hand): the locked crates (rust/Cargo.lock) and the
+# locked Python packages (uv.lock) against the lists of known faults (#445).
+# A locked build keeps working when a version is withdrawn or gets a security
+# advisory, so nothing else says that the locks have aged. A red scheduled run
+# opens an issue (nightly-report.yml; a run by hand does not), and blocks
+# nothing: it is not a pull request's check and not in the `coverage` gate.
+# Dependabot proposes the updates. `uv audit` reports advisories only: a
+# withdrawn Python package is not red.
+on:
+  schedule:
+    - cron: "23 5 * * 1"  # UTC; off the hour, when the queue is long
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # RustSec's advisories, and the versions that their authors withdrew
+  # (`--deny yanked`). A crate that is only unmaintained is listed, not red.
+  crates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-audit's own release, at a pinned version and checksum, as the
+      # lint job takes actionlint: no action, and nothing is compiled
+      - name: cargo-audit
+        run: |
+          set -euo pipefail
+          version=0.23.0
+          name=cargo-audit-x86_64-unknown-linux-gnu-v$version
+          archive=$RUNNER_TEMP/cargo-audit.tgz
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$version/$name.tgz"
+          # the digest GitHub shows for this file of the release
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" "$name/cargo-audit"
+          "$RUNNER_TEMP/$name/cargo-audit" audit --file rust/Cargo.lock --deny yanked
+
+  # Every package of uv.lock, the tools of the `dev` group too, against the
+  # OSV database.
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: false  # the key is the test jobs'
+          # `uv audit` is experimental, so its uv is a fixed one
+          version: "0.13.12"  # see wheel-build.yml
+          require-checksums: true
+      # --locked: uv.lock as it is, and red if it no longer fits pyproject.toml
+      - run: uv audit --locked --preview-features audit-command

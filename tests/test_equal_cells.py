@@ -669,8 +669,8 @@ def test_a_jac_in_another_format_still_runs(fresh_quiet_cache, form):
 
 def test_a_pattern_and_its_transpose_differ():
     """As CSC and CSR the two have the same three arrays."""
-    upper = sparse.csc_matrix(np.triu(np.ones((3, 3))))
-    other = sparse.csr_matrix(upper.T)
+    upper = sparse.csc_array(np.triu(np.ones((3, 3))))
+    other = sparse.csr_array(upper.T)
     np.testing.assert_array_equal(upper.indices, other.indices)
     a, b = (
         multi._contents(dataclasses.replace(multi.LUMPED, jac=x))
@@ -686,7 +686,7 @@ def test_the_stability_verdict_counts_the_jac(monkeypatch):
     monkeypatch.setattr(
         multi, "_instability", lambda mem, *_: asked.append(mem)
     )
-    full = sparse.csc_matrix(np.ones(multi.LUMPED.jac.shape))
+    full = sparse.csc_array(np.ones(multi.LUMPED.jac.shape))
     for cell in (
         multi.LUMPED,
         multi.LUMPED,

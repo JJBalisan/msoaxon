@@ -2,8 +2,9 @@ name: nightly report
 
 # A red night opens an issue: one per workflow and branch, and a comment on it
 # while it is open. Covers nightly.yml (a run started by hand on a branch too)
-# and the scheduled runs of wheels.yml, wheels-macos.yml and dependencies.yml
-# (weekly, #341), never a pull request, a push or a tag (#230).
+# and the scheduled runs of wheels.yml, wheels-macos.yml, dependencies.yml
+# (weekly, #341) and audit.yml (weekly, #445), never a pull request, a push
+# or a tag (#230).
 #
 # A workflow of its own, not a job in those: wheels.yml calls
 # wheels-macos.yml with a read-only token, and GitHub refuses a called
@@ -16,7 +17,7 @@ name: nightly report
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers]
     # names, not files: a renamed one no longer starts a report by itself
-    workflows: [nightly, wheels, "wheels (macOS)", dependencies]
+    workflows: [nightly, wheels, "wheels (macOS)", dependencies, audit]
     types: [completed]
 
 permissions: {}
@@ -55,7 +56,7 @@ jobs:
           jq -r ".workflow_run | $RED" "$GITHUB_EVENT_PATH" > red.tsv
           : > attempts.txt
           status=0
-          for q in "nightly.yml/runs?" "wheels.yml/runs?event=schedule&" "wheels-macos.yml/runs?event=schedule&" "dependencies.yml/runs?event=schedule&"; do
+          for q in "nightly.yml/runs?" "wheels.yml/runs?event=schedule&" "wheels-macos.yml/runs?event=schedule&" "dependencies.yml/runs?event=schedule&" "audit.yml/runs?event=schedule&"; do
             api "actions/workflows/${q}per_page=100&created=%3E%3D$since" "$ATTEMPTS" >> attempts.txt || status=1
           done
           while read -r attempt; do

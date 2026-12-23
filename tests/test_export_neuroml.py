@@ -849,7 +849,7 @@ def nudged(x):
         return getattr(x, "_make", tuple)(ys)
     if isinstance(x, (bool, str)):
         return not x if isinstance(x, bool) else f"{x}, changed"
-    if isinstance(x, sparse.csc_matrix):
+    if isinstance(x, sparse.csc_array):
         return x * 0
     if isinstance(x, float) or (
         isinstance(x, np.ndarray) and np.issubdtype(x.dtype, np.floating)

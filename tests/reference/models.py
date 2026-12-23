@@ -110,7 +110,7 @@ class Multi:
         arrow[0] = arrow[:, 0] = 1  # V on every gate, a gate on its V
         corner[0, 0] = 1
         blocks = np.kron(arrow, np.eye(n)) + np.kron(corner, edges)
-        return sparse.csc_matrix(blocks)
+        return sparse.csc_array(blocks)
 
 
 class Two:
