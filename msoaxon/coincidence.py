@@ -2754,14 +2754,16 @@ def spike_probability(
     N(0, jitter) ms independently. With input_node2 each EPSG stays at
     its own site: the one at input_node2 comes `delay` after the one at
     input_node, so before it for a negative delay, and also where the
-    jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
-    was always at input_node, so the sign of a delay was lost). This
-    holds for any two different sites. For mirror-image sites it is the
-    same cell seen in a mirror, so with delays given as Python floats or
-    float64 the results are those of 2.0.0rc1 but for a trial within
-    rounding (about 1e-10 nS) of its threshold. With two different sites
-    a delay of a narrower type (float32, float16) is now read as that
-    same number in double precision; 2.0.0rc1 added it to the onset in
+    jitter changes their order (#443; without events, dt_inh or inh, msoaxon
+    1.x always put the earlier EPSG at input_node, so a negative delay put
+    the EPSGs at the wrong sites). This holds for any two different sites. For
+    mirror-image sites it is the same cell seen in a mirror, so with
+    delays given as Python floats or float64 the native-mode results
+    before and after that change agree, but for a trial within rounding
+    (about 1e-10 nS in the cases measured) of its threshold. With two
+    different sites a delay of a narrower type (float32, float16) is now
+    read as that
+    same number in double precision; msoaxon 1.x added it to the onset in
     the narrow type, which rounded the onset: a float16 delay of 0.2 ms
     at the mirror-image sites 46 and 51 of multi.with_dendrites() has
     its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).

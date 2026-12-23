@@ -36,6 +36,7 @@ instead:
 - The `mem=` and `model_kw=` arguments of the functions that take a cell: a
   `Multi`'s `membrane={...}` and a `Two`'s `params={...}` hold what they held
   (#323). The same for `model=`, `v0=` and `node=` there: the cell holds them.
+  One exception: `msoaxon.run(Multi(), ..., mem=...)` still takes a membrane.
 - `Membrane.key`, `Membrane.morph_key`, `Morphology.applied`, `multi.Applied`
   and `multi.warn_if_unknown` (#322).
 - A density array of a morphology or membrane that is not float64
@@ -80,7 +81,15 @@ instead:
   - `two.get_params` with a node other than 2 to 45, an input node other than 1
     to 45 or an unknown model type, which gave another cell;
   - a dict, a set or another value that can change among the settings of a
-    `Multi` or `Two` (#417).
+    `Multi` or `Two` (#417);
+  - a search or a spike test on `Multi(node=1)`: its spike test would compare
+    the soma with itself, so the ordinary pair threshold and the rheobase were
+    `inf` (#446);
+  - a `rebalance_rest` that is not `True` or `False`, when the membrane is
+    built: the text `"False"` rebalanced the cell (#446);
+  - a plain EPSG pair with a delay below -5 ms, which started its second EPSG
+    before the run, and `lowest_threshold` without `events` with a `span`
+    above 5 ms, which searches such delays (#442).
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
 
@@ -113,7 +122,9 @@ is -68.12 mV instead of -66.83 mV.
   within its 1% tolerance.
 - **Searches near an unstable rest** no longer stop a silent run early. A cell
   can fire milliseconds after its voltages start to fall, and the search then
-  gave a threshold 0.03% to 4% too high in the cells first found (#363).
+  gave a threshold 0.03% to 4% too high in the cells first found (#363). One
+  cell found later is far worse: the pair threshold of `Two(node=45)` was
+  8.86 nS and is 2.77 nS.
   Without that stop, a search of a cell with changed settings can also end on
   another value inside its `rel_tol`: the rheobase of `Multi(node=5)` goes
   from 3565.01 to 3564.83 pA.
@@ -144,7 +155,8 @@ is -68.12 mV instead of -66.83 mV.
 - **`coincidence.coincidence_window` with an `input_node2` at another site than
   `input_node`** adds the edges of both sides; it doubled one of them. On
   `Multi()`, sites 1 and 2 gave 1.3236 ms and sites 2 and 1 gave 0.2178 ms; now
-  both give 0.7707 ms (#409).
+  both give 0.7707 ms. These are widths at a margin of 10%; at the usual 3%
+  both now give 0.5409 ms (#409).
 - **Searches that answered `inf` or missed the lowest firing range** (#418):
   - one whose guess does not fire, with nothing firing above it, now looks below
     the guess too (`rheobase_current(Two(), guess=300000)`: 3850.7 pA);
@@ -166,8 +178,44 @@ is -68.12 mV instead of -66.83 mV.
   to 5.2 ms at 0.01 ms it gives 20 samples, not 21 (#422).
 - **Settings given as `np.float32`** are computed in double, so a call no longer
   depends on the precision of the one before; the last digits can change (#417).
+- **`coincidence.lowest_threshold` of a plain pair with a `span` above the
+  default 0.5 ms** could miss the dip near delay 0:
+  `lowest_threshold(Two(), span=3.0)` gives 47.76 nS near delay 0, not 84.1 nS
+  at 2.35 ms. For `Two()` and `Multi()` the default call gives the same
+  result as before, to the bit, with 21 more runs. Other cells can give a
+  lower threshold even at the default span: `Multi(node=2)` gives
+  53.18964 nS, where it gave 53.18978 nS. This also changes
+  `coincidence_window` and `coincidence_window_edges` where they take their
+  reference threshold from a `PairSource` without inhibition or a pre-pulse
+  (`coincidence_window(Multi(node=2), 0.03, events=synaptic.PairSource())`:
+  0.191271 ms, was 0.191279 ms). A search with
+  inhibition or a pre-pulse is as before at the default span; with a `span`
+  above 0.5 ms it is checked at more delays, and can find a lower minimum. A
+  dip narrower than the grid of 0.05 ms can still be missed (#442).
+- **`coincidence.spike_probability` with `input_node2` at another site than
+  `input_node`**, and without `events`, `dt_inh` or `inh`, keeps each EPSG at
+  its own site; the earlier EPSG was always at `input_node`. Any such call can
+  change, at negative delays and at delays within the jitter of 0: for
+  `Multi(morph=multi.with_dendrites())` with sites 50 and 51 at 65 nS and no
+  noise, delays of -0.2 and +0.2 ms give 0 and 1, where both gave 1. This
+  fix alone leaves calls with one site and calls with `events` unchanged, to
+  the bit. In comparisons of native mode before and after it, mirror-image
+  sites with Python float or float64 delays differed only within rounding of
+  a threshold, about 1e-10 nS in the cases measured. A float32 or float16
+  delay at two different sites is now computed in double precision, which can
+  change results at positive delays too, also at mirror-image sites (#443).
+- **`morph.jac * other`** multiplies entry by entry: `Morphology.jac` is a
+  `scipy.sparse.csc_array` now. Write `morph.jac @ other` for the matrix
+  product (#445).
 
 These move no published number.
+
+**New to catch or to filter.** An input away from the soma of a `Multi` gives
+the result it gave, and can now issue `msoaxon.StimulusWarning`: a `"step"`
+there always warns, and a `"ramp"`, `"ramp2"`, `"sine"`, `"Synaptic"` or
+`"SynapticPair"` warns when the compartment's area differs from the soma's
+(#441). `msoaxon.FiresWithoutInputError` can be imported from `msoaxon`
+(#446).
 
 Published numbers that move, none of them by a change to the model: the
 resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
@@ -209,8 +257,8 @@ tables; the nightly check accepts either set as a whole (#318).
 - A repeatable comparison with the original 2020 MATLAB code (#329):
   `scripts/compare_matlab/` and the hand-started `compare-matlab` workflow run
   the unchanged MATLAB files (taken from tag v1.14.0) and msoaxon on one machine.
-  They write a Markdown page of results, speed and accuracy, with the cause of
-  each difference.
+  They write a Markdown page of results, speed and accuracy. The page gives no
+  cause of a difference: causes are examined by hand from the raw files.
 - A `v*` tag attaches the five `msoaxon-core` wheels, the two source packages
   and msoaxon's own wheel to a draft release of the tag; a release candidate
   is marked as a pre-release. Uploads to PyPI are prepared, in two jobs that
@@ -220,10 +268,13 @@ tables; the nightly check accepts either set as a whole (#318).
   a native run of the scripts behind them (#318, #28).
 
 - `msoaxon.NotAtRestWarning`: a `Multi` whose v0 is not -68 mV and whose
-  membrane has no `rebalance_rest` does not start at rest. It goes back to about
-  -68 mV within 5 ms, and from about -62 mV up it fires a spike in the far axon
-  with no input. The warning gives the cell to paste; the results do not change
-  (#412).
+  membrane has no `rebalance_rest` does not start at rest. With the other
+  settings at their defaults, the soma returns to about -68 mV within 5 ms,
+  and from about -62 mV up the far axon fires without input. Other membrane
+  settings can change both results: with `klt_to_leak="chord"` from -60 mV
+  the soma is at -81.7 mV at 5 ms and no spike is fired, and for a membrane
+  with `klt_to_leak` the warning names no resting voltage. The warning gives
+  the cell to paste; the results do not change (#412, #446).
 - `msoaxon.StimulusWarning`: a run whose stimulus gives no input, or another
   one than its arguments say, warns with the call to make instead: an EPSG that
   stops before or soon after it starts, a `Multi` ramp that starts before 5 ms, a
@@ -232,6 +283,9 @@ tables; the nightly check accepts either set as a whole (#318).
 - The `msoaxon-core` packages carry the copyright and licence texts of the Rust
   code compiled into them (`THIRD-PARTY-LICENSES.txt`), and no longer hold
   folder names of the computer that built them (#421).
+- `msoaxon.FiresWithoutInputError`: the error of a search on a cell that fires
+  before its input starts can now be imported from `msoaxon`, so that a scan
+  over many cells can catch exactly this. It is still a `ValueError` (#446).
 
 ### Changed
 
@@ -313,6 +367,45 @@ tables; the nightly check accepts either set as a whole (#318).
   model changes.
 - A release tag must be on `main`. Its files are built without a cache by tools
   of fixed versions, and hashed before any other program runs (#422).
+- In the 45-compartment model, an input at an `input_node` other than 1 that
+  does not enter as its arguments say now issues `msoaxon.StimulusWarning`
+  with what really enters: a `"step"` always, and a `"ramp"`, `"ramp2"`,
+  `"sine"`, `"Synaptic"` or `"SynapticPair"` when the compartment's area
+  differs from the soma's. For a `"ramp"`, `"ramp2"` or `"sine"` the amplitude
+  is scaled by that compartment's area over the soma's. For `"Synaptic"` and
+  `"SynapticPair"`, `amp` is required but ignored: the same area factor
+  applies to the conductance set by `SynParams.gE`. In the default morphology
+  the factor is 1/422 at compartment 3 and 1/4220 at a node of Ranvier; the
+  text gives the number to multiply by. A `"step"` enters the soma. No result changes: this
+  is `msoAxon.m`'s behaviour, kept. EPSGs, `Events` and every `Two` do not
+  warn about the input site; the warnings about the timing of an input (#412,
+  under "Added") still apply. The docstrings of `msoaxon.run` and
+  `multi.mso_axon` and [the models page](docs/models.md) now say so, and that
+  a `"sine"` is half-wave rectified in both models, with a mean of `amp`/π
+  (#441).
+- `msoaxon-core` is built with pyo3 0.30.1 and the `numpy` crate 0.30.0 (they
+  were 0.25), so two security advisories against pyo3 (RUSTSEC-2026-0176 and
+  -0177) no longer apply. The wheels are still `cp311-abi3`, the module still
+  declares that it needs the GIL, and no result changes. A direct call of
+  `msoaxon_core` with an argument of the wrong type still raises `TypeError`,
+  with another text. For example, passing a float32 array where float64 is
+  required gives `type mismatch:` followed by `from=float32, to=float64`,
+  with `while processing 'xs'` in the notes.
+  `inspect.signature(msoaxon_core.Integrator)` now gives `()` where it raised
+  `ValueError`; calling `Integrator()` still raises `TypeError` (#445).
+- `msoaxon-core`'s locked crates no longer hold the four versions that their
+  authors withdrew (`serde`, `serde_core` and `serde_derive` 1.0.229,
+  `pin-project-lite` 0.2.17), and `serde_json` is 1.0.157; `uv.lock` has
+  pillow 13.0.0. No result changes. A weekly job (`audit.yml`) checks both lock
+  files for security advisories, and the Rust crates for withdrawn versions
+  too; a red scheduled run opens an issue. Its Rust part is green. Its Python
+  part stays red for now, for four packages that `uv.lock` cannot renew yet:
+  docutils 0.22.4 (locked for Python 3.11 and 3.12 only, where Sphinx needs
+  `docutils<0.23`), soupsieve 2.10 (for Python below 3.11.5 only), and pillow
+  13.0.0 and tables 3.11.1, which have no repaired version yet. Docutils and
+  soupsieve are for the documentation, and tables is for the optional NeuroML
+  tests. Pillow also comes with Matplotlib, which msoaxon requires; msoaxon's
+  wheel does not fix its version, so your own installation decides it (#445).
 
 ### Fixed
 
@@ -360,6 +453,121 @@ tables; the nightly check accepts either set as a whole (#318).
   pulse. `--replot` puts figures right whose JSON was saved before (#419).
 - A figure's JSON no longer gives the git tag of your own project as msoaxon's
   version (#422).
+- `coincidence.lowest_threshold` of a plain pair with a wide `span` returned a
+  side dip of the threshold curve, or a point on its flat part, and not the
+  minimum: `lowest_threshold(Two(), span=3.0)` gave 84.1 nS at 2.35 ms, where
+  the threshold at delay 0 is 47.76 nS. Even `span=2.1` gave 95.5 nS, on the
+  flat part. Where the threshold at delay 0 is finite, the plain pair is now
+  checked on a grid of delays, as a source with inhibition or a pre-pulse
+  already was; the grid is never coarser than
+  0.05 ms (it was 21 delays whatever the span); and the result is never above
+  the threshold at delay 0. A dip narrower than the grid's spacing can still
+  be missed. For `Two()` and `Multi()` the default `span=0.5` gives the same
+  result as before, to the bit, with 21 more runs (for `Multi()` about 0.14 s
+  of 0.61 s on the computer used). Other cells can give a lower threshold even at the default
+  span: `Multi(node=2)` gives 53.18964 nS at delay 0, where it gave
+  53.18978 nS at 0.00004 ms. A wider span can do so for the default cells
+  too (`Multi()` with `span=1.0`: 48.007833 nS, was 48.007851). `coincidence_window`
+  takes its reference threshold from this search when it is given `events`,
+  `dt_inh` or `inh`, and `coincidence_window_edges` when it is given `events`
+  and no `reference`, so with a `PairSource` without inhibition or a
+  pre-pulse they change with it:
+  `coincidence_window(Multi(node=2), 0.03, events=synaptic.PairSource())` is
+  0.191271 ms, was 0.191279 ms. `coincidence_window` without any of the three
+  does not use this search. A source with inhibition or a
+  pre-pulse is searched as before at the default span; with a span above
+  0.5 ms it is checked at more delays than before (#442).
+- A plain EPSG pair with a delay below -5 ms started its second EPSG before the
+  start of the run, and the result was returned without a word.
+  `coincident_threshold`, `coincident_threshold_curve`, `spike_probability`
+  and `calibrated_gna2` now raise `ValueError` for such a delay, and
+  `lowest_threshold` without `events` for a `span` above 5 ms. A delay of
+  exactly -5 ms is taken. The threshold searches with
+  `events=synaptic.PairSource()` already refused an onset before the run; the
+  event trials of `spike_probability` still move such an onset to 0 ms
+  (#442).
+- Messages that misled (#446):
+  - A search or a spike test on `Multi(node=1)` raises a `ValueError` that says
+    why: its spike test would compare the soma with itself. Before, the
+    ordinary pair threshold and the rheobase returned `inf`, and
+    `ap_amplitude` returned None, without a word.
+    `msoaxon.run` and the measures that test no spike still take such a cell.
+  - `multi.membrane(v0, rebalance_rest=...)` refuses a value that is not
+    `True` or `False`, and so does a run or a search of a `Multi` with that
+    setting; `Multi(membrane={"rebalance_rest": "False"})` alone is still
+    built. Before, the text `"False"` rebalanced the cell.
+  - `NotAtRestWarning` no longer says that a membrane with `klt_to_leak` goes
+    back to about -68 mV: with `"chord"` from -60 mV the soma is at -81.7 mV
+    at 5 ms. For such a membrane it names the starting voltage and no resting
+    voltage.
+  - The error for setting `constants.SA` or `constants.SA_CM` no longer
+    recommends `dataclasses.replace(m, sa=...)`, which is not the same model,
+    as the migration guide says.
+  - `msoaxon.run(cell, ..., model_kw=...)`, and `v0=`, `node=` and `model=`,
+    name what replaces the keyword. `msoaxon.run` still takes `mem=` for a
+    `Multi`, and `NotAtRestWarning` now goes by that membrane: a run of
+    `Multi(v0=-60.0)` with a membrane rebalanced at -60 mV warned and no
+    longer does.
+  - The error for a cell that fires with no input, from the `coincidence`
+    functions: where it shows a call as code to paste, that call included
+    `stim=`, a keyword that 2.0 removed, so it failed when pasted, and it
+    named `coincident_threshold` whichever function was called. It now
+    shows the search that failed, with the settings needed to repeat it: no
+    `stim=`, the arguments that are not at their defaults, and `max_step`
+    after the cell. A curve shows the one delay that failed, and with a
+    `Relative` criterion the call can be `axon_spike_height`, the search that
+    measures the spike first. Replace the parts in angle brackets, such as
+    `<a PairSource>`, `<a float32>` or `<a float16>`.
+- `coincidence.spike_probability` with `input_node2` at another site than
+  `input_node`, and without `dt_inh`, `inh` or `events`, always put the earlier
+  EPSG at `input_node`. A negative delay therefore put the EPSGs at the wrong
+  sites, and near delay 0 the jitter exchanged the two sites in about half of
+  the trials. Each EPSG now stays at its own site, as with
+  `events=synaptic.PairSource(node=..., node2=...)`: for
+  `Multi(morph=multi.with_dendrites())` with sites 50 and 51 at 65 nS and no
+  noise, delays of -0.2 and +0.2 ms give 0 and 1 (the thresholds there are
+  72.7 and 57.9 nS), where both gave 1. Every call with two different sites
+  and without `events`, `dt_inh` or `inh` is computed this way, so any of them
+  can change:
+  - Sites that are not mirror images of each other: results can change at
+    negative delays and at delays within the jitter of 0.
+  - Mirror-image sites, such as the two dendrites' matching compartments,
+    with delays given as Python floats or float64: it is the same cell seen in
+    a mirror, so the results are equal, except for a trial within rounding of
+    its threshold (about 1e-10 nS in the cases measured), which can fall the
+    other way. With delay -0.2 ms, one trial and no noise, sites 46 and 51 at
+    52.98955833560825 nS gave 1 and now give 0.
+  - A float32 or float16 delay with two different sites is computed in double
+    precision. Before, the second onset was rounded to the delay's type. This
+    can change results at positive delays too, also at mirror-image sites:
+    with a delay of `np.float16(0.2)` ms at sites 46 and 51, one trial and no
+    noise, 52.95 nS gave 1 and now gives 0.
+
+  This fix alone leaves calls with one site, with `input_node2` equal to
+  `input_node`, or with `events`, `dt_inh` or `inh` the same to the bit. All
+  of these compare native mode before and after the fix; a change from 1.x's
+  exact mode can move a threshold further. No published number uses a call
+  with two different sites (#443).
+- msoaxon no longer uses scipy's sparse matrix classes, which scipy 2.0
+  deprecates: with scipy 2.0.0rc1, `python -W error -c "import msoaxon"`
+  failed. The Jacobian patterns (`Morphology.jac`, `multi.jac_sparsity`) are
+  now `scipy.sparse.csc_array`; a pattern given as a sparse matrix or a dense
+  array is still taken. The change of class can be seen: `*` between two
+  patterns is entry by entry (use `@` for the matrix product), and
+  `isinstance(morph.jac, scipy.sparse.csc_matrix)` is false. No result
+  changes. The weekly run with the newest dependencies has a third job, with
+  the newest pre-releases of numpy, scipy and matplotlib (#445).
+- The documentation is brought up to date for 2.0 (#447, #437).
+  [Validation](docs/validation.md) describes the comparison with the 2020
+  MATLAB files (#329). [The Rust engine](docs/rust.md) names what judges the
+  Rust integrator: the golden traces, the parity fixtures, the reference model
+  and the nightly check of the published numbers. The pages give the margin of
+  the 0.7707 ms window, the `rebalance_rest=True` of the inhibition table's
+  "KLT → leak" column, the measured fall of the threshold current with
+  dendrotoxin (Scott et al. 2005), the accuracy of `soma_impedance`, and how
+  much the default `Multi` is still settling at 5 ms. `Two` is said to ignore
+  `multi.V_NA`, `V_K` and `V_H`, and the README's links go to the release's
+  pages.
 
 ### Removed
 
@@ -390,30 +598,26 @@ tables; the nightly check accepts either set as a whole (#318).
 
 ### Known faults, not fixed yet
 
-- A pair threshold without a ceiling on a cell that cannot fire, such as
-  `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
-  ceiling=math.inf)`, stops with a solver error instead of returning inf: the
-  search doubles the conductance until the solver gives up, at about
-  8.8e14 nS. With a finite ceiling it returns inf. 1.14.0 does the same
-  (#429).
+- A pair threshold without a ceiling, or with a very high one, on a cell that
+  cannot fire, such as `coincident_threshold(Two(model_type="active-H",
+  node=9), 0.0, ceiling=math.inf)`, stops with a solver error instead of
+  returning inf: the search doubles the conductance until it reaches one at
+  which the solver fails. With `ceiling=1e5` this call returns inf. 1.14.0
+  does the same (#429).
 - In the 45-compartment model, a current stimulus at an `input_node` other
-  than 1 does not give the current its amplitude says, and nothing warns:
+  than 1 does not give the current its amplitude says:
   `msoaxon.run(Multi(), "sine", ..., amp, input_node=k)`, and the same for
   `"ramp"` and `"ramp2"`, gives `amp` times the area of compartment k over the
-  soma's (about 422 times less at compartment 3), and a `"step"` always enters
-  the soma. This is `msoAxon.m`'s behaviour, kept on purpose
-  ([validation](docs/validation.md), "Quirks kept on purpose"); the docstrings
-  say pA. EPSGs and events are right, and no analysis function uses a current
-  away from the soma (#441).
-- `coincidence.lowest_threshold` of a plain pair with a `span` of 2.5 ms or
-  more can return a side dip of the threshold curve and not its minimum: for
-  `Two()` with `span=3.0`, 84.1 nS at 2.35 ms, where the threshold at delay 0
-  is 47.8 nS. The default `span=0.5` is right (#442).
-- `coincidence.spike_probability` with `input_node2` at a site that is not the
-  mirror image of `input_node`, and without `dt_inh` or `inh`, ignores the
-  sign of a delay: the earlier EPSG is always at `input_node`.
-  `events=synaptic.PairSource(node=..., node2=...)` keeps each EPSG at its own
-  site (#443).
+  soma's (about 422 times less at compartment 3 of the default morphology);
+  the conductance of a
+  `"Synaptic"` or `"SynapticPair"` there is scaled in the same way; and a
+  `"step"` always enters the soma. This is `msoAxon.m`'s behaviour,
+  kept on purpose ([validation](docs/validation.md), "Quirks kept on
+  purpose"). Where what enters differs from the arguments, such a run now
+  warns (`StimulusWarning`, see "Changed"), and the docstrings say what
+  enters, but the default stays: an option for the whole
+  current is planned for 2.1. EPSGs and events are right, and no analysis
+  function uses a current away from the soma (#441).
 - `initiation.initiation_fractions` looks back 0.6 ms from the last node's
   spike. On an axon that conducts more slowly (for example
   `multi.with_axon(internode_length=150)`) it can name a later compartment
