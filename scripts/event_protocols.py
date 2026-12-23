@@ -54,8 +54,9 @@ def main() -> None:
         help="coarse grids, few trials and 1%% threshold tolerance: a smoke "
         "test, not results",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     a = ap.parse_args()
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 

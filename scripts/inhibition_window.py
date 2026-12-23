@@ -282,6 +282,7 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="two-compartment model, one dt_inh, 1%% tolerances, no fixed-"
         "excitation block: a smoke test, not results",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     return ap.parse_args(argv)
 
 
@@ -292,7 +293,7 @@ def main(argv: list[str] | None = None) -> None:
         argv: The arguments, or None for sys.argv.
     """
     a = arguments(argv)
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 
