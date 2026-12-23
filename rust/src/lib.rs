@@ -698,6 +698,13 @@ fn quiet_cache_len() -> PyResult<usize> {
     Ok(QUIET.lock(true)?.len())
 }
 
+/// The bytes the prefixes in the native quiet-prefix cache take, as its
+/// limit counts them (`consts::QUIET_CACHE_BYTES`).
+#[pyfunction]
+fn quiet_cache_bytes() -> PyResult<usize> {
+    Ok(QUIET.lock(true)?.bytes())
+}
+
 /// Empties the native quiet-prefix cache.
 #[pyfunction]
 fn quiet_cache_clear() -> PyResult<()> {
@@ -1478,6 +1485,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_cache_len, m)?)?;
+    m.add_function(wrap_pyfunction!(quiet_cache_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_cache_clear, m)?)?;
     m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
     m.add_function(wrap_pyfunction!(breakpoints, m)?)?;

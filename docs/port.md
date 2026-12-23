@@ -28,6 +28,14 @@ Python version only. Most scripts start one worker per CPU. To keep memory
 down, set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` and, on Python 3.13 or
 later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
 
+Each process also keeps the stretch before the stimulus of its last runs, so
+that the next run of the same cell starts from it: up to 64 of them and 256 MiB
+in all, the oldest dropped first (one larger than that is not kept). With a
+late input and a small `max_step` a single one is large (121 MiB for a `Multi`
+with its input at 500 ms and `max_step=0.01`).
+`msoaxon._solve.clear_quiet_cache()` gives this memory back and changes no
+result; `_solve.quiet_cache_bytes()` says how much it is.
+
 `tests/test_forwarding.py` checks, without running a model, that each new name
 hands every argument and default on to its old function and the result back; a
 new public function in those modules needs a row in its table.

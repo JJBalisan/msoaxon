@@ -223,6 +223,50 @@ def test_the_quiet_cache_is_bounded(fresh_quiet_cache):
     assert _solve.quiet_cache_len() == size
 
 
+def _late(start, **kw):
+    """A Multi with its input at `start` ms and 100 steps a ms before it."""
+    return multi.mso_axon(
+        "EPSG", start, start + 1, 30.0, 3, "active-full", start + 2, -68.0, 1,
+        max_step=0.01, **kw,
+    )  # fmt: skip
+
+
+def _same(a, b):
+    return all(x.tobytes() == y.tobytes() for x, y in zip(a, b, strict=True))
+
+
+def test_the_quiet_cache_is_bounded_in_bytes(fresh_quiet_cache):
+    """A late input and a small max_step: 121 MiB a prefix (#432)."""
+    limit = _solve._QUIET_CACHE_BYTES  # Rust's too (consts.rs)
+    assert limit == 256 * 2**20
+    first = _late(500.0)
+    one = _solve.quiet_cache_bytes()
+    assert limit / 3 < one < limit / 2  # two fit, three do not
+    assert _same(first, _late(500.0))  # from the cache
+    assert _solve.quiet_cache_bytes() == one
+    for i in range(1, 4):  # the count alone would keep all four
+        _late(500.0 + i)
+        assert _solve.quiet_cache_bytes() <= limit
+    assert _solve.quiet_cache_len() == 2
+    # the first has gone and is solved again: the same to the bit
+    assert _same(first, _late(500.0))
+    assert _solve.quiet_cache_len() == 2
+    assert _solve.quiet_cache_bytes() <= limit
+    _solve.clear_quiet_cache()
+    assert _solve.quiet_cache_bytes() == 0
+
+
+def test_a_prefix_over_the_byte_limit_is_not_cached(fresh_quiet_cache):
+    """It is solved each time, changes no bit and drops nothing (#432)."""
+    two.two_cpt("EPSG", 1, 2, 9.0, 3, "passive", 2, -68.0, 1)
+    held = _solve.quiet_cache_bytes()
+    big = _late(1100.0)  # 110 000 rows of 315 states: 266 MiB
+    assert (big[0].nbytes + big[1].nbytes) > _solve._QUIET_CACHE_BYTES
+    assert (_solve.quiet_cache_len(), _solve.quiet_cache_bytes()) == (1, held)
+    assert _same(big, _late(1100.0))
+    assert (_solve.quiet_cache_len(), _solve.quiet_cache_bytes()) == (1, held)
+
+
 def test_remaining_argument_errors():
 
     # TwoCpt.m's capitalised 'Active-sodium' exists only in the 2-compartment
