@@ -15,6 +15,7 @@ import decimal
 import fractions
 import hashlib
 import json
+import numbers
 import sys
 import warnings
 
@@ -148,6 +149,52 @@ class CountedNumber(Counted):
         return self.value >= other
 
 
+class CountedFloatKind(float):
+    """A float of the caller's own kind that counts its conversions."""
+
+    def __new__(cls, value):
+        made = super().__new__(cls, value)
+        made.reads = collections.Counter()
+        return made
+
+    def __float__(self):
+        self.reads["float"] += 1
+        return super().__float__()
+
+
+class CountedIntKind(int):
+    """An int of the caller's own kind that counts its conversions."""
+
+    def __new__(cls, value):
+        made = super().__new__(cls, value)
+        made.reads = collections.Counter()
+        return made
+
+    def __float__(self):
+        self.reads["float"] += 1
+        return float(int(self))
+
+
+class CountedFraction(fractions.Fraction):
+    """A Fraction of the caller's own kind that counts its conversions."""
+
+    def __new__(cls, value):
+        made = super().__new__(cls, value)
+        made.reads = collections.Counter()
+        return made
+
+    def __float__(self):
+        self.reads["float"] += 1
+        return super().__float__()
+
+
+class CountedReal(CountedNumber):
+    """A class of the caller's that is registered as a real number."""
+
+
+numbers.Real.register(CountedReal)
+
+
 class CountedArray(Counted):
     """Something NumPy makes an array of, with a shape; it counts both."""
 
@@ -253,6 +300,10 @@ KINDS = {
     "__float__ and __array__": NamedArray,
     "counted __float__": CountedFloat,
     "counted number": CountedNumber,
+    "counted float subclass": CountedFloatKind,
+    "counted int subclass": _whole(CountedIntKind),
+    "counted Fraction subclass": CountedFraction,
+    "counted registered Real": CountedReal,
 }
 PLAIN_KINDS = {
     "float": float,
@@ -880,7 +931,7 @@ def outcome(case):
             for held in made:
                 reads.update(getattr(held, "reads", {}))
             got = {view: encode(result, view) for view in VIEWS}
-            if any(isinstance(held, Counted) for held in made):
+            if any(hasattr(held, "reads") for held in made):
                 got["reads"] = dict(sorted(reads.items()))
             return got
         except UnfitError:

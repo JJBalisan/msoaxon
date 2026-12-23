@@ -12461,7 +12461,26 @@ null
 "number | Event g by position | __float__ and __array__": {
 "same": "number | Event g by position | float"
 },
+"number | Event g by position | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | Event g by position | float"
+},
+"number | Event g by position | counted int subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event g by position | float"
+},
 "number | Event g by position | counted number": {
+"reads": {
+"array": 2,
+"float": 1
+},
+"same": "number | Event g by position | float"
+},
+"number | Event g by position | counted registered Real": {
 "reads": {
 "array": 2,
 "float": 1
@@ -12495,7 +12514,26 @@ null
 "number | Event g | __float__ and __array__": {
 "same": "number | Event g | float"
 },
+"number | Event g | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | Event g | float"
+},
+"number | Event g | counted int subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event g | float"
+},
 "number | Event g | counted number": {
+"reads": {
+"array": 2,
+"float": 1
+},
+"same": "number | Event g | float"
+},
+"number | Event g | counted registered Real": {
 "reads": {
 "array": 2,
 "float": 1
@@ -12532,6 +12570,20 @@ null
 "number | Event node | Fraction": {
 "same": "number | Event node | float"
 },
+"number | Event node | counted Fraction subclass": {
+"reads": {},
+"same": "number | Event node | float"
+},
+"number | Event node | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event node | float"
+},
+"number | Event node | counted int subclass": {
+"reads": {},
+"same": "number | Event node | float"
+},
 "number | Event node | float": {
 "same": "number | Event node | np.float64"
 },
@@ -12565,7 +12617,32 @@ null
 "number | Event t | Fraction": {
 "same": "number | Event t | float"
 },
+"number | Event t | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event t | float"
+},
+"number | Event t | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event t | float"
+},
+"number | Event t | counted int subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Event t | float"
+},
 "number | Event t | counted number": {
+"reads": {
+"array": 1,
+"float": 1
+},
+"same": "number | Event t | float"
+},
+"number | Event t | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 1
@@ -12600,6 +12677,20 @@ null
 "same": "number | Fixed amp | float"
 },
 "number | Fixed amp | Fraction": {
+"same": "number | Fixed amp | float"
+},
+"number | Fixed amp | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Fixed amp | float"
+},
+"number | Fixed amp | counted float subclass": {
+"reads": {},
+"same": "number | Fixed amp | float"
+},
+"number | Fixed amp | counted int subclass": {
+"reads": {},
 "same": "number | Fixed amp | float"
 },
 "number | Fixed amp | float": {
@@ -12840,6 +12931,179 @@ null
 ]
 ]
 ]
+},
+"number | Inhibition g | counted Fraction subclass": {
+"alike": "number | Inhibition g | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {
+"float": 1
+}
+},
+"number | Inhibition g | counted float subclass": {
+"alike": "number | Inhibition g | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | Inhibition g | counted int subclass": {
+"alike": "number | Inhibition g | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
 },
 "number | Inhibition g | float": {
 "alike": "number | Inhibition g | np.float64",
@@ -13189,6 +13453,20 @@ null
 "number | Multi node | Fraction": {
 "same": "number | Multi node | float"
 },
+"number | Multi node | counted Fraction subclass": {
+"reads": {},
+"same": "number | Multi node | float"
+},
+"number | Multi node | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Multi node | float"
+},
+"number | Multi node | counted int subclass": {
+"reads": {},
+"same": "number | Multi node | float"
+},
 "number | Multi node | float": {
 "same": "number | Multi node | np.float64"
 },
@@ -13225,13 +13503,37 @@ null
 "number | Multi v0 | __float__ and __array__": {
 "same": "number | Multi v0 | float"
 },
+"number | Multi v0 | counted Fraction subclass": {
+"reads": {
+"float": 10
+},
+"same": "number | Multi v0 | float"
+},
 "number | Multi v0 | counted __float__": {
 "reads": {
 "float": 10
 },
 "same": "number | Multi v0 | float"
 },
+"number | Multi v0 | counted float subclass": {
+"reads": {
+"float": 8
+},
+"same": "number | Multi v0 | float"
+},
+"number | Multi v0 | counted int subclass": {
+"reads": {
+"float": 10
+},
+"same": "number | Multi v0 | float"
+},
 "number | Multi v0 | counted number": {
+"reads": {
+"float": 10
+},
+"same": "number | Multi v0 | float"
+},
+"number | Multi v0 | counted registered Real": {
 "reads": {
 "float": 10
 },
@@ -13477,6 +13779,47 @@ null
 ]
 ]
 },
+"number | PairSource amp by name | counted Fraction subclass": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
 "number | PairSource amp by name | counted __float__": {
 "alike": "number | PairSource amp by name | float",
 "kinds": [
@@ -13518,6 +13861,88 @@ null
 ],
 "reads": {}
 },
+"number | PairSource amp by name | counted float subclass": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp by name | counted int subclass": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
 "number | PairSource amp by name | counted number": {
 "alike": "number | PairSource amp by name | float",
 "kinds": [
@@ -13544,6 +13969,47 @@ null
 {
 "e_rev": "float",
 "g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp by name | counted registered Real": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedReal",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedReal",
 "node": "int",
 "t": "float",
 "tau": [
@@ -14058,6 +14524,47 @@ null
 ]
 ]
 },
+"number | PairSource amp | counted Fraction subclass": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
 "number | PairSource amp | counted __float__": {
 "alike": "number | PairSource amp | float",
 "kinds": [
@@ -14099,6 +14606,88 @@ null
 ],
 "reads": {}
 },
+"number | PairSource amp | counted float subclass": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp | counted int subclass": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
 "number | PairSource amp | counted number": {
 "alike": "number | PairSource amp | float",
 "kinds": [
@@ -14125,6 +14714,47 @@ null
 {
 "e_rev": "float",
 "g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp | counted registered Real": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedReal",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedReal",
 "node": "int",
 "t": "float",
 "tau": [
@@ -14432,6 +15062,20 @@ null
 "number | PairSource delay | Fraction": {
 "same": "number | PairSource delay | float"
 },
+"number | PairSource delay | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | PairSource delay | float"
+},
+"number | PairSource delay | counted float subclass": {
+"reads": {},
+"same": "number | PairSource delay | float"
+},
+"number | PairSource delay | counted int subclass": {
+"reads": {},
+"same": "number | PairSource delay | float"
+},
 "number | PairSource delay | float": {
 "same": "number | PairSource delay | int"
 },
@@ -14702,6 +15346,179 @@ null
 ]
 ]
 ]
+},
+"number | PairSource pre | counted Fraction subclass": {
+"alike": "number | PairSource pre | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {
+"float": 1
+}
+},
+"number | PairSource pre | counted float subclass": {
+"alike": "number | PairSource pre | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource pre | counted int subclass": {
+"alike": "number | PairSource pre | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
 },
 "number | PairSource pre | float": {
 "alike": "number | PairSource pre | np.float64",
@@ -15170,6 +15987,131 @@ null
 ]
 ]
 },
+"number | PairSource start | counted Fraction subclass": {
+"alike": "number | PairSource start | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedFraction",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {
+"float": 1
+}
+},
+"number | PairSource start | counted float subclass": {
+"alike": "number | PairSource start | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedFloatKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource start | counted int subclass": {
+"alike": "number | PairSource start | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedIntKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
 "number | PairSource start | float": {
 "alike": "number | PairSource start | np.float64",
 "kinds": [
@@ -15428,13 +16370,37 @@ null
 "number | SynParams gE | __float__ and __array__": {
 "same": "number | SynParams gE | float"
 },
+"number | SynParams gE | counted Fraction subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
 "number | SynParams gE | counted __float__": {
 "reads": {
 "float": 5
 },
 "same": "number | SynParams gE | float"
 },
+"number | SynParams gE | counted float subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
+"number | SynParams gE | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
 "number | SynParams gE | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
+"number | SynParams gE | counted registered Real": {
 "reads": {
 "float": 5
 },
@@ -15473,6 +16439,20 @@ null
 "number | Two node | Fraction": {
 "same": "number | Two node | float"
 },
+"number | Two node | counted Fraction subclass": {
+"reads": {},
+"same": "number | Two node | float"
+},
+"number | Two node | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | Two node | float"
+},
+"number | Two node | counted int subclass": {
+"reads": {},
+"same": "number | Two node | float"
+},
 "number | Two node | float": {
 "same": "number | Two node | np.float64"
 },
@@ -15506,7 +16486,21 @@ null
 "number | Two r1 | __float__ and __array__": {
 "same": "number | Two r1 | float"
 },
+"number | Two r1 | counted float subclass": {
+"reads": {},
+"same": "number | Two r1 | float"
+},
+"number | Two r1 | counted int subclass": {
+"reads": {},
+"same": "number | Two r1 | float"
+},
 "number | Two r1 | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | Two r1 | float"
+},
+"number | Two r1 | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -15545,7 +16539,25 @@ null
 "number | Two tol | Fraction": {
 "same": "number | Two tol | float"
 },
+"number | Two tol | counted Fraction subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | Two tol | float"
+},
+"number | Two tol | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | Two tol | float"
+},
 "number | Two tol | counted number": {
+"reads": {
+"float": 3
+},
+"same": "number | Two tol | float"
+},
+"number | Two tol | counted registered Real": {
 "reads": {
 "float": 3
 },
@@ -15573,6 +16585,18 @@ null
 "same": "number | Two v0 by name | float"
 },
 "number | Two v0 by name | Fraction": {
+"same": "number | Two v0 by name | float"
+},
+"number | Two v0 by name | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | Two v0 by name | float"
+},
+"number | Two v0 by name | counted int subclass": {
+"reads": {
+"float": 5
+},
 "same": "number | Two v0 by name | float"
 },
 "number | Two v0 by name | float": {
@@ -15605,6 +16629,18 @@ null
 "number | Two v0 | Fraction": {
 "same": "number | Two v0 | float"
 },
+"number | Two v0 | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | Two v0 | float"
+},
+"number | Two v0 | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | Two v0 | float"
+},
 "number | Two v0 | float": {
 "same": "number | Two v0 | np.float64"
 },
@@ -15633,6 +16669,24 @@ null
 "same": "number | bilateral_events delay | float"
 },
 "number | bilateral_events delay | Fraction": {
+"same": "number | bilateral_events delay | float"
+},
+"number | bilateral_events delay | counted Fraction subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | bilateral_events delay | float"
+},
+"number | bilateral_events delay | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | bilateral_events delay | float"
+},
+"number | bilateral_events delay | counted int subclass": {
+"reads": {
+"float": 2
+},
 "same": "number | bilateral_events delay | float"
 },
 "number | bilateral_events delay | float": {
@@ -15665,6 +16719,24 @@ null
 "number | coincidence_window margin | Fraction": {
 "same": "number | coincidence_window margin | float"
 },
+"number | coincidence_window margin | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | coincidence_window margin | float"
+},
+"number | coincidence_window margin | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | coincidence_window margin | float"
+},
+"number | coincidence_window margin | counted int subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | coincidence_window margin | float"
+},
 "number | coincidence_window margin | float": {
 "same": "number | coincidence_window margin | np.float64"
 },
@@ -15693,6 +16765,24 @@ null
 "same": "number | coincident_threshold delay | float"
 },
 "number | coincident_threshold delay | Fraction": {
+"same": "number | coincident_threshold delay | float"
+},
+"number | coincident_threshold delay | counted Fraction subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | coincident_threshold delay | float"
+},
+"number | coincident_threshold delay | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | coincident_threshold delay | float"
+},
+"number | coincident_threshold delay | counted int subclass": {
+"reads": {
+"float": 2
+},
 "same": "number | coincident_threshold delay | float"
 },
 "number | coincident_threshold delay | float": {
@@ -15728,7 +16818,25 @@ null
 "number | coincident_threshold rel_tol | Fraction": {
 "same": "number | coincident_threshold rel_tol | float"
 },
+"number | coincident_threshold rel_tol | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | coincident_threshold rel_tol | float"
+},
+"number | coincident_threshold rel_tol | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | coincident_threshold rel_tol | float"
+},
 "number | coincident_threshold rel_tol | counted number": {
+"reads": {
+"float": 2
+},
+"same": "number | coincident_threshold rel_tol | float"
+},
+"number | coincident_threshold rel_tol | counted registered Real": {
 "reads": {
 "float": 2
 },
@@ -15756,6 +16864,20 @@ null
 "same": "number | current_event amp by name | float"
 },
 "number | current_event amp by name | Fraction": {
+"same": "number | current_event amp by name | float"
+},
+"number | current_event amp by name | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | current_event amp by name | float"
+},
+"number | current_event amp by name | counted float subclass": {
+"reads": {},
+"same": "number | current_event amp by name | float"
+},
+"number | current_event amp by name | counted int subclass": {
+"reads": {},
 "same": "number | current_event amp by name | float"
 },
 "number | current_event amp by name | float": {
@@ -15802,6 +16924,20 @@ null
 "same": "number | current_event amp | float"
 },
 "number | current_event amp | Fraction": {
+"same": "number | current_event amp | float"
+},
+"number | current_event amp | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | current_event amp | float"
+},
+"number | current_event amp | counted float subclass": {
+"reads": {},
+"same": "number | current_event amp | float"
+},
+"number | current_event amp | counted int subclass": {
+"reads": {},
 "same": "number | current_event amp | float"
 },
 "number | current_event amp | float": {
@@ -15944,6 +17080,26 @@ null
 }
 ]
 },
+"number | current_event t | counted Fraction subclass": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedFraction",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | current_event t | counted __float__": {
 "alike": "number | current_event t | float",
 "kinds": [
@@ -15964,6 +17120,46 @@ null
 ],
 "reads": {}
 },
+"number | current_event t | counted float subclass": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedFloatKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | current_event t | counted int subclass": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedIntKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | current_event t | counted number": {
 "alike": "number | current_event t | float",
 "kinds": [
@@ -15973,6 +17169,26 @@ null
 "g": "float",
 "node": "int",
 "t": "object CountedNumber",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | current_event t | counted registered Real": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedReal",
 "tau": [
 "tuple",
 [
@@ -16129,6 +17345,20 @@ null
 "number | epsc_train amp | Fraction": {
 "same": "number | epsc_train amp | float"
 },
+"number | epsc_train amp | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsc_train amp | float"
+},
+"number | epsc_train amp | counted float subclass": {
+"reads": {},
+"same": "number | epsc_train amp | float"
+},
+"number | epsc_train amp | counted int subclass": {
+"reads": {},
+"same": "number | epsc_train amp | float"
+},
 "number | epsc_train amp | float": {
 "same": "number | epsc_train amp | int"
 },
@@ -16196,6 +17426,20 @@ null
 "number | epsc_train n | Fraction": {
 "same": "number | epsc_train n | float"
 },
+"number | epsc_train n | counted Fraction subclass": {
+"reads": {},
+"same": "number | epsc_train n | float"
+},
+"number | epsc_train n | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | epsc_train n | float"
+},
+"number | epsc_train n | counted int subclass": {
+"reads": {},
+"same": "number | epsc_train n | float"
+},
 "number | epsc_train n | float": {
 "same": "number | epsc_train n | np.float64"
 },
@@ -16224,6 +17468,24 @@ null
 "same": "number | epsc_train rate | float"
 },
 "number | epsc_train rate | Fraction": {
+"same": "number | epsc_train rate | float"
+},
+"number | epsc_train rate | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | epsc_train rate | float"
+},
+"number | epsc_train rate | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | epsc_train rate | float"
+},
+"number | epsc_train rate | counted int subclass": {
+"reads": {
+"float": 2
+},
 "same": "number | epsc_train rate | float"
 },
 "number | epsc_train rate | float": {
@@ -16328,6 +17590,20 @@ null
 "same": "number | epsc_train t0 by name | float"
 },
 "number | epsc_train t0 by name | Fraction": {
+"same": "number | epsc_train t0 by name | float"
+},
+"number | epsc_train t0 by name | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsc_train t0 by name | float"
+},
+"number | epsc_train t0 by name | counted float subclass": {
+"reads": {},
+"same": "number | epsc_train t0 by name | float"
+},
+"number | epsc_train t0 by name | counted int subclass": {
+"reads": {},
 "same": "number | epsc_train t0 by name | float"
 },
 "number | epsc_train t0 by name | float": {
@@ -16447,7 +17723,28 @@ null
 "number | epsg_floor | __float__ and __array__": {
 "same": "number | epsg_floor | float"
 },
+"number | epsg_floor | counted Fraction subclass": {
+"alike": "number | epsg_floor | float",
+"kinds": "float",
+"reads": {}
+},
+"number | epsg_floor | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_floor | float"
+},
+"number | epsg_floor | counted int subclass": {
+"reads": {},
+"same": "number | epsg_floor | float"
+},
 "number | epsg_floor | counted number": {
+"reads": {
+"array": 2
+},
+"same": "number | epsg_floor | float"
+},
+"number | epsg_floor | counted registered Real": {
 "reads": {
 "array": 2
 },
@@ -16490,13 +17787,37 @@ null
 "number | epsg_inv_peak tau | __float__ and __array__": {
 "same": "number | epsg_inv_peak tau | float"
 },
+"number | epsg_inv_peak tau | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_inv_peak tau | float"
+},
 "number | epsg_inv_peak tau | counted __float__": {
 "reads": {
 "float": 2
 },
 "same": "number | epsg_inv_peak tau | float"
 },
+"number | epsg_inv_peak tau | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_inv_peak tau | float"
+},
+"number | epsg_inv_peak tau | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_inv_peak tau | float"
+},
 "number | epsg_inv_peak tau | counted number": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_inv_peak tau | float"
+},
+"number | epsg_inv_peak tau | counted registered Real": {
 "reads": {
 "float": 2
 },
@@ -16535,6 +17856,22 @@ null
 "number | epsg_near | Fraction": {
 "same": "number | epsg_near | float"
 },
+"number | epsg_near | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | epsg_near | float"
+},
+"number | epsg_near | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_near | float"
+},
+"number | epsg_near | counted int subclass": {
+"reads": {},
+"same": "number | epsg_near | float"
+},
 "number | epsg_near | float": {
 "same": "number | epsg_near | np.float64"
 },
@@ -16563,6 +17900,18 @@ null
 "same": "number | epsg_unitary inv_peak | float"
 },
 "number | epsg_unitary inv_peak | Fraction": {
+"same": "number | epsg_unitary inv_peak | float"
+},
+"number | epsg_unitary inv_peak | counted Fraction subclass": {
+"reads": {},
+"same": "number | epsg_unitary inv_peak | float"
+},
+"number | epsg_unitary inv_peak | counted float subclass": {
+"reads": {},
+"same": "number | epsg_unitary inv_peak | float"
+},
+"number | epsg_unitary inv_peak | counted int subclass": {
+"reads": {},
 "same": "number | epsg_unitary inv_peak | float"
 },
 "number | epsg_unitary inv_peak | float": {
@@ -16595,7 +17944,27 @@ null
 "number | epsg_unitary t by name | Fraction": {
 "same": "number | epsg_unitary t by name | float"
 },
+"number | epsg_unitary t by name | counted Fraction subclass": {
+"reads": {},
+"same": "number | epsg_unitary t by name | float"
+},
+"number | epsg_unitary t by name | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | epsg_unitary t by name | float"
+},
+"number | epsg_unitary t by name | counted int subclass": {
+"reads": {},
+"same": "number | epsg_unitary t by name | float"
+},
 "number | epsg_unitary t by name | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | epsg_unitary t by name | float"
+},
+"number | epsg_unitary t by name | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -16631,7 +18000,27 @@ null
 "number | epsg_unitary t | Fraction": {
 "same": "number | epsg_unitary t | float"
 },
+"number | epsg_unitary t | counted Fraction subclass": {
+"reads": {},
+"same": "number | epsg_unitary t | float"
+},
+"number | epsg_unitary t | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | epsg_unitary t | float"
+},
+"number | epsg_unitary t | counted int subclass": {
+"reads": {},
+"same": "number | epsg_unitary t | float"
+},
 "number | epsg_unitary t | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | epsg_unitary t | float"
+},
+"number | epsg_unitary t | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -16670,7 +18059,32 @@ null
 "number | epsg_unitary tau | __float__ and __array__": {
 "same": "number | epsg_unitary tau | float"
 },
+"number | epsg_unitary tau | counted Fraction subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | epsg_unitary tau | float"
+},
+"number | epsg_unitary tau | counted float subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | epsg_unitary tau | float"
+},
+"number | epsg_unitary tau | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | epsg_unitary tau | float"
+},
 "number | epsg_unitary tau | counted number": {
+"reads": {
+"array": 2,
+"float": 4
+},
+"same": "number | epsg_unitary tau | float"
+},
+"number | epsg_unitary tau | counted registered Real": {
 "reads": {
 "array": 2,
 "float": 4
@@ -16739,7 +18153,40 @@ null
 "number | event_currents scale | __float__ and __array__": {
 "same": "number | event_currents scale | float"
 },
+"number | event_currents scale | counted Fraction subclass": {
+"alike": "number | event_currents scale | float",
+"kinds": [
+"ndarray",
+"object",
+[
+2
+],
+[
+"float",
+"float"
+]
+],
+"reads": {
+"float": 2
+}
+},
+"number | event_currents scale | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | event_currents scale | float"
+},
+"number | event_currents scale | counted int subclass": {
+"reads": {},
+"same": "number | event_currents scale | float"
+},
 "number | event_currents scale | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | event_currents scale | float"
+},
+"number | event_currents scale | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -16779,7 +18226,23 @@ null
 "number | event_currents t | __float__ and __array__": {
 "same": "number | event_currents t | float"
 },
+"number | event_currents t | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | event_currents t | float"
+},
+"number | event_currents t | counted int subclass": {
+"reads": {},
+"same": "number | event_currents t | float"
+},
 "number | event_currents t | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | event_currents t | float"
+},
+"number | event_currents t | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -17006,6 +18469,188 @@ null
 "t_end": "object Fraction"
 }
 ]
+},
+"number | event_syn | counted Fraction subclass": {
+"alike": "number | event_syn | float",
+"kinds": [
+"SynParams",
+{
+"VsynE": "float",
+"diff": "float",
+"epsg_tau": [
+"tuple",
+[
+"float",
+"float"
+]
+],
+"events": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"f": "float",
+"freq": "float",
+"gE": "float",
+"random_in": "int",
+"t_end": "object CountedFraction"
+}
+],
+"reads": {
+"float": 1
+}
+},
+"number | event_syn | counted float subclass": {
+"alike": "number | event_syn | float",
+"kinds": [
+"SynParams",
+{
+"VsynE": "float",
+"diff": "float",
+"epsg_tau": [
+"tuple",
+[
+"float",
+"float"
+]
+],
+"events": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"f": "float",
+"freq": "float",
+"gE": "float",
+"random_in": "int",
+"t_end": "CountedFloatKind"
+}
+],
+"reads": {}
+},
+"number | event_syn | counted int subclass": {
+"alike": "number | event_syn | float",
+"kinds": [
+"SynParams",
+{
+"VsynE": "float",
+"diff": "float",
+"epsg_tau": [
+"tuple",
+[
+"float",
+"float"
+]
+],
+"events": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"f": "float",
+"freq": "float",
+"gE": "float",
+"random_in": "int",
+"t_end": "CountedIntKind"
+}
+],
+"reads": {}
 },
 "number | event_syn | float": {
 "alike": "number | event_syn | np.float64",
@@ -17373,7 +19018,32 @@ null
 "number | fibre_events g | Fraction": {
 "same": "number | fibre_events g | float"
 },
+"number | fibre_events g | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | fibre_events g | float"
+},
+"number | fibre_events g | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | fibre_events g | float"
+},
+"number | fibre_events g | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | fibre_events g | float"
+},
 "number | fibre_events g | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | fibre_events g | float"
+},
+"number | fibre_events g | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 2
@@ -17408,6 +19078,20 @@ null
 "same": "number | fibre_events n | float"
 },
 "number | fibre_events n | Fraction": {
+"same": "number | fibre_events n | float"
+},
+"number | fibre_events n | counted Fraction subclass": {
+"reads": {},
+"same": "number | fibre_events n | float"
+},
+"number | fibre_events n | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | fibre_events n | float"
+},
+"number | fibre_events n | counted int subclass": {
+"reads": {},
 "same": "number | fibre_events n | float"
 },
 "number | fibre_events n | float": {
@@ -17446,7 +19130,32 @@ null
 "number | fibre_events t0 by position | __float__ and __array__": {
 "same": "number | fibre_events t0 by position | float"
 },
+"number | fibre_events t0 by position | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | fibre_events t0 by position | float"
+},
+"number | fibre_events t0 by position | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | fibre_events t0 by position | float"
+},
+"number | fibre_events t0 by position | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | fibre_events t0 by position | float"
+},
 "number | fibre_events t0 by position | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | fibre_events t0 by position | float"
+},
+"number | fibre_events t0 by position | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 2
@@ -17481,6 +19190,20 @@ null
 "same": "number | get_params node | float"
 },
 "number | get_params node | Fraction": {
+"same": "number | get_params node | float"
+},
+"number | get_params node | counted Fraction subclass": {
+"reads": {},
+"same": "number | get_params node | float"
+},
+"number | get_params node | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | get_params node | float"
+},
+"number | get_params node | counted int subclass": {
+"reads": {},
 "same": "number | get_params node | float"
 },
 "number | get_params node | float": {
@@ -17570,6 +19293,196 @@ null
 "z_rest": "float64"
 }
 ]
+},
+"number | get_params v0 by name | counted Fraction subclass": {
+"alike": "number | get_params v0 by name | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "object CountedFraction",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "object CountedFraction",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {
+"float": 27
+}
+},
+"number | get_params v0 by name | counted float subclass": {
+"alike": "number | get_params v0 by name | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "CountedFloatKind",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "CountedFloatKind",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {}
+},
+"number | get_params v0 by name | counted int subclass": {
+"alike": "number | get_params v0 by name | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "CountedIntKind",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "CountedIntKind",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {
+"float": 1
+}
 },
 "number | get_params v0 by name | float": {
 "same": "number | get_params v0 by name | np.float64"
@@ -17775,6 +19688,196 @@ null
 }
 ]
 },
+"number | get_params v0 | counted Fraction subclass": {
+"alike": "number | get_params v0 | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "object CountedFraction",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "object CountedFraction",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {
+"float": 27
+}
+},
+"number | get_params v0 | counted float subclass": {
+"alike": "number | get_params v0 | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "CountedFloatKind",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "CountedFloatKind",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {}
+},
+"number | get_params v0 | counted int subclass": {
+"alike": "number | get_params v0 | float",
+"kinds": [
+"TwoCptParams",
+{
+"EK": "float",
+"ENa": "float",
+"Elk": "CountedIntKind",
+"IKHT0": "float64",
+"IKHT0_2": "float64",
+"IKLT0_1": "float64",
+"IKLT0_2": "float64",
+"IM0_1": "float64",
+"IM0_2": "float64",
+"INa0_1": "float64",
+"INa0_2": "float64",
+"IappLoc": "int",
+"Ih0_1": "float64",
+"Ih0_2": "float64",
+"VK": "float",
+"Vh": "float",
+"Vrest": "CountedIntKind",
+"cap1": "float64",
+"cap2": "float64",
+"couple12": "float64",
+"couple21": "float64",
+"gC": "float64",
+"gKHT": "float",
+"gKHT2": "float",
+"gKLT1": "float64",
+"gKLT2": "float64",
+"gM1": "float",
+"gM2": "float",
+"gNa1": "float64",
+"gNa2": "float",
+"gTot1": "float64",
+"gTot2": "float64",
+"gh1": "float64",
+"gh2": "float64",
+"glk1": "float64",
+"glk2": "float64",
+"ih_k": "float",
+"ih_k2": "float",
+"ih_tau_a": "float",
+"ih_tau_c": "float",
+"ih_tau_v": "float",
+"ih_tau_w": "float",
+"ih_vhalf": "float",
+"ih_vhalf2": "float",
+"kht_k": "float",
+"kht_power": "float",
+"kht_tau": "float",
+"kht_vhalf": "float",
+"na_vhalf1": "float",
+"na_vhalf2": "float",
+"tau1": "float64",
+"tau2": "float64",
+"z_rest": "float64"
+}
+],
+"reads": {
+"float": 1
+}
+},
 "number | get_params v0 | float": {
 "same": "number | get_params v0 | np.float64"
 },
@@ -17924,13 +20027,37 @@ null
 "number | interp_g t | __float__ and __array__": {
 "same": "number | interp_g t | float"
 },
+"number | interp_g t | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | interp_g t | float"
+},
 "number | interp_g t | counted __float__": {
 "reads": {
 "float": 1
 },
 "same": "number | interp_g t | float"
 },
+"number | interp_g t | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | interp_g t | float"
+},
+"number | interp_g t | counted int subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | interp_g t | float"
+},
 "number | interp_g t | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | interp_g t | float"
+},
+"number | interp_g t | counted registered Real": {
 "reads": {
 "array": 1
 },
@@ -18063,6 +20190,26 @@ null
 }
 ]
 },
+"number | ipsg g by name | counted Fraction subclass": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFraction",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | ipsg g by name | counted __float__": {
 "alike": "number | ipsg g by name | float",
 "kinds": [
@@ -18083,6 +20230,46 @@ null
 ],
 "reads": {}
 },
+"number | ipsg g by name | counted float subclass": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "CountedFloatKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg g by name | counted int subclass": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "CountedIntKind",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | ipsg g by name | counted number": {
 "alike": "number | ipsg g by name | float",
 "kinds": [
@@ -18090,6 +20277,26 @@ null
 {
 "e_rev": "float",
 "g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg g by name | counted registered Real": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedReal",
 "node": "int",
 "t": "float",
 "tau": [
@@ -18342,6 +20549,26 @@ null
 }
 ]
 },
+"number | ipsg t | counted Fraction subclass": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedFraction",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | ipsg t | counted __float__": {
 "alike": "number | ipsg t | float",
 "kinds": [
@@ -18362,6 +20589,46 @@ null
 ],
 "reads": {}
 },
+"number | ipsg t | counted float subclass": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedFloatKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg t | counted int subclass": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "CountedIntKind",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | ipsg t | counted number": {
 "alike": "number | ipsg t | float",
 "kinds": [
@@ -18371,6 +20638,26 @@ null
 "g": "float",
 "node": "int",
 "t": "object CountedNumber",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg t | counted registered Real": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedReal",
 "tau": [
 "tuple",
 [
@@ -18527,6 +20814,18 @@ null
 "number | matlab_round digits | Fraction": {
 "same": "number | matlab_round digits | float"
 },
+"number | matlab_round digits | counted Fraction subclass": {
+"reads": {},
+"same": "number | matlab_round digits | float"
+},
+"number | matlab_round digits | counted float subclass": {
+"reads": {},
+"same": "number | matlab_round digits | float"
+},
+"number | matlab_round digits | counted int subclass": {
+"reads": {},
+"same": "number | matlab_round digits | float"
+},
 "number | matlab_round digits | float": {
 "same": "number | matlab_round digits | int"
 },
@@ -18556,6 +20855,22 @@ null
 "same": "number | matlab_round | float"
 },
 "number | matlab_round | Fraction": {
+"same": "number | matlab_round | float"
+},
+"number | matlab_round | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | matlab_round | float"
+},
+"number | matlab_round | counted float subclass": {
+"reads": {},
+"same": "number | matlab_round | float"
+},
+"number | matlab_round | counted int subclass": {
+"reads": {
+"float": 1
+},
 "same": "number | matlab_round | float"
 },
 "number | matlab_round | float": {
@@ -18594,13 +20909,37 @@ null
 "number | membrane v0 by name | __float__ and __array__": {
 "same": "number | membrane v0 by name | float"
 },
+"number | membrane v0 by name | counted Fraction subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 by name | float"
+},
 "number | membrane v0 by name | counted __float__": {
 "reads": {
 "float": 5
 },
 "same": "number | membrane v0 by name | float"
 },
+"number | membrane v0 by name | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | membrane v0 by name | float"
+},
+"number | membrane v0 by name | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 by name | float"
+},
 "number | membrane v0 by name | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 by name | float"
+},
+"number | membrane v0 by name | counted registered Real": {
 "reads": {
 "float": 5
 },
@@ -18645,13 +20984,37 @@ null
 "number | membrane v0 | __float__ and __array__": {
 "same": "number | membrane v0 | float"
 },
+"number | membrane v0 | counted Fraction subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 | float"
+},
 "number | membrane v0 | counted __float__": {
 "reads": {
 "float": 5
 },
 "same": "number | membrane v0 | float"
 },
+"number | membrane v0 | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | membrane v0 | float"
+},
+"number | membrane v0 | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 | float"
+},
 "number | membrane v0 | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 | float"
+},
+"number | membrane v0 | counted registered Real": {
 "reads": {
 "float": 5
 },
@@ -18709,7 +21072,40 @@ null
 "number | passive_response amp | __float__ and __array__": {
 "same": "number | passive_response amp | float"
 },
+"number | passive_response amp | counted Fraction subclass": {
+"alike": "number | passive_response amp | float",
+"kinds": [
+"Passive",
+[
+"float",
+"float",
+"float64"
+]
+],
+"reads": {
+"float": 6
+}
+},
+"number | passive_response amp | counted float subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | passive_response amp | float"
+},
+"number | passive_response amp | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | passive_response amp | float"
+},
 "number | passive_response amp | counted number": {
+"reads": {
+"array": 3,
+"float": 4
+},
+"same": "number | passive_response amp | float"
+},
+"number | passive_response amp | counted registered Real": {
 "reads": {
 "array": 3,
 "float": 4
@@ -18744,6 +21140,20 @@ null
 "same": "number | passive_response n_grid | float"
 },
 "number | passive_response n_grid | Fraction": {
+"same": "number | passive_response n_grid | float"
+},
+"number | passive_response n_grid | counted Fraction subclass": {
+"reads": {},
+"same": "number | passive_response n_grid | float"
+},
+"number | passive_response n_grid | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | passive_response n_grid | float"
+},
+"number | passive_response n_grid | counted int subclass": {
+"reads": {},
 "same": "number | passive_response n_grid | float"
 },
 "number | passive_response n_grid | float": {
@@ -18782,13 +21192,37 @@ null
 "number | run amp by name | __float__ and __array__": {
 "same": "number | run amp by name | float"
 },
+"number | run amp by name | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp by name | float"
+},
 "number | run amp by name | counted __float__": {
 "reads": {
 "float": 4
 },
 "same": "number | run amp by name | float"
 },
+"number | run amp by name | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | run amp by name | float"
+},
+"number | run amp by name | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp by name | float"
+},
 "number | run amp by name | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp by name | float"
+},
+"number | run amp by name | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -18833,13 +21267,37 @@ null
 "number | run amp multi | __float__ and __array__": {
 "same": "number | run amp multi | float"
 },
+"number | run amp multi | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp multi | float"
+},
 "number | run amp multi | counted __float__": {
 "reads": {
 "float": 4
 },
 "same": "number | run amp multi | float"
 },
+"number | run amp multi | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | run amp multi | float"
+},
+"number | run amp multi | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp multi | float"
+},
 "number | run amp multi | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp multi | float"
+},
+"number | run amp multi | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -18884,13 +21342,37 @@ null
 "number | run amp | __float__ and __array__": {
 "same": "number | run amp | float"
 },
+"number | run amp | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp | float"
+},
 "number | run amp | counted __float__": {
 "reads": {
 "float": 4
 },
 "same": "number | run amp | float"
 },
+"number | run amp | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | run amp | float"
+},
+"number | run amp | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp | float"
+},
 "number | run amp | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp | float"
+},
+"number | run amp | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -18929,6 +21411,20 @@ null
 "number | run input_node | Fraction": {
 "same": "number | run input_node | float"
 },
+"number | run input_node | counted Fraction subclass": {
+"reads": {},
+"same": "number | run input_node | float"
+},
+"number | run input_node | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | run input_node | float"
+},
+"number | run input_node | counted int subclass": {
+"reads": {},
+"same": "number | run input_node | float"
+},
 "number | run input_node | float": {
 "same": "number | run input_node | np.float64"
 },
@@ -18962,7 +21458,25 @@ null
 "number | run max_step | Fraction": {
 "same": "number | run max_step | float"
 },
+"number | run max_step | counted Fraction subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | run max_step | float"
+},
+"number | run max_step | counted float subclass": {
+"reads": {
+"float": 1
+},
+"same": "number | run max_step | float"
+},
 "number | run max_step | counted number": {
+"reads": {
+"float": 1
+},
+"same": "number | run max_step | float"
+},
+"number | run max_step | counted registered Real": {
 "reads": {
 "float": 1
 },
@@ -18986,7 +21500,31 @@ null
 "number | run start | Fraction": {
 "same": "number | run start | float"
 },
+"number | run start | counted Fraction subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | run start | float"
+},
+"number | run start | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run start | float"
+},
+"number | run start | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | run start | float"
+},
 "number | run start | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | run start | float"
+},
+"number | run start | counted registered Real": {
 "reads": {
 "float": 5
 },
@@ -19016,7 +21554,31 @@ null
 "number | run stop | Fraction": {
 "same": "number | run stop | float"
 },
+"number | run stop | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run stop | float"
+},
+"number | run stop | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run stop | float"
+},
+"number | run stop | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run stop | float"
+},
 "number | run stop | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run stop | float"
+},
+"number | run stop | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -19055,7 +21617,31 @@ null
 "number | run stop_on_spike | Fraction": {
 "same": "number | run stop_on_spike | float"
 },
+"number | run stop_on_spike | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | run stop_on_spike | float"
+},
+"number | run stop_on_spike | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | run stop_on_spike | float"
+},
+"number | run stop_on_spike | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | run stop_on_spike | float"
+},
 "number | run stop_on_spike | counted number": {
+"reads": {
+"float": 2
+},
+"same": "number | run stop_on_spike | float"
+},
+"number | run stop_on_spike | counted registered Real": {
 "reads": {
 "float": 2
 },
@@ -19094,7 +21680,31 @@ null
 "number | run t_end by name | Fraction": {
 "same": "number | run t_end by name | float"
 },
+"number | run t_end by name | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end by name | float"
+},
+"number | run t_end by name | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | run t_end by name | float"
+},
+"number | run t_end by name | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end by name | float"
+},
 "number | run t_end by name | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end by name | float"
+},
+"number | run t_end by name | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -19133,7 +21743,31 @@ null
 "number | run t_end | Fraction": {
 "same": "number | run t_end | float"
 },
+"number | run t_end | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end | float"
+},
+"number | run t_end | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | run t_end | float"
+},
+"number | run t_end | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end | float"
+},
 "number | run t_end | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end | float"
+},
+"number | run t_end | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -19163,7 +21797,26 @@ null
 "number | soma_impedance amp | 0-d masked": {
 "same": "number | soma_impedance amp | float"
 },
+"number | soma_impedance amp | counted float subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | soma_impedance amp | float"
+},
+"number | soma_impedance amp | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | soma_impedance amp | float"
+},
 "number | soma_impedance amp | counted number": {
+"reads": {
+"array": 1,
+"float": 5
+},
+"same": "number | soma_impedance amp | float"
+},
+"number | soma_impedance amp | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 5
@@ -19200,6 +21853,24 @@ null
 "number | soma_impedance f | Fraction": {
 "same": "number | soma_impedance f | float"
 },
+"number | soma_impedance f | counted Fraction subclass": {
+"reads": {
+"float": 15
+},
+"same": "number | soma_impedance f | float"
+},
+"number | soma_impedance f | counted float subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | soma_impedance f | float"
+},
+"number | soma_impedance f | counted int subclass": {
+"reads": {
+"float": 9
+},
+"same": "number | soma_impedance f | float"
+},
 "number | soma_impedance f | float": {
 "same": "number | soma_impedance f | np.float64"
 },
@@ -19233,7 +21904,32 @@ null
 "number | soma_voltage dt by name | Fraction": {
 "same": "number | soma_voltage dt by name | float"
 },
+"number | soma_voltage dt by name | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | soma_voltage dt by name | float"
+},
+"number | soma_voltage dt by name | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | soma_voltage dt by name | float"
+},
+"number | soma_voltage dt by name | counted int subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | soma_voltage dt by name | float"
+},
 "number | soma_voltage dt by name | counted number": {
+"reads": {
+"array": 1,
+"float": 3
+},
+"same": "number | soma_voltage dt by name | float"
+},
+"number | soma_voltage dt by name | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 3
@@ -19273,7 +21969,32 @@ null
 "number | soma_voltage t0 | Fraction": {
 "same": "number | soma_voltage t0 | float"
 },
+"number | soma_voltage t0 | counted Fraction subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | soma_voltage t0 | float"
+},
+"number | soma_voltage t0 | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage t0 | float"
+},
+"number | soma_voltage t0 | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage t0 | float"
+},
 "number | soma_voltage t0 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | soma_voltage t0 | float"
+},
+"number | soma_voltage t0 | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 2
@@ -19313,7 +22034,32 @@ null
 "number | soma_voltage t1 | Fraction": {
 "same": "number | soma_voltage t1 | float"
 },
+"number | soma_voltage t1 | counted Fraction subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | soma_voltage t1 | float"
+},
+"number | soma_voltage t1 | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage t1 | float"
+},
+"number | soma_voltage t1 | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage t1 | float"
+},
 "number | soma_voltage t1 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | soma_voltage t1 | float"
+},
+"number | soma_voltage t1 | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 2
@@ -19418,7 +22164,55 @@ null
 "number | soma_voltage v0 | __float__ and __array__": {
 "same": "number | soma_voltage v0 | float"
 },
+"number | soma_voltage v0 | counted Fraction subclass": {
+"alike": "number | soma_voltage v0 | float",
+"kinds": [
+"SomaGrid",
+[
+[
+"ndarray",
+"float64",
+[
+2
+]
+],
+[
+"ndarray",
+"object",
+[
+2
+],
+[
+"float",
+"float"
+]
+]
+]
+],
+"reads": {
+"float": 4
+}
+},
+"number | soma_voltage v0 | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage v0 | float"
+},
+"number | soma_voltage v0 | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | soma_voltage v0 | float"
+},
 "number | soma_voltage v0 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | soma_voltage v0 | float"
+},
+"number | soma_voltage v0 | counted registered Real": {
 "reads": {
 "array": 1,
 "float": 2
@@ -19461,7 +22255,32 @@ null
 "number | spike_indices factor | __float__ and __array__": {
 "same": "number | spike_indices factor | float"
 },
+"number | spike_indices factor | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_indices factor | float"
+},
+"number | spike_indices factor | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | spike_indices factor | float"
+},
+"number | spike_indices factor | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_indices factor | float"
+},
 "number | spike_indices factor | counted number": {
+"reads": {
+"array": 2,
+"float": 2
+},
+"same": "number | spike_indices factor | float"
+},
+"number | spike_indices factor | counted registered Real": {
 "reads": {
 "array": 2,
 "float": 2
@@ -19501,7 +22320,31 @@ null
 "number | spike_sites lead | Fraction": {
 "same": "number | spike_sites lead | float"
 },
+"number | spike_sites lead | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_sites lead | float"
+},
+"number | spike_sites lead | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_sites lead | float"
+},
+"number | spike_sites lead | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_sites lead | float"
+},
 "number | spike_sites lead | counted number": {
+"reads": {
+"float": 2
+},
+"same": "number | spike_sites lead | float"
+},
+"number | spike_sites lead | counted registered Real": {
 "reads": {
 "float": 2
 },
@@ -19543,7 +22386,32 @@ null
 "number | spiking factor | __float__ and __array__": {
 "same": "number | spiking factor | float"
 },
+"number | spiking factor | counted Fraction subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spiking factor | float"
+},
+"number | spiking factor | counted float subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | spiking factor | float"
+},
+"number | spiking factor | counted int subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | spiking factor | float"
+},
 "number | spiking factor | counted number": {
+"reads": {
+"array": 4,
+"float": 2
+},
+"same": "number | spiking factor | float"
+},
+"number | spiking factor | counted registered Real": {
 "reads": {
 "array": 4,
 "float": 2
@@ -19586,13 +22454,37 @@ null
 "number | step_fires amp by name | __float__ and __array__": {
 "same": "number | step_fires amp by name | float"
 },
+"number | step_fires amp by name | counted Fraction subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp by name | float"
+},
 "number | step_fires amp by name | counted __float__": {
 "reads": {
 "float": 6
 },
 "same": "number | step_fires amp by name | float"
 },
+"number | step_fires amp by name | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | step_fires amp by name | float"
+},
+"number | step_fires amp by name | counted int subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp by name | float"
+},
 "number | step_fires amp by name | counted number": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp by name | float"
+},
+"number | step_fires amp by name | counted registered Real": {
 "reads": {
 "float": 6
 },
@@ -19637,13 +22529,37 @@ null
 "number | step_fires amp | __float__ and __array__": {
 "same": "number | step_fires amp | float"
 },
+"number | step_fires amp | counted Fraction subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp | float"
+},
 "number | step_fires amp | counted __float__": {
 "reads": {
 "float": 6
 },
 "same": "number | step_fires amp | float"
 },
+"number | step_fires amp | counted float subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | step_fires amp | float"
+},
+"number | step_fires amp | counted int subclass": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp | float"
+},
 "number | step_fires amp | counted number": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp | float"
+},
+"number | step_fires amp | counted registered Real": {
 "reads": {
 "float": 6
 },
@@ -19680,6 +22596,18 @@ null
 "same": "number | sweep_setting dt | float"
 },
 "number | sweep_setting dt | Fraction": {
+"same": "number | sweep_setting dt | float"
+},
+"number | sweep_setting dt | counted Fraction subclass": {
+"reads": {},
+"same": "number | sweep_setting dt | float"
+},
+"number | sweep_setting dt | counted float subclass": {
+"reads": {},
+"same": "number | sweep_setting dt | float"
+},
+"number | sweep_setting dt | counted int subclass": {
+"reads": {},
 "same": "number | sweep_setting dt | float"
 },
 "number | sweep_setting dt | float": {
@@ -19777,6 +22705,19 @@ null
 "alike": "number | sweep_x | float",
 "kinds": "object Fraction"
 },
+"number | sweep_x | counted Fraction subclass": {
+"alike": "number | sweep_x | float",
+"kinds": "object Fraction",
+"reads": {}
+},
+"number | sweep_x | counted float subclass": {
+"reads": {},
+"same": "number | sweep_x | float"
+},
+"number | sweep_x | counted int subclass": {
+"reads": {},
+"same": "number | sweep_x | float"
+},
 "number | sweep_x | float": {
 "same": "number | sweep_x | int"
 },
@@ -19806,6 +22747,18 @@ null
 "same": "number | threshold_curve_width margin | float"
 },
 "number | threshold_curve_width margin | Fraction": {
+"same": "number | threshold_curve_width margin | float"
+},
+"number | threshold_curve_width margin | counted Fraction subclass": {
+"reads": {},
+"same": "number | threshold_curve_width margin | float"
+},
+"number | threshold_curve_width margin | counted float subclass": {
+"reads": {},
+"same": "number | threshold_curve_width margin | float"
+},
+"number | threshold_curve_width margin | counted int subclass": {
+"reads": {},
 "same": "number | threshold_curve_width margin | float"
 },
 "number | threshold_curve_width margin | float": {
@@ -19844,13 +22797,37 @@ null
 "number | two_cpt I | __float__ and __array__": {
 "same": "number | two_cpt I | float"
 },
+"number | two_cpt I | counted Fraction subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | two_cpt I | float"
+},
 "number | two_cpt I | counted __float__": {
 "reads": {
 "float": 4
 },
 "same": "number | two_cpt I | float"
 },
+"number | two_cpt I | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | two_cpt I | float"
+},
+"number | two_cpt I | counted int subclass": {
+"reads": {
+"float": 4
+},
+"same": "number | two_cpt I | float"
+},
 "number | two_cpt I | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | two_cpt I | float"
+},
+"number | two_cpt I | counted registered Real": {
 "reads": {
 "float": 4
 },
@@ -19889,6 +22866,18 @@ null
 "number | two_cpt v0 by name | Fraction": {
 "same": "number | two_cpt v0 by name | float"
 },
+"number | two_cpt v0 by name | counted float subclass": {
+"reads": {
+"float": 3
+},
+"same": "number | two_cpt v0 by name | float"
+},
+"number | two_cpt v0 by name | counted int subclass": {
+"reads": {
+"float": 5
+},
+"same": "number | two_cpt v0 by name | float"
+},
 "number | two_cpt v0 by name | float": {
 "same": "number | two_cpt v0 by name | np.float64"
 },
@@ -19914,6 +22903,18 @@ null
 "same": "number | with_dendrites length | float"
 },
 "number | with_dendrites length | 0-d object": {
+"same": "number | with_dendrites length | float"
+},
+"number | with_dendrites length | counted float subclass": {
+"reads": {
+"float": 2
+},
+"same": "number | with_dendrites length | float"
+},
+"number | with_dendrites length | counted int subclass": {
+"reads": {
+"float": 3
+},
 "same": "number | with_dendrites length | float"
 },
 "number | with_dendrites length | float": {

@@ -199,7 +199,10 @@ other containers are converted as before and checked only where that needs no
 second reading. The same holds for a number of a class of your own that has
 only `__float__`: it is read no more often than before, and checked where
 the function has converted it (a cell does not read its `v0`; the run does).
-There is no promise for an object that gives another value at each reading.
+What is promised about readings is this: an object that worked before, gives
+the same value at every reading and may be read any number of times gives
+the same result. An object that fails or changes when it is read more often
+than it was is outside that promise.
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing

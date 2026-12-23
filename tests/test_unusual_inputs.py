@@ -2871,7 +2871,7 @@ def test_what_is_not_finite_is_refused_in_a_record_and_as_a_complex_time():
 
 
 def test_a_seed_that_is_a_float_is_named(no_run):
-    said = r"^{} must be a whole number >= 0, a sequence of them, .*got nan"
+    said = r"^{} must be an integer >= 0, a sequence of integers.*got nan"
     with pytest.raises(TypeError, match=said.format("seed")) as info:
         msoaxon.batch(measure.passive_response, [Two()], seed=NAN, workers=1)
     assert str(info.value).endswith("(seed of batch())")
@@ -2881,6 +2881,133 @@ def test_a_seed_that_is_a_float_is_named(no_run):
     with pytest.raises(TypeError, match=said.format("seed")) as info:
         coincidence.itd_tuning(Two(), [0.0, 0.1], seed=NAN, workers=1)
     assert str(info.value).endswith("(seed of itd_tuning())")
+
+
+def test_a_seed_message_says_what_the_function_takes():
+    with pytest.raises(TypeError) as info:
+        msoaxon.batch(measure.passive_response, [Two()], seed=1.0, workers=1)
+    assert str(info.value) == (
+        "seed must be an integer >= 0, a sequence of integers or None, "
+        "got 1.0: a float is not an integer (seed of batch())"
+    )
+    # what the message offers is taken, and nothing else is offered
+    for seed in (None, 3, [0, 1]):
+        rows = msoaxon.batch(
+            measure.passive_response, [Two()], seed=seed, workers=1
+        )
+        assert rows[0]["error"] is None
+    with pytest.raises(TypeError, match="a Generator, a SeedSequence or None"):
+        synaptic.fibre_events(1, 1.0)
+    assert len(synaptic.fibre_events(1, np.random.default_rng(1))) == 1
+
+
+class OnlyAbove:
+    """A number with a float and ">", and no other comparison."""
+
+    def __float__(self):
+        return 10.0
+
+    def __gt__(self, other):
+        return other < 10.0
+
+
+def test_a_stop_level_needs_no_other_comparison_than_it_did():
+    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1, stop_on_spike=10.0)
+    own = msoaxon.run(
+        Two(), "step", 0.0, 1.0, 2.0, 0.1, stop_on_spike=OnlyAbove()
+    )
+    assert np.array_equal(plain[1], own[1])
+
+
+class OneReading(float):
+    """A float of the caller's own that can be converted once."""
+
+    def __float__(self):
+        assert not hasattr(self, "seen"), "converted again"
+        self.seen = True
+        return super().__float__()
+
+
+def test_a_float_of_the_callers_own_is_converted_as_often_as_before():
+    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1, max_step=0.1)
+    own = msoaxon.run(
+        Two(), "step", 0.0, 1.0, 2.0, 0.1, max_step=OneReading(0.1)
+    )
+    assert np.array_equal(plain[1], own[1])
+    assert Two(v0=OneReading(-68.0)).node == 3  # a cell reads nothing
+    assert _checks.own(OneReading(1.0))
+    assert not _checks.own(1.0)
+    assert not _checks.own(np.float64(1.0))
+    assert not _checks.own(OwnedFloat(1.0))  # no conversion of its own
+
+
+class OwnedFloat(float):
+    """A float of another name, converted as a float is."""
+
+
+IMAGINARY = [
+    np.complex128(complex(2.0, INF)),
+    np.complex64(complex(2.0, NAN)),
+    np.clongdouble(complex(2.0, NAN)),
+    np.array(complex(2.0, INF)),
+    complex(2.0, INF),
+]
+
+
+@pytest.mark.parametrize("bad", IMAGINARY, ids=repr)
+def test_an_imaginary_part_that_is_not_finite_is_refused(bad, no_run):
+    calls = {
+        "amp": lambda: msoaxon.run(Two(), "step", 0.0, 1.0, bad, 0.1),
+        "t_end": lambda: msoaxon.run(Two(), "step", 0.0, 0.05, 1.0, bad),
+        "syn.gE": lambda: synaptic.synaptic(
+            msoaxon.SynParams(t_end=0.1, gE=bad)
+        ),
+        "t": lambda: synaptic.interp_g([0.0, 3.0], [0.0, 1.0], bad),
+        "tau": lambda: synaptic.epsg_inv_peak((0.1, bad)),
+        "v0": lambda: measure.soma_voltage(
+            [0.0, 1.0], np.array([[0.0], [2.0]]), bad, 0.0, 1.0, 0.5
+        ),
+        "x": lambda: spiking.spiking([[0.1, bad], [0.1, bad]], 1.0, "two"),
+    }
+    for name, call in calls.items():
+        with pytest.raises(ValueError, match=rf"^{name} must be finite, got "):
+            call()
+    with pytest.raises(ValueError, match=r"^v0 must be finite, got "):
+        Two(v0=bad)
+    with pytest.raises(ValueError, match=r"^v0 must be finite, got "):
+        multi.membrane(bad)
+
+
+def test_a_finite_complex_number_is_taken_as_before():
+    plain = msoaxon.run(Two(), "step", 0.0, 1.0, 2.0, 0.1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # NumPy says that it drops the part
+        own = msoaxon.run(Two(), "step", 0.0, 1.0, np.complex128(2.0), 0.1)
+    assert np.array_equal(plain[1], own[1])
+
+
+@pytest.mark.parametrize("row", [np.void, np.record], ids=["void", "record"])
+def test_a_row_of_a_record_array_is_looked_into(row):
+    def records(values, kind):
+        made = np.array([(v,) for v in values], dtype=[("f", kind)])
+        return made.view(np.recarray) if row is np.record else made
+
+    for holder in (lambda made: made, tuple):
+        with pytest.raises(ValueError, match=r"^tau must be finite, got nan"):
+            synaptic.ipsg(1.0, tau=holder(records([0.1, NAN], "f8")))
+        with pytest.raises(TypeError, match=r"^tau must be .*not a? ?bools?"):
+            synaptic.ipsg(1.0, tau=holder(records([True, False], "?")))
+        assert (
+            len(synaptic.ipsg(1.0, tau=holder(records([0.1, 1.5], "f8"))).tau)
+            == 2
+        )
+    assert isinstance(tuple(records([0.1, 1.5], "f8"))[0], row)
+
+
+def test_a_time_constant_under_a_mask_is_looked_at():
+    masked = np.ma.array([0.1, NAN], mask=[False, True])
+    with pytest.raises(ValueError, match=r"^tau must be finite, got nan"):
+        synaptic.ipsg(1.0, tau=masked)
 
 
 def test_a_chunksize_that_is_not_finite_is_named():

@@ -191,7 +191,9 @@ def refuse_bool(
         for item in value:
             if type(item) not in PLAIN:
                 refuse_bool(name, item, where, inner)
-    elif kind is np.void and value.dtype.names:  # one row of a record array
+    elif isinstance(value, np.void) and value.dtype.names:
+        # one row of a record array: an np.void, or the np.record of a
+        # recarray
         for field in value.dtype.names:
             refuse_bool(name, value[field], where, _path)
 
@@ -398,9 +400,56 @@ def refuse_bools(
             and names[at] in numeric
         ):
             refuse_bool(names[at], value, where)
+            refuse_imaginary(names[at], value, where)
     for name, value in kw.items():
         if type(value) not in PLAIN and name in numeric:
             refuse_bool(name, value, where)
+            refuse_imaginary(name, value, where)
+
+
+def refuse_imaginary(name: str, value: Any, where: str = "") -> None:
+    """Raises ValueError for a complex number with an inf or nan imaginary part.
+
+    It only looks, where refuse_bool looks. A conversion to a float drops
+    the imaginary part, so the checks of the real number after it see
+    nothing of an inf or a nan there. A complex number that is finite is
+    taken as it was. Many arguments take an infinite real number (stop,
+    max_step), so this looks at the imaginary part alone.
+    """
+    bad = _imaginary(value, 0)
+    if bad is not _FINE:
+        raise fault(
+            ValueError, f"{name} must be finite, got {bad!r}", name, where
+        )
+
+
+def _imaginary(value: Any, depth: int) -> Any:
+    """Returns the first complex number in value with such a part, or _FINE."""
+    kind = type(value)
+    if kind in PLAIN:
+        return _FINE
+    if isinstance(value, complex | np.complexfloating):
+        return _FINE if math.isfinite(value.imag) else value
+    if isinstance(value, np.ndarray):
+        data = np.ma.getdata(value)
+        if data.dtype.kind == "c":
+            bad = ~np.isfinite(data.imag)
+            return data[bad].flat[0] if bad.any() else _FINE
+        if data.dtype.names:
+            items: Any = [data[field] for field in data.dtype.names]
+        else:
+            items = data.flat if data.dtype.kind == "O" else ()
+    elif getattr(kind, "__iter__", None) in _WALKED:
+        items = value if depth < _DEEPEST else ()
+    elif isinstance(value, np.void) and value.dtype.names:
+        items = [value[field] for field in value.dtype.names]
+    else:
+        return _FINE
+    for item in items:
+        bad = _imaginary(item, depth + 1)
+        if bad is not _FINE:
+            return bad
+    return _FINE
 
 
 # What a model or a builder says to the letter, because stored tests hold
@@ -541,19 +590,27 @@ def check_number(**values: Any) -> None:
         TypeError: For True or False (refuse_bool).
     """
     for name, value in values.items():
-        refuse_bool(name, value)
-        try:
-            held = scalar(value)
-            if isinstance(held, str | bytes):
-                raise TypeError
-            if not isinstance(held, np.ndarray):
-                float(held)
-        except OverflowError:  # an int past any float: a number
-            pass
-        except TypeError:
-            raise ValueError(
-                f"{name} must be a number, got {value!r}"
-            ) from None
+        number(name, value)
+
+
+def number(name: str, value: Any) -> float | None:
+    """check_number for one value; returns the float that it made of it.
+
+    None for an array of more than one number and for an int past any
+    float. A caller that needs the float has it from the one conversion.
+    """
+    refuse_bool(name, value)
+    try:
+        held = scalar(value)
+        if isinstance(held, str | bytes):
+            raise TypeError
+        if not isinstance(held, np.ndarray):
+            return float(held)
+    except OverflowError:  # an int past any float: a number
+        pass
+    except TypeError:
+        raise ValueError(f"{name} must be a number, got {value!r}") from None
+    return None
 
 
 def check_flags(**values: Any) -> None:
@@ -630,8 +687,14 @@ def check_resolved(
     )
 
 
-def check_seed(name: str, value: Any, where: str = "") -> None:
+def check_seed(
+    name: str, value: Any, where: str = "", generator: bool = True
+) -> None:
     """Raises ValueError naming the argument for a seed below 0.
+
+    `generator` is False where neither a Generator nor a SeedSequence is a
+    seed (batch, which makes its own SeedSequence of it): the message then
+    offers neither.
 
     NumPy's own message ("expected non-negative integer") does not say which
     argument. Anything it takes but a negative integer (None, a Generator,
@@ -646,10 +709,15 @@ def check_seed(name: str, value: Any, where: str = "") -> None:
     if isinstance(held, float | np.floating):
         # NumPy's own words name no argument: "SeedSequence expects int or
         # sequence of ints for entropy not nan"
+        taken = (
+            "an integer >= 0, a sequence of integers, a Generator, a "
+            "SeedSequence or None"
+            if generator
+            else "an integer >= 0, a sequence of integers or None"
+        )
         raise fault(
             TypeError,
-            f"{name} must be a whole number >= 0, a sequence of them, a "
-            f"Generator, a SeedSequence or None, got {value!r}",
+            f"{name} must be {taken}, got {value!r}: a float is not an integer",
             name,
             where,
         )
@@ -742,25 +810,44 @@ def _one_number(value: Any) -> bool:
 def own(value: Any) -> bool:
     """Whether value is a number of a class of the caller's own.
 
-    One with __float__ or __index__ that is none of Python's, NumPy's or
-    decimal's numbers. Converting it runs the caller's code, and it may
-    be read only so often: a check added by #431 does not convert it, so
-    that it is read no more often than before.
+    One with a __float__ or __index__ that the caller wrote: none of
+    Python's, NumPy's, decimal's or fractions' numbers, nor a subclass of
+    float or int that keeps their conversion. A subclass with a __float__
+    of its own, and a class registered as a numbers.Real, is one.
+    Converting it runs the caller's code: a check added by #431 does not
+    convert it, so that it is read no more often than before.
     """
-    if isinstance(
-        value, numbers.Number | np.generic | np.ndarray | str | bytes
+    kind = type(value)
+    if kind in _BUILT_IN or isinstance(
+        value, np.generic | np.ndarray | str | bytes
     ):
         return False
-    kind = type(value)
-    return not _is_decimal(value) and (
-        hasattr(kind, "__float__") or hasattr(kind, "__index__")
+    convert = getattr(kind, "__float__", None)
+    if convert is None:
+        return hasattr(kind, "__index__") and not isinstance(value, int)
+    if convert in _CONVERSIONS:
+        return False  # a float or an int of another name
+    return not any(
+        kind is _loaded(module, name)
+        for module, name in (("decimal", "Decimal"), ("fractions", "Fraction"))
     )
 
 
+# the numbers that are Python's own, and the conversions that are
+_BUILT_IN = frozenset({float, int, complex})
+_CONVERSIONS = frozenset({float.__float__, int.__float__})
+
+
+def _loaded(module: str, name: str) -> Any:
+    """Returns a class of a module that this one never loads itself."""
+    found = sys.modules.get(module)
+    return None if found is None else getattr(found, name)
+
+
 def _is_decimal(value: Any) -> bool:
-    """Whether value is a decimal.Decimal (a module this one never loads)."""
-    module = sys.modules.get("decimal")
-    return module is not None and isinstance(value, module.Decimal)
+    """Whether value is a decimal.Decimal."""
+    kind = _loaded("decimal", "Decimal")
+    return kind is not None and isinstance(value, kind)
 
 
 def _finite_number(value: Any) -> bool:
@@ -768,6 +855,8 @@ def _finite_number(value: Any) -> bool:
 
     A number of the caller's own class is not converted: see finite.
     """
+    if own(value):
+        return True
     try:
         if isinstance(value, numbers.Real):
             return math.isfinite(value)
@@ -797,7 +886,7 @@ def _not_finite(value: Any, depth: int) -> Any:
     elif getattr(kind, "__iter__", None) in _WALKED:
         # refuse_bool names what contains itself
         items = value if depth < _DEEPEST else ()
-    elif kind is np.void and value.dtype.names:  # one row of a record array
+    elif isinstance(value, np.void) and value.dtype.names:  # a record's row
         items = [value[field] for field in value.dtype.names]
     else:
         return _FINE if _finite_number(value) else value

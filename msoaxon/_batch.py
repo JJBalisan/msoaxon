@@ -94,7 +94,7 @@ def batch(
     if _checks.internal(getattr(quantity, "__module__", None) or ""):
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)
-    _checks.check_seed("seed", seed, "batch")
+    _checks.check_seed("seed", seed, "batch", generator=False)
     _checks.refuse_bool("workers", workers, "batch")
     if isinstance(workers, float | np.floating):
         _checks.finite("batch", workers=workers)  # as map_tasks

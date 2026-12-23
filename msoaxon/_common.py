@@ -140,6 +140,7 @@ def check_v0(v0: float, where: str = "", read: bool = True) -> None:
             )
     else:
         try:
+            _checks.refuse_imaginary("v0", v0)  # float() drops that part
             _checks.check_number(v0=v0)
             _checks.check_finite(v0=v0)
         except (ValueError, TypeError) as error:
@@ -278,9 +279,10 @@ def check_stimulus(
     """
     check_v0(v0, where)
     if stop_on_spike is not None:
-        # read once, as check_finite_or_inf read it; the rest compares
-        _checks.check_number(stop_on_spike=stop_on_spike)
-        if stop_on_spike < 0:  # -inf too
+        # read once, as check_finite_or_inf read it, and that float's
+        # sign is looked at: the caller's number may have no "<"
+        level = _checks.number("stop_on_spike", stop_on_spike)
+        if stop_on_spike < 0 if level is None else level < 0:  # -inf too
             raise _checks.fault(
                 ValueError,
                 f"stop_on_spike must be >= 0, got {stop_on_spike!r}: it is "
@@ -316,9 +318,12 @@ def check_stimulus(
         except ValueError as error:
             # the caller of msoaxon.run gave it as amp (_dispatch.run)
             raise _checks.fault(ValueError, str(error), "I", where) from None
-    _checks.check_finite(
-        **{f"syn.{name}": getattr(syn, name) for name in fields}
+    used = {f"syn.{name}": getattr(syn, name) for name in fields}
+    any(  # a conversion drops an imaginary part: looked at first
+        _checks.refuse_imaginary(name, value, where)
+        for name, value in used.items()
     )
+    _checks.check_finite(**used)
 
 
 def check_span(start: float, stop: float) -> None:
@@ -341,6 +346,7 @@ def _one_number(**value: Any) -> None:
         isinstance(held, np.ma.MaskedArray) and held.size == 1
     ):  # an empty array has no truth value
         raise ValueError(f"{name} must be one number, got {held!r}")
+    _checks.refuse_imaginary(name, held)  # a comparison drops that part
     _checks.check_number(**value)
 
 

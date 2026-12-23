@@ -53,14 +53,23 @@ def test_the_record_counts_the_readings_of_what_counts_them():
     counted = {
         case: want["reads"] for case, want in RECORD.items() if "reads" in want
     }
-    assert len(counted) > 150
+    assert len(counted) > 400
     kinds = {case.split(" | ")[2] for case in counted}
     assert kinds == {
         "counted array",
         "counted sequence",
         "counted __float__",
         "counted number",
+        # a caller's own float, int and Fraction, each with a __float__ of
+        # its own, and a class registered as a numbers.Real
+        "counted float subclass",
+        "counted int subclass",
+        "counted Fraction subclass",
+        "counted registered Real",
     }
+    # the solver's largest step was converted once, and is
+    step = "number | run max_step | counted float subclass"
+    assert RECORD[step]["reads"] == {"float": 1}
     # a cell holds its v0 and reads it at the run only: nothing reads a
     # number of the caller's own class when the cell is made
     assert RECORD["number | PairSource amp | counted __float__"]["reads"] == {}

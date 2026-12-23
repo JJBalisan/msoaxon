@@ -178,6 +178,8 @@ def _pair(name: str, tau: Any) -> tuple[Any, ...]:
     """
     if tau is EPSG_TAU or tau is IPSG_TAU:
         return tau
+    if isinstance(tau, np.ndarray):
+        _checks.all_finite(name, tau)  # under a mask too: tuple() hides it
     tau = tuple(tau)
     _checks.refuse_bool(name, tau)
     _checks.all_finite(name, tau)
@@ -940,7 +942,8 @@ def event_syn(
             -inf.
     """
     _checks.finite(delay=delay, amp=amp)
-    _checks.check_finite_or_inf(t_end=t_end)
+    if not _checks.own(t_end):  # the caller's own number: SynParams reads it
+        _checks.check_finite_or_inf(t_end=t_end)
     return SynParams(t_end=t_end, events=tuple(source(delay, amp)))
 
 
@@ -967,6 +970,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
             and >= 0, or random_in not a whole number >= 0.
     """
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    for name, value in given.items():  # float() drops an imaginary part
+        _checks.refuse_imaginary(name, value, "synaptic")
     _checks.check_number(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
