@@ -190,7 +190,14 @@ def draw(res: dict[str, Any], args: dict[str, Any]) -> Any:
         for k in ("lumped", "dendritic")
     }
     fig = plotting.figure("double", height=4.0)
-    ax = fig.subplots(1, 3)
+    # the panels above; below them a strip for the legends of B and E, half
+    # the page each: under its own panel a legend is wider than the panel,
+    # and ran off the page with the label of F beside it
+    gs = fig.add_gridspec(2, 6, height_ratios=(3.2, 1))
+    ax = [fig.add_subplot(gs[0, 2 * i : 2 * i + 2]) for i in range(3)]
+    keys = [fig.add_subplot(gs[1, :3]), fig.add_subplot(gs[1, 3:])]
+    for key in keys:
+        key.set_axis_off()
     # lumped in the 45-compartment colour; the dendritic sites (a variant,
     # dashed) in one sequential map by distance from the soma; dendritic KLT
     # removed in grey
@@ -224,9 +231,10 @@ def draw(res: dict[str, Any], args: dict[str, Any]) -> Any:
         ylabel="Somatic EPSP (normalised)",
         title="Unitary EPSP\nat the soma",
     )
-    # below each panel: the entries do not fit beside the curves at 7 in
-    below = {"loc": "upper center", "bbox_to_anchor": (0.5, -0.25)}
-    ax[0].legend(**below)
+    # in the strip below: the entries do not fit beside the curves at 7 in
+    keys[0].legend(
+        *ax[0].get_legend_handles_labels(), loc="upper left", title="B"
+    )
     plotting.threshold_ratio_panel(
         ax[1],
         delays,
@@ -257,7 +265,17 @@ def draw(res: dict[str, Any], args: dict[str, Any]) -> Any:
             f"dashed: Myoga 2014's {MYOGA_US} us / 2"
         )
     )
-    ax[1].legend(**below)
+    # the whole of each curve: the shared panel stops at 2.05, and these
+    # go on to the search's ceiling, near 2.8
+    with np.errstate(divide="ignore", invalid="ignore"):  # a first of 0
+        ratios = np.concatenate([th / th[0] for th in curves.values()])
+    ratios = ratios[np.isfinite(ratios)]
+    top = ax[1].get_ylim()[1]
+    if ratios.size and ratios.max() > top:
+        ax[1].set_ylim(top=1.03 * ratios.max())
+    keys[1].legend(
+        *ax[1].get_legend_handles_labels(), loc="upper left", title="E"
+    )
     for k, th in F.items():
         ax[2].plot(
             fd * 1e3,
@@ -309,6 +327,7 @@ def main() -> None:
         help="redraw the figure from a previous run's JSON, beside it, "
         "without simulating",
     )
+    ap.add_argument("--workers", type=int, help="processes (default: all)")
     a = ap.parse_args()
     if a.replot:
         from msoaxon import plotting
@@ -319,7 +338,7 @@ def main() -> None:
             print(f"saved {path}")
         return
     # one pool for every parallel call below
-    with msoaxon.process_pool() as pool:
+    with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
 
 

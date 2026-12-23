@@ -16,6 +16,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Graphing.m
 
 import functools
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -31,6 +32,7 @@ import matplotlib.colors
 import matplotlib.figure
 import matplotlib.pyplot as plt
 import matplotlib.ticker
+import matplotlib.transforms
 import numpy as np
 
 from msoaxon import _common, _version, two
@@ -105,6 +107,21 @@ def _is_checkout(folder: pathlib.Path) -> bool:
     return 'name = "msoaxon"' in text.splitlines()
 
 
+# what points git at a repository other than the one around the working
+# directory, or stops its search for one
+_GIT_SELECTORS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+)
+
+
 @functools.lru_cache(maxsize=1)
 def version() -> str:
     """Returns `git describe` of the checkout, else the package version.
@@ -112,22 +129,39 @@ def version() -> str:
     The scripts run from a checkout; an installed package, a missing git
     (the tests run scripts with PATH="") or a failing git falls back to
     this source's version. A repository above an installed package is
-    somebody else's project, whose tag says nothing about msoaxon.
+    somebody else's project, whose tag says nothing about msoaxon. So
+    does a repository that GIT_DIR, GIT_WORK_TREE and the like name: git
+    is asked without them. And so does a repository around a folder whose
+    own .git git does not take (an empty one, in an unpacked copy): the
+    checkout git finds must be this folder.
     """
     git = shutil.which("git")
-    if git is not None and _is_checkout(pathlib.Path(__file__).parents[1]):
-        try:
-            r = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-                [git, "describe", "--tags", "--always", "--dirty"],
+    top = pathlib.Path(__file__).parents[1]
+    if git is not None and _is_checkout(top):
+        env = {k: v for k, v in os.environ.items() if k not in _GIT_SELECTORS}
+
+        def ask(*args: str) -> str:
+            out = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+                [git, *args],
                 cwd=pathlib.Path(__file__).parent,
+                env=env,
                 capture_output=True,
-                text=True,
                 check=True,
                 timeout=10,
-            )
-            if r.stdout.strip():
-                return r.stdout.strip()
-        except (OSError, subprocess.SubprocessError):
+            ).stdout
+            # git for Windows writes a path in UTF-8, whatever the code
+            # page; elsewhere a path is the file system's own bytes
+            if sys.platform == "win32":
+                return out.decode("utf-8").strip()
+            return os.fsdecode(out).strip()
+
+        try:
+            found = ask("rev-parse", "--show-toplevel")
+            if found and os.path.samefile(found, top):
+                described = ask("describe", "--tags", "--always", "--dirty")
+                if described:
+                    return described
+        except (OSError, ValueError, subprocess.SubprocessError):
             pass
     return f"msoaxon {_version.__version__}"
 
@@ -345,6 +379,70 @@ def panel_label(ax: matplotlib.axes.Axes, letter: str) -> None:
     )
 
 
+# a point without a finite value: its mark, the panel's edge that carries
+# it (0 the lower, 1 the upper) and its entry in the legend
+_NO_VALUE = (
+    (np.isnan, "x", 0.0, "no value (nan)"),
+    (np.isposinf, "^", 1.0, "infinite"),
+    (np.isneginf, "v", 0.0, "minus infinite"),
+)
+
+
+def _mark_missing(
+    ax: matplotlib.axes.Axes,
+    x: np.ndarray | Sequence[float],
+    values: np.ndarray | Sequence[float],
+    **kw: Any,
+) -> np.ndarray:
+    """Marks the points of a curve that have no finite value.
+
+    A line leaves such a point out, and the curve looks as if nothing had
+    been asked there. Here a nan gets a cross on the panel's lower edge,
+    an inf a triangle on its upper edge and a -inf one on its lower edge,
+    at the point's x. Each kind gets one entry in the panel's legend. The
+    marks do not change the y limits. A mark straddles the edge it sits on,
+    above or below the panel; to the left and right it is cut at the
+    panel, so a point outside the x limits shows no mark (its kind keeps
+    its entry in the legend). A curve of finite values gets nothing.
+
+    Args:
+        ax: The panel.
+        x: The points' x.
+        values: Their values.
+        **kw: Passed to ax.plot for the marks (their colour).
+
+    Returns:
+        A boolean array, True where a value is not finite.
+    """
+    x, v = np.asarray(x, dtype=float), np.asarray(values, dtype=float)
+    named = set(ax.get_legend_handles_labels()[1])
+    # the panel's width, and its height three times: room above and below
+    # for a mark on an edge, none beside the panel
+    box = matplotlib.transforms.TransformedBbox(
+        matplotlib.transforms.Bbox([[0.0, -1.0], [1.0, 2.0]]), ax.transAxes
+    )
+    for test, marker, edge, label in _NO_VALUE:
+        at = test(v)
+        if at.any():
+            (marks,) = ax.plot(
+                x[at],
+                np.full(at.sum(), edge),
+                transform=ax.get_xaxis_transform(),  # x in data, y in panel
+                ls="none",
+                marker=marker,
+                ms=5,
+                label="_nolegend_" if label in named else label,
+                **kw,
+            )
+            marks.set_clip_path(None)  # the panel's own would cut the mark
+            marks.set_clip_box(box)
+    return ~np.isfinite(v)
+
+
+# said of a curve that threshold_ratio_panel cannot divide
+_NO_RATIO = "no coincident threshold"
+
+
 def threshold_ratio_panel(
     ax: matplotlib.axes.Axes,
     delays_ms: np.ndarray | Sequence[float],
@@ -357,6 +455,12 @@ def threshold_ratio_panel(
     curve divided by its zero-delay threshold, with a dotted line at
     1 + margin for each input margin.
 
+    A curve whose zero-delay threshold is not a finite number above 0 has
+    no ratio: none of it is drawn, every delay gets the mark of a missing
+    value and its label says so on a second line (a curve without a label
+    gets that line as its label). Elsewhere a point without a finite
+    threshold gets its mark (see _mark_missing).
+
     Args:
         ax: The panel.
         delays_ms: The delays between the EPSGs [ms]; the first is 0.
@@ -367,8 +471,18 @@ def threshold_ratio_panel(
     """
     x = np.asarray(delays_ms) * 1e3
     for curve, kw in curves:
-        th = np.asarray(curve)
-        ax.plot(x, th / th[0], **kw)
+        th = np.asarray(curve, dtype=float)
+        style = dict(kw)
+        if np.isfinite(th[0]) and th[0] > 0:
+            ratio = th / th[0]
+        else:  # inf / inf and x / 0 are no ratios
+            ratio = np.full(th.shape, np.nan)
+            given = style.get("label")
+            style["label"] = (
+                _NO_RATIO if given is None else f"{given}\n({_NO_RATIO})"
+            )
+        (line,) = ax.plot(x, ratio, **style)
+        _mark_missing(ax, x, ratio, color=line.get_color())
     for m in margins:
         ax.axhline(1 + m, color="0.5", lw=0.8, ls=":")
     ax.set(
@@ -462,7 +576,9 @@ def plot_thresholds(
     Every point gets a marker, so the search's rounding reads as a
     resolution rather than as structure. A point at the ceiling (see
     ceiling_mask) is a hollow marker on the ceiling and the line breaks
-    there instead of joining it to its neighbours.
+    there instead of joining it to its neighbours. A nan, and an inf where
+    no ceiling is given, gets the mark of a missing value on the panel's
+    edge (see _mark_missing).
 
     Args:
         ax: The panel.
@@ -491,6 +607,7 @@ def plot_thresholds(
             mfc="none",
             color=line.get_color(),  # not the next colour in the cycle
         )
+    _mark_missing(ax, x, np.where(hit, 0.0, v), color=line.get_color())
     return hit
 
 

@@ -236,8 +236,9 @@ jobs:
       - if: matrix.lint
         run: cargo clippy -- -D warnings
         working-directory: rust
-      # the crate's own tests (the pyo3 extension-module feature is off in
-      # Cargo.toml, so the test binary links; maturin turns it on for wheels)
+      # the crate's own tests. The test binary links libpython, as pyo3 does
+      # by default; only maturin (1.9.4 and later) keeps it out, of the wheels,
+      # with PYO3_BUILD_EXTENSION_MODULE (#464)
       - if: matrix.rust
         run: cargo test
         working-directory: rust

@@ -138,7 +138,14 @@ def main() -> None:
         )
     if a.json:
         with open(a.json, "w") as f:
-            json.dump({"sustained": results, "pair": pair}, f, indent=1)
+            # which run this file is from (448): a --quick file had no
+            # mark. `seeds` are those run, which --quick cuts to the first
+            # imported here, not at the top: pool workers re-import this script
+            from msoaxon import plotting
+
+            meta = {**plotting.meta(vars(a)), "seeds": list(seeds)}
+            record = {"sustained": results, "pair": pair, "meta": meta}
+            json.dump(record, f, indent=1)
 
 
 if __name__ == "__main__":
