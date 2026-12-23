@@ -360,6 +360,52 @@ configuration: model, node, `v0`, EPSG kinetics, stimulus sites and every model
 keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
+
+The reference spike of a `Relative` criterion follows the call (#428): it is the
+spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
+
+| The call | Its reference pair |
+|---|---|
+| the pair (no `events=`) | the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+| `events=PairSource(...)` | the source's pair: its `tau`, `node` and `node2` |
+| `dt_inh=` or `inh=`, or a `PairSource` with `inh=` | that pair with the IPSG at its own peak and timing: the spike the cell fires under the inhibition |
+| `prepulse_coincident_thresholds`, or a `PairSource` with `pre=` | the pair with the pre-pulse, for the threshold after that pre-pulse; the threshold with no pre-pulse keeps the plain pair's |
+| `spiking_trials`' event lists, or a tuple of events | the pair read from all the excitatory events (reversal at or above 0 mV) together: the time constants that carry the most peak conductance, at the one or two compartments that receive the most (each chosen by itself). A tie goes to the shorter time constants and the lower compartment. Inhibitory events are left out |
+| `bilateral_spike_probability`, `fibre_window`, `itd_tuning` | one EPSG a side with the drive's `tau`, at its `nodes` |
+| `events=` a function of your own | it cannot be read: the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+
+Where a call with `events=` also names the pair, with an `epsg_tau` other than
+the default or an `input_node` other than 1 or an `input_node2`, that setting
+of the reference is the call's. Each setting is taken by itself: a
+call that names only `epsg_tau` still has the source's sites (with
+`PairSource(tau=(0.2, 0.6), node=3)` and the same `epsg_tau` the threshold is
+5.706 nS; with the plain pair at compartment 1 as the reference it would be
+5.784). Only `coincident_threshold` and its curve take
+sites with `events=`: `coincidence_window` and `spike_probability` refuse an
+`input_node` other than 1 and an `input_node2` there, as before. Only a
+`PairSource` brings its IPSG and pre-pulses into the reference. Events of no
+conductance leave the reference unchanged, but the simulated trials keep their
+onsets and their random draws, so a probability with noise can differ (`Two()`,
+an axonal `PairSource` at 6.3 nS, 20 trials, seed 1, default noise: 0.45
+without and 0.50 with a coincident IPSG of 0 nS). With the
+default time constants and sites and no inhibition or pre-pulse the reference
+is the plain pair's, and every result is what it was.
+
+In `two_cpt` a plain pair at the axon is driven by the soma's voltage and an
+event there by the axon's own, so the two fire different spikes (56.66 and
+37.28 mV). The reference of a call with events is there measured through
+events wherever a site is the axon, at both sites if there are two (43.17 mV)
+and in either order; with both at the soma it is the plain pair's. An
+`input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
+for all its lists, so a list can spike in one batch and not in another: to
+compare batches, give the criterion in mV. The reference is cached, and
+measured with the values given as doubles. In the 45-compartment model the spike
+is 38.43 mV for the plain pair, 38.00 mV with `tau=(0.2, 0.6)`, 38.48 mV under
+a 40 nS IPSG 0.2 ms before the pair, 35.51 mV after a 37 nS pre-pulse 0.75 ms
+before it, and 19.61 mV for a pair at compartment 3, so only the last changes a
+criterion much. For another reference, give the criterion in mV:
+`coincidence.spike_criterion()` turns a `Relative` one into mV for the pair you
+name.
 The MATLAB ports (`threshold.halving_threshold`, `spiking`,
 `combine_all.py --factor`) keep their absolute 10 and 30 mV: those values are
 part of what they reproduce.
