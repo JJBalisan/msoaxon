@@ -45,9 +45,10 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
 `lead` must cover the conduction time from the start site to the reference
 node. LEAD was tuned to the default axon, where the AIS leads the last node
-by 0.35-0.4 ms. On an axon that conducts more slowly the true start falls before
-the window, and a later compartment is named (issue #444): give a longer
-`lead` there. A lead helps only so far: the window never starts earlier than
+by 0.35-0.4 ms. On an axon that conducts more slowly the default lead may be
+too short: the true start then falls before the window, and a later
+compartment is named (issue #444): give a longer `lead` there. A lead helps
+only so far: the window never starts earlier than
 REACH (1.5 ms) before the reference's rise through `rise`, nor than the
 midpoint to the previous spike. Where the conduction time is longer than
 that, or the spikes follow each other too closely, read the run with a
@@ -434,8 +435,8 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
     the compartment up the axon is either read, and then named, or not
     read, and then looked for here. Whether it is found depends on
     HOPS, so a spike whose delays are less even than that is not
-    followed here. _ais_led catches some of those; the others are not
-    warned of.
+    followed here. Spikes that this check misses may still give a
+    warning through _ais_led or the checks at the window's edges.
 
     Args:
         s: The spike as read with the given lead.
@@ -646,9 +647,11 @@ def initiation_fractions(
     A spike's start is sought from `lead` before its steepest rise at the
     last node. `lead` must cover the conduction time from the start site
     to that node. On an axon that conducts more slowly than the default
-    one, for example multi.with_axon(internode_length=150), the default is
-    too short and a later compartment is named: give a longer `lead`, such
-    as 1.5. Much beyond the conduction time, an EPSP's own peak in the AIS
+    one, the default may be too short and a later compartment may be
+    named: with multi.with_axon(internode_length=150) it is (8 of 25 at
+    the AIS, 25 of 25 with lead=1.5), with internode_length=140 it is
+    not. Give a longer `lead` there, such as 1.5. Much beyond the
+    conduction time, an EPSP's own peak in the AIS
     can pass for the upstroke, so do not raise it further than needed.
 
     A longer `lead` helps only so far. The window never starts earlier
