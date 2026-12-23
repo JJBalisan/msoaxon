@@ -9,11 +9,12 @@ two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
 for a 45-compartment cell started away from its rest, and StimulusWarning, for
 a stimulus that gives no input or another than its arguments say, and
-ShortLeadWarning, for initiation.initiation_fractions on an axon too slow for
-its look-back (silence any with
-warnings.simplefilter("ignore", msoaxon.<name>)), and
-FiresWithoutInputError, the ValueError of a search on a cell that fires before
-its input starts, for a scan over many cells to catch.
+SearchLimitWarning, for a threshold search with ceiling=inf that ended where
+the solver failed, and ShortLeadWarning, for initiation.initiation_fractions
+on an axon too slow for its look-back (silence any with
+warnings.simplefilter("ignore", msoaxon.<name>)), and FiresWithoutInputError,
+the ValueError of a search on a cell that fires before its input starts, for
+a scan over many cells to catch.
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
@@ -31,6 +32,7 @@ from msoaxon._batch import batch
 from msoaxon._bisect import FiresWithoutInputError
 from msoaxon._common import (
     NotAtRestWarning,
+    SearchLimitWarning,
     ShortInputWarning,
     StimulusWarning,
 )
@@ -52,6 +54,7 @@ __all__ = [
     "Fractions",
     "Multi",
     "NotAtRestWarning",
+    "SearchLimitWarning",
     "ShortInputWarning",
     "ShortLeadWarning",
     "Spike",

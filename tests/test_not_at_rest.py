@@ -17,6 +17,9 @@ import msoaxon
 from msoaxon import Multi, Two, _parallel, coincidence, measure, models, multi
 
 OFF = Multi(v0=-60.0)
+# off rest too, but its start fires no spike: a search takes it (#430 refuses
+# one on OFF, whose far axon fires before the input)
+DRIFTS = Multi(v0=-63.0)
 RUN = ("step", 5.0, 6.0, 0.0, 6.0)
 
 
@@ -74,7 +77,7 @@ def test_a_multi_warns_at_every_use_and_once_a_search():
         lambda: msoaxon.run(OFF, *RUN),
         lambda: measure.passive_response(OFF, n_grid=2001),
         lambda: coincidence.coincident_threshold_curve(
-            OFF, [0.0, 0.1], rel_tol=0.05, workers=1
+            DRIFTS, [0.0, 0.1], rel_tol=0.05, workers=1
         ),
     ]
     for use in uses:
@@ -85,7 +88,7 @@ def test_a_multi_warns_at_every_use_and_once_a_search():
 def test_workers_warn_once_in_the_parent(workers):
     record = caught(
         lambda: coincidence.coincident_threshold_curve(
-            OFF, [0.0, 0.1, 0.2], rel_tol=0.05, workers=workers
+            DRIFTS, [0.0, 0.1, 0.2], rel_tol=0.05, workers=workers
         )
     )
     assert len(record) == 1
@@ -187,7 +190,7 @@ def test_a_users_own_tasks_warn_once_in_the_parent(workers):
 def test_msoaxons_own_runs_of_a_cell_warn_once_not_per_run():
     """The searches call mso_axon many times: only _resolve warns."""
     record = caught(
-        lambda: coincidence.coincident_threshold(OFF, 0.0, rel_tol=0.05)
+        lambda: coincidence.coincident_threshold(DRIFTS, 0.0, rel_tol=0.05)
     )
     assert len(record) == 1
 

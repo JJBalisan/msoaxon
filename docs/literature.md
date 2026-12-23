@@ -294,6 +294,50 @@ starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 (#280); they used to return a threshold for the cell as the spike left it.
+In the 45-compartment model they look at every compartment there, not only at
+the cell's `node`: with the other membrane settings at their defaults, a cell
+started above about −62 mV without `rebalance_rest` fires in its far axon,
+5 mV high at the default node (#430). A compartment has crossed the
+criterion before the input if at one moment it stands more than the criterion
+above its own starting voltage, and its voltage less the soma's has grown by
+more than the criterion since the start. Both are needed: a cell that rests
+with its far axon above its soma (one rebalanced at −80 mV, 11.8 mV) is
+searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
+−60 mV, where no compartment rises and no spike is fired). This is a
+criterion on voltages, not a test for a spike: it can refuse a cell in which
+a compartment drifts up by more than the criterion without a spike, and it
+can miss a spike where the soma rises with the axon (a test for the spike
+itself is #476). The stretch that is read
+ends at the first event with a conductance, as the events are given: events
+of zero conductance do not shorten it, and a list with no conductance at all
+is read to the end of the run. Each run of a search at an amplitude that is
+not zero is checked up to its own first event with a conductance; the run at
+zero, which a search makes when its guess fires, has no such event of its own
+and is checked up to that of the guess, and from there on it is watched at
+the cell's `node` like any run. That run has every event of the guess's
+list besides its own, at no conductance: an event shapes how a run is solved
+by its onset, where the run is cut, and by its decay (the slowest sets where
+a run may end as settled), so the run at zero is the same run whether the
+source keeps or drops there the protocol's own events of no conductance.
+That is all it promises: an event of no conductance at a time of its own,
+where the protocol has none, is one more cut, and the solver's steps after
+it are others, as in any run. Where a voltage comes within a few 10⁻⁴ mV
+of the criterion that can decide (a cell with `ais_length=45.73` at
+−62.5 mV, onsets at 0.04 and 0.24 ms: a marker at 0.31 ms moves the node's
+peak with no input from 10.00047 to 9.99999 mV, and the search from refused
+to 23.057696 nS; with `max_step=0.001` both are refused). So for events at
+fixed times the stretch is
+the same for every amplitude, and a source, a list and a `PairSource` of the
+same events are treated alike; a source that moves its onsets with the
+amplitude is checked up to the first input of each amplitude tried. What the
+run at zero finds still depends on the guess, as before: a cell that crosses
+the criterion at its `node` with no input, later than the input starts, is
+refused from a guess that fires and searched from one that does not. The
+stretch is read whenever there is one, and it may end before the crossing:
+the default cell started at −60 mV has passed the criterion by 0.27 ms
+(11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
+started higher crosses sooner (from −55 mV an input at 0.15 ms is refused,
+from −50 mV one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
@@ -316,6 +360,52 @@ configuration: model, node, `v0`, EPSG kinetics, stimulus sites and every model
 keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
+
+The reference spike of a `Relative` criterion follows the call (#428): it is the
+spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
+
+| The call | Its reference pair |
+|---|---|
+| the pair (no `events=`) | the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+| `events=PairSource(...)` | the source's pair: its `tau`, `node` and `node2` |
+| `dt_inh=` or `inh=`, or a `PairSource` with `inh=` | that pair with the IPSG at its own peak and timing: the spike the cell fires under the inhibition |
+| `prepulse_coincident_thresholds`, or a `PairSource` with `pre=` | the pair with the pre-pulse, for the threshold after that pre-pulse; the threshold with no pre-pulse keeps the plain pair's |
+| `spiking_trials`' event lists, or a tuple of events | the pair read from all the excitatory events (reversal at or above 0 mV) together: the time constants that carry the most peak conductance, at the one or two compartments that receive the most (each chosen by itself). A tie goes to the shorter time constants and the lower compartment. Inhibitory events are left out |
+| `bilateral_spike_probability`, `fibre_window`, `itd_tuning` | one EPSG a side with the drive's `tau`, at its `nodes` |
+| `events=` a function of your own | it cannot be read: the pair with the call's `epsg_tau`, at `input_node` and `input_node2` |
+
+Where a call with `events=` also names the pair, with an `epsg_tau` other than
+the default or an `input_node` other than 1 or an `input_node2`, that setting
+of the reference is the call's. Each setting is taken by itself: a
+call that names only `epsg_tau` still has the source's sites (with
+`PairSource(tau=(0.2, 0.6), node=3)` and the same `epsg_tau` the threshold is
+5.706 nS; with the plain pair at compartment 1 as the reference it would be
+5.784). Only `coincident_threshold` and its curve take
+sites with `events=`: `coincidence_window` and `spike_probability` refuse an
+`input_node` other than 1 and an `input_node2` there, as before. Only a
+`PairSource` brings its IPSG and pre-pulses into the reference. Events of no
+conductance leave the reference unchanged, but the simulated trials keep their
+onsets and their random draws, so a probability with noise can differ (`Two()`,
+an axonal `PairSource` at 6.3 nS, 20 trials, seed 1, default noise: 0.45
+without and 0.50 with a coincident IPSG of 0 nS). With the
+default time constants and sites and no inhibition or pre-pulse the reference
+is the plain pair's, and every result is what it was.
+
+In `two_cpt` a plain pair at the axon is driven by the soma's voltage and an
+event there by the axon's own, so the two fire different spikes (56.66 and
+37.28 mV). The reference of a call with events is there measured through
+events wherever a site is the axon, at both sites if there are two (43.17 mV)
+and in either order; with both at the soma it is the plain pair's. An
+`input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
+for all its lists, so a list can spike in one batch and not in another: to
+compare batches, give the criterion in mV. The reference is cached, and
+measured with the values given as doubles. In the 45-compartment model the spike
+is 38.43 mV for the plain pair, 38.00 mV with `tau=(0.2, 0.6)`, 38.48 mV under
+a 40 nS IPSG 0.2 ms before the pair, 35.51 mV after a 37 nS pre-pulse 0.75 ms
+before it, and 19.61 mV for a pair at compartment 3, so only the last changes a
+criterion much. For another reference, give the criterion in mV:
+`coincidence.spike_criterion()` turns a `Relative` one into mV for the pair you
+name.
 The MATLAB ports (`threshold.halving_threshold`, `spiking`,
 `combine_all.py --factor`) keep their absolute 10 and 30 mV: those values are
 part of what they reproduce.

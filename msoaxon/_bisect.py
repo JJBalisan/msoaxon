@@ -19,6 +19,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 
 import math
 from collections.abc import Callable, Iterable
+from typing import NamedTuple
 
 from msoaxon import _checks
 
@@ -348,6 +349,231 @@ def smallest_crossing(
     return hi
 
 
+# how the message of a run that the solver gave up on starts (lib.rs, and
+# _fast.Native._integrator_for)
+SOLVER_FAILED = "integration failed on ["
+
+
+def solver_failed(e: BaseException) -> bool:
+    """Whether `e` is a failure of the solver itself on one run.
+
+    The mark is set where the solver is called (_fast._solver), not read
+    from the text: a RuntimeError from anywhere else, such as a caller's
+    own event source, is not one, whatever it says.
+    """
+    return isinstance(e, RuntimeError) and (
+        getattr(e, "from_solver", False) is True
+    )
+
+
+class Held(NamedTuple):
+    """What a search in Rust was called with, as the floats Rust got.
+
+    Attributes:
+        rel_tol: Its tolerance.
+        level: Its spike criterion [mV].
+    """
+
+    rel_tol: float
+    level: float
+
+
+class Own:
+    """The runs of one search: tells its own solver failures from others.
+
+    A search hands its Own down with each run of its own (the private
+    `_own` of the models, which take nothing else there), and it reaches
+    the place where the solver is called, _fast._solver. A failure of
+    the solver in that call is claimed there for this search
+    (`own.claim(e)`), and where the solver cannot be built for the run
+    (_fast.Native._integrator_for, which makes the same error), and
+    nowhere else: every argument of the call, each
+    conversion and each cache key, is made before it, so no code of a
+    caller's runs where a failure is claimed. A failure that came through
+    the caller's code was never claimed: a source that runs a search of
+    its own which fails, an event whose time constants run another model
+    when they are read, a number whose conversion does. It stays what it
+    was and is raised, as is one that another search has claimed (second
+    to fourth review of #467).
+
+    Attributes:
+        native: What this search's search in Rust was called with (Held),
+            or None if its runs were Python's. What follows a failure
+            computes with these, as Rust did, and not with the caller's
+            values again: a criterion given as np.float16 is a double in
+            Rust, and steps computed in float16 are other steps.
+    """
+
+    def __init__(self) -> None:
+        self.native: Held | None = None
+
+    def claim(self, e: BaseException) -> None:
+        """Makes the solver's failure `e` this search's, if it is no one's."""
+        if solver_failed(e) and getattr(e, "search", None) is None:
+            e.search = self  # type: ignore[attr-defined]
+
+    def failed(self, e: BaseException) -> bool:
+        """Whether `e` is the solver's failure on a run of this search."""
+        return solver_failed(e) and getattr(e, "search", None) is self
+
+    def level(self, level: float) -> float:
+        """The criterion to compute with after a failure: Rust's, or `level`."""
+        return level if self.native is None else self.native.level
+
+    def rel_tol(self, rel_tol: float) -> float:
+        """As level(), for the tolerance."""
+        return rel_tol if self.native is None else self.native.rel_tol
+
+
+def own_or_none(function: str, own: object) -> Own | None:
+    """A model's private `_own`: an Own or None, and nothing of a caller's.
+
+    Raises:
+        TypeError: For anything else, as for a keyword the function does
+            not have.
+    """
+    if own is None or type(own) is Own:
+        return own
+    raise TypeError(f"{function}() got an unexpected keyword argument '_own'")
+
+
+class Probes:
+    """A search's runs in Python, with the outcome of each amplitude kept.
+
+    For a search with no ceiling that ends where the solver fails (#429,
+    _dispatch.unbounded). What follows the failure goes over amplitudes
+    the search has tried already, and a run may hold a source of the
+    caller's, which need not give the same events twice (one that draws
+    its peaks at random does not). So no amplitude is run twice: with
+    `reuse` set, one tried before gives what it gave then (ran without a
+    spike, spiked, or the solver failed), and the source is called only
+    for an amplitude that is new (third review of #467).
+
+    Attributes:
+        respond: One run: amplitude -> (spiked, peak).
+        own: The search's runs (Own); only its own solver failure is kept
+            as an outcome, any other error is raised and not kept.
+        seen: Amplitude -> (spiked, peak), or the solver's error.
+        reuse: Whether an amplitude in `seen` is answered from it. Not
+            during the search itself, which runs what it asks for, as it
+            always did.
+    """
+
+    def __init__(self, respond: Response, own: Own) -> None:
+        self.respond, self.own = respond, own
+        self.seen: dict[float, tuple[bool, float] | RuntimeError] = {}
+        self.reuse = False
+
+    def __call__(self, x: float) -> tuple[bool, float]:
+        x = float(x)
+        if self.reuse and x in self.seen:
+            kept = self.seen[x]
+            if isinstance(kept, RuntimeError):
+                raise kept
+            return kept
+        try:
+            spiked, peak = self.respond(x)
+        except RuntimeError as e:
+            if self.own.failed(e):
+                self.seen[x] = e
+            raise
+        self.seen[x] = (spiked, peak)
+        return spiked, peak
+
+
+class _SpikedError(Exception):
+    """A probe of last_run spiked: the search is not one that finds nothing."""
+
+
+def last_run(
+    respond: Response, guess: float, level: float, own: Own
+) -> tuple[float, float, float] | None:
+    """Where smallest_crossing's way up from `guess` meets a failed run.
+
+    For a search with no ceiling on a cell that cannot fire (#429): nothing
+    spikes, each step goes up, and far outside any real input the solver
+    fails. This makes those steps again, one run each, and stops at the
+    failure. Over a Probes with `reuse` set, an amplitude the search ran
+    in Python is not run again: its outcome then is the one used.
+
+    Args:
+        respond: As for smallest_crossing; where the solver fails on
+            its run it raises a RuntimeError that `own` knows.
+        guess: As for smallest_crossing.
+        level: As for smallest_crossing.
+        own: The search's runs (Own).
+
+    Returns:
+        (the first amplitude that ran: the guess, cut to LEAST..MOST as
+        the search cuts it; the last that ran; the next, at which the
+        solver failed), or None if a run spikes or no run fails up to
+        MOST.
+
+    Raises:
+        RuntimeError: The solver's, if the first run, at the guess, is the
+            one that fails: no amplitude ran, so there is nothing to say
+            about the cell. Any other error of a run, unchanged.
+    """
+    ran: list[float] = []
+    tried: list[float] = []
+
+    def record(x: float) -> tuple[bool, float]:
+        tried.append(x)
+        spiked, peak = respond(x)
+        if spiked:
+            raise _SpikedError
+        ran.append(x)
+        return spiked, peak
+
+    try:
+        smallest_crossing(record, guess, math.inf, 1.0, level, below=False)
+    except _SpikedError:
+        return None
+    except RuntimeError as e:
+        if not own.failed(e) or not ran:
+            raise
+        return ran[0], max(ran), tried[-1]
+    return None
+
+
+def skipping(
+    respond: Response,
+    level: float,
+    failed: list[float],
+    own: Own,
+    ran: list[float],
+) -> Response:
+    """`respond` for a search that goes on past runs the solver fails on.
+
+    For the runs after the way up (those below the guess, mostly) of a
+    search with no ceiling that found no spike on its way up (#429). The
+    solver does not fail from one amplitude up only: far outside any real
+    input a run can fail between two that run. Such a run is put in
+    `failed` and counts as silent, with a peak just under `level`, so that
+    no scan passes over its neighbours as over a quiet stretch.
+
+    A run that is silent is put in `ran`. Only a failure of the search's
+    `own` run is skipped. A threshold that such a search returns with
+    anything in `failed` is one it could not vouch for: the caller must
+    not return it (_dispatch.unbounded raises the solver's error).
+    """
+    unknown = math.nextafter(level, 0.0)
+
+    def run(x: float) -> tuple[bool, float]:
+        try:
+            fired, peak = respond(x)
+        except RuntimeError as e:
+            if not own.failed(e):
+                raise
+            failed.append(float(x))
+            return False, unknown
+        if not fired:
+            ran.append(float(x))
+        return fired, peak
+
+    return run
+
+
 def _below(
     respond: Response, guess: float, rel_tol: float, level: float
 ) -> float:
@@ -470,28 +696,111 @@ class FiresWithoutInputError(ValueError):
     or the cell is spontaneously active. It is a ValueError, and
     msoaxon.FiresWithoutInputError, so that a scan over many cells can
     catch this case alone.
+
+    What counts before the input, in the stretch from t = 0 to the first
+    onset:
+
+    - At the cell's node, in both models: axon - soma reaches the
+      criterion (#280).
+    - In a Multi, at any compartment (#430): at one moment the compartment
+      stands more than the criterion above its own starting voltage, and
+      its voltage less the soma's has grown by more than the criterion
+      since the start. Both are needed. A Multi that rests with its far
+      axon above its soma (one rebalanced at -80 mV: 11.8 mV, and nothing
+      moves) is not refused by this, nor one whose soma only falls. (The
+      check at the node is the older one and has no such allowance: the
+      same cell with node=45 is refused by it.)
+
+    Both are criteria on voltages: "fires" in the message means that a
+    voltage crossed the criterion before the input, and the message gives
+    the numbers. The check at any compartment can so (i) refuse a cell in
+    which a compartment drifts up by more than the criterion with no
+    spike, and (ii) miss a spike where the soma rises with the axon, so
+    that the axon's voltage less the soma's grows by less than the
+    criterion.
+
+    Its scope: only the stretch before the input is read. In a Multi's
+    search over events that is the stretch up to the first event with a
+    conductance, as the events are given (events of zero conductance do
+    not shorten it, wherever they are listed; a list with no conductance
+    at all is read to the end of the run). Each probe at an amplitude
+    that is not zero is checked up to its own first event with a
+    conductance (#280); the probe at zero, which has none of its own,
+    up to that of the guess, where its run is cut as if the guess's
+    event were listed there: from there on it is watched at the cell's
+    node by the run's own spike event, also before the first event it
+    still lists. So for events at fixed times it is one stretch for every
+    amplitude the search tries, and a source, a list and a PairSource of
+    the same events are treated alike; a source that moves its onsets
+    with the amplitude has no one stretch. (The probe at zero is made
+    only when the guess fires, as it always was: a cell that crosses at
+    its node with no input, after the input's start, is refused from a
+    guess that fires and searched from one that does not.)
+    The stretch is read whenever there is one, and it may end before the
+    crossing: the default cell started at -60 mV has passed the
+    criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that
+    input is searched). A cell started higher
+    crosses sooner (from -55 mV an input at 0.15 ms is refused, from
+    -50 mV one at 0.1 ms). Single runs and trials (step_fires,
+    spiking_trials, spike_probability) are not searches and do not check.
     """
 
 
-def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
-    """Raises FiresWithoutInputError if the cell fires before its input.
+def check_quiet_prefix(
+    peak: float,
+    criterion: float,
+    onset: float,
+    start_up: tuple[int, float, float, float] | None = None,
+    no_input: bool = False,
+) -> None:
+    """Raises FiresWithoutInputError if the cell crosses the criterion early.
 
     No run's spike test looks there (the stretch is solved once, with no
     input, and shared by every probe), so a search would answer for the
-    cell as that spike left it (#280).
+    cell as that spike left it (#280). A spike there need not reach the
+    cell's node: a 45-compartment cell started away from its rest fires in
+    the far axon only. So every compartment is looked at (#430), by the
+    rule of _solve.start_up_spike.
 
     Args:
-        peak: The largest axon - soma before the first onset [mV].
+        peak: The largest axon - soma before the first onset [mV], at
+            the cell's node.
         criterion: The spike criterion [mV].
         onset: The first onset [ms].
+        start_up: _solve.start_up_spike's StartUp, if a compartment
+            crossed the criterion before the input by its rule:
+            (compartment, t, rise,
+            over_soma). None: none did, or only the node is known.
+        no_input: Whether the run has no input at all (no event has a
+            conductance): `onset` is then the end of the run.
     """
+    before = f"before the input starts, at t = {onset:g} ms,"
+    if no_input:
+        before = (
+            "no event of the input has a conductance, and in the run "
+            f"without input, by t = {onset:g} ms,"
+        )
     if peak >= criterion:
         raise FiresWithoutInputError(
-            "the cell fires with no input: before the input starts, at "
-            f"t = {onset:g} ms, axon - soma has already reached {peak:.4g} "
+            f"the cell fires with no input: {before} "
+            f"axon - soma has already reached {peak:.4g} "
             f"mV (the criterion is {criterion:.4g} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
+        )
+    if start_up is not None:
+        where, when, rise, over_soma = start_up
+        raise FiresWithoutInputError(
+            f"the cell fires with no input: {before} "
+            f"compartment {where} has already crossed the criterion. At "
+            f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
+            f"starting voltage, and its voltage less the soma's had grown "
+            f"by {over_soma:.4g} mV since the start (the criterion is "
+            f"{criterion:.4g} mV, and both are above it; at the cell's "
+            f"node, where a spike is looked for, axon - soma reached only "
+            f"{peak:.4g} mV), so there is no smallest input that fires. v0 "
+            "is not a resting potential of this cell, or the cell is "
+            "spontaneously active. " + REST_HINT
         )
 
 
