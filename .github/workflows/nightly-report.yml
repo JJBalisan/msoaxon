@@ -1,8 +1,9 @@
 name: nightly report
 
 # A red night opens an issue: one per workflow and branch, and a comment on it
-# while it is open. Covers nightly.yml (a run started by hand on a branch too)
-# and the scheduled runs of wheels.yml, wheels-macos.yml, dependencies.yml
+# while it is open. The next green run of that workflow and branch closes the
+# issue with a comment (#440). Covers nightly.yml (a run started by hand on a
+# branch too) and the scheduled runs of wheels.yml, wheels-macos.yml, dependencies.yml
 # (weekly, #341) and audit.yml (weekly, #445), never a pull request, a push
 # or a tag (#230).
 #
@@ -24,8 +25,8 @@ permissions: {}
 
 jobs:
   report:
-    # after a green night too: each report also makes up for the ones of the
-    # last 7 days that failed
+    # after a green night too: it closes the issue, and each report also
+    # makes up for the ones of the last 7 days that failed
     if: >-
       ${{ github.event.workflow_run.event == 'schedule'
       || (github.event.workflow_run.event == 'workflow_dispatch'
@@ -43,7 +44,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - name: Open or update the issues
+      - name: Open, update or close the issues
         shell: bash
         run: |
           set -euo pipefail
@@ -85,7 +86,7 @@ jobs:
               echo
               echo "${jobs:-(no failed job: see the run)}"
               echo
-              echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. If lost runners are the only problem, the jobs start again by themselves, six times at most, but not those of \`wheels\`. Otherwise rerun with \`gh run rerun $id --failed\`, and close this issue by hand once a run is green."
+              echo "A cancelled job lost its runner, hit its time limit or was cancelled by hand. If lost runners are the only problem, the jobs start again by themselves, six times at most, but not those of \`wheels\`. Otherwise rerun with \`gh run rerun $id --failed\`. The next green run of \`$workflow\` on \`$branch\` closes this issue."
             } > body.md
             if [ -n "${issue[$key]:-}" ]; then
               gh issue comment "${issue[$key]}" --body-file body.md || { status=1; continue; }
@@ -96,6 +97,21 @@ jobs:
             fi
             echo "$id/$attempt" >> reported.txt
           done < red.tsv
+
+          # A green run closes the issue of its workflow and branch (#440).
+          # Not when something above could not be read, and not when an
+          # attempt after it is red: reports wait in a queue, so this one may
+          # come after a later night's.
+          green=$(jq -r ".workflow_run | $GREEN" "$GITHUB_EVENT_PATH")
+          if [ "$status" = 0 ] && [ -n "$green" ]; then
+            IFS=$'\t' read -r id attempt key url <<< "$green"
+            later=$(awk -F'\t' -v id="$id" -v attempt="$attempt" -v key="$key" \
+              '$4 == key && ($1 + 0 > id + 0 || ($1 == id && $2 + 0 > attempt + 0))' red.tsv)
+            if [ -n "${issue[$key]:-}" ] && [ -z "$later" ]; then
+              gh issue close "${issue[$key]}" --comment "Run $id, attempt $attempt, is green: <$url/attempts/$attempt>. Closed by the nightly report; the next red run opens a new issue." \
+                || status=1
+            fi
+          fi
           exit "$status"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,6 +130,11 @@ jobs:
             | select(.event == "schedule" or (.event == "workflow_dispatch" and .conclusion != "skipped"))
             | [.id, .run_attempt, .conclusion // "no conclusion", "\(.name | @uri)/\(.head_branch | @uri)",
             (.name | gsub("`"; "'")), (.head_branch | gsub("`"; "'")), .head_sha, .html_url] | @tsv
+          # the run of this report, if it is green: id, attempt, key as in RED,
+          # address
+          GREEN: >-
+            select(.status == "completed" and .conclusion == "success")
+            | [.id, .run_attempt, "\(.name | @uri)/\(.head_branch | @uri)", .html_url] | @tsv
           # only what this workflow wrote counts: its author and its markers
           REPORTED: >-
             select(.user.login == "github-actions[bot]") | (.body // "")
