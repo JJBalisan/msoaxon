@@ -32,6 +32,11 @@ Python, msoaxon, numpy and scipy, the wall time, the CPU count and the exit
 status. --out-dir resolves against the caller's working directory.
 --only runs a subset; arguments after -- go to every script (for example
 -- --quick for a smoke test).
+
+It needs git and msoaxon's own checkout, for the commit it records. Without
+either it stops before any table runs and says which is missing. A source
+package unpacked inside another repository is not a checkout: that
+repository's commit would say nothing of these files.
 """
 
 import argparse
@@ -42,6 +47,7 @@ import os
 import pathlib
 import platform
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -57,6 +63,43 @@ TABLES = {
     "text_numbers": "scripts/text_numbers.py",
     "random_sweep": "scripts/random_sweep.py",
 }
+
+
+def is_checkout(folder: pathlib.Path) -> bool:
+    """Whether a folder is the top of a git checkout of msoaxon itself.
+
+    A folder inside another repository has no .git of its own: git would
+    answer there with that repository's commit.
+    """
+    if not (folder / ".git").exists():  # a file, in a worktree
+        return False
+    try:
+        text = (folder / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return 'name = "msoaxon"' in text.splitlines()
+
+
+def need_git() -> None:
+    """Stops with a clear message if no commit can be recorded.
+
+    Raises:
+        SystemExit: git is not on the PATH, or REPO is not msoaxon's own
+            checkout.
+    """
+    if shutil.which("git") is None:
+        sys.exit(
+            "publish_tables.py needs git, to record the commit of each "
+            "table, and found none on the PATH. Install git, or run the "
+            "table scripts one by one."
+        )
+    if not is_checkout(REPO):
+        sys.exit(
+            f"publish_tables.py needs a git checkout of msoaxon, to record "
+            f"the commit of each table, and {REPO} is not one (an unpacked "
+            f"source package has no commit of its own). Clone the "
+            f"repository, or run the table scripts one by one."
+        )
 
 
 def git(*args: str) -> str:
@@ -157,7 +200,8 @@ def main(argv: list[str] | None = None) -> None:
         argv: The arguments, or None for sys.argv.
 
     Raises:
-        SystemExit: 1 if any table failed.
+        SystemExit: 1 if any table failed, or if git or the checkout is
+            missing (before any table runs).
     """
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -167,6 +211,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--only", nargs="+", choices=tuple(TABLES))
     ap.add_argument("extra", nargs="*", help="arguments after --")
     a = ap.parse_args(argv)
+    need_git()
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     prov_path = out / "provenance.json"
