@@ -16,6 +16,9 @@ if TYPE_CHECKING:  # _fast imports this module
 
 # how many stimulus-free prefixes msoaxon_core keeps (consts.rs)
 _QUIET_CACHE_SIZE = 64
+# and how many bytes of them at most, 256 MiB (consts.rs): those used
+# longest ago go first, and a prefix larger than this is not kept (#432)
+_QUIET_CACHE_BYTES = 256 * 2**20
 
 
 def store(
@@ -241,8 +244,25 @@ def quiet_cache_len() -> int:
     return _fast._ext.quiet_cache_len()
 
 
+def quiet_cache_bytes() -> int:
+    """Returns the bytes of the prefixes msoaxon_core has cached.
+
+    Never more than _QUIET_CACHE_BYTES.
+    """
+    from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
+
+    return _fast._ext.quiet_cache_bytes()
+
+
 def clear_quiet_cache() -> None:
-    """Empties msoaxon_core's cache of stimulus-free prefixes."""
+    """Empties msoaxon_core's cache of stimulus-free prefixes.
+
+    The cache only saves time: it holds each run's stretch before the
+    stimulus, for the next run of the same cell, up to _QUIET_CACHE_SIZE of
+    them and _QUIET_CACHE_BYTES in all. Clearing it drops them all and
+    changes no result. A run that a caller still holds stays, and whether
+    the system gets the memory back is the allocator's choice.
+    """
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
     _fast._ext.quiet_cache_clear()
