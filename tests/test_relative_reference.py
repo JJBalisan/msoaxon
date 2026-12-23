@@ -9,12 +9,13 @@ default time constants and sites and no inhibition or pre-pulse it is the
 plain pair it always was.
 """
 
+import dataclasses
 import itertools
 
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _dispatch, coincidence, models, synaptic
+from msoaxon import Multi, Two, _dispatch, coincidence, models, multi, synaptic
 
 EV, PS, INH = synaptic.Event, synaptic.PairSource, synaptic.Inhibition
 R = coincidence.Relative(0.5)
@@ -889,3 +890,174 @@ def test_a_sources_pre_pulse_that_fires_alone_names_the_threshold_call():
     assert "criterion=coincidence.Relative(0.5)" in text
     assert "rel_tol=0.001" not in text  # the reference's own, not the call's
     assert "a pre-pulse of 130 nS at -1 ms" in text
+
+
+# --- second review of #469 ---------------------------------------------------
+
+TWICE = PS(node=1, node2=1)  # one site, named twice
+SEARCHES_OF_A_SOURCE = {
+    "threshold": lambda c, ev: coincidence.coincident_threshold(
+        c, 0.0, events=ev, criterion=R
+    ),
+    "curve": lambda c, ev: coincidence.coincident_threshold_curve(
+        c, [0.0, 0.1], events=ev, criterion=R, workers=1
+    ).tolist(),
+    "probability": lambda c, ev: coincidence.spike_probability(
+        c, [0.0], 50.0, n_trials=8, events=ev, criterion=R, workers=1
+    ).tolist(),
+    "lowest": lambda c, ev: tuple(
+        coincidence.lowest_threshold(c, events=ev, criterion=R)
+    ),
+    "window": lambda c, ev: tuple(
+        coincidence.coincidence_window(c, 0.03, events=ev, criterion=R)
+    ),
+    "edges": lambda c, ev: tuple(
+        coincidence.coincidence_window_edges(c, 0.03, events=ev, criterion=R)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SEARCHES_OF_A_SOURCE)
+def test_a_source_with_one_site_named_twice_is_the_plain_source(name):
+    # the Two raised "unknown stimType 'EPSGbilateral'": the stimulus was
+    # chosen before the equal sites became one
+    search = SEARCHES_OF_A_SOURCE[name]
+    assert search(T, TWICE) == search(T, PS())
+    if name == "threshold":
+        assert search(T, PS()) == pytest.approx(48.261543, abs=2e-6)
+
+
+def test_one_site_named_twice_is_one_site_in_a_multi_too():
+    th = coincidence.coincident_threshold
+    cell = Multi(node=2)
+    plain = th(cell, 0.0, events=PS(), criterion=R)
+    assert th(cell, 0.0, events=TWICE, criterion=R) == plain  # to the bit
+    assert plain == pytest.approx(50.479842, abs=2e-6)
+    assert th(cell, 0.0, events=PS(node=2, node2=2), criterion=R) == th(
+        cell, 0.0, events=PS(node=2), criterion=R
+    )
+    ref = coincidence._reference
+    assert ref("multi", TWICE) == ref("multi", PS()) == (*PLAIN, None)
+    assert ref("two", TWICE) == ref("two", PS()) == (*PLAIN, None)
+    assert ref("multi", PS(node=3, node2=3)) == ref("multi", PS(node=3))
+
+
+@pytest.mark.parametrize("dt", [-0.2, 0.0, 0.1, 1.0])
+def test_an_ipsg_of_no_conductance_is_no_part_of_the_reference(dt, cold):
+    # at dt = 0.1 the Two's axonal height was 37.2597 for 37.2842 mV: the
+    # inert IPSG is one more onset for the solver, and trials beside the
+    # criterion went the other way
+    ref = coincidence._reference
+    inert = INH(dt=dt, g=0.0)
+    for model in ("two", "multi"):
+        for pair in (PS(), PS(node=2), PS(start=1.0), PS(node=1, node2=2)):
+            with_it = dataclasses.replace(pair, inh=inert)
+            assert ref(model, with_it) == ref(model, pair)
+    cell = models._resolve(T)
+    axonal = coincidence._resolve_criterion(R, cell, source=PS(node=2))
+    assert axonal == pytest.approx(0.5 * 37.284234, abs=1e-6)
+    assert (
+        coincidence._resolve_criterion(R, cell, source=PS(node=2, inh=inert))
+        == axonal
+    )
+
+
+def test_a_pre_pulse_of_no_conductance_is_no_part_of_the_reference():
+    ref = coincidence._reference
+    for model in ("two", "multi"):
+        for pair in (PS(start=2.0), PS(start=2.0, node=2)):
+            for pre in (((-1.0, 0.0),), ((-0.5, 0.0), (-1.0, 0.0))):
+                assert ref(model, dataclasses.replace(pair, pre=pre)) == ref(
+                    model, pair
+                )
+        # one that drives stays, with the inert one beside it gone
+        real = PS(start=2.0, pre=((-1.0, 0.0), (-0.5, 20.0)))
+        assert ref(model, real).source.pre == ((-0.5, 20.0),)
+    # the order of a Two's sites is free again once no pre-pulse drives
+    assert ref(
+        "two", PS(start=2.0, node=2, node2=1, pre=((-1.0, 0.0),))
+    ) == ref("two", PS(start=2.0, node=1, node2=2))
+
+
+def test_an_inert_ipsg_leaves_the_multis_threshold_at_the_plain_one():
+    th = coincidence.coincident_threshold
+    plain = th(M, 0.0, events=PS(start=1.0), criterion=R)
+    assert plain == pytest.approx(49.245700, abs=2e-6)
+    # coincident with the pair's first EPSG it adds no onset: to the bit
+    assert (
+        th(M, 0.0, events=PS(start=1.0, inh=INH(g=0.0)), criterion=R) == plain
+    )
+    # at another time the runs themselves stop at one more onset; the
+    # reference is the same, and the answer moves in its last digits only
+    late = th(M, 0.0, events=PS(start=1.0, inh=INH(dt=0.3, g=0.0)), criterion=R)
+    assert late == pytest.approx(plain, rel=2e-6)
+
+
+LOUD = PS(start=2.0, pre=((-1.0, 130.0),))  # the pre-pulse fires the Two alone
+
+
+@pytest.mark.parametrize(
+    ("name", "call"),
+    [
+        ("curve", r"coincidence\.coincident_threshold_curve\(Two\(v0=-68\.0, "
+         r"node=3\), delays=\[0\.0, 0\.1\], events=<a PairSource>, "
+         r"criterion=coincidence\.Relative\(0\.5\)\)"),
+        ("probability", r"coincidence\.spike_probability\(Two\(v0=-68\.0, "
+         r"node=3\), delays=\[0\.0\], amplitude=50\.0, n_trials=8, "
+         r"events=<a PairSource>, criterion=coincidence\.Relative\(0\.5\)\)"),
+    ],
+)  # fmt: skip
+def test_a_reference_that_fires_alone_names_the_call_that_was_made(name, call):
+    with pytest.raises(
+        coincidence._bisect.FiresWithoutInputError, match=call
+    ) as e:
+        SEARCHES_OF_A_SOURCE[name](T, LOUD)
+    assert "coincidence.coincident_threshold(" not in str(e.value)
+    assert "a pre-pulse of 130 nS at -1 ms" in str(e.value)
+
+
+# numbers of the PR text's tables that had no test
+
+
+def jittered(node, g, tau=TAU, n=12):
+    """The table's 12 jittered pairs."""
+    rng = np.random.default_rng(3)
+    return [
+        tuple(
+            EV(5.0 + abs(rng.normal(0, 0.1)), node, g * rng.normal(1, 0.1), tau)
+            for _ in range(2)
+        )
+        for _ in range(n)
+    ]
+
+
+def test_the_twelve_jittered_pairs_at_compartment_3():
+    lists = jittered(3, 7.0)
+    now = coincidence.spiking_trials(M, lists, criterion=R, workers=1)
+    assert now.sum() == 12
+    old = 0.5 * coincidence.axon_spike_height(M)  # 2.0's reference
+    before = coincidence.spiking_trials(M, lists, criterion=old, workers=1)
+    assert before.sum() == 4
+
+
+def test_the_height_of_a_dendritic_pair():
+    cell = Multi(morph=multi.with_dendrites())
+    assert coincidence.axon_spike_height(cell) == pytest.approx(
+        36.114, abs=1e-3
+    )
+    ref = coincidence._reference(
+        "multi", coincidence._drive_pair({"nodes": (46, 51)})
+    )
+    assert (ref.node, ref.node2) == (46, 51)
+    assert 2 * coincidence._resolve_criterion(
+        R,
+        models._resolve(cell),
+        source=coincidence._drive_pair({"nodes": (46, 51)}),
+    ) == pytest.approx(35.974, abs=1e-3)
+
+
+def test_an_explicit_axonal_site_with_events_on_a_two():
+    th = coincidence.coincident_threshold
+    assert th(T, 0.0, events=PS(), input_node=2, criterion=R) == pytest.approx(
+        48.2554, abs=1e-4
+    )

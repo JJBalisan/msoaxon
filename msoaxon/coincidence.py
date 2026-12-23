@@ -929,9 +929,6 @@ def _threshold_curve(
             _check_pair_delay(float(d), "each delay")
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     cell = models._Resolved(model, v0, node, model_kw or {})
-    site["criterion"] = _resolve_criterion(
-        criterion, cell, epsg_tau, **site, source=source
-    )
     shown = _given(
         "coincident_threshold_curve",
         epsg_tau=epsg_tau,
@@ -941,6 +938,18 @@ def _threshold_curve(
         criterion=criterion,
         events=source,
     )[1]
+    site["criterion"] = _resolve_criterion(
+        criterion,
+        cell,
+        epsg_tau,
+        **site,
+        source=source,
+        # a reference that fires alone is no delay's: the whole call
+        named=(
+            "coincident_threshold_curve",
+            {"delays": [float(d) for d in delays], **shown},
+        ),
+    )
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
     tasks = [
@@ -1446,13 +1455,14 @@ def _trial_spikes(
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
     source: synaptic.Source | None = None,
+    named: Named | None = None,
 ) -> np.ndarray:
     """spiking_trials's body, on a resolved cell.
 
     `site` as in _window_edges; `epsg_tau` is the call's. `source` is what
     the lists were drawn from, for a Relative criterion's reference pair
     (_reference); None: the lists themselves, all their events as one
-    fixed list.
+    fixed list. `named`: see _source_height.
     """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
@@ -1468,6 +1478,7 @@ def _trial_spikes(
         input_node=input_node,
         input_node2=input_node2,
         source=source,
+        named=named,
     )
     tasks = [
         (model, lists[i : i + 16], node, v0, model_kw, factor)
@@ -1667,6 +1678,24 @@ def _probability_trials(
             criterion,
             (_pair_stim(input_node2), input_node, input_node2),
             epsg_tau,
+            _given(
+                "spike_probability",
+                ("delays", "amplitude"),
+                delays=[float(d) for d in delays],
+                amplitude=amplitude,
+                n_trials=n_trials,
+                amp_cv=amp_cv,
+                jitter=jitter,
+                epsg_tau=epsg_tau,
+                seed=seed,
+                input_node=input_node,
+                input_node2=input_node2,
+                criterion=criterion,
+                events=None if events is None else source,
+                dt_inh=dt_inh,
+                inh=inh,
+                inh_jitter=inh_jitter,
+            ),
         )
     for d in delays:
         _check_pair_delay(float(d), "each delay")
@@ -1720,11 +1749,13 @@ def _probability_events(
     criterion: Criterion,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
+    named: Named | None = None,
 ) -> np.ndarray:
     """Does spike_probability for an event source.
 
-    `site` and `epsg_tau`: see _trial_spikes. A Relative criterion's
-    reference follows the source, not the trials' jittered events.
+    `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
+    criterion's reference follows the source, not the trials' jittered
+    events.
     """
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
@@ -1764,6 +1795,7 @@ def _probability_events(
         site=site,
         epsg_tau=epsg_tau,
         source=source,
+        named=named,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
 
@@ -2035,10 +2067,15 @@ def _reference(
     and an event there by the axon's own, so the two are different drives.
     The reference of a call with events is there measured through events
     wherever a site is the axon, at both sites if there are two: the same
-    inputs give the same reference, in either order of the sites and with
-    or without an IPSG of no conductance (provisional, #428 choice 8).
-    With both sites at the soma it is the plain pair, which is the same
-    drive. An input_node2 is refused for a two_cpt, as before.
+    inputs give the same reference, in either order of the sites
+    (provisional, #428 choice 8). With both sites at the soma it is the
+    plain pair, which is the same drive. An input_node2 is refused for a
+    two_cpt, as before.
+
+    In both models a source's two sites that are one compartment are one
+    site (node2 = node is node2 = None), and a pre-pulse or an IPSG of no
+    conductance is left out of the reference (_driving): neither is an
+    input, so neither changes the reference.
 
     Raises:
         ValueError: If a site is not a whole number (before any cache is
@@ -2071,21 +2108,39 @@ def _reference(
     node, node2 = input_node, input_node2
     if input_node == 1 and input_node2 is None:
         _, node, node2 = own
-        stim = _pair_stim(node2)
-    pair = source if type(source) is synaptic.PairSource else None
-    pulses = pair is not None and len(pair.pre) > 0
-    if two:
-        if node2 == node:
+        if node2 == node:  # one site named twice is the plain pair there
             node2 = None
-        if node2 is not None and not pulses:
-            # a pre-pulse enters at node; without one the order is nothing
-            node, node2 = sorted((node, node2))
+        stim = _pair_stim(node2)
+    pair = _driving(source) if type(source) is synaptic.PairSource else None
+    pulses = pair is not None and len(pair.pre) > 0
+    if two and node2 is not None and not pulses:
+        # a pre-pulse enters at node; without one the order is nothing
+        node, node2 = sorted((node, node2))
     held = None
     if pulses or (pair is not None and pair.inh is not None):
         held = _as_floats(pair, tau, node, node2)
     elif two and (node != 1 or node2 is not None):
         held = _as_floats(pair or synaptic.PairSource(), tau, node, node2)
     return _Reference(tau, stim, node, node2, held)
+
+
+def _driving(source: synaptic.PairSource) -> synaptic.PairSource:
+    """`source` without its pre-pulses and IPSG of no conductance.
+
+    For a reference (_reference): an input of 0 nS drives nothing, so it
+    is no part of the spike that a Relative criterion is a fraction of.
+    Left in, it is one more onset for the solver to stop at, which moves
+    the measured height in its last digits (37.26 for 37.28 mV), and that
+    decided trials next to the criterion. The call's own runs keep every
+    event they were given.
+    """
+    pre = tuple(p for p in source.pre if float(p[1]) != 0)
+    inh = source.inh
+    if inh is not None and float(inh.g) == 0:
+        inh = None
+    if len(pre) == len(source.pre) and inh is source.inh:
+        return source
+    return dataclasses.replace(source, pre=pre, inh=inh)
 
 
 def _reference_threshold(cell: models._Resolved, ref: _Reference) -> float:
