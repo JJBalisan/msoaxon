@@ -301,6 +301,10 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
+    if isinstance(cell, models.Multi) and isinstance(
+        kw.get("mem"), multi.Membrane
+    ):
+        cell = models._resolve(cell, kw["mem"])  # warns for that membrane
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)
@@ -327,6 +331,34 @@ def _run(
         _held.reset(token)
 
 
+def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
+    """Raises for a keyword of 1.x that the cell holds now (#446).
+
+    As the functions that take a cell do (_removed.cell_keyword): model_kw,
+    model, v0 and node. Not mem, which a run of a Multi takes, and not mode,
+    which _checks.refuse_mode names.
+
+    Raises:
+        TypeError: Naming what replaces the keyword, and those run takes.
+    """
+    if not isinstance(cell, models.Multi | models.Two):
+        return  # _run says what a cell is
+    for name in kw:
+        hint = _removed.cell_keyword(name)
+        if hint is None or name in ("mem", "mode"):
+            continue
+        two_cell = isinstance(cell, models.Two)
+        model = two.two_cpt if two_cell else multi.mso_axon
+        held = ("model_type", *(dict(cell.params or ()) if two_cell else ()))
+        valid = _keywords.describe(
+            name, _keywords.keywords(model, (*_NOT_KEYWORDS, *held))
+        )
+        raise TypeError(
+            f"msoaxon.run() got an unexpected keyword argument {name!r}. "
+            f"{hint} {valid}"
+        )
+
+
 def run(
     cell: models.Cell,
     stim: str,
@@ -349,9 +381,21 @@ def run(
         stim: The stimulus name (see mso_axon).
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
-        amp: Stimulus amplitude (pA for a step).
+        amp: Stimulus amplitude: pA for the currents ("step", "ramp",
+            "ramp2", "sine"), nS for the EPSGs. A "sine" is half-wave
+            rectified in both models: the negative half is zero, so its
+            mean is amp/pi.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed: in a Two, the
+            soma for 1 and the axon compartment for any other. In a Multi
+            only the EPSGs enter another compartment as their arguments
+            say. A "ramp", "ramp2", "sine", "Synaptic" or "SynapticPair"
+            there is that compartment's area over the soma's of what amp
+            or syn says (in the default morphology 1/422 at compartment 3
+            and 1/4220 at a node of Ranvier), and a "step" enters the soma
+            whatever input_node is
+            (msoAxon.m's behaviour, kept; such a run issues
+            StimulusWarning).
         syn: Synaptic waveform settings (SynParams), or None. Give its
             t_end: left out, a synaptic input ends at 20 ms.
         input_node2: Second input site for "EPSGbilateral"; Multi only.
@@ -368,7 +412,11 @@ def run(
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
             SynParams' t_end was left out.
+        msoaxon.StimulusWarning: If the stimulus gives no input or another
+            one than its arguments say (see mso_axon), as a current in a
+            Multi at an input_node other than 1 does.
     """
+    _removed_keyword(cell, kw)
     return _run(
         cell,
         stim,
@@ -418,6 +466,30 @@ def axon_column(cell: models.AnyCell) -> int:
     return 1
 
 
+def check_spike_site(cell: models.AnyCell) -> None:
+    """Raises if the cell's spike test would compare the soma with itself.
+
+    A spike is compartment `node` rising `factor` mV above the soma. In a
+    Multi with node=1 that difference is 0 throughout, so no input would
+    ever count as a spike and every search would return inf (#446). A
+    Two with node=1 is refused by its own checks, and a plain run with
+    node=1 is fine: it tests nothing.
+
+    Raises:
+        ValueError: For a 45-compartment cell whose node is 1.
+    """
+    if models._kind(cell) == "multi" and _checks.whole("node", cell.node) == 1:
+        raise ValueError(
+            "Multi(node=1) has no spike test: a spike is compartment `node` "
+            "rising above the soma by the criterion, and node 1 is the soma "
+            "itself, so no input would count as a spike and every threshold "
+            "would be inf. Give the cell a node from 2 up (node=3, the "
+            "default, is the distal AIS of the default morphology). "
+            "msoaxon.run takes a cell with "
+            "node=1."
+        )
+
+
 def _margin_run(
     cell: models.AnyCell,
     stim: str,
@@ -438,7 +510,11 @@ def _margin_run(
         axon - soma above SPIKE_TEST_FRACTION * factor, and the largest
         axon - soma of the run [mV] (_solve.spike_decision; one
         Rust call, with no trajectory back).
+
+    Raises:
+        ValueError: For a Multi with node=1 (check_spike_site).
     """
+    check_spike_site(cell)
     out = _run(
         cell,
         stim,
@@ -561,6 +637,7 @@ def search(
     Raises:
         _bisect.FiresWithoutInputError: If the cell fires before the
             input starts.
+        ValueError: For a Multi with node=1 (check_spike_site).
     """
     cell, a = _bind(
         cell,
@@ -570,6 +647,7 @@ def search(
         factor=factor,
         decide=decide,
     )
+    check_spike_site(cell)
     out = _run(
         cell,
         stim,
@@ -663,6 +741,7 @@ def event_trials(
     cell, _ = _bind(
         cell, "event_trials", first=first, t_end=t_end, factor=factor
     )
+    check_spike_site(cell)
     syn = synaptic.SynParams(t_end=t_end, events=tuple(first))
     run = _run(
         *(cell, "Events", 0.0, 0.0, 1.0, t_end),
@@ -769,6 +848,7 @@ def named(
     error: object,
     *,
     given: models.AnyCell | None = None,
+    more: str = "",
     **settings: object,
 ) -> str:
     """Returns "function(cell, ...): error", saying where the cell is not code.
@@ -778,9 +858,10 @@ def named(
         cell: The cell it was called with.
         error: The error's text.
         given: The cell as the user gave it, as describe() takes it.
+        more: Code to end the call with, after the settings (", name=...").
         **settings: Further settings of the call, as describe() takes them.
     """
-    config = describe(cell, given=given, **settings)
+    config = describe(cell, given=given, **settings) + more
     note = ""
     if models.PLACEHOLDER.search(config):
         note = (
