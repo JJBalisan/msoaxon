@@ -100,7 +100,7 @@ as soon as the axon compartment, `node` for `Multi`, the second compartment for
 `max_step` is a keyword of the functions below; leaving it out, or giving
 `None`, means the function's own default, as leaving the key out did. None of
 them takes `stop_on_spike`: `msoaxon.run(cell, ..., stop_on_spike=y)` still
-does.
+does. The cost of a run grows as `t_end / max_step`, and nothing limits it.
 
 | Function | `max_step=` |
 |---|---|

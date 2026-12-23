@@ -131,7 +131,7 @@ class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
     Attributes:
-        v0: Initial potential [mV], and the rest only with
+        v0: Initial potential [mV], from -150 to 50, and the rest only with
             membrane={"rebalance_rest": True}: without it the membrane's
             leak reversal is v0 but the cell rests near -68 mV whatever v0
             is, so another v0 drifts first, and warns
@@ -155,11 +155,30 @@ class Multi:
     tol: float = multi.RTOL
 
     def __post_init__(self) -> None:
+        """Keeps the settings as the cell's own, and checks v0 and morph.
+
+        Raises:
+            ValueError: For a v0 that is not finite or outside
+                _common.V0_RANGE, a node that is not a whole number, or
+                an unknown membrane keyword.
+            TypeError: For True or False as v0, node or tol, or a morph
+                that is no multi.Morphology (#431).
+        """
+        _checks.refuse_bool_fields(self)
+        if self.morph is not None and not isinstance(
+            self.morph, multi.Morphology
+        ):
+            raise TypeError(
+                "morph must be a morphology: multi.LUMPED, or one made by "
+                "multi.with_dendrites() or multi.with_axon(); None is "
+                f"multi.LUMPED. Got {self.morph!r}"
+            )
         mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
         object.__setattr__(self, "membrane", mem)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
+        _common.check_v0(self.v0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -167,7 +186,7 @@ class Two:
     """The two-compartment model (two.two_cpt) and its options.
 
     Attributes:
-        v0: Rest and initial potential [mV].
+        v0: Rest and initial potential [mV], from -150 to 50.
         node: The axon compartment whose coupling constants and channel
             fractions set the second compartment (see two.two_cpt).
         model_type: Which channels are active.
@@ -184,11 +203,21 @@ class Two:
     tol: float = two.RTOL
 
     def __post_init__(self) -> None:
+        """Keeps the settings as the cell's own, and checks v0.
+
+        Raises:
+            ValueError: For a v0 that is not finite or outside
+                _common.V0_RANGE, a node that is not a whole number, or
+                an unknown get_params keyword.
+            TypeError: For True or False as v0, node or tol (#431).
+        """
+        _checks.refuse_bool_fields(self)
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
+        _common.check_v0(self.v0)
 
 
 def _names_keywords(cls: type) -> None:

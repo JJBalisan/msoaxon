@@ -751,10 +751,14 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     float32 arithmetic: arrays a little off those of the same length in
     double, under the same key, so the two shared a pre-stimulus cache
     entry (#282). Python numbers are passed on untouched.
+
+    True or False for a number is refused first (_checks.refuse_bools, #431).
     """
+    numeric = _checks.numeric_arguments(build)
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
+        _checks.refuse_bools(numeric, args, kw)
         for k, v in kw.items():
             if type(v) not in _as_they_are:
                 kw[k] = _plain(v)
@@ -2165,9 +2169,10 @@ def mso_axon(
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
-            default MaxStep.
-        stop_on_spike: If given (mV), stop as soon as compartment `node`
-            rises that far above the soma; t then ends before t_end. The
+            default MaxStep. The cost of a run grows as t_end / max_step,
+            and nothing limits it.
+        stop_on_spike: If given (mV, not below 0), stop as soon as compartment
+            `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
             difference can be a hair under the criterion.
         mem: Channel overrides from membrane() (default: msoAxon.m's
@@ -2296,20 +2301,23 @@ def mso_axon(
             ("mso", model_type, float(v0), _contents(mem)),
             quiet_rhs,
         )
-    return _solve.integrate(
-        rhs,
-        y0,
-        t_end,
-        cuts,
-        rtol=RTOL if tol is None else tol,
-        atol=ATOL if tol is None else tol,
-        max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
-        quiet=quiet,
-        stop_event=_common._stops(
-            node - 1, stop_on_spike, stop_when_settled, stim_type, s
-        ),
-        decide=_decide,
-    )
+    with _common.naming_input(stim_type, I, t_end, max_step, syn):
+        return _solve.integrate(
+            rhs,
+            y0,
+            t_end,
+            cuts,
+            rtol=RTOL if tol is None else tol,
+            atol=ATOL if tol is None else tol,
+            max_step=(
+                MAX_STEP_FRACTION * t_end if max_step is None else max_step
+            ),
+            quiet=quiet,
+            stop_event=_common._stops(
+                node - 1, stop_on_spike, stop_when_settled, stim_type, s
+            ),
+            decide=_decide,
+        )
 
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

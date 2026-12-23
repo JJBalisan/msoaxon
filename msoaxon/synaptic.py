@@ -68,7 +68,9 @@ class Event:
 
         Raises:
             ValueError: If node is not a whole number.
+            TypeError: For True or False as one of its numbers (#431).
         """
+        _checks.refuse_bool_fields(self)
         if type(self.node) is not int:
             object.__setattr__(self, "node", _checks.whole("node", self.node))
 
@@ -190,6 +192,10 @@ class Inhibition:
     e_rev: float = IPSG_E_REV
     node: int = 1
 
+    def __post_init__(self) -> None:
+        """Refuses True or False as one of its numbers (#431)."""
+        _checks.refuse_bool_fields(self)
+
 
 @dataclasses.dataclass(frozen=True)
 class Fixed:
@@ -236,6 +242,10 @@ class PairSource:
     node2: int | None = None
     pre: tuple[tuple[float, float], ...] = ()
     inh: Inhibition | None = None
+
+    def __post_init__(self) -> None:
+        """Refuses True or False as one of its numbers (#431)."""
+        _checks.refuse_bool_fields(self)
 
     def __call__(self, delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events of one trial at this delay and amplitude."""
@@ -653,7 +663,12 @@ class SynParams:
     events: tuple[Event, ...] = ()  # the "Events" stimulus (see Event)
 
     def __post_init__(self) -> None:
-        """Checks the EPSG kinetics (check_epsg_tau)."""
+        """Checks the EPSG kinetics (check_epsg_tau).
+
+        Raises:
+            TypeError: For True or False as one of its numbers (#431).
+        """
+        _checks.refuse_bool_fields(self)
         check_epsg_tau(self.epsg_tau)
 
 
@@ -668,6 +683,8 @@ def check_epsg_tau(epsg_tau: tuple[float, float]) -> None:
             the two are equal: epsg_inv_peak divides by their difference.
     """
     rise, decay = epsg_tau
+    _checks.refuse_bool("epsg_tau", rise)
+    _checks.refuse_bool("epsg_tau", decay)
     if not (rise > 0 and decay > 0 and rise != decay):
         raise ValueError(
             "epsg_tau needs two different positive time constants, "

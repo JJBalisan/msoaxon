@@ -148,6 +148,36 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
+# A run's state has the voltages and then six gates for each compartment
+# (and one more for each of the M gate and the slow h gate, Membrane.blocks)
+_BLOCKS = 7
+
+
+def _check_columns(columns: int, morph: multi.Morphology) -> None:
+    """Raises ValueError unless a state of that width can be a run on morph.
+
+    At least morph.n columns passed before, so the state of a run on a
+    smaller morphology was read as this one's: its gates as the voltages of
+    compartments it does not have (#431). The width is morph.n for the
+    voltages alone, or at least _BLOCKS times it: more than the voltages and
+    less than a whole state is a run on a smaller morphology. Wider states
+    pass, as before. Labels are one for each compartment, which a morphology
+    changed by hand may not keep.
+    """
+    n = morph.n
+    if len(morph.labels) != n:
+        raise ValueError(
+            f"morph has {len(morph.labels)} labels for its {n} "
+            "compartments: each compartment has one"
+        )
+    if n < columns < _BLOCKS * n:
+        raise ValueError(
+            f"x has {columns} columns, which is no run on a morphology of "
+            f"{n} compartments: that has {_BLOCKS * n} columns or more, or "
+            f"{n} for the voltages alone. Pass the morph that the run used"
+        )
+
+
 def spike_sites(
     t: np.ndarray,
     x: np.ndarray,
@@ -183,7 +213,9 @@ def spike_sites(
             `reference` is out of range or not a whole number, rise is
             nan, lead is nan or negative, t is empty or falls anywhere, or
             x is not one row per time with a column for each compartment
-            of morph. Also
+            of morph: the voltages alone, or a whole state of a run on
+            morph (7 columns or more for each compartment). If morph has
+            a label for a compartment it does not have. Also
             if a voltage that a slope is read from is not finite. The rest
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
@@ -192,6 +224,7 @@ def spike_sites(
     morph = morph or multi.LUMPED
     n = morph.n
     _checks.check_run(t, x, n)
+    _check_columns(np.shape(x)[1], morph)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
     _checks.check_not_negative(lead=lead)  # else a window may be backwards
     if reference is not None:

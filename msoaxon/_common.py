@@ -101,6 +101,19 @@ START = 5.0
 T_END = 20.0
 FACTOR = 10.0
 
+# The v0 a cell or a run takes [mV], both ends included (#431). Far outside
+# it no channel here was measured: a Multi ran from 60 mV or from -1e6 mV,
+# and a Two failed there with a message about one gate.
+V0_RANGE = (-150.0, 50.0)
+
+
+def check_v0(v0: float) -> None:
+    """Raises ValueError unless v0 is finite and within V0_RANGE."""
+    _checks.check_finite(v0=v0)
+    low, high = V0_RANGE
+    if not low <= v0 <= high:
+        raise ValueError(f"v0 must be from {low:g} to {high:g} mV, got {v0!r}")
+
 
 def check_args(
     stim_type: str,
@@ -206,17 +219,26 @@ def check_stimulus(
     EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
     stays on, except for the ramps, whose slope it sets. A stop before
     start gave a resting run too; for the pairs these are the two onsets,
-    in either order. stop_on_spike may be 0, or below: a level the
-    margin can start at.
+    in either order. stop_on_spike may be 0, a level the margin can start
+    at (a Two, whose compartments start equal, then stops at 0 ms), but not
+    below: there the two models stopped on different things (#431).
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
-            +inf in stop and stop_on_spike, if stop is before start, or
-            see synaptic.check_epsg_tau.
+            +inf in stop and stop_on_spike, if v0 is outside V0_RANGE, if
+            stop_on_spike is below 0, if stop is before start, or see
+            synaptic.check_epsg_tau.
+        TypeError: For True or False as one of these numbers.
     """
-    _checks.check_finite(v0=v0)
+    check_v0(v0)
     if stop_on_spike is not None:
         _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
+        if stop_on_spike < 0:
+            raise ValueError(
+                f"stop_on_spike must be >= 0, got {stop_on_spike!r}: it is "
+                "how far the compared compartment must rise above the soma "
+                "[mV] to end the run"
+            )
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)
@@ -265,8 +287,16 @@ def check_times(
 
     Raises:
         ValueError: If t_end, or max_step or tol when given, is not > 0
-            (nan included), or if t_end or tol is infinite.
+            (nan included) or not one number, or if t_end or tol is
+            infinite.
+        TypeError: For True or False as one of them.
     """
+    for name, value in (("t_end", t_end), ("max_step", max_step), ("tol", tol)):
+        if value is None and name != "t_end":
+            continue
+        if np.ndim(value) != 0:  # an empty one has no truth value
+            raise ValueError(f"{name} must be one number, got {value!r}")
+        _checks.check_number(**{name: value})
     if not t_end > 0:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
     if not math.isfinite(t_end):
@@ -278,6 +308,63 @@ def check_times(
             raise ValueError(f"tol must be > 0, got {tol!r}")
         if not math.isfinite(tol):
             raise ValueError(f"tol must be finite, got {tol!r}")
+
+
+@contextlib.contextmanager
+def naming_input(
+    stim_type: str,
+    I: float,
+    t_end: float,
+    max_step: float | None,
+    syn: synaptic.SynParams,
+) -> Iterator[None]:
+    """Adds the run's input to an error of the solver (#431).
+
+    The solver's own text names a time only: "Step size is too small at
+    time = 5" for a step of 1e30 pA. And a run too short to step in said
+    that max_step was too short, which the caller never gave.
+
+    Args:
+        stim_type: The stimulus name.
+        I: Its amplitude; the synaptic inputs have syn.gE in its place.
+        t_end: End of the run [ms].
+        max_step: The largest step the caller gave [ms]; None if the model
+            took it from t_end.
+        syn: The run's SynParams.
+
+    Raises:
+        RuntimeError: The solver's failure, with the stimulus and its
+            amplitude after it.
+        ValueError: For a run the solver cannot step in, naming t_end, or
+            max_step with its value if the caller gave it.
+    """
+    try:
+        yield
+    except RuntimeError as error:
+        if not str(error).startswith("integration failed"):
+            raise
+        size = (
+            f"syn.gE={syn.gE!r}"
+            if stim_type in ("Synaptic", "SynapticPair")
+            else f"amplitude {I!r}"
+        )
+        raise RuntimeError(
+            f"{error} (stimulus {stim_type!r}, {size})"
+        ) from error
+    except ValueError as error:
+        short = "max_step is too short to step at "
+        if not str(error).startswith(short):
+            raise
+        at = str(error).removeprefix(short)
+        if max_step is None:
+            raise ValueError(
+                f"t_end={t_end!r} ms is too short for a run: the solver "
+                f"cannot step at {at} ms. Give a longer t_end"
+            ) from error
+        raise ValueError(
+            f"max_step={max_step!r} ms is too short: the solver cannot "
+            f"step at {at} ms. Give a longer max_step"
+        ) from error
 
 
 # set in a pool task (_parallel._Deferred): its Noted

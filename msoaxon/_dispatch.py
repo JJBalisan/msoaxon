@@ -355,6 +355,42 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
         )
 
 
+def _cells_own(cell: object, kw: dict[str, Any]) -> None:
+    """Raises for a keyword of a run that the cell sets itself (#431).
+
+    Python's own refusal named a private function and gave no way out:
+    "_simulate() got multiple values for keyword argument 'tol'". tol and
+    model_type are always the cell's; a morph, a membrane and a Two's params
+    are when the cell has them.
+
+    Raises:
+        TypeError: Naming the keyword and where the cell sets it.
+    """
+    if not isinstance(cell, models.Multi | models.Two):
+        return  # _run says what a cell is
+    kind = "Two" if isinstance(cell, models.Two) else "Multi"
+    own = {
+        name: f"{kind}({name}={models._code(kw[name])})"
+        for name in ("tol", "model_type")
+        if name in kw
+    }
+    if kind == "Two":
+        for name in dict(cell.params or ()):
+            own[name] = f"Two(params={{{name!r}: ...}})"
+    else:
+        if cell.morph is not None:
+            own["morph"] = "Multi(morph=...)"
+        if cell.membrane is not None:
+            own["mem"] = "Multi(membrane={...})"
+    for name in kw:
+        if name in own:
+            raise TypeError(
+                f"msoaxon.run() got multiple values for keyword argument "
+                f"{name!r}: {name} belongs to the cell. Set it there, as in "
+                f"{own[name]}, and leave it out of the call"
+            )
+
+
 def run(
     cell: models.Cell,
     stim: str,
@@ -395,7 +431,9 @@ def run(
             t_end: left out, a synaptic input ends at 20 ms.
         input_node2: Second input site for "EPSGbilateral"; Multi only.
             An error with any other stimulus.
-        **kw: Further model keywords (max_step, stop_on_spike, ...).
+        **kw: Further model keywords (max_step, stop_on_spike, ...). The
+            cost of a run grows as t_end / max_step, and nothing limits
+            it: a max_step of 1e-7 ms takes hours.
 
     Returns:
         The model's (t, x): times [ms] and the state, compartment
@@ -403,6 +441,10 @@ def run(
 
     Raises:
         ValueError: As mso_axon and two_cpt.
+        TypeError: For True or False as a number, or a keyword that the
+            cell sets itself (tol, model_type, ...).
+        RuntimeError: If the solver fails; the message names the stimulus
+            and its amplitude.
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
@@ -412,6 +454,16 @@ def run(
             Multi at an input_node other than 1 does.
     """
     _removed_keyword(cell, kw)
+    _cells_own(cell, kw)
+    for name, value in (
+        ("start", start),
+        ("stop", stop),
+        ("amp", amp),
+        ("t_end", t_end),
+        ("input_node", input_node),
+        ("input_node2", input_node2),
+    ):
+        _checks.refuse_bool(name, value)
     return _run(
         cell,
         stim,

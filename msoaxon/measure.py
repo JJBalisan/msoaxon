@@ -55,6 +55,12 @@ def soma_voltage(
             np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
+    # True and False stay 1 and 0 here, unlike elsewhere (#431): a stored
+    # test gives t0=False (tests/test_wrong_input_numbers.py)
+    v0, t0, t1, dt = (
+        int(v) if isinstance(v, bool | np.bool_) else v
+        for v in (v0, t0, t1, dt)
+    )
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     _bisect.check_positive("dt", dt)
     if t1 < t0:
@@ -84,6 +90,12 @@ def soma_voltage(
 # difference of two runs is exact to the solver's step, so at 1e-9 mV (some
 # 1e5 ulp of -68 mV) a resistance is right to 0.05%, and at 1e-12 mV it is not.
 PASSIVE_RESOLUTION = 1e-9
+# The fewest grid points passive_response takes (#431): a grid step of 0.1 ms
+# over the 39.9 ms it reads. tau is the first grid point at 63% of the
+# response, so it is no shorter than one grid step, and the default cells'
+# tau is 0.12 ms: on a coarser grid tau is the grid's step and not the cell's
+# (10 points gave 4.4 ms). rin_peak needs the grid too; rin_steady does not.
+MIN_GRID = 400
 
 
 class Passive(NamedTuple):
@@ -132,8 +144,11 @@ def passive_response(
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
             is the compartment it stands for.
-        amp: The step's amplitude [pA], nonzero.
-        n_grid: Points of the analysis grid.
+        amp: The step's amplitude [pA], nonzero and finite. The result
+            holds for small amplitudes only; no upper limit is checked.
+        n_grid: Points of the analysis grid, at least MIN_GRID (400: a
+            grid step of 0.1 ms). tau is read off the grid, so it is too
+            long by up to one grid step.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -142,7 +157,8 @@ def passive_response(
         the response there.
 
     Raises:
-        ValueError: If amp is zero, or n_grid is not a whole number >= 2,
+        ValueError: If amp is zero or not finite, or n_grid is not a
+            whole number >= MIN_GRID,
             or the response to it is smaller than PASSIVE_RESOLUTION (1e-9
             mV: the step is then rounding, and its ratio to amp no
             resistance); the message gives the amp to use.
@@ -155,7 +171,7 @@ def passive_response(
     _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
-    n_grid = _checks.count("n_grid", n_grid, 2)
+    n_grid = _checks.count("n_grid", n_grid, MIN_GRID)
     start = 5
 
     def soma(current: float) -> np.ndarray:

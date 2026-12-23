@@ -93,7 +93,9 @@ class Relative:
 
         Raises:
             ValueError: If the fraction is not strictly between 0 and 1.
+            TypeError: If it is True or False (#431).
         """
+        _checks.refuse_bool_fields(self)
         if not 0 < self.fraction < 1:
             raise ValueError(
                 f"Relative needs a fraction strictly between 0 and 1, got "
@@ -702,6 +704,7 @@ def _half_width(
     threshold has no meaning; nan (nothing found) and inf pass. The tests
     of the Rust arithmetic against NumPy's pass False.
     """
+    _checks.refuse_bool("margin", margin)
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -732,6 +735,22 @@ def _half_width(
     d = np.interp(level, around, delays[j - 1 : j + 1])
     # towards inf the line is flat and would give the last finite delay (#277)
     return np.nan if np.isinf(around).any() else 2 * d
+
+
+def _check_margin(margin: float, rel_tol: float) -> None:
+    """Raises ValueError for a margin below the tolerance of its threshold.
+
+    The input is (1 + margin) times a threshold that the search finds to
+    within rel_tol, so a smaller margin is inside that threshold's own
+    error: coincidence_window(Two(), 1e-9) gave a width all the same (#431).
+    Only where the threshold is searched for: a given one has no rel_tol.
+    """
+    if margin < rel_tol:
+        raise ValueError(
+            f"margin must be at least rel_tol, got margin={margin!r} with "
+            f"rel_tol={rel_tol!r}: the threshold that the margin is above is "
+            "found to within rel_tol only. Lower rel_tol or raise the margin"
+        )
 
 
 def _check_max_delay(max_delay: float) -> None:
@@ -796,6 +815,7 @@ def _window(
         return edges.width, edges.th0
     if threshold0 is None:
         _bisect.check_positive("rel_tol", rel_tol)
+        _check_margin(margin, rel_tol)
     elif threshold0 <= 0:
         raise ValueError(f"threshold0 must be > 0, got {threshold0!r}")
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
@@ -1018,6 +1038,8 @@ def _window_edges(
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
+    if reference is None:
+        _check_margin(margin, rel_tol)
     if reference is not None:
         if reference[1] <= 0:
             raise ValueError(f"reference[1] must be > 0, got {reference[1]!r}")
@@ -1655,6 +1677,7 @@ def _prepulse_thresholds(
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("pre_dts", pre_dts)
     _checks.check_finite(g_pre=g_pre, delay=delay)
+    _checks.check_not_negative(g_pre=g_pre)  # as fibre_events' g (#431)
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
         for dt in pre_dts
@@ -1996,7 +2019,8 @@ def coincidence_window(
 
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
-            > 0 when th0 is searched for, or max_delay is not finite
+            > 0 or margin is below it when th0 is searched for (the input
+            would be inside th0's own tolerance), or max_delay is not finite
             and >= 0 (checked before any run), if threshold0 is not > 0
             (inf and nan give a nan width) or is given
             with events, dt_inh or inh, or if input_node (other than 1)
@@ -2151,7 +2175,8 @@ def coincidence_window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0,
+        ValueError: If margin, delay_tol or rel_tol is not > 0, margin
+            is below rel_tol when the reference is searched for,
             max_delay is not finite and >= 0, the threshold of a
             reference is not > 0 (inf and nan give nan edges), or its
             delay is not finite where its threshold is.
@@ -2774,8 +2799,8 @@ def prepulse_coincident_thresholds(
         cell: The model: a models.Multi or models.Two.
         pre_dts: The pre-pulse onsets relative to the pair [ms]
             (negative: before).
-        g_pre: The pre-pulse peak [nS]; the default is one Couchman et
-            al 2010 fibre.
+        g_pre: The pre-pulse peak [nS], not negative; the default is one
+            Couchman et al 2010 fibre.
         delay: The pair's delay [ms].
         epsg_tau: The EPSGs' (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
@@ -2792,8 +2817,8 @@ def prepulse_coincident_thresholds(
 
     Raises:
         ValueError: If rel_tol is not > 0 and finite, a pre_dt, g_pre or
-            delay is not finite, or a pre-pulse is before 0 ms (checked
-            before any run).
+            delay is not finite, g_pre is negative, or a pre-pulse is before
+            0 ms (checked before any run).
     """
     return PrepulseThresholds(
         *_prepulse_thresholds(

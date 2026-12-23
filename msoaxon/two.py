@@ -1514,7 +1514,7 @@ def two_cpt(
         v0: Initial and leak reversal potential [mV].
         input_node: 1 for the soma; anything else means the axon.
         syn: Synaptic waveform settings (SynParams).
-        stop_on_spike: If given (mV), stop as soon as the axon
+        stop_on_spike: If given (mV, not below 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
             t_end, at the crossing to within rounding (see mso_axon).
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:
@@ -1522,7 +1522,8 @@ def two_cpt(
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
-            t_end.
+            t_end. The cost of a run grows as t_end / max_step, and nothing
+            limits it.
         stop_when_settled: With stop_on_spike, also stop once the run
             has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
@@ -1706,20 +1707,21 @@ def two_cpt(
             ),
             quiet_rhs,
         )
-    return _solve.integrate(
-        rhs,
-        x0,
-        t_end,
-        cuts,
-        rtol=RTOL if tol is None else tol,
-        atol=ATOL if tol is None else tol,
-        max_step=max_step,
-        quiet=quiet,
-        stop_event=_common._stops(
-            1, stop_on_spike, stop_when_settled, stim_type, s
-        ),
-        decide=_decide,
-    )
+    with _common.naming_input(stim_type, I, t_end, max_step, syn):
+        return _solve.integrate(
+            rhs,
+            x0,
+            t_end,
+            cuts,
+            rtol=RTOL if tol is None else tol,
+            atol=ATOL if tol is None else tol,
+            max_step=max_step,
+            quiet=quiet,
+            stop_event=_common._stops(
+                1, stop_on_spike, stop_when_settled, stim_type, s
+            ),
+            decide=_decide,
+        )
 
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

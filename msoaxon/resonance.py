@@ -217,7 +217,8 @@ def soma_impedance(
         cell: A models.Multi or models.Two.
         f: Frequency [Hz].
         amp: Peak current [pA]; small enough to stay linear (the result
-            moves by 1% from 20 to 80 pA).
+            moves by 1% from 20 to 80 pA). The result holds for small
+            amplitudes only; no upper limit is checked.
         settle: Time from the onset to the analysed window [ms].
         cycles: Whole cycles in the window.
         max_step: The solver's largest step [ms]; None: the function's default.

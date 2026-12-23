@@ -190,6 +190,7 @@ def process_pool(
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     _checks.check_environment()
+    _checks.refuse_bool("max_workers", max_workers)
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
     if max_workers is None:
@@ -451,6 +452,8 @@ def map_tasks(
             tasks already handed out finish (docs/port.md).
     """
     _checks.check_environment()
+    _checks.refuse_bool("workers", workers)
+    _checks.refuse_bool("chunksize", chunksize)
     if executor is not None:
         return _map(executor, fn, tasks, chunksize)
     if not workers:
