@@ -93,9 +93,11 @@ instead:
   - a plain EPSG pair with a delay below -5 ms, which started its second EPSG
     before the run, and `lowest_threshold` without `events` with a `span`
     above 5 ms, which searches such delays (#442);
-  - a search on a `Multi` whose start fires a spike before the input, such as
-    `coincident_threshold(Multi(v0=-60.0), 0.0)`, which returned 46.748 nS:
-    it raises `FiresWithoutInputError`, itself a `ValueError` (#430).
+  - a search on a `Multi` in which, before the input, a compartment rises by
+    more than the criterion both from its own start and relative to the
+    soma, such as `coincident_threshold(Multi(v0=-60.0), 0.0)`, which
+    returned 46.748 nS: it raises `FiresWithoutInputError`, itself a
+    `ValueError` (#430).
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
 
@@ -224,10 +226,10 @@ is -68.12 mV instead of -66.83 mV.
   not from v0: `ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest` is
   33.329 mV, not 20.347 mV. For a cell that starts at rest it is the same to
   the bit (#430).
-- **A threshold search with `ceiling=math.inf` on a cell that cannot fire**
-  stopped with the solver's `RuntimeError`. It now returns `inf` with
-  `msoaxon.SearchLimitWarning`, or a threshold that it finds below its guess
-  (#429, under "Fixed").
+- **A threshold search with `ceiling=math.inf` in which the solver fails on
+  the way up before a spike** stopped with the solver's `RuntimeError`. If
+  the guess ran, it now tries further amplitudes, and can return a threshold
+  or `inf` with `msoaxon.SearchLimitWarning` (#429, under "Fixed").
 - **`morph.jac * other`** multiplies entry by entry: `Morphology.jac` is a
   `scipy.sparse.csc_array` now. Write `morph.jac @ other` for the matrix
   product (#445).
@@ -351,10 +353,12 @@ tables; the nightly check accepts either set as a whole (#318).
   named outside the AIS, or at the very start of its window, reads its run
   once more: the default call, which names 1 of its 25 spikes at node 1, took
   about 14% more CPU time in the case measured (#444).
-- `msoaxon.SearchLimitWarning`: a threshold search with `ceiling=math.inf`
-  whose way up ends at a failure of the solver also looks below its guess.
-  If it finds no threshold and can report the failed search, it returns `inf`
-  with this warning. A finite ceiling gives no warning (#429, under "Fixed").
+- `msoaxon.SearchLimitWarning`: with `ceiling=math.inf`, if the guess ran and
+  the solver failed on the way up before a spike, a threshold search also
+  tries below the guess. If it then can report that it found no threshold, it
+  returns `inf` with this warning, which names the last amplitude that ran on
+  the way up and the next, which failed. A finite ceiling gives no warning
+  (#429, under "Fixed").
 - Two comparisons with the literature in
   [the literature page](docs/literature.md) (#436). They are new published
   numbers; none that was published before changes.
@@ -677,13 +681,15 @@ tables; the nightly check accepts either set as a whole (#318).
   with two different sites (#443).
 - A threshold search with `ceiling=math.inf` on a cell that cannot fire
   stopped with the solver's `RuntimeError`: nothing spikes, so the search
-  stepped its amplitude up until the solver failed. After a failure on the
-  way up, the search now also looks below its guess. A threshold that it
-  finds there is returned, without a warning, unless a run of that part
-  failed too, which raises. If it finds no threshold and can report the
-  failed search, it returns `inf` with the new `msoaxon.SearchLimitWarning`,
-  which gives the largest amplitude that ran and the next, where the solver
-  failed:
+  stepped its amplitude up until the solver failed. Now, with
+  `ceiling=math.inf`, if the guess ran and the solver failed on the way up
+  before a spike, the search also tries below the guess. A search with a
+  `Relative` criterion can try above it again. A threshold found is
+  returned, without a warning, unless another run failed during these
+  further tries, which raises the solver's error. Otherwise, if the search
+  can report that it found no threshold, it returns `inf` with the new
+  `msoaxon.SearchLimitWarning`. The warning names the last amplitude that ran
+  on the way up and the next, which failed:
   `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
   ceiling=math.inf)` gives `inf` and says, on Windows and Linux, "the largest
   that ran there was 1759218604441600.0 nS: at the next,
@@ -696,8 +702,8 @@ tables; the nightly check accepts either set as a whole (#318).
   `ceiling`, in both models: `coincidence.coincident_threshold`,
   `resonance.sine_threshold_current`,
   `resonance.epsg_train_threshold_conductance` and, through their keywords,
-  the two resonance scans. A call that returned a value returns the same
-  value. The solver's `RuntimeError` is still raised where the run at the
+  the two resonance scans. The new search runs only after a solver error.
+  The solver's `RuntimeError` is still raised where the run at the
   guess itself fails and where something spikes next to a failed run. A
   finite ceiling gives no warning: `ceiling=1e5` here returns `inf`, and a
   failure of the solver at an amplitude that the search tries still raises,
@@ -719,11 +725,11 @@ tables; the nightly check accepts either set as a whole (#318).
   measured. `coincidence_window` with a given
   `threshold0` checks it too. This is a criterion on voltages, not a test for
   a spike: it also refuses a cell in which a compartment drifts up so with no
-  spike, and it does not refuse a cell whose spike stays below the call's
-  criterion or whose soma rises with the compartment.
-  `coincident_threshold(Multi(v0=-60.0), 0.0, criterion=120.0)` is searched,
-  and returns `inf`, and so is `Multi(v0=-80.0)`, whose compartments rise
-  with the soma. Cells that do not cross it are searched as before, for
+  spike. The rise relative to the soma must also exceed the criterion before
+  the input. With the default settings
+  `coincident_threshold(Multi(v0=-80.0), 0.0)` is searched, while the -60 mV
+  call is refused. With `criterion=120.0` the -60 mV call returns `inf`.
+  Cells that do not cross it are searched as before, for
   example `Multi(v0=-63.0)` and `Multi(v0=-60.0, membrane={"klt_to_leak":
   "chord"})`. A cell built at rest settles a little at its start, and a
   criterion below that is refused: 0.04 mV for the default cell (#430).
