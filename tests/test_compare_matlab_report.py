@@ -2,7 +2,9 @@
 
 One complete fixture is written. The page for it is complete and plain: no
 cause, no verdict. Then every file, field and round of it is deleted, emptied,
-cut, nulled, first item and last item, one at a time: each time the page must
+cut, nulled, one at a time: every item of a list of objects or of lists, and
+the first, middle and last number of a list of numbers (#440: only the first
+and last item of each list were damaged before). Each time the page must
 open with INCOMPLETE and the script must exit with 1. The list of what a
 complete run holds must agree with the fields the runners write.
 """
@@ -11,8 +13,10 @@ import ast
 import copy
 import importlib.util
 import json
+import os
 import pathlib
 import re
+import sys
 
 import numpy as np
 import pytest
@@ -26,6 +30,7 @@ report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 CJ = json.loads((DIR / "cases.json").read_text())
 N, ROUNDS, REPS = len(CJ["runs"]), CJ["rounds"], CJ["reps"]
+JOB, JOB_ROUNDS = CJ["sweep_job"], CJ["job_rounds"]
 ACC = [k for k, c in enumerate(CJ["runs"], 1) if c["accuracy"]]
 VERDICT_WORDS = ("None", "never", "UNEXPLAINED", "explained")
 
@@ -56,6 +61,8 @@ def meta(part: str, rnd: int = 1, side: str = "m") -> dict:
             "matlab": "R2026b",
             "computer": "GLNXA64",
             "last_warning": "",
+            "matlabroot": "/opt/matlab",
+            "toolboxes": "MATLAB",
         }
     return out | {
         "msoaxon": "2.0.0",
@@ -94,6 +101,69 @@ def speed(side: str, rnd: int, quick: int | None = None) -> dict:
     }
 
 
+def job(side: str, rnd: int) -> dict:
+    """One round of the larger job."""
+    way = lambda s: {"seconds": s, "multi": curve(JOB), "two": curve(JOB)}  # noqa: E731
+    order = "one, all" if rnd % 2 else "all, one"
+    if side == "m":
+        return meta("job", rnd) | {
+            "points": JOB,
+            "order": order,
+            "one": way(240.0) | {"threads": 1},
+            "all": way(200.0) | {"threads": 4},
+        }
+    return meta("job", rnd, "p") | {
+        "points": JOB,
+        "order": order,
+        "halving": {"one": way(4.0), "all": way(1.5)},
+        "search": {"one": way(7.0), "all": way(2.5)},
+    }
+
+
+def startup() -> dict:
+    took = lambda s, mb: {"seconds": s, "peak_rss_mb": mb}  # noqa: E731
+    row = {
+        "order": "matlab first",
+        "matlab_start": took(9.0, 800.0),
+        "matlab_first_run": took(11.0, 900.0),
+        "python_start": took(0.02, 10.0),
+        "python_import": took(0.3, 60.0),
+        "python_first_run": took(0.35, 70.0),
+    }
+    return {
+        "part": "startup",
+        "round": 1,
+        "date": "2026-12-21",
+        "part_seconds": 99.0,
+        "matlab_command": "matlab -batch",
+        "matlab_path": "/usr/bin/matlab",
+        "tried": [{"command": "matlab -batch", "seconds": 9.0}],
+        "rounds": [copy.deepcopy(row) for _ in range(CJ["startup_rounds"])],
+    }
+
+
+def size() -> dict:
+    count = lambda f, n: {"files": f, "lines": n, "code": n - 100}  # noqa: E731
+    return {
+        "part": "size",
+        "round": 1,
+        "date": "2026-12-21",
+        "part_seconds": 20.0,
+        "matlab_code": count(11, 1682),
+        "matlab_data_files": 3,
+        "python_code": count(25, 20000),
+        "rust_code": count(9, 9000),
+        "test_code": count(150, 60000),
+        "tests_collected": 7000,
+        "environment_mb": 600.0,
+        "python_mb": 100.0,
+        "requires": ["numpy>=2", "msoaxon-core"],
+        "packages": 90,
+        "matlab_root": "/opt/matlab",
+        "matlab_mb": 4000.0,
+    }
+
+
 def body() -> dict:
     cells = {k: tr() for k in ("multi", "two", "two_compat")}
     rest = {k: tr(CJ["rest_t_end"]) for k in cells}
@@ -101,9 +171,10 @@ def body() -> dict:
     return {
         "traces": [cells] * N,
         "rest": rest,
-        "halving": {k: curve(big) for k in ("multi", "two")},
+        "halving": {k: curve(big) for k in cells},
         "search": {k: curve(big) for k in cells},
-        "rheobase": {"multi": 1000, "two": 800},
+        "rheobase": {"multi": 1000, "two": 800, "two_compat": 790},
+        "by_hand_same": True,
         "synaptic": cells,
     }
 
@@ -123,6 +194,8 @@ def files(quick: int | None = None) -> dict:
             "traces": [pair(20.0) for _ in range(N)],
             "rest": pair(CJ["rest_t_end"]),
             "rheobase": {"multi": 1000, "two": 800},
+            "rheobase_runs": {"multi": 14, "two": 15},
+            "synaptic_error": "",
             "runs": {"points": 5, "multi": 40, "two": 41},
             "checked_runs": 72,
             "gkht_two": 0.0114,
@@ -136,12 +209,26 @@ def files(quick: int | None = None) -> dict:
             "gkht": 0.0114,
             "gkht_from_matlab": True,
             "own_noise_used": False,
+            "counts": {"points": 5}
+            | {
+                k: {"multi": 40, "two": 45, "same_result": True}
+                for k in ("halving", "rheobase", "search", "search_all")
+            },
         },
         "matlab_accuracy.json": meta("accuracy")
         | {
             "tight_tol": 1e-11,
             "tight_copy": "scratch copy",
             "cases": [case(mrun, k) for k in ACC],
+            "extra_error": "",
+            "tight_rest": pair(CJ["rest_t_end"]),
+            "tight_rheobase": {"multi": 1000, "two": 800},
+            "tight_synaptic": pair(20.0),
+            "tight_sweep": {
+                "multi": curve(CJ["sweep_big"]),
+                "two": curve(CJ["sweep_big"]),
+                "file": "t/f.m",
+            },
         },
         "python_accuracy.json": meta("accuracy", 1, "p")
         | {
@@ -152,7 +239,24 @@ def files(quick: int | None = None) -> dict:
     for r in range(1, ROUNDS + 1):
         out[f"matlab_speed_r{r}.json"] = speed("m", r, quick)
         out[f"python_speed_r{r}.json"] = speed("p", r)
-    return copy.deepcopy(out)
+    for r in range(1, JOB_ROUNDS + 1):
+        out[f"matlab_job_r{r}.json"] = job("m", r)
+        out[f"python_job_r{r}.json"] = job("p", r)
+    out["startup.json"] = startup()
+    out["size.json"] = size()
+    # through JSON, so that no two places are one object: a deep copy keeps
+    # them one, and damage to the first item then reached every item (#440)
+    return json.loads(json.dumps(out))
+
+
+def test_no_two_places_of_the_fixture_are_one_object():
+    seen: dict[int, tuple] = {}
+    for name, content in files().items():
+        for path in paths(content):
+            x = at(content, path)
+            if isinstance(x, (dict, list)):
+                assert id(x) not in seen, (name, path, seen[id(x)])
+                seen[id(x)] = (name, path)
 
 
 def write(d: pathlib.Path, content: dict) -> None:
@@ -171,6 +275,9 @@ def test_complete_plain_page(tmp_path):
     assert "INCOMPLETE" not in text
     assert "Not assessed" not in text
     assert "examined by hand" in text
+    assert text.count("\n## ") == len(report.SECTIONS)
+    assert "Not shown" not in text
+    assert "Failed to build" not in text
     for word in VERDICT_WORDS:
         assert word not in text, word
     assert "| 0.00 |" in text  # the threshold table, one row per delay
@@ -178,15 +285,28 @@ def test_complete_plain_page(tmp_path):
 
 
 def paths(x, prefix=()):
-    """Every place in a JSON value that can be damaged: first and last items."""
+    """Every place in a JSON value that can be damaged.
+
+    Every item of a list of objects or lists; of a list of numbers or texts
+    the first, the middle and the last.
+    """
     if isinstance(x, dict):
         for k, v in x.items():
             yield (*prefix, k)
             yield from paths(v, (*prefix, k))
     elif isinstance(x, list) and x:
-        for i in {0, len(x) - 1}:
+        plain = not isinstance(x[0], (dict, list))
+        some = sorted({0, len(x) // 2, len(x) - 1})
+        for i in some if plain else range(len(x)):
             yield (*prefix, i)
             yield from paths(x[i], (*prefix, i))
+
+
+def test_paths_reach_every_item_of_a_list_of_objects():
+    found = set(paths({"a": [{"b": 1}, {"b": 2}, {"b": 3}], "c": [1, 2, 3, 4]}))
+    assert {("a", i, "b") for i in range(3)} <= found
+    assert {("c", 0), ("c", 2), ("c", 3)} <= found
+    assert ("c", 1) not in found
 
 
 def at(x, path):
@@ -213,8 +333,13 @@ def mutate(x, path, how):
 
 
 def applies(leaf, how, path=()):
-    if how == "empty" and path[-1:] == ("last_warning",):
+    if how == "empty" and path[-1] in EMPTY_IS_VALID:
         return False  # MATLAB's last warning is empty when there was none
+    if path[0] in ANY_LENGTH:  # a list that may hold any number of items
+        if how == "cut" or (how == "delete" and isinstance(path[-1], int)):
+            return False
+        if path[0] == "tried" and len(path) > 2 and path[-1] != "command":
+            return False  # what startup.py tried is free but for its name
     if how == "empty":
         return not isinstance(leaf, (int, float))  # 0 and false are valid
     if how == "cut":
@@ -222,6 +347,10 @@ def applies(leaf, how, path=()):
     return not (how == "text" and isinstance(leaf, str))
 
 
+ANY_LENGTH = ("requires", "tried")
+SCH = report.schemas(CJ)
+EMPTY_IS_VALID = ("last_warning", "toolboxes", "matlab_path")
+EMPTY_IS_VALID += ("synaptic_error", "extra_error")
 PARTS = 4  # the damaged files are shared out, so that each test stays short
 
 
@@ -243,9 +372,18 @@ def test_every_gap_is_an_incomplete_page(tmp_path, part):
             target.unlink()
         else:
             target.write_text(text)
-        _, gaps = report.validate(tmp_path, CJ)
+        # the file alone first (validate's own check of one file, quick);
+        # then the whole run, when the file alone shows nothing
+        gaps = None
+        if text is not None:
+            try:
+                gaps = report.file_gaps(name, json.loads(text), SCH[name])[1]
+            except ValueError:
+                gaps = None
+        if not gaps:
+            _, gaps = report.validate(tmp_path, CJ)
         assert gaps, (name, what)
-        if tried % 10 == 0:  # the whole page for one case in ten (slow)
+        if tried % 25 == 0:  # the whole page for one case in 25 (slow)
             page_text, complete = report.build_page(tmp_path, CJ)
             assert not complete, (name, what)
             assert "**INCOMPLETE.**" in page_text, (name, what)
@@ -384,9 +522,11 @@ def test_the_list_agrees_with_what_the_runners_write():
         re.findall(r"'(\w+)',", first)
     )
     written |= {"sweep5", "sweep25"}  # S.(sprintf('sweep%d', n))
+    written |= {"one", "all"}  # S.(o{1}), the job's two ways
     assert written == keys["matlab"]
     # the f-strings' names (halving5_1 ...) and the results body's own fields
     inner = {"traces", "rest", "halving", "search", "rheobase", "synaptic"}
+    inner |= {"by_hand_same"}
     dynamic = {
         f"{k}_{w}"
         for k in ("halving5", "halving25", "search25")
@@ -485,7 +625,10 @@ def test_a_section_with_a_gap_shows_only_the_gap(tmp_path):
     content["python_results.json"]["own_noise_used"] = True
     text, complete = page(tmp_path, content)
     assert not complete
-    for title in ("Voltage, rest, Synaptic", "Thresholds, window, rheobase"):
+    for title in (
+        "Voltage, peaks and differences",
+        "Thresholds, window, rheobase",
+    ):
         body = body_of(text, title)
         assert body.startswith("Not shown: "), title
         assert "python_results.json" in body
@@ -642,3 +785,280 @@ def test_the_threshold_grid_is_not_called_one_ns(tmp_path):
     assert "1 nS grid" not in text.replace("not on a 1 nS grid", "")
     assert "whole nS" in text
     assert "0.59 nS" in text  # 150/256, the step the bisection ends on
+
+
+# ---- the parts added for 2.0.0's comparison (#329) -------------------------
+
+
+def row_of(text: str, title: str, start: str) -> str:
+    return next(
+        r for r in body_of(text, title).splitlines() if r.startswith(start)
+    )
+
+
+def test_the_run_is_named_when_given(tmp_path):
+    write(tmp_path, files())
+    text, _ = report.build_page(tmp_path, CJ, "12345")
+    assert text.splitlines()[2].startswith(
+        "Run 12345 of the `compare-matlab` workflow. MATLAB R2026b"
+    )
+    assert "Run " not in report.build_page(tmp_path, CJ)[0].splitlines()[2]
+
+
+def test_a_peak_has_its_time(tmp_path):
+    content = files()
+    t = content["matlab_results.json"]["traces"][2]["two"]
+    t["soma"][7] = 55.0  # the sample at 3.5 ms
+    t["axon"][30] = 44.0  # the sample at 15 ms
+    text, complete = page(tmp_path, content)
+    assert complete
+    row = next(
+        r
+        for r in body_of(text, "Voltage, peaks and differences").splitlines()
+        if r.startswith("| 3: EPSGpair 60, node 5 | two")
+    )
+    cells = [c.strip() for c in row.split("|")[1:-1]]
+    # soma peak and its time, MATLAB then msoaxon; then the axon's
+    assert cells[2:6] == ["55", "20", "3.5", "5.5"]
+    assert cells[6:10] == ["44", "21", "15", "5.5"]
+
+
+def test_differences_are_between_the_named_runs(tmp_path):
+    content = files()
+    case = content["matlab_accuracy.json"]["cases"][3]
+    assert case["case"] == 4
+    case["multi"]["tight"]["soma"][10] += 2.0  # MATLAB's tight run only
+    text, complete = page(tmp_path, content)
+    assert complete
+    body = body_of(text, "Voltage, peaks and differences")
+    body = body.split("Largest difference [mV]")[1]
+    row = next(r for r in body.splitlines() if r.startswith("| 4: EPSG 60"))
+    cells = [c.strip() for c in row.split("|")[1:-1]]
+    assert cells[1] == "multi"
+    # MATLAB and msoaxon; MATLAB and its tight; msoaxon and its tight; tights
+    assert cells[2:6] == ["0", "2", "0", "2"]
+    assert cells[6:] == ["-", "-"]
+
+
+def test_rest_and_drift(tmp_path):
+    content = files()
+    end = CJ["rest_t_end"]
+    t = np.linspace(0, end, 41)
+    soma = -68 + 0.3 * t / end  # 0.3 mV up over the run
+    content["matlab_results.json"]["rest"]["multi"] = {
+        "t": t.tolist(),
+        "soma": soma.tolist(),
+        "axon": (soma + 0.1 * t / end).tolist(),
+    }
+    text, complete = page(tmp_path, content)
+    assert complete
+    row = row_of(text, "Resting potential and drift", "| multi | MATLAB")
+    cells = [c.strip() for c in row.split("|")[1:-1]]
+    assert cells[2:5] == ["-68", "-67.7", "-67.6"]
+    assert cells[5:] == ["0.3", "0.4", "0.03"]  # 10 ms of 100 at the end
+
+
+def test_runs_per_threshold_of_both_sides(tmp_path):
+    content = files()
+    content["python_results.json"]["counts"]["search_all"]["two"] = 250
+    text, complete = page(tmp_path, content)
+    assert complete
+    body = body_of(text, "Speed and cost")
+    assert "| bisection, EPSG pair, 5 delays | multi | 8.0 | 8.0 |" in body
+    assert "| bisection, EPSG pair, 5 delays | two | 8.2 | 9.0 |" in body
+    assert "| bisection, rheobase, one step | two | 15.0 | 45.0 |" in body
+    assert "| msoaxon's own search, 25 delays | two | - | 10.0 |" in body
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        (("counts", "search", "same_result"), "another result"),
+        (("own", "by_hand_same"), "written out by hand"),
+        (("tight", "by_hand_same"), "written out by hand"),
+    ],
+)
+def test_a_count_or_a_hand_search_that_disagrees_is_a_gap(
+    tmp_path, change, word
+):
+    content = files()
+    at(content["python_results.json"], change[:-1])[change[-1]] = False
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert word in gaps_of(text)
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("matlab_results.json", "synaptic_error"),
+        ("matlab_accuracy.json", "extra_error"),
+    ],
+)
+def test_a_part_s_own_failure_is_a_gap_in_its_words(tmp_path, name, key):
+    content = files()
+    content[name][key] = "sweep: Undefined function 'interp1q'; "
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert f"{name}: {key}: sweep: Undefined function" in gaps_of(text)
+
+
+def test_a_tight_sweep_from_the_original_files_is_a_gap(tmp_path):
+    content = files()
+    content["matlab_accuracy.json"]["tight_sweep"]["file"] = "o/f.m"
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "tight sweep did not call its tight runs' file" in gaps_of(text)
+
+
+def test_the_larger_job(tmp_path):
+    content = files()
+    content["matlab_job_r2.json"]["one"]["seconds"] = 300.0
+    content["python_job_r2.json"]["halving"]["all"]["seconds"] = 3.0
+    text, complete = page(tmp_path, content)
+    assert complete
+    title = "A larger job, one core and all cores"
+    assert "| MATLAB, one thread | 240 (240–300) s | 1 (1–1)× |" in text
+    assert "| MATLAB, all threads | 200 (200–200) s | 1.2 (1.2–1.5)× |" in text
+    assert row_of(text, title, "| msoaxon, one core").endswith(
+        "| 4 (4–4) s | 60 (60–75)× |"
+    )
+    assert row_of(text, title, "| msoaxon, all cores").endswith(
+        "| 1.5 (1.5–3) s | 160 (100–160)× |"
+    )
+    assert f"sweep of {JOB} delays" in body_of(text, title)
+    assert "`multi` 0 of 100 (largest 0)" in body_of(text, title)
+
+
+@pytest.mark.parametrize("name", ["matlab_job_r1.json", "python_job_r3.json"])
+def test_one_core_and_all_cores_must_agree(tmp_path, name):
+    content = files()
+    x = content[name]
+    (x if "one" in x else x["halving"])["all"]["two"][57] += 1
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert f"{name}: the results on one core and on all cores" in gaps_of(text)
+    title = "A larger job, one core and all cores"
+    assert body_of(text, title).startswith("Not shown: ")
+
+
+def test_start_up_table_and_a_matlab_that_did_not_start(tmp_path):
+    content = files()
+    text, complete = page(tmp_path, content)
+    title = "Start-up and peak memory"
+    assert complete
+    assert "| MATLAB: start and stop | 9 (9–9) s | 800 (800–800) MB |" in text
+    assert row_of(text, title, "| msoaxon: start, import").endswith(
+        "| 0.35 (0.35–0.35) s | 70 (70–70) MB |"
+    )
+    # the fourth round's MATLAB failed: startup.py keeps the error text
+    content["startup.json"]["rounds"][3]["matlab_start"] = {"error": "exit 1"}
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "rounds[3].matlab_start.seconds" in gaps_of(text)
+    assert body_of(text, title).startswith("Not shown: ")
+    assert "| one run |" in body_of(text, "Speed and cost")
+
+
+def test_where_matlab_does_as_well_or_better(tmp_path):
+    title = "Where MATLAB does as well or better"
+    text, complete = page(tmp_path, files())
+    assert complete
+    body = body_of(text, title)
+    n = 2 * N + 4
+    assert f"in 0 of the {n} timed rows" in body
+    # the fixture's two sides have the same traces: the same error everywhere
+    assert f"in {2 * len(ACC)} of the {2 * len(ACC)} rows" in body
+    content = files(quick=2)  # MATLAB as fast as msoaxon on input 3
+    acc = content["matlab_accuracy.json"]["cases"]
+    for c in acc[1:]:
+        c["two"]["tight"]["soma"][5] += 0.5  # MATLAB's error larger there
+    text, complete = page(tmp_path, content)
+    assert complete
+    body = body_of(text, title)
+    assert f"in 2 of the {n} timed rows" in body
+    assert "3: EPSGpair 60, node 5, multi (1 (1–1)×)" in body
+    assert "The smallest ratio of any round is 1×" in body
+    assert f"in {len(ACC) + 1} of the {2 * len(ACC)} rows" in body
+    assert body.count("| two |") == 1  # only the first input's 2-CPT row
+
+
+def test_size_of_both(tmp_path):
+    text, complete = page(tmp_path, files())
+    assert complete
+    body = body_of(text, "Size of the two projects")
+    assert "| the 2020 MATLAB files (`.m`) | 11 | 1682 | 1582 |" in body
+    assert "pytest collects 7000 tests" in body
+    assert "| MATLAB as installed for this run | 4000 MB |" in body
+    assert "requires: numpy>=2, msoaxon-core." in body
+
+
+def test_a_fault_in_a_later_item_is_a_gap(tmp_path):
+    # #440: only the first and last item of each list were damaged before
+    content = files()
+    del content["python_results.json"]["tight"]["traces"][4]["two"]["axon"]
+    content["matlab_speed_r3.json"]["runs"][5]["multi"][1] = None
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "tight.traces[4].two: axon" in gaps_of(text)
+    assert "matlab_speed_r3.json.runs[5].multi[1]: not" in gaps_of(text)
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name, DIR / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_size_counts_code_lines(tmp_path):
+    size = load("size")
+    (tmp_path / "a.m").write_text("% a comment\n\nx = 1; % kept\n  %% more\n")
+    (tmp_path / "b.py").write_text('"""Doc."""\n# note\n\nx = 1\n')
+    (tmp_path / "c.rs").write_text("// note\nfn f() {}\n")
+    got = size.lines(sorted(tmp_path.iterdir()))
+    assert got == {"files": 3, "lines": 10, "code": 4}
+    (tmp_path / "d.bin").write_bytes(b"x" * 2_000_000)
+    assert size.disk_mb(tmp_path) == pytest.approx(2.0, abs=0.01)
+
+
+def test_startup_commands_are_one_run_of_the_first_input():
+    startup = load("startup")
+    c = CJ["runs"][0]
+    cmd = startup.matlab_run("/x/original")
+    assert cmd.startswith("addpath('/x/original','-begin');")
+    assert f"msoAxon('{c['stim']}',{c['start']},{c['stop']},{c['amp']}," in cmd
+    assert f"'active-full',{CJ['t_end']},{CJ['v0']},1,Syn)" in cmd
+    assert f"msoaxon.Multi(v0={CJ['v0']},node={c['node']})" in startup.PY_RUN
+
+
+@pytest.mark.skipif(not hasattr(os, "wait4"), reason="os.wait4: not Windows")
+def test_startup_measures_a_process_and_keeps_an_error(tmp_path):
+    startup = load("startup")
+    ok = startup.measure([sys.executable, "-c", "pass"], str(tmp_path))
+    assert ok["seconds"] > 0
+    assert ok["peak_rss_mb"] > 1
+    bad = startup.measure(
+        [sys.executable, "-c", "import sys; sys.exit('no licence')"],
+        str(tmp_path),
+    )
+    assert bad == {"error": "exit 1: no licence"}
+    gone = startup.measure(["no-such-program-329"], str(tmp_path))
+    assert gone["error"].startswith("FileNotFoundError")
+
+
+@pytest.mark.repository(".github/workflows")
+def test_workflow_runs_the_job_start_up_and_size_and_sets_no_mode():
+    w = (REPO / ".github" / "workflows" / "compare-matlab.yml").read_text()
+    assert "MSOAXON_MODE" not in w  # only 1.x read it (#440)
+    assert w.count('compare_python.py" job') == JOB_ROUNDS
+    assert w.count("compare_msoaxon('job'") == JOB_ROUNDS
+    assert w.count("compare_msoaxon('speed'") == ROUNDS
+    for r in range(1, JOB_ROUNDS + 1):  # taking turns: who goes first changes
+        m = w.index(f"matlab_job_r{r}.json")
+        p = w.index(f"python_job_r{r}.json")
+        assert (m < p) == (r % 2 == 1), r
+    assert 'startup.py" "$OUT/startup.json"' in w
+    assert 'size.py" "$OUT/size.json" "$ORIG"' in w
+    assert 'report.py" "$OUT" "$OUT/report.md" "$GITHUB_RUN_ID"' in w
+    assert "pull_request" not in w.split("jobs:")[0].split("on:")[1]

@@ -218,7 +218,7 @@ jobs:
         run: |
           # the page goes into the summary first; an incomplete page fails the run after
           status=0
-          uv run --no-sync python "$TOOL/report.py" "$OUT" "$OUT/report.md" || status=$?
+          uv run --no-sync python "$TOOL/report.py" "$OUT" "$OUT/report.md" "$GITHUB_RUN_ID" || status=$?
           cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
