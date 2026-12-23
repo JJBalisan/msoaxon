@@ -84,9 +84,12 @@ class SearchLimitWarning(UserWarning):
     text gives the first three of them, in the order the search met
     them, and the number of the rest ("and 2 more"); where one above the
     way up's last amplitude ran, it also gives the largest that ran at
-    all. No amplitude is run twice to learn all this: what the search
-    found for one is what the text reports, also for a source of the
-    caller's that would give other events a second time. Three cases
+    all. No run in Python is made twice to learn all this: where the
+    search ran in Python, as over a source of the caller's, what it found
+    for an amplitude is what the text reports, also for a source that
+    would give other events a second time. A search that ran in Rust (an
+    EPSG pair, a synaptic.PairSource, a train, a sine) has its way up run
+    once more in Python, from the inputs it was built from. Three cases
     still raise the solver's RuntimeError, as every search did before: the
     run at the guess itself fails (no amplitude ran, so there is nothing to
     report: give a smaller guess), something spikes but a failed run keeps
