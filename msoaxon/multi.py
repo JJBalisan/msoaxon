@@ -744,6 +744,9 @@ def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
     return wrapper
 
 
+_NO_KEYWORDS: dict[str, Any] = {}
+
+
 def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     """Makes a cell builder compute in double precision, whatever it is given.
 
@@ -754,14 +757,24 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
 
     True or False for a number is refused first (_checks.refuse_bools, #431).
     """
-    numeric = _checks.numeric_arguments(build)
+    numbers = _checks.numeric_arguments(build)
+    where, _, numeric = numbers
+    plain = _checks.PLAIN
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
-        _checks.refuse_bools(numeric, args, kw)
+        # one pass over the keywords for both: a model hands its own on
+        # here, all of them, already checked
         for k, v in kw.items():
-            if type(v) not in _as_they_are:
+            kind = type(v)
+            if kind in plain:
+                continue
+            if k in numeric:
+                _checks.refuse_bool_in(k, v, where)
+            if kind not in _as_they_are:
                 kw[k] = _plain(v)
+        if args:
+            _checks.refuse_bools(numbers, args, _NO_KEYWORDS)
         args = (a if type(a) in _as_they_are else _plain(a) for a in args)
         return build(*args, **kw)
 
@@ -2169,8 +2182,8 @@ def mso_axon(
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
-            default MaxStep. The cost of a run grows as t_end / max_step,
-            and nothing limits it.
+            default MaxStep. The cost of a run grows about as
+            t_end / max_step, and nothing limits it.
         stop_on_spike: If given (mV, not below 0), stop as soon as compartment
             `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
@@ -2255,7 +2268,9 @@ def mso_axon(
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
     syn = syn or synaptic.SynParams(t_end=t_end)
-    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
+    _common.check_stimulus(
+        stim_type, start, stop, I, v0, stop_on_spike, syn, "mso_axon"
+    )
     if stim_type == "EPSG":  # it ends at stop here; two_cpt ignores stop
         _common.check_span(start, stop)
     if stim_type == "Events":
@@ -2301,23 +2316,21 @@ def mso_axon(
             ("mso", model_type, float(v0), _contents(mem)),
             quiet_rhs,
         )
-    with _common.naming_input(stim_type, I, t_end, max_step, syn):
-        return _solve.integrate(
-            rhs,
-            y0,
-            t_end,
-            cuts,
-            rtol=RTOL if tol is None else tol,
-            atol=ATOL if tol is None else tol,
-            max_step=(
-                MAX_STEP_FRACTION * t_end if max_step is None else max_step
-            ),
-            quiet=quiet,
-            stop_event=_common._stops(
-                node - 1, stop_on_spike, stop_when_settled, stim_type, s
-            ),
-            decide=_decide,
-        )
+    return _common.integrate(
+        (stim_type, I, max_step, syn),
+        rhs,
+        y0,
+        t_end,
+        cuts,
+        rtol=RTOL if tol is None else tol,
+        atol=ATOL if tol is None else tol,
+        max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
+        quiet=quiet,
+        stop_event=_common._stops(
+            node - 1, stop_on_spike, stop_when_settled, stim_type, s
+        ),
+        decide=_decide,
+    )
 
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

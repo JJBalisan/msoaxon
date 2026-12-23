@@ -126,6 +126,9 @@ _PARAMS_KW = _keyword_names(
 )
 
 
+_V0_LOW, _V0_HIGH = _common.V0_RANGE
+
+
 @dataclasses.dataclass(frozen=True)
 class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
@@ -164,7 +167,18 @@ class Multi:
             TypeError: For True or False as v0, node or tol, or a morph
                 that is no multi.Morphology (#431).
         """
-        _checks.refuse_bool_fields(self)
+        # floats and an int, v0 in its range: what nearly every cell is. None
+        # is a bool then, and v0 needs no further look (a cell is made in
+        # about a microsecond, so this is one test and no call)
+        v0 = self.v0
+        usual = (
+            type(v0) is float
+            and type(self.node) is int
+            and type(self.tol) is float
+            and _V0_LOW <= v0 <= _V0_HIGH
+        )
+        if not usual:
+            _checks.refuse_bool_fields(self)
         if self.morph is not None and not isinstance(
             self.morph, multi.Morphology
         ):
@@ -178,7 +192,8 @@ class Multi:
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
-        _common.check_v0(self.v0)
+        if not usual:
+            _common.check_v0(self.v0, "Multi")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -186,7 +201,9 @@ class Two:
     """The two-compartment model (two.two_cpt) and its options.
 
     Attributes:
-        v0: Rest and initial potential [mV], from -150 to 50.
+        v0: Rest and initial potential [mV], from -150 to 50. Not every
+            value in that range runs: far below rest a gate is shut, and
+            get_params then says which (at -150 mV, the KHT gate).
         node: The axon compartment whose coupling constants and channel
             fractions set the second compartment (see two.two_cpt).
         model_type: Which channels are active.
@@ -211,13 +228,25 @@ class Two:
                 an unknown get_params keyword.
             TypeError: For True or False as v0, node or tol (#431).
         """
-        _checks.refuse_bool_fields(self)
+        # floats and an int, v0 in its range: what nearly every cell is. None
+        # is a bool then, and v0 needs no further look (a cell is made in
+        # about a microsecond, so this is one test and no call)
+        v0 = self.v0
+        usual = (
+            type(v0) is float
+            and type(self.node) is int
+            and type(self.tol) is float
+            and _V0_LOW <= v0 <= _V0_HIGH
+        )
+        if not usual:
+            _checks.refuse_bool_fields(self)
         params = _frozen(self.params, _PARAMS_KW, "two.get_params")
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
         object.__setattr__(self, "node", _checks.whole("node", self.node))
-        _common.check_v0(self.v0)
+        if not usual:
+            _common.check_v0(self.v0, "Two")
 
 
 def _names_keywords(cls: type) -> None:

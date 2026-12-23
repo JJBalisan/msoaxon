@@ -1522,8 +1522,8 @@ def two_cpt(
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
-            t_end. The cost of a run grows as t_end / max_step, and nothing
-            limits it.
+            t_end, and never None. The cost of a run grows about as
+            t_end / max_step, and nothing limits it.
         stop_when_settled: With stop_on_spike, also stop once the run
             has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
@@ -1615,6 +1615,12 @@ def two_cpt(
             than its arguments say: a ramp2 whose start is not 5 ms, as it
             rises from 5 ms whatever start is, or a sine of f = 0.
     """
+    if max_step is None:  # mso_axon's default; here the step is a number
+        raise ValueError(
+            "max_step must be a number, got None: a Two has no default step "
+            "taken from t_end. Leave it out for 0.1 ms (max_step of "
+            "two_cpt())"
+        )
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
         stim_type,
@@ -1626,7 +1632,9 @@ def two_cpt(
         stop=stop,
     )
     syn = syn or synaptic.SynParams(t_end=t_end)
-    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
+    _common.check_stimulus(
+        stim_type, start, stop, I, v0, stop_on_spike, syn, "two_cpt"
+    )
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(
@@ -1707,21 +1715,21 @@ def two_cpt(
             ),
             quiet_rhs,
         )
-    with _common.naming_input(stim_type, I, t_end, max_step, syn):
-        return _solve.integrate(
-            rhs,
-            x0,
-            t_end,
-            cuts,
-            rtol=RTOL if tol is None else tol,
-            atol=ATOL if tol is None else tol,
-            max_step=max_step,
-            quiet=quiet,
-            stop_event=_common._stops(
-                1, stop_on_spike, stop_when_settled, stim_type, s
-            ),
-            decide=_decide,
-        )
+    return _common.integrate(
+        (stim_type, I, max_step, syn),
+        rhs,
+        x0,
+        t_end,
+        cuts,
+        rtol=RTOL if tol is None else tol,
+        atol=ATOL if tol is None else tol,
+        max_step=max_step,
+        quiet=quiet,
+        stop_event=_common._stops(
+            1, stop_on_spike, stop_when_settled, stim_type, s
+        ),
+        decide=_decide,
+    )
 
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)

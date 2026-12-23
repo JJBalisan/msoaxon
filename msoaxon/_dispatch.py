@@ -355,6 +355,14 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
         )
 
 
+_RUN_NUMBERS = _checks.Numbers(
+    "msoaxon.run",
+    ("start", "stop", "amp", "t_end", "input_node", "input_node2"),
+    frozenset(("start", "stop", "amp", "t_end", "input_node", "input_node2")),
+)
+_NO_KEYWORDS: dict[str, Any] = {}
+
+
 def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     """Raises for a keyword of a run that the cell sets itself (#431).
 
@@ -432,8 +440,10 @@ def run(
         input_node2: Second input site for "EPSGbilateral"; Multi only.
             An error with any other stimulus.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
-            cost of a run grows as t_end / max_step, and nothing limits
-            it: a max_step of 1e-7 ms takes hours.
+            cost of a run grows about as t_end / max_step (the solver
+            chooses its steps, and a stop on a spike ends it early), and
+            nothing limits it: a max_step of 1e-7 ms takes hours. A Two
+            needs a number for max_step; None is a Multi's default.
 
     Returns:
         The model's (t, x): times [ms] and the state, compartment
@@ -453,17 +463,15 @@ def run(
             one than its arguments say (see mso_axon), as a current in a
             Multi at an input_node other than 1 does.
     """
-    _removed_keyword(cell, kw)
-    _cells_own(cell, kw)
-    for name, value in (
-        ("start", start),
-        ("stop", stop),
-        ("amp", amp),
-        ("t_end", t_end),
-        ("input_node", input_node),
-        ("input_node2", input_node2),
-    ):
-        _checks.refuse_bool(name, value)
+    if kw:
+        _removed_keyword(cell, kw)
+        _cells_own(cell, kw)
+    # here, and not only in the model: that calls amp I, and itself two_cpt
+    _checks.refuse_bools(
+        _RUN_NUMBERS,
+        (start, stop, amp, t_end, input_node, input_node2),
+        _NO_KEYWORDS,
+    )
     return _run(
         cell,
         stim,

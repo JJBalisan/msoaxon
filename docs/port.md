@@ -191,3 +191,7 @@ drive before their first run; there `ceiling` may be `inf` too. A value without
 a meaning is refused as well: a `stop` before `start`, a count below 1, a
 negative scale or spread, or delays, frequencies or times that fall where a
 curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
+
+**The cost of a run** grows about as `t_end / max_step`: the solver chooses its
+own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
+limits it, so a very small `max_step` runs for a very long time.

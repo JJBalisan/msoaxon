@@ -8,7 +8,9 @@ calls run as before.
 """
 
 import dataclasses
+import enum
 import inspect
+import pathlib
 import types
 import typing
 import warnings
@@ -195,9 +197,9 @@ OWN = {
     "Event": {"t": 5.0},
 }
 # results, errors and warnings, and the pool helpers (tried below)
-# soma_voltage keeps a bool as a number: tests/test_wrong_input_numbers.py
-# gives it t0=False
-NOT_CALLED = ("Spike", "Fractions", "map_tasks", "process_pool", "soma_voltage")
+NOT_CALLED = ("Spike", "Fractions", "map_tasks", "process_pool")
+# soma_voltage's t0 alone takes False (tried below): a stored test gives it
+NOT_TRIED = ("soma_voltage-t0",)
 
 
 def public_callables():
@@ -244,7 +246,7 @@ def numeric_cases():
         for arg, p in parameters.items():
             if arg[0] != "_" and _checks._is_number(p.annotation):
                 cases.append(pytest.param(fn, base, arg, id=f"{name}-{arg}"))
-    return cases
+    return [case for case in cases if case.id not in NOT_TRIED]
 
 
 NUMERIC = numeric_cases()
@@ -316,6 +318,326 @@ def test_a_bool_is_refused_where_a_number_is_expected(
     text = str(e.value)
     assert text.startswith(f"{arg} must be a number, not a bool, got "), text
     assert repr(flag) in text
+
+
+# The cases above are found by the code's own reading of the annotations
+# (_checks._is_number). These are written by hand, so that a number which
+# that reading misses is still tried: (the call, the argument, its function).
+X45 = np.full((10, 45), -68.0)
+BY_HAND = [
+    (lambda: Multi(v0=True), "v0", "Multi"),
+    (lambda: Multi(node=np.True_), "node", "Multi"),
+    (lambda: Multi(tol=False), "tol", "Multi"),
+    (lambda: Two(v0=np.False_), "v0", "Two"),
+    (lambda: Two(node=True), "node", "Two"),
+    (lambda: Two(tol=True), "tol", "Two"),
+    (
+        lambda: msoaxon.run(Two(), "step", True, 10.0, 100.0, 12.0),
+        "start",
+        "msoaxon.run",
+    ),
+    (
+        lambda: msoaxon.run(Two(), "step", 5.0, True, 100.0, 12.0),
+        "stop",
+        "msoaxon.run",
+    ),
+    (
+        lambda: msoaxon.run(Multi(), "step", 5.0, 10.0, True, 12.0),
+        "amp",
+        "msoaxon.run",
+    ),
+    (
+        lambda: msoaxon.run(Multi(), "step", 5.0, 10.0, 100.0, True),
+        "t_end",
+        "msoaxon.run",
+    ),
+    (
+        lambda: msoaxon.run(Multi(), *RUN, input_node=True),
+        "input_node",
+        "msoaxon.run",
+    ),
+    (lambda: msoaxon.run(Two(), *RUN, max_step=True), "max_step", "two_cpt"),
+    (
+        lambda: msoaxon.run(Multi(), *RUN, stop_on_spike=True),
+        "stop_on_spike",
+        "mso_axon",
+    ),
+    (
+        lambda: msoaxon.mso_axon(
+            "step", 5.0, 10.0, True, 3, "active-full", 12.0, -68.0, 1
+        ),
+        "I",
+        "mso_axon",
+    ),
+    (
+        lambda: msoaxon.two_cpt(
+            "step", 5.0, 10.0, 100.0, 3, "active-full", 12.0, True, 1
+        ),
+        "v0",
+        "two_cpt",
+    ),
+    (lambda: multi.membrane(True), "v0", "membrane"),
+    (
+        lambda: multi.membrane(-68.0, soma_klt_scale=True),
+        "soma_klt_scale",
+        "membrane",
+    ),
+    (lambda: multi.with_dendrites(n_seg=True), "n_seg", "with_dendrites"),
+    (lambda: Event(True), "t", "Event"),
+    (lambda: Event(5.0, g=np.True_), "g", "Event"),
+    (lambda: msoaxon.SynParams(gE=True), "gE", "SynParams"),
+    (lambda: synaptic.Inhibition(g=True), "g", "Inhibition"),
+    (lambda: synaptic.PairSource(start=True), "start", "PairSource"),
+    (lambda: synaptic.PairSource(tau=(True, 0.18)), "tau", "PairSource"),
+    (lambda: synaptic.PairSource(pre=((True, 1.0),)), "pre", "PairSource"),
+    (
+        lambda: synaptic.PairSource(pre=[[0.5, 1.0], [1.0, np.True_]]),
+        "pre",
+        "PairSource",
+    ),
+    (lambda: coincidence.Relative(True), "fraction", "Relative"),
+    (lambda: somatic.step_fires(Two(), True), "amp", "step_fires"),
+    (
+        lambda: measure.passive_response(Two(), amp=True),
+        "amp",
+        "passive_response",
+    ),
+    (
+        lambda: measure.passive_response(Two(), n_grid=True),
+        "n_grid",
+        "passive_response",
+    ),
+    (lambda: resonance.soma_impedance(Two(), True), "f", "soma_impedance"),
+    (
+        lambda: resonance.soma_impedance(Two(), 300.0, amp=True),
+        "amp",
+        "soma_impedance",
+    ),
+    (
+        lambda: coincidence.coincidence_window(Two(), True),
+        "margin",
+        "coincidence_window",
+    ),
+    (
+        lambda: coincidence.coincidence_window(
+            Two(), 0.1, epsg_tau=[0.1, True]
+        ),
+        "epsg_tau",
+        "coincidence_window",
+    ),
+    (
+        lambda: coincidence.coincident_threshold_curve(Two(), [0.0, True]),
+        "delays",
+        "coincident_threshold_curve",
+    ),
+    (
+        lambda: coincidence.coincident_threshold_curve(
+            Two(), np.array([True], dtype=object), workers=1
+        ),
+        "delays",
+        "coincident_threshold_curve",
+    ),
+    (
+        lambda: coincidence.coincident_threshold_curve(
+            Two(), np.array([0.0, 0.1, np.False_], dtype=object), workers=1
+        ),
+        "delays",
+        "coincident_threshold_curve",
+    ),
+    (
+        lambda: initiation.spike_sites(T, X45, reference=True),
+        "reference",
+        "spike_sites",
+    ),
+    (lambda: initiation.spike_sites(T, X45, rise=True), "rise", "spike_sites"),
+    (
+        lambda: measure.soma_voltage(T, X45, True, 0.0, 1.0, 0.1),
+        "v0",
+        "soma_voltage",
+    ),
+    (
+        lambda: measure.soma_voltage(T, X45, -68.0, True, 1.0, 0.1),
+        "t0",
+        "soma_voltage",
+    ),
+    (
+        lambda: measure.soma_voltage(T, X45, -68.0, 0.0, True, 0.1),
+        "t1",
+        "soma_voltage",
+    ),
+    (
+        lambda: measure.soma_voltage(T, X45, -68.0, 0.0, 1.0, True),
+        "dt",
+        "soma_voltage",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("call", "arg", "where"),
+    BY_HAND,
+    ids=[f"{where}-{arg}-{at}" for at, (_, arg, where) in enumerate(BY_HAND)],
+)
+def test_a_bool_is_refused_in_the_calls_written_by_hand(
+    call, arg, where, no_run
+):
+    with pytest.raises(TypeError) as e:
+        call()
+    text = str(e.value)
+    assert text.startswith(f"{arg} must be a number, not a bool, got "), text
+    assert text.endswith(f" ({arg} of {where}())"), text
+
+
+class Millivolts(float):
+    """A float of the caller's own kind."""
+
+
+class Site(enum.IntEnum):
+    NODE = 3
+
+
+def test_a_number_of_another_kind_is_still_a_number():
+    assert Multi(v0=Millivolts(-60.0)).v0 == -60.0
+    assert Two(v0=np.float64(-60.0)).v0 == -60.0
+    assert Two(v0=np.float32(-60.0)).v0 == -60.0
+    assert Multi(node=np.int64(3)).node == 3
+    assert Multi(node=Site.NODE).node == 3
+    assert Event(Millivolts(5.0), g=np.float64(2.0)).g == 2.0
+    assert synaptic.PairSource(pre=((0.5, 1.0), (1.0, np.float64(2.0)))).pre
+
+
+def test_a_0_d_array_of_a_number_is_a_number(no_run):
+    assert Multi(node=np.array(3)).node == 3
+    assert Two(v0=np.array(-60.0)).v0 == -60.0
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Two(), "step", 5.0, 10.0, np.array(100.0), 12.0)
+    with pytest.raises(RunReachedError):
+        somatic.step_fires(Two(), np.array(100.0))
+
+
+def test_numbers_in_an_array_of_objects_or_nested_are_taken(no_run):
+    with pytest.raises(RunReachedError):
+        coincidence.coincident_threshold_curve(
+            Two(), np.array([0.0, 0.1], dtype=object), workers=1
+        )
+    with pytest.raises(RunReachedError):
+        coincidence.coincident_threshold_curve(
+            Two(), [0.0, np.float64(0.1)], workers=1
+        )
+    source = synaptic.PairSource(pre=[[0.5, 1.0], [1.0, 2]])
+    assert len(source(0.1, 10.0)) == 4
+
+
+def test_none_is_still_taken_where_it_is_the_default(no_run):
+    assert Multi(morph=None).morph is None
+    assert synaptic.PairSource(node2=None, inh=None).node2 is None
+    assert initiation.spike_sites(T, X45, None, reference=None) == []
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Multi(), *RUN, max_step=None)
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Multi(), *RUN, input_node2=None)
+    for model in (msoaxon.mso_axon, msoaxon.two_cpt):
+        with pytest.raises(RunReachedError):
+            model(
+                "step", 5.0, 10.0, 100.0, 3, "active-full", 12.0, -68.0, 1,
+                tol=None,
+            )  # fmt: skip
+    with pytest.raises(RunReachedError):
+        coincidence.coincidence_window(Two(), 0.1, threshold0=None)
+
+
+def test_a_two_needs_a_number_for_max_step(no_run):
+    with pytest.raises(ValueError) as e:
+        msoaxon.run(Two(), "step", 0, 1, 100, 0.1, max_step=None)
+    assert str(e.value) == (
+        "max_step must be a number, got None: a Two has no default step "
+        "taken from t_end. Leave it out for 0.1 ms (max_step of two_cpt())"
+    )
+
+
+# --- which annotations are read ----------------------------------------------
+
+
+def test_the_annotation_forms_that_are_read():
+    def fn(  # noqa: PLR0913
+        a: "float",
+        b: "int | None" = None,
+        c: tuple[tuple[float, float], ...] = (),
+        d: "typing.Sequence[float]" = (),
+        e: typing.Optional[int] = None,  # noqa: UP045
+        f: np.ndarray | float | None = None,
+        *,
+        g: float = 0.0,
+        h: bool = False,
+        i: "bool | float" = 0.0,
+        j: typing.Any = None,
+        k=None,
+        m: np.ndarray | None = None,
+        n: tuple = (),
+        o: str = "",
+        _p: float = 0.0,
+    ):
+        return a
+
+    numbers = _checks.numeric_arguments(fn, "here")
+    assert numbers.where == "here"
+    assert numbers.names == ("a", "b", "c", "d", "e", "f")
+    assert numbers.numeric == {"a", "b", "c", "d", "e", "f", "g"}
+    with pytest.raises(TypeError, match=r"c must be .* \(c of here\(\)\)"):
+        _checks.refuse_bools(numbers, (1.0, None, ((0.0, True),)), {})
+    with pytest.raises(TypeError, match=r"g must be .* \(g of here\(\)\)"):
+        _checks.refuse_bools(numbers, (1.0,), {"g": np.True_})
+    # Any, no annotation, a bare array or tuple: not said to be numbers
+    _checks.refuse_bools(
+        numbers, (1.0,), {"h": True, "i": True, "j": True, "k": True}
+    )
+
+
+def test_an_annotation_that_cannot_be_resolved_reads_as_no_number():
+    def fn(a: "NoSuchName", b: float = 0.0):  # noqa: F821
+        return a
+
+    assert _checks.numeric_arguments(fn).numeric == {"b"}
+
+
+def test_every_public_annotation_is_one_of_the_forms_read():
+    unread = set()
+    for name, fn in public_callables():
+        hints = typing.get_type_hints(fn)  # every one resolves
+        for arg, p in inspect.signature(fn).parameters.items():
+            if p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL):
+                continue
+            assert arg in hints, f"{name}({arg}) has no annotation"
+            if hints[arg] in (typing.Any, tuple, list, np.ndarray):
+                unread.add(f"{name}-{arg}")
+    # these three say nothing of numbers, and each has a check of its own
+    assert unread >= {"Multi-membrane", "Two-params", "SynParams-epsg_tau"}
+    assert {id_ for id_ in unread if not id_.endswith(("-t", "-x"))} == {
+        "Multi-membrane",
+        "Two-params",
+        "SynParams-epsg_tau",
+    }
+
+
+@pytest.mark.parametrize(
+    ("call", "arg"),
+    [
+        # a cell keeps its keywords for the builder, which a run calls
+        (
+            lambda: msoaxon.run(Multi(membrane={"soma_klt_scale": True}), *RUN),
+            "soma_klt_scale",
+        ),
+        (lambda: msoaxon.run(Two(params={"r1": np.True_}), *RUN), "r1"),
+        (lambda: msoaxon.SynParams(epsg_tau=(True, 0.18)), "epsg_tau"),
+        (lambda: msoaxon.SynParams(epsg_tau=(0.1, np.False_)), "epsg_tau"),
+    ],
+    ids=["membrane", "params", "rise", "decay"],
+)
+def test_the_arguments_that_no_annotation_covers_have_their_own_check(
+    call, arg, no_run
+):
+    with pytest.raises(TypeError, match=f"{arg} must be a number, not a bool"):
+        call()
 
 
 def test_an_array_of_bools_is_refused():
@@ -471,7 +793,15 @@ def test_the_docstrings_say_the_result_holds_for_small_amplitudes(fn):
 
 @pytest.mark.parametrize("fn", [msoaxon.run, msoaxon.mso_axon, msoaxon.two_cpt])
 def test_the_docstring_says_what_a_run_costs(fn):
-    assert "grows as t_end / max_step" in " ".join(fn.__doc__.split())
+    assert "grows about as t_end / max_step" in " ".join(fn.__doc__.split())
+
+
+def test_the_usage_docs_say_what_a_run_costs():
+    docs = pathlib.Path(__file__).parents[1] / "docs"
+    port = " ".join((docs / "port.md").read_text(encoding="utf-8").split())
+    assert "grows about as `t_end / max_step`" in port
+    migration = (docs / "migration-2.0.md").read_text(encoding="utf-8")
+    assert "t_end / max_step" not in migration
 
 
 @CELLS
@@ -493,15 +823,121 @@ def test_a_state_of_a_smaller_morphology_is_refused():
         initiation.spike_sites(T, x, DENDRITES)
     assert str(e.value) == (
         f"x has 315 columns, which is no run on a morphology of {n} "
-        f"compartments: that has {7 * n} columns or more, or {n} for the "
-        "voltages alone. Pass the morph that the run used"
+        f"compartments: that has {7 * n}, {8 * n} or {9 * n} columns, or {n} "
+        "for the voltages alone. Pass the morph that the run used"
     )
 
 
-def test_soma_voltage_still_takes_a_bool_as_a_number():
+def test_a_run_with_an_m_gate_is_no_run_on_a_larger_morphology():
+    # 8 blocks of 45 are 360 columns: more than 7 * 47, and no run on 47
+    cell = Multi(membrane={"ais_m_density": 0.0001})
+    t, x = msoaxon.run(cell, "step", 5.0, 10.0, 8000.0, 12.0)
+    assert x.shape[1] == 8 * 45
+    one = multi.with_dendrites(n_seg=1)
+    assert one.n == 47
+    with pytest.raises(ValueError) as e:
+        initiation.spike_sites(t, x, one)
+    assert str(e.value) == (
+        "x has 360 columns, which is no run on a morphology of 47 "
+        "compartments: that has 329, 376 or 423 columns, or 47 for the "
+        "voltages alone. Pass the morph that the run used"
+    )
+    assert len(initiation.spike_sites(t, x)) == 1
+
+
+def test_a_run_with_dendrites_is_no_run_on_the_default_morphology():
+    t, x = msoaxon.run(Multi(morph=DENDRITES), "step", 5.0, 10.0, 8000.0, 12.0)
+    assert x.shape[1] == 7 * 55
+    with pytest.raises(ValueError, match="x has 385 columns, which is no run"):
+        initiation.spike_sites(t, x)
+    assert len(initiation.spike_sites(t, x, DENDRITES)) == 1
+
+
+@pytest.mark.parametrize("morph", [multi.LUMPED, DENDRITES], ids=["45", "55"])
+@pytest.mark.parametrize("blocks", [2, 6, 10, 20])
+def test_a_width_that_no_run_has_is_refused(morph, blocks):
+    x = np.full((10, blocks * morph.n), -68.0)
+    with pytest.raises(ValueError, match="which is no run on a morphology"):
+        initiation.spike_sites(T, x, morph)
+    with pytest.raises(ValueError, match="which is no run on a morphology"):
+        initiation.spike_sites(T, x[:, :-1], morph)
+
+
+def test_one_column_broadcast_to_any_width_is_read_as_given():
+    # tests/test_array_layouts.py has one of 2**55 columns
+    x = np.broadcast_to(np.full((10, 1), -68.0), (10, 1000))
+    assert initiation.spike_sites(T, x) == []
+    with pytest.raises(ValueError, match="x has 1000 columns"):
+        initiation.spike_sites(T, np.array(x))
+
+
+def test_two_morphologies_of_one_width_cannot_be_told_apart():
+    # 9 * 49 = 7 * 63: the docstring says that the caller has to know
+    text = " ".join(initiation._check_columns.__doc__.split())
+    assert "cannot be told apart" in text
+    public = " ".join(initiation.spike_sites.__doc__.split())
+    assert "The width is all that is checked" in public
+    assert "so give the morph that the run used" in public
+
+
+def test_soma_voltage_takes_false_for_t0_and_no_other_bool():
+    # tests/test_wrong_input_numbers.py gives t0=False: that one case stays
     t = np.array([0.0, 0.99])
     grid = measure.soma_voltage(t, np.zeros((2, 1)), 0.0, False, 1, 0.01)
     assert len(grid.t) == 100
+    for bad in (True, np.False_, np.True_):
+        with pytest.raises(TypeError, match=r"t0 must be a number, not a bool"):
+            measure.soma_voltage(t, np.zeros((2, 1)), 0.0, bad, 1, 0.01)
+
+
+# --- a message names the function and the argument ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("call", "text"),
+    [
+        (
+            lambda: Multi(node=True),
+            "node must be a number, not a bool, got True (node of Multi())",
+        ),
+        (
+            lambda: Multi(v0=51),
+            "v0 must be from -150 to 50 mV, got 51 (v0 of Multi())",
+        ),
+        (
+            lambda: Two(v0=-151.0),
+            "v0 must be from -150 to 50 mV, got -151.0 (v0 of Two())",
+        ),
+        (
+            lambda: Multi(v0=None),
+            "v0 must be a number, got None (v0 of Multi())",
+        ),
+        (
+            lambda: Two(v0=None),
+            "v0 must be a number, got None (v0 of Two())",
+        ),
+        (
+            lambda: msoaxon.mso_axon(
+                "step", 0, 1, 100, 3, "active-full", 0.1, 60.0, 1
+            ),
+            "v0 must be from -150 to 50 mV, got 60.0 (v0 of mso_axon())",
+        ),
+        (
+            lambda: measure.passive_response(Two(), amp=np.inf),
+            "I must be finite, got inf (amp of passive_response())",
+        ),
+    ],
+    ids=["node", "v0 high", "v0 low", "multi none", "two none", "model", "amp"],
+)
+def test_a_message_names_the_function_and_the_argument(call, text, no_run):
+    with pytest.raises((TypeError, ValueError)) as e:
+        call()
+    assert str(e.value) == text
+
+
+def test_the_two_docstring_says_that_the_range_is_no_promise():
+    text = " ".join(Two.__doc__.split())
+    assert "-150" in text and "KHT" in text
 
 
 def test_a_two_compartment_state_is_refused_as_before():
@@ -510,7 +946,7 @@ def test_a_two_compartment_state_is_refused_as_before():
 
 
 @pytest.mark.parametrize("morph", [multi.LUMPED, DENDRITES], ids=["45", "55"])
-@pytest.mark.parametrize("blocks", [1, 7, 8, 9, 20])
+@pytest.mark.parametrize("blocks", [1, 7, 8, 9])
 def test_the_voltages_or_a_whole_state_are_taken(morph, blocks):
     x = np.full((10, blocks * morph.n), -68.0)
     assert initiation.spike_sites(T, x, morph) == []
@@ -608,22 +1044,26 @@ def test_a_solver_failure_names_the_stimulus_and_its_amplitude(cell):
 
 def test_a_synaptic_inputs_failure_names_its_conductance():
     syn = msoaxon.SynParams(t_end=20.0, gE=3e9)
-    with (
-        pytest.raises(RuntimeError) as e,
-        _common.naming_input("Synaptic", 0.0, 20.0, None, syn),
-    ):
-        raise RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
-    assert str(e.value).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")
+    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
+    named = _common.input_error(error, "Synaptic", 0.0, 20.0, None, syn)
+    assert type(named) is RuntimeError
+    assert str(named).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")
 
 
-def test_any_other_error_of_a_run_is_left_alone():
+def test_any_other_error_of_a_run_is_left_alone(monkeypatch):
     syn = msoaxon.SynParams()
     for error in (RuntimeError("no memory"), ValueError("t must be finite")):
-        with (
-            pytest.raises(type(error)) as e,
-            _common.naming_input("step", 1.0, 20.0, None, syn),
-        ):
+        assert _common.input_error(error, "step", 1.0, 20.0, None, syn) is None
+
+        def fail(*args, error=error, **kw):
             raise error
+
+        monkeypatch.setattr(_solve, "integrate", fail)
+        with pytest.raises(type(error)) as e:
+            _common.integrate(
+                ("step", 1.0, None, syn), fail, None, 20.0, [],
+                rtol=1e-8, atol=1e-8, max_step=0.1,
+            )  # fmt: skip
         assert e.value is error
 
 

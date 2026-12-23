@@ -185,11 +185,11 @@ def checked(fn: F) -> F:
     (_checks.refuse_bools, #431). Which arguments are numbers is read here,
     once.
     """
-    numeric = _checks.numeric_arguments(fn)
+    numbers = _checks.numeric_arguments(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        _checks.refuse_bools(numeric, args, kwargs)
+        _checks.refuse_bools(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
         except TypeError as error:

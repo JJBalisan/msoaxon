@@ -55,12 +55,12 @@ def soma_voltage(
             np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
-    # True and False stay 1 and 0 here, unlike elsewhere (#431): a stored
+    # One bool is still a number, unlike everywhere else (#431): a stored
     # test gives t0=False (tests/test_wrong_input_numbers.py)
-    v0, t0, t1, dt = (
-        int(v) if isinstance(v, bool | np.bool_) else v
-        for v in (v0, t0, t1, dt)
-    )
+    if t0 is False:
+        t0 = 0
+    for name, value in (("v0", v0), ("t0", t0), ("t1", t1), ("dt", dt)):
+        _checks.refuse_bool(name, value, "soma_voltage")
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
     _bisect.check_positive("dt", dt)
     if t1 < t0:
@@ -171,6 +171,11 @@ def passive_response(
     _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
+    if isinstance(amp, float) and not math.isfinite(amp):
+        # the model's words, which call it I, and then whose it is
+        raise ValueError(
+            f"I must be finite, got {amp!r} (amp of passive_response())"
+        )
     n_grid = _checks.count("n_grid", n_grid, MIN_GRID)
     start = 5
 

@@ -107,12 +107,36 @@ FACTOR = 10.0
 V0_RANGE = (-150.0, 50.0)
 
 
-def check_v0(v0: float) -> None:
-    """Raises ValueError unless v0 is finite and within V0_RANGE."""
-    _checks.check_finite(v0=v0)
+def check_v0(v0: float, where: str = "") -> None:
+    """Raises ValueError unless v0 is finite and within V0_RANGE.
+
+    The range is of what is taken, not of what runs: a Two at -150 mV
+    still fails get_params' check of its KHT gate.
+
+    Args:
+        v0: The potential [mV].
+        where: The function or cell it is an argument of, for the message.
+
+    Raises:
+        ValueError: If v0 is no number (None too), not finite or outside
+            the range.
+        TypeError: If it is True or False.
+    """
     low, high = V0_RANGE
+    if type(v0) is float and low <= v0 <= high:  # nearly every call
+        return
+    of = f" (v0 of {where}())" if where else ""
+    try:
+        _checks.check_number(v0=v0)
+        _checks.check_finite(v0=v0)
+    except (ValueError, TypeError) as error:
+        if not of or str(error).endswith(of):
+            raise
+        raise type(error)(f"{error}{of}") from None
     if not low <= v0 <= high:
-        raise ValueError(f"v0 must be from {low:g} to {high:g} mV, got {v0!r}")
+        raise ValueError(
+            f"v0 must be from {low:g} to {high:g} mV, got {v0!r}{of}"
+        )
 
 
 def check_args(
@@ -209,8 +233,11 @@ def check_stimulus(
     v0: float,
     stop_on_spike: float | None,
     syn: synaptic.SynParams,
+    where: str = "",
 ) -> None:
     """Rejects values no run could use, if the stimulus uses them.
+
+    `where` is the model's function, for the message about v0.
 
     A nan time dropped the stimulus and returned a resting run; the
     others failed in the solver, with a different error in each mode
@@ -230,7 +257,7 @@ def check_stimulus(
             synaptic.check_epsg_tau.
         TypeError: For True or False as one of these numbers.
     """
-    check_v0(v0)
+    check_v0(v0, where)
     if stop_on_spike is not None:
         _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
         if stop_on_spike < 0:
@@ -268,6 +295,14 @@ def check_span(start: float, stop: float) -> None:
         )
 
 
+def _one_number(**value: Any) -> None:
+    """Raises ValueError unless the one value given is a single number."""
+    ((name, held),) = value.items()
+    if np.ndim(held) != 0:  # an empty array has no truth value
+        raise ValueError(f"{name} must be one number, got {held!r}")
+    _checks.check_number(**value)
+
+
 def check_times(
     t_end: float, max_step: float | None, tol: float | None
 ) -> None:
@@ -288,15 +323,19 @@ def check_times(
     Raises:
         ValueError: If t_end, or max_step or tol when given, is not > 0
             (nan included) or not one number, or if t_end or tol is
-            infinite.
+            infinite. None is a value only for max_step and tol.
         TypeError: For True or False as one of them.
     """
-    for name, value in (("t_end", t_end), ("max_step", max_step), ("tol", tol)):
-        if value is None and name != "t_end":
-            continue
-        if np.ndim(value) != 0:  # an empty one has no truth value
-            raise ValueError(f"{name} must be one number, got {value!r}")
-        _checks.check_number(**{name: value})
+    if (
+        type(t_end) is not float
+        or (max_step is not None and type(max_step) is not float)
+        or (tol is not None and type(tol) is not float)
+    ):  # floats, as in nearly every call, are numbers
+        _one_number(t_end=t_end)
+        if max_step is not None:
+            _one_number(max_step=max_step)
+        if tol is not None:
+            _one_number(tol=tol)
     if not t_end > 0:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
     if not math.isfinite(t_end):
@@ -310,21 +349,23 @@ def check_times(
             raise ValueError(f"tol must be finite, got {tol!r}")
 
 
-@contextlib.contextmanager
-def naming_input(
+def input_error(
+    error: Exception,
     stim_type: str,
     I: float,
     t_end: float,
     max_step: float | None,
     syn: synaptic.SynParams,
-) -> Iterator[None]:
-    """Adds the run's input to an error of the solver (#431).
+) -> Exception | None:
+    """Returns an error of the solver with the run's input in it (#431).
 
     The solver's own text names a time only: "Step size is too small at
     time = 5" for a step of 1e30 pA. And a run too short to step in said
-    that max_step was too short, which the caller never gave.
+    that max_step was too short, which the caller never gave. The models
+    call this from an except clause, so a run that works pays nothing.
 
     Args:
+        error: What the run raised.
         stim_type: The stimulus name.
         I: Its amplitude; the synaptic inputs have syn.gE in its place.
         t_end: End of the run [ms].
@@ -332,39 +373,70 @@ def naming_input(
             took it from t_end.
         syn: The run's SynParams.
 
-    Raises:
-        RuntimeError: The solver's failure, with the stimulus and its
-            amplitude after it.
-        ValueError: For a run the solver cannot step in, naming t_end, or
-            max_step with its value if the caller gave it.
+    Returns:
+        A RuntimeError for the solver's failure, with the stimulus and its
+        amplitude after it; a ValueError for a run the solver cannot step
+        in, naming t_end, or max_step with its value if the caller gave it;
+        None for any other error, which stays as it is.
     """
-    try:
-        yield
-    except RuntimeError as error:
-        if not str(error).startswith("integration failed"):
-            raise
+    text = str(error)
+    if isinstance(error, RuntimeError) and text.startswith(
+        "integration failed"
+    ):
         size = (
             f"syn.gE={syn.gE!r}"
             if stim_type in ("Synaptic", "SynapticPair")
             else f"amplitude {I!r}"
         )
-        raise RuntimeError(
-            f"{error} (stimulus {stim_type!r}, {size})"
-        ) from error
-    except ValueError as error:
-        short = "max_step is too short to step at "
-        if not str(error).startswith(short):
-            raise
-        at = str(error).removeprefix(short)
+        return RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+    short = "max_step is too short to step at "
+    if isinstance(error, ValueError) and text.startswith(short):
+        at = text.removeprefix(short)
         if max_step is None:
-            raise ValueError(
+            return ValueError(
                 f"t_end={t_end!r} ms is too short for a run: the solver "
                 f"cannot step at {at} ms. Give a longer t_end"
-            ) from error
-        raise ValueError(
+            )
+        return ValueError(
             f"max_step={max_step!r} ms is too short: the solver cannot "
             f"step at {at} ms. Give a longer max_step"
-        ) from error
+        )
+    return None
+
+
+def integrate(
+    given: tuple[str, float, float | None, synaptic.SynParams],
+    rhs: Any,
+    y0: np.ndarray,
+    t_end: float,
+    *args: Any,
+    **kw: Any,
+) -> Any:
+    """_solve.integrate for a model, its errors naming the input (#431).
+
+    Args:
+        given: The run's (stim_type, I, max_step as the caller gave it,
+            syn), for input_error.
+        rhs: See _solve.integrate, as y0, t_end and the rest.
+        y0: The initial state.
+        t_end: End of the run [ms].
+        *args: Passed on.
+        **kw: Passed on.
+
+    Raises:
+        RuntimeError: The solver's failure, with the stimulus and its
+            amplitude.
+        ValueError: For a run too short to step in, naming t_end or
+            max_step.
+    """
+    try:
+        return _solve.integrate(rhs, y0, t_end, *args, **kw)
+    except (RuntimeError, ValueError) as error:
+        stim_type, amp, max_step, syn = given
+        named = input_error(error, stim_type, amp, t_end, max_step, syn)
+        if named is None:
+            raise
+        raise named from error
 
 
 # set in a pool task (_parallel._Deferred): its Noted

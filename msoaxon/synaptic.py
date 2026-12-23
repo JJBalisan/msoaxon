@@ -70,7 +70,22 @@ class Event:
             ValueError: If node is not a whole number.
             TypeError: For True or False as one of its numbers (#431).
         """
-        _checks.refuse_bool_fields(self)
+        tau = self.tau
+        if not (
+            type(self.t) is float
+            and type(self.g) is float
+            and type(self.e_rev) is float
+            and (
+                tau is EPSG_TAU
+                or (
+                    type(tau) is tuple
+                    and len(tau) == 2
+                    and type(tau[0]) is float
+                    and type(tau[-1]) is float
+                )
+            )
+        ):  # floats hold no bool: many events are made in a search
+            _checks.refuse_bool_fields(self)
         if type(self.node) is not int:
             object.__setattr__(self, "node", _checks.whole("node", self.node))
 
@@ -668,7 +683,16 @@ class SynParams:
         Raises:
             TypeError: For True or False as one of its numbers (#431).
         """
-        _checks.refuse_bool_fields(self)
+        if not (
+            type(self.t_end) is float
+            and type(self.freq) is float
+            and type(self.gE) is float
+            and type(self.VsynE) is float
+            and type(self.random_in) is int
+            and type(self.diff) is float
+            and type(self.f) is float
+        ):  # floats hold no bool
+            _checks.refuse_bool_fields(self)
         check_epsg_tau(self.epsg_tau)
 
 
