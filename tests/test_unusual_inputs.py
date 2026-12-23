@@ -260,6 +260,12 @@ OWN = {
 EXTRA = {
     "fibre_window": {"workers": 1},
     "itd_tuning": {"workers": 1},
+    # in this process, where no_run ends the call at its first run: with
+    # a pool each case ran its searches (over 30 s on a slow machine,
+    # which failed the suite's time limit on Ubuntu with Python 3.13)
+    "epsg_resonance_scan": {"workers": 1},
+    "spike_resonance_scan": {"workers": 1},
+    "subthreshold_resonance_scan": {"workers": 1},
     # one number for each internode and for each node, as with_axon takes
     "with_axon": {"internode_scale": (1.0,) * 21, "node_scale": (1.0,) * 21},
 }

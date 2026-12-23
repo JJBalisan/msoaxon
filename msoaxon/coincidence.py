@@ -312,7 +312,10 @@ def _source(
         raise ValueError("give events or dt_inh / inh, not both")
     # read once, into an Inhibition itself: what is checked below is
     # what the source is made of (synaptic._own_events)
-    inh = synaptic._own_inhibition(inh or synaptic.Inhibition())
+    # (None alone is the default: an object that is false is read)
+    inh = synaptic._own_inhibition(
+        synaptic.Inhibition() if inh is None else inh
+    )
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)

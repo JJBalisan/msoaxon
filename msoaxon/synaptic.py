@@ -460,8 +460,11 @@ def _own_inhibition(inh: Any) -> Inhibition:
     return Inhibition(dt, g, tau, e_rev, node)
 
 
-def _own_syn(syn: Any) -> "SynParams":
+def _own_syn(syn: Any, check: bool = True) -> "SynParams":
     """_own_events for a run's syn: a SynParams of the class itself.
+
+    A model's wrapper calls it (_read_syn, _checks.no_mode), so the
+    wrapper's check and the run read the same copy: one reading for a run.
 
     A SynParams itself is returned as it is (the run checks it). Of an
     object of a class derived from it, or one that is only like it (a
@@ -495,8 +498,19 @@ def _own_syn(syn: Any) -> "SynParams":
             "syn",
             "",
         )
-    own.only_plain()
+    if check:  # not for a model's wrapper, which checks what it gets back
+        own.only_plain()
     return own
+
+
+def _read_syn(syn: Any) -> Any:
+    """Returns a run's syn as its one reading: None, or a SynParams itself."""
+    if syn is None or type(syn) is SynParams:
+        return syn
+    return _own_syn(syn, check=False)
+
+
+_checks.READ_SYN.append(_read_syn)
 
 
 def fibre_events(
@@ -1068,9 +1082,15 @@ class SynParams:
             # looked at for every run, also one that does not read it
             try:
                 _checks.only_plain("epsg_tau", self.epsg_tau, "SynParams")
+            except _checks.TooDeepError:
+                pass  # no pair of numbers: an EPSG's own check refuses it
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
+
+
+# a run uses only the fields of its stimulus (_checks._fields_of)
+_checks.PARTLY_USED.add(id(SynParams))
 
 
 def check_epsg_tau(

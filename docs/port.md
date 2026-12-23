@@ -211,7 +211,10 @@ msoaxon takes:
 - a number: a Python `int` or `float`, or a NumPy integer or floating scalar
   (`np.float64`, `np.float32`, `np.int64`);
 - a NumPy array (`numpy.ndarray` itself) of a whole or real dtype, 0-d too;
-- a list or a tuple of these, nested to any depth.
+- a list or a tuple of these, nested up to 64 deep. No NumPy array has more
+  dimensions; a deeper one, or one that contains itself, is a `ValueError`
+  where the value is used. (In a field of a `SynParams` that the chosen
+  stimulus does not use it decides nothing, like any other value there.)
 
 Everything else is refused with a `TypeError` that names the argument and the
 function and says what to write instead, before anything runs:
@@ -283,7 +286,8 @@ function reads a field of yours once, checks what it read, and computes with
 that value, never with a second reading. Where an object is read in many
 places (the events of a run, a run's `syn`, the `Inhibition` of a `PairSource`,
 a cell), msoaxon first reads it once, field by field, into an object of its own
-class and uses that. So a number changed after the object was made, a field
+class and uses that. For a `syn` that is one reading for each run of the model:
+a search that makes many runs reads it once for each. So a number changed after the object was made, a field
 that a class of your own adds to `Event`, a property that gives another value
 each time, and a `Relative` that your event source changes during a search are
 refused as an argument would be (`events[0].g must be a number, ...`), or the
@@ -338,8 +342,9 @@ by hand, with `dataclasses.replace` or the class itself, is taken as it is:
 
 msoaxon 1.x did not check these fields either, and 2.0 before #431 behaves the
 same: nothing here is new, and nothing here is fixed. Until it is (planned for 2.1, with these classes in
-`tests/test_field_reads.py`), give `float(...)` values and plain float64 arrays
-when you make one by hand.
+`tests/test_field_reads.py`), give `float(...)` values and plain arrays when
+you make one by hand: float64 arrays, and arrays of integers for `parent`,
+`child`, `lateral` and `medial`, which number compartments.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the

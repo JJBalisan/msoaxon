@@ -79,6 +79,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     this one wrapper, and their warnings count its frame.
     """
     found = numeric_arguments(fn)
+    at_syn = found.names.index("syn") if "syn" in found.names else None
     # what a caller's **kw can hand on: not the model's leading arguments
     FORWARDED.update(
         name
@@ -89,6 +90,15 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
         refuse_mode(kw)
+        if at_syn is not None:
+            # the run's one reading of a syn that is no SynParams itself:
+            # the check below and the run then read msoaxon's own copy
+            if "syn" in kw:
+                kw["syn"] = READ_SYN[0](kw["syn"])
+            elif at_syn < len(args):
+                own = READ_SYN[0](args[at_syn])
+                if own is not args[at_syn]:
+                    args = (*args[:at_syn], own, *args[at_syn + 1 :])
         plain_arguments(found, args, kw)
         try:
             return fn(*args, **kw)
@@ -197,6 +207,12 @@ def own(cls: type) -> type:
     return cls
 
 
+# synaptic puts its reader of a run's syn here (no_mode): it imports this
+# module, not the other way round
+READ_SYN: list[Callable[[Any], Any]] = []
+# the ids of the input classes of which a run uses only some fields (a
+# SynParams): see _fields_of
+PARTLY_USED: set[int] = set()
 # for only_plain_arguments, where a call has no keywords to look at
 NO_KEYWORDS: dict[str, Any] = {}
 # NumPy's arrays have no more dimensions than this, so nothing that is
@@ -238,7 +254,8 @@ def only_plain(
     - a number: a Python int or float, a NumPy integer or floating scalar;
     - a NumPy array (numpy.ndarray itself) of a whole or real dtype, of any
       shape, a 0-d one too;
-    - a list or a tuple of these, nested to any depth;
+    - a list or a tuple of these, nested up to 64 deep (_DEEPEST: no NumPy
+      array has more dimensions);
     - None as the whole value, which the checks after this one take or
       refuse by name (inside a list or a tuple it is refused here);
     - what msoaxon itself hands out: its named tuples (constants.TwoGateH,
@@ -669,13 +686,17 @@ def _inside(
     """
     if len(path) >= _DEEPEST or any(value is seen for seen in path):
         raise fault(
-            ValueError,
+            TooDeepError,
             f"{name} must not contain itself, nor be nested more than "
             f"{_DEEPEST} deep",
             name,
             where,
         )
     return (*path, value)
+
+
+class TooDeepError(ValueError):
+    """A list or a tuple that contains itself or is nested too deep."""
 
 
 def _of(name: str, where: str) -> str:
@@ -1256,24 +1277,23 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
 
 
 def _fields_of(obj: Any, cls: type, name: str, where: str) -> None:
-    """plain_fields for the fields that one class declares."""
+    """plain_fields for the fields that one class declares.
+
+    A field of a class in PARTLY_USED that is nested too deep or contains
+    itself passes: it is no number, so the stimulus that uses the field
+    refuses it by its own check, and one that does not use it must not
+    fail for it (as on `main`).
+    """
     known = _NUMERIC_FIELDS.get(id(cls))
     numeric, others = known[1] if known else _fields(cls)
     for field, also, whole, single in numeric:
         value = getattr(obj, field)
         if id(type(value)) in _PLAIN_IDS or is_a(value, *also):
             continue
-        if where:
-            only_plain(
-                f"{name}.{field}", value, where, whole=whole, single=single
-            )
-        else:
-            try:
-                only_plain(
-                    field, value, cls.__name__, whole=whole, single=single
-                )
-            except (TypeError, ValueError) as error:
-                settle(error)
+        try:
+            _plain_field(cls, name, where, field, value, whole, single)
+        except TooDeepError:
+            if id(cls) not in PARTLY_USED:
                 raise
     for field, expected in others:
         value = getattr(obj, field)
@@ -1292,6 +1312,26 @@ def _fields_of(obj: Any, cls: type, name: str, where: str) -> None:
                 )
         else:
             _held_as(inner, value, where or cls.__name__, expected)
+
+
+def _plain_field(
+    cls: type,
+    name: str,
+    where: str,
+    field: str,
+    value: Any,
+    whole: bool,
+    single: bool,
+) -> None:
+    """only_plain for one number field, named as _fields_of's caller reads."""
+    if where:
+        only_plain(f"{name}.{field}", value, where, whole=whole, single=single)
+        return
+    try:
+        only_plain(field, value, cls.__name__, whole=whole, single=single)
+    except (TypeError, ValueError) as error:
+        settle(error)
+        raise
 
 
 _MISSING = object()

@@ -44,9 +44,10 @@ def event_source(field, kind, cell="Multi"):
     protocol (#468). A Two refuses a list of no events, on `main` too.
     """
     make = KINDS[kind]
-    values = {"t": 4, "node": 1, "g": 2, "tau": (1, 2), "e_rev": 0}
-    values[field] = _made(make, values[field])
-    values = {k: v if k == "node" else _floats(v) for k, v in values.items()}
+    whole = {"t": 4, "node": 1, "g": 2, "tau": (1, 2), "e_rev": 0}
+    # the other fields as floats first: the one field keeps its kind
+    values = {k: v if k == "node" else _floats(v) for k, v in whole.items()}
+    values[field] = _made(make, whole[field])
 
     def source(delay, amp):
         if not amp and cell == "Multi":
@@ -66,12 +67,12 @@ def pair_source(field, kind, cell="Multi"):
     inh = {"dt": 1, "g": 2, "tau": (1, 2), "e_rev": -80, "node": 1}
     own = {"start": 6, "node": 1, "tau": (1, 2), "pre": ((-1, 2),)}
     name = field.partition(".")[2]
-    if field.startswith("inh."):
-        inh[name] = _made(make, inh[name])
-    else:
-        own[name] = _made(make, own[name])
+    whole = inh if field.startswith("inh.") else own
+    value = _made(make, whole[name])
+    # the other fields as floats first: the one field keeps its kind
     inh = {k: v if k == "node" else _floats(v) for k, v in inh.items()}
     own = {k: v if k == "node" else _floats(v) for k, v in own.items()}
+    (inh if field.startswith("inh.") else own)[name] = value
     return PairSource(inh=Inhibition(**inh), **own)
 
 

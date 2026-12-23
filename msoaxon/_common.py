@@ -288,7 +288,7 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     values: fields of msoaxon's own classes, which no property of a class
     of the caller's stands before.
     """
-    if not syn:  # None
+    if syn is None:  # None alone: "", {}, 0 and False are no syn
         return synaptic.SynParams(t_end=t_end)
     syn = synaptic._own_syn(syn)
     if stim_type == "Events":

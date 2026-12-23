@@ -190,8 +190,10 @@ def test_the_epsg_tau_of_any_syn_is_checked_by_every_run(
     stim, cell, value, unused
 ):
     # the stimulus is built with epsg_tau whatever the stimulus is
+    # (named as the argument since the eighth review: the model's wrapper
+    # checks the copy that it read, as it checks a SynParams itself)
     syn = types.SimpleNamespace(epsg_tau=(VALUES[value](), 0.18))
-    with pytest.raises(TypeError, match="^epsg_tau must be"):
+    with pytest.raises(TypeError, match=r"^syn\.epsg_tau must be"):
         msoaxon.run(cell(), stim, 0.0, 0.1, 1.0, 0.1, syn=syn)
 
 
