@@ -38,6 +38,11 @@ The whole procedure:
 Without steps 1 and 2 the Python faults can still run (P..): `run` stops
 with a message at a Rust fault whose switch is not in the copy.
 
+With --first a run stops at the first test that fails, so a caught fault
+costs seconds; without it the output lists every test that noticed. With
+--tests only some test files run: a quick sample, in which "survived"
+says nothing about the whole suite.
+
 `run` writes one line per fault to results.tsv in --log, and each fault's
 whole output beside it. The control (C00, no fault) runs first when no ID
 is given, and the run stops if it fails. Exit status 0: every fault was
