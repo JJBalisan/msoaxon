@@ -369,7 +369,11 @@ call that names only `epsg_tau` still has the source's sites (with
 5.706 nS; 2.0 gave 5.784). Only `coincident_threshold` and its curve take
 sites with `events=`: `coincidence_window` and `spike_probability` refuse an
 `input_node` other than 1 and an `input_node2` there, as before. Only a
-`PairSource` brings its IPSG and pre-pulses into the reference. With the
+`PairSource` brings its IPSG and pre-pulses into the reference. Events of no
+conductance leave the reference unchanged, but the simulated trials keep their
+onsets and their random draws, so a probability with noise can differ (`Two()`,
+an axonal `PairSource` at 6.3 nS, 20 trials, seed 1, default noise: 0.45
+without and 0.50 with a coincident IPSG of 0 nS, as in 2.0). With the
 default time constants and sites and no inhibition or pre-pulse the reference
 is the plain pair's, and every result is what it was.
 

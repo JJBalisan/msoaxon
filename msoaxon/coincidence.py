@@ -1755,7 +1755,11 @@ def _probability_events(
 
     `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
     criterion's reference follows the source, not the trials' jittered
-    events.
+    events. An event of no conductance leaves that reference unchanged,
+    but the trials keep it: its onset is one more for the solver and its
+    jitter one more random draw, so a probability with noise can differ
+    (Two(), an axonal PairSource at 6.3 nS, 20 trials, seed 1: 0.45
+    without and 0.50 with a coincident IPSG of 0 nS, as in 2.0).
     """
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
