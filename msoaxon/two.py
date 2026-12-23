@@ -1458,7 +1458,7 @@ def two_cpt(
     ih_axon_curve: tuple[float, float] | None = None,
     tol: float | None = None,
     _decide: bool | str = False,
-    _own: _bisect.Own | None = None,
+    _own: Any = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
 
