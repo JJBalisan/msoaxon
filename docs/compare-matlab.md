@@ -52,9 +52,11 @@ its artifact `compare-matlab`, which GitHub keeps for 90 days.
   which is the same for every run of one cell, and does not integrate it
   again; MATLAB integrates it every time. That helps the trials of a
   search with an EPSG pair, and the timed repeats of a single run after
-  the first of them (a round's time is the median of its repeats; the
-  warm-up run is of the cell at node 3, so input 3, at node 5, starts with
-  nothing kept). It does not hold everywhere: the two-compartment model
+  the first of them (a round's time is the median of its repeats). The
+  warm-up run is of the cell at node 3. The 45-compartment model keeps one
+  stretch for every node, so its input 3, at node 5, finds it kept; the
+  two-compartment model keeps one for each node, so its input 3 starts
+  with nothing kept. It does not hold everywhere: the two-compartment model
   keeps nothing for a step or a `Synaptic` input, so its two step inputs
   and its rheobase search gain nothing from it. A first run in a new
   process has nothing kept (and pays other first-call costs): for input 1
