@@ -51,7 +51,14 @@ travelled to its site from further up the axon. It can miss a window that is
 too short, so a quiet run is not proven right, and a silent miss need not be
 small: with weak input (`freq=200`, `g_e=5e6`) on internodes of 150 µm, 3 of 14 named starts change between `lead=0.6` and `lead=1.5` without a warning,
 and neither read is known to be right (a wider window can take an EPSP's peak
-in the AIS for the start). `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
+in the AIS for the start). With an AIS of 10 µm or less the warning also stops
+a few thousandths of a ms of `lead` before the result is right
+(`ais_length=5`, `freq=200`, `g_e=1.04e8`: 7 of 8 in the AIS at `lead=0.427`
+in silence, 8 of 8 at 0.428). Weak input does the same on a slow axon: at the
+default `g_e` and 300 to 450 Hz, internodes of 135 to 280 µm can have 1 or 2
+starts wrong in silence when `lead` is up to 0.2 ms too short. And at 450 Hz
+with `g_e=1.04e8`, internodes of 135 and 165 µm have 1 spike of 15 named at a
+node at every `lead`, where a nearer reference names the AIS. `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
 ### Sweeps of the axon geometry (#81)
 

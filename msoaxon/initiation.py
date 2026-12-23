@@ -116,7 +116,10 @@ EDGE = 0.05
 # from that neighbour to the next one down the axon. The delay into a
 # compartment is 0.6 to 1.9 times the delay out of it across internodes of
 # 60 to 400 um and AIS lengths of 20 to 40 um; an EPSP's peak in the AIS
-# leads a node's start by 20 times that delay or more.
+# leads a node's start by 20 times that delay or more. A shorter AIS is
+# outside this: with ais_length=5 the ratio reaches 6.9, and the warning
+# stops a little before the lead at which the result is right (0.427
+# against 0.428 ms; with ais_length=10, 0.414 against 0.417 ms).
 HOPS = 3.0
 # two reads of one rise agree to this [ms]
 _SAME = 1e-6
@@ -189,11 +192,15 @@ def _lead(lead: float) -> float:
     _checks.check_finite_or_inf(lead=lead)
     _checks.check_not_negative(lead=lead)
     try:
-        return float(lead)
+        out = float(lead)
+        fits = not math.isinf(out) or bool(lead == out)  # Decimal("1e999")
     except (OverflowError, TypeError, ValueError):
+        fits = False
+    if not fits:
         raise ValueError(
             f"lead must be a number that fits a float, got {lead!r}"
-        ) from None
+        )
+    return out
 
 
 def spike_sites(
@@ -346,7 +353,9 @@ def _window_starts(
         Per spike (the number of its rise at the last node, counted along
         the run; the start of its window [ms]; whether `lead` sets that
         start, and not REACH or the previous spike). A spike without a
-        time at the last node gets a start of nan.
+        time at the last node (the run ends inside it) is found by its
+        site's time, and its window is counted from the last node's rise
+        through RISE.
     """
     ref = _sites(morph, SITE_LABELS)[-1]
     t, v = np.asarray(t, np.float64), np.asarray(x, np.float64)[:, ref]
@@ -357,10 +366,17 @@ def _window_starts(
     out = []
     for s in spikes:
         rise = s.times[ref]
-        if np.isnan(rise) or len(at) == 0:
+        if len(at) == 0:
             out.append((-1, math.nan, False))
             continue
+        if np.isnan(rise):
+            # the run ends before the last node's slope has its peak: the
+            # spike is the one whose window holds its site, and the last
+            # node's rise through RISE stands for its steepest rise
+            rise = s.time
         k = int(np.clip(np.searchsorted(edges, rise) - 1, 0, len(at) - 1))
+        if np.isnan(s.times[ref]):
+            rise = at[k]
         widest = max(edges[k], at[k] - REACH)
         out.append((k, max(widest, rise - lead), rise - lead > widest))
     return out
@@ -400,10 +416,13 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
       first: the delay from the site to the next compartment down the
       axon). Such a rise is the same spike on its way.
 
-    The given window's start is not asked, only what was read in it. So
-    no lead lies between the one that names a site too late and the one
-    that warns of it: the compartment up the axon is either read, and
-    then named, or not read, and then found here.
+    The given window's start is not asked, only what was read in it:
+    the compartment up the axon is either read, and then named, or not
+    read, and then found here. So, where the delays are within HOPS of
+    each other, no lead lies between the one that names a site too late
+    and the one that warns of it. That holds for the axons HOPS was
+    measured on (see HOPS), not for an AIS of 10 um or less, and not
+    where an EPSP's peak is taken for a rise.
 
     Args:
         s: The spike as read with the given lead.
@@ -502,14 +521,12 @@ def _doubts(
         w, start = widest[k]
         here = group(s.compartment)
         came = _travelled_from(s, w, morph)
-        if not tight and came == s.compartment:
-            continue
         moved = group(came) != here or (tight and group(w.compartment) != here)
-        if _at_start(w, start, morph, HOPS):
-            if group(w.compartment) != "AIS" or (moved and start == first):
-                cut += 1
-            elif moved:
-                short += 1
+        # the widest window's own site is asked first, for every spike
+        # that is looked at: a node at its very start is cut, moved or not
+        edge = _at_start(w, start, morph, HOPS)
+        if edge and (group(w.compartment) != "AIS" or moved and start == first):
+            cut += 1
         elif moved:
             short += 1
     return short, cut

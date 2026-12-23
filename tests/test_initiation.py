@@ -794,6 +794,86 @@ def test_no_lead_lies_between_a_wrong_site_and_its_warning(
     assert kinds(caught) == ([SHORT] if ais < 8 else [])
 
 
+@pytest.mark.parametrize(
+    ("internode", "kw", "reads"),
+    [
+        # the 1.5 ms reach: the node is 0.0746 ms into the widest window,
+        # the next hop takes 0.0739 ms
+        (
+            360,
+            {"freq": 300.0, "t_end": 10.0},
+            {1.5: (0, 1), 1.51: (0, 1), 2.0: (0, 1), math.inf: (0, 1)},
+        ),
+        # the midpoint to the previous spike: 0.0695 ms against 0.0653 ms
+        (
+            277.5,
+            {"freq": 350.0, "random_in": 7, "t_end": 9.15},
+            {0.6: (0, 2), 1.5: (1, 2), 2.0: (1, 2), math.inf: (1, 2)},
+        ),
+    ],
+    ids=["360 um", "277.5 um"],
+)
+def test_a_node_near_the_widest_windows_start_is_cut_at_every_lead(
+    internode, kw, reads
+):
+    """The fourth review's cases: quiet from lead 1.51 on, and wrong.
+
+    A node site that had not moved, and was more than one hop's delay
+    into its window, was let go before the widest window was asked.
+    Nearer references find every one of these spikes in the AIS.
+    """
+    morph = multi.with_axon(internode_length=internode)
+    for lead, (ais, n) in reads.items():
+        f, caught = fractions(morph, g_e=1.04e8, lead=lead, **kw)
+        assert (round(f.ais * f.n_spikes), f.n_spikes) == (ais, n)
+        assert CUT in kinds(caught), lead
+        assert (SHORT in kinds(caught)) == (lead == 0.6)
+
+
+def test_a_run_that_ends_inside_its_last_spike_still_warns():
+    """The fourth review's case: the last node has no steepest rise yet.
+
+    It rises through +60 mV at 6.2409 ms and the run ends at 6.245 ms.
+    The spike was left out of the check, and reported in "other".
+    """
+    morph = multi.with_axon(internode_length=200)
+    kw = {"freq": 200.0, "g_e": 1.04e8}
+    for t_end in (6.245, 6.25):
+        f, caught = fractions(morph, t_end=t_end, **kw)
+        assert (f.n_spikes, f.other) == (1, 1.0)
+        assert kinds(caught) == [SHORT]
+        f, caught = fractions(morph, t_end=t_end, lead=0.8, **kw)
+        assert (f.n_spikes, f.ais, caught) == (1, 1.0, [])
+
+
+def test_a_spike_without_a_rise_at_the_last_node_has_its_window():
+    # two spikes of a slow axon; the second as a run would give it that
+    # ends before the last node's slope has its peak
+    t, x = slow_pair(gap=4.0)
+    spikes = initiation.spike_sites(t, x, lead=0.59)
+    last = NODES[-1] - 1
+    times = spikes[1].times.copy()
+    times[last] = np.nan
+    cut_short = [
+        spikes[0],
+        initiation.Spike(spikes[1].compartment, spikes[1].time, times),
+    ]
+    whole = initiation._window_starts(t, x, multi.LUMPED, spikes, 0.59)
+    part = initiation._window_starts(t, x, multi.LUMPED, cut_short, 0.59)
+    assert part[0] == whole[0]
+    # found by its site's time; its window is counted from the last
+    # node's rise through +60 mV, here 0.008 ms after the steepest rise
+    v = x[:, last]
+    cross = initiation._crossings(t, v, v[0] + initiation.RISE)
+    assert (part[1][0], part[1][2]) == (whole[1][0], whole[1][2]) == (1, True)
+    assert part[1][1] == cross[1] - 0.59
+    assert 0 < part[1][1] - whole[1][1] < 0.02
+    # and it is doubted as the whole spike is
+    doubts = initiation._doubts
+    assert doubts(t, x, multi.LUMPED, cut_short, 0.59) == (2, 0)
+    assert doubts(t, x, multi.LUMPED, spikes, 0.59) == (2, 0)
+
+
 def test_a_spike_is_followed_up_the_axon_in_the_widest_read():
     came, hops = initiation._travelled_from, initiation.HOPS
     assert hops == 3.0
@@ -936,7 +1016,18 @@ def test_from_a_pool_it_is_issued_once_in_the_parent(workers):
     assert kinds(ours) == [SHORT] and ours[0].filename == __file__
 
 
-@pytest.mark.parametrize("lead", [-0.1, float("nan"), 10**400, "0.6", None])
+def test_a_lead_too_large_for_a_float_is_not_taken_for_inf():
+    for lead in (decimal.Decimal("1e999"), 10**400):
+        with pytest.raises(ValueError, match="fits a float"):
+            initiation._lead(lead)
+    for lead in (decimal.Decimal("Infinity"), math.inf, np.float64("inf")):
+        assert initiation._lead(lead) == math.inf
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [-0.1, float("nan"), 10**400, "0.6", None, decimal.Decimal("1e999")],
+)
 def test_a_bad_lead_is_refused_before_the_run(lead, monkeypatch):
     monkeypatch.setattr(multi, "mso_axon", None)  # a run would fail on it
     with pytest.raises(ValueError, match="lead"):
