@@ -348,6 +348,57 @@ def smallest_crossing(
     return hi
 
 
+# how the message of a run that the solver gave up on starts (_fast, lib.rs)
+SOLVER_FAILED = "integration failed"
+
+
+class _SpikedError(Exception):
+    """A probe of last_run spiked: the search is not one that finds nothing."""
+
+
+def last_run(
+    respond: Response, guess: float, level: float
+) -> tuple[float, float] | None:
+    """Where smallest_crossing's way up from `guess` meets a failed run.
+
+    For a search with no ceiling on a cell that cannot fire (#429): nothing
+    spikes, each step goes up, and far outside any real input the solver
+    fails. This makes those steps again, one run each, and stops at the
+    failure.
+
+    Args:
+        respond: As for smallest_crossing; it raises RuntimeError, the
+            text starting with SOLVER_FAILED, where the solver fails.
+        guess: As for smallest_crossing.
+        level: As for smallest_crossing.
+
+    Returns:
+        (the last amplitude that ran, the next, at which the solver
+        failed), or None if a run spikes, the first run fails, or no run
+        fails up to MOST.
+    """
+    ran: list[float] = []
+    tried: list[float] = []
+
+    def record(x: float) -> tuple[bool, float]:
+        tried.append(x)
+        spiked, peak = respond(x)
+        if spiked:
+            raise _SpikedError
+        ran.append(x)
+        return spiked, peak
+
+    try:
+        smallest_crossing(record, guess, math.inf, 1.0, level, below=False)
+    except _SpikedError:
+        return None
+    except RuntimeError as e:
+        if not str(e).startswith(SOLVER_FAILED) or not ran:
+            raise
+        return max(ran), tried[-1]
+    return None
+
+
 def _below(
     respond: Response, guess: float, rel_tol: float, level: float
 ) -> float:

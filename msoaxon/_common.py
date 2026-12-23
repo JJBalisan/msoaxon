@@ -58,6 +58,20 @@ class StimulusWarning(UserWarning):
     """
 
 
+class SearchLimitWarning(UserWarning):
+    """A search with ceiling=inf ended where the solver failed (#429).
+
+    A threshold search with no ceiling steps its amplitude up until
+    something spikes. On a cell that cannot fire nothing does, and far
+    outside any physiological input (about 1e15 nS for an EPSG pair) the
+    solver fails. The search then looks below its guess, as one with a
+    finite ceiling does, and where that finds nothing either it returns inf
+    and issues this, naming the last amplitude that ran: inf then means "no
+    spike up to it", not "none at any amplitude". A finite ceiling ends the
+    search without it.
+    """
+
+
 class ShortInputWarning(UserWarning):
     """A synaptic input ends early because SynParams' t_end was left out.
 
@@ -419,6 +433,25 @@ def not_at_rest(v0: float, paste: str) -> str:
         f"rest at {v0:g} mV, use {paste}{note} (or "
         'silence this with warnings.simplefilter("ignore", '
         "msoaxon.NotAtRestWarning))."
+    )
+
+
+def search_limit(last: float, failed: float, unit: str) -> str:
+    """Returns SearchLimitWarning's text.
+
+    Args:
+        last: The last (largest) amplitude that ran; it did not spike.
+        failed: The next amplitude, where the solver failed.
+        unit: The amplitudes' unit.
+    """
+    return (
+        f"the search with ceiling=inf found no spike up to {last:.6g} "
+        f"{unit}, the last amplitude that ran: at the next, {failed:.6g} "
+        f"{unit}, the solver failed. inf here means \"no spike up to "
+        f"{last:.6g} {unit}\", not \"none at any amplitude\". Pass a finite "
+        "ceiling, such as ceiling=1e6, for a search that ends where you "
+        "choose and without this warning (or silence it with "
+        'warnings.simplefilter("ignore", msoaxon.SearchLimitWarning)).'
     )
 
 

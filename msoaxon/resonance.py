@@ -316,7 +316,11 @@ def sine_threshold_current(
             0.1% wide counts, and so which range is found.
         guess: The first amplitude tried [pA]; one above `ceiling` starts
             the search there.
-        ceiling: The largest amplitude worth trying [pA].
+        ceiling: The largest amplitude worth trying [pA]. With inf, a search
+            that finds no spike ends where the solver fails, far outside
+            any real input, and returns inf with msoaxon.SearchLimitWarning,
+            which names the last amplitude that ran: inf then means "no
+            spike up to it" (#429).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -373,15 +377,6 @@ def _threshold(
     _checks.check_finite_or_inf(ceiling=ceiling)
     cell, stim, start, stop, t_end, syn = run
     guess = _bisect.start(guess, ceiling)
-    if not guess > ceiling:
-        search = _dispatch.search(
-            *(cell, stim, start, stop, guess, t_end),
-            input_node=1,
-            syn=syn,
-            factor=FACTOR,
-        )
-        if search is not None:
-            return search(guess, ceiling, rel_tol, scan=True)
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
@@ -391,7 +386,23 @@ def _threshold(
             factor=FACTOR,
         )
 
-    return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
+    def find(ceiling: float) -> float:
+        # the call's ceiling, or the guess after a failed search with none
+        if not guess > ceiling:
+            search = _dispatch.search(
+                *(cell, stim, start, stop, guess, t_end),
+                input_node=1,
+                syn=syn,
+                factor=FACTOR,
+            )
+            if search is not None:
+                return search(guess, ceiling, rel_tol, scan=True)
+        return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
+
+    # with ceiling=inf, a cell that cannot fire is driven until the solver
+    # fails: inf then, with a warning (#429)
+    unit = "nS" if stim == "Events" else "pA"
+    return _dispatch.unbounded(find, respond, guess, ceiling, FACTOR, unit)
 
 
 def _train(rate: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
@@ -464,7 +475,11 @@ def epsg_train_threshold_conductance(
             0.1% wide counts, and so which range is found.
         guess: The first peak conductance tried [nS]; one above
             `ceiling` starts the search there.
-        ceiling: The largest peak conductance worth trying [nS].
+        ceiling: The largest peak conductance worth trying [nS]. With inf, a
+            search that finds no spike ends where the solver fails, far
+            outside any real input, and returns inf with
+            msoaxon.SearchLimitWarning, which names the last amplitude that
+            ran: inf then means "no spike up to it" (#429).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -865,6 +880,9 @@ def spike_resonance_scan(
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for sine_threshold_current().
+            With ceiling=inf, each frequency whose search finds no spike
+            gives inf, and msoaxon.SearchLimitWarning names the last
+            amplitude that ran there.
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
@@ -912,7 +930,8 @@ def epsg_resonance_scan(
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for
             epsg_train_threshold_conductance(); with freqs None, also
-            rates, 1.x's name of the rates.
+            rates, 1.x's name of the rates. With ceiling=inf, as
+            spike_resonance_scan().
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,

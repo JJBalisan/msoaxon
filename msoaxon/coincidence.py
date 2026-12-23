@@ -442,11 +442,13 @@ def _threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
+
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    try:
+    def find(top: float) -> float:
+        # top is the ceiling, or the guess after a failed search with none
         found = _search_threshold(
-            model, guess, ceiling, rel_tol, delay, node, v0, epsg_tau, site,
+            model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
             model_kw, factor, source,
         )  # fmt: skip
         if found == math.inf:
@@ -455,10 +457,21 @@ def _threshold(
             known = _known_firing(criterion, cell, delay, epsg_tau, site)
             if known is not None and known <= ceiling:
                 found = _search_threshold(
-                    model, known, ceiling, rel_tol, delay, node, v0, epsg_tau,
-                    site, model_kw, factor, source,
+                    model, known, max(top, known), rel_tol, delay, node, v0,
+                    epsg_tau, site, model_kw, factor, source,
                 )  # fmt: skip
         return found
+
+    def respond(I: float) -> tuple[bool, float]:
+        return _respond(
+            model, I, delay, node, v0, epsg_tau, site, model_kw,
+            factor=factor, source=source,
+        )  # fmt: skip
+
+    try:
+        # with ceiling=inf, a cell that cannot fire is driven until the
+        # solver fails: inf then, with a warning (#429)
+        return _dispatch.unbounded(find, respond, guess, ceiling, factor, "nS")
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
         fn, settings = named or (
@@ -1929,7 +1942,11 @@ def coincident_threshold(
         guess: The first amplitude tried; one above `ceiling` starts the
             search there. Where nothing spikes from it up to `ceiling`,
             the search looks below it too (see Returns).
-        ceiling: The largest amplitude worth trying.
+        ceiling: The largest amplitude worth trying. With inf, a search that
+            finds no spike ends where the solver fails, far outside any
+            real input, and returns inf with msoaxon.SearchLimitWarning,
+            which names the last amplitude that ran: inf then means "no
+            spike up to it" (#429).
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
@@ -1966,6 +1983,8 @@ def coincident_threshold(
             the pair and the criterion is not Relative, or events is a
             plain tuple and delay is not 0.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run. With ceiling=inf that
+            is a warning instead (see ceiling), unless a run spiked first.
     """
     return _threshold(
         models._enter(

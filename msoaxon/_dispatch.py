@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _keywords,
@@ -761,6 +762,57 @@ def _differing(
     """Pops name from kw: ["name=value"] if it is not the class's default."""
     value = kw.pop(name, fields[name])
     return [] if value == fields[name] else [f"{name}={models._code(value)}"]
+
+
+def unbounded(
+    find: Callable[[float], float],
+    respond: Callable[[float], tuple[bool, float]],
+    guess: float,
+    ceiling: float,
+    level: float,
+    unit: str,
+) -> float:
+    """A threshold search that ends where the solver fails, if ceiling=inf.
+
+    find(ceiling) is the search. With an infinite ceiling, on a cell that
+    cannot fire, it steps up until the solver fails, at about 1e15 nS for an
+    EPSG pair (#429). Its way up is then made again, run by run, to learn
+    the last amplitude that ran (_bisect.last_run), and find(guess) looks
+    below the guess as a search with a finite ceiling does, without the
+    runs far up again. Where that gives inf, SearchLimitWarning names the
+    last amplitude. A search that finds a spike never fails so, and is the
+    one run of find: its value does not change. A finite ceiling that the
+    solver cannot reach still raises.
+
+    Args:
+        find: ceiling -> the threshold, or inf.
+        respond: One run of the search: amplitude -> (spiked, peak).
+        guess: The first amplitude tried.
+        ceiling: The call's.
+        level: The spike criterion [mV].
+        unit: The amplitudes' unit, for the warning.
+
+    Raises:
+        RuntimeError: The solver's failure, if the ceiling is finite, or
+            the search did not fail on its way up from the guess with
+            nothing spiking.
+    """
+    try:
+        return find(ceiling)
+    except RuntimeError as e:
+        if ceiling != np.inf or not str(e).startswith(_bisect.SOLVER_FAILED):
+            raise
+        ends = _bisect.last_run(respond, guess, level)
+        if ends is None:
+            raise
+    last, failed = ends
+    found = find(guess)
+    if found == np.inf:
+        _common.warn_deferred(
+            _common.search_limit(last, failed, unit),
+            _common.SearchLimitWarning,
+        )
+    return found
 
 
 def named(
