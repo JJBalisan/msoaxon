@@ -78,7 +78,9 @@ jobs:
       # --no-sync, here and below: `uv run` would put the newest releases back.
       # A deprecation that the import meets is an error here.
       - run: uv run --no-sync python -W error -c "import msoaxon"
-      - run: uv run --no-sync pytest -q -m "not slow"
+      # and so is one that a calculation meets (from numpy, scipy,
+      # matplotlib or any other package: the job is here to see them early)
+      - run: uv run --no-sync pytest -q -m "not slow" -W error::DeprecationWarning -W error::PendingDeprecationWarning
         env:
           MPLBACKEND: Agg
 

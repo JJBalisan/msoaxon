@@ -384,6 +384,8 @@ class Morphology(_Bundle):
         jac: Sparsity pattern of the 7n x 7n Jacobian for the BDF
             solver, kept as a scipy.sparse.csc_array. A pattern in
             another form, dense or a sparse matrix too, is converted.
+            It was a sparse matrix before 2.0: with an array, ``*``
+            multiplies entry by entry and ``@`` is the matrix product.
         labels: A name per compartment ("soma", "AIS", "node", "lateral
             dendrite", ...).
         lateral: 1-indexed compartment numbers of the lateral dendrite,
