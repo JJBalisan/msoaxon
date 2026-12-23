@@ -93,9 +93,12 @@ commit, with its version in a comment after it
 (`uses: owner/name@<40 hex> # v1.2.3`); `tests/test_checkout_pins.py` checks
 that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
 `dependencies.yml` runs the suite every Monday with the newest and with the
-oldest numpy, scipy and matplotlib that `pyproject.toml` allows; a red run
-opens an issue. If you raise a lowest version, a run of the `oldest` job must
-have passed with it.
+oldest numpy, scipy and matplotlib that `pyproject.toml` allows, and with
+their newest pre-releases; a red run opens an issue. If you raise a lowest
+version, a run of the `oldest` job must have passed with it. `audit.yml`
+checks both locks every Monday for security advisories, and the Rust crates
+also for versions that their authors withdrew (`uv audit` does not report a
+withdrawn Python package); a red scheduled run opens an issue too.
 
 ## Changing Rust
 
@@ -140,8 +143,10 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 ## The pull request
 
 - One subject, and as small as it can be.
-- A line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), if a user could
-  notice the change.
+- A line for [CHANGELOG.md](CHANGELOG.md), if a user could notice the change.
+  Between releases it goes under "Unreleased". A release has no such heading
+  (`main` then has a version without `.dev0`): write the line in the pull
+  request instead.
 - What you ran to check it, and "Fixes #123" if it closes an issue.
 - All checks green.
 

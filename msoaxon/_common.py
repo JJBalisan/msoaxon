@@ -39,6 +39,8 @@ class NotAtRestWarning(UserWarning):
     v0, and the leak is too small to hold the cell there: started at a v0
     other than -68 mV, it goes back to about -68 mV within a few ms, and
     from a v0 of about -62 mV up that start fires a spike in the far axon.
+    With klt_to_leak the leak reversal is another one and the cell goes
+    elsewhere; the text then names no voltage.
     The results are those of that start, as in msoAxon.m. Every function
     that takes a models.Multi issues this once a call (batch once a cell;
     with worker processes, once for equal cells), and multi.mso_axon, called
@@ -397,25 +399,40 @@ def warn_rest(message: str, level: int) -> None:
         )
 
 
-def not_at_rest(v0: float, paste: str) -> str:
+def not_at_rest(v0: float, paste: str, klt_to_leak: bool = False) -> str:
     """Returns NotAtRestWarning's text for a start at v0 [mV].
 
     Args:
         v0: The starting potential.
         paste: Code to paste that starts at rest at v0 instead. A part in
             <angle brackets> (models._code) is not code, and the text says so.
+        klt_to_leak: Whether the membrane has klt_to_leak. Its leak
+            reversal is then not v0, and the cell does not go to -68 mV
+            (with "chord" from -60 mV the soma is at -81.7 mV after 5 ms and
+            still moves), so the text names no voltage (#446).
     """
     note = (
         ", with your own value in place of each part in <angle brackets>"
         if "<" in paste
         else ""
     )
+    if klt_to_leak:
+        why = (
+            "rebalance_rest it is not at rest there: its gates start near "
+            "their values at -68 mV, and klt_to_leak has put the leak "
+            "reversal where it replaces KLT at v0, so the cell leaves v0 "
+            "within a few ms"
+        )
+    else:
+        why = (
+            "rebalance_rest only its leak reversal is v0, and the leak is too "
+            "small to hold the cell there: it goes back toward about -68 mV, "
+            "where its gates start, within a few ms, and from a v0 of about "
+            "-62 mV up that start fires a spike in the far axon"
+        )
     return (
-        f"the 45-compartment cell starts at {v0:g} mV, but without "
-        "rebalance_rest only its leak reversal is v0, and the leak is too "
-        "small to hold the cell there: it goes back toward about -68 mV, "
-        "where its gates start, within a few ms, and from a v0 of about "
-        "-62 mV up that start fires a spike in the far axon. To start at "
+        f"the 45-compartment cell starts at {v0:g} mV, but without {why}. "
+        "To start at "
         f"rest at {v0:g} mV, use {paste}{note} (or "
         'silence this with warnings.simplefilter("ignore", '
         "msoaxon.NotAtRestWarning))."
@@ -465,12 +482,65 @@ def _epsg_stop(tau: tuple[float, float]) -> str:
     return f"{float(up.create_decimal_from_float(_epsg_keeps(tau))):g}"
 
 
-def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
+# the stimuli that mso_axon divides by the soma's area, at any input_node
+SOMA_SCALED = ("ramp", "ramp2", "sine", "Synaptic", "SynapticPair")
+
+
+def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
+    """Returns the text for a 45-compartment input away from the soma (#441).
+
+    msoAxon.m divides a current, and the Synaptic conductance, by the
+    soma's area and adds it to compartment input_node, which so gets its
+    area over the soma's of it. Its step goes into the soma. The EPSGs and
+    Events divide by their own compartment's area, and get all of theirs.
+
+    Args:
+        stim_type: The stimulus name.
+        input_node: Where the stimulus should enter, 1-indexed.
+        share: The area of that compartment over the soma's.
+
+    Returns:
+        The text, or None for an input that enters as its arguments say.
+    """
+    if input_node == 1:
+        return None
+    if stim_type == "step":
+        return (
+            f"the step enters the soma, not compartment {input_node}: the "
+            f"45-compartment model (as msoAxon.m) puts a step into "
+            f"compartment 1 whatever input_node is. Pass input_node=1 for the "
+            f"run it gives (two_cpt puts a step into its axon compartment)."
+        )
+    if stim_type not in SOMA_SCALED or share == 1:
+        return None
+    why = (
+        f"the 45-compartment model (as msoAxon.m) divides it by the soma's "
+        f"area, so compartment {input_node} gets its own area over the "
+        f"soma's of it"
+    )
+    if stim_type in ("Synaptic", "SynapticPair"):
+        return (
+            f"the {stim_type} conductance in compartment {input_node} is "
+            f"{share:.4g} times the one SynParams gives (1/{1 / share:.4g} of "
+            f"it): {why}. Multiply SynParams' gE by {1 / share:.4g} for the "
+            f"whole conductance there."
+        )
+    return (
+        f"the {stim_type} puts {share:.4g} times I into compartment "
+        f"{input_node} (I / {1 / share:.4g}): {why}. Multiply I by "
+        f"{1 / share:.4g} for I pA there (two_cpt gives its axon compartment "
+        f"the whole I)."
+    )
+
+
+def stimulus_quirk(
     model: str,
     stim_type: str,
     start: float,
     stop: float,
     syn: synaptic.SynParams,
+    input_node: int = 1,
+    share: float = 1.0,
 ) -> str | None:
     """Returns StimulusWarning's text for a run, or None if none is due.
 
@@ -480,13 +550,38 @@ def stimulus_quirk(  # noqa: PLR0911  (one return per quirk)
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (f, epsg_tau).
+        input_node: Where the stimulus enters, 1-indexed.
+        share: The area of that compartment over the soma's ("multi" only).
+
+    Returns:
+        The text of each quirk the run meets (_timing_quirk, site_quirk),
+        the one of its timing first.
     """
+    texts = [_timing_quirk(model, stim_type, start, stop, syn)]
+    if model == "multi":
+        texts.append(site_quirk(stim_type, input_node, share))
+    texts = [text for text in texts if text is not None]
+    if len(texts) == 2 and "gives no input" in texts[0]:
+        # the factor is of an input, and this run has none
+        return " Also, once it gives an input: ".join(texts)
+    return " Also: ".join(texts) if texts else None
+
+
+def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
+    model: str,
+    stim_type: str,
+    start: float,
+    stop: float,
+    syn: synaptic.SynParams,
+) -> str | None:
+    """Returns the text for a stimulus whose times or f give another input."""
     start, stop = float(start), float(stop)  # NumPy's unsigned ones wrap
     rise = _solve.RAMP_RISE
     if stim_type == "sine" and syn.f == 0:
         return (
             "a sine of f = 0 gives no input: its wave, sin(2 pi f (t - "
-            "start)), is 0 throughout. Give SynParams(f=...) in Hz."
+            "start) / 1000) with t in ms, is 0 throughout. Give "
+            "SynParams(f=...) in Hz."
         )
     if model == "multi" and stim_type == "EPSG":
         if stop <= start:
@@ -536,6 +631,8 @@ def warn_stimulus(
     start: float,
     stop: float,
     syn: synaptic.SynParams,
+    input_node: int = 1,
+    share: float = 1.0,
 ) -> None:
     """Issues StimulusWarning if the run's input is not what it says.
 
@@ -543,7 +640,9 @@ def warn_stimulus(
     msoaxon, its text fixed by the arguments, and from a pool task once in
     the parent (warn_deferred).
     """
-    message = stimulus_quirk(model, stim_type, start, stop, syn)
+    message = stimulus_quirk(
+        model, stim_type, start, stop, syn, input_node, share
+    )
     if message is not None:
         warn_deferred(message, StimulusWarning)
 
