@@ -781,7 +781,9 @@ def all_finite(name: str, value: Any, where: str = "") -> None:
     """
     bad = _not_finite(value, 0)
     if bad is not _FINE:
-        shown = bad.item() if isinstance(bad, np.generic) else bad
+        shown = bad
+        if isinstance(bad, np.generic) and bad.dtype.kind not in "mM":
+            shown = bad.item()  # not of NaT, whose item is None
         raise fault(
             ValueError, f"{name} must be finite, got {shown!r}", name, where
         )

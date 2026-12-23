@@ -39,6 +39,13 @@ def _floats(
         _checks.refuse_bool(name, values)
     try:
         array = made = np.asarray(values)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be numbers, got {values!r}") from None
+    if made.dtype.kind == "c":
+        # before the cast, which drops the imaginary parts with a warning;
+        # in markers too, where a bool is a value
+        _checks.refuse_imaginary(name, made)
+    try:
         if not np.issubdtype(array.dtype, np.floating):
             array = array.astype(float)
     except (TypeError, ValueError):
@@ -46,10 +53,8 @@ def _floats(
     if not bools and made.dtype.kind in "bO":
         # what NumPy made of a holder that was not looked into
         _checks.refuse_bool(name, made)
-    elif made.dtype.kind in "cO":
-        # the cast above dropped the imaginary parts: looked at here, in
-        # markers too, where a bool is a value
-        _checks.refuse_imaginary(name, made)
+    elif made.dtype.kind == "O":
+        _checks.refuse_imaginary(name, made)  # in markers too
     if made.dtype.kind in "mMO":
         _checks.all_finite(name, made)  # NaT: the cast made a number of it
     if array.ndim != ndim:

@@ -3280,7 +3280,8 @@ def test_a_run_refuses_a_bool_as_the_node_of_an_event_changed_later(
 def test_markers_with_such_an_imaginary_part_are_refused(holder, part, low):
     col = holder([low, complex(1.0, part), low])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # NumPy's, before the refusal
+        # NumPy warns when it drops the part: the refusal comes first
+        warnings.simplefilter("error")
         with pytest.raises(ValueError, match=r"^col must be finite, got "):
             spiking.count_rising_edges(col)
 
@@ -3317,8 +3318,10 @@ def test_not_a_time_is_refused_where_a_date_was_taken(bad):
     for name, call in calls.items():
         with pytest.raises(
             ValueError, match=rf"^{name.strip()} must be finite, got "
-        ):
+        ) as info:
             call()
+        # NumPy's own value, and not the None that its item() gives
+        assert "('NaT'" in str(info.value), name
 
 
 def test_a_date_or_a_time_span_that_is_one_is_taken_as_before():
