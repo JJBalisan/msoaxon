@@ -1735,7 +1735,7 @@ fn crossing(
 fn matlab_round(x: f64, digits: i32) -> PyResult<f64> {
     if digits.unsigned_abs() > searches::MATLAB_DIGITS {
         return Err(PyOverflowError::new_err(format!(
-            "10.0 ** {} is too large for a float",
+            "ten to the power {} is too large for a float",
             digits.unsigned_abs()
         )));
     }
