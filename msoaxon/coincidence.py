@@ -2297,8 +2297,19 @@ def coincidence_window(
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) * th0 it stays
-    above. Every saved curve does (their only dips are <0.1% of th0, on
-    the plateau at about twice th0).
+    above. Up to a delay of 1.5 ms every saved curve does (their only
+    dips there are <0.1% of th0, on the plateau at about twice th0).
+    Beyond 1.5 ms the threshold falls again: for Two() and Multi() it is
+    about 1.83 times th0 at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at
+    3 ms, so about 0.23 to 0.24 th0 below the plateau at its lowest
+    (near 2.3 ms). With the default pair and spike criterion, a margin
+    above about 0.77 but below 1 therefore gives a second range of
+    spiking delays near 2 to 3 ms, which this function does not look
+    for. With the default max_delay of 1 ms it cannot meet it. With a
+    larger one the result depends on where max_delay falls: with
+    margin=0.85, Two() and Multi() give nan for max_delay=2.25 (the
+    input still spikes there) and the first boundary for max_delay=3.0
+    (Two(): 0.8109 ms, as with the default).
 
     Args:
         cell: The model: a models.Multi or models.Two.
