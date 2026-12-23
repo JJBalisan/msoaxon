@@ -348,8 +348,16 @@ def smallest_crossing(
     return hi
 
 
-# how the message of a run that the solver gave up on starts (_fast, lib.rs)
-SOLVER_FAILED = "integration failed"
+def solver_failed(e: BaseException) -> bool:
+    """Whether `e` is a failure of the solver itself on one run.
+
+    The mark is set where the solver is called (_fast._solver), not read
+    from the text: a RuntimeError from anywhere else, such as a caller's
+    own event source, is not one, whatever it says.
+    """
+    return isinstance(e, RuntimeError) and (
+        getattr(e, "from_solver", False) is True
+    )
 
 
 class _SpikedError(Exception):
@@ -367,15 +375,19 @@ def last_run(
     failure.
 
     Args:
-        respond: As for smallest_crossing; it raises RuntimeError, the
-            text starting with SOLVER_FAILED, where the solver fails.
+        respond: As for smallest_crossing; where the solver fails it
+            raises a RuntimeError that solver_failed() knows.
         guess: As for smallest_crossing.
         level: As for smallest_crossing.
 
     Returns:
         (the last amplitude that ran, the next, at which the solver
-        failed), or None if a run spikes, the first run fails, or no run
-        fails up to MOST.
+        failed), or None if a run spikes or no run fails up to MOST.
+
+    Raises:
+        RuntimeError: The solver's, if the first run, at the guess, is the
+            one that fails: no amplitude ran, so there is nothing to say
+            about the cell. Any other error of a run, unchanged.
     """
     ran: list[float] = []
     tried: list[float] = []
@@ -393,10 +405,42 @@ def last_run(
     except _SpikedError:
         return None
     except RuntimeError as e:
-        if not str(e).startswith(SOLVER_FAILED) or not ran:
+        if not solver_failed(e) or not ran:
             raise
         return max(ran), tried[-1]
     return None
+
+
+def skipping(
+    respond: Response, level: float, failed: list[float], spiked: Exception
+) -> Response:
+    """`respond` for a search that goes on past runs the solver fails on.
+
+    For the part below the guess of a search with no ceiling that found no
+    spike on its way up (#429). The solver does not fail from one
+    amplitude up only: far outside any real input a run can fail between
+    two that run. Such a run is put in `failed` and counts as silent, with
+    a peak just under `level`, so that no scan passes over its
+    neighbours as over a quiet stretch.
+
+    A run that spikes raises `spiked` instead: with failed runs about, the
+    search could not close in on a threshold it could vouch for.
+    """
+    unknown = math.nextafter(level, 0.0)
+
+    def run(x: float) -> tuple[bool, float]:
+        try:
+            fired, peak = respond(x)
+        except RuntimeError as e:
+            if not solver_failed(e):
+                raise
+            failed.append(float(x))
+            return False, unknown
+        if fired:
+            raise spiked
+        return fired, peak
+
+    return run
 
 
 def _below(

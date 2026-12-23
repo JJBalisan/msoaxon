@@ -499,11 +499,12 @@ def _threshold(
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    def find(top: float) -> float:
-        # top is the ceiling, or the guess after a failed search with none
+    def find(top: float, run: _bisect.Response | None = None) -> float:
+        # top is the ceiling, or the guess after a failed search with none;
+        # run: that search in Python over it (_dispatch.unbounded)
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source,
+            model_kw, factor, source, run,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -512,7 +513,7 @@ def _threshold(
             if known is not None and known <= ceiling:
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
-                    epsg_tau, site, model_kw, factor, source,
+                    epsg_tau, site, model_kw, factor, source, run,
                 )  # fmt: skip
         return found
 
@@ -525,7 +526,9 @@ def _threshold(
     try:
         # with ceiling=inf, a cell that cannot fire is driven until the
         # solver fails: inf then, with a warning (#429)
-        return _dispatch.unbounded(find, respond, guess, ceiling, factor, "nS")
+        return _dispatch.unbounded(
+            find, respond, guess, ceiling, factor, _amplitude_unit(source)
+        )
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
         named = named or _given(
@@ -543,6 +546,20 @@ def _threshold(
         )
         cell = models._Resolved(model, v0, node, model_kw)
         raise _fires_alone(named, cell, e) from e
+
+
+def _amplitude_unit(source: synaptic.Source | None) -> str:
+    """What a search's amplitude is, for SearchLimitWarning's numbers.
+
+    The peak of each EPSG [nS] for the pair and a PairSource; for a tuple
+    of events the factor on their own peaks; for a source that is a
+    function of the caller's, whatever it makes of its amp.
+    """
+    if source is None or type(source) is synaptic.PairSource:
+        return "nS"
+    if type(source) is synaptic.Fixed:
+        return "(a factor on the events' own peaks)"
+    return "(the amp given to the event source)"
 
 
 def _known_firing(
@@ -591,8 +608,15 @@ def _search_threshold(
     model_kw: dict[str, Any],
     factor: float,
     source: synaptic.Source | None,
+    run: _bisect.Response | None = None,
 ) -> float:
-    """_threshold's search from `guess`, whole in Rust where it can be."""
+    """_threshold's search from `guess`, whole in Rust where it can be.
+
+    `run`: the search in Python over it, amplitude -> (spiked, peak), in
+    place of the search's own runs (_dispatch.unbounded).
+    """
+    if run is not None:
+        return _bisect.smallest_crossing(run, guess, ceiling, rel_tol, factor)
     search = None
     if not guess > ceiling:  # a ceiling below LEAST: no run
         search = _respond(
@@ -2067,8 +2091,12 @@ def coincident_threshold(
         ceiling: The largest amplitude worth trying. With inf, a search that
             finds no spike ends where the solver fails, far outside any
             real input, and returns inf with msoaxon.SearchLimitWarning,
-            which names the last amplitude that ran: inf then means "no
-            spike up to it" (#429).
+            which gives the largest amplitude that ran and the one that
+            failed, as the floats they are: inf then means "no spike at
+            the amplitudes that ran" (#429). The solver does not fail
+            from one amplitude up only, so a finite ceiling is safe
+            within the range that ran, not at any value below the
+            failure.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
@@ -2106,7 +2134,10 @@ def coincident_threshold(
             plain tuple and delay is not 0.
         ValueError: If the cell fires with no input.
         RuntimeError: If the solver fails on a run. With ceiling=inf that
-            is a warning instead (see ceiling), unless a run spiked first.
+            is a warning instead (see ceiling), unless the run at the
+            guess itself fails (no amplitude ran: give a smaller guess)
+            or a run spiked. An error raised by an event source of your
+            own is raised as it is.
     """
     return _threshold(
         models._enter(
