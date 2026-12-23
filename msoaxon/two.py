@@ -34,6 +34,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _fast,
@@ -1456,6 +1457,7 @@ def two_cpt(
     ih_axon_curve: tuple[float, float] | None = None,
     tol: float | None = None,
     _decide: bool | str = False,
+    _own: Any = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
 
@@ -1588,6 +1590,10 @@ def two_cpt(
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
             coincidence.coincident_threshold.
+        _own: Private, for a search that ends at its own solver failure
+            (_bisect.Own): handed to _solve.integrate, whose calls of
+            the solver are then that search's own. Nothing else is
+            taken: any other value is refused as an unknown keyword.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
@@ -1622,6 +1628,7 @@ def two_cpt(
             "max_step",
             "two_cpt",
         )
+    _own = _bisect.own_or_none("two_cpt", _own)  # nothing of a caller's
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
         stim_type,
@@ -1730,6 +1737,7 @@ def two_cpt(
             1, stop_on_spike, stop_when_settled, stim_type, s
         ),
         decide=_decide,
+        own=_own,
     )
 
 

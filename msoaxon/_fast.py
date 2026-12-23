@@ -20,11 +20,12 @@ import importlib.metadata
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _solve,
@@ -135,6 +136,38 @@ def _import_error(problem: str) -> ImportError:
 
 
 _ext = _import_ext()
+
+_Got = TypeVar("_Got")
+
+
+def _solver(
+    call: Callable[..., _Got],
+    *args: object,
+    own: _bisect.Own | None = None,
+    **kw: object,
+) -> _Got:
+    """Calls into the Rust solver, and marks a failure of it as its own.
+
+    No code of a caller's runs inside these calls, so a RuntimeError that
+    starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
+    which _bisect.solver_failed reads. A search with ceiling=inf ends at
+    such a failure on a run of its own (#429): `own` is that search, and
+    the failure is claimed for it here, and in _integrator_for where the
+    solver refuses to be built for a run (the same error, made there),
+    and nowhere else. The arguments are
+    made before this call, so a conversion or a key that runs a caller's
+    code is not part of it. A RuntimeError of any other origin, an event
+    source's own included, has no mark and is never taken for one.
+    """
+    try:
+        return call(*args, **kw)
+    except RuntimeError as e:
+        if str(e).startswith(_bisect.SOLVER_FAILED):
+            e.from_solver = True  # type: ignore[attr-defined]
+            if own is not None:
+                own.claim(e)
+        raise
+
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
@@ -489,17 +522,19 @@ class Native:
         atol: float,
         max_step: float,
         events: object,
+        own: _bisect.Own | None = None,
     ) -> tuple[bool, float, float]:
         """run_segments(), read out in Rust as _solve.spike_decision reads.
 
         Returns (spiked, peak, t_last) for the spike event in `events`,
-        with edges[-1] as t_end; no trajectory crosses the binding.
+        with edges[-1] as t_end; no trajectory crosses the binding. `own`:
+        the search this run is a probe of (_solver).
 
         Raises:
             As run_segments().
         """
         return self._run(
-            edges, y, rtol, atol, max_step, events, "decide_segments"
+            edges, y, rtol, atol, max_step, events, "decide_segments", own
         )
 
     def search(
@@ -512,6 +547,7 @@ class Native:
         events: object,
         prefix_peak: float,
         quiet: tuple['Native', np.ndarray] | None = None,
+        own: _bisect.Own | None = None,
     ) -> 'NativeSearch':
         """This run's searches, every probe in Rust.
 
@@ -519,13 +555,14 @@ class Native:
         pair's delay or onsets) changed, its peak folded with prefix_peak
         (the quiet prefix's, or -inf). quiet is the run's stimulus-free
         right-hand side and initial state, for probes that move the quiet
-        prefix (NativeSearch.pair_trials), or None.
+        prefix (NativeSearch.pair_trials), or None. `own`: the search
+        that ends at its own solver failure, if this is its search.
 
         Returns:
             A NativeSearch.
         """
         spike, settled = _specs(events)
-        it = self._integrator_for(edges[:2])
+        it = self._integrator_for(edges[:2], own)
         y = np.ascontiguousarray(y, dtype=np.float64)
         edges = [float(e) for e in edges]
         search = NativeSearch(
@@ -540,9 +577,10 @@ class Native:
         if quiet is not None:
             rhs, y0 = quiet
             search.quiet = (
-                rhs._integrator_for([0.0, edges[0]]),
+                rhs._integrator_for([0.0, edges[0]], own),
                 np.ascontiguousarray(y0, dtype=np.float64),
             )
+        search.own = own
         return search
 
     def event_trials(
@@ -581,6 +619,7 @@ class Native:
         rtol: float,
         atol: float,
         max_step: float,
+        own: _bisect.Own | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """The solution on [0, b] from y0, with no stimulus.
 
@@ -594,13 +633,15 @@ class Native:
         Raises:
             RuntimeError: If diffsol fails, as segment() does.
         """
-        t, ys, _ = self._integrator_for([0.0, b]).quiet_prefix(
+        t, ys, _ = _solver(
+            self._integrator_for([0.0, b], own).quiet_prefix,
             _prefix_key(key, self._gating),
             np.ascontiguousarray(y0, dtype=np.float64),
             float(b),
             float(rtol),
             float(atol),
             float(max_step),
+            own=own,
         )
         return t, ys.T
 
@@ -643,6 +684,7 @@ class Native:
         max_step: float,
         events: object,
         method: str = "run_segments",
+        own: _bisect.Own | None = None,
     ) -> object:
         """run_segments(), which segment() and decide_segments() call too.
 
@@ -650,7 +692,8 @@ class Native:
         is the msoaxon_core.Integrator method that solves.
         """
         spike, settled = _specs(events)
-        return getattr(self._integrator_for(edges[:2]), method)(
+        return _solver(
+            getattr(self._integrator_for(edges[:2], own), method),
             np.ascontiguousarray(y, dtype=np.float64),
             [float(e) for e in edges],
             float(rtol),
@@ -658,13 +701,18 @@ class Native:
             float(max_step),
             spike,
             settled,
+            own=own,
         )
 
-    def _integrator_for(self, first: list[float]) -> object:
+    def _integrator_for(
+        self, first: list[float], own: _bisect.Own | None = None
+    ) -> object:
         """The Rust integrator, built on first use.
 
         Args:
             first: The first segment's edges, for the error message.
+            own: The search whose run this is, which a failure to build
+                the problem is then claimed for (_solver).
 
         Raises:
             RuntimeError: If diffsol fails to build the problem, a solver
@@ -678,9 +726,11 @@ class Native:
                 if not str(e).startswith("diffsol:"):
                     raise
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
-                raise RuntimeError(
-                    f"integration failed on [{a}, {b}]: {e}"
-                ) from e
+                failed = RuntimeError(f"{_bisect.SOLVER_FAILED}{a}, {b}]: {e}")
+                failed.from_solver = True  # type: ignore[attr-defined]
+                if own is not None:
+                    own.claim(failed)
+                raise failed from e
         return self._integrator
 
 
@@ -710,6 +760,9 @@ class NativeSearch:
         self._prefix_peak = prefix_peak
         # (stimulus-free integrator, initial state), for pair_trials
         self.quiet: tuple[object, np.ndarray] | None = None
+        # the search that ends at its own solver failure, if this is its
+        # search (Native.search's own)
+        self.own: _bisect.Own | None = None
 
     def __call__(
         self,
@@ -731,17 +784,23 @@ class NativeSearch:
                 before it had one (#305); other searches still run.
         """
         kw = {"scan": True} if scan else {"descent": float(descent)}
+        # converted once, before the call: what Rust gets is what is kept
+        guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
+        if self.own is not None:
+            self.own.native = _bisect.Held(rel_tol, self._spike[1])
         try:
-            return self._it.smallest_crossing(
+            return _solver(
+                self._it.smallest_crossing,
                 self._y,
                 self._edges,
                 *self._tols,
                 self._spike,
                 self._settled,
                 self._prefix_peak,
-                float(guess),
-                float(ceiling),
-                float(rel_tol),
+                guess,
+                ceiling,
+                rel_tol,
+                own=self.own,
                 **kw,
             )
         except TypeError as e:
@@ -772,7 +831,8 @@ class NativeSearch:
         Returns:
             The last amplitude tested.
         """
-        return self._it.halving(
+        return _solver(
+            self._it.halving,
             self._y,
             self._edges,
             *self._tols,
@@ -801,7 +861,8 @@ class NativeSearch:
             (x_no, x_yes) bracket of _bisect.crossing from (max_delay, 0)
             to delay_tol, the max_delay run's peak its first point.
         """
-        return self._it.delay_crossing(
+        return _solver(
+            self._it.delay_crossing,
             self._y,
             (self._edges[0], self._edges[-1]),
             *self._tols,
@@ -833,7 +894,8 @@ class NativeSearch:
         if self.quiet is None:
             raise ValueError("pair_trials needs a run with a quiet prefix")
         quiet, y0 = self.quiet
-        return self._it.pair_trials(
+        return _solver(
+            self._it.pair_trials,
             y0,
             self._edges[-1],
             *self._tols,

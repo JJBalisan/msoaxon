@@ -282,6 +282,7 @@ def integrate(
     quiet: tuple[Hashable, "_fast.Native"] | None = None,
     stop_event: Event | list[Event] | None = None,
     decide: bool | str = False,
+    own: _bisect.Own | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
@@ -316,6 +317,10 @@ def integrate(
             run's own prefix (for probes whose first onset may move).
             "trials": return Native.event_trials over this "Events" run
             (quiet given), solving nothing here.
+        own: The search this run is a probe of, if that search ends at
+            its own solver failure (_bisect.Own): handed on to each call
+            of the solver here, where alone a failure is claimed for it
+            (_fast._solver), and to a Search returned. Not for "trials".
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
@@ -334,9 +339,11 @@ def integrate(
     edges = [0.0, *cuts, t_end]
     y = np.asarray(y0, dtype=float)
     prefix = None
+    # the search these runs are probes of, for the calls of the solver
+    mine = {} if own is None else {"own": own}
     if quiet is not None and cuts:
         prefix = quiet[1].quiet_prefix(
-            quiet[0], cuts[0], y, rtol, atol, max_step
+            quiet[0], cuts[0], y, rtol, atol, max_step, **mine
         )
         y = prefix[1][:, -1]
         edges = edges[1:]
@@ -356,10 +363,11 @@ def integrate(
             stop_event,
             early,
             quiet=None if prefix is None else (quiet[1], np.asarray(y0, float)),
+            **mine,
         )
     if decide:
         spiked, peak, t_last = rhs.decide_segments(
-            edges, y, rtol, atol, max_step, stop_event
+            edges, y, rtol, atol, max_step, stop_event, **mine
         )
         # the prefix's rows count towards the peak too
         return Decision(spiked, float(np.max([early, peak])), t_last)
