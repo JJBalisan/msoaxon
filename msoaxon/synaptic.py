@@ -169,15 +169,17 @@ def current_event(
 
 
 def _pair(name: str, tau: Any) -> tuple[Any, ...]:
-    """Returns (rise, decay) as a tuple, read once, finite and no bools.
+    """Returns tuple(tau), finite and without bools.
 
-    What every builder of events does with its tau: an iterator is read
-    here and nowhere else, and what was checked is what the Event holds.
-    The default is known and costs one look.
+    tuple(tau) is what every builder of events always made of its tau,
+    whatever holds it. It is made once, here, and what is checked is that
+    tuple, which the Event then holds. The default is known and costs one
+    look.
     """
     if tau is EPSG_TAU or tau is IPSG_TAU:
         return tau
-    tau = tuple(_checks.listed(name, tau))
+    tau = tuple(tau)
+    _checks.refuse_bool(name, tau)
     _checks.all_finite(name, tau)
     return tau
 
@@ -303,9 +305,9 @@ class PairSource:
     def __call__(self, delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events of one trial at this delay and amplitude.
 
-        The pre-pulses and the time constants are read once, here, and
-        checked as read: a list may have changed since the source was made,
-        and an iterator can be read only once.
+        The pre-pulses and the time constants are read as they always
+        were, once each, and checked as read: a list may have changed
+        since the source was made.
 
         Raises:
             ValueError: If delay, amp or a time constant is not finite.
@@ -313,18 +315,18 @@ class PairSource:
         """
         _checks.finite(delay=delay, amp=amp)
         tau = _pair("tau", self.tau)
-        pre = self.pre
-        if type(pre) is not tuple or pre:
-            pre = [
-                _checks.listed("pre", pair, "PairSource")
-                for pair in _checks.listed("pre", pre, "PairSource")
-            ]
-        out = [Event(self.start + dt, self.node, g, tau) for dt, g in pre]
+        out = []
+        for dt, g in self.pre:
+            if type(dt) is not float or type(g) is not float:
+                _checks.refuse_bool("pre", dt, "PairSource")
+                _checks.refuse_bool("pre", g, "PairSource")
+            out.append(Event(self.start + dt, self.node, g, tau))
         if self.inh is not None:
             i = self.inh
             # as ipsg, without its refusal of what is not finite: a run
             # refuses that in its own words (check_events)
-            inh_tau = tuple(_checks.listed("inh.tau", i.tau, "PairSource"))
+            inh_tau = tuple(i.tau)
+            _checks.refuse_bool("inh.tau", inh_tau, "PairSource")
             out.append(Event(self.start + i.dt, i.node, i.g, inh_tau, i.e_rev))
         out.append(Event(self.start, self.node, amp, tau))
         node2 = self.node if self.node2 is None else self.node2
@@ -410,12 +412,10 @@ def fibre_events(
             tau is not 0 < rise < decay, or n or node is not a whole
             number (also when nothing is released).
     """
-    n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration = (
-        _checks.refuse_bools(
-            fibre_events.numbers,  # type: ignore[attr-defined]
-            (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
-            _checks.NO_KEYWORDS,
-        )
+    _checks.refuse_bools(
+        fibre_events.numbers,  # type: ignore[attr-defined]
+        (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
+        _checks.NO_KEYWORDS,
     )
     node = _checks.whole("node", node)
     n = _checks.whole("n", n)
@@ -424,7 +424,7 @@ def fibre_events(
         t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
     )
     _checks.check_not_negative(g=g, g_sd=g_sd, jitter=jitter, rate=rate)
-    tau = _checks.check_tau("tau", tau)
+    _checks.check_tau("tau", tau)
     if n < 0 or not 0 <= release_p <= 1:
         raise ValueError(
             f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
@@ -486,13 +486,12 @@ def bilateral_events(
         ValueError: If delay is not finite or nodes is not two whole
             numbers, or see fibre_events.
     """
-    delay, rng, n, nodes, t0 = _checks.refuse_bools(
+    _checks.refuse_bools(
         bilateral_events.numbers,  # type: ignore[attr-defined]
         (delay, rng, n, nodes, t0),
         _checks.NO_KEYWORDS,
     )
     _checks.check_finite(delay=delay)
-    nodes = _checks.held("nodes", nodes)
     if np.shape(nodes) != (2,):
         raise ValueError(f"nodes must be two compartments, got {nodes!r}")
     nodes = [_checks.whole("nodes", node) for node in nodes]
@@ -615,28 +614,32 @@ def event_currents(
     Raises:
         ValueError: If v is not one voltage for each event: NumPy would
             repeat a short one and make a table of a column. Also if t
-            or scale is not finite.
+            or scale, a voltage or a value of ev that is read here is
+            not finite.
         TypeError: For True or False as t or scale, or among the arrays
             of ev that are read here (#431).
     """
     _checks.finite(t=t, scale=scale)
-    for key in ("t", "g", "rise", "decay", "inv_peak", "e_rev"):
-        _checks.refuse_bool(f"ev[{key!r}]", ev[key], "event_currents")
-    v = _checks.held("v", v)
-    if np.shape(v) != np.shape(ev["t"]):
+    _checks.all_finite("v", v)
+    # each entry is read once: what is checked is what is computed from
+    keys = ("t", "g", "rise", "decay", "inv_peak", "e_rev")
+    onset, g, rise, decay, inv_peak, e_rev = read = [ev[key] for key in keys]
+    for key, value in zip(keys, read, strict=True):
+        _checks.refuse_bool(f"ev[{key!r}]", value, "event_currents")
+        _checks.all_finite(f"ev[{key!r}]", value, "event_currents")
+    if np.shape(v) != np.shape(onset):
         raise ValueError(
             "v must be one voltage for each event, got shapes "
-            f"{np.shape(v)} and {np.shape(ev['t'])}"
+            f"{np.shape(v)} and {np.shape(onset)}"
         )
-    te = t - ev["t"]
-    rise, decay = ev["rise"], ev["decay"]
+    te = t - onset
     tc = np.maximum(te, _floor(rise, decay))
     diff = np.exp(-tc / decay) - np.exp(-tc / rise)
     near = _near(rise, decay)
     if near.any():
         diff = np.where(near, _near_diff(tc, rise, decay), diff)
-    wave = ev["inv_peak"] * (te > 0) * diff
-    return scale * ev["g"] * (ev["e_rev"] - v) * wave
+    wave = inv_peak * (te > 0) * diff
+    return scale * g * (e_rev - v) * wave
 
 
 def epsg_near(rise: Any, decay: Any) -> Any:
@@ -648,9 +651,11 @@ def epsg_near(rise: Any, decay: Any) -> Any:
     Raises:
         TypeError: For True or False as either, or among either's
             values (#431).
+        ValueError: For nan or inf as either, or among either's values.
     """
-    _checks.refuse_bool("rise", rise, "epsg_near")
-    _checks.refuse_bool("decay", decay, "epsg_near")
+    for name, value in (("rise", rise), ("decay", decay)):
+        _checks.refuse_bool(name, value, "epsg_near")
+        _checks.all_finite(name, value, "epsg_near")
     return _near(rise, decay)
 
 
@@ -670,9 +675,11 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
     Raises:
         TypeError: For True or False as either, or among either's
             values (#431).
+        ValueError: For nan or inf as either, or among either's values.
     """
-    _checks.refuse_bool("rise", rise, "epsg_floor")
-    _checks.refuse_bool("decay", decay, "epsg_floor")
+    for name, value in (("rise", rise), ("decay", decay)):
+        _checks.refuse_bool(name, value, "epsg_floor")
+        _checks.all_finite(name, value, "epsg_floor")
     return _floor(rise, decay)
 
 
@@ -714,22 +721,24 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
         ValueError: If a time constant is not finite.
         TypeError: For True or False as one (#431).
     """
-    if tau is EPSG_TAU or tau == EPSG_TAU:
+    if tau is EPSG_TAU:
         return 1 / EPSG_NORM
-    tau = _checks.listed("tau", tau)  # once: an iterator has one reading
-    _checks.all_finite("tau", tau)
-    return _inv_peak(tau)
+    return _inv_peak(tau, finite=True)
 
 
-def _inv_peak(tau: Any) -> float:
-    """epsg_inv_peak for the time constants of a run, as they are.
+def _inv_peak(tau: Any, finite: bool = False) -> float:
+    """epsg_inv_peak's body: tau is read as it always was, once.
 
-    A run reads them from its SynParams whatever its stimulus, and a step
-    with kinetics that no EPSG could have still runs (nan is its factor).
+    A run reads the time constants from its SynParams whatever its
+    stimulus, and a step with kinetics that no EPSG could have still
+    runs (nan is its factor). With `finite`, for the public function,
+    the two that were read must be finite.
     """
     if tau == EPSG_TAU:
         return 1 / EPSG_NORM
     rise, decay = map(float, tau)
+    if finite:
+        _checks.all_finite("tau", (rise, decay))
     if _near(rise, decay):
         d = decay - rise
         t_peak = np.log1p(d / rise) * (rise / d) * decay
@@ -760,8 +769,9 @@ def epsg_unitary(
         The waveform at t. Negative t gives -0.0, not 0.0, as it always
         has: the mask is 0 times a negative difference of exponentials.
     """
-    tau = _checks.listed("tau", tau)  # once: an iterator has one reading
-    _checks.all_finite("tau", tau)
+    _checks.all_finite("t", t)
+    if tau is not EPSG_TAU:
+        _checks.all_finite("tau", tau)
     if inv_peak is not None:
         _checks.finite(inv_peak=inv_peak)
     return _unitary(t, tau, inv_peak)
@@ -875,10 +885,11 @@ def check_epsg_tau(
     if epsg_tau is EPSG_TAU:
         return
     try:
-        # held: what gives its own array (a memoryview) is that array
-        rise, decay = _checks.listed(
-            "epsg_tau", _checks.held("epsg_tau", epsg_tau, where), where
-        )
+        _checks.refuse_bool("epsg_tau", epsg_tau, where)
+        rise, decay = epsg_tau
+        if type(rise) is not float or type(decay) is not float:
+            _checks.refuse_bool("epsg_tau", rise, where)
+            _checks.refuse_bool("epsg_tau", decay, where)
     except TypeError as error:
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
@@ -942,7 +953,13 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
         raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
-    _checks.check_finite(**given)  # a nan gE gave a table of nan
+    try:
+        _checks.check_finite(**given)  # a nan gE gave a table of nan
+    except ValueError as error:
+        text = str(error)
+        raise _checks.fault(
+            ValueError, text, text.partition(" ")[0], "synaptic"
+        ) from None
     # Python's floats: a float32 equals its double, so it finds the same entry,
     # but the table computed from it differs
     return _table(
@@ -1006,7 +1023,8 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         ValueError: If t_syn is not finite and increasing, or g_syn is not
             one value for each of its times (np.interp does not look).
     """
-    t_syn, g_syn = _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
+    _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
+    _checks.all_finite("g_syn", g_syn)
     _checks.finite(t=t)
     return _interp_g(t_syn, g_syn, t)
 

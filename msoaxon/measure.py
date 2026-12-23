@@ -60,7 +60,7 @@ def soma_voltage(
     # test gives t0=False (tests/test_wrong_input_numbers.py)
     if t0 is False:
         t0 = 0
-    t, x, v0, t0, t1, dt = _checks.refuse_bools(
+    _checks.refuse_bools(
         _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
     )
     _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
@@ -68,7 +68,7 @@ def soma_voltage(
     if t1 < t0:
         raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     try:
-        t, x = _checks.check_run(t, x)
+        _checks.check_run(t, x)
     except (TypeError, ValueError) as error:
         _checks.name_caller(error, _SOMA_VOLTAGE)
         raise
@@ -90,10 +90,14 @@ def soma_voltage(
             f"has {t[0]!r} to {t[-1]!r} ms"
         )
     soma = x[:, 0]
-    if not np.isfinite(soma).all():  # np.interp hands a nan on
-        raise ValueError(
+    # np.interp hands a nan on, one under a mask too
+    if not np.isfinite(np.ma.getdata(soma)).all():
+        raise _checks.fault(
+            ValueError,
             "x must be finite in column 0, the soma's voltage: no run gives "
-            "nan or inf"
+            "nan or inf",
+            "x",
+            "soma_voltage",
         )
     return SomaGrid(g, np.interp(g, t, soma) - v0)
 
@@ -269,8 +273,8 @@ def tuning_summary(
             [0, 1] (a negative weight puts the centroid outside x).
     """
     _checks.check_environment()
-    x, p = _checks.check_curve("x", x, "p", p)
-    p = _checks.check_all_finite("p", p)
+    _checks.check_curve("x", x, "p", p)
+    _checks.check_all_finite("p", p)
     if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
         raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
     x, p = np.asarray(x, float), np.asarray(p, float)
@@ -375,7 +379,7 @@ def train_resistance(
     )
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(rate=rate, amp=amp, probe=probe)
-    probe_tau = _checks.check_tau("probe_tau", probe_tau)
+    _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("rate", rate)
     n = _checks.count("n", n)
     if probe == 0:

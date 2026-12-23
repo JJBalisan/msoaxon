@@ -86,11 +86,11 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
         refuse_mode(kw)
-        args = refuse_bools(found, args, kw)  # type: ignore[assignment]
+        refuse_bools(found, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
-            name_caller(error, found)
+            name_caller(error, found, by_text=False)
             raise
 
     checked.msoaxon_numbers = found  # type: ignore[attr-defined]
@@ -117,8 +117,6 @@ _WALKED = frozenset(
 # NumPy's arrays have no more dimensions than this, so nothing that is
 # nested deeper is numbers; what contains itself gets here too
 _DEEPEST = 64
-# what held() hands back as it is: one number, or text
-_ONE = (numbers.Number, np.generic, str, bytes)
 # the names that a function with **kw hands on to a model or a builder
 # (no_mode and multi._plain_numbers add theirs): see name_caller
 FORWARDED: set[str] = set()
@@ -154,10 +152,13 @@ def refuse_bool(
     is also looked for inside Python's own containers at any depth: a list,
     a tuple, a set, a deque, a named tuple and a plain subclass of these.
 
-    Anything else that holds numbers (an iterator, a memoryview, a sequence
-    class of the caller's) is not read here. The function that takes it
-    converts it once, with held() or listed(), and computes from what these
-    return.
+    Anything else that holds numbers (an iterator, a memoryview, a
+    UserList, a sequence class of the caller's) is not read here, and the
+    function gets it as it was given. Where a function converts such a
+    holder itself, it checks what it converted, if a bool can still be
+    seen there. So the refusal is certain for numbers, lists, tuples and
+    arrays; other containers are converted as before and checked only
+    where that needs no second reading.
 
     Args:
         name: The argument's name.
@@ -240,140 +241,6 @@ def _refuse_bool_array(
         )
 
 
-def held(name: str, value: Any, where: str = "", _depth: int = 0) -> Any:
-    """Returns what an argument holds, read once, for NumPy to convert (#431).
-
-    For an argument that the function makes an array of (np.asarray,
-    np.shape, np.ravel). The function computes from what this returns and
-    never reads the argument again, so nothing is read twice and what was
-    checked is what is used.
-
-    An array and Python's own containers come back as they are, checked
-    (refuse_bool). What gives its own array (a memoryview and other
-    buffers, an object with __array__) is converted as NumPy does, and the
-    array is checked and returned. A sequence class of the caller's is read
-    once into a list, as NumPy reads it, and so are the sequences in it.
-    Everything else comes back untouched and unread: one number, also one
-    with only __float__, and an iterator, which NumPy takes as one object.
-
-    Raises:
-        TypeError: For True or False among the values (refuse_bool).
-        ValueError: For a sequence that contains itself.
-    """
-    kind = type(value)
-    if kind in PLAIN:
-        return value
-    refuse_bool(name, value, where)
-    if (
-        isinstance(value, np.ndarray)
-        or getattr(kind, "__iter__", None) in _WALKED
-        or isinstance(value, _ONE)
-    ):
-        return value
-    if (
-        hasattr(kind, "__array__")
-        or hasattr(kind, "__array_interface__")
-        or hasattr(kind, "__array_struct__")
-        or _is_buffer(value)
-    ):
-        array = np.asarray(value)
-        refuse_bool(name, array, where)
-        return array
-    if (
-        not hasattr(kind, "__getitem__")
-        or not hasattr(kind, "__len__")
-        or isinstance(value, Mapping)
-    ):
-        return value
-    try:
-        len(value)
-    except Exception:  # noqa: BLE001  (no sequence to NumPy either)
-        return value
-    if _depth >= _DEEPEST:
-        raise fault(
-            ValueError,
-            f"{name} must not contain itself, nor be nested more than "
-            f"{_DEEPEST} deep",
-            name,
-            where,
-        )
-    # NumPy reads a subclass of list or tuple from its own storage
-    items = (
-        list.__iter__(value)
-        if isinstance(value, list)
-        else tuple.__iter__(value)
-        if isinstance(value, tuple)
-        else value
-    )
-    return [held(name, item, where, _depth + 1) for item in items]
-
-
-def _is_buffer(value: Any) -> bool:
-    """Whether value gives its memory as an array (a memoryview does)."""
-    try:
-        memoryview(value)
-    except TypeError:
-        return False
-    return True
-
-
-def paired(name: str, value: Any, where: str = "") -> Any:
-    """Returns an argument that is a pair or a tuple of numbers, read once.
-
-    For an argument that can only be a tuple (tau: tuple[float, float]).
-    An array and Python's own containers come back as they are, checked.
-    Anything else that can be read item by item (an iterator, a
-    memoryview, a sequence class of the caller's) is read once into a
-    tuple, as the function's own tuple(tau) or "rise, decay = tau" read
-    it: the items are the same objects as they were. From here on the
-    function has a tuple, however often it reads it. What cannot be read
-    so is left to held().
-
-    Raises:
-        TypeError: For True or False among the items (refuse_bool).
-        ValueError: For a container that contains itself.
-    """
-    kind = type(value)
-    if (
-        kind is tuple
-        or isinstance(value, np.ndarray)
-        or getattr(kind, "__iter__", None) in _WALKED
-        or isinstance(value, (*_ONE, Mapping))
-    ):
-        refuse_bool(name, value, where)
-        return value
-    try:
-        items = tuple(value)
-    except TypeError:  # one number, or what gives an array and no items
-        return held(name, value, where)
-    refuse_bool(name, items, where)
-    return items
-
-
-def listed(name: str, value: Any, where: str = "") -> Any:
-    """Returns the items of an argument, read once, as a tuple (#431).
-
-    For an argument that the function reads item by item (tuple(tau),
-    rise, decay = tau, a loop). The function computes from what this
-    returns, so an iterator is read once, here, and what was checked is
-    what is used. A tuple, a list and an array come back as they are.
-
-    Raises:
-        TypeError: For True or False among the items (refuse_bool), and
-            for what cannot be read item by item, as tuple() raises it.
-        ValueError: For a container that contains itself.
-    """
-    kind = type(value)
-    if (
-        kind is not tuple
-        and kind is not list
-        and not isinstance(value, np.ndarray)
-    ):
-        value = tuple(value)
-    refuse_bool(name, value, where)
-    return value
-
-
 def _of(name: str, where: str) -> str:
     """Returns " (node of Multi())": whose argument a message is about."""
     return f" ({name} of {where}())" if where else ""
@@ -412,6 +279,7 @@ def settle(error: Exception) -> None:
     """
     if hasattr(error, "msoaxon_fault"):
         del error.msoaxon_fault
+    error.msoaxon_settled = True  # type: ignore[attr-defined]
 
 
 def _is_number(hint: Any) -> bool:
@@ -438,19 +306,6 @@ def _is_number(hint: Any) -> bool:
     return bool(args) and _is_number(args[0])
 
 
-def _is_tuple(hint: Any) -> bool:
-    """Whether an annotation of numbers allows a tuple and nothing else.
-
-    tuple[float, float] and tuple[float, ...] | None do; float | None,
-    np.ndarray and Sequence[float] | np.ndarray do not: there one number or
-    an array may be given, which is not read item by item.
-    """
-    if typing.get_origin(hint) in (types.UnionType, typing.Union):
-        members = [a for a in typing.get_args(hint) if a is not type(None)]
-        return bool(members) and all(map(_is_tuple, members))
-    return typing.get_origin(hint) is tuple and _is_number(hint)
-
-
 def _hints(obj: Any) -> dict[str, Any]:
     """Returns obj's annotations as types, also where they are written as text.
 
@@ -472,7 +327,6 @@ class Numbers(NamedTuple):
         numeric: The names of those that are numbers, keyword-only ones too.
         takes: The names of all its arguments.
         open: Whether it takes further keywords (**kw).
-        pairs: The names of the numbers that can only be a tuple (paired).
     """
 
     where: str
@@ -480,7 +334,6 @@ class Numbers(NamedTuple):
     numeric: frozenset[str]
     takes: frozenset[str] = frozenset()
     open: bool = False
-    pairs: frozenset[str] = frozenset()
 
 
 def numeric_arguments(
@@ -511,75 +364,85 @@ def numeric_arguments(
         ),
         frozenset(p.name for p in parameters),
         any(p.kind is p.VAR_KEYWORD for p in parameters),
-        frozenset(
-            p.name
-            for p in parameters
-            if p.name[0] != "_" and _is_tuple(hints.get(p.name, p.annotation))
-        ),
     )
 
 
 def refuse_bools(
     numbers: Numbers, args: Sequence[Any], kw: dict[str, Any]
-) -> Sequence[Any]:
+) -> None:
     """Raises TypeError for True or False given as a number of a call (#431).
 
-    Each number is read once, here (held), and the function is to compute
-    from what was read: the positional arguments are returned, and kw is
-    changed in place. They differ from what was given only for a sequence
-    class of the caller's, which is a list from here on, and for what gives
-    its own array (a memoryview), which is that array. So what was checked
-    is what is used, and nothing is read twice.
-
-    A value of a PLAIN type costs one look at its type, so a usual call
-    pays next to nothing.
+    It only looks (refuse_bool): nothing is converted and nothing is read
+    that can be read once, so the function gets its arguments as they were
+    given. A value of a PLAIN type costs one look at its type, so a usual
+    call pays next to nothing.
 
     Args:
         numbers: The function's numbers (numeric_arguments).
         args: The call's positional arguments.
         kw: Its keywords.
 
-    Returns:
-        The positional arguments to call the function with.
-
     Raises:
         TypeError: Naming the argument and the function (refuse_bool).
     """
     where, names, numeric = numbers[:3]
-    pairs = numbers.pairs
-    read: list[Any] | None = None
     for at, value in enumerate(args):
-        if type(value) in PLAIN:
-            continue
-        if at < len(names) and names[at] in numeric:
-            name = names[at]
-            new = (paired if name in pairs else held)(name, value, where)
-            if new is not value:
-                if read is None:
-                    read = list(args)
-                read[at] = new
+        if (
+            type(value) not in PLAIN
+            and at < len(names)
+            and names[at] in numeric
+        ):
+            refuse_bool(names[at], value, where)
     for name, value in kw.items():
         if type(value) not in PLAIN and name in numeric:
-            new = (paired if name in pairs else held)(name, value, where)
-            if new is not value:
-                kw[name] = new
-    return args if read is None else read
+            refuse_bool(name, value, where)
 
 
-def name_caller(error: Exception, numbers: Numbers) -> None:
+def name_caller(
+    error: Exception, numbers: Numbers, by_text: bool = True
+) -> None:
     """Puts the function the caller used into an error about an argument.
 
-    For an error made by fault(), as it passes a public function: its end
-    becomes " (name of numbers.where())", if the name is an argument of that
-    function, or one that its **kw hands on (FORWARDED). Any other error,
-    and one about a name that the function does not take, stays as it is.
+    For an error as it passes a public function: its end becomes
+    " (name of numbers.where())", if the name is an argument of that
+    function, or one that its **kw hands on (FORWARDED); the models' I
+    is the amp of a function that has one. The error is one
+    made by fault(), or one whose text starts with an argument and "must"
+    ("t_end must be > 0, got nan", "syn.gE must be finite, got nan": the
+    argument is what stands before a dot or a bracket). Any other error,
+    one about a name that the function does not take, and one of an input
+    class (settle) stays as it is.
+
+    Args:
+        error: The error.
+        numbers: The function it passes (numeric_arguments).
+        by_text: False for the two models: only an error of fault() is
+            named there. Their own messages stay as they are, to the
+            letter ("t_end must be finite, got inf"); msoaxon.run and the
+            functions above it name theirs.
     """
     found = getattr(error, "msoaxon_fault", None)
     if found is None:
-        return
+        text = error.args[0] if len(error.args) == 1 else None
+        if (
+            not by_text
+            or type(text) is not str
+            or getattr(error, "msoaxon_settled", False)
+        ):
+            return
+        name, _, rest = text.partition(" ")
+        if not rest.startswith("must "):
+            return
+        found = (text, name)
     text, name = found
-    if name in numbers.takes or (numbers.open and name in FORWARDED):
-        error.args = (text + _of(name, numbers.where),)
+    base = name.partition(".")[0].partition("[")[0]
+    takes = numbers.takes
+    if base == "I" and "I" not in takes and "amp" in takes:
+        name = "amp"  # the models' I is the amp of every function above them
+    elif not (base in takes or (numbers.open and base in FORWARDED)):
+        return
+    error.args = (text + _of(name, numbers.where),)
+    error.msoaxon_fault = found  # type: ignore[attr-defined]
 
 
 def numbers_first(
@@ -596,7 +459,7 @@ def numbers_first(
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        args = refuse_bools(found, args, kw)  # type: ignore[assignment]
+        refuse_bools(found, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -615,10 +478,9 @@ def refuse_bool_fields(obj: Any) -> None:
     """Raises TypeError for True or False in a number field of a dataclass.
 
     For a __post_init__: the fields annotated as numbers (_is_number), as
-    refuse_bools reads a function's arguments (#431). A sequence class of
-    the caller's is read for this (held), as each use of the object will
-    read it again; an iterator is not, and what uses the field checks what
-    it reads then.
+    refuse_bools reads a function's arguments (#431). It only looks
+    (refuse_bool): a field is never read for this, so what can be read
+    once is still whole when the object is used.
     """
     cls = type(obj)
     names = _NUMERIC_FIELDS.get(cls)
@@ -634,7 +496,7 @@ def refuse_bool_fields(obj: Any) -> None:
         value = getattr(obj, name)
         if type(value) not in PLAIN:
             try:
-                held(name, value, cls.__name__)
+                refuse_bool(name, value, cls.__name__)
             except TypeError as error:
                 settle(error)
                 raise
@@ -800,10 +662,56 @@ def finite(_where: str = "", /, **values: Any) -> None:
         )
 
 
-def all_finite(name: str, values: Any) -> None:
-    """finite() for the numbers of a pair that was read already (listed)."""
-    for value in values:
-        finite(**{name: value})
+def all_finite(name: str, value: Any, where: str = "") -> None:
+    """Raises ValueError for nan or inf in a number, list, tuple or array.
+
+    It only looks, as refuse_bool does (#431): one number, an array (the
+    values under a mask too: np.interp reads them), and Python's own
+    containers at any depth. Anything else is not read, None included.
+
+    Raises:
+        ValueError: Naming the argument, and the function if `where` or a
+            wrapper says it (fault).
+    """
+    bad = _not_finite(value, 0)
+    if bad is not _FINE:
+        shown = bad.item() if isinstance(bad, np.generic) else bad
+        raise fault(
+            ValueError, f"{name} must be finite, got {shown!r}", name, where
+        )
+
+
+# _not_finite's answer for a value that holds no nan and no inf
+_FINE = object()
+
+
+def _not_finite(value: Any, depth: int) -> Any:
+    """Returns the first nan or inf that value holds, or _FINE."""
+    kind = type(value)
+    if kind is float:
+        return _FINE if value - value == 0.0 else value
+    if isinstance(value, np.ndarray):
+        data = np.ma.getdata(value)
+        if data.dtype.kind in "fc":
+            bad = ~np.isfinite(data)
+            return data[bad].flat[0] if bad.any() else _FINE
+        items: Any = data.flat if data.dtype.kind == "O" else ()
+    elif getattr(kind, "__iter__", None) in _WALKED:
+        # refuse_bool names what contains itself
+        items = value if depth < _DEEPEST else ()
+    else:
+        try:
+            fine = not isinstance(
+                value, numbers.Real | np.floating
+            ) or math.isfinite(value)
+        except (TypeError, OverflowError):  # an int past any float
+            fine = True
+        return _FINE if fine else value
+    for item in items:
+        bad = _not_finite(item, depth + 1)
+        if bad is not _FINE:
+            return bad
+    return _FINE
 
 
 def check_finite(**values: float | None) -> None:
@@ -819,34 +727,27 @@ def check_finite(**values: float | None) -> None:
             raise ValueError(f"{name} must be finite, got {value!r}")
 
 
-def check_all_finite(name: str, values: Any) -> Any:
+def check_all_finite(name: str, values: Any) -> None:
     """Raises ValueError unless every one of a sequence is finite.
-
-    Returns:
-        The values as read once (held): compute from these.
 
     Raises:
         TypeError: For True or False among them (refuse_bool).
     """
-    values = held(name, values)
-    for value in np.ravel(values):
+    refuse_bool(name, values)
+    flat = np.ravel(values)
+    if flat.dtype.kind == "b":  # what NumPy made of a holder not looked into
+        refuse_bool(name, flat)
+    for value in flat:
         if not math.isfinite(value):
             raise ValueError(f"{name} must be finite, got {float(value)!r}")
-    return values
 
 
-def check_tau(name: str, tau: Any) -> Any:
-    """Raises ValueError unless tau is (rise, decay) with 0 < rise < decay.
-
-    Returns:
-        The two as read once (listed): compute from these.
-    """
-    tau = listed(name, tau)
+def check_tau(name: str, tau: Any) -> None:
+    """Raises ValueError unless tau is (rise, decay) with 0 < rise < decay."""
     check_all_finite(name, tau)
     rise, decay = tau
     if not 0 < rise < decay:
         raise ValueError(f"{name} must be 0 < rise < decay, got {tuple(tau)}")
-    return tau
 
 
 def check_finite_or_inf(**values: float) -> None:
@@ -888,7 +789,12 @@ def whole(name: str, value: Any, where: str = "") -> int:
         or not isinstance(number, numbers.Real)
         or number % 1 != 0
     ):
-        raise ValueError(f"{name} must be a whole number, got {value!r}")
+        raise fault(
+            ValueError,
+            f"{name} must be a whole number, got {value!r}",
+            name,
+            where,
+        )
     return int(number)
 
 
@@ -900,7 +806,9 @@ def count(name: str, value: Any, least: int = 1, where: str = "") -> int:
     """
     number = whole(name, value, where)
     if number < least:
-        raise ValueError(f"{name} must be >= {least}, got {value!r}")
+        raise fault(
+            ValueError, f"{name} must be >= {least}, got {value!r}", name, where
+        )
     return number
 
 
@@ -925,64 +833,51 @@ def whole_array(values: Any) -> np.ndarray:
     return np.require(values, np.float64, ["A", "C"])
 
 
-def check_increasing(name: str, values: Any) -> Any:
+def check_increasing(name: str, values: Any) -> None:
     """Raises ValueError for an empty, 2-D or anywhere falling sequence.
 
     Interpolation over a falling one gives wrong numbers, not an error.
     A nan passes, as it compares false: see check_finite_increasing.
     Repeated values pass: the solver repeats a time where it restarts.
 
-    Returns:
-        The values as read once (held): compute from these.
-
     Raises:
         TypeError: For True or False among them (refuse_bool).
     """
-    values = held(name, values)
-    array = np.asarray(values, float)
-    if array.ndim != 1 or len(array) == 0:
+    refuse_bool(name, values)
+    values = np.asarray(values, float)
+    if values.ndim != 1 or len(values) == 0:
         raise ValueError(
             f"{name} must be one-dimensional and not empty, got shape "
-            f"{array.shape}"
+            f"{values.shape}"
         )
-    if (np.diff(array) < 0).any():
+    if (np.diff(values) < 0).any():
         raise ValueError(f"{name} must be in increasing order")
-    return values
 
 
-def check_finite_increasing(name: str, values: Any) -> Any:
-    """check_increasing, and ValueError for a value that is not finite.
-
-    Returns:
-        The values as read once (held): compute from these.
-    """
-    values = held(name, values)
+def check_finite_increasing(name: str, values: Any) -> None:
+    """check_increasing, and ValueError for a value that is not finite."""
+    refuse_bool(name, values)
     array = np.asarray(values, float)
     check_all_finite(name, array[~np.isfinite(array)])
     check_increasing(name, array)
-    return values
 
 
-def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> tuple[Any, Any]:
+def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
     """Raises ValueError unless y has one value at each of increasing x.
-
-    Returns:
-        x and y as read once (held): compute from these.
 
     Raises:
         TypeError: For True or False among either (refuse_bool).
     """
-    x = check_finite_increasing(x_name, x)
-    y = held(y_name, y)
+    check_finite_increasing(x_name, x)
+    refuse_bool(y_name, y)
     if np.shape(y) != np.shape(x):
         raise ValueError(
             f"{y_name} must be one value for each of {x_name}, got shapes "
             f"{np.shape(y)} and {np.shape(x)}"
         )
-    return x, y
 
 
-def check_run(t: Any, x: Any, n: int = 1) -> tuple[Any, Any]:
+def check_run(t: Any, x: Any, n: int = 1) -> None:
     """Raises ValueError unless x is a run's state at the times t.
 
     Args:
@@ -990,19 +885,15 @@ def check_run(t: Any, x: Any, n: int = 1) -> tuple[Any, Any]:
         x: The state, a row for each time.
         n: The number of columns that are read.
 
-    Returns:
-        t and x as read once (held): compute from these.
-
     Raises:
         ValueError: As said above.
         TypeError: For bools as t or x, an array of them too (refuse_bool).
     """
-    t = check_finite_increasing("t", t)
-    x = held("x", x)  # an array of bools is no voltage: True would be 1 mV
+    check_finite_increasing("t", t)
+    refuse_bool("x", x)  # an array of bools is no voltage: True would be 1 mV
     shape = np.shape(x)
     if len(shape) != 2 or shape[0] != len(t) or shape[1] < n:
         raise ValueError(
             f"x must be a run's state, {len(t)} times by at least {n} "
             f"columns, got shape {shape}"
         )
-    return t, x

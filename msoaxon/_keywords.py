@@ -189,7 +189,7 @@ def checked(fn: F) -> F:
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        args = _checks.refuse_bools(numbers, args, kwargs)  # type: ignore[assignment]
+        _checks.refuse_bools(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
         except TypeError as error:

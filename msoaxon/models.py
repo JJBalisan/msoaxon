@@ -117,7 +117,13 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
-    kept = tuple((k, _kept(k, v)) for k, v in pairs)
+    try:
+        kept = tuple((k, _kept(k, v)) for k, v in pairs)
+    except RecursionError:
+        raise ValueError(
+            f"a {what} keyword must not contain itself, got "
+            f"{', '.join(sorted(k for k, _ in pairs))}"
+        ) from None
     # what the cell keeps, and so what its runs read: an iterator is a
     # tuple by now, read once
     for k, v in kept:

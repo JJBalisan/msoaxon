@@ -191,6 +191,9 @@ def process_pool(
     """
     _checks.check_environment()
     _checks.refuse_bool("max_workers", max_workers, "process_pool")
+    if max_workers is not None and type(max_workers) is not int:
+        # inf was the most the platform takes
+        _checks.finite("process_pool", max_workers=max_workers)
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
     if max_workers is None:

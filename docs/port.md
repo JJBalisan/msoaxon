@@ -192,6 +192,12 @@ a meaning is refused as well: a `stop` before `start`, a count below 1, a
 negative scale or spread, or delays, frequencies or times that fall where a
 curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
 
+**`True` and `False` are not numbers** here: a bool where a number is expected
+raises a `TypeError` that names the argument. The refusal of a bool, and of a
+value that is not finite, is guaranteed for numbers, lists, tuples and arrays;
+other containers are converted as before and checked only where that needs no
+second reading.
+
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
 limits it, so a very small `max_step` runs for a very long time.

@@ -96,6 +96,8 @@ def batch(
         _checks.refuse_mode(kw)
     _checks.check_seed("seed", seed, "batch")
     _checks.refuse_bool("workers", workers, "batch")
+    if workers is not None and type(workers) is not int:
+        _checks.finite("batch", workers=workers)  # as map_tasks
     sig = inspect.signature(quantity)
     seeded = "seed" in sig.parameters
     sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row

@@ -802,7 +802,6 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     """
     numbers = _checks.numeric_arguments(build)
     where, _, numeric = numbers[:3]
-    pairs = numbers.pairs
     plain = _checks.PLAIN
     _checks.FORWARDED.update(numbers.takes)
 
@@ -815,21 +814,16 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             if kind in plain:
                 continue
             if k in numeric:
-                # read once (held): a sequence class is a list from here
-                read = _checks.paired if k in pairs else _checks.held
-                kw[k] = read(k, v, where)
-                if kw[k] is not v and type(kw[k]) is np.ndarray:
-                    # a memoryview's numbers: a cell keeps them as Python's
-                    kw[k] = tuple(kw[k].tolist())
+                _checks.refuse_bool(k, v, where)  # it only looks
             if kind not in _as_they_are:
-                # an iterator is read once, here, and the tuple of it is
-                # what is checked and what the builder gets
-                was = kw[k]
-                kw[k] = _plain(was)
-                if k in numeric and kw[k] is not was:
+                # an iterator is read once, here, as it always was, and
+                # the tuple of it is what is checked and what the builder
+                # gets
+                kw[k] = _plain(v)
+                if k in numeric and kw[k] is not v:
                     _checks.refuse_bool(k, kw[k], where)
         if args:
-            args = _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)  # type: ignore[assignment]
+            _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
             args = tuple(
                 a if type(a) in _as_they_are else _plain(a) for a in args
             )
@@ -1351,7 +1345,7 @@ def _densities(
         g_m[ais] = m_density[1]
         g_m[labels == "node"] = m_density[2]
         g_m = g_m * conductance
-    cap, leak = map(float, _checks.listed("ais_scales", ais_scales))
+    cap, leak = map(float, ais_scales)
     return _Densities(
         cap=np.where(ais, morph.cap * cap, morph.cap),
         g_na=morph.g_na * conductance,

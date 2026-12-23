@@ -13,6 +13,7 @@ import dataclasses
 import enum
 import inspect
 import pathlib
+import re
 import types
 import typing
 import warnings
@@ -232,7 +233,12 @@ OWN = {
     "PairSource.__call__": {"self": synaptic.PairSource()},
 }
 # keywords that these take through **kw: no pool, whose runs would be real
-EXTRA = {"fibre_window": {"workers": 1}, "itd_tuning": {"workers": 1}}
+EXTRA = {
+    "fibre_window": {"workers": 1},
+    "itd_tuning": {"workers": 1},
+    # one number for each internode and for each node, as with_axon takes
+    "with_axon": {"internode_scale": (1.0,) * 21, "node_scale": (1.0,) * 21},
+}
 # The modules whose public functions and classes take the inputs of a run
 # or read its result. constants (the gates' formulas) and plotting (the
 # figures' helpers) take what msoaxon made, and are not looked at.
@@ -485,7 +491,9 @@ class OwnTuple(tuple):
     __slots__ = ()
 
 
-# every way to hold numbers that np.asarray, tuple() or a loop then reads
+# The holders in which a bool is refused for certain: a list, a tuple, an
+# array, and what is made of these (a named tuple, a plain subclass), at
+# any depth. Python's own set and deque are looked into as well.
 HOLDERS = {
     "list": list,
     "tuple": tuple,
@@ -494,13 +502,9 @@ HOLDERS = {
     "named tuple": lambda items: collections.namedtuple(
         "Held", [f"item{at}" for at in range(len(items))]
     )(*items),
-    "UserList": collections.UserList,
     "deque": collections.deque,
     "array of objects": lambda items: np.array(list(items), dtype=object),
     "array of bools": lambda items: np.array([bool(i) for i in items]),
-    "sequence class": Items,
-    "memoryview": lambda items: memoryview(np.array([bool(i) for i in items])),
-    "array giver": lambda items: Held([bool(i) for i in items]),
     "masked objects": lambda items: np.ma.array(
         list(items), mask=[type(i) is bool for i in items], dtype=object
     ),
@@ -508,12 +512,18 @@ HOLDERS = {
         [(bool(i),) for i in items], dtype=[("value", "?")]
     ),
 }
-# What can be read only once. A function either refuses one (as NumPy
-# does, which takes an iterator for one object) or reads it once and
-# computes from what it read.
-ONE_READING = {
+# Any other holder (a UserList, a memoryview, an array.array, a sequence
+# class or an iterator of the caller's) is converted by the function as it
+# always was, and a bool in it is refused only where the function can see
+# it in what it converted, without a second reading. The refusal is
+# promised for numbers, lists, tuples and arrays; that every such holder
+# still gives the values it gave is tests/test_holder_values.py.
+OTHER_HOLDERS = {
+    "UserList": collections.UserList,
+    "sequence class": Items,
+    "memoryview": lambda items: memoryview(np.array([float(i) for i in items])),
+    "array giver": lambda items: Held([float(i) for i in items]),
     "iterator": iter,
-    "generator": lambda items: (item for item in items),
     "one reading": Once,
 }
 
@@ -574,67 +584,51 @@ def outcome(call):
 FUNCTIONS = [case for case in SEQUENCES if not inspect.isclass(case.values[0])]
 
 
-@pytest.mark.parametrize(("fn", "base", "arg", "hint"), FUNCTIONS)
-@pytest.mark.parametrize("holder", ONE_READING)
-def test_what_can_be_read_once_is_read_once_and_checked(
-    fn, base, arg, hint, holder, no_run
+class Watched:
+    """Numbers whose every reading is counted."""
+
+    def __init__(self, items):
+        self.items = list(items)
+        self.readings = 0
+
+    def __iter__(self):
+        self.readings += 1
+        return iter(self.items)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, at):
+        return self.items[at]
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
+@pytest.mark.parametrize("holder", OTHER_HOLDERS)
+def test_another_holder_is_left_to_the_function(
+    fn, base, arg, hint, holder, monkeypatch
 ):
-    # where the numbers are taken from an iterator, a bool among them is
-    # refused, and the numbers are used: reading them to check them, and
-    # then again to compute, would leave nothing the second time
-    items = list(like(fn, base, arg))
-    make = ONE_READING[holder]
-    if "workers" in inspect.signature(fn).parameters:
-        base = {**base, "workers": 1}  # no pool: its runs would be real
-    plain = outcome(lambda: fn(**{**base, arg: tuple(items)}))
-    read_once = outcome(lambda: fn(**{**base, arg: make(items)}))
-    if isinstance(read_once, Exception):
-        return  # refused, as before: nothing was computed from it
-    assert read_once == plain
-    for at in (0, -1):
-        flagged = list(items)
-        flagged[at] = True
-        given = make(flagged)
-        error = outcome(lambda: fn(**{**base, arg: given}))  # noqa: B023
-        if list(given) == flagged:
-            continue  # never read: the function has no use for it here
-        assert isinstance(error, TypeError), error
-        assert BOOL_MESSAGE.format(arg).split(" must")[0] in str(error)
+    # the check of the arguments, on its own: it gives the function every
+    # other holder as it is, unread (what the function then makes of it is
+    # the function's, as before: tests/test_holder_values.py)
+    given = OTHER_HOLDERS[holder](like(fn, base, arg))
+    watched = Watched(like(fn, base, arg))
+    seen = {}
 
+    def body(*args, **kw):
+        seen.update(inspect.signature(fn).bind(*args, **kw).arguments)
+        raise RunReachedError
 
-def test_some_functions_do_take_an_iterator(no_run):
-    # so that the test above is not empty
-    took = {
-        case.id
-        for case in FUNCTIONS
-        if not isinstance(
-            outcome(
-                lambda: case.values[0](  # noqa: B023
-                    **{
-                        **case.values[1],  # noqa: B023
-                        **(
-                            {"workers": 1}
-                            if "workers"
-                            in inspect.signature(case.values[0]).parameters  # noqa: B023
-                            else {}
-                        ),
-                        case.values[2]: iter(like(*case.values[:3])),  # noqa: B023
-                    }
-                )
-            ),
-            Exception,
-        )
-    }
-    assert {
-        "ipsg-tau",
-        "current_event-tau",
-        "epsc_train-tau",
-        "epsg_inv_peak-tau",
-        "epsg_unitary-tau",
-        "fibre_events-tau",
-        "membrane-ih_tau_fit",
-        "get_params-ih_tau_fit",
-    } <= took, took
+    numbers = getattr(fn, "msoaxon_numbers", None)
+    if numbers is None or inspect.isclass(fn):
+        # a class, or a function that checks in its own body: the look alone
+        _checks.refuse_bool(arg, given)
+        _checks.refuse_bool(arg, watched)
+    else:
+        _checks.refuse_bools(numbers, (), {arg: given, "other": watched})
+        _checks.refuse_bools(numbers, (), {arg: watched})
+    assert watched.readings == 0
+    if holder in ("iterator", "one reading"):
+        assert list(given) == list(like(fn, base, arg))  # still whole
 
 
 def test_there_are_sequences_among_the_numbers():
@@ -1008,13 +1002,10 @@ def test_the_annotation_forms_that_are_read():
     _checks.refuse_bools(
         numbers, (1.0,), {"h": True, "i": True, "j": True, "k": True}
     )
-    # the numbers that can only be a tuple: an iterator is read once there
-    assert numbers.pairs == {"c"}
-    args = _checks.refuse_bools(numbers, (1.0, None, iter([(0.0, 1.0)])), {})
-    assert list(args) == [1.0, None, ((0.0, 1.0),)]
-    left = iter([1.0])
-    assert _checks.refuse_bools(numbers, (1.0, None, (), left), {})[3] is left
-    assert list(left) == [1.0]  # d may be an array: not read here
+    # it only looks: an iterator is left whole for the function
+    left = iter([(0.0, True)])
+    assert _checks.refuse_bools(numbers, (1.0, None, left), {}) is None
+    assert list(left) == [(0.0, True)]
 
 
 class Labelled(typing.NamedTuple):
@@ -1096,8 +1087,6 @@ CURVE = coincidence.coincident_threshold_curve
 @pytest.mark.parametrize(
     "delays",
     [
-        collections.UserList([True]),
-        collections.UserList([0.0, 0.1, np.True_]),
         collections.deque([True]),
         collections.deque([0.0, False]),
         OwnList([True]),
@@ -1145,11 +1134,10 @@ def test_delays_without_a_bool_reach_the_runs(delays, no_run):
         (Pre(True, 1.0),),
         [Pre(0.5, np.True_)],
         collections.deque([(0.5, True)]),
-        collections.UserList([OwnTuple((False, 1.0))]),
         (OwnList([0.5, 1.0]), OwnList([1.0, True])),
         np.array([[0.5, True]], dtype=object),
     ],
-    ids=["named", "named in list", "deque", "UserList", "lists", "objects"],
+    ids=["named", "named in list", "deque", "lists", "objects"],
 )
 def test_a_pre_pulse_with_a_bool_is_refused_whatever_holds_it(pre):
     with pytest.raises(TypeError) as e:
@@ -1197,12 +1185,18 @@ def test_looking_for_a_bool_reads_nothing():
         _checks.refuse_bool("value", value)
     left = iter([True, 2.0])
     _checks.refuse_bool("value", left)
-    assert _checks.held("value", left) is left
+    _checks.all_finite("value", left)
     assert list(left) == [True, 2.0]
-    for value in (Untouchable(), Once([True]), Held([True]), Items([True])):
+    for value in (
+        Untouchable(),
+        Once([True]),
+        Held([True]),
+        Items([True]),
+        collections.UserList([True]),
+        memoryview(np.array([True])),
+    ):
         _checks.refuse_bool("value", value)
-    number = Untouchable()
-    assert _checks.held("value", number) is number
+        _checks.all_finite("value", value)
 
 
 def test_a_number_with_only_float_runs_as_before():
@@ -1212,39 +1206,40 @@ def test_a_number_with_only_float_runs_as_before():
     assert np.array_equal(t, same[0]) and np.array_equal(x, same[1])
 
 
-def test_what_is_read_once_is_what_is_computed_from():
-    # held(): a sequence class becomes a list, read once; what gives its
-    # own array becomes that array; Python's containers and arrays stay
-    assert _checks.held("value", Items([1.0, 2.0])) == [1.0, 2.0]
-    assert _checks.held("value", Items([Items([1.0]), Items([2.0])])) == [
-        [1.0],
-        [2.0],
-    ]
-    array = _checks.held("value", Held([1.0, 0.0]))
-    assert type(array) is np.ndarray and array.tolist() == [1.0, 0.0]
-    view = _checks.held("value", memoryview(np.array([1.0, 2.0])))
-    assert type(view) is np.ndarray and view.tolist() == [1.0, 2.0]
-    for same in ([1.0], (1.0,), np.array([1.0]), collections.deque([1.0])):
-        assert _checks.held("value", same) is same
-    for bad in (
-        Items([1.0, True]),
-        Items([Items([np.True_])]),
-        Held([True, False]),
-        memoryview(np.array([True])),
+def test_what_is_not_finite_is_looked_for_as_a_bool_is():
+    # all_finite: one number, an array (under a mask too), and Python's
+    # own containers at any depth; nothing else is read
+    for fine in (
+        1.0,
+        3,
+        None,
+        "nan",
+        np.float32(2.0),
+        [1.0, (2.0, [3])],
+        np.array([[1.0, 2.0]]),
+        np.array([1, 2]),
+        np.array([1.0, "a"], dtype=object),
+        10**400,
     ):
-        with pytest.raises(TypeError, match="value must be "):
-            _checks.held("value", bad)
-
-
-def test_listed_reads_an_iterator_once():
-    # listed(): what a loop or tuple() would read, read once
-    left = iter([0.2, 1.5])
-    assert _checks.listed("tau", left) == (0.2, 1.5)
-    assert list(left) == []
-    pair = (0.2, 1.5)
-    assert _checks.listed("tau", pair) is pair
-    with pytest.raises(TypeError, match="tau must be a number, not a bool"):
-        _checks.listed("tau", iter([True, 1.5]))
+        _checks.all_finite("value", fine)
+    for bad in (
+        NAN,
+        INF,
+        -INF,
+        np.float32("nan"),
+        np.array(INF),
+        [1.0, (2.0, [NAN])],
+        collections.deque([INF]),
+        np.array([[1.0, NAN]]),
+        np.array([1.0, NAN], dtype=np.float32),
+        np.array([1.0, INF], dtype=object),
+        np.ma.array([1.0, NAN], mask=[False, True]),
+        np.array([complex(NAN, 0.0)]),
+    ):
+        with pytest.raises(ValueError, match="^value must be finite, got "):
+            _checks.all_finite("value", bad)
+    with pytest.raises(ValueError, match=r"got nan \(value of fn\(\)\)$"):
+        _checks.all_finite("value", [NAN], "fn")
 
 
 def test_a_container_that_contains_itself_is_refused_by_name():
@@ -1259,10 +1254,9 @@ def test_a_container_that_contains_itself_is_refused_by_name():
     with pytest.raises(ValueError, match="pre must not contain itself") as e:
         synaptic.PairSource(pre=array)
     assert str(e.value).endswith(" (pre of PairSource())")
-    own = Items([])
-    own.items.append(own)
-    with pytest.raises(ValueError, match="delays must not contain itself"):
-        CURVE(Two(), own, workers=1)
+    with pytest.raises(ValueError, match="ih_tau_fit") as e:
+        Two(params={"ih_tau_fit": cyclic})
+    assert "must not contain itself" in str(e.value)
     deep = [1.0]
     for _ in range(100):
         deep = [deep]
@@ -1294,8 +1288,6 @@ def test_time_constants_that_can_be_read_once_are_still_given():
     assert synaptic.epsg_inv_peak(iter([0.2, 1.5])) == synaptic.epsg_inv_peak(
         (0.2, 1.5)
     )
-    plain = synaptic.epsg_unitary(0.3, (0.2, 1.5))
-    assert synaptic.epsg_unitary(0.3, iter([0.2, 1.5])) == plain
     # an array's numbers stay NumPy's, as they were
     tau = synaptic.ipsg(1.0, tau=(x for x in np.array([1.0, 2.0]))).tau
     assert [type(x) for x in tau] == [np.float64, np.float64]
@@ -1382,7 +1374,11 @@ def test_the_two_gate_setting_itself_is_taken(no_run):
 @pytest.mark.parametrize("holder", ["iterator", "generator", "list"])
 def test_a_bool_in_a_fit_that_is_read_once_is_refused(call, holder):
     # a generator with True gave the coefficient 1.0
-    make = {**ONE_READING, "list": list}[holder]
+    make = {
+        "iterator": iter,
+        "generator": lambda items: (item for item in items),
+        "list": list,
+    }[holder]
     with pytest.raises(TypeError, match="ih_tau_fit must be a number, not a"):
         call(make([True, 2.0, 3.0, 4.0]))
     call(make(list(constants.IH_TAU_DORSAL_BAUMANN_2013)))
@@ -1466,7 +1462,45 @@ def test_the_arrays_of_event_currents_are_checked():
         assert str(e.value).startswith(f"ev[{key!r}] must be numbers, not b")
         assert str(e.value).endswith(f" (ev[{key!r}] of event_currents())")
     with pytest.raises(TypeError, match="v must be numbers, not bools"):
-        synaptic.event_currents(5.2, memoryview(np.array([True])), ev, 1.0)
+        synaptic.event_currents(5.2, np.array([True]), ev, 1.0)
+    for key in ("t", "g", "rise", "decay", "inv_peak", "e_rev"):
+        for bad in (NAN, INF):
+            with pytest.raises(ValueError, match="must be finite, got") as e:
+                synaptic.event_currents(
+                    5.2, v, {**ev, key: np.array([bad])}, 1.0
+                )
+            assert str(e.value).endswith(f" (ev[{key!r}] of event_currents())")
+    with pytest.raises(ValueError, match="^v must be finite, got nan") as e:
+        synaptic.event_currents(5.2, np.array([NAN]), ev, 1.0)
+    assert str(e.value).endswith(" (v of event_currents())")
+
+
+class OneLook(dict):
+    """event_arrays' dict, each entry of which can be read once."""
+
+    def __init__(self, entries, then=None):
+        super().__init__(entries)
+        self.read = set()
+        self.then = then or {}
+
+    def __getitem__(self, key):
+        if key in self.read:
+            if key in self.then:
+                return self.then[key]
+            raise AssertionError(f"{key} was read twice")
+        self.read.add(key)
+        return super().__getitem__(key)
+
+
+def test_event_currents_reads_each_array_once_and_computes_from_it():
+    # it read g to check it and again to compute: a dict that gave another
+    # g the second time was checked on one and computed with the other
+    ev = synaptic.event_arrays((Event(5.0, g=5.0),))
+    v = np.array([-68.0])
+    plain = synaptic.event_currents(5.2, v, ev, 1.0)
+    assert synaptic.event_currents(5.2, v, OneLook(ev), 1.0) == plain
+    other = OneLook(ev, {"g": np.array([True]), "t": np.array([NAN])})
+    assert synaptic.event_currents(5.2, v, other, 1.0) == plain
 
 
 @pytest.mark.parametrize("fn", [synaptic.epsg_near, synaptic.epsg_floor])
@@ -1482,29 +1516,15 @@ def test_the_two_helpers_of_the_waveform_refuse_a_bool(fn):
 @pytest.mark.parametrize(
     ("call", "arg"),
     [
-        (lambda: initiation.spike_sites(memoryview(T2.astype(bool)), X2), "t"),
         (
-            lambda: initiation.spike_sites(
-                T2, memoryview(np.zeros((2, 45), bool))
-            ),
-            "x",
-        ),
-        (
-            lambda: measure.soma_voltage(
-                memoryview(np.array([False, True])), X2, 0.0, 0.0, 1.0, 0.5
-            ),
-            "t",
-        ),
-        (
-            lambda: measure.soma_voltage(
-                T2, memoryview(np.zeros((2, 45), bool)), 0.0, 0.0, 1.0, 0.5
-            ),
-            "x",
-        ),
-        (
+            # not looked into, but refused in the array NumPy makes of it
             lambda: spiking.spiking(
                 memoryview(np.zeros((2, 45), bool)), 1, "multi"
             ),
+            "x",
+        ),
+        (
+            lambda: spiking.spiking([Held([False, True])], 0.5, "two"),
             "x",
         ),
         (
@@ -1521,18 +1541,8 @@ def test_the_two_helpers_of_the_waveform_refuse_a_bool(fn):
             ),
             "soma",
         ),
-        (lambda: spiking.spike_indices(Items([0.0, True]), [1, 3], 1), "soma"),
     ],
-    ids=[
-        "sites t",
-        "sites x",
-        "soma t",
-        "soma x",
-        "spiking x",
-        "record array",
-        "masked objects",
-        "sequence class",
-    ],
+    ids=["memoryview", "array giver in a list", "record array", "masked"],
 )
 def test_bools_that_numpy_reads_without_a_loop_are_no_run(call, arg):
     with pytest.raises(TypeError, match="^" + BOOL_MESSAGE.format(arg)) as e:
@@ -1813,9 +1823,29 @@ def test_an_error_about_another_name_keeps_its_function():
     error = _checks.fault(ValueError, "b must be >= 0, got -1", "b", "inner")
     _checks.name_caller(error, numbers)
     assert str(error) == "b must be >= 0, got -1 (b of outer())"
+    # an error that no fault() made is named by its first word
     plain = ValueError("b must be >= 0")
     _checks.name_caller(plain, numbers)
-    assert str(plain) == "b must be >= 0"
+    assert str(plain) == "b must be >= 0 (b of outer())"
+    _checks.name_caller(plain, _checks.numeric_arguments(lambda b: b, "top"))
+    assert str(plain) == "b must be >= 0 (b of top())"
+    for text in ("c must be >= 0", "b needs a number", "b"):
+        other = ValueError(text)
+        _checks.name_caller(other, numbers)
+        assert str(other) == text
+    field = ValueError("b.t must be finite, got nan")
+    _checks.name_caller(field, numbers)
+    assert str(field) == "b.t must be finite, got nan (b.t of outer())"
+    # an input class's error keeps the class
+    own = _checks.fault(ValueError, "b must be >= 0", "b", "Inner")
+    _checks.settle(own)
+    _checks.name_caller(own, numbers)
+    assert str(own) == "b must be >= 0 (b of Inner())"
+    # the models call the amplitude I
+    amp = _checks.numeric_arguments(lambda cell, amp: amp, "outer")
+    current = ValueError("I must be finite, got nan")
+    _checks.name_caller(current, amp)
+    assert str(current) == "I must be finite, got nan (amp of outer())"
 
 
 def test_an_array_of_bools_is_refused():
@@ -2029,6 +2059,7 @@ def test_a_soma_voltage_that_is_not_finite_is_no_run():
 ANY_MAX_STEP = "+inf: no limit on the solver's step (documented)"
 STORED = "an input class holds what it is given; the run that reads it refuses"
 UNUSED = "not read in this call (events or a criterion in mV are given)"
+NOT_READ = "no slope is read from a run that does not rise (documented)"
 KEPT = {
     ("max_step", "+inf"): ANY_MAX_STEP,
     ("run-stop", "+inf"): "an input that stays on (documented)",
@@ -2065,6 +2096,8 @@ KEPT = {
     ("coincidence_window_edges-epsg_tau", "nan"): UNUSED,
     ("coincidence_window_edges-epsg_tau", "+inf"): UNUSED,
     ("coincidence_window_edges-epsg_tau", "-inf"): UNUSED,
+    ("spike_sites-x", "nan"): NOT_READ,
+    ("spike_sites-x", "-inf"): NOT_READ,
     **{
         (f"spike_criterion-{arg}", value): UNUSED
         for arg in ("epsg_tau", "input_node", "input_node2", "max_step")
@@ -2087,12 +2120,71 @@ def kept(case_id, fn, arg, label):
     return KEPT.get((case_id, label)) or KEPT.get((arg, label))
 
 
-NOT_ARRAYS = [case for case in NUMERIC if case.values[3] is not np.ndarray]
+# What a refusal may say where it does not begin with the argument's name.
+# Each is the text of the check that refuses, which names what it read.
+SEED = "^SeedSequence expects int or sequence of ints for entropy not "
+CURRENT = r"^I must be finite, got .* \(amp of "
+WHOLE = "^n must be a whole number, got "
+RELEASE = "^fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
+T_END = "^t_end must be finite, got inf$"
+SAYS = {
+    **{
+        f"{name}-amp": CURRENT
+        for name in (
+            "run",
+            "step_fires",
+            "step_response",
+            "ap_amplitude",
+            "passive_response",
+        )
+    },
+    **{
+        f"{name}-seed": SEED
+        for name in (
+            "batch",
+            "spike_probability",
+            "bilateral_spike_probability",
+            "fibre_window",
+            "itd_tuning",
+        )
+    },
+    "fibre_events-rng": SEED,
+    "bilateral_events-rng": SEED,
+    "Relative-fraction": "^Relative needs a fraction strictly between 0 and 1",
+    "fibre_window-n_fibres": WHOLE,
+    "itd_tuning-n_syn": WHOLE,
+    "itd_tuning-itds": "^delays must be finite, got ",
+    "itd_tuning-release_p": RELEASE,
+    "fibre_events-release_p": RELEASE,
+    "prepulse_coincident_thresholds-epsg_tau": "^tau must be finite, got ",
+    "soma_impedance-settle": T_END,
+    "sine_threshold_current-dur": T_END,
+    "initiation_fractions-freq": "^syn.freq must be finite, got ",
+    "initiation_fractions-g_e": "^syn.gE must be finite, got ",
+    "initiation_fractions-random_in": "^syn.random_in must be a whole number",
+    # SciPy's own words, where a slope is read from the voltage
+    "spike_sites-x": "^y must contain only finite values$",
+}
+
+
+def not_finite(fn, base, arg, hint, bad):
+    """A valid value of fn's arg, of its own shape, with bad in it.
+
+    An array of voltages has bad in its whole last row, so that the
+    column that the function reads has it.
+    """
+    if is_one_number(hint):
+        return bad
+    if hint is np.ndarray:
+        given = np.array(base[arg], dtype=float)
+        given[-1] = bad
+        return given
+    return (*like(fn, base, arg)[:-1], bad)
 
 
 @pytest.mark.parametrize(
     ("fn", "base", "arg", "hint", "case_id"),
-    [pytest.param(*case.values, case.id, id=case.id) for case in NOT_ARRAYS],
+    [pytest.param(*case.values, case.id, id=case.id) for case in NUMERIC],
 )
 @pytest.mark.parametrize(
     ("label", "bad"),
@@ -2102,7 +2194,7 @@ NOT_ARRAYS = [case for case in NUMERIC if case.values[3] is not np.ndarray]
 def test_every_number_refuses_nan_and_inf_but_for_the_ones_listed(
     fn, base, arg, hint, case_id, label, bad, no_run
 ):
-    given = bad if is_one_number(hint) else (*like(fn, base, arg)[:-1], bad)
+    given = not_finite(fn, base, arg, hint, bad)
     if "workers" in inspect.signature(fn).parameters and arg != "workers":
         base = {**base, "workers": 1}
     with warnings.catch_warnings():
@@ -2110,14 +2202,23 @@ def test_every_number_refuses_nan_and_inf_but_for_the_ones_listed(
         out = outcome(lambda: fn(**{**base, arg: given}))
     if kept(case_id, fn, arg, label):
         return
-    assert isinstance(out, ValueError | TypeError | OverflowError), (
+    assert isinstance(out, ValueError | TypeError), (
         f"{case_id} takes {label}: {out!r}"
     )
+    # the text begins with the argument's name, or is the one listed
+    own = re.match(rf"{re.escape(arg)}\b", str(out))
+    listed = case_id in SAYS and re.search(SAYS[case_id], str(out))
+    assert own or listed, f"{case_id}, {label}: {out}"
+
+
+def test_what_a_refusal_says_is_listed_only_where_it_is_said():
+    # so that the list above does not keep a text that is said no more
+    assert set(SAYS) <= {case.id for case in NUMERIC}
 
 
 def test_the_listed_exceptions_are_still_taken(no_run):
     # so that the list above does not keep what is refused by now
-    cases = {case.id: case.values for case in NOT_ARRAYS}
+    cases = {case.id: case.values for case in NUMERIC}
     values = {"nan": NAN, "+inf": INF, "-inf": -INF}
     for (name, label), why in KEPT.items():
         ids = (
@@ -2128,9 +2229,7 @@ def test_the_listed_exceptions_are_still_taken(no_run):
         for case_id in ids:
             fn, base, arg, hint = cases[case_id]
             bad = values[label]
-            given = (
-                bad if is_one_number(hint) else (*like(fn, base, arg)[:-1], bad)
-            )
+            given = not_finite(fn, base, arg, hint, bad)
             if "workers" in inspect.signature(fn).parameters:
                 base = {**base, "workers": 1}
             with warnings.catch_warnings():

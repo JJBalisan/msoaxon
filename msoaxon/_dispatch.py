@@ -475,7 +475,7 @@ def run(
         _removed_keyword(cell, kw)
         _cells_own(cell, kw)
     # here, and not only in the model: that calls amp I, and itself two_cpt
-    start, stop, amp, t_end, input_node, input_node2 = _checks.refuse_bools(
+    _checks.refuse_bools(
         _RUN_NUMBERS,
         (start, stop, amp, t_end, input_node, input_node2),
         _checks.NO_KEYWORDS,
@@ -495,11 +495,8 @@ def run(
         )
     except (TypeError, ValueError) as error:
         # "(max_step of msoaxon.run())", not "of two_cpt()"
+        # and the model's I is this function's amp
         _checks.name_caller(error, _RUN_NUMBERS)
-        found = getattr(error, "msoaxon_fault", None)
-        if found is not None and found[1] == "I":
-            # the model's I is this function's amp
-            error.args = (f"{found[0]} (amp of msoaxon.run())",)
         raise
 
 
