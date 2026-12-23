@@ -93,8 +93,12 @@ pub const MIN_STEP_UP: f64 = 1.01;
 /// ceiling, `smallest_crossing` halves the guess at most this many times.
 pub const BELOW_STEPS: usize = 10;
 /// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
-/// prefixes, the oldest dropped first.
+/// prefixes, the one used longest ago dropped first.
 pub const QUIET_CACHE_SIZE: usize = 64;
+/// `_solve._QUIET_CACHE_BYTES`: and at most this many bytes of them
+/// (256 MiB), the one used longest ago dropped first; a larger prefix is not
+/// kept (#432).
+pub const QUIET_CACHE_BYTES: usize = 256 << 20;
 
 /// `initiation.REACH`: a spike's wide window reaches this far either side
 /// of the reference's rise [ms].
@@ -116,7 +120,7 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 33] = [
+pub const ALL: [(&str, f64); 34] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -144,6 +148,7 @@ pub const ALL: [(&str, f64); 33] = [
     ("_bisect.LOG_SLOPE", LOG_SLOPE),
     ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
+    ("_solve._QUIET_CACHE_BYTES", QUIET_CACHE_BYTES as f64),
     ("initiation.REACH", REACH),
     ("initiation.LAG", LAG),
     ("initiation.PEAK_FRAC", PEAK_FRAC),

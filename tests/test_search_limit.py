@@ -696,7 +696,9 @@ def test_a_trains_text_is_true_of_the_runs_where_it_was_made(name, monkeypatch):
         real = _recorded(m, runs)
         _, (w,) = caught(lambda: search(ceiling=math.inf))
     guess, last, failed = (float(x) for x in amplitudes(str(w.message)))
-    # "the largest that ran": that run again, by itself, runs and is silent
+    # "the largest that ran": no larger one ran, and that run again, by
+    # itself, runs and is silent
+    assert last == max(x for x, (ok, _) in runs.items() if ok)
     a, kw = runs[last][1]
     assert runs[last][0] and real(*a, **kw)[0] is False
     # "at the next the solver failed": so it does again
