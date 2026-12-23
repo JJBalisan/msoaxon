@@ -116,7 +116,8 @@ ported to Python, the `msoaxon` package, which is now the reference. The MATLAB
 files, an earlier draft (`msoAxon.m~`) and the 2019 threshold graphs
 (`EPSGpair_Thresholds*.jpg`) are no longer on `main`: they stay unchanged at the
 tag [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0), and each file
-named below links to it.
+named below links to it. [msoaxon against the MATLAB code](docs/compare-matlab.md)
+compares the two on one machine: results, speed, accuracy and size.
 
 | File | What it did | Python |
 |---|---|---|

@@ -226,18 +226,26 @@ end
 
 function S = part_job(S, C, round)
 % A larger job: the sweep over more delays, on one computational thread and on
-% all of them, in an order that changes with the round.
+% as many as the machine has processors, in an order that changes with the
+% round. MATLAB's own choice of threads is saved too (default_threads).
 Syn.Exists = false; Syn.Diff = 1;
 c = C.runs(1); a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
 go(@msoAxon, a); go(@TwoCpt, a);  % untimed
 BinarySearch('EPSGpair', 1, 3, C.factor, C.sweep_max);  % untimed
-all_threads = maxNumCompThreads;
-back = onCleanup(@() maxNumCompThreads(all_threads));
+own_threads = maxNumCompThreads;
+back = onCleanup(@() maxNumCompThreads(own_threads));
+[~, txt] = system('nproc'); n = str2double(strtrim(txt));
+if isnan(n) || n < 1, n = own_threads; end
+S.default_threads = own_threads; S.processors = n;
 order = {'one', 'all'};
 if mod(round, 2) == 0, order = fliplr(order); end
 S.points = C.sweep_job; S.order = strjoin(order, ', ');
 for o = order
-    if strcmp(o{1}, 'one'), maxNumCompThreads(1); else, maxNumCompThreads(all_threads); end
+    % a number MATLAB refuses leaves its own; what it then uses is saved
+    try
+        if strcmp(o{1}, 'one'), maxNumCompThreads(1); else, maxNumCompThreads(n); end
+    catch
+    end
     used = maxNumCompThreads;
     tic; [T1, T2] = BinarySearch('EPSGpair', C.sweep_job, 3, C.factor, C.sweep_max); e = toc;
     S.(o{1}) = struct('seconds', e, 'threads', used, 'multi', T1, 'two', T2);

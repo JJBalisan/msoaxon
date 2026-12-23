@@ -12,10 +12,16 @@ that MATLAB leaves running is not in it. Linux and macOS only. A command that
 cannot run (no MATLAB on the path) is kept as its error text, and the others
 are still timed.
 
+On GitHub's machines MATLAB's free licence for public repositories works
+only through the launcher of MathWorks' run-command action
+(run-matlab-command), so that is tried first, then `matlab -batch` and
+`matlab-batch`; the file says which one started MATLAB.
+
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 """
 
 import datetime
+import glob
 import json
 import os
 import pathlib
@@ -48,6 +54,23 @@ def matlab_run(orig: str) -> str:
     )
 
 
+def launchers() -> list[list[str]]:
+    """Returns the launchers of the run-command action found on this machine.
+
+    $MATLAB_LAUNCHER names one; else the action's folder beside the
+    workspace's is searched, where GitHub's runner keeps the actions of a job.
+    """
+    named = os.environ.get("MATLAB_LAUNCHER")
+    if named:
+        return [[named]]
+    work = pathlib.Path(os.environ.get("RUNNER_WORKSPACE", "")).parent
+    found = glob.glob(
+        str(work / "_actions/matlab-actions/run-command/*/dist/bin/*/*")
+    )
+    kind = "maci" if sys.platform == "darwin" else "glnxa64"
+    return [[f] for f in sorted(found) if kind in f and os.access(f, os.X_OK)]
+
+
 def measure(cmd: list[str], cwd: str) -> dict[str, Any]:
     """Runs cmd in a new process: its wall time [s] and peak memory [MB]."""
     # the messages go to a file: a pipe would stay open with a helper process
@@ -73,8 +96,7 @@ def measure(cmd: list[str], cwd: str) -> dict[str, Any]:
 def main() -> None:
     """Times the commands in turns and writes the JSON file."""
     out_file, orig = sys.argv[1], str(pathlib.Path(sys.argv[2]).resolve())
-    # `matlab -batch`, or MathWorks' matlab-batch where only that is licensed
-    starts = (["matlab", "-batch"], ["matlab-batch"])
+    starts = [*launchers(), ["matlab", "-batch"], ["matlab-batch"]]
     with tempfile.TemporaryDirectory() as empty:
         tried = [(s, measure([*s, "exit"], empty)) for s in starts]
     matlab = next((s for s, m in tried if "error" not in m), starts[0])

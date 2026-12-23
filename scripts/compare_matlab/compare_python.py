@@ -406,6 +406,12 @@ def part_job(matlab: dict | None, rnd: int) -> dict:
         }
         sec = time.perf_counter() - t0
         out["search"][label] = {"seconds": sec, **own}
+    # untimed: the same sweep with TwoCpt.m's gKHT and tolerance, by hand
+    top = CASES["sweep_max"]
+    out["two_compat"] = [
+        by_hand(cs["two_compat"], "EPSGpair", i, top)
+        for i in range(1, len(JOB) + 1)
+    ]
     return out
 
 

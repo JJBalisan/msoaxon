@@ -37,7 +37,9 @@ In [docs/rust.md](docs/rust.md#port-contract).
 
 ## Validation
 
-In [docs/validation.md](docs/validation.md#validation).
+In [docs/validation.md](docs/validation.md#validation). The comparison
+with the original MATLAB code, run for run on one machine, is in
+[docs/compare-matlab.md](docs/compare-matlab.md).
 
 ## Deliberate differences
 
