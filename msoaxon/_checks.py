@@ -201,18 +201,23 @@ def only_plain(
                 _BOOL, f"{name} must be {what}, got {value!r}", name, where
             )
     elif kind is list or kind is tuple or _own(kind, tuple):
-        inner = _inside(name, value, where, _path)
-        for item in value:
-            if type(item) not in PLAIN:
-                only_plain(name, item, where, inner, bools=bools, text=text)
+        if not PLAIN.issuperset(map(type, value)):  # that is at C speed
+            inner = _inside(name, value, where, _path)
+            for item in value:
+                if type(item) not in PLAIN:
+                    only_plain(name, item, where, inner, bools=bools, text=text)
         return
-    elif isinstance(value, np.generic):
-        # NumPy's own, and not a time span, which is an int to NumPy
-        if kind.__module__ == "numpy" and value.dtype.kind in "fiu":
-            return
-    elif (text and kind is str) or _own(kind, float):
+    elif _one_plain(kind, value, text):
         return
     raise fault(NotPlainError, _not_plain(name, value), name, where)
+
+
+def _one_plain(kind: type, value: Any, text: bool) -> bool:
+    """Whether value is one plain number of a type that PLAIN does not list."""
+    if isinstance(value, np.generic):
+        # NumPy's own, and not a time span, which is an int to NumPy
+        return kind.__module__ == "numpy" and value.dtype.kind in "fiu"
+    return (text and kind is str) or _own(kind, float)
 
 
 class NotPlainError(TypeError, ValueError):
@@ -835,6 +840,11 @@ def _not_finite(value: Any) -> Any:
             bad = ~np.isfinite(value)
             return value[bad].flat[0] if bad.any() else _FINE
     elif isinstance(value, list | tuple):  # only_plain names a loop in one
+        try:  # the usual flat list, at C speed
+            if all(map(math.isfinite, value)):
+                return _FINE
+        except (TypeError, OverflowError):  # nested, None, a huge int
+            pass
         for item in value:
             bad = _not_finite(item)
             if bad is not _FINE:

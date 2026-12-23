@@ -1712,11 +1712,8 @@ def _spike_height(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     # whole, or Python's floats, before they enter the key: a float32 has the
     # key of its double, and in float32 the runs give another height
-    # read once, as it always was, and by iteration alone: tuple() of the
-    # holder itself would ask for its length too
-    v0, taus = float(v0), tuple(x for x in epsg_tau)  # noqa: C400
-    _checks.only_plain("epsg_tau", taus)
-    epsg_tau = tuple(float(x) for x in taus)
+    _checks.only_plain("epsg_tau", epsg_tau)
+    v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
     node = _checks.whole("node", node)
     site |= {
         name: _checks.whole(name, value)

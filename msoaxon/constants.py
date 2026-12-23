@@ -230,22 +230,17 @@ E_H = -35.0
 
 
 def _floats(values: Iterable[Any], name: str = "value") -> tuple[float, ...]:
-    """Returns the values as floats, and raises TypeError for a string.
+    """Returns the values as floats, if they are plain numbers (#431).
 
     float("0.5") would take a string for the number in it, and float(True)
-    True for 1: the values are read once, and checked as read (#431).
+    True for 1.
 
     Raises:
-        _checks.BoolGiven: For True or False among them, naming `name`.
-        TypeError: For a string, and for what cannot be read or converted.
+        TypeError: For what is no plain number among them, naming `name`
+            (_checks.only_plain), and for what is no sequence.
     """
-    if isinstance(values, str | bytes):
-        raise TypeError("a string")
     _checks.only_plain(name, values)
-    values = tuple(map(_checks.scalar, values))
-    if any(isinstance(x, str | bytes) for x in values):
-        raise TypeError("a string among the values")
-    return tuple(map(float, values))
+    return tuple(map(float, map(_checks.scalar, values)))
 
 
 def h_reversal(
