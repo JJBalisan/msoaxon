@@ -40,7 +40,7 @@ use diffsol::{
 use diffsol_la::{LinearOp, LinearSolver as LaLinearSolver};
 
 use crate::consts::{SETTLED_BELOW, SETTLED_FRACTION, SPIKE_TEST_FRACTION};
-use crate::core::{tree_jac_sparsity, CoreError, EventTable, MultiRhs, StepBound};
+use crate::core::{CoreError, EventTable, MultiRhs, StepBound};
 use crate::searches::{self, SearchError};
 use crate::segments;
 use crate::two::TwoCptRhs;
@@ -73,7 +73,7 @@ pub trait Model: Clone + Send + 'static {
     /// order.
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]);
     /// The Jacobian pattern (rows, cols), column-major, each entry once.
-    fn pattern(&self) -> (Vec<usize>, Vec<usize>);
+    fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError>;
     /// Sets the stimulus amplitude, the run's `I`.
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError>;
     /// Sets an EPSG pair's onsets, the run's `start` and `stop`.
@@ -106,9 +106,8 @@ impl Model for MultiRhs {
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
         MultiRhs::jacobian(self, t, x, out);
     }
-    fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
-        let (parent, child) = self.edges();
-        tree_jac_sparsity(self.n(), parent, child, self.gates())
+    fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+        MultiRhs::pattern(self)
     }
     fn try_clone(&self) -> Result<Self, CoreError> {
         MultiRhs::try_clone(self)
@@ -149,9 +148,9 @@ impl Model for TwoCptRhs {
     fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
         TwoCptRhs::jacobian(self, t, x, out);
     }
-    fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
+    fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
         let (rows, cols) = TwoCptRhs::pattern(self);
-        (rows.to_vec(), cols.to_vec())
+        Ok((rows.to_vec(), cols.to_vec()))
     }
     fn try_clone(&self) -> Result<Self, CoreError> {
         TwoCptRhs::try_clone(self)
@@ -935,7 +934,7 @@ impl<R: Model> Integrator<R> {
     /// and the diffsol problem around them (tolerances are set per run).
     pub fn new(rhs: R) -> Result<Self, CoreError> {
         let nstates = rhs.nstates();
-        let (rows, cols) = rhs.pattern();
+        let (rows, cols) = rhs.pattern()?;
         let pairs: Vec<(usize, usize)> = rows.into_iter().zip(cols).collect();
         let nnz = pairs.len();
         let ctx = C::default();
@@ -2993,8 +2992,8 @@ mod tests {
         fn jacobian(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
             out.fill(0.0);
         }
-        fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
-            (vec![0, 1], vec![0, 1])
+        fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+            Ok((vec![0, 1], vec![0, 1]))
         }
         fn set_amp(&mut self, _amp: f64) -> Result<(), CoreError> {
             Ok(())

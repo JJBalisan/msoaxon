@@ -516,11 +516,6 @@ def test_the_sequences_msoaxon_passes_read_as_before():
         got = it.run_segments(y0, edges, **TOLS)
         assert got[0].tobytes() == want[0].tobytes()
         assert got[1].tobytes() == want[1].tobytes()
-    # a sequence that holds more than it says is read to its end
-    assert _fast._ext.breakpoints("Events", 1.0, 2.0, 9.0, _Lying(3)) == [
-        1.0,
-        2.0,
-    ]
     assert _fast._ext.cubic_spline(np.arange(4.0), np.arange(4.0), y0, []) == []
     # lists come back, as before
     cuts = _fast._ext.breakpoints("Events", 1.0, 2.0, 9.0, [3.0, 1.0, 3.0])
@@ -548,26 +543,6 @@ def _case_seq_eligible():
     return _under_a_cap(
         lambda: _fast._ext.find_spikes(
             *args, range(5_000_000), 0, None, 1.0, 1.0
-        )
-    )
-
-
-def _case_seq_grows():
-    """A sequence that says it is empty: the vector grows until it cannot."""
-    return _under_a_cap(
-        lambda: _fast._ext.pre_stimulus_is_quiet(_Lying(5_000_000), 1.0, 2.0)
-    )
-
-
-def _case_seq_nested():
-    """A table's column that grows until it cannot."""
-    quiet = _two_rhs("none", start=0.0)[0].integrator()
-    rhs, y0 = _events_rhs(1)
-    it, tols = rhs.integrator(), tuple(TOLS.values())
-    table = ([5.0], [0], [1.0], [0.1], [0.2], [1.0], _Lying(5_000_000))
-    return _under_a_cap(
-        lambda: it.event_trials(
-            quiet, b"k", y0, 8.0, *tols, SPIKE, False, [table]
         )
     )
 
@@ -623,8 +598,6 @@ UNDER_A_CAP |= {
     # the second review: each of these ended the process too
     "seq_edges": f"^{NO_SEQ} entries$",
     "seq_eligible": f"^{NO_SEQ} entries$",
-    "seq_grows": f"^{NO_SEQ} entries$",
-    "seq_nested": f"^{NO_SEQ} entries$",
     "spline_out": f"^{NO_ROOM} floats$",
     "synaptic_table": f"^{NO_ROOM} floats$",
     "event_table": f"^{NO_ROOM} floats$",
@@ -632,30 +605,6 @@ UNDER_A_CAP |= {
     "model_copy": f"^{NO_ROOM} floats; {NO_ROOM} floats$",
     "long_state": f"^{NO_ROOM} floats$",
 }
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
-@pytest.mark.parametrize("case", sorted(UNDER_A_CAP))
-def test_what_does_not_fit_is_a_memory_error_not_the_end(case):
-    """Each case in a process of its own, which is killed if it hangs."""
-    here = pathlib.Path(__file__).resolve().parent
-    code = (
-        "import warnings; warnings.simplefilter('ignore'); "
-        "import test_core_input as m; "
-        f"print('said:', m._case_{case}())"
-    )
-    done = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", code],
-        cwd=here,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr[-2000:]
-    said = [line for line in done.stdout.splitlines() if line[:6] == "said: "]
-    assert len(said) == 1, done.stdout[-2000:]
-    assert re.search(UNDER_A_CAP[case], said[0][6:]), said[0]
 
 
 def test_a_quiet_prefix_is_still_held_under_its_key():
@@ -757,21 +706,196 @@ def test_run_segments_says_what_a_max_step_of_zero_means():
     assert "0 and inf both mean no limit" in doc
 
 
-def test_a_name_too_long_to_be_one_is_refused():
-    """A stimulus or a dict's key is copied: a long one is refused first."""
+def test_a_stimulus_name_too_long_to_be_one_is_refused():
+    """It is copied, and the error text would hold all of it."""
     long = "x" * 65
     with pytest.raises(ValueError, match="^stim_type must be at most 64 bytes"):
         _two_rhs(long, start=0.0)
     with pytest.raises(ValueError, match='^unknown stim_type "nope"$'):
         _two_rhs("nope", start=0.0)
+
+
+def _two_dicts():
     P = two.get_params(-68.0, 3, 1, "active-full")
     params = {k: float(v) for k, v in dataclasses.asdict(P).items()}
-    for bad in ({"params": {**params, long: 1.0}}, {"gating": {long: 1.0}}):
-        kw = {"params": params, "gating": _fast._two_gating(P), **bad}
-        with pytest.raises(ValueError, match="^a name must be at most 64 by"):
-            _fast._ext.TwoCptRhs(**kw, stim_type="none")
+    return params, _fast._two_gating(P)
+
+
+@pytest.mark.parametrize("which", ["params", "gating"])
+def test_a_dict_of_numbers_is_read_by_the_names_the_model_knows(which):
+    """Only known names are copied; any other is refused before a copy."""
+    dicts = dict(zip(("params", "gating"), _two_dicts(), strict=True))
+    what = {"params": "two_cpt parameter", "gating": "gating constant"}[which]
+
+    def build(**changed):
+        return _fast._ext.TwoCptRhs(**{**dicts, **changed}, stim_type="none")
+
+    build()
+    with pytest.raises(ValueError, match=f'^unknown {what} "nope"$'):
+        build(**{which: {**dicts[which], "nope": 1.0}})
+    long = "x" * 65
+    with pytest.raises(ValueError, match=f"^unknown {what} of 65 bytes$"):
+        build(**{which: {**dicts[which], long: 1.0}})
+    first = next(iter(dicts[which]))
+    less = {k: v for k, v in dicts[which].items() if k != first}
+    if which == "gating":  # every name of it is read
+        with pytest.raises(ValueError, match=f'^missing {what} "{first}"$'):
+            build(**{which: less})
     with pytest.raises(TypeError):
-        _fast._ext.TwoCptRhs(params=[1.0], gating={}, stim_type="none")
+        build(**{which: {**dicts[which], 1: 1.0}})
+    with pytest.raises(TypeError):
+        build(**{which: [1.0]})
+    with pytest.raises(TypeError):
+        build(**{which: {**dicts[which], first: "a"}})
+    # ints and numpy numbers are numbers, as before
+    build(**{which: {k: np.float64(v) for k, v in dicts[which].items()}})
+
+
+@pytest.mark.parametrize("which", ["params", "gating"])
+def test_a_value_that_empties_its_dict_is_an_error_not_a_panic(which):
+    """Before: PanicException("dictionary changed size during iteration")."""
+    dicts = dict(zip(("params", "gating"), _two_dicts(), strict=True))
+    mine = dict(dicts[which])
+
+    class Clears:
+        def __float__(self):
+            mine.clear()
+            return 1.0
+
+    # the first name that is read: every later one is then missing
+    mine[{"params": "cap1", "gating": next(iter(mine))}[which]] = Clears()
+    with pytest.raises(ValueError, match="^missing "):
+        _fast._ext.TwoCptRhs(**{**dicts, which: mine}, stim_type="none")
+    assert mine == {}
+
+
+class _NoLength:
+    """A sequence without a length: three floats by index."""
+
+    def __getitem__(self, i):
+        return (0.5, 1.5, 2.5)[i]
+
+
+class _Endless:
+    """A sequence that says it has two entries and never ends."""
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, i):
+        return float(i)
+
+
+@pytest.mark.parametrize("name", ["breakpoints", "run_segments", "input_end"])
+def test_a_sequence_is_as_long_as_it_says(name):
+    """Before: one without a length, or longer than it said, was read on."""
+    with pytest.raises(TypeError, match="has no len"):
+        _with_a_sequence(name, _NoLength())
+    message = "^a sequence of 2 entries gave more than 2"
+    with pytest.raises(ValueError, match=message):
+        _with_a_sequence(name, _Endless())
+    with pytest.raises(ValueError, match="^a sequence of 0 entries gave more"):
+        _with_a_sequence(name, _Lying(5))
+
+
+def test_a_column_of_a_table_is_as_long_as_it_says():
+    with pytest.raises(ValueError, match="^a sequence of 2 entries gave more"):
+        _with_a_sequence("event_trials column", _Endless())
+
+
+def test_a_sequence_may_give_fewer_entries_than_it_says():
+    class Short:
+        def __len__(self):
+            return 10
+
+        def __getitem__(self, i):
+            return (3.0, 1.0)[i]
+
+    ext = _fast._ext
+    assert ext.breakpoints("Events", 1.0, 2.0, 9.0, Short()) == [1.0, 2.0, 3.0]
+
+
+def test_at_most_sixteen_derivatives_a_call():
+    w = np.arange(4.0)
+    assert len(_fast._ext.cubic_spline(w, w, w, [0, 1, 2, 3] * 4)) == 16
+    with pytest.raises(ValueError, match="^nus must be at most 16, got 17$"):
+        _fast._ext.cubic_spline(w, w, w, [0] * 17)
+
+
+def _many_edges_rhs(count=1_000_000):
+    """The 45-compartment fixture with the edge 0 - 1 given `count` times."""
+    real = _fast._ext.MultiRhs
+
+    def make(**kw):
+        ends = {"parent": np.zeros, "child": np.ones}
+        kw |= {name: f(count, np.int64) for name, f in ends.items()}
+        return real(**{**kw, "g_ax": np.ones(count)})
+
+    _fast._ext.MultiRhs = make
+    try:
+        return test_fast_arrays._multi_rhs()
+    finally:
+        _fast._ext.MultiRhs = real
+
+
+def test_an_edge_given_many_times_is_one_entry_of_the_pattern():
+    """The number of edges is the caller's, whatever the compartments are."""
+    once = _many_edges_rhs(1)[0].integrator().nnz
+    rhs, y0 = _many_edges_rhs(1000)
+    assert rhs.integrator().nnz == once
+    # and it counts a thousand times in the current
+    one = _many_edges_rhs(1)[0]
+    y = np.array(y0)
+    y[0] += 1.0
+    d1, d1000 = one(0.0, y) - one(0.0, y0), rhs(0.0, y) - rhs(0.0, y0)
+    assert abs(d1000[1]) > 500 * abs(d1[1]) > 0
+
+
+def _case_many_names():
+    """100 000 names of 64 bytes: none is copied before one is refused."""
+    names = {str(i).zfill(64): 1.0 for i in range(100_000)}
+    out, params = [], _two_dicts()[0]
+    test_fast_arrays._cap_own_memory(8 * 2**20)
+    for kw in (
+        {"params": names, "gating": {}},
+        {"params": params, "gating": names},
+    ):
+        try:
+            out.append(repr(_fast._ext.TwoCptRhs(**kw, stim_type="none")))
+        except ValueError as e:
+            out.append(f"ValueError: {e}")
+    return "; ".join(out)
+
+
+def _case_many_edges():
+    """A million edges on 45 compartments: built, then an integrator."""
+    rhs, _ = _many_edges_rhs()
+    return _under_a_cap(lambda: rhs.integrator().nnz, 32)
+
+
+def _case_many_edges_built():
+    """The same, built under the cap: the copies fit or are a MemoryError."""
+    return _under_a_cap(lambda: _many_edges_rhs()[0].integrator().nnz, 20)
+
+
+def _case_list_out():
+    """A million breakpoints: the list of them does not fit."""
+    onsets = np.arange(1.0, 1_000_001.0)
+    return _under_a_cap(
+        lambda: len(_fast._ext.breakpoints("Events", 1.0, 2.0, 2e6, onsets)), 24
+    )
+
+
+UNDER_A_CAP |= {
+    # the third review
+    "many_names": (
+        '^ValueError: unknown two_cpt parameter "0{64}"; '
+        'ValueError: unknown gating constant "0{64}"$'
+    ),
+    "many_edges": "^[0-9]+$",
+    "many_edges_built": "^MemoryError: Unable to allocate ",
+    "list_out": "^MemoryError: $",
+}
 
 
 def test_crossing_takes_a_few_points_to_start_from():
@@ -783,3 +907,28 @@ def test_crossing_takes_a_few_points_to_start_from():
     assert call([(0.5, 0.5)]) == call([(0.5, 0.5)] * 1024)
     with pytest.raises(ValueError, match="^points must be at most 1024, got"):
         call([(0.5, 0.5)] * 1025)
+
+
+# last: its cases are every `_case_` above
+@pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
+@pytest.mark.parametrize("case", sorted(UNDER_A_CAP))
+def test_what_does_not_fit_is_a_memory_error_not_the_end(case):
+    """Each case in a process of its own, which is killed if it hangs."""
+    here = pathlib.Path(__file__).resolve().parent
+    code = (
+        "import warnings; warnings.simplefilter('ignore'); "
+        "import test_core_input as m; "
+        f"print('said:', m._case_{case}())"
+    )
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        cwd=here,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    said = [line for line in done.stdout.splitlines() if line[:6] == "said: "]
+    assert len(said) == 1, done.stdout[-2000:]
+    assert re.search(UNDER_A_CAP[case], said[0][6:]), said[0]

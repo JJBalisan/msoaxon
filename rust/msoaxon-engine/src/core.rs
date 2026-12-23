@@ -49,10 +49,13 @@ macro_rules! gating {
         }
 
         impl Gating {
+            /// Every name `from_map` reads: the fields.
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($field)),*];
+
             /// Reads every field from `map`; a missing or unknown name is an
             /// error, so a typo on either side cannot go unnoticed.
             pub fn from_map(map: &HashMap<String, f64>) -> Result<Self, CoreError> {
-                const NAMES: &[&str] = &[$(stringify!($field)),*];
+                const NAMES: &[&str] = Gating::NAMES;
                 if let Some(name) = map.keys().find(|k| !NAMES.contains(&k.as_str())) {
                     return Err(CoreError::new(format!(
                         "unknown gating constant {name:?}"
@@ -1132,6 +1135,9 @@ pub struct MultiRhs {
     g_ax: Vec<f64>,
     parent: Vec<usize>,
     child: Vec<usize>,
+    /// `tree_neighbours` of the edges, built once: the Jacobian and its
+    /// pattern read it, and the edges never change. Shared by the copies.
+    nbrs: Arc<Vec<Vec<usize>>>,
     active: [bool; 6],
     gating: Gating,
     g_m: Option<Vec<f64>>,
@@ -1169,6 +1175,7 @@ impl MultiRhs {
             g_ax: copied(&self.g_ax)?,
             parent: copied(&self.parent)?,
             child: copied(&self.child)?,
+            nbrs: self.nbrs.clone(),
             active: self.active,
             gating: self.gating.clone(),
             g_m: self.g_m.as_deref().map(copied).transpose()?,
@@ -1232,6 +1239,8 @@ impl MultiRhs {
             Ok::<_, CoreError>(out)
         };
         let (parent, child) = (edge("parent", parent)?, edge("child", child)?);
+        // here, where it can fail: any number of edges may come (#435)
+        let nbrs = Arc::new(tree_neighbours(n, &parent, &child)?);
 
         let StimSpec {
             ref stim_type,
@@ -1331,6 +1340,7 @@ impl MultiRhs {
             g_ax,
             parent,
             child,
+            nbrs,
             active,
             gating,
             g_m,
@@ -1522,6 +1532,12 @@ impl MultiRhs {
         }
     }
 
+    /// The Jacobian's pattern: [`tree_jac_sparsity`] of this model's edges
+    /// and gates, or `no_memory`'s error.
+    pub fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+        pattern_of(self.n, &self.nbrs, self.gates())
+    }
+
     /// Writes the exact Jacobian of [`eval`](Self::eval) at (t, x) into
     /// `out`: one value per entry of [`tree_jac_sparsity`] of this model's
     /// edges, in that order (so `out` has that pattern's length).
@@ -1553,10 +1569,10 @@ impl MultiRhs {
         // start[j] with its V rows (nbrs[j]) then its ng gate rows; gate
         // g's column of compartment j is the pair (dV_j, gate) at
         // gates + 2 (g n + j), g counted from 0
-        let nbrs = tree_neighbours(n, &self.parent, &self.child);
+        let nbrs = &*self.nbrs;
         let mut start = Vec::with_capacity(n);
         let mut gates = 0;
-        for nb in &nbrs {
+        for nb in nbrs {
             start.push(gates);
             gates += nb.len() + ng;
         }
@@ -1665,48 +1681,99 @@ pub fn chain_jac_sparsity(n: usize) -> (Vec<usize>, Vec<usize>) {
 /// own gates; each gate to its own V and itself. Returns `(rows, cols)` in
 /// column-major (CSC) order: columns ascending, rows ascending within a
 /// column, each entry once.
+///
+/// Panics where the pattern does not fit in memory: for trees of a known,
+/// small size. A model's own pattern is [`try_tree_jac_sparsity`].
 pub fn tree_jac_sparsity(
     n: usize,
     parent: &[usize],
     child: &[usize],
     ng: usize,
 ) -> (Vec<usize>, Vec<usize>) {
+    try_tree_jac_sparsity(n, parent, child, ng).expect("the pattern fits")
+}
+
+/// [`tree_jac_sparsity`], or `no_memory`'s error where it does not fit
+/// (#435): a caller may give any number of edges, whatever `n` is, and
+/// every one is looked at before the repeated ones are dropped.
+pub fn try_tree_jac_sparsity(
+    n: usize,
+    parent: &[usize],
+    child: &[usize],
+    ng: usize,
+) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+    pattern_of(n, &tree_neighbours(n, parent, child)?, ng)
+}
+
+/// [`tree_jac_sparsity`] from the tree's `tree_neighbours`.
+fn pattern_of(
+    n: usize,
+    nbrs: &[Vec<usize>],
+    ng: usize,
+) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
     let (mut rows, mut cols) = (Vec::new(), Vec::new());
-    for (j, nb) in tree_neighbours(n, parent, child).iter().enumerate() {
+    let mut add = |r: usize, c: usize| {
+        integrate::put(&mut rows, r).map_err(CoreError)?;
+        integrate::put(&mut cols, c).map_err(CoreError)
+    };
+    for (j, nb) in nbrs.iter().enumerate() {
         // column j of V: the V rows it couples to, then its gates
         for &r in nb.iter() {
-            rows.push(r);
-            cols.push(j);
+            add(r, j)?;
         }
         for g in 1..=ng {
-            rows.push(g * n + j);
-            cols.push(j);
+            add(g * n + j, j)?;
         }
     }
     for g in 1..=ng {
         for j in 0..n {
             // column of gate g: dV of the same compartment, then itself
-            rows.extend([j, g * n + j]);
-            cols.extend([g * n + j; 2]);
+            add(j, g * n + j)?;
+            add(g * n + j, g * n + j)?;
         }
     }
-    (rows, cols)
+    Ok((rows, cols))
 }
 
 /// Per compartment, itself and every compartment it shares an edge with,
 /// ascending and each once: the V rows of its V column in
 /// [`tree_jac_sparsity`].
-fn tree_neighbours(n: usize, parent: &[usize], child: &[usize]) -> Vec<Vec<usize>> {
-    let mut nbrs: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+///
+/// A list is tidied (sorted, each once) whenever it has doubled since it was
+/// last tidied, so the lists take no more than twice the pattern, however
+/// often the caller repeats an edge.
+fn tree_neighbours(
+    n: usize,
+    parent: &[usize],
+    child: &[usize],
+) -> Result<Vec<Vec<usize>>, CoreError> {
+    let mut nbrs: Vec<Vec<usize>> = room(n)?;
+    // each list's length when it was last tidied
+    let mut tidy: Vec<usize> = room(n)?;
+    for i in 0..n {
+        let mut own = room(1)?;
+        own.push(i);
+        nbrs.push(own);
+        tidy.push(1);
+    }
+    let mut add = |at: usize, other: usize| {
+        let nb = &mut nbrs[at];
+        if nb.len() == nb.capacity() && nb.len() >= 2 * tidy[at] {
+            nb.sort_unstable();
+            nb.dedup();
+            tidy[at] = nb.len();
+        }
+        integrate::put(nb, other).map_err(CoreError)
+    };
     for (&p, &c) in parent.iter().zip(child) {
-        nbrs[p].push(c);
-        nbrs[c].push(p);
+        add(p, c)?;
+        add(c, p)?;
     }
     for nb in &mut nbrs {
         nb.sort_unstable();
         nb.dedup();
     }
-    nbrs
+    Ok(nbrs)
 }
 
 /// Writes `rate(i)` into each `d[i]`, or 0 everywhere for a frozen gate.
@@ -1994,6 +2061,10 @@ pub(crate) mod tests {
                 .collect(),
             parent: (0..edges).collect(),
             child: (1..n).collect(),
+            nbrs: {
+                let (parent, child): (Vec<_>, Vec<_>) = ((0..edges).collect(), (1..n).collect());
+                Arc::new(tree_neighbours(n, &parent, &child).unwrap())
+            },
             active: [true; 6],
             gating: gating(),
             two_gate_h: None,
@@ -2710,7 +2781,10 @@ pub(crate) mod tests {
         rhs.g_ax = (0..rhs.parent.len())
             .map(|e| 1e-8 * (1.0 + 0.1 * e as f64))
             .collect();
+        // as `new` builds them from the edges
+        rhs.nbrs = Arc::new(tree_neighbours(45, &rhs.parent, &rhs.child).unwrap());
         let (rows, cols) = tree_jac_sparsity(45, &rhs.parent, &rhs.child, 6);
+        assert_eq!(rhs.pattern().unwrap(), (rows.clone(), cols.clone()));
         let x = state();
         let mut jac = vec![0.0; rows.len()];
         rhs.jacobian(5.1, &x, &mut jac);
@@ -2802,6 +2876,26 @@ pub(crate) mod tests {
             assert!(u == 0.0 && u.is_sign_negative(), "t={t}: {u:?}");
         }
         assert!(default_epsg().unitary(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn an_edge_given_a_million_times_takes_the_room_of_one() {
+        // a caller may repeat an edge: the lists are tidied as they grow
+        // (#435), and the pattern is the one of the edge given once
+        let (parent, child) = (vec![0usize; 1_000_000], vec![1usize; 1_000_000]);
+        let nbrs = tree_neighbours(3, &parent, &child).unwrap();
+        assert_eq!(nbrs, vec![vec![0, 1], vec![0, 1], vec![2]]);
+        assert!(nbrs.iter().all(|nb| nb.capacity() <= 8), "{nbrs:?}");
+        assert_eq!(
+            try_tree_jac_sparsity(3, &parent, &child, 6).unwrap(),
+            tree_jac_sparsity(3, &[0], &[1], 6)
+        );
+        // and edges in any order, each list ascending
+        let nbrs = tree_neighbours(4, &[3, 0, 2, 0], &[0, 2, 3, 1]).unwrap();
+        assert_eq!(
+            nbrs,
+            vec![vec![0, 1, 2, 3], vec![0, 1], vec![0, 2, 3], vec![0, 2, 3]]
+        );
     }
 
     #[test]

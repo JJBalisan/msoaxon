@@ -78,11 +78,16 @@ macro_rules! two_params {
         }
 
         impl TwoParams {
+            /// Every name `from_map` reads.
+            pub const NAMES: &'static [&'static str] = &[$($name),*];
+            /// The names it takes and does not read ([`UNREAD`]).
+            pub const UNREAD: &'static [&'static str] = UNREAD;
+
             /// Reads every field from `map`; a missing name, or one that is
             /// neither a field nor in [`UNREAD`], is an error, so a new
             /// knob in `TwoCptParams` cannot be dropped unnoticed.
             pub fn from_map(map: &HashMap<String, f64>) -> Result<Self, CoreError> {
-                const NAMES: &[&str] = &[$($name),*];
+                const NAMES: &[&str] = TwoParams::NAMES;
                 if let Some(name) = map
                     .keys()
                     .find(|k| !NAMES.contains(&k.as_str()) && !UNREAD.contains(&k.as_str()))

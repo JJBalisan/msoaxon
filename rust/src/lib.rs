@@ -11,16 +11,38 @@
 //!
 //! Memory (#435). What a caller sets the size of is asked for before it is
 //! filled, and raises `MemoryError` if it does not fit: every array and
-//! sequence argument and their copies (`to_vec`, `Seq`, `Named`), a table of
-//! a stimulus, the key of a quiet prefix, a trajectory, the answers, and the
-//! copy of the model that `integrator()` and every search take.
+//! sequence argument and their copies (`to_vec`, `Seq`), a table of a
+//! stimulus, the edges of a morphology, the key of a quiet prefix, a
+//! trajectory, the answers, and the copy of the model that `integrator()`
+//! and every search take. A sequence is read up to its own `len()` and no
+//! further; of a dict only the names the model knows are copied
+//! (`numbers`); a stimulus's name is at most `NAME_BYTES` long.
 //!
 //! Not covered: the solver's own structures. diffsol and faer build the
 //! Jacobian, its factors and their state vectors with no way to fail, in
 //! `integrator()` and at the start of a run, and their size is the model's
 //! (its compartments, not its tables or events). A model with more
 //! compartments than memory holds can still end the process. Nor are the
-//! few small objects of fixed size that every call makes for Python.
+//! few small objects of fixed size that every call makes for Python (an
+//! array's header, a float for an error's text, a callback's arguments):
+//! pyo3 and numpy's crate panic if Python has no memory for one. The lists
+//! this module returns are not among them: each entry is made with a check.
+//!
+//! Python's code runs inside a call in four places, and nothing of Rust's
+//! is borrowed from a Python object in any of them. (1) While arguments are
+//! read (`__len__`, `__iter__`, `__float__`, `__index__`, `numpy.array` for
+//! an array that must be copied): only Python's own iterator is held. An
+//! array argument is checked where it is read (`Whole`) and its numbers are
+//! read later, in the function's body, by the shape it then has; code that
+//! runs for a later argument and changes the array in between is the
+//! caller's own, and gets the array as it left it. (2) The callbacks of the
+//! search hooks (`smallest_firing`, `crossing`, `smallest_crossing`,
+//! `lowest_crossing`): only floats and the search's own vectors are held,
+//! no lock and no array. (3) A signal's handler during a run
+//! (`interrupted`): the run holds its integrators' locks, its own copies of
+//! the state and edges, and at most a `bytes` key, which cannot change; the
+//! handler does not wait for a lock (`Busy`). (4) While an error is made
+//! (`search_err` imports `msoaxon._bisect`): after the locks are given back.
 
 pub use msoaxon_engine::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
@@ -33,7 +55,7 @@ use pyo3::exceptions::{
     PyIndexError, PyMemoryError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{IntoPyDict, PyDict, PyFloat, PyList, PySequence, PyString};
+use pyo3::types::{IntoPyDict, PyBool, PyDict, PyFloat, PyList, PySequence, PyString};
 use pyo3::{CastError, PyTypeInfo};
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering::Greater;
@@ -121,8 +143,16 @@ impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
 /// `Vec<T>` panics or ends the process (#435): it asks for `len(ob)` entries
 /// at once, so `range(2**61)` overflowed and a long list under a memory
 /// limit aborted. Every sequence argument of this module is one of these,
-/// the sequences inside a sequence too. The rules are pyo3's otherwise: any
-/// object with the sequence protocol but `str`, read by iterating it.
+/// the sequences inside a sequence too. Any object with the sequence
+/// protocol but `str`, read by iterating it, as pyo3 reads one.
+///
+/// Its `len()` bounds it: the room for that many entries is asked for once,
+/// and a sequence without a length, or one that gives more entries than it
+/// said, is refused. So no sequence is read without end, and none grows
+/// past what was asked for. (pyo3 read both for as long as they went on.)
+///
+/// Python runs here (`__len__`, `__iter__`, `__next__`, an entry's
+/// `__float__` or `__index__`); only Python's own iterator is held then.
 #[derive(Default)]
 struct Seq<T>(Vec<T>);
 
@@ -137,15 +167,15 @@ impl<'a, 'py, T: FromPyObjectOwned<'py>> FromPyObject<'a, 'py> for Seq<T> {
         if unsafe { pyo3::ffi::PySequence_Check(ob.as_ptr()) } == 0 {
             return Err(CastError::new(ob, PySequence::type_object(ob.py()).into_any()).into());
         }
-        // the length the object reports first, then entry by entry: it may
-        // hold more than it said
-        let n = ob.len().unwrap_or(0);
+        let n = ob.len()?;
         let mut v: Vec<T> = Vec::new();
         v.try_reserve_exact(n).map_err(|_| no_room::<T>(n))?;
         for item in ob.try_iter()? {
             let x = item?.extract::<T>().map_err(Into::into)?;
-            if v.len() == v.capacity() {
-                v.try_reserve(1).map_err(|_| no_room::<T>(v.len() + 1))?;
+            if v.len() == n {
+                return Err(PyValueError::new_err(format!(
+                    "a sequence of {n} entries gave more than {n}"
+                )));
             }
             v.push(x);
         }
@@ -169,29 +199,47 @@ fn no_room<T>(n: usize) -> PyErr {
     ))
 }
 
-/// The longest name a `Named` dict or a stimulus may have, in bytes: the
-/// longest that the models know is far shorter.
+/// The longest stimulus name, in bytes: the longest that the models know
+/// is far shorter.
 const NAME_BYTES: usize = 64;
 
-/// A dict of numbers by name (`gating`, `params`), with the room for its
-/// entries asked for first and no name longer than `NAME_BYTES` copied:
-/// MemoryError or ValueError where pyo3's `HashMap` would end the process.
-struct Named(HashMap<String, f64>);
-
-impl<'a, 'py> FromPyObject<'a, 'py> for Named {
-    type Error = PyErr;
-
-    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        let dict = ob.cast::<PyDict>()?;
-        let mut map = HashMap::new();
-        map.try_reserve(dict.len())
-            .map_err(|_| no_room::<(String, f64)>(dict.len()))?;
-        for (name, value) in dict.iter() {
-            let name = name.cast::<PyString>()?.to_str()?;
-            map.insert(short_name("a name", name)?.to_string(), value.extract()?);
+/// The numbers of `dict` (`gating`, `params`) under the names in `known`,
+/// for the models' `from_map`; ValueError for a name in none of them.
+///
+/// Only known names are copied, each once, so the map is no larger than the
+/// lists in `known`, whatever the dict holds: pyo3's `HashMap<String, f64>`
+/// copied every key (#435). And no dict iterator of pyo3's is held while a
+/// value's `__float__` runs: that one panics if the dict changes under it.
+/// The names are read first, through Python's own iterator (a dict that
+/// changes then is its RuntimeError), and the values looked up after.
+fn numbers(
+    dict: &Bound<'_, PyDict>,
+    what: &str,
+    known: &[&[&'static str]],
+) -> PyResult<HashMap<String, f64>> {
+    let is_known = |name: &str| known.iter().any(|names| names.contains(&name));
+    for name in dict.as_any().try_iter()? {
+        let name = name?;
+        let name = name.cast::<PyString>()?.to_str()?;
+        if !is_known(name) {
+            // the text of `from_map`, for a name short enough to quote
+            return Err(PyValueError::new_err(if name.len() <= NAME_BYTES {
+                format!("unknown {what} {name:?}")
+            } else {
+                format!("unknown {what} of {} bytes", name.len())
+            }));
         }
-        Ok(Named(map))
     }
+    let count = known.iter().map(|names| names.len()).sum();
+    let mut map = HashMap::new();
+    map.try_reserve(count)
+        .map_err(|_| no_room::<(String, f64)>(count))?;
+    for &name in known.iter().flat_map(|names| names.iter()) {
+        if let Some(value) = dict.get_item(name)? {
+            map.insert(name.to_string(), value.extract()?);
+        }
+    }
+    Ok(map)
 }
 
 /// `name`, or ValueError if it is longer than any name the models know:
@@ -206,15 +254,54 @@ fn short_name<'s>(what: &str, name: &'s str) -> PyResult<&'s str> {
     Ok(name)
 }
 
-/// A new list of `items`, grown entry by entry: MemoryError where pyo3's
-/// conversion of a `Vec` panics when the list does not fit.
-fn list<'py, T: IntoPyObject<'py>>(
+/// A new Python object from the C API's answer, or the error it set: pyo3's
+/// own constructors panic where Python has no memory for one.
+///
+/// SAFETY: `ptr` is a new reference or null with an error set.
+unsafe fn made<'py>(py: Python<'py>, ptr: *mut pyo3::ffi::PyObject) -> PyResult<Bound<'py, PyAny>> {
+    unsafe { Bound::from_owned_ptr_or_err(py, ptr) }
+}
+
+/// A Python float.
+fn py_float(py: Python<'_>, x: f64) -> PyResult<Bound<'_, PyAny>> {
+    // SAFETY: the GIL is held; the answer is new or null.
+    unsafe { made(py, pyo3::ffi::PyFloat_FromDouble(x)) }
+}
+
+/// A Python int.
+fn py_index(py: Python<'_>, i: usize) -> PyResult<Bound<'_, PyAny>> {
+    // SAFETY: the GIL is held; the answer is new or null.
+    unsafe { made(py, pyo3::ffi::PyLong_FromSize_t(i)) }
+}
+
+/// A trial's (spiked, t_last) as a Python tuple.
+fn py_hit(py: Python<'_>, (spiked, t_last): (bool, f64)) -> PyResult<Bound<'_, PyAny>> {
+    let t_last = py_float(py, t_last)?;
+    let spiked = PyBool::new(py, spiked).to_owned().into_any();
+    // SAFETY: the GIL is held; the tuple is new and only this code holds
+    // it; `PyTuple_SetItem` takes over each reference, also when it fails.
+    unsafe {
+        let pair = made(py, pyo3::ffi::PyTuple_New(2))?;
+        for (i, item) in [spiked, t_last].into_iter().enumerate() {
+            if pyo3::ffi::PyTuple_SetItem(pair.as_ptr(), i as isize, item.into_ptr()) != 0 {
+                return Err(PyErr::fetch(py));
+            }
+        }
+        Ok(pair)
+    }
+}
+
+/// A new list of `items`, grown entry by entry, each made by a function
+/// that reports Python's MemoryError: pyo3's conversion of a `Vec`, and of
+/// each number in it, panics when one does not fit.
+fn list<'py>(
     py: Python<'py>,
-    items: impl IntoIterator<Item = T>,
+    items: impl IntoIterator<Item = PyResult<Bound<'py, PyAny>>>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let out = PyList::empty(py);
+    // SAFETY: the GIL is held; the answer is new or null, and a list.
+    let out = unsafe { made(py, pyo3::ffi::PyList_New(0))?.cast_into_unchecked::<PyList>() };
     for item in items {
-        out.append(item)?;
+        out.append(item?)?;
     }
     Ok(out)
 }
@@ -445,6 +532,11 @@ fn event_table(
     }
 }
 
+/// The `gating` dict's numbers (`numbers`).
+fn gating_of(gating: &Bound<'_, PyDict>) -> PyResult<HashMap<String, f64>> {
+    numbers(gating, "gating constant", &[core::Gating::NAMES])
+}
+
 /// The core's two-gate h current from the `two_gate_h` keyword.
 fn two_gate((fast_share, fast, slow): (f64, [f64; 7], [f64; 7])) -> two_gate_h::TwoGateH {
     two_gate_h::TwoGateH {
@@ -504,7 +596,7 @@ impl MultiRhs {
         parent: PyReadonlyArray1<'_, i64>,
         child: PyReadonlyArray1<'_, i64>,
         active: [bool; 6],
-        gating: Named,
+        gating: &Bound<'_, PyDict>,
         stim_type: &str,
         g_m: Option<PyReadonlyArray1<'_, f64>>,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
@@ -543,7 +635,7 @@ impl MultiRhs {
             parent: to_vec(&parent)?,
             child: to_vec(&child)?,
             active,
-            gating: core::Gating::from_map(&gating.0).map_err(py_err)?,
+            gating: core::Gating::from_map(&gating_of(gating)?).map_err(py_err)?,
             g_m: g_m.as_ref().map(to_vec).transpose()?,
         };
         let spec = core::StimSpec {
@@ -637,8 +729,8 @@ impl TwoCptRhs {
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        params: Named,
-        gating: Named,
+        params: &Bound<'_, PyDict>,
+        gating: &Bound<'_, PyDict>,
         stim_type: &str,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
         start: f64,
@@ -681,8 +773,13 @@ impl TwoCptRhs {
         Ok(TwoCptRhs {
             quiet: stim_type == "none",
             inner: two::TwoCptRhs::new(
-                two::TwoParams::from_map(&params.0).map_err(py_err)?,
-                core::Gating::from_map(&gating.0).map_err(py_err)?,
+                two::TwoParams::from_map(&numbers(
+                    params,
+                    "two_cpt parameter",
+                    &[two::TwoParams::NAMES, two::TwoParams::UNREAD],
+                )?)
+                .map_err(py_err)?,
+                core::Gating::from_map(&gating_of(gating)?).map_err(py_err)?,
                 &spec,
             )
             .map_err(py_err)?
@@ -1171,7 +1268,8 @@ impl Integrator {
             };
             Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
         })?;
-        list(py, found.map_err(|(a, b, e)| segment_err(py, a, b, e))?)
+        let found = found.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        list(py, found.into_iter().map(|hit| py_hit(py, hit)))
     }
 
     /// The stimulus-free start of a run: run_segments(y0, [0, b],
@@ -1257,7 +1355,8 @@ impl Integrator {
                 });
             Ok(it.event_trials(tables, &y0, t_end, tols, stops, prefix))
         })?;
-        list(py, hits.map_err(|(a, b, e)| segment_err(py, a, b, e))?)
+        let hits = hits.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
+        list(py, hits.into_iter().map(|hit| py_hit(py, hit)))
     }
 
     /// The number of entries in the Jacobian pattern.
@@ -1454,6 +1553,9 @@ fn half_width_py(
     })
 }
 
+/// The most derivatives `cubic_spline` gives in a call: a cubic has four.
+const MAX_NUS: usize = 16;
+
 /// scipy's `CubicSpline(x, y)(at, nu)` for each `nu` in `nus`
 /// (`spline::Spline`, not-a-knot ends): one array per derivative.
 #[pyfunction]
@@ -1464,6 +1566,12 @@ fn cubic_spline<'py>(
     at: PyReadonlyArray1<'py, f64>,
     nus: Seq<usize>,
 ) -> PyResult<Bound<'py, PyList>> {
+    if nus.len() > MAX_NUS {
+        return Err(PyValueError::new_err(format!(
+            "nus must be at most {MAX_NUS}, got {}",
+            nus.len()
+        )));
+    }
     if let Some(nu) = nus.iter().find(|&&nu| nu > 3) {
         return Err(PyValueError::new_err(format!(
             "a cubic has derivatives 0 to 3, not {nu}"
@@ -1483,7 +1591,12 @@ fn cubic_spline<'py>(
         Ok(out)
     });
     let out = out.map_err(spikes_err)?;
-    list(py, out.into_iter().map(|v| PyArray1::from_vec(py, v)))
+    // at most `MAX_NUS` arrays: numpy's crate panics if one cannot be made
+    list(
+        py,
+        out.into_iter()
+            .map(|v| Ok(PyArray1::from_vec(py, v).into_any())),
+    )
 }
 
 /// The last `n` numbers of `run.y`, its last state, as a search's prefix;
@@ -1594,8 +1707,8 @@ fn find_spikes<'py>(
     }
     let times = PyArray1::from_vec(py, times).reshape([spikes.len(), n])?;
     Ok((
-        list(py, spikes.iter().map(|s| s.compartment))?,
-        list(py, spikes.iter().map(|s| s.time))?,
+        list(py, spikes.iter().map(|s| py_index(py, s.compartment)))?,
+        list(py, spikes.iter().map(|s| py_float(py, s.time)))?,
         times,
     ))
 }
@@ -1619,7 +1732,7 @@ fn breakpoints<'py>(
     onsets: Seq<f64>,
 ) -> PyResult<Bound<'py, PyList>> {
     let cuts = segments::breakpoints(stim, start, stop, t_end, &onsets).map_err(spikes_err)?;
-    list(py, cuts)
+    list(py, cuts.into_iter().map(|cut| py_float(py, cut)))
 }
 
 /// `segments::input_end`, for the P5 test against `_solve.input_end`.
