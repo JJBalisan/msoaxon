@@ -967,6 +967,52 @@ def test_version_is_not_that_of_a_checkout_named_in_the_environment(
         plotting.version.cache_clear()
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("ceiling", [True, False], ids=["ceiling", "plain"])
+def test_version_is_not_that_of_a_checkout_around_an_unpacked_copy(
+    tmp_path, monkeypatch, ceiling
+):
+    # third check of #480: an unpacked copy with an empty .git, inside
+    # another checkout. git does not take the empty .git and answers for
+    # the checkout around it; GIT_CEILING_DIRECTORIES stopped that until
+    # version() began to ask without it
+    outer = tmp_path / "outer"
+    copy = outer / "copy"
+    (copy / "msoaxon").mkdir(parents=True)
+    (copy / ".git").mkdir()
+    (copy / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    (outer / "pyproject.toml").write_text('[project]\nname = "theirs"\n')
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for command in (
+        ["init", "-q"],
+        ["add", "pyproject.toml"],
+        [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+        [*who, "tag", "--no-sign", "v1.1.1"],
+    ):
+        subprocess.run([shutil.which("git"), *command], cwd=outer, check=True)
+    if ceiling:
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(outer))
+    else:
+        monkeypatch.delenv("GIT_CEILING_DIRECTORIES", raising=False)
+        # git itself, asked plainly from the copy, answers for the outer
+        plain = subprocess.run(
+            [shutil.which("git"), "describe", "--tags"],
+            cwd=copy / "msoaxon",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert plain.stdout.strip() == "v1.1.1"
+    monkeypatch.setattr(
+        plotting, "__file__", str(copy / "msoaxon" / "plotting.py")
+    )
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == f"msoaxon {msoaxon.__version__}"
+    finally:
+        plotting.version.cache_clear()
+
+
 def test_version_falls_back_without_git(monkeypatch):
     plotting.version.cache_clear()
     monkeypatch.setattr(plotting.shutil, "which", lambda _: None)

@@ -131,26 +131,32 @@ def version() -> str:
     this source's version. A repository above an installed package is
     somebody else's project, whose tag says nothing about msoaxon. So
     does a repository that GIT_DIR, GIT_WORK_TREE and the like name: git
-    is asked without them.
+    is asked without them. And so does a repository around a folder whose
+    own .git git does not take (an empty one, in an unpacked copy): the
+    checkout git finds must be this folder.
     """
     git = shutil.which("git")
-    if git is not None and _is_checkout(pathlib.Path(__file__).parents[1]):
-        try:
-            r = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-                [git, "describe", "--tags", "--always", "--dirty"],
+    top = pathlib.Path(__file__).parents[1]
+    if git is not None and _is_checkout(top):
+        env = {k: v for k, v in os.environ.items() if k not in _GIT_SELECTORS}
+
+        def ask(*args: str) -> str:
+            return subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+                [git, *args],
                 cwd=pathlib.Path(__file__).parent,
-                env={
-                    k: v
-                    for k, v in os.environ.items()
-                    if k not in _GIT_SELECTORS
-                },
+                env=env,
                 capture_output=True,
                 text=True,
                 check=True,
                 timeout=10,
-            )
-            if r.stdout.strip():
-                return r.stdout.strip()
+            ).stdout.strip()
+
+        try:
+            found = ask("rev-parse", "--show-toplevel")
+            if found and os.path.samefile(found, top):
+                described = ask("describe", "--tags", "--always", "--dirty")
+                if described:
+                    return described
         except (OSError, subprocess.SubprocessError):
             pass
     return f"msoaxon {_version.__version__}"
