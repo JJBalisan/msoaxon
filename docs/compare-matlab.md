@@ -5,7 +5,8 @@ one machine: the results of the same inputs, the speed, the accuracy for the
 time spent, start-up and memory, and the two projects themselves (#329).
 The MATLAB files are the unchanged ones at the tag
 [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0); msoaxon is
-2.0.0rc1, as on `main` when the run was made.
+2.0.0rc1: the run was made on commit `10176f3d`, which holds `main` as it
+was at `1287c5b`. The line and test counts are of that commit.
 
 Every number on this page is from one run of the hand-started
 `compare-matlab` workflow,
