@@ -176,10 +176,15 @@ class CountedIntKind(int):
 
 
 class CountedFraction(fractions.Fraction):
-    """A Fraction of the caller's own kind that counts its conversions."""
+    """A Fraction of the caller's own kind that counts its conversions.
 
-    def __new__(cls, value):
-        made = super().__new__(cls, value)
+    Made of one value or of a numerator and a denominator, as a Fraction
+    is: Python 3.11 compares one with a float by making a second one of
+    its class from two whole numbers (Fraction.from_float).
+    """
+
+    def __new__(cls, numerator=0, denominator=None):
+        made = super().__new__(cls, numerator, denominator)
         made.reads = collections.Counter()
         return made
 
