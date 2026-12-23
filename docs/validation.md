@@ -165,7 +165,8 @@ not 5, an EPSG cut off by a stop that removes more than 1% of its conductance,
 which with the default kinetics is any stop less than 0.97 ms after the onset,
 a sine of `f = 0`, and in the 45-compartment model a `step`, `ramp`, `ramp2`,
 `sine`, `Synaptic` or `SynapticPair` at an `input_node` other than 1, with the
-factor: the area of that compartment over the soma's, 1/422 at compartment 3).
+factor: the area of that compartment over the soma's, 1/422 at compartment 3
+of the default morphology).
 Its text depends on the arguments only, so a search or
 a sweep shows it once. The results stay as above.
 - `TwoCpt.m` has calibrated axonal Na (`gNa2`) only for nodes 3 (119) and 5

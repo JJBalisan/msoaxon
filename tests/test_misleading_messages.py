@@ -92,6 +92,8 @@ def test_the_error_names_a_node_that_works():
     with pytest.raises(ValueError, match="node 1 is the soma") as e:
         somatic.rheobase_current(SOMA)
     assert "Give the cell a node from 2 up" in str(e.value)
+    # another morphology has its distal AIS elsewhere (review of #452)
+    assert "is the distal AIS of the default morphology" in str(e.value)
     assert np.isfinite(somatic.rheobase_current(Multi(node=2), rel_tol=0.05))
 
 

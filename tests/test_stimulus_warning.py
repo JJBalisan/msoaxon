@@ -317,3 +317,9 @@ def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
     assert "gives no input" in text
     assert " Also, once it gives an input: the " in text
     assert " Also: " not in text
+
+
+def test_the_zero_frequency_text_has_the_formula_of_the_docs():
+    """t is in ms and f in Hz, so the wave has a / 1000 (review of #452)."""
+    text = _common.stimulus_quirk("two", "sine", 5.0, 8.0, SynParams(f=0.0))
+    assert "sin(2 pi f (t - start) / 1000) with t in ms" in text

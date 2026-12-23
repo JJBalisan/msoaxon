@@ -580,7 +580,8 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
     if stim_type == "sine" and syn.f == 0:
         return (
             "a sine of f = 0 gives no input: its wave, sin(2 pi f (t - "
-            "start)), is 0 throughout. Give SynParams(f=...) in Hz."
+            "start) / 1000) with t in ms, is 0 throughout. Give "
+            "SynParams(f=...) in Hz."
         )
     if model == "multi" and stim_type == "EPSG":
         if stop <= start:
