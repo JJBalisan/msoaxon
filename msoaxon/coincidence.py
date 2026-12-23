@@ -478,7 +478,7 @@ def _is_default(value: object, default: object) -> bool:
     if value is None or default is None:
         return False
     if type(default) is tuple:  # time constants, as a tuple or a list
-        if type(value) not in (tuple, list):
+        if type(value) is not tuple and type(value) is not list:
             return False
         pairs = zip(value, default, strict=False)
         return len(value) == len(default) and all(
@@ -500,15 +500,15 @@ def _plain(value: object) -> bool:
     a class of the caller's, whose == is its own.
     """
     kind = type(value)
-    if kind in (bool, int, float, str):
+    # by the class itself: one of the caller's that says it equals float
+    # (a metaclass can) is not asked for its ==
+    if kind is bool or kind is int or kind is float or kind is str:
         return True
     # of NumPy's scalars, the numbers only: a record (np.void) cannot be
-    # compared with a number, and a text or a date is none
-    if kind.__module__ != np.__name__:
-        return False
-    if issubclass(kind, np.timedelta64):  # an integer to NumPy, no number
-        return False
-    return kind in (np.bool_, np.float64) or issubclass(kind, np.integer)
+    # compared with a number, and a text, a date or a time span is none
+    return (
+        kind is np.bool_ or kind is np.float64 or _checks.is_numpy_integer(kind)
+    )
 
 
 # for _threshold's `named`: leave the error of a cell that fires alone as it
@@ -1944,6 +1944,10 @@ def _probability_events(
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             events = source(float(d), amp)
+            for i, e in enumerate(events):
+                # a source of the caller's returns what it likes: the
+                # two fields read here, by name
+                _checks.fields_read(e, ("t", "e_rev"), f"events[{i}]")
             # before the clip at 0, which makes an onset at -inf valid
             _checks.check_all_finite("event onsets", [e.t for e in events])
             trials.append(
@@ -2161,8 +2165,13 @@ def _events_pair(
     """
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
-    for e in events:
-        if not isinstance(e, synaptic.Event) or not (e.e_rev >= 0 and e.g > 0):
+    for i, e in enumerate(events):
+        if not _checks.is_a(e, synaptic.Event):
+            continue
+        # what is read here, by name: the events may be in a holder that
+        # no check at the function's entry walks (a deque)
+        _checks.fields_read(e, ("e_rev", "g", "tau", "node"), f"events[{i}]")
+        if not (e.e_rev >= 0 and e.g > 0):
             continue
         tau = tuple(float(x) for x in e.tau)
         at = _checks.whole("an event's node", e.node)

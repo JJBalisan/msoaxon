@@ -260,7 +260,7 @@ class Fixed:
 
     events: tuple[Event, ...]
 
-    @_checks.numbers_first
+    @functools.partial(_checks.numbers_first, own=True)
     def __call__(self, _delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events with every peak multiplied by amp.
 
@@ -274,12 +274,15 @@ class Fixed:
             # those of a tuple are (one may have been changed since)
             events = tuple(events)
             _checks.held("events", events, "Fixed")
+        out = []
+        fields = ("t", "node", "g", "tau", "e_rev")
         for i, e in enumerate(events):
-            if _checks.input_class_of(e) is None:
-                # no Event, but an object with a g: no method of it is
-                # called for the product
-                _checks.only_plain(f"events[{i}].g", e.g, "Fixed", single=True)
-        return tuple(dataclasses.replace(e, g=e.g * amp) for e in events)
+            # the fields that the new event is made of, by name, whatever
+            # the event's class is: no method of a g is called for the
+            # product, and the error says which event it is
+            _checks.fields_read(e, fields, f"events[{i}]", "Fixed")
+            out.append(dataclasses.replace(e, g=e.g * amp))
+        return tuple(out)
 
 
 @_checks.input_class
@@ -314,7 +317,7 @@ class PairSource:
         """Refuses True or False as one of its numbers (#431)."""
         _checks.plain_fields(self)
 
-    @_checks.numbers_first
+    @functools.partial(_checks.numbers_first, own=True)
     def __call__(self, delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events of one trial at this delay and amplitude.
 
@@ -326,21 +329,21 @@ class PairSource:
             TypeError: For a number that is used and is not plain.
         """
         _checks.finite(delay=delay, amp=amp)
+        # every field that is read here, by name: one may have been
+        # changed since the source was made
+        _checks.fields_read(
+            self, ("start", "node", "node2", "tau"), "PairSource", "PairSource"
+        )
         tau = _pair("tau", self.tau)
         _checks.only_plain("pre", self.pre, "PairSource")
         out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
         if self.inh is not None:
             i = self.inh
-            if _checks.input_class_of(i) is None:
-                # no Inhibition, but an object with its fields: its
-                # numbers are read as an Inhibition's are
-                for name in ("dt", "node", "g", "e_rev"):
-                    _checks.only_plain(
-                        f"inh.{name}",
-                        getattr(i, name),
-                        "PairSource",
-                        single=True,
-                    )
+            # the fields read here, by name, whatever inh's class is: an
+            # Event in its place has no checked dt
+            _checks.fields_read(
+                i, ("dt", "node", "g", "e_rev"), "inh", "PairSource"
+            )
             # as ipsg, without its refusal of what is not finite: a run
             # refuses that in its own words (check_events)
             _checks.only_plain("inh.tau", i.tau, "PairSource")
@@ -621,25 +624,38 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
         # a deque, a named tuple, an iterator: read once, here, and its
         # events checked as those of a tuple are
         events = tuple(events)
-    _checks.held("events", events, "event_arrays")
-    for i, e in enumerate(events):
-        if _checks.input_class_of(e) is None:
-            # no Event, but an object with an Event's fields: its numbers
-            # are read below as an Event's are
-            for name in ("t", "node", "g", "tau", "e_rev"):
-                _checks.only_plain(
-                    f"events[{i}].{name}", getattr(e, name), "event_arrays"
-                )
+    # Each field is read once, here, and what was read is checked and
+    # then computed with: by name, whatever the event's class is (one
+    # derived from Inhibition with a t of its own has no checked t)
+    ts, nodes, gs, taus, e_revs = [], [], [], [], []
+    for e in events:
+        ts.append(e.t)
+        nodes.append(e.node)
+        gs.append(e.g)
+        taus.append(e.tau)
+        e_revs.append(e.e_rev)
+    _checks.column("events", "t", ts, float, "event_arrays")
+    _checks.column("events", "node", nodes, int, "event_arrays")
+    _checks.column("events", "g", gs, float, "event_arrays")
+    _checks.column("events", "e_rev", e_revs, float, "event_arrays")
+    for i, tau in enumerate(taus):
+        if not (
+            type(tau) is tuple
+            and len(tau) == 2
+            and type(tau[0]) is float
+            and type(tau[1]) is float
+        ):
+            _checks.only_plain(f"events[{i}].tau", tau, "event_arrays")
     out = {
-        "t": np.array([e.t for e in events], dtype=float),
-        "k": np.array([e.node - 1 for e in events], dtype=np.intp),
-        "g": np.array([e.g for e in events], dtype=float),
-        "rise": np.array([e.tau[0] for e in events], dtype=float),
-        "decay": np.array([e.tau[1] for e in events], dtype=float),
+        "t": np.array(ts, dtype=float),
+        "k": np.array([node - 1 for node in nodes], dtype=np.intp),
+        "g": np.array(gs, dtype=float),
+        "rise": np.array([tau[0] for tau in taus], dtype=float),
+        "decay": np.array([tau[1] for tau in taus], dtype=float),
         "inv_peak": np.array(
-            [_inv_peak(tuple(e.tau)) for e in events], dtype=float
+            [_inv_peak(tuple(tau)) for tau in taus], dtype=float
         ),
-        "e_rev": np.array([e.e_rev for e in events], dtype=float),
+        "e_rev": np.array(e_revs, dtype=float),
     }
     for a in out.values():
         a.flags.writeable = False

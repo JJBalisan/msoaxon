@@ -127,6 +127,21 @@ _is = operator.is_
 _FLOATS = itertools.repeat(float)  # endless: for map() beside a list's types
 _ITEM_IDS = frozenset(map(id, _ITEMS))
 _OWN_IDS: set[int] = set()
+# NumPy's own whole-number scalar classes, for is_numpy_integer
+_NUMPY_INTEGER_IDS = frozenset(
+    id(kind) for kind in _NUMPY if issubclass(kind, np.integer)
+)
+
+
+def is_numpy_integer(kind: type) -> bool:
+    """Whether a class is one of NumPy's own whole-number scalar classes.
+
+    The class itself: not one derived from it, and not one that says it
+    is NumPy's.
+    """
+    return id(kind) in _NUMPY_INTEGER_IDS
+
+
 # NumPy's own scalar classes whose text NumPy writes (not numpy.void and
 # numpy.object_, which can hold an object of the caller's)
 _NUMPY_SHOWN = frozenset(
@@ -243,14 +258,27 @@ def only_plain(
 
     It only looks: nothing is converted, and a list or a tuple is read as
     a for loop reads it. What it refuses it refuses by its class alone:
-    no method of a refused object is called, to decide or for the
-    message (no __float__, __index__, __array__, __iter__, __len__,
-    __eq__, __hash__, __repr__, and no __class__), so code of the
-    caller's does not run in a check, and an error of it is not taken
-    for a refusal. The message shows a value only where Python or NumPy
-    writes it (text, a complex number, a Fraction, a NumPy scalar), and
-    the class's name otherwise. A class is known by being the class, not
-    by being equal to it. A value that is nan or inf is no business of this
+    no method of a refused object is called to decide (no __float__,
+    __index__, __array__, __iter__, __len__, __eq__, __hash__, and no
+    __class__), so a conversion of the caller's does not run in a check,
+    and an error of it is not taken for a refusal. The message is
+    written from the class where msoaxon can tell: it shows a value only
+    where Python or NumPy writes it (text, a complex number, a Fraction,
+    a NumPy scalar, an array of bools, complex numbers or text when
+    NumPy's print options name no function of the caller's), and the
+    class's name otherwise. A class is known by being the class, not
+    by being equal to it.
+
+    The known limits (docs/port.md lists them; issue for 2.1). This gate
+    is for where a number is expected: an argument that is something
+    else (a cell, a morphology, a model type or another option) is
+    refused by its own check, which may show it with repr() and compare
+    it with ==. What holds input objects is read as Python reads it: a
+    field by attribute access (a property runs), a holder that is no
+    list or tuple by tuple(...), keywords by dict(...). An error raised
+    there comes out as it is.
+
+    A value that is nan or inf is no business of this
     gate: +inf and nan are markers for some arguments, and the checks of
     each argument refuse them where they are none.
 
@@ -367,9 +395,11 @@ def _safely_shown(value: Any) -> bool:
     if kind is np.ndarray:
         # with a formatter of the caller's in NumPy's print options, the
         # text of an array is that function's
+        options = np.get_printoptions()
         return (
             _plain_dtype(value.dtype)
-            and np.get_printoptions().get("formatter") is None
+            and options.get("formatter") is None
+            and options.get("override_repr") is None
         )
     if kind is range:
         return (
@@ -399,13 +429,19 @@ def _plain_dtype(dtype: Any) -> bool:
     Not for a record (a field's title can be any object, whose __repr__
     the text calls), a StringDType (its na_object) or a dtype of objects.
     """
-    kind = dtype.kind
-    return type(kind) is str and kind in _SHOWN_KINDS and dtype.names is None
+    letter = dtype.kind
+    return (
+        type(letter) is str and letter in _SHOWN_KINDS and dtype.names is None
+    )
 
 
 def _dtype_text(dtype: Any) -> str:
     """Returns a dtype as a message shows it: its text, or else its class."""
-    return str(dtype) if _plain_dtype(dtype) else _class_name(type(dtype))
+    if _plain_dtype(dtype):
+        return str(dtype)
+    if dtype.kind == "O" and dtype.names is None:
+        return "object"  # NumPy's own word for it
+    return _class_name(type(dtype))
 
 
 def _class_name(kind: type) -> str:
@@ -487,10 +523,27 @@ def _text_converts(value: Any, whole: bool) -> bool:
     elif not (kind is str or kind is bytes or kind is bytearray):
         return False
     try:
-        (int if whole else float)(value)
+        number = (int if whole else float)(value)
     except ValueError:
         return False
-    return True
+    if whole or math.isnan(number):  # "nan" is a nan
+        return True
+    # not "1e500", which float(...) makes inf, nor "1e-999", which it
+    # makes 0.0: the text itself must say inf or 0
+    if math.isinf(number):
+        return _says(value, "inf")
+    return number != 0.0 or not _says(value, "123456789")
+
+
+def _says(text: Any, letters: str) -> bool:
+    """Whether text of a number has one of these letters before its e."""
+    if type(text) is not str:
+        text = bytes(text).decode("latin-1")
+    lowered = text.lower()
+    if "inf" in letters:
+        return "inf" in lowered
+    mantissa = lowered.partition("e")[0]
+    return any(letter in mantissa for letter in letters)
 
 
 _TO_FLOAT, _TO_INT = ". Pass float(...) of it", ". Pass int(...) of it"
@@ -557,10 +610,17 @@ def _advice_exact(value: Any, whole: bool) -> str | None:
     elif kind is decimal.Decimal:
         if not value.is_finite():
             fits = not (whole or value.is_snan())
+        elif value.is_zero():
+            fits = True
         elif whole:
-            fits = value == value.to_integral_value()
+            # by its exponent first: no whole number of 500000 digits is
+            # made to find that one is too long to be a count
+            fits = (
+                value.adjusted() <= _WHOLE_DIGITS
+                and value == value.to_integral_value()
+            )
         else:
-            fits = _a_float(abs(fractions.Fraction(*value.as_integer_ratio())))
+            fits = _FLOAT_LEAST_10 < value.adjusted() < _FLOAT_MOST_10
     else:
         return None
     return (_TO_INT if whole else _TO_FLOAT) if fits else ""
@@ -579,6 +639,10 @@ def _a_float(size: Any) -> bool:
     return size == 0 or least <= size <= _FLOAT_MOST
 
 
+# A Decimal's adjusted() exponent between these is a float for certain,
+# neither inf nor 0.0 (floats reach from 5e-324 to 1.8e308), and a whole
+# number of more digits than this is no count or seed
+_FLOAT_LEAST_10, _FLOAT_MOST_10, _WHOLE_DIGITS = -323, 308, 4000
 # the largest float and the smallest above zero, as exact whole ratios
 _FLOAT_MOST = int(sys.float_info.max)
 _FLOAT_LEAST_RATIO = (5e-324).as_integer_ratio()
@@ -912,8 +976,7 @@ def handed_on(
         *targets: The functions that the keywords reach, each with its
             numbers (msoaxon_numbers).
     """
-    given = _as_dict(given)
-    if given is None:
+    if type(given) is not dict:
         return
     found = [fn.msoaxon_numbers for fn in targets]  # type: ignore[attr-defined]
     for named, value in given.items():
@@ -940,22 +1003,6 @@ def handed_on(
             held(inner, value, where)
 
 
-def _as_dict(given: Any) -> dict[Any, Any] | None:
-    """Returns a mapping of keywords as a dict; None for what is none.
-
-    An OrderedDict or a UserDict is read as the function that is given
-    it reads it: dict(...) of it.
-    """
-    if type(given) is dict:
-        return given
-    if not _defines(type(given), "keys"):
-        return None
-    try:
-        return dict(given)
-    except (TypeError, ValueError):
-        return None
-
-
 def _as_name(key: Any) -> str | None:
     """Returns a keyword's name as a str; None for what is no text.
 
@@ -965,6 +1012,11 @@ def _as_name(key: Any) -> str | None:
     if type(key) is str:
         return key
     return str.__str__(key) if is_a(key, str) else None
+
+
+def input_classes_of(value: Any) -> tuple[type, ...]:
+    """Returns every input class that value's class is, or is derived from."""
+    return tuple(base for base in _mro(type(value)) if id(base) in _HELD_IDS)
 
 
 def input_class_of(value: Any) -> type | None:
@@ -1076,20 +1128,28 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
 
 
 def numbers_first(
-    fn: Callable[..., Any], where: str | None = None
+    fn: Callable[..., Any], where: str | None = None, *, own: bool = False
 ) -> Callable[..., Any]:
     """Makes fn refuse True or False for its numbers before it runs (#431).
 
     For a public function that has no other wrapper: its body may compute
     with an argument before any check sees it (amp / 1e5 is a float). An
     error about an argument is given this function's name (name_caller).
+
+    Args:
+        fn: The function.
+        where: Its name for the messages, if not its qualified name.
+        own: For a method that itself checks every field of self that it
+            reads (fields_read): self is then not walked here as well. A
+            source is called for every trial of a search.
     """
     # a method by its class: "PairSource.__call__"
     found = numeric_arguments(fn, where or fn.__qualname__)
+    looked = found._replace(names=found.names[1:]) if own else found
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        plain_arguments(found, args, kw)
+        plain_arguments(looked, args[1:] if own else args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1105,7 +1165,8 @@ def numbers_first(
 # whole and whether it is one number, and the names of the others. Read
 # once for each class, and kept with the class under its id.
 _Fields = tuple[
-    tuple[tuple[str, tuple[type, ...], bool, bool], ...], tuple[str, ...]
+    tuple[tuple[str, tuple[type, ...], bool, bool], ...],
+    tuple[tuple[str, tuple[type, ...]], ...],
 ]
 _NUMERIC_FIELDS: dict[int, tuple[type, _Fields]] = {}
 # the input classes whose objects are read where they are an argument
@@ -1125,11 +1186,14 @@ def input_class(cls: type) -> type:
     return cls
 
 
-def _names_input(hint: Any) -> bool:
-    """Whether an annotation names an input class: tuple[Event, ...]."""
+def _input_classes(hint: Any) -> tuple[type, ...]:
+    """Returns the input classes an annotation names: tuple[Event, ...]."""
     if isinstance(hint, type):
-        return id(hint) in _HELD_IDS
-    return any(map(_names_input, typing.get_args(hint)))
+        return (hint,) if id(hint) in _HELD_IDS else ()
+    found: tuple[type, ...] = ()
+    for arg in typing.get_args(hint):
+        found += _input_classes(arg)
+    return found
 
 
 def _fields(cls: type) -> _Fields:
@@ -1140,14 +1204,16 @@ def _fields(cls: type) -> _Fields:
     field without a number in its annotation too (epsg_tau: tuple), so
     that none is left out because of how it is annotated. Of any other
     dataclass (a cell, with its model_type) those annotated as numbers.
+    The other fields come with the input classes that they are to hold.
     """
     hints = _hints(cls)
     every = id(cls) in _HELD_IDS
     numeric, others = [], []
     for f in dataclasses.fields(cls):
         hint = hints.get(f.name, f.type)
-        if _names_input(hint) or not (every or _is_number(hint)):
-            others.append(f.name)
+        expected = _input_classes(hint)
+        if expected or not (every or _is_number(hint)):
+            others.append((f.name, expected))
         else:
             numeric.append(
                 (f.name, _also(hint), _is_whole(hint), _is_single(hint))
@@ -1162,7 +1228,9 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
 
     The fields annotated as numbers (_is_number), as plain_arguments reads
     a function's arguments (#431), and the input objects in its other
-    fields (the inh of a PairSource, the events of a SynParams).
+    fields (the inh of a PairSource, the events of a SynParams). Of an
+    object of an input class, the fields of every input class that its
+    class is derived from.
 
     Args:
         obj: The object.
@@ -1173,8 +1241,12 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
         where: That function. Without it the message is about the field
             of the class, and stays so (settle): for a __post_init__.
     """
-    # the fields are the input class's, also for a class derived from it
-    cls = input_class_of(obj) or type(obj)
+    for cls in input_classes_of(obj) or (type(obj),):
+        _fields_of(obj, cls, name, where)
+
+
+def _fields_of(obj: Any, cls: type, name: str, where: str) -> None:
+    """plain_fields for the fields that one class declares."""
     known = _NUMERIC_FIELDS.get(id(cls))
     numeric, others = known[1] if known else _fields(cls)
     for field, also, whole, single in numeric:
@@ -1193,11 +1265,106 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
             except (TypeError, ValueError) as error:
                 settle(error)
                 raise
-    for field in others:
+    for field, expected in others:
         value = getattr(obj, field)
-        if id(type(value)) not in _PLAIN_IDS:
-            inner = f"{name}.{field}" if where else field
+        if id(type(value)) in _PLAIN_IDS:
+            continue
+        inner = f"{name}.{field}" if where else field
+        if not expected:
             held(inner, value, where or cls.__name__)
+        elif is_a(value, tuple, list):
+            # by tuple's or list's own __iter__, not that of a class of
+            # the caller's derived from it
+            read = tuple.__iter__ if is_a(value, tuple) else list.__iter__
+            for at, item in enumerate(read(value)):
+                _held_as(
+                    f"{inner}[{at}]", item, where or cls.__name__, expected
+                )
+        else:
+            _held_as(inner, value, where or cls.__name__, expected)
+
+
+_MISSING = object()
+
+
+def _held_as(
+    name: str, obj: Any, where: str, expected: tuple[type, ...]
+) -> None:
+    """Checks an object in a field that is to hold one of these classes.
+
+    An object of such a class is read as that class's (plain_fields).
+    Anything else is not known to have the fields that the function
+    will read: an Event where an Inhibition is due has no checked dt,
+    whatever else of it was checked. So the fields that the expected
+    class declares are read from it by name, each as a number. What
+    holds the objects otherwise (a deque) has none of them and passes:
+    the function that reads it checks what it reads (fields_read).
+    """
+    if is_a(obj, *expected):
+        plain_fields(obj, name, where)
+        return
+    for cls in expected:
+        known = _NUMERIC_FIELDS.get(id(cls))
+        numeric, _ = known[1] if known else _fields(cls)
+        for field, also, whole, single in numeric:
+            value = getattr(obj, field, _MISSING)
+            if (
+                value is _MISSING
+                or id(type(value)) in _PLAIN_IDS
+                or is_a(value, *also)
+            ):
+                continue
+            only_plain(
+                f"{name}.{field}", value, where, whole=whole, single=single
+            )
+
+
+def column(
+    name: str, field: str, values: list[Any], kind: type, where: str
+) -> None:
+    """Raises TypeError unless one field, read from every object, is plain.
+
+    fields_read for a list of objects of which a function has read the
+    same field: `values` are what it read, and what it computes with.
+    A list of nothing but `kind` (float or int itself) costs one pass
+    at C speed.
+
+    Args:
+        name: What holds the objects, for the message: "events".
+        field: The field.
+        values: Its value in each object, in their order.
+        kind: float or int: what nearly every value is.
+        where: The function.
+    """
+    if all(map(_is, map(type, values), itertools.repeat(kind))):
+        return
+    for i, value in enumerate(values):
+        only_plain(f"{name}[{i}].{field}", value, where, single=True)
+
+
+def fields_read(
+    obj: Any, fields: tuple[str, ...], name: str, where: str = ""
+) -> None:
+    """Raises TypeError unless the fields that a function reads are plain.
+
+    For a function that computes with fields of an object it was handed:
+    it checks exactly those, by name, whatever the object's class is and
+    whatever was checked before. That an object is of some input class
+    does not say that these fields were read: a class derived from Event
+    can add a dt, and what holds the events may be a deque, which no
+    check at the function's entry walks.
+
+    Args:
+        obj: The object.
+        fields: The names of the fields that are read as numbers.
+        name: What the object is, for the message: "events[0]", "inh".
+        where: The function, if no wrapper names it.
+    """
+    for field in fields:
+        value = getattr(obj, field)
+        kind = type(value)
+        if kind is not float and kind is not int:
+            only_plain(f"{name}.{field}", value, where)
 
 
 def check_number(**values: Any) -> None:

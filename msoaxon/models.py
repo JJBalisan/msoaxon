@@ -551,22 +551,18 @@ def _scalar(value: object) -> str | None:
     which must not decide what a message shows (#460).
     """
     kind = type(value)
-    if kind in (str, np.str_):
+    if kind is str or kind is np.str_:
         return repr(str(value))  # not np.str_('x')
     if value is None or kind is bool:
         return repr(value)
     if kind is np.bool_:
         return repr(bool(value))
-    if kind is int or (
-        issubclass(kind, np.integer)
-        and not issubclass(kind, np.timedelta64)
-        and kind.__module__ == np.__name__
-    ):
+    if kind is int or _checks.is_numpy_integer(kind):
         return repr(int(value))
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if kind in (float, np.float64):
+    if kind is float or kind is np.float64:
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None
@@ -607,7 +603,7 @@ def _container(value: object) -> str | None:
             f"{k}={_code(v)}" for k, v in zip(value._fields, value, strict=True)
         )
         return f"constants.{type(value).__name__}({args})"
-    if type(value) in (tuple, list):  # not a class of the caller's
+    if type(value) is tuple or type(value) is list:  # not the caller's
         inner = ", ".join(_code(v) for v in value)
         if type(value) is list:
             return f"[{inner}]"

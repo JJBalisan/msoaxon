@@ -246,10 +246,14 @@ def halving_threshold(
         TypeError: If model_kw has 1.x's mode.
     """
     _checks.check_environment()  # before the arguments, as since #321
-    _checks.refuse_mode(model_kw)
+    # The keywords as one dict, made once: it is what is checked here and
+    # what reaches every run (a mapping that can be read once is read
+    # once, and pairs in a list are keywords too)
+    kw = dict(model_kw or {})
+    _checks.refuse_mode(kw)
     # what both models are handed, before any run and with no point too
     _checks.handed_on(
-        "model_kw", model_kw, "halving_threshold", multi.mso_axon, two.two_cpt
+        "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt
     )
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
@@ -263,7 +267,6 @@ def halving_threshold(
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps
-    kw = dict(model_kw or {})
     tasks = [
         (model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw)
         for model in ("multi", "two")

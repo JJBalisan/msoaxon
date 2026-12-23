@@ -193,10 +193,13 @@ def test_every_field_of_an_input_class_is_read():
         numeric, others = _checks._fields(cls)
         names = [name for name, *_ in numeric]
         every = [f.name for f in dataclasses.fields(cls)]
+        # each other field with the input classes that its annotation names
+        assert all(expected for _, expected in others), cls
+        others = [name for name, _ in others]
         assert sorted([*names, *others]) == sorted(every), cls
         held = [name for name in every if name == objects.get(cls)]
         assert all(name in every for name in [objects.get(cls)] if name), cls
-        assert list(others) == held, cls
+        assert others == held, cls
     assert "epsg_tau" in fields(SynParams)
 
 

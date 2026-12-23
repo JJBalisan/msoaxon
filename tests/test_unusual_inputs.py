@@ -1895,6 +1895,10 @@ KEPT = {
     ("two_cpt-stop_on_spike", "+inf"): "never stops on a spike (documented)",
     ("ceiling", "+inf"): "no ceiling on the search (documented)",
     ("spike_sites-lead", "+inf"): "no limit on the lead (documented)",
+    (
+        "initiation_fractions-lead",
+        "+inf",
+    ): "no limit on the lead (documented, #461)",
     ("spike_sites-rise", "+inf"): "no site ever rises: no spikes (documented)",
     (
         "with_dendrites-klt_lambda",

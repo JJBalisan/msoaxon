@@ -268,12 +268,32 @@ name, one that says it is NumPy's or msoaxon's, or one that says it equals
 `float` (a metaclass can) is refused.
 
 What is refused is refused by its class alone. No method of the object is
-called, neither to decide nor for the message: not `__float__`, `__index__`,
-`__array__`, `__iter__`, `__len__`, `__eq__`, `__hash__` or `__repr__`. So a
-conversion of your own never runs inside a check, and an error of it is never
-taken for a refusal. The message shows the value where Python or NumPy writes
-it (text, a complex number, a `Fraction`, a NumPy scalar) and the class
-otherwise: `got a mypackage.Volts object`.
+called to decide: not `__float__`, `__index__`, `__array__`, `__iter__`,
+`__len__`, `__eq__` or `__hash__`. So a conversion of your own never runs
+inside a check, and an error of it is never taken for a refusal. The message is
+written from the class where msoaxon can tell: it shows the value where Python
+or NumPy writes it (text, a complex number, a `Fraction`, a NumPy scalar) and
+the class otherwise: `got a mypackage.Volts object`.
+
+An input object (an `Event`, an `Inhibition`, a source) is checked where its
+numbers are used, field by field: every function checks the fields that it
+reads, by name, each time. So a number changed after the object was made, and
+a field that a class of your own adds to `Event`, are refused as an argument
+would be (`events[0].g must be a number, ...`).
+
+The known limits of this in 2.0, where code of your own can still run while an
+error is written or an input is read (nothing of it reaches a result):
+
+- An argument that is no number (a cell, a morphology, a model type or another
+  option) is refused by its own check, and that may show the value as `repr()`
+  writes it and compare it with `==`.
+- What holds input objects is read as Python reads it: a field by attribute
+  access (a property of your class runs), a holder that is no list or tuple (a
+  deque, a named tuple) by `tuple(...)`, and keywords by `dict(...)`. An error
+  raised there comes out as it is, without the argument's name.
+- An array of bools, complex numbers or text is shown as NumPy writes it,
+  unless NumPy's print options name a `formatter` or an `override_repr`: then
+  only its dtype and shape are shown.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the

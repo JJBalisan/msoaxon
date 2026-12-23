@@ -658,6 +658,10 @@ def best_frequency(
     ours = any(fn is own for own in _ON_CELL)
     if ours:
         on = models._resolve(cell)
+        # a copy, as 1.x's: what key or fn do to the caller's kw later
+        # does not reach the runs still to come. Made once, first: it is
+        # what is checked below and what every run is given
+        kw = dict(kw)
         # the cell gives these, as 1.x's dict(v0=..., node=..., model_kw=...,
         # **kw) did: a kw that gives one too is refused before anything else
         for k in kw:
@@ -666,9 +670,6 @@ def best_frequency(
                     "best_frequency() got multiple values for keyword "
                     f"argument {k!r}"
                 )
-        # a copy, as 1.x's: what key or fn do to the caller's kw later
-        # does not reach the runs still to come
-        kw = dict(kw)
     _checks.check_environment()  # before the arguments, as since #321
     _checks.only_plain("freqs", freqs)
     freqs = np.asarray(freqs, dtype=float)
