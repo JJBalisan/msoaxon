@@ -121,16 +121,23 @@ def compatible(expression: str) -> str:
 
 
 # a source comment is a licence when it has both of these: a line that
-# starts with a copyright claim, and the words of a grant
+# starts with a copyright claim, and the words that give the licence. Only
+# the whole phrases of the usual notices count (MIT, Apache, BSD, MPL), so
+# "Redistribution and use are prohibited" or a question whether a file is
+# "licensed under MIT" is no grant. Any other wording is an error in read(),
+# for a person to look at.
 COPYRIGHT_LINE = re.compile(
     r"^\s*copyright\s*(\(c\)|\u00a9|\d{4})", re.I | re.M
 )
 GRANT = re.compile(
     r"permission\s+is\s+hereby\s+granted"
-    r"|licensed\s+under"
-    r"|redistribution\s+and\s+use"
-    r"|subject\s+to\s+the\s+terms\s+of",
-    re.I,
+    # at the start of a line, and up to the word "License"
+    r"|^\s*licensed\s+under\s+(?:[\w.+-]+,?\s+){1,8}?licen[cs]e\b"
+    r"|redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms"
+    r"(?:,\s+with\s+or\s+without\s+modification,)?\s+are\s+permitted"
+    r"|subject\s+to\s+the\s+terms\s+of\s+the\s+(?:[\w.+-]+\s+){1,6}?"
+    r"licen[cs]e\b",
+    re.I | re.M,
 )
 
 

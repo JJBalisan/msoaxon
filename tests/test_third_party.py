@@ -112,6 +112,9 @@ MIT_BLOCK = """\
 MIT_TEXT = MIT_BLOCK.replace("// ", "").replace("//", "").strip("\n")
 
 
+CLAIM = "// Copyright 2025 Example\n"
+
+
 @pytest.mark.parametrize(
     "above",
     [
@@ -122,6 +125,13 @@ MIT_TEXT = MIT_BLOCK.replace("// ", "").replace("//", "").strip("\n")
         "// Copyright (c) 2020 A Person\n",  # a claim without a grant
         "// Permission is hereby granted to nobody yet\n",  # and the reverse
         "// see the copyright\n// and the licence, below\n",
+        # 482: a claim with words that look like a grant and are none
+        CLAIM + "// Redistribution and use are prohibited.\n",
+        CLAIM + "// TODO: is this file licensed under MIT?\n",
+        CLAIM + "// Licensed under nothing we know of.\n",
+        CLAIM + "// Redistribution and use in source and"
+        " binary forms are not permitted.\n",
+        CLAIM + "// Not subject to the terms of use.\n",
     ],
 )
 def test_a_comment_above_the_licence_of_a_source_file_is_passed_by(
@@ -146,6 +156,8 @@ def test_a_comment_above_the_licence_of_a_source_file_is_passed_by(
         "// Copyright (c) 2020 A Person\nfn f() {}\n"
         "// Permission is hereby granted, free of charge\n",
         "fn f() {}\n",
+        CLAIM + "// Redistribution and use are prohibited.\n",
+        CLAIM + "// TODO: is this file licensed under MIT?\n",
     ],
 )
 def test_a_source_file_without_a_whole_notice_stops_it(tmp_path, body):
@@ -164,6 +176,12 @@ def test_a_source_file_without_a_whole_notice_stops_it(tmp_path, body):
         "source and binary forms are permitted.\n",
         "//   copyright (C) 2001 Someone\n// This Source Code Form is subject "
         "to the terms of the Mozilla Public License\n",
+        "// Copyright 2018 A Person\n// Licensed under the MIT license\n",
+        "// Copyright 2018 The Authors\n// Licensed under either of Apache "
+        "License, Version 2.0\n// or MIT license, at your option.\n",
+        "// Copyright (c) 2020 A Person\n// Redistribution and use in source "
+        "and binary forms, with or without\n// modification, are permitted "
+        "provided that the conditions are met.\n",
     ],
 )
 def test_the_notices_of_other_licences_are_taken(tmp_path, block):
