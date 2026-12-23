@@ -317,10 +317,14 @@ def sine_threshold_current(
         guess: The first amplitude tried [pA]; one above `ceiling` starts
             the search there.
         ceiling: The largest amplitude worth trying [pA]. With inf, a search
-            that finds no spike ends where the solver fails, far outside
-            any real input, and returns inf with msoaxon.SearchLimitWarning,
-            which names the last amplitude that ran: inf then means "no
-            spike up to it" (#429).
+            that finds no firing range ends where the solver fails, far
+            outside any real input, and returns inf with
+            msoaxon.SearchLimitWarning, which gives the largest amplitude
+            that ran and the one that failed: inf then means "no firing
+            range at least 0.1% wide among the amplitudes that ran"
+            (#429). If the run at the guess itself fails, or something
+            spikes next to a failed run, the solver's RuntimeError is
+            raised.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -386,8 +390,11 @@ def _threshold(
             factor=FACTOR,
         )
 
-    def find(ceiling: float) -> float:
-        # the call's ceiling, or the guess after a failed search with none
+    def find(ceiling: float, own: _bisect.Response | None = None) -> float:
+        # the call's ceiling, or the guess after a failed search with none;
+        # own: that search in Python over it (_dispatch.unbounded)
+        if own is not None:
+            return _bisect.lowest_crossing(own, guess, ceiling, rel_tol, FACTOR)
         if not guess > ceiling:
             search = _dispatch.search(
                 *(cell, stim, start, stop, guess, t_end),
@@ -402,7 +409,9 @@ def _threshold(
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
     unit = "nS" if stim == "Events" else "pA"
-    return _dispatch.unbounded(find, respond, guess, ceiling, FACTOR, unit)
+    return _dispatch.unbounded(
+        find, respond, guess, ceiling, FACTOR, unit, width=_bisect.MIN_WIDTH
+    )
 
 
 def _train(rate: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
@@ -476,10 +485,14 @@ def epsg_train_threshold_conductance(
         guess: The first peak conductance tried [nS]; one above
             `ceiling` starts the search there.
         ceiling: The largest peak conductance worth trying [nS]. With inf, a
-            search that finds no spike ends where the solver fails, far
-            outside any real input, and returns inf with
-            msoaxon.SearchLimitWarning, which names the last amplitude that
-            ran: inf then means "no spike up to it" (#429).
+            search that finds no firing range ends where the solver fails,
+            far outside any real input, and returns inf with
+            msoaxon.SearchLimitWarning, which gives the largest amplitude
+            that ran and the one that failed: inf then means "no firing
+            range at least 0.1% wide among the amplitudes that ran"
+            (#429). If the run at the guess itself fails, or something
+            spikes next to a failed run, the solver's RuntimeError is
+            raised.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -880,9 +893,9 @@ def spike_resonance_scan(
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for sine_threshold_current().
-            With ceiling=inf, each frequency whose search finds no spike
-            gives inf, and msoaxon.SearchLimitWarning names the last
-            amplitude that ran there.
+            With ceiling=inf, each frequency whose search finds no firing
+            range gives inf, and msoaxon.SearchLimitWarning gives the
+            largest amplitude that ran there.
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
