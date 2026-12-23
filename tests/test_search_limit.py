@@ -15,6 +15,9 @@ runs a search of its own, whose solver fails, raises what it raised (second
 review). And no amplitude is run twice: a source that draws its events at
 random gives others the second time, so what follows the failure takes each
 amplitude the search tried as the search found it (third review).
+And what follows the failure of a search in Rust computes with the values
+Rust was given and runs from the inputs the search was built from; a
+failure is claimed where the solver is called, and nowhere else (fourth).
 """
 
 import math
@@ -22,6 +25,7 @@ import random
 import re
 import warnings
 
+import numpy as np
 import pytest
 
 import msoaxon
@@ -31,6 +35,7 @@ from msoaxon import (
     _bisect,
     _common,
     _dispatch,
+    _fast,
     _parallel,
     coincidence,
     models,
@@ -90,14 +95,13 @@ OWN = getattr(_bisect, "Own", object)()
 def failure(text=FAILED, own=OWN):
     """A failure of the solver on a run of the search `own`.
 
-    Marked as _fast._solver marks it, and as leaving `with own:` does;
-    own None: the solver's, on no search's run.
+    Marked and claimed as _fast._solver does it; own None: the solver's,
+    on no search's run.
     """
     e = RuntimeError(text)
     e.from_solver = True
     if own is not None:
-        with pytest.raises(RuntimeError), own:
-            raise e
+        own.claim(e)
         assert e.search is own
     return e
 
@@ -302,15 +306,13 @@ def test_only_a_failure_on_the_searchs_own_run_is_its_own():
         failure(own=None),
         RuntimeError(FAILED),
     ):
-        with pytest.raises(RuntimeError), mine:
-            raise claimed  # leaves the block of `mine`
+        mine.claim(claimed)
         # only the solver's, and only if no search had claimed it
         marked = getattr(claimed, "from_solver", False)
         was_free = getattr(claimed, "search", None) in (None, mine)
         assert mine.failed(claimed) == (marked and was_free)
     theirs = failure(own=other)
-    with pytest.raises(RuntimeError), mine:
-        raise theirs
+    mine.claim(theirs)
     assert other.failed(theirs)
     assert not mine.failed(theirs)
 
@@ -985,3 +987,280 @@ def test_unbounded_leaves_a_finite_ceiling_and_other_errors_alone():
 
     with pytest.raises(RuntimeError, match="integration failed"):
         _dispatch.unbounded(*searching(unmarked), 50.0, math.inf, 10.0, "nS")
+
+
+# --- fourth review of #467 ---------------------------------------------------
+
+
+def limit(**kw):
+    """(found, the amplitudes of the warning) of the pair's search."""
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            SILENT, 0.0, ceiling=math.inf, **kw
+        )
+    )
+    return found, amplitudes(str(w.message))
+
+
+NARROW = {
+    "criterion float16": ({"criterion": np.float16(10.0)}, {}),
+    "criterion float32, a large guess": (
+        {"criterion": np.float32(10.0), "guess": 1e8},
+        {"guess": 1e8},
+    ),
+    "criterion float64": ({"criterion": np.float64(10.0)}, {}),
+    "criterion int": ({"criterion": 10}, {}),
+    "guess float16": ({"guess": np.float16(50.0)}, {}),
+    "guess float32": ({"guess": np.float32(1e8)}, {"guess": 1e8}),
+    "guess int": ({"guess": 50}, {}),
+    "rel_tol float32": (
+        {"rel_tol": np.float32(1e-4)},
+        {"rel_tol": float(np.float32(1e-4))},
+    ),
+    "rel_tol float16": (
+        {"rel_tol": np.float16(1e-3)},
+        {"rel_tol": float(np.float16(1e-3))},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", NARROW)
+def test_the_report_is_of_the_values_rust_was_given(name):
+    # Rust gets each number as a double. Steps computed again in float16
+    # were other steps: 3589157796781752.5 nS for 1759218604441600.0
+    narrow, double = NARROW[name]
+    assert limit(**narrow) == limit(**double)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"criterion": np.float16(10.0)},
+        {"criterion": np.float32(10.0), "guess": 1e8},
+        {"epsg_tau": (np.float16(0.1), np.float32(0.18))},
+        {"epsg_tau": (np.float32(0.2), np.float16(0.6)), "guess": 7},
+    ],
+    ids=["float16", "float32", "narrow kinetics", "narrow kinetics, int"],
+)
+def test_the_amplitudes_reported_are_those_of_the_search_in_rust(kw):
+    found, (_, last, failed) = limit(**kw)
+    assert found == math.inf
+    # the search in Rust, with a ceiling: it runs the one and fails the other
+    quiet, record = caught(
+        lambda: coincidence.coincident_threshold(
+            SILENT, 0.0, **kw | {"ceiling": float(last)}
+        )
+    )
+    assert quiet == math.inf
+    assert not record
+    with pytest.raises(RuntimeError, match="integration failed"):
+        coincidence.coincident_threshold(
+            SILENT, 0.0, **kw | {"ceiling": float(failed)}
+        )
+
+
+def test_narrow_delays_report_what_rust_ran():
+    for delay in (np.float16(0.1), np.float32(0.1), np.float64(0.1), 0):
+        found, (w,) = caught(
+            lambda d=delay: coincidence.coincident_threshold(
+                SILENT, d, ceiling=math.inf
+            )
+        )
+        _, last, failed = amplitudes(str(w.message))
+        assert found == math.inf
+        assert (
+            coincidence.coincident_threshold(SILENT, delay, ceiling=float(last))
+            == math.inf
+        )
+        with pytest.raises(RuntimeError, match="integration failed"):
+            coincidence.coincident_threshold(
+                SILENT, delay, ceiling=float(failed)
+            )
+
+
+class Kinetics(tuple):
+    """Time constants that read as others from the third reading on."""
+
+    __slots__ = ()
+    read = 0
+
+    def __iter__(self):
+        type(self).read += 1
+        if type(self).read <= 2:
+            return super().__iter__()
+        return iter((0.11, 0.19))
+
+
+def test_the_runs_after_a_failure_are_of_the_inputs_the_search_was_built_from():
+    def search(tau):
+        return caught(
+            lambda: coincidence.coincident_threshold(
+                SILENT,
+                0.0,
+                events=synaptic.PairSource(tau=tau),
+                ceiling=math.inf,
+            )
+        )
+
+    plain, (said,) = search(synaptic.EPSG_TAU)
+    Kinetics.read = 0
+    found, (w,) = search(Kinetics(synaptic.EPSG_TAU))
+    assert Kinetics.read == 2  # as with a finite ceiling: no reading more
+    assert found == plain == math.inf
+    assert str(w.message) == str(said.message)
+    Kinetics.read = 0
+    coincidence.coincident_threshold(
+        SILENT, 0.0, events=synaptic.PairSource(tau=Kinetics((0.1, 0.18)))
+    )
+    assert Kinetics.read == 2
+
+
+def test_time_constants_that_can_be_read_once_do_for_the_whole_search():
+    plain, (said,) = caught(
+        lambda: coincidence.coincident_threshold(SILENT, 0.0, ceiling=math.inf)
+    )
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            SILENT, 0.0, epsg_tau=iter((0.1, 0.18)), ceiling=math.inf
+        )
+    )
+    assert found == plain == math.inf
+    assert str(w.message) == str(said.message)
+
+
+class Tolerance(float):
+    """A number whose second conversion runs a model that the solver fails."""
+
+    converted = 0
+
+    def __float__(self):
+        type(self).converted += 1
+        if type(self).converted == 2:
+            one_run(SILENT, 1e20)
+        return super().__float__()
+
+
+def test_a_conversion_that_fails_a_model_is_not_the_searchs_failure():
+    Tolerance.converted = 0
+    with pytest.raises(RuntimeError, match="integration failed") as e:
+        coincidence.coincident_threshold(
+            SILENT, 0.0, rel_tol=Tolerance(1e-4), ceiling=math.inf
+        )
+    assert Tolerance.converted >= 2
+    assert _bisect.solver_failed(e.value)
+    assert getattr(e.value, "search", None) is None  # no search's own
+
+
+def test_a_failure_is_claimed_in_the_solvers_call_and_nowhere_else():
+    own = _bisect.Own()
+
+    def solver():
+        raise RuntimeError(FAILED)
+
+    def argument():
+        raise failure(own=None)  # the solver's, from a caller's code
+
+    with pytest.raises(RuntimeError) as mine:
+        _fast._solver(solver, own=own)
+    assert own.failed(mine.value)
+    with pytest.raises(RuntimeError) as theirs:
+        _fast._solver(solver, argument(), own=own)
+    assert not own.failed(theirs.value)
+    with pytest.raises(RuntimeError) as nobodys:
+        _fast._solver(solver)
+    assert _bisect.solver_failed(nobodys.value)
+    assert getattr(nobodys.value, "search", None) is None
+    assert not hasattr(own, "__enter__")  # there is no block to be inside
+
+
+class Spy:
+    entered = False
+
+    def __enter__(self):
+        type(self).entered = True
+
+    def __exit__(self, *_):
+        return False
+
+
+@pytest.mark.parametrize("given", [Spy(), True, object(), "own"])
+def test_the_models_take_only_a_searchs_own(given):
+    run = ("EPSGpair", 5.0, 5.0, 20.0, 3, "active-full", 20.0, -68.0, 1)
+    for model in (msoaxon.two_cpt, msoaxon.mso_axon):
+        with pytest.raises(
+            TypeError, match="unexpected keyword argument '_own'"
+        ):
+            model(*run, _own=given)
+    for cell in (Two(), Multi()):
+        with pytest.raises(
+            TypeError, match="unexpected keyword argument '_own'"
+        ):
+            msoaxon.run(cell, "EPSGpair", 5.0, 5.0, 20.0, 20.0, _own=given)
+    assert not Spy.entered
+
+
+def test_each_other_failed_amplitude_is_listed_once_and_not_the_way_ups():
+    known = coincidence.HEIGHT_AT * coincidence.coincident_threshold(
+        Two(), 0.0, rel_tol=coincidence.HEIGHT_REL_TOL
+    )
+    guess = known / 2
+
+    def events(delay, amp):
+        # the solver fails above the guess, and at a quarter of it
+        big = amp > guess or amp == guess / 4
+        return synaptic.PairSource()(delay, 1e20 if big else 1.0)
+
+    found, (w,) = caught(
+        lambda: coincidence.coincident_threshold(
+            Two(),
+            0.0,
+            guess=guess,
+            ceiling=math.inf,
+            events=events,
+            criterion=coincidence.Relative(0.5),
+        )
+    )
+    text = str(w.message)
+    assert found == math.inf
+    assert amplitudes(text)[2] == repr(known)  # the way up's failure
+    assert (
+        f"other amplitudes the search tried: {guess / 4!r} (the amp given "
+        "to the event source). These count as not run."
+    ) in text
+    assert text.count(repr(known)) == 1
+
+
+def test_unbounded_lists_a_failed_amplitude_once():
+    asked = []
+
+    def respond(x):
+        asked.append(x)
+        if x >= 1000.0 or x == 25.0:
+            raise failure()
+        return False, 1.0
+
+    probes = _bisect.Probes(respond, OWN)
+
+    def find(ceiling, run=None):
+        if run is None:
+            return _bisect.smallest_crossing(probes, 50.0, ceiling, 1e-4, 10.0)
+        # twice over the same amplitudes, as a Relative criterion's second
+        # start goes over them, and once more over the way up's failure
+        for _ in range(2):
+            _bisect.smallest_crossing(run, 50.0, ceiling, 1e-4, 10.0)
+        run(
+            max(
+                x for x, v in probes.seen.items() if isinstance(v, RuntimeError)
+            )
+        )
+        return math.inf
+
+    found, (w,) = caught(
+        lambda: _dispatch.unbounded(find, probes, 50.0, math.inf, 10.0, "nS")
+    )
+    text = str(w.message)
+    assert found == math.inf
+    failed = float(amplitudes(text)[2])
+    assert failed >= 1000.0
+    assert "other amplitudes the search tried: 25.0 nS. These" in text
+    assert asked.count(25.0) == asked.count(failed) == 1  # and run once

@@ -17,9 +17,9 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 (the other MATLAB files: the same address with their name)
 """
 
-import contextlib
 import math
 from collections.abc import Callable, Iterable
+from typing import NamedTuple
 
 from msoaxon import _checks
 
@@ -366,43 +366,73 @@ def solver_failed(e: BaseException) -> bool:
     )
 
 
+class Held(NamedTuple):
+    """What a search in Rust was called with, as the floats Rust got.
+
+    Attributes:
+        rel_tol: Its tolerance.
+        level: Its spike criterion [mV].
+    """
+
+    rel_tol: float
+    level: float
+
+
 class Own:
     """The runs of one search: tells its own solver failures from others.
 
     A search hands its Own down with each run of its own (the private
-    `_own` of the models), and _solve.integrate, which a model calls last,
-    with every input made and checked, puts the calls of the solver in
-    `with own:`; a search in Rust does the same around its one call
-    (_fast.NativeSearch). No code of a caller's runs inside such a block.
-    A solver failure that leaves one is then this search's
-    (`own.failed(e)`). One that came through the caller's code never
-    passed through the block: a source that runs a search of its own which
-    fails, or an event whose time constants run another model when they
-    are read. It stays what it was and is raised, as is one that another
-    search has claimed (second and third review of #467).
+    `_own` of the models, which take nothing else there), and it reaches
+    the one place where the solver is called, _fast._solver. A failure of
+    the solver in that call is claimed there for this search
+    (`own.failed(e)`), and nowhere else: every argument of the call, each
+    conversion and each cache key, is made before it, so no code of a
+    caller's runs where a failure is claimed. A failure that came through
+    the caller's code was never claimed: a source that runs a search of
+    its own which fails, an event whose time constants run another model
+    when they are read, a number whose conversion does. It stays what it
+    was and is raised, as is one that another search has claimed (second
+    to fourth review of #467).
+
+    Attributes:
+        native: What this search's search in Rust was called with (Held),
+            or None if its runs were Python's. What follows a failure
+            computes with these, as Rust did, and not with the caller's
+            values again: a criterion given as np.float16 is a double in
+            Rust, and steps computed in float16 are other steps.
     """
 
-    def __enter__(self) -> "Own":
-        return self
+    def __init__(self) -> None:
+        self.native: Held | None = None
 
-    def __exit__(
-        self, kind: object, e: BaseException | None, tb: object
-    ) -> None:
-        if (
-            e is not None
-            and solver_failed(e)
-            and getattr(e, "search", None) is None
-        ):
+    def claim(self, e: BaseException) -> None:
+        """Makes the solver's failure `e` this search's, if it is no one's."""
+        if solver_failed(e) and getattr(e, "search", None) is None:
             e.search = self  # type: ignore[attr-defined]
 
     def failed(self, e: BaseException) -> bool:
         """Whether `e` is the solver's failure on a run of this search."""
         return solver_failed(e) and getattr(e, "search", None) is self
 
+    def level(self, level: float) -> float:
+        """The criterion to compute with after a failure: Rust's, or `level`."""
+        return level if self.native is None else self.native.level
 
-def runs_of(own: Own | None) -> contextlib.AbstractContextManager:
-    """The block for a call of the solver: `own`, or one that claims nothing."""
-    return contextlib.nullcontext() if own is None else own
+    def rel_tol(self, rel_tol: float) -> float:
+        """As level(), for the tolerance."""
+        return rel_tol if self.native is None else self.native.rel_tol
+
+
+def own_or_none(function: str, own: object) -> Own | None:
+    """A model's private `_own`: an Own or None, and nothing of a caller's.
+
+    Raises:
+        TypeError: For anything else, as for a keyword the function does
+            not have.
+    """
+    if own is None or type(own) is Own:
+        return own
+    raise TypeError(f"{function}() got an unexpected keyword argument '_own'")
 
 
 class Probes:

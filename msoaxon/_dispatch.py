@@ -873,15 +873,19 @@ def unbounded(
        about raises the solver's error: none is returned that the search
        could not close in on.
 
-    No amplitude is run twice (_bisect.Probes). Where the search itself
-    ran in Python, as every search over a source of the caller's does,
-    each of its runs was kept, and both steps take an amplitude it tried
-    from there: the source, which need not give the same events twice, is
-    called only for an amplitude that is new. Where the search ran in
-    Rust (the pair, a PairSource, a train, a sine), its runs do not come
-    back to Python, and none of them ran any code of a caller's: step 1
-    makes them once more, each from the call's own arguments, and from
-    then on they are kept too.
+    No run in Python is made twice (_bisect.Probes). Where the search
+    itself ran in Python, as every search over a source of the caller's
+    does, each of its runs was kept, and both steps take an amplitude it
+    tried from there: the source, which need not give the same events
+    twice, is called only for an amplitude that is new. Where the search
+    ran in Rust (the pair, a PairSource, a train, a sine), its runs do not
+    come back to Python, and none of them ran any code of a caller's:
+    step 1 makes its way up once more, in Python, and from then on those
+    runs are kept too. Both steps then compute with the tolerance and the
+    criterion as the doubles Rust was given (_bisect.Held), so they try
+    the amplitudes Rust tried, and the caller keeps for these runs the
+    inputs that built the search, not the objects they were read from
+    (coincidence._threshold).
 
     Where the result is inf, SearchLimitWarning gives the amplitudes, each
     as the float it is. A search that finds a spike on its way up never
@@ -889,8 +893,8 @@ def unbounded(
     finite ceiling that the solver cannot reach still raises.
 
     Only the solver's failure on a run of this search is handled: one
-    that left a `with own:` block, which is around the call of the solver
-    alone, after every input is made and checked (_bisect.Own). Any other
+    claimed for it where the solver is called (_fast._solver), after every
+    input is made, converted and checked (_bisect.Own). Any other
     error is raised as it is: an event source's, also where that source,
     or anything else read to make a run, ran a model or a search of its
     own whose solver failed, and one of a search that find makes besides.
@@ -925,6 +929,7 @@ def unbounded(
             raise
         error = e
     probes.reuse = True  # from here on, no amplitude is run a second time
+    level = own.level(level)  # a search in Rust had it as a double
     ends = _bisect.last_run(probes, guess, level, own)
     if ends is None:
         raise error
@@ -935,13 +940,15 @@ def unbounded(
     if found != np.inf and skipped:
         raise error
     if found == np.inf:
+        # each amplitude once, in the order met, and not the way up's own
+        others = [x for x in dict.fromkeys(skipped) if x != failed]
         _common.warn_deferred(
             _common.search_limit(
                 last,
                 failed,
                 unit,
                 guess=first,
-                skipped=skipped,
+                skipped=others,
                 largest=max([last, *ran]),
                 width=width,
             ),
