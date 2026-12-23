@@ -5,7 +5,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from msoaxon import coincidence, constants, models, multi, synaptic
+from msoaxon import (
+    _parallel,
+    coincidence,
+    constants,
+    models,
+    multi,
+    synaptic,
+)
 
 TWO: dict[str, Any] = {"workers": 1}
 MYOGA = (0.1, 0.3)
@@ -371,3 +378,53 @@ def test_the_check_for_another_minimum_never_probes_below_0(
         assert set(probes) == {low.threshold * (1 - 2 * rel_tol)}
     else:
         assert all(0 < amp < low.threshold for amp in probes)
+
+
+# --- the options of scripts/inhibition_window.py (#436) ---------------------
+
+
+def test_the_scripts_defaults_are_the_published_tables(load_script):
+    a = load_script("inhibition_window").arguments([])
+    assert (a.g_inh, a.inh_reversal) == (40.0, -80.0)
+    assert (a.g_inh, a.inh_reversal) == (synaptic.IPSG_G, synaptic.IPSG_E_REV)
+    # None: run() takes 1e-4 and 1e-3 ms, or --quick's 1e-2 and 2e-3 ms
+    assert (a.rel_tol, a.delay_tol, a.trials, a.quick) == (
+        None,
+        None,
+        30,
+        False,
+    )
+
+
+def test_the_script_reads_myogas_ipsg_and_the_tolerances(load_script, capsys):
+    script = load_script("inhibition_window")
+    a = script.arguments(
+        [
+            *("--g-inh", "60", "--inh-reversal", "-90"),
+            *("--rel-tol", "1e-5", "--delay-tol", "1e-4"),
+        ]
+    )
+    assert (a.g_inh, a.inh_reversal) == (60.0, -90.0)
+    assert (a.rel_tol, a.delay_tol) == (1e-5, 1e-4)
+    for bad in ("--rel-tol", "--delay-tol"):
+        with pytest.raises(SystemExit):
+            script.arguments([bad, "0"])
+        assert bad in capsys.readouterr().err
+
+
+def test_the_scripts_reversal_reaches_the_ipsg(load_script):
+    """A reversal further below rest inhibits more: a higher threshold."""
+    script = load_script("inhibition_window")
+    cell = script.cells(-68.0)["2-cpt, TwoCpt.m, KLT present"]
+
+    def lowest(e_rev):
+        args = (cell, 0.1, 60.0, 1e-2, 2e-3, None)
+        return _parallel.map_tasks(
+            lambda extra: script.edges(*args, *extra), [e_rev], workers=1
+        )[0]
+
+    default, as_default, myoga = lowest(()), lowest((-80.0,)), lowest((-90.0,))
+    assert default == as_default  # the default is the published -80 mV
+    assert myoga[3] > default[3] * 1.02
+    # the window's centre moves further towards the second EPSG leading
+    assert (myoga[0] + myoga[1]) / 2 < (default[0] + default[1]) / 2 < 0

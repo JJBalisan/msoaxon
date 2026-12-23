@@ -408,6 +408,221 @@ default):
   The spike height costs 9, 8 and 12 runs more, once per configuration.
   `tests/test_criterion.py` pins the two-compartment counts.
 
+### Pre-pulse: Franken et al. 2015 in their protocol
+
+**Published table (#436, decided 23 Dec 2026). The models disagree with the
+paper: they give about twice its rise.** The reason is not known.
+
+Franken et al. 2015 ([doi](https://doi.org/10.1038/nn.3948), their
+Fig. 7d–f) recorded gerbil MSO neurons in slices at 37 °C, with two
+electrodes at the soma and a dynamic clamp. A small EPSG that makes an EPSP
+of about 3 mV starts 1.00, 0.75 or 0.50 ms before one main EPSG. Both have a
+rise of 0.1 ms, a decay of 0.18 ms and a reversal of 0 mV, which is this
+package's default EPSG. They give how much more conductance the main EPSG
+then needs to fire the cell in half the trials: 7.2 ± 1.0 nS at 1.00 ms and
+6.6 ± 1.3 nS at 0.75 ms (mean ± s.e.m., 5 cells).
+
+`uv run scripts/franken_prepulse.py --sensitivity` does the same in both
+models (1 min 45 s on two workers):
+
+- The pre-pulse is sized so that its EPSP at the soma is 3 mV: the peak of
+  the soma's voltage with the pre-pulse, less the same run without it.
+- The main EPSG is one EPSG at the soma. A spike is axon − soma above
+  10 mV, the default criterion.
+- "Rise" is the main EPSG's deterministic threshold with the pre-pulse, less
+  the one without.
+- "Rise at 50%" is the same for the amplitude that fires half of 200 noisy
+  trials (seed 0). Two kinds of noise: the main amplitude varies by 3% from
+  trial to trial; and the same with each onset moved by 15 µs as well. The
+  noise is an assumption. The paper's is the recorded cell's own.
+
+| Pre-pulse before the main EPSG | 45-cpt: rise [nS] | 45-cpt: rise at 50% [nS] | 2-cpt: rise [nS] | 2-cpt: rise at 50% [nS] | Franken 2015 [nS] |
+|---|---|---|---|---|---|
+| 1.0 ms | +15.8 | +15.7 / +15.7 | +16.1 | +16.1 / +16.1 | +7.2 ± 1.0 |
+| 0.75 ms | +15.3 | +15.3 / +15.4 | +15.5 | +15.5 / +15.6 | +6.6 ± 1.3 |
+| 0.5 ms | +6.5 | +6.5 / +6.5 | +6.6 | +6.6 / +6.7 | not given (not significant) |
+
+| Model, Franken's protocol | pre-pulse for a 3 mV EPSP [nS] | threshold, no pre-pulse [nS] | the same at 50% [nS] | soma at the main onset [mV], 1.0 / 0.75 / 0.5 ms | KLT conductance there [%] | Na availability there [%] |
+|---|---|---|---|---|---|---|
+| 45-compartment | 16.13 | 96.02 | 95.88 | −0.12 / +1.27 / +2.72 | +26 / +30 / +22 | −3.7 / −4.0 / −3.0 |
+| 2-compartment | 16.05 | 95.51 | 95.37 | −0.04 / +1.34 / +2.75 | +27 / +30 / +22 | −3.8 / −4.1 / −3.0 |
+
+What the tables say:
+
+- **The size disagrees.** After a pre-pulse
+  the 45-compartment model gives +15.8 nS at 1.0 ms and +15.3 nS at 0.75 ms,
+  the two-compartment model +16.1 and +15.5 nS: 2.2 and 2.3 times Franken's
+  7.2 and 6.6 nS for the 45-compartment model. The difference is 8 to 9 nS,
+  many times their standard error.
+- **The sign and the time course agree.** The rise is positive, and it falls
+  at 0.5 ms, where the paper's is not significant.
+- **The 50% criterion does not close the gap.** The rise at 50% spike
+  probability is within 0.1 nS of the deterministic one, with either noise.
+- **The mechanism that the paper proposes is at work in the models.**
+  Franken attribute the effect, at least in part, to Kv1 (KLT) channels that
+  the pre-pulse opens. The models support this, but they do not show that
+  the cause is the same in the cells. At the main EPSG's onset
+  the soma's KLT conductance is 22 to 30% above its resting value. Franken
+  found about 30 to 37% for the Kv1 conductance that they simulated in five
+  cells. With KLT replaced by a leak
+  the pre-pulse lowers the threshold instead, by 3.7 nS at 1.0 ms and 6.0 nS
+  at 0.75 ms.
+
+The numbers behind the tables: A 3 mV EPSP needs a pre-pulse of 16.13 nS in
+the 45-compartment model and 16.05 nS in the two-compartment one; without a
+pre-pulse the main EPSG fires the cell at 96.02 and 95.51 nS.
+
+What was tried, one thing at a time except in the last row, whose preset
+changes four things at once (deterministic; the pre-pulse is sized
+again in each row, to 3 mV unless the row says otherwise). Nothing was tuned
+to the paper.
+
+| Changed, Franken's protocol | pre-pulse [nS] | threshold, no pre-pulse [nS] | rise at 1.0 ms [nS] | rise at 0.75 ms [nS] |
+|---|---|---|---|---|
+| 45-cpt, as above | 16.13 | 96.02 | +15.8 | +15.3 |
+| 45-cpt, EPSP 2 mV | 10.61 | 96.02 | +10.4 | +9.8 |
+| 45-cpt, EPSP 4 mV | 21.78 | 96.02 | +21.2 | +21.3 |
+| 45-cpt, spike criterion 50% of the spike's height | 16.13 | 97.61 | +16.1 | +15.7 |
+| 45-cpt, EPSG decay 0.3 ms | 14.13 | 85.31 | +16.3 | +14.4 |
+| 45-cpt, rest balanced | 16.28 | 96.13 | +15.9 | +15.6 |
+| 45-cpt, soma and AIS KLT × 0.5, rest balanced | 13.86 | 71.12 | +9.4 | +5.8 |
+| 45-cpt, soma and AIS KLT × 2, rest balanced | 20.54 | 142.88 | +16.6 | +26.5 |
+| 45-cpt, KLT replaced by equal leak | 13.98 | 55.94 | −3.7 | −6.0 |
+| 2-cpt, as above | 16.05 | 95.51 | +16.1 | +15.5 |
+| 2-cpt, KLT replaced by equal leak | 13.82 | 57.87 | −4.0 | −6.2 |
+| 2-cpt at Goldwyn 2019's passive targets | 14.47 | 52.70 | +8.9 | +13.9 |
+
+- The spike criterion, the EPSG's decay and a balanced rest change little.
+- The rise is close to the pre-pulse's own conductance, whatever its size
+  (2, 3 or 4 mV): each nS of pre-pulse costs the main EPSG about 1 nS.
+- Less KLT gives a smaller rise, and no KLT turns its sign.
+- The last row is the two-compartment model with the `GOLDWYN_2019` preset.
+  It changes four things at once: the soma's input resistance (8.5 instead
+  of 10 MΩ), the time constant (0.34 instead of 0.71 ms), the rest (−58
+  instead of −68 mV) and the KHT conductance (none). Its rise is nearer
+  the paper's at 1.0 ms, but not at 0.75 ms. The row names no single cause.
+
+What is not known:
+
+- **The paper's pre-pulse conductance.** It gives the EPSP ("~3 mV"), not
+  the conductance. These models need about 16 nS for 3 mV. A smaller
+  pre-pulse gives a rise near the paper's, but only by leaving its 3 mV.
+  A pre-pulse of 7 nS makes an EPSP of 1.3 mV in the 45-compartment model
+  and raises the threshold by 6.8 nS at 1.0 ms and 6.3 nS at 0.75 ms. So the
+  models match the paper's rise or its EPSP, not both. Whether Franken's
+  cells reached 3 mV with less conductance was not tested and cannot be:
+  the paper does not say.
+- **The paper's threshold without a pre-pulse.** So only nS can be compared,
+  not the rise as a share of the threshold.
+- **Why the model's EPSP is over sooner.** The model's soma is back at rest
+  1.0 ms after the pre-pulse starts. Franken's cells (those with the
+  simulated Kv1) were still about 0.7 to 3 mV above rest at the main EPSG's
+  onset (their Fig. 7i).
+- The number of trials and the noise of the experiment.
+- Franken's other test, with 2 ms current steps before the EPSG (6.61 ±
+  0.69 nS per mV), is not run here: the package has no step with an EPSG.
+
+The deterministic numbers (those without noisy trials) are converged: a
+search tolerance 10 times tighter moves none of them by more than 0.008 nS,
+and a largest step of 0.01 ms by more than 0.005 nS. The 50% values depend
+on the draws as well: another seed (`--seed 1`) moves them by up to 0.18 nS.
+
+### Inhibition at Myoga et al. 2014's 60 nS
+
+**Published tables (#436, decided 23 Dec 2026). The two tables belong
+together: read neither alone.** The first has Myoga's 60 nS IPSG with this
+package's reversal (−80 mV), and it is close to the paper. The second has
+their reversal (−90 mV), and there the models overshoot: by about 29% and
+24% model centre against experimental best delay, and by about 18% and 50% as changes from
+the run without inhibition. Both readings are given below, apart.
+
+Myoga et al. 2014 ([doi](https://doi.org/10.1038/ncomms4790), their
+Fig. 4c,e,g,i) timed one IPSG of 60 nS (decay 1.5 ms) against the
+contralateral EPSG of a pair, in cells held at −65 mV, and gave the delay
+of the other EPSG at which the action potential probability peaks ("best
+delay", the peak of a fitted curve). Without inhibition that peak was at
+7 ± 3 µs, not at 0. They also give the conductance of each EPSG at 50%
+action potential probability.
+
+The convention is the same here. Myoga timed the IPSG against the
+contralateral EPSG; negative `dt_inh` is inhibition leading, and a negative
+delay means that the other EPSG leads. Here the IPSG is timed against the
+first EPSG, and the delay is the second EPSG's.
+
+The first table is the script and method of the 40 nS table in
+[Events](events.md), with `--g-inh 60`:
+`uv run scripts/inhibition_window.py --g-inh 60` (35 s on two workers). The
+two models with KLT. Width and shift of the window's centre from the run
+without inhibition, in µs; the lowest threshold is each EPSG's.
+
+| 60 nS IPSG: dt_inh [ms] | 45-cpt KLT: lowest threshold [nS] | 45-cpt KLT: width / shift [µs] | 2-cpt KLT: lowest threshold [nS] | 2-cpt KLT: width / shift [µs] | Myoga 2014: threshold [nS] | Myoga 2014: best delay [µs] |
+|---|---|---|---|---|---|---|
+| none | 42.66 | 219 / 0 | 42.68 | 217 / 0 | 43 ± 2 | 7 ± 3 |
+| −0.6 | 53.74 | 224 / +32 | 53.49 | 222 / +31 | 48 ± 1 | 41 ± 2 |
+| −0.4 | 56.53 | 221 / +19 | 56.29 | 219 / +19 | | |
+| −0.2 | 57.32 | 220 / −7 | 57.07 | 217 / −7 | 61 ± 2 | 6 ± 3 |
+| −0.1 | 56.28 | 221 / −28 | 56.02 | 218 / −27 | | |
+| 0 | 53.96 | 225 / −53 | 53.68 | 221 / −51 | | |
+| +0.1 | 50.49 | 216 / −70 | 50.18 | 213 / −69 | 50 ± 1 | −73 ± 2 |
+| +0.2 | 46.96 | 205 / −64 | 46.62 | 202 / −63 | | |
+| +0.4 | 43.13 | 207 / −19 | 42.95 | 205 / −15 | | |
+| +0.6 | 42.66 | 218 / 0 | 42.68 | 217 / 0 | | |
+
+The second table has Myoga's reversal as well
+(`uv run scripts/inhibition_window.py --g-inh 60 --inh-reversal -90`), at
+their three timings:
+
+| 60 nS IPSG reversing at −90 mV: dt_inh [ms] | 45-cpt KLT: lowest threshold [nS] | 45-cpt KLT: width / shift [µs] | 2-cpt KLT: lowest threshold [nS] | 2-cpt KLT: width / shift [µs] |
+|---|---|---|---|---|
+| none | 42.66 | 219 / 0 | 42.68 | 217 / 0 |
+| −0.6 | 57.54 | 238 / +51 | 57.21 | 237 / +50 |
+| −0.2 | 63.41 | 224 / −9 | 63.05 | 221 / −9 |
+| +0.1 | 52.83 | 211 / −94 | 52.40 | 207 / −92 |
+
+Myoga give best delays, and their best delay without inhibition was 7 µs,
+not 0. The model's number is another quantity: the centre (midpoint) of
+its 3% window, which stands in here for Myoga's fitted peak. It is not the
+delay of the model's lowest threshold, and the two need not be equal. The
+model's centre without inhibition is 0, so its centre is also its shift;
+that does not make it the best delay. So there are two ways to compare, and
+they are kept apart here.
+
+- **Model centre against experimental best delay.** In the first table
+  the 45-compartment model's centre moves by −70 µs with inhibition lagging
+  by 0.1 ms and by +32 µs with it leading by 0.6 ms, against Myoga's −73
+  ± 2 and 41 ± 2 µs: 4% and 22% short.
+  With Myoga's own reversal the same model gives −94 and +51 µs: about 29%
+  and 24% beyond their best delays.
+- **Change against change.** Less their 7 µs without inhibition, Myoga's
+  best delays are changes of −80, −1 and +34 µs at +0.1, −0.2 and
+  −0.6 ms. The subtraction is this page's, from their means. Against these the first
+  table's shifts of −70 and +32 µs are about
+  13% and 6% short, and the second table's −94 and +51 µs are about 18%
+  and 50% beyond.
+  At −0.2 ms it moves by −7 µs; their best delay there was 6 ± 3 µs, a
+  change of −1 µs: small in both.
+- **Why both tables.** The IPSG's driving force was 25 mV in the experiment
+  (−65 to −90 mV). It is 12 mV in the first table (−68 to −80 mV) and
+  22 mV in the second. So the second table is the closer to the experiment,
+  and the agreement of the first is in part a matter of the reversal. The
+  first table alone would look like a match that the model does not have.
+- **The thresholds agree where inhibition lags or is absent, not where it
+  leads by 0.6 ms.** In the first table
+  each EPSG then needs 50.49 nS with inhibition lagging by 0.1 ms and 53.74
+  nS with it leading by 0.6 ms, against Myoga's 50 ± 1 and 48 ± 1 nS; without
+  inhibition 42.66 against 43 ± 2 nS. The model's IPSG still acts 0.6 ms
+  after its onset more than theirs did.
+- **The narrowing is not reproduced.** At −0.2 ms the width is 217 to
+  224 µs against 217 to 219 µs without inhibition, in both tables, where
+  Myoga report 208 against 221 µs.
+- Not as in the paper: the cell is at its rest of −68 mV, not held at
+  −65 mV; the EPSGs reverse at 0 mV, theirs at +5 mV; the IPSG is a double
+  exponential, theirs a recorded waveform;
+  the centre is the midpoint of a deterministic window, theirs the peak of
+  a Gaussian fitted to the probability.
+- The shifts are converged to about 0.3 µs and the widths to about 0.6 µs:
+  that is how far searches 10 times finer move them.
+
 ### Other benchmarks
 
 Values are for the Python port.

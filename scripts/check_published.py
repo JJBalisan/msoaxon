@@ -2,6 +2,9 @@
 
     uv run scripts/check_published.py                       # run, then compare
     uv run scripts/check_published.py --reuse --out-dir DIR  # compare only
+    uv run scripts/check_published.py --runs franken_prepulse \
+        inhibition_window_60 inhibition_window_60_90 \
+        --values tests/data/published_436.json  # store, and compare nothing
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
 docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
@@ -69,6 +72,12 @@ TOLERANCES = {
     "count": (0.0, 0.0),  # trials and spikes at fixed seeds, and shares of them
     "threshold": (2e-4, 0.0),  # nS and pA
     "rise": (0.0, 0.01),  # nS, a threshold less another
+    # #436, Franken's protocol. One main EPSG's threshold is twice a pair's
+    # (96 nS for 48), and the same search (1e-4) leaves it twice the play:
+    "rise, one EPSG": (0.0, 0.02),
+    # the EPSG that makes an EPSP of a given size, solved to 1e-4 nS: a
+    # conductance of 10 to 22 nS, held like a rise and not to 2e-4 of itself
+    "pre-pulse": (0.0, 0.01),
     "window": (0.0, 1.0),  # us: widths, edges, centres, half-widths
     "window, P3g": (0.0, 0.5),  # us: the Na tables'
     "mV": (0.0, 0.06),
@@ -149,7 +158,14 @@ TRIALS = (
 SCRIPTS = {
     "na_availability": ["na_availability.py"],
     "inhibition_window": ["inhibition_window.py"],
+    # #436: Myoga et al 2014's IPSG, at this package's reversal and at theirs
+    "inhibition_window_60": ["inhibition_window.py", "--g-inh", "60"],
+    "inhibition_window_60_90": [
+        *("inhibition_window.py", "--g-inh", "60"),
+        *("--inh-reversal", "-90"),
+    ],
     "event_protocols": ["event_protocols.py"],
+    "franken_prepulse": ["franken_prepulse.py", "--sensitivity"],  # #436
     "coupling_plane_ref": ["coupling_plane_ref.py"],
     "jing_deprivation": ["jing_deprivation.py"],
     "axon_geometry": ["axon_geometry.py"],
@@ -635,6 +651,76 @@ def inhibition(r: Results) -> Iterator[Row]:
         yield row
 
 
+KLT_CELLS = ("45-compartment, KLT present", "2-cpt, TwoCpt.m, KLT present")
+MYOGA_DTS = ("none", "-0.6", "-0.2", "+0.1")  # the timings of their Fig. 4
+
+
+def inhibition_60(
+    run: str, only: tuple[str, ...] | None = None
+) -> Callable[[Results], Iterator[Row]]:
+    """Threshold, width and shift with a 60 nS IPSG, the cells with KLT."""
+
+    def rows(r: Results) -> Iterator[Row]:
+        cells = [r[run][name] for name in KLT_CELLS]
+        for dt in cells[0]:
+            if only is not None and dt not in only:
+                continue
+            row: Row = []
+            for cell in cells:
+                x, none = cell[dt], cell["none"]
+                shift = (x["lo"] + x["hi"] - none["lo"] - none["hi"]) / 2
+                row += [
+                    (x["th0"], "threshold"),
+                    (1e3 * (x["hi"] - x["lo"]), "window"),
+                    (1e3 * shift, "window"),
+                ]
+            yield row
+
+    return rows
+
+
+FRANKEN_NOISE = ("half, amplitude", "half, amplitude and onsets")
+
+
+def franken(r: Results) -> Iterator[Row]:
+    """The main EPSG's rise by the pre-pulse's lead: fixed, then at 50%."""
+    models = list(r["franken_prepulse"]["models"].values())
+    for k in range(len(models[0]["rise"])):
+        row: Row = []
+        for m in models:
+            row.append((m["rise"][k], "rise, one EPSG"))
+            row += [
+                (m[noise]["rise"][k], "rise, one EPSG")
+                for noise in FRANKEN_NOISE
+            ]
+        yield row
+
+
+def franken_cells(r: Results) -> Iterator[Row]:
+    """The pre-pulse, the thresholds and what is left at the main onset."""
+    for m in r["franken_prepulse"]["models"].values():
+        left = m["at_onset"]
+        yield [
+            (m["g_pre"], "pre-pulse"),
+            (m["th0"], "threshold"),
+            (m[FRANKEN_NOISE[0]]["th0"], "threshold"),
+            *((x["depolarisation"], "mV") for x in left),
+            # shares of a conductance and of the Na availability, in %
+            *((100 * (x["klt"] - 1), "±0.5") for x in left),
+            *((100 * (x["na"] - 1), "±0.05") for x in left),
+        ]
+
+
+def franken_sensitivity(r: Results) -> Iterator[Row]:
+    """The pre-pulse, the threshold and the rises with one thing changed."""
+    for x in r["franken_prepulse"]["sensitivity"].values():
+        yield [
+            (x["g_pre"], "pre-pulse"),
+            (x["th0"], "threshold"),
+            *((rise, "rise, one EPSG") for rise in x["rise"]),
+        ]
+
+
 def jing(r: Results) -> Iterator[Row]:
     """The thresholds, and the spikes at each step."""
     for x in r["jing_deprivation"]["rows"]:
@@ -872,6 +958,24 @@ TABLES = [
     Table("EPSC trains", "| model | rate", trains, slice(2, None)),
     Table("ITD sweep", "| model | peak", itd),
     Table("inhibition window", "| dt_inh", inhibition),
+    Table(
+        "inhibition window, 60 nS",
+        "| 60 nS IPSG: dt_inh",
+        inhibition_60("inhibition_window_60"),
+        slice(1, 5),  # then Myoga et al's own numbers
+    ),
+    Table(
+        "inhibition window, 60 nS at -90 mV",
+        "| 60 nS IPSG reversing at",
+        inhibition_60("inhibition_window_60_90", MYOGA_DTS),
+    ),
+    Table("Franken's protocol", "| Pre-pulse before", franken, slice(1, 5)),
+    Table("Franken's protocol, cells", "| Model, Franken's", franken_cells),
+    Table(
+        "Franken's protocol, sensitivity",
+        "| Changed, Franken's",
+        franken_sensitivity,
+    ),
     Table("Jing et al.", "| Cell | gKHT2", jing, slice(2, 7), words=jing_words),
     Table("dendrites", "| | Lumped | Dendrites", dendrites, slice(1, 4)),
     Table("dendrites, 200 ohm cm", "| | Totals conserved, 100", resistivity),
@@ -1114,6 +1218,50 @@ def take_one_spike(findings: list[Finding]) -> list[Finding]:
     ]
 
 
+def table_values(results: Results) -> dict[str, list[list[list[Any]]]]:
+    """The computed rows of every table that these results hold.
+
+    For --values: what a run gave, to be stored beside the tests. A table
+    whose run is not among the results is left out, and so is one that
+    needs no run (its numbers are not these results').
+
+    Returns:
+        table name -> rows -> [value, kind] for each number.
+    """
+
+    def rows(table: Table, given: Results) -> list[list[list[Any]]] | None:
+        try:
+            return [[list(term) for term in row] for row in table.rows(given)]
+        except KeyError:
+            return None
+
+    found = {}
+    for table in TABLES:
+        if (
+            rows(table, {}) is None
+            and (now := rows(table, results)) is not None
+        ):
+            found[table.name] = now
+    return found
+
+
+def store_values(
+    out: pathlib.Path, runs: list[str], target: pathlib.Path, *, reuse: bool
+) -> None:
+    """Runs these scripts and writes their tables' computed numbers.
+
+    Nothing is compared: the stored numbers are for the tests, which hold
+    each printed number's distance from its limit above a floor.
+    """
+    if not reuse and (failed := run_scripts(out, runs)):
+        sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
+    if wrong := unvouched(out, runs):
+        sys.exit(f"not the runs their provenance describes: {wrong}")
+    found = table_values(load(out, runs))
+    target.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
+    print(f"saved the numbers of {len(found)} tables in {target}")
+
+
 def flipped(results: Results) -> int:
     """The decisions that benchmark_search.py --check found changed.
 
@@ -1142,11 +1290,28 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--reuse", action="store_true", help="compare what --out-dir holds"
     )
+    ap.add_argument(
+        "--runs",
+        nargs="+",
+        choices=tuple(SCRIPTS),
+        help="with --values: these runs only",
+    )
+    ap.add_argument(
+        "--values",
+        type=pathlib.Path,
+        help="write the computed numbers of the tables of --runs here, and "
+        "compare nothing (tests/data/published_436.json)",
+    )
     a = ap.parse_args(argv)
+    if a.runs and not a.values:
+        ap.error("--runs goes with --values: the check itself runs them all")
     _checks.check_environment()  # else every script fails, one by one
     page = pages()  # before the long runs: without the pages it stops here
     out = pathlib.Path(a.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if a.values:
+        store_values(out, a.runs or list(SCRIPTS), a.values, reuse=a.reuse)
+        return
     if not a.reuse and (failed := run_scripts(out, list(SCRIPTS))):
         sys.exit(f"failed: {', '.join(failed)}; see the logs in {out}")
     results = load(out)

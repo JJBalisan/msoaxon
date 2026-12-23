@@ -246,6 +246,19 @@ SUNDIALS or SuiteSparse) instead of scipy's. It was the default from
 failure of a whole solve, which a long run can reach although every step
 recovers (#245), so msoaxon applies that limit to each step instead.
 
+Memory, for a direct caller of `msoaxon_core` (#435): what the caller sets the
+size of raises `MemoryError` if it does not fit (arrays, sequences, a
+stimulus's table, a prefix's key, a trajectory, the model's copy for an
+integrator or a search, the work space of `f(t, x)`). An array argument is
+read after every argument of the call is converted, as it then is. The
+solver's own matrices and vectors are not covered:
+diffsol and faer build them with no way to fail, and their size is the number
+of compartments. A model with more compartments than memory holds can still end
+the process. Nor are the few small objects of fixed size that every call makes
+for Python (an array's header, a float for an error's text, what is made while
+the arguments are read or an error is raised): pyo3 and numpy's crate panic if
+Python has no memory for one. The module's docstring says both.
+
 What runs where: `mso_axon` still splits the run at the stimulus breakpoints
 and describes the two stops; `_solve.integrate` hands every segment after
 the cached prefix to `_fast.Native.run_segments`, one call to
