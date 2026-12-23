@@ -2072,7 +2072,7 @@ def _reference(
     The reference of a call with events is there measured through events
     wherever a site is the axon, at both sites if there are two: the same
     inputs give the same reference, in either order of the sites
-    (provisional, #428 choice 8). With both sites at the soma it is the
+    (#428, choice 8). With both sites at the soma it is the
     plain pair, which is the same drive. An input_node2 is refused for a
     two_cpt, as before.
 
