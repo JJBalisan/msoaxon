@@ -37,6 +37,7 @@ GRID_ALLOWANCE = 1e-9
 EPSG_NEAR = 0.25
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class Event:
     """One synaptic conductance event of the "Events" stimulus.
@@ -219,6 +220,7 @@ def epsc_train(
     )
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class Inhibition:
     """An inhibitory event timed against the first EPSG of a pair.
@@ -243,6 +245,7 @@ class Inhibition:
         _checks.plain_fields(self)
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class Fixed:
     """A fixed event list whose peaks scale with the searched amplitude.
@@ -268,6 +271,7 @@ class Fixed:
         return tuple(dataclasses.replace(e, g=e.g * amp) for e in self.events)
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class PairSource:
     """Two EPSGs `delay` apart, with optional pre-pulses and inhibition.
@@ -538,7 +542,7 @@ def check_events(
         raise ValueError('"Events" needs at least one Event in syn.events')
     for i, e in enumerate(events):
         if type(e.tau) is not tuple:  # the pair itself, before it is read
-            _checks.only_plain(f"events[{i}].tau", e.tau)
+            _checks.only_plain(f"events[{i}].tau", e.tau, "check_events")
         rise, decay = e.tau
         if not (
             type(e.t) is float
@@ -556,7 +560,7 @@ def check_events(
                 ("tau", decay),
                 ("e_rev", e.e_rev),
             ):
-                _checks.only_plain(f"events[{i}].{name}", value)
+                _checks.only_plain(f"events[{i}].{name}", value, "check_events")
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
@@ -580,9 +584,10 @@ def check_events(
 def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     """Lays the events out as read-only arrays for the right-hand sides.
 
-    It checks nothing: check_events refuses a bool, or a value that is
-    not finite, in an event, and a run calls that first. An event that
-    was changed after it was made comes out as its numbers are.
+    Of a list or a tuple of events it refuses a number that is not plain
+    (an event may have been changed after it was made). It checks nothing
+    else: check_events refuses a value that is not finite, and a run calls
+    that first.
 
     Args:
         events: The SynParams.events tuple (see check_events).
@@ -591,6 +596,7 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
         dict with t, k (0-based compartment), g, rise, decay, inv_peak
         (epsg_inv_peak per event) and e_rev, one entry per event.
     """
+    _checks.held("events", events, "event_arrays")
     out = {
         "t": np.array([e.t for e in events], dtype=float),
         "k": np.array([e.node - 1 for e in events], dtype=np.intp),
@@ -813,6 +819,7 @@ def _unitary(t: Any, tau: Any, inv_peak: float | None) -> Any:
     return inv_peak * (t > 0) * (np.exp(-tc / decay) - np.exp(-tc / rise))
 
 
+@_checks.own
 class DefaultTEnd(float):
     """The float that stands for a SynParams.t_end left out.
 
@@ -821,6 +828,7 @@ class DefaultTEnd(float):
     """
 
 
+@_checks.input_class
 @dataclasses.dataclass
 class SynParams:
     """Stand-in for the MATLAB `Syn` struct.
@@ -970,6 +978,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         ValueError: If t_end, freq or gE is not a number, t_end is not finite
             and >= 0, or random_in not a whole number >= 0.
     """
+    _checks.held("syn", syn, "synaptic")  # a field may have been set since
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)
     t_end = float(given["syn.t_end"])
@@ -1044,10 +1053,21 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         ValueError: If t_syn is not finite and increasing, or g_syn is not
             one value for each of its times (np.interp does not look).
     """
-    _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
-    _checks.all_finite("g_syn", g_syn)
     _checks.finite(t=t)
-    return _interp_g(t_syn, g_syn, t)
+    # a list is made an array once, for the checks and for np.interp, which
+    # would each make one of it; np.interp makes the same array of a list
+    table = _checks.as_arrays(t_syn, g_syn)
+    try:
+        _checks.check_curve("t_syn", table[0], "g_syn", table[1])
+        _checks.all_finite("g_syn", table[1])
+    except ValueError:
+        if table[0] is t_syn and table[1] is g_syn:
+            raise
+        # in the words for what was given: a list is shown as a list
+        _checks.check_curve("t_syn", t_syn, "g_syn", g_syn)
+        _checks.all_finite("g_syn", g_syn)
+        raise
+    return _interp_g(table[0], table[1], t)
 
 
 def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:

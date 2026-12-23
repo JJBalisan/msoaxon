@@ -305,6 +305,7 @@ def h_axon_curve(
     return curve
 
 
+@_checks.own
 class HTau(NamedTuple):
     """One time constant of the two-gate h current, as printed (#248).
 
@@ -321,6 +322,7 @@ class HTau(NamedTuple):
     k_b: float
 
 
+@_checks.own
 class TwoGateH(NamedTuple):
     """Two h gates with one steady state: membrane()'s ih_two_gate (#248)."""
 
@@ -346,6 +348,7 @@ IH_TWO_GATE_KHURANA_2011 = TwoGateH(
 )
 
 
+@_checks.own
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 

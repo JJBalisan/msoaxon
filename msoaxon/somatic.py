@@ -78,6 +78,7 @@ def _run_args(
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
+@_checks.own
 class Response(NamedTuple):
     """step_response's result."""
 
@@ -356,6 +357,7 @@ def _sharpest(
     return float(t[k] + at[0]), float(fit(at[0]))
 
 
+@_checks.own
 class SpikeAmplitude(NamedTuple):
     """ap_amplitude's result [mV, ms]."""
 

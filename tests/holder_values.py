@@ -32,6 +32,7 @@ from msoaxon import (
     Multi,
     SynParams,
     Two,
+    batch,
     coincidence,
     constants,
     initiation,
@@ -732,6 +733,732 @@ def encode(x):
     return ["object", type(x).__name__]
 
 
+INF = float("inf")
+NAN = float("nan")
+T45 = np.linspace(0.0, 1.0, 11)
+_RUNS = {}
+
+
+def _multi_run():
+    """A short run of the 45-compartment model, made once."""
+    if not _RUNS:
+        _RUNS["multi"] = run(Multi(), "step", 0.0, 1.0, 3000.0, 1.0)
+    return _RUNS["multi"]
+
+
+def _source(_delay, amp):
+    return (Event(5.0, 1, amp),)
+
+
+def _one_event():
+    return [Event(5.0, 1, 30.0)]
+
+
+def _trial():
+    return [[Event(5.0, 1, 300.0)], [Event(5.0, 1, 1.0)]]
+
+
+# What is no number and stays as it is (docs/port.md), by the kind of
+# argument: name -> the maker of a value. Made anew for each call, as a
+# generator and a NumPy Generator are used up.
+SEEDS = {
+    "int": lambda: 9,
+    "np.int64": lambda: np.int64(9),
+    "list of ints": lambda: [1, 2],
+    "Generator": lambda: np.random.default_rng(9),
+    "SeedSequence": lambda: np.random.SeedSequence(9),
+    "PCG64": lambda: np.random.PCG64(9),
+    "MT19937": lambda: np.random.MT19937(9),
+    "RandomState": lambda: np.random.RandomState(9),
+}
+EVENTS = {
+    "list": _one_event,
+    "tuple": lambda: tuple(_one_event()),
+    "iterator": lambda: iter(_one_event()),
+    "generator": lambda: (e for e in _one_event()),
+    "callable": lambda: _source,
+    "PairSource": synaptic.PairSource,
+    "PairSource pre and inh": lambda: synaptic.PairSource(
+        pre=((-0.5, 10.0),), inh=synaptic.Inhibition(-0.3, 5.0)
+    ),
+    "Fixed": lambda: synaptic.Fixed(tuple(_one_event())),
+    "None": lambda: None,
+}
+CRITERIA = {
+    "float": lambda: 12.0,
+    "int": lambda: 12,
+    "np.float64": lambda: np.float64(12.0),
+    "FACTOR": lambda: coincidence.FACTOR,
+    "Relative": lambda: coincidence.Relative(0.5),
+}
+INHIBITIONS = {
+    "None": lambda: None,
+    "Inhibition": lambda: synaptic.Inhibition(-0.3, 5.0),
+    "Inhibition made by ipsg's numbers": lambda: synaptic.Inhibition(
+        dt=np.float64(-0.3), g=5, tau=[0.28, 1.5], node=np.int64(1)
+    ),
+}
+SYNS = {
+    "None": lambda: None,
+    "SynParams": lambda: SynParams(t_end=6.0),
+    "SynParams of events": lambda: SynParams(
+        t_end=6.0, events=tuple(_one_event())
+    ),
+    "SynParams default t_end given back": lambda: SynParams(
+        t_end=SynParams().t_end
+    ),
+}
+NONE = {"None": lambda: None}
+INFS = {
+    "inf": lambda: INF,
+    "np.inf": lambda: np.inf,
+    "np.float64 inf": lambda: np.float64("inf"),
+    "np.float32 inf": lambda: np.float32("inf"),
+}
+NANS = {**INFS, "nan": lambda: NAN, "np.float64 nan": lambda: np.float64("nan")}
+FLAGS = {
+    "True": lambda: True,
+    "False": lambda: False,
+    "np.True_": lambda: np.True_,
+    "np.False_": lambda: np.False_,
+}
+# every form of each kind, at every argument that takes it:
+# name -> (the forms, the call given one)
+FORMS = {
+    # seeds
+    "spike_probability seed": (
+        SEEDS,
+        lambda s: coincidence.spike_probability(
+            _cell(), [0.0], 100.0, n_trials=2, workers=1, seed=s
+        ),
+    ),
+    "bilateral_spike_probability seed": (
+        SEEDS,
+        lambda s: coincidence.bilateral_spike_probability(
+            _cell(), [0.0], n_trials=2, workers=1, seed=s
+        ),
+    ),
+    "fibre_window seed": (
+        SEEDS,
+        lambda s: coincidence.fibre_window(
+            _cell(), [0.0, 1.0], n_trials=2, repeats=1, workers=1, seed=s
+        ),
+    ),
+    "itd_tuning seed": (
+        SEEDS,
+        lambda s: coincidence.itd_tuning(
+            _cell(), [0.0, 1.0], n_trials=2, repeats=1, workers=1, seed=s
+        ),
+    ),
+    "batch seed": (
+        SEEDS,
+        lambda s: [
+            sorted(row)
+            for row in batch(
+                measure.passive_response, [_cell()], workers=1, seed=s
+            )
+        ],
+    ),
+    "fibre_events rng": (
+        SEEDS,
+        lambda s: synaptic.fibre_events(3, s, jitter=0.2),
+    ),
+    "fibre_events rng by name": (
+        SEEDS,
+        lambda s: synaptic.fibre_events(n=3, rng=s, g_sd=2.0, release_p=0.8),
+    ),
+    "bilateral_events rng": (
+        SEEDS,
+        lambda s: synaptic.bilateral_events(0.1, s, jitter=0.2),
+    ),
+    "bilateral_events rng by name": (
+        SEEDS,
+        lambda s: synaptic.bilateral_events(delay=0.1, rng=s, g_sd=2.0),
+    ),
+    "SynParams random_in": (
+        SEEDS,
+        lambda s: run(
+            _cell(),
+            "Synaptic",
+            5.0,
+            10.0,
+            1.0,
+            12.0,
+            syn=SynParams(t_end=12.0, random_in=s),
+        ),
+    ),
+    "initiation_fractions random_in": (
+        SEEDS,
+        lambda s: initiation.initiation_fractions(
+            Multi(), t_end=6.0, random_in=s
+        ),
+    ),
+    # None is a seed too: fresh entropy, so only the shape can be compared
+    "a seed of None": (
+        NONE,
+        lambda s: [
+            np.shape(
+                coincidence.spike_probability(
+                    _cell(), [0.0], 100.0, n_trials=2, workers=1, seed=s
+                )
+            ),
+            np.shape(
+                coincidence.bilateral_spike_probability(
+                    _cell(), [0.0], n_trials=2, workers=1, seed=s
+                )
+            ),
+            type(
+                coincidence.fibre_window(
+                    _cell(),
+                    [0.0, 1.0],
+                    n_trials=2,
+                    repeats=1,
+                    workers=1,
+                    seed=s,
+                )
+            ).__name__,
+            type(
+                coincidence.itd_tuning(
+                    _cell(),
+                    [0.0, 1.0],
+                    n_trials=2,
+                    repeats=1,
+                    workers=1,
+                    seed=s,
+                )
+            ).__name__,
+            len(synaptic.fibre_events(3, s, jitter=0.2)),
+            len(synaptic.bilateral_events(0.1, s, jitter=0.2)),
+            len(batch(measure.passive_response, [_cell()], workers=1, seed=s)),
+        ],
+    ),
+    # events
+    "coincident_threshold events": (
+        EVENTS,
+        lambda e: coincidence.coincident_threshold(_cell(), events=e, **FAST),
+    ),
+    "coincident_threshold_curve events": (
+        EVENTS,
+        lambda e: coincidence.coincident_threshold_curve(
+            _cell(), [0.0], events=e, workers=1, **FAST
+        ),
+    ),
+    "coincidence_window events": (
+        EVENTS,
+        lambda e: coincidence.coincidence_window(
+            _cell(), 0.5, events=e, delay_tol=0.05, **FAST
+        ),
+    ),
+    "coincidence_window_edges events": (
+        EVENTS,
+        lambda e: coincidence.coincidence_window_edges(
+            _cell(), 0.5, events=e, delay_tol=0.05, **FAST
+        ),
+    ),
+    "lowest_threshold events": (
+        EVENTS,
+        lambda e: coincidence.lowest_threshold(
+            _cell(), events=e, delay_tol=0.2, **FAST
+        ),
+    ),
+    "spike_probability events": (
+        EVENTS,
+        lambda e: coincidence.spike_probability(
+            _cell(), [0.0], 100.0, n_trials=2, workers=1, events=e
+        ),
+    ),
+    "rheobase_current events": (
+        EVENTS,
+        lambda e: somatic.rheobase_current(_cell(), events=e, **FAST),
+    ),
+    "step_fires events": (
+        EVENTS,
+        lambda e: somatic.step_fires(_cell(), 2000.0, events=e),
+    ),
+    "step_response events": (
+        EVENTS,
+        lambda e: somatic.step_response(_cell(), 2000.0, events=e),
+    ),
+    "as_source events": (EVENTS, lambda e: synaptic.as_source(e)(0.1, 2.0)),
+    "check_events events": (
+        EVENTS,
+        lambda e: synaptic.check_events(e, 45, 12.0),
+    ),
+    "event_arrays events": (EVENTS, synaptic.event_arrays),
+    "Fixed events": (EVENTS, lambda e: synaptic.Fixed(e)(0.1, 2.0)),
+    "event_syn source": (
+        EVENTS,
+        lambda e: synaptic.event_syn(e, 0.1, 10.0, 12.0),
+    ),
+    "SynParams events": (
+        EVENTS,
+        lambda e: run(
+            _cell(),
+            "Events",
+            0.0,
+            1.0,
+            1.0,
+            6.0,
+            syn=SynParams(t_end=6.0, events=e),
+        ),
+    ),
+    "spiking_trials event_lists": (
+        {
+            "list of lists": _trial,
+            "tuple of tuples": lambda: tuple(tuple(t) for t in _trial()),
+            "list of tuples": lambda: [tuple(t) for t in _trial()],
+        },
+        lambda t: coincidence.spiking_trials(_cell(), t, workers=1),
+    ),
+    # criteria
+    "spike_criterion criterion": (
+        CRITERIA,
+        lambda c: coincidence.spike_criterion(_cell(), c),
+    ),
+    "coincident_threshold criterion": (
+        CRITERIA,
+        lambda c: coincidence.coincident_threshold(
+            _cell(), criterion=c, **FAST
+        ),
+    ),
+    "coincident_threshold_curve criterion": (
+        CRITERIA,
+        lambda c: coincidence.coincident_threshold_curve(
+            _cell(), [0.0, 0.2], criterion=c, workers=1, **FAST
+        ),
+    ),
+    "coincidence_window criterion": (
+        CRITERIA,
+        lambda c: coincidence.coincidence_window(
+            _cell(), 0.5, criterion=c, delay_tol=0.05, **FAST
+        ),
+    ),
+    "coincidence_window_edges criterion": (
+        CRITERIA,
+        lambda c: coincidence.coincidence_window_edges(
+            _cell(),
+            0.5,
+            events=synaptic.PairSource(),
+            criterion=c,
+            delay_tol=0.05,
+            **FAST,
+        ),
+    ),
+    "lowest_threshold criterion": (
+        CRITERIA,
+        lambda c: coincidence.lowest_threshold(
+            _cell(), criterion=c, delay_tol=0.2, **FAST
+        ),
+    ),
+    "prepulse_coincident_thresholds criterion": (
+        CRITERIA,
+        lambda c: coincidence.prepulse_coincident_thresholds(
+            _cell(), [-1.0], g_pre=10.0, criterion=c, workers=1, **FAST
+        ),
+    ),
+    "spike_probability criterion": (
+        CRITERIA,
+        lambda c: coincidence.spike_probability(
+            _cell(), [0.0], 100.0, n_trials=2, workers=1, criterion=c
+        ),
+    ),
+    "bilateral_spike_probability criterion": (
+        CRITERIA,
+        lambda c: coincidence.bilateral_spike_probability(
+            _cell(), [0.0], n_trials=2, workers=1, criterion=c
+        ),
+    ),
+    "fibre_window criterion": (
+        CRITERIA,
+        lambda c: coincidence.fibre_window(
+            _cell(), [0.0, 1.0], n_trials=2, repeats=1, workers=1, criterion=c
+        ),
+    ),
+    "itd_tuning criterion": (
+        CRITERIA,
+        lambda c: coincidence.itd_tuning(
+            _cell(), [0.0, 1.0], n_trials=2, repeats=1, workers=1, criterion=c
+        ),
+    ),
+    "spiking_trials criterion": (
+        CRITERIA,
+        lambda c: coincidence.spiking_trials(
+            _cell(), _trial(), workers=1, criterion=c
+        ),
+    ),
+    "ap_amplitude criterion": (
+        CRITERIA,
+        lambda c: somatic.ap_amplitude(_cell(), 3000.0, criterion=c),
+    ),
+    "rheobase_current criterion": (
+        CRITERIA,
+        lambda c: somatic.rheobase_current(_cell(), criterion=c, **FAST),
+    ),
+    "step_fires criterion": (
+        CRITERIA,
+        lambda c: somatic.step_fires(_cell(), 2000.0, criterion=c),
+    ),
+    "step_response criterion": (
+        CRITERIA,
+        lambda c: somatic.step_response(_cell(), 2000.0, criterion=c),
+    ),
+    # inhibition and SynParams objects
+    "coincidence_window inh": (
+        INHIBITIONS,
+        lambda i: coincidence.coincidence_window(
+            _cell(), 0.5, inh=i, delay_tol=0.05, **FAST
+        ),
+    ),
+    "spike_probability inh": (
+        INHIBITIONS,
+        lambda i: coincidence.spike_probability(
+            _cell(), [0.0], 100.0, n_trials=2, workers=1, inh=i
+        ),
+    ),
+    "PairSource inh": (
+        INHIBITIONS,
+        lambda i: synaptic.PairSource(inh=i)(0.1, 10.0),
+    ),
+    "PairSource inh run": (
+        INHIBITIONS,
+        lambda i: coincidence.coincident_threshold(
+            _cell(), events=synaptic.PairSource(inh=i), **FAST
+        ),
+    ),
+    "run syn": (
+        SYNS,
+        lambda s: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5, syn=s),
+    ),
+    "run syn EPSG": (
+        SYNS,
+        lambda s: run(_cell(), "EPSG", 5.0, 10.0, 30.0, 6.0, syn=s),
+    ),
+    "two_cpt syn": (
+        SYNS,
+        lambda s: two.two_cpt(
+            "step", 0.0, 1.0, 100.0, 3, "active-full", 0.5, -68.0, 1, s
+        ),
+    ),
+    "mso_axon syn": (
+        SYNS,
+        lambda s: multi.mso_axon(
+            "step", 0.0, 1.0, 100.0, 3, "active-full", 0.2, -68.0, 1, syn=s
+        ),
+    ),
+    "synaptic syn": (SYNS, synaptic.synaptic),
+    # the markers: +inf for "no limit", a nan or inf threshold
+    "Two max_step": (
+        INFS,
+        lambda x: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5, max_step=x),
+    ),
+    "Multi max_step": (
+        INFS,
+        lambda x: run(Multi(), "step", 0.0, 1.0, 100.0, 0.2, max_step=x),
+    ),
+    "run stop": (
+        INFS,
+        lambda x: run(_cell(), "step", 0.0, x, 100.0, 0.5),
+    ),
+    "run stop_on_spike": (
+        INFS,
+        lambda x: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5, stop_on_spike=x),
+    ),
+    "coincident_threshold ceiling": (
+        INFS,
+        lambda x: coincidence.coincident_threshold(_cell(), ceiling=x, **FAST),
+    ),
+    "spike_sites rise": (
+        INFS,
+        lambda x: initiation.spike_sites(*_multi_run(), rise=x),
+    ),
+    "spike_sites lead": (
+        INFS,
+        lambda x: initiation.spike_sites(*_multi_run(), lead=x),
+    ),
+    "with_dendrites klt_lambda": (
+        INFS,
+        lambda x: multi.with_dendrites(klt_lambda=x),
+    ),
+    "event_syn t_end": (
+        INFS,
+        lambda x: synaptic.event_syn(synaptic.PairSource(), 0.1, 10.0, x),
+    ),
+    "threshold_curve_width margin": (
+        INFS,
+        lambda x: coincidence.threshold_curve_width(
+            [0.0, 0.1, 0.2], [80.0, 90.0, 120.0], x
+        ),
+    ),
+    "threshold_curve_width thresholds": (
+        NANS,
+        lambda x: coincidence.threshold_curve_width(
+            [0.0, 0.1, 0.2, 0.3], [80.0, 90.0, 120.0, x], 0.3
+        ),
+    ),
+    "threshold_curve_width thresholds in an array": (
+        NANS,
+        lambda x: coincidence.threshold_curve_width(
+            np.array([0.0, 0.1, 0.2, 0.3]),
+            np.array([80.0, 90.0, 120.0, x]),
+            0.3,
+        ),
+    ),
+    "coincidence_window threshold0": (
+        NANS,
+        lambda x: coincidence.coincidence_window(
+            _cell(), 0.5, threshold0=x, delay_tol=0.05
+        ),
+    ),
+    "coincidence_window_edges reference": (
+        NANS,
+        lambda x: coincidence.coincidence_window_edges(
+            _cell(),
+            0.5,
+            events=synaptic.PairSource(),
+            reference=(0.0, x),
+            delay_tol=0.05,
+        ),
+    ),
+    # None where it is the default
+    "Two tol": (
+        NONE,
+        lambda x: run(Two(tol=x), "step", 0.0, 1.0, 100.0, 0.5),
+    ),
+    "Multi max_step None": (
+        NONE,
+        lambda x: run(Multi(), "step", 0.0, 1.0, 100.0, 0.2, max_step=x),
+    ),
+    "run stop_on_spike None": (
+        NONE,
+        lambda x: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5, stop_on_spike=x),
+    ),
+    "run input_node2": (
+        NONE,
+        lambda x: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5, input_node2=x),
+    ),
+    "coincident_threshold None": (
+        NONE,
+        lambda x: coincidence.coincident_threshold(
+            _cell(), input_node2=x, events=x, max_step=x, **FAST
+        ),
+    ),
+    "coincidence_window None": (
+        NONE,
+        lambda x: coincidence.coincidence_window(
+            _cell(),
+            0.5,
+            threshold0=x,
+            input_node2=x,
+            events=x,
+            dt_inh=x,
+            inh=x,
+            max_step=x,
+            delay_tol=0.05,
+            **FAST,
+        ),
+    ),
+    "coincidence_window_edges reference None": (
+        NONE,
+        lambda x: coincidence.coincidence_window_edges(
+            _cell(),
+            0.5,
+            events=synaptic.PairSource(),
+            reference=x,
+            max_step=x,
+            delay_tol=0.05,
+            **FAST,
+        ),
+    ),
+    "coincident_threshold_curve None": (
+        NONE,
+        lambda x: coincidence.coincident_threshold_curve(
+            _cell(), [0.0, 0.2], workers=1, executor=x, input_node2=x, **FAST
+        ),
+    ),
+    "spike_probability None": (
+        NONE,
+        lambda x: coincidence.spike_probability(
+            _cell(),
+            [0.0],
+            100.0,
+            n_trials=2,
+            workers=1,
+            executor=x,
+            input_node2=x,
+            dt_inh=x,
+            inh_jitter=x,
+            max_step=x,
+        ),
+    ),
+    "itd_tuning itds None": (
+        NONE,
+        lambda x: coincidence.itd_tuning(
+            _cell(), x, n_trials=1, repeats=1, workers=1
+        ),
+    ),
+    "PairSource node2": (
+        NONE,
+        lambda x: synaptic.PairSource(node2=x, inh=x)(0.1, 10.0),
+    ),
+    "fibre_events rate": (
+        NONE,
+        lambda x: synaptic.fibre_events(3, 1, rate=x),
+    ),
+    "two_cpt None": (
+        NONE,
+        lambda x: two.two_cpt(
+            "step",
+            0.0,
+            1.0,
+            100.0,
+            3,
+            "active-full",
+            0.5,
+            -68.0,
+            1,
+            x,
+            x,
+            gC=x,
+            klt1=x,
+            klt_to_leak=x,
+        ),
+    ),
+    "mso_axon None": (
+        NONE,
+        lambda x: multi.mso_axon(
+            "step",
+            0.0,
+            1.0,
+            100.0,
+            3,
+            "active-full",
+            0.2,
+            -68.0,
+            1,
+            x,
+            x,
+            x,
+            x,
+            x,
+            x,
+            tol=x,
+        ),
+    ),
+    # option names, flags, the dicts of settings, a Morphology
+    "get_params model_type": (
+        {name: (lambda name=name: name) for name in ("active-full", "passive")},
+        lambda m: two.get_params(-68.0, 3, 1, m),
+    ),
+    "membrane klt_to_leak": (
+        {"chord": lambda: "chord", "None": lambda: None},
+        lambda o: multi.membrane(-68.0, klt_to_leak=o),
+    ),
+    "membrane rebalance_rest": (
+        FLAGS,
+        lambda f: multi.membrane(-68.0, rebalance_rest=f),
+    ),
+    "ap_amplitude with_trace": (
+        FLAGS,
+        lambda f: somatic.ap_amplitude(_cell(), 3000.0, with_trace=f),
+    ),
+    "two_cpt stop_when_settled": (
+        FLAGS,
+        lambda f: two.two_cpt(
+            "step",
+            0.0,
+            1.0,
+            100.0,
+            3,
+            "active-full",
+            0.5,
+            -68.0,
+            1,
+            stop_on_spike=10.0,
+            stop_when_settled=f,
+        ),
+    ),
+    "Two params": (
+        {
+            "None": lambda: None,
+            "dict": lambda: {"r1": 12.0},
+            "dict of a NumPy number": lambda: {"r1": np.float64(12.0)},
+            "dict of an int": lambda: {"gC": 30},
+        },
+        lambda p: run(Two(params=p), "step", 0.0, 1.0, 100.0, 0.5),
+    ),
+    "Multi membrane": (
+        {
+            "None": lambda: None,
+            "dict": lambda: {"ih_density_scale": 1.5},
+            "dict with a gate": lambda: {"ih_two_gate": GATE},
+            "dict with a flag": lambda: {"rebalance_rest": True},
+        },
+        lambda m: run(Multi(membrane=m), "step", 0.0, 1.0, 100.0, 0.2),
+    ),
+    "Multi morph": (
+        {
+            "None": lambda: None,
+            "with_dendrites": multi.with_dendrites,
+            "with_axon": multi.with_axon,
+        },
+        lambda m: run(Multi(morph=m), "step", 0.0, 1.0, 100.0, 0.2),
+    ),
+    # the markers of count_rising_edges, which may be bools
+    "count_rising_edges markers": (
+        {
+            "list of bools": lambda: [False, True, False, True],
+            "tuple of bools": lambda: (False, True, True),
+            "array of bools": lambda: np.array([False, True, False, True]),
+            "list of np.bool_": lambda: [np.False_, np.True_],
+            "list of ints": lambda: [0, 1, 0, 1],
+        },
+        spiking.count_rising_edges,
+    ),
+    # what msoaxon hands out, given back
+    "membrane ih_two_gate": (
+        {"TwoGateH": lambda: GATE, "as a tuple": lambda: tuple(GATE)},
+        lambda g: multi.membrane(-68.0, ih_two_gate=g),
+    ),
+    "membrane ih_two_gate of its parts": (
+        {
+            "TwoGateH made again": lambda: type(GATE)(*GATE),
+            "HTau made again": lambda: type(GATE)(
+                *(
+                    type(part)(*part) if isinstance(part, tuple) else part
+                    for part in GATE
+                )
+            ),
+        },
+        lambda g: multi.membrane(-68.0, ih_two_gate=g),
+    ),
+    "soma_voltage of a SomaGrid": (
+        {
+            "SomaGrid": lambda: measure.soma_voltage(
+                T45, np.zeros((len(T45), 45)), 0.0, 0.0, 1.0, 0.1
+            )
+        },
+        lambda g: measure.soma_voltage(g.t, g.v[:, None], 0.0, 0.0, 0.5, 0.1),
+    ),
+    "a run's arrays given back": (
+        {"t and x": lambda: run(_cell(), "step", 0.0, 1.0, 100.0, 0.5)},
+        lambda tx: (
+            spiking.count_rising_edges(tx[1][:, 0] > -60.0),
+            synaptic.interp_g(tx[0], np.abs(tx[1][:, 0]), 0.25),
+        ),
+    ),
+    "a threshold given back": (
+        {
+            "np.float64": lambda: coincidence.coincident_threshold(
+                _cell(), **FAST
+            )
+        },
+        lambda g: coincidence.spike_probability(
+            _cell(), [0.0], g, n_trials=2, workers=1
+        ),
+    ),
+}
+
+
 # the calls whose holder holds no numbers: Event objects, which a run reads
 # from any sequence or iterator, as before #431
 NOT_NUMBERS = ("coincident_threshold events",)
@@ -744,16 +1471,24 @@ def cases(plain=None):
         plain: True for the cases with plain inputs only, False for the
             others, None for all.
     """
-    found = [
-        (f"holder | {call} | {holder}", holder in PLAIN_HOLDERS)
-        for call in CALLS
-        for holder in HOLDERS
-        if holder in PLAIN_HOLDERS or call not in NOT_NUMBERS
-    ] + [
-        (f"number | {call} | {kind}", kind in PLAIN_NUMBERS)
-        for call in NUMBERS
-        for kind in KINDS
-    ]
+    found = (
+        [
+            (f"holder | {call} | {holder}", holder in PLAIN_HOLDERS)
+            for call in CALLS
+            for holder in HOLDERS
+            if holder in PLAIN_HOLDERS or call not in NOT_NUMBERS
+        ]
+        + [
+            (f"number | {call} | {kind}", kind in PLAIN_NUMBERS)
+            for call in NUMBERS
+            for kind in KINDS
+        ]
+        + [
+            (f"form | {call} | {form}", True)
+            for call, (forms, _) in FORMS.items()
+            for form in forms
+        ]
+    )
     return [case for case, is_plain in found if plain in (None, is_plain)]
 
 
@@ -769,6 +1504,9 @@ def outcome(case):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
+            if table == "form":
+                forms, fn = FORMS[call]
+                return {"result": encode(fn(forms[how]()))}
             return {"result": encode(calls[call](makers[how]))}
         except UnfitError:
             return "unfit"

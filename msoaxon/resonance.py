@@ -122,6 +122,7 @@ def _fundamental(phase: np.ndarray, y: np.ndarray, detrend: int = 2) -> complex:
     return complex(a, b)
 
 
+@_checks.own
 class Scan(NamedTuple):
     """best_frequency's result."""
 
@@ -132,6 +133,7 @@ class Scan(NamedTuple):
     values: list[Any]  # fn's result for each
 
 
+@_checks.own
 class SubthresholdResonance(NamedTuple):
     """subthreshold_resonance_scan's result."""
 
@@ -146,6 +148,7 @@ class SubthresholdResonance(NamedTuple):
     phase: list[float]  # [deg]
 
 
+@_checks.own
 class ThresholdResonance(NamedTuple):
     """spike_resonance_scan's and epsg_resonance_scan's result."""
 

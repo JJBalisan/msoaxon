@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _bisect
+from msoaxon import _bisect, _checks
 
 if TYPE_CHECKING:  # _fast imports this module
     from msoaxon import _fast
@@ -67,6 +67,7 @@ SPIKE_TEST_FRACTION = 0.75
 SETTLED_BELOW = -50.0
 
 
+@_checks.own
 class Decision(NamedTuple):
     """A run that stops on spikes, read out (spike_decision)."""
 
@@ -169,6 +170,7 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
     return bool(cuts) and cuts[0] <= min(start, stop)
 
 
+@_checks.own
 class SpikeStop(NamedTuple):
     """Stops a run where the axon rises `factor` mV above the soma."""
 
@@ -176,6 +178,7 @@ class SpikeStop(NamedTuple):
     factor: float  # axon - soma [mV]
 
 
+@_checks.own
 class SettledStop(NamedTuple):
     """Stops a run once it has settled after t_off (settled_event)."""
 

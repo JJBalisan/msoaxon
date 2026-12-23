@@ -20,7 +20,7 @@ _NCOLS = {"two": 2, "Two": 2, "multi": 45, "Mult": 45}
 
 
 def _floats(
-    name: str, values: Any, ndim: int, bools: bool = False
+    name: str, values: Any, ndim: int, bools: bool = False, where: str = ""
 ) -> np.ndarray:
     """Returns values as an array of ndim dimensions, all finite.
 
@@ -34,7 +34,7 @@ def _floats(
         ValueError: If values are not numbers, have another number of
             dimensions or are not all finite.
     """
-    _checks.only_plain(name, values, bools=bools)
+    _checks.only_plain(name, values, where, bools=bools)
     try:
         array = np.asarray(values)
         if not np.issubdtype(array.dtype, np.floating):
@@ -111,7 +111,7 @@ def count_rising_edges(col: np.ndarray | Sequence[float]) -> int:
         ValueError: If col is not one column of finite numbers (a 2-D
             array would be summed over its columns).
     """
-    col = _floats("col", col, 1, bools=True)
+    col = _floats("col", col, 1, bools=True, where="count_rising_edges")
     return int(np.sum((col[1:] > 0) & (col[:-1] <= 0)))
 
 

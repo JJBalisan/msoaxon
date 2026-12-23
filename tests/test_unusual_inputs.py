@@ -653,6 +653,8 @@ def assert_not_taken(error, arg, where=None):
     assert text.startswith(f"{arg} must be "), text
     assert " is not taken" in text, text
     assert "\n" not in text and len(text) < 400, text
+    # whose argument it is: the function the caller used
+    assert re.search(r" \([^()]+ of [\w.]+\(\)\)$", text), text
     if where is not None:
         assert text.endswith(f" ({arg} of {where}())"), text
 
@@ -721,8 +723,12 @@ def test_a_holder_that_is_not_plain_is_refused_by_name(
     with pytest.raises(TypeError) as e:
         fn(**{**base, arg: given})
     assert_not_taken(e.value, arg)
-    if holder in ("range", "generator", "iterator", "map", "set", "deque"):
+    if holder in ("range", "generator", "iterator", "map", "deque"):
         assert "Pass list(...) of it" in str(e.value)
+    if holder in ("set", "frozenset", "dict"):
+        # list(...) of a dict is its keys, and a set has no order
+        assert "Pass a list of its numbers" in str(e.value)
+        assert "Pass list(" not in str(e.value)
 
 
 @pytest.mark.parametrize(("fn", "base", "arg", "hint"), SEQUENCES)
@@ -892,7 +898,7 @@ BY_HAND = [
     (
         lambda: synaptic.bilateral_events(0.1, 1, jitter=True),
         "jitter",
-        "fibre_events",
+        "bilateral_events",
     ),
     (lambda: synaptic.epsg_inv_peak((True, 0.18)), "tau", "epsg_inv_peak"),
     (lambda: spiking.matlab_round(True), "x", "matlab_round"),
@@ -1624,10 +1630,10 @@ def test_a_bool_set_on_a_synparams_later_is_refused_by_the_run(
         msoaxon.run(
             cell, stim, 5.0, 10.0, 1.0, 12.0, syn=later(**{field: True})
         )
-    # t_end of SynParams, and not the t_end that run takes itself
+    # syn.t_end, and not the t_end that run takes itself
     assert str(e.value) == (
-        f"{field} must be a number, not a bool, got True "
-        f"({field} of SynParams())"
+        f"syn.{field} must be a number, not a bool, got True "
+        f"(syn.{field} of msoaxon.run())"
     )
 
 
@@ -2679,7 +2685,8 @@ def test_a_run_refuses_what_is_not_plain_in_an_event_changed_later(
     event = event_with(field, OTHER_NUMBERS[kind](1.0))
     syn = msoaxon.SynParams(t_end=12.0, events=(event,))
     name = "tau" if field in ("rise", "decay") else field
-    with pytest.raises(TypeError, match=rf"^events\[0\]\.{name} must be ") as e:
+    told = rf"^syn\.events\[0\]\.{name} must be .* of msoaxon\.run\(\)\)$"
+    with pytest.raises(TypeError, match=told) as e:
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
     assert isinstance(e.value, _checks.NotPlainError)
     assert " is not taken" in str(e.value)
@@ -2693,7 +2700,9 @@ def test_a_run_refuses_another_holder_in_an_event_changed_later(
     event = Event(5.0)
     object.__setattr__(event, "tau", OTHER_HOLDERS[holder]([0.1, 0.18]))
     syn = msoaxon.SynParams(t_end=12.0, events=(event,))
-    with pytest.raises(TypeError, match=r"^events\[0\]\.tau must be ") as e:
+    with pytest.raises(
+        TypeError, match=r"^syn\.events\[0\]\.tau must be "
+    ) as e:
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
     assert " is not taken" in str(e.value)
 
@@ -2720,7 +2729,9 @@ def test_a_run_refuses_what_is_not_plain_in_a_synparams_changed_later(
     if field == "epsg_tau":
         bad = (0.1, bad)
     syn = later(**{field: bad})
-    with pytest.raises(TypeError, match=rf"^{field} must be ") as e:
+    # epsg_tau is a bare tuple to the annotations: its own check reads it
+    name = field if field == "epsg_tau" else rf"syn\.{field}"
+    with pytest.raises(TypeError, match=rf"^{name} must be ") as e:
         msoaxon.run(cell, stim, 5.0, 10.0, 1.0, 12.0, syn=syn)
     assert isinstance(e.value, _checks.NotPlainError)
 
@@ -2788,7 +2799,8 @@ def test_a_run_refuses_a_bool_as_the_node_of_an_event_changed_later(
     cell, flag, no_run
 ):
     syn = msoaxon.SynParams(t_end=12.0, events=(event_with("node", flag),))
-    with pytest.raises(TypeError, match=r"^events\[0\]\.node must be a number"):
+    told = r"^syn\.events\[0\]\.node must be a number"
+    with pytest.raises(TypeError, match=told):
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)
 
 
@@ -2813,7 +2825,7 @@ OWN_CLASSES = {
 
 def test_the_classes_of_numbers_that_msoaxon_makes_are_the_ones_listed():
     found = {
-        obj.__name__
+        obj
         for name, module in sys.modules.items()
         if name == "msoaxon" or name.startswith("msoaxon.")
         for obj in vars(module).values()
@@ -2821,8 +2833,58 @@ def test_the_classes_of_numbers_that_msoaxon_makes_are_the_ones_listed():
         and issubclass(obj, tuple | float | int | list | np.ndarray)
         and obj.__module__.startswith("msoaxon")
     }
-    assert found == OWN_CLASSES
+    # the classes themselves, not their names: the gate knows them so
+    assert found == _checks.OWN
+    assert {cls.__name__ for cls in found} == OWN_CLASSES
+    assert len(found) == len(OWN_CLASSES)
     assert not issubclass(synaptic.DefaultTEnd, tuple)
+
+
+def pretend(base, name, module):
+    """A class of the caller's that calls itself one of msoaxon's or NumPy's."""
+    return type(name, (base,), {"__module__": module, "__qualname__": name})
+
+
+PRETENDERS = {
+    "a float of msoaxon.sim": pretend(float, "Fake", "msoaxon.sim"),
+    "DefaultTEnd": pretend(float, "DefaultTEnd", "msoaxon.synaptic"),
+    "a subclass of DefaultTEnd": pretend(
+        synaptic.DefaultTEnd, "DefaultTEnd", "msoaxon.synaptic"
+    ),
+    "numpy.float64": pretend(np.float64, "float64", "numpy"),
+    "numpy.int64": lambda x: pretend(np.int64, "int64", "numpy")(int(x)),
+    "an int of msoaxon": lambda x: pretend(int, "Node", "msoaxon.multi")(
+        int(x)
+    ),
+}
+
+
+@pytest.mark.parametrize(("fn", "base", "arg", "hint"), NUMERIC)
+@pytest.mark.parametrize("kind", PRETENDERS)
+def test_a_class_that_only_calls_itself_plain_is_refused(
+    fn, base, arg, hint, kind, no_run
+):
+    value = PRETENDERS[kind](one_like(fn, base, arg))
+    given = value if is_one_number(hint) else [value, *like(fn, base, arg)[1:]]
+    with pytest.raises(TypeError) as e:
+        fn(**{**base, arg: given})
+    assert_not_taken(e.value, arg)
+
+
+def test_a_tuple_that_only_calls_itself_msoaxons_is_refused():
+    gate = constants.IH_TWO_GATE_KHURANA_2011
+    fake = pretend(tuple, "TwoGateH", "msoaxon.constants")(gate)
+    with pytest.raises(TypeError, match="^ih_two_gate must be .* not taken"):
+        multi.membrane(-68.0, ih_two_gate=fake)
+    child = pretend(type(gate), "TwoGateH", "msoaxon.constants")(*gate)
+    with pytest.raises(TypeError, match="^ih_two_gate must be .* not taken"):
+        multi.membrane(-68.0, ih_two_gate=child)
+    assert multi.membrane(-68.0, ih_two_gate=gate) is not None
+    for cls in _checks.OWN:
+        assert type(cls) is type, cls
+    assert np.float64 in _checks.PLAIN and np.int32 in _checks.PLAIN
+    assert np.timedelta64 not in _checks.PLAIN
+    assert np.bool_ not in _checks.PLAIN and np.complex128 not in _checks.PLAIN
 
 
 def test_a_result_is_taken_where_numbers_are_expected(no_run):

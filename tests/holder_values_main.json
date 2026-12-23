@@ -1,4 +1,2492 @@
 {
+"form | Fixed events | generator": {
+"same": [
+"form | Fixed events | list",
+"form | Fixed events | tuple",
+"form | Fixed events | iterator"
+]
+},
+"form | Fixed events | iterator": {
+"same": [
+"form | Fixed events | list",
+"form | Fixed events | tuple",
+"form | Fixed events | generator"
+]
+},
+"form | Fixed events | list": {
+"same": [
+"form | Fixed events | tuple",
+"form | Fixed events | iterator",
+"form | Fixed events | generator"
+]
+},
+"form | Fixed events | tuple": {
+"same": [
+"form | Fixed events | list",
+"form | Fixed events | iterator",
+"form | Fixed events | generator"
+]
+},
+"form | Multi max_step None | None": {
+"same": []
+},
+"form | Multi max_step | inf": {
+"same": [
+"form | Multi max_step | np.inf",
+"form | Multi max_step | np.float64 inf",
+"form | Multi max_step | np.float32 inf"
+]
+},
+"form | Multi max_step | np.float32 inf": {
+"same": [
+"form | Multi max_step | inf",
+"form | Multi max_step | np.inf",
+"form | Multi max_step | np.float64 inf"
+]
+},
+"form | Multi max_step | np.float64 inf": {
+"same": [
+"form | Multi max_step | inf",
+"form | Multi max_step | np.inf",
+"form | Multi max_step | np.float32 inf"
+]
+},
+"form | Multi max_step | np.inf": {
+"same": [
+"form | Multi max_step | inf",
+"form | Multi max_step | np.float64 inf",
+"form | Multi max_step | np.float32 inf"
+]
+},
+"form | Multi membrane | None": {
+"same": []
+},
+"form | Multi membrane | dict": {
+"same": []
+},
+"form | Multi membrane | dict with a flag": {
+"same": []
+},
+"form | Multi membrane | dict with a gate": {
+"same": []
+},
+"form | Multi morph | None": {
+"same": [
+"form | Multi morph | with_axon"
+]
+},
+"form | Multi morph | with_axon": {
+"same": [
+"form | Multi morph | None"
+]
+},
+"form | Multi morph | with_dendrites": {
+"same": []
+},
+"form | PairSource inh run | Inhibition": {
+"same": [
+"form | PairSource inh run | Inhibition made by ipsg's numbers"
+]
+},
+"form | PairSource inh run | Inhibition made by ipsg's numbers": {
+"same": [
+"form | PairSource inh run | Inhibition"
+]
+},
+"form | PairSource inh run | None": {
+"same": []
+},
+"form | PairSource inh | Inhibition": {
+"same": []
+},
+"form | PairSource inh | Inhibition made by ipsg's numbers": {
+"same": []
+},
+"form | PairSource inh | None": {
+"same": []
+},
+"form | PairSource node2 | None": {
+"same": []
+},
+"form | SynParams events | list": {
+"same": [
+"form | SynParams events | tuple"
+]
+},
+"form | SynParams events | tuple": {
+"same": [
+"form | SynParams events | list"
+]
+},
+"form | SynParams random_in | int": {
+"same": [
+"form | SynParams random_in | np.int64"
+]
+},
+"form | SynParams random_in | np.int64": {
+"same": [
+"form | SynParams random_in | int"
+]
+},
+"form | Two max_step | inf": {
+"same": [
+"form | Two max_step | np.inf",
+"form | Two max_step | np.float64 inf",
+"form | Two max_step | np.float32 inf"
+]
+},
+"form | Two max_step | np.float32 inf": {
+"same": [
+"form | Two max_step | inf",
+"form | Two max_step | np.inf",
+"form | Two max_step | np.float64 inf"
+]
+},
+"form | Two max_step | np.float64 inf": {
+"same": [
+"form | Two max_step | inf",
+"form | Two max_step | np.inf",
+"form | Two max_step | np.float32 inf"
+]
+},
+"form | Two max_step | np.inf": {
+"same": [
+"form | Two max_step | inf",
+"form | Two max_step | np.float64 inf",
+"form | Two max_step | np.float32 inf"
+]
+},
+"form | Two params | None": {
+"same": []
+},
+"form | Two params | dict": {
+"same": [
+"form | Two params | dict of a NumPy number"
+]
+},
+"form | Two params | dict of a NumPy number": {
+"same": [
+"form | Two params | dict"
+]
+},
+"form | Two params | dict of an int": {
+"same": []
+},
+"form | Two tol | None": {
+"same": []
+},
+"form | a run's arrays given back | t and x": {
+"same": []
+},
+"form | a seed of None | None": {
+"same": []
+},
+"form | a threshold given back | np.float64": {
+"same": []
+},
+"form | ap_amplitude criterion | FACTOR": {
+"same": [
+"form | ap_amplitude criterion | float",
+"form | ap_amplitude criterion | int",
+"form | ap_amplitude criterion | np.float64",
+"form | ap_amplitude criterion | Relative"
+]
+},
+"form | ap_amplitude criterion | Relative": {
+"same": [
+"form | ap_amplitude criterion | float",
+"form | ap_amplitude criterion | int",
+"form | ap_amplitude criterion | np.float64",
+"form | ap_amplitude criterion | FACTOR"
+]
+},
+"form | ap_amplitude criterion | float": {
+"same": [
+"form | ap_amplitude criterion | int",
+"form | ap_amplitude criterion | np.float64",
+"form | ap_amplitude criterion | FACTOR",
+"form | ap_amplitude criterion | Relative"
+]
+},
+"form | ap_amplitude criterion | int": {
+"same": [
+"form | ap_amplitude criterion | float",
+"form | ap_amplitude criterion | np.float64",
+"form | ap_amplitude criterion | FACTOR",
+"form | ap_amplitude criterion | Relative"
+]
+},
+"form | ap_amplitude criterion | np.float64": {
+"same": [
+"form | ap_amplitude criterion | float",
+"form | ap_amplitude criterion | int",
+"form | ap_amplitude criterion | FACTOR",
+"form | ap_amplitude criterion | Relative"
+]
+},
+"form | ap_amplitude with_trace | False": {
+"same": [
+"form | ap_amplitude with_trace | True",
+"form | ap_amplitude with_trace | np.True_",
+"form | ap_amplitude with_trace | np.False_"
+]
+},
+"form | ap_amplitude with_trace | True": {
+"same": [
+"form | ap_amplitude with_trace | False",
+"form | ap_amplitude with_trace | np.True_",
+"form | ap_amplitude with_trace | np.False_"
+]
+},
+"form | ap_amplitude with_trace | np.False_": {
+"same": [
+"form | ap_amplitude with_trace | True",
+"form | ap_amplitude with_trace | False",
+"form | ap_amplitude with_trace | np.True_"
+]
+},
+"form | ap_amplitude with_trace | np.True_": {
+"same": [
+"form | ap_amplitude with_trace | True",
+"form | ap_amplitude with_trace | False",
+"form | ap_amplitude with_trace | np.False_"
+]
+},
+"form | as_source events | Fixed": {
+"same": [
+"form | as_source events | list",
+"form | as_source events | tuple",
+"form | as_source events | iterator",
+"form | as_source events | generator"
+]
+},
+"form | as_source events | PairSource": {
+"same": []
+},
+"form | as_source events | PairSource pre and inh": {
+"same": []
+},
+"form | as_source events | callable": {
+"same": []
+},
+"form | as_source events | generator": {
+"same": [
+"form | as_source events | list",
+"form | as_source events | tuple",
+"form | as_source events | iterator",
+"form | as_source events | Fixed"
+]
+},
+"form | as_source events | iterator": {
+"same": [
+"form | as_source events | list",
+"form | as_source events | tuple",
+"form | as_source events | generator",
+"form | as_source events | Fixed"
+]
+},
+"form | as_source events | list": {
+"same": [
+"form | as_source events | tuple",
+"form | as_source events | iterator",
+"form | as_source events | generator",
+"form | as_source events | Fixed"
+]
+},
+"form | as_source events | tuple": {
+"same": [
+"form | as_source events | list",
+"form | as_source events | iterator",
+"form | as_source events | generator",
+"form | as_source events | Fixed"
+]
+},
+"form | batch seed | int": {
+"same": [
+"form | batch seed | np.int64",
+"form | batch seed | list of ints"
+]
+},
+"form | batch seed | list of ints": {
+"same": [
+"form | batch seed | int",
+"form | batch seed | np.int64"
+]
+},
+"form | batch seed | np.int64": {
+"same": [
+"form | batch seed | int",
+"form | batch seed | list of ints"
+]
+},
+"form | bilateral_events rng by name | Generator": {
+"same": [
+"form | bilateral_events rng by name | int",
+"form | bilateral_events rng by name | np.int64",
+"form | bilateral_events rng by name | SeedSequence",
+"form | bilateral_events rng by name | PCG64"
+]
+},
+"form | bilateral_events rng by name | MT19937": {
+"same": []
+},
+"form | bilateral_events rng by name | PCG64": {
+"same": [
+"form | bilateral_events rng by name | int",
+"form | bilateral_events rng by name | np.int64",
+"form | bilateral_events rng by name | Generator",
+"form | bilateral_events rng by name | SeedSequence"
+]
+},
+"form | bilateral_events rng by name | RandomState": {
+"same": []
+},
+"form | bilateral_events rng by name | SeedSequence": {
+"same": [
+"form | bilateral_events rng by name | int",
+"form | bilateral_events rng by name | np.int64",
+"form | bilateral_events rng by name | Generator",
+"form | bilateral_events rng by name | PCG64"
+]
+},
+"form | bilateral_events rng by name | int": {
+"same": [
+"form | bilateral_events rng by name | np.int64",
+"form | bilateral_events rng by name | Generator",
+"form | bilateral_events rng by name | SeedSequence",
+"form | bilateral_events rng by name | PCG64"
+]
+},
+"form | bilateral_events rng by name | list of ints": {
+"same": []
+},
+"form | bilateral_events rng by name | np.int64": {
+"same": [
+"form | bilateral_events rng by name | int",
+"form | bilateral_events rng by name | Generator",
+"form | bilateral_events rng by name | SeedSequence",
+"form | bilateral_events rng by name | PCG64"
+]
+},
+"form | bilateral_events rng | Generator": {
+"same": [
+"form | bilateral_events rng | int",
+"form | bilateral_events rng | np.int64",
+"form | bilateral_events rng | SeedSequence",
+"form | bilateral_events rng | PCG64"
+]
+},
+"form | bilateral_events rng | MT19937": {
+"same": []
+},
+"form | bilateral_events rng | PCG64": {
+"same": [
+"form | bilateral_events rng | int",
+"form | bilateral_events rng | np.int64",
+"form | bilateral_events rng | Generator",
+"form | bilateral_events rng | SeedSequence"
+]
+},
+"form | bilateral_events rng | RandomState": {
+"same": []
+},
+"form | bilateral_events rng | SeedSequence": {
+"same": [
+"form | bilateral_events rng | int",
+"form | bilateral_events rng | np.int64",
+"form | bilateral_events rng | Generator",
+"form | bilateral_events rng | PCG64"
+]
+},
+"form | bilateral_events rng | int": {
+"same": [
+"form | bilateral_events rng | np.int64",
+"form | bilateral_events rng | Generator",
+"form | bilateral_events rng | SeedSequence",
+"form | bilateral_events rng | PCG64"
+]
+},
+"form | bilateral_events rng | list of ints": {
+"same": []
+},
+"form | bilateral_events rng | np.int64": {
+"same": [
+"form | bilateral_events rng | int",
+"form | bilateral_events rng | Generator",
+"form | bilateral_events rng | SeedSequence",
+"form | bilateral_events rng | PCG64"
+]
+},
+"form | bilateral_spike_probability criterion | FACTOR": {
+"same": [
+"form | bilateral_spike_probability criterion | float",
+"form | bilateral_spike_probability criterion | int",
+"form | bilateral_spike_probability criterion | np.float64",
+"form | bilateral_spike_probability criterion | Relative"
+]
+},
+"form | bilateral_spike_probability criterion | Relative": {
+"same": [
+"form | bilateral_spike_probability criterion | float",
+"form | bilateral_spike_probability criterion | int",
+"form | bilateral_spike_probability criterion | np.float64",
+"form | bilateral_spike_probability criterion | FACTOR"
+]
+},
+"form | bilateral_spike_probability criterion | float": {
+"same": [
+"form | bilateral_spike_probability criterion | int",
+"form | bilateral_spike_probability criterion | np.float64",
+"form | bilateral_spike_probability criterion | FACTOR",
+"form | bilateral_spike_probability criterion | Relative"
+]
+},
+"form | bilateral_spike_probability criterion | int": {
+"same": [
+"form | bilateral_spike_probability criterion | float",
+"form | bilateral_spike_probability criterion | np.float64",
+"form | bilateral_spike_probability criterion | FACTOR",
+"form | bilateral_spike_probability criterion | Relative"
+]
+},
+"form | bilateral_spike_probability criterion | np.float64": {
+"same": [
+"form | bilateral_spike_probability criterion | float",
+"form | bilateral_spike_probability criterion | int",
+"form | bilateral_spike_probability criterion | FACTOR",
+"form | bilateral_spike_probability criterion | Relative"
+]
+},
+"form | bilateral_spike_probability seed | Generator": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | MT19937": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | PCG64": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | RandomState": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937"
+]
+},
+"form | bilateral_spike_probability seed | SeedSequence": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | int": {
+"same": [
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | list of ints": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | np.int64",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | bilateral_spike_probability seed | np.int64": {
+"same": [
+"form | bilateral_spike_probability seed | int",
+"form | bilateral_spike_probability seed | list of ints",
+"form | bilateral_spike_probability seed | Generator",
+"form | bilateral_spike_probability seed | SeedSequence",
+"form | bilateral_spike_probability seed | PCG64",
+"form | bilateral_spike_probability seed | MT19937",
+"form | bilateral_spike_probability seed | RandomState"
+]
+},
+"form | check_events events | generator": {
+"same": [
+"form | check_events events | list",
+"form | check_events events | tuple",
+"form | check_events events | iterator"
+]
+},
+"form | check_events events | iterator": {
+"same": [
+"form | check_events events | list",
+"form | check_events events | tuple",
+"form | check_events events | generator"
+]
+},
+"form | check_events events | list": {
+"same": [
+"form | check_events events | tuple",
+"form | check_events events | iterator",
+"form | check_events events | generator"
+]
+},
+"form | check_events events | tuple": {
+"same": [
+"form | check_events events | list",
+"form | check_events events | iterator",
+"form | check_events events | generator"
+]
+},
+"form | coincidence_window None | None": {
+"same": []
+},
+"form | coincidence_window criterion | FACTOR": {
+"same": []
+},
+"form | coincidence_window criterion | Relative": {
+"same": []
+},
+"form | coincidence_window criterion | float": {
+"same": [
+"form | coincidence_window criterion | int",
+"form | coincidence_window criterion | np.float64"
+]
+},
+"form | coincidence_window criterion | int": {
+"same": [
+"form | coincidence_window criterion | float",
+"form | coincidence_window criterion | np.float64"
+]
+},
+"form | coincidence_window criterion | np.float64": {
+"same": [
+"form | coincidence_window criterion | float",
+"form | coincidence_window criterion | int"
+]
+},
+"form | coincidence_window events | None": {
+"same": []
+},
+"form | coincidence_window events | PairSource": {
+"same": []
+},
+"form | coincidence_window events | PairSource pre and inh": {
+"same": []
+},
+"form | coincidence_window events | callable": {
+"same": []
+},
+"form | coincidence_window inh | Inhibition": {
+"same": [
+"form | coincidence_window inh | Inhibition made by ipsg's numbers"
+]
+},
+"form | coincidence_window inh | Inhibition made by ipsg's numbers": {
+"same": [
+"form | coincidence_window inh | Inhibition"
+]
+},
+"form | coincidence_window inh | None": {
+"same": []
+},
+"form | coincidence_window threshold0 | inf": {
+"same": [
+"form | coincidence_window threshold0 | np.inf"
+]
+},
+"form | coincidence_window threshold0 | nan": {
+"same": []
+},
+"form | coincidence_window threshold0 | np.float32 inf": {
+"same": []
+},
+"form | coincidence_window threshold0 | np.float64 inf": {
+"same": []
+},
+"form | coincidence_window threshold0 | np.float64 nan": {
+"same": []
+},
+"form | coincidence_window threshold0 | np.inf": {
+"same": [
+"form | coincidence_window threshold0 | inf"
+]
+},
+"form | coincidence_window_edges criterion | FACTOR": {
+"same": []
+},
+"form | coincidence_window_edges criterion | Relative": {
+"same": []
+},
+"form | coincidence_window_edges criterion | float": {
+"same": [
+"form | coincidence_window_edges criterion | int",
+"form | coincidence_window_edges criterion | np.float64"
+]
+},
+"form | coincidence_window_edges criterion | int": {
+"same": [
+"form | coincidence_window_edges criterion | float",
+"form | coincidence_window_edges criterion | np.float64"
+]
+},
+"form | coincidence_window_edges criterion | np.float64": {
+"same": [
+"form | coincidence_window_edges criterion | float",
+"form | coincidence_window_edges criterion | int"
+]
+},
+"form | coincidence_window_edges events | None": {
+"same": [
+"form | coincidence_window_edges events | PairSource"
+]
+},
+"form | coincidence_window_edges events | PairSource": {
+"same": [
+"form | coincidence_window_edges events | None"
+]
+},
+"form | coincidence_window_edges events | PairSource pre and inh": {
+"same": []
+},
+"form | coincidence_window_edges events | callable": {
+"same": []
+},
+"form | coincidence_window_edges reference None | None": {
+"same": []
+},
+"form | coincidence_window_edges reference | inf": {
+"same": [
+"form | coincidence_window_edges reference | np.inf"
+]
+},
+"form | coincidence_window_edges reference | nan": {
+"same": []
+},
+"form | coincidence_window_edges reference | np.float32 inf": {
+"same": []
+},
+"form | coincidence_window_edges reference | np.float64 inf": {
+"same": []
+},
+"form | coincidence_window_edges reference | np.float64 nan": {
+"same": []
+},
+"form | coincidence_window_edges reference | np.inf": {
+"same": [
+"form | coincidence_window_edges reference | inf"
+]
+},
+"form | coincident_threshold None | None": {
+"same": []
+},
+"form | coincident_threshold ceiling | inf": {
+"same": [
+"form | coincident_threshold ceiling | np.inf",
+"form | coincident_threshold ceiling | np.float64 inf",
+"form | coincident_threshold ceiling | np.float32 inf"
+]
+},
+"form | coincident_threshold ceiling | np.float32 inf": {
+"same": [
+"form | coincident_threshold ceiling | inf",
+"form | coincident_threshold ceiling | np.inf",
+"form | coincident_threshold ceiling | np.float64 inf"
+]
+},
+"form | coincident_threshold ceiling | np.float64 inf": {
+"same": [
+"form | coincident_threshold ceiling | inf",
+"form | coincident_threshold ceiling | np.inf",
+"form | coincident_threshold ceiling | np.float32 inf"
+]
+},
+"form | coincident_threshold ceiling | np.inf": {
+"same": [
+"form | coincident_threshold ceiling | inf",
+"form | coincident_threshold ceiling | np.float64 inf",
+"form | coincident_threshold ceiling | np.float32 inf"
+]
+},
+"form | coincident_threshold criterion | FACTOR": {
+"same": []
+},
+"form | coincident_threshold criterion | Relative": {
+"same": []
+},
+"form | coincident_threshold criterion | float": {
+"same": [
+"form | coincident_threshold criterion | int",
+"form | coincident_threshold criterion | np.float64"
+]
+},
+"form | coincident_threshold criterion | int": {
+"same": [
+"form | coincident_threshold criterion | float",
+"form | coincident_threshold criterion | np.float64"
+]
+},
+"form | coincident_threshold criterion | np.float64": {
+"same": [
+"form | coincident_threshold criterion | float",
+"form | coincident_threshold criterion | int"
+]
+},
+"form | coincident_threshold events | Fixed": {
+"same": [
+"form | coincident_threshold events | list",
+"form | coincident_threshold events | tuple",
+"form | coincident_threshold events | iterator",
+"form | coincident_threshold events | generator"
+]
+},
+"form | coincident_threshold events | None": {
+"same": [
+"form | coincident_threshold events | PairSource"
+]
+},
+"form | coincident_threshold events | PairSource": {
+"same": [
+"form | coincident_threshold events | None"
+]
+},
+"form | coincident_threshold events | PairSource pre and inh": {
+"same": []
+},
+"form | coincident_threshold events | callable": {
+"same": []
+},
+"form | coincident_threshold events | generator": {
+"same": [
+"form | coincident_threshold events | list",
+"form | coincident_threshold events | tuple",
+"form | coincident_threshold events | iterator",
+"form | coincident_threshold events | Fixed"
+]
+},
+"form | coincident_threshold events | iterator": {
+"same": [
+"form | coincident_threshold events | list",
+"form | coincident_threshold events | tuple",
+"form | coincident_threshold events | generator",
+"form | coincident_threshold events | Fixed"
+]
+},
+"form | coincident_threshold events | list": {
+"same": [
+"form | coincident_threshold events | tuple",
+"form | coincident_threshold events | iterator",
+"form | coincident_threshold events | generator",
+"form | coincident_threshold events | Fixed"
+]
+},
+"form | coincident_threshold events | tuple": {
+"same": [
+"form | coincident_threshold events | list",
+"form | coincident_threshold events | iterator",
+"form | coincident_threshold events | generator",
+"form | coincident_threshold events | Fixed"
+]
+},
+"form | coincident_threshold_curve None | None": {
+"same": []
+},
+"form | coincident_threshold_curve criterion | FACTOR": {
+"same": []
+},
+"form | coincident_threshold_curve criterion | Relative": {
+"same": []
+},
+"form | coincident_threshold_curve criterion | float": {
+"same": [
+"form | coincident_threshold_curve criterion | int",
+"form | coincident_threshold_curve criterion | np.float64"
+]
+},
+"form | coincident_threshold_curve criterion | int": {
+"same": [
+"form | coincident_threshold_curve criterion | float",
+"form | coincident_threshold_curve criterion | np.float64"
+]
+},
+"form | coincident_threshold_curve criterion | np.float64": {
+"same": [
+"form | coincident_threshold_curve criterion | float",
+"form | coincident_threshold_curve criterion | int"
+]
+},
+"form | coincident_threshold_curve events | Fixed": {
+"same": [
+"form | coincident_threshold_curve events | list",
+"form | coincident_threshold_curve events | tuple",
+"form | coincident_threshold_curve events | iterator",
+"form | coincident_threshold_curve events | generator"
+]
+},
+"form | coincident_threshold_curve events | None": {
+"same": [
+"form | coincident_threshold_curve events | PairSource"
+]
+},
+"form | coincident_threshold_curve events | PairSource": {
+"same": [
+"form | coincident_threshold_curve events | None"
+]
+},
+"form | coincident_threshold_curve events | PairSource pre and inh": {
+"same": []
+},
+"form | coincident_threshold_curve events | callable": {
+"same": []
+},
+"form | coincident_threshold_curve events | generator": {
+"same": [
+"form | coincident_threshold_curve events | list",
+"form | coincident_threshold_curve events | tuple",
+"form | coincident_threshold_curve events | iterator",
+"form | coincident_threshold_curve events | Fixed"
+]
+},
+"form | coincident_threshold_curve events | iterator": {
+"same": [
+"form | coincident_threshold_curve events | list",
+"form | coincident_threshold_curve events | tuple",
+"form | coincident_threshold_curve events | generator",
+"form | coincident_threshold_curve events | Fixed"
+]
+},
+"form | coincident_threshold_curve events | list": {
+"same": [
+"form | coincident_threshold_curve events | tuple",
+"form | coincident_threshold_curve events | iterator",
+"form | coincident_threshold_curve events | generator",
+"form | coincident_threshold_curve events | Fixed"
+]
+},
+"form | coincident_threshold_curve events | tuple": {
+"same": [
+"form | coincident_threshold_curve events | list",
+"form | coincident_threshold_curve events | iterator",
+"form | coincident_threshold_curve events | generator",
+"form | coincident_threshold_curve events | Fixed"
+]
+},
+"form | count_rising_edges markers | array of bools": {
+"same": [
+"form | count_rising_edges markers | list of bools",
+"form | count_rising_edges markers | list of ints"
+]
+},
+"form | count_rising_edges markers | list of bools": {
+"same": [
+"form | count_rising_edges markers | array of bools",
+"form | count_rising_edges markers | list of ints"
+]
+},
+"form | count_rising_edges markers | list of ints": {
+"same": [
+"form | count_rising_edges markers | list of bools",
+"form | count_rising_edges markers | array of bools"
+]
+},
+"form | count_rising_edges markers | list of np.bool_": {
+"same": [
+"form | count_rising_edges markers | tuple of bools"
+]
+},
+"form | count_rising_edges markers | tuple of bools": {
+"same": [
+"form | count_rising_edges markers | list of np.bool_"
+]
+},
+"form | event_arrays events | generator": {
+"same": [
+"form | event_arrays events | iterator"
+]
+},
+"form | event_arrays events | iterator": {
+"same": [
+"form | event_arrays events | generator"
+]
+},
+"form | event_arrays events | list": {
+"same": [
+"form | event_arrays events | tuple"
+]
+},
+"form | event_arrays events | tuple": {
+"same": [
+"form | event_arrays events | list"
+]
+},
+"form | event_syn source | Fixed": {
+"same": []
+},
+"form | event_syn source | PairSource": {
+"same": []
+},
+"form | event_syn source | PairSource pre and inh": {
+"same": []
+},
+"form | event_syn source | callable": {
+"same": []
+},
+"form | event_syn t_end | inf": {
+"same": [
+"form | event_syn t_end | np.inf"
+]
+},
+"form | event_syn t_end | np.float32 inf": {
+"same": []
+},
+"form | event_syn t_end | np.float64 inf": {
+"same": []
+},
+"form | event_syn t_end | np.inf": {
+"same": [
+"form | event_syn t_end | inf"
+]
+},
+"form | fibre_events rate | None": {
+"same": []
+},
+"form | fibre_events rng by name | Generator": {
+"same": [
+"form | fibre_events rng by name | int",
+"form | fibre_events rng by name | np.int64",
+"form | fibre_events rng by name | SeedSequence",
+"form | fibre_events rng by name | PCG64"
+]
+},
+"form | fibre_events rng by name | MT19937": {
+"same": []
+},
+"form | fibre_events rng by name | PCG64": {
+"same": [
+"form | fibre_events rng by name | int",
+"form | fibre_events rng by name | np.int64",
+"form | fibre_events rng by name | Generator",
+"form | fibre_events rng by name | SeedSequence"
+]
+},
+"form | fibre_events rng by name | RandomState": {
+"same": []
+},
+"form | fibre_events rng by name | SeedSequence": {
+"same": [
+"form | fibre_events rng by name | int",
+"form | fibre_events rng by name | np.int64",
+"form | fibre_events rng by name | Generator",
+"form | fibre_events rng by name | PCG64"
+]
+},
+"form | fibre_events rng by name | int": {
+"same": [
+"form | fibre_events rng by name | np.int64",
+"form | fibre_events rng by name | Generator",
+"form | fibre_events rng by name | SeedSequence",
+"form | fibre_events rng by name | PCG64"
+]
+},
+"form | fibre_events rng by name | list of ints": {
+"same": []
+},
+"form | fibre_events rng by name | np.int64": {
+"same": [
+"form | fibre_events rng by name | int",
+"form | fibre_events rng by name | Generator",
+"form | fibre_events rng by name | SeedSequence",
+"form | fibre_events rng by name | PCG64"
+]
+},
+"form | fibre_events rng | Generator": {
+"same": [
+"form | fibre_events rng | int",
+"form | fibre_events rng | np.int64",
+"form | fibre_events rng | SeedSequence",
+"form | fibre_events rng | PCG64"
+]
+},
+"form | fibre_events rng | MT19937": {
+"same": []
+},
+"form | fibre_events rng | PCG64": {
+"same": [
+"form | fibre_events rng | int",
+"form | fibre_events rng | np.int64",
+"form | fibre_events rng | Generator",
+"form | fibre_events rng | SeedSequence"
+]
+},
+"form | fibre_events rng | RandomState": {
+"same": []
+},
+"form | fibre_events rng | SeedSequence": {
+"same": [
+"form | fibre_events rng | int",
+"form | fibre_events rng | np.int64",
+"form | fibre_events rng | Generator",
+"form | fibre_events rng | PCG64"
+]
+},
+"form | fibre_events rng | int": {
+"same": [
+"form | fibre_events rng | np.int64",
+"form | fibre_events rng | Generator",
+"form | fibre_events rng | SeedSequence",
+"form | fibre_events rng | PCG64"
+]
+},
+"form | fibre_events rng | list of ints": {
+"same": []
+},
+"form | fibre_events rng | np.int64": {
+"same": [
+"form | fibre_events rng | int",
+"form | fibre_events rng | Generator",
+"form | fibre_events rng | SeedSequence",
+"form | fibre_events rng | PCG64"
+]
+},
+"form | fibre_window criterion | FACTOR": {
+"same": [
+"form | fibre_window criterion | float",
+"form | fibre_window criterion | int",
+"form | fibre_window criterion | np.float64",
+"form | fibre_window criterion | Relative"
+]
+},
+"form | fibre_window criterion | Relative": {
+"same": [
+"form | fibre_window criterion | float",
+"form | fibre_window criterion | int",
+"form | fibre_window criterion | np.float64",
+"form | fibre_window criterion | FACTOR"
+]
+},
+"form | fibre_window criterion | float": {
+"same": [
+"form | fibre_window criterion | int",
+"form | fibre_window criterion | np.float64",
+"form | fibre_window criterion | FACTOR",
+"form | fibre_window criterion | Relative"
+]
+},
+"form | fibre_window criterion | int": {
+"same": [
+"form | fibre_window criterion | float",
+"form | fibre_window criterion | np.float64",
+"form | fibre_window criterion | FACTOR",
+"form | fibre_window criterion | Relative"
+]
+},
+"form | fibre_window criterion | np.float64": {
+"same": [
+"form | fibre_window criterion | float",
+"form | fibre_window criterion | int",
+"form | fibre_window criterion | FACTOR",
+"form | fibre_window criterion | Relative"
+]
+},
+"form | fibre_window seed | Generator": {
+"same": [
+"form | fibre_window seed | int",
+"form | fibre_window seed | np.int64",
+"form | fibre_window seed | SeedSequence",
+"form | fibre_window seed | PCG64",
+"form | fibre_window seed | RandomState"
+]
+},
+"form | fibre_window seed | MT19937": {
+"same": []
+},
+"form | fibre_window seed | PCG64": {
+"same": [
+"form | fibre_window seed | int",
+"form | fibre_window seed | np.int64",
+"form | fibre_window seed | Generator",
+"form | fibre_window seed | SeedSequence",
+"form | fibre_window seed | RandomState"
+]
+},
+"form | fibre_window seed | RandomState": {
+"same": [
+"form | fibre_window seed | int",
+"form | fibre_window seed | np.int64",
+"form | fibre_window seed | Generator",
+"form | fibre_window seed | SeedSequence",
+"form | fibre_window seed | PCG64"
+]
+},
+"form | fibre_window seed | SeedSequence": {
+"same": [
+"form | fibre_window seed | int",
+"form | fibre_window seed | np.int64",
+"form | fibre_window seed | Generator",
+"form | fibre_window seed | PCG64",
+"form | fibre_window seed | RandomState"
+]
+},
+"form | fibre_window seed | int": {
+"same": [
+"form | fibre_window seed | np.int64",
+"form | fibre_window seed | Generator",
+"form | fibre_window seed | SeedSequence",
+"form | fibre_window seed | PCG64",
+"form | fibre_window seed | RandomState"
+]
+},
+"form | fibre_window seed | list of ints": {
+"same": []
+},
+"form | fibre_window seed | np.int64": {
+"same": [
+"form | fibre_window seed | int",
+"form | fibre_window seed | Generator",
+"form | fibre_window seed | SeedSequence",
+"form | fibre_window seed | PCG64",
+"form | fibre_window seed | RandomState"
+]
+},
+"form | get_params model_type | active-full": {
+"same": []
+},
+"form | get_params model_type | passive": {
+"same": []
+},
+"form | initiation_fractions random_in | int": {
+"same": [
+"form | initiation_fractions random_in | np.int64"
+]
+},
+"form | initiation_fractions random_in | np.int64": {
+"same": [
+"form | initiation_fractions random_in | int"
+]
+},
+"form | itd_tuning criterion | FACTOR": {
+"same": [
+"form | itd_tuning criterion | float",
+"form | itd_tuning criterion | int",
+"form | itd_tuning criterion | np.float64",
+"form | itd_tuning criterion | Relative"
+]
+},
+"form | itd_tuning criterion | Relative": {
+"same": [
+"form | itd_tuning criterion | float",
+"form | itd_tuning criterion | int",
+"form | itd_tuning criterion | np.float64",
+"form | itd_tuning criterion | FACTOR"
+]
+},
+"form | itd_tuning criterion | float": {
+"same": [
+"form | itd_tuning criterion | int",
+"form | itd_tuning criterion | np.float64",
+"form | itd_tuning criterion | FACTOR",
+"form | itd_tuning criterion | Relative"
+]
+},
+"form | itd_tuning criterion | int": {
+"same": [
+"form | itd_tuning criterion | float",
+"form | itd_tuning criterion | np.float64",
+"form | itd_tuning criterion | FACTOR",
+"form | itd_tuning criterion | Relative"
+]
+},
+"form | itd_tuning criterion | np.float64": {
+"same": [
+"form | itd_tuning criterion | float",
+"form | itd_tuning criterion | int",
+"form | itd_tuning criterion | FACTOR",
+"form | itd_tuning criterion | Relative"
+]
+},
+"form | itd_tuning itds None | None": {
+"same": []
+},
+"form | itd_tuning seed | Generator": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | MT19937": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | PCG64": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | RandomState": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937"
+]
+},
+"form | itd_tuning seed | SeedSequence": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | int": {
+"same": [
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | list of ints": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | np.int64",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | itd_tuning seed | np.int64": {
+"same": [
+"form | itd_tuning seed | int",
+"form | itd_tuning seed | list of ints",
+"form | itd_tuning seed | Generator",
+"form | itd_tuning seed | SeedSequence",
+"form | itd_tuning seed | PCG64",
+"form | itd_tuning seed | MT19937",
+"form | itd_tuning seed | RandomState"
+]
+},
+"form | lowest_threshold criterion | FACTOR": {
+"same": []
+},
+"form | lowest_threshold criterion | Relative": {
+"same": []
+},
+"form | lowest_threshold criterion | float": {
+"same": [
+"form | lowest_threshold criterion | int",
+"form | lowest_threshold criterion | np.float64"
+]
+},
+"form | lowest_threshold criterion | int": {
+"same": [
+"form | lowest_threshold criterion | float",
+"form | lowest_threshold criterion | np.float64"
+]
+},
+"form | lowest_threshold criterion | np.float64": {
+"same": [
+"form | lowest_threshold criterion | float",
+"form | lowest_threshold criterion | int"
+]
+},
+"form | lowest_threshold events | None": {
+"same": [
+"form | lowest_threshold events | PairSource"
+]
+},
+"form | lowest_threshold events | PairSource": {
+"same": [
+"form | lowest_threshold events | None"
+]
+},
+"form | lowest_threshold events | PairSource pre and inh": {
+"same": []
+},
+"form | lowest_threshold events | callable": {
+"same": []
+},
+"form | membrane ih_two_gate of its parts | HTau made again": {
+"same": [
+"form | membrane ih_two_gate of its parts | TwoGateH made again"
+]
+},
+"form | membrane ih_two_gate of its parts | TwoGateH made again": {
+"same": [
+"form | membrane ih_two_gate of its parts | HTau made again"
+]
+},
+"form | membrane ih_two_gate | TwoGateH": {
+"same": []
+},
+"form | membrane ih_two_gate | as a tuple": {
+"same": []
+},
+"form | membrane klt_to_leak | None": {
+"same": []
+},
+"form | membrane klt_to_leak | chord": {
+"same": []
+},
+"form | membrane rebalance_rest | False": {
+"same": [
+"form | membrane rebalance_rest | np.False_"
+]
+},
+"form | membrane rebalance_rest | True": {
+"same": [
+"form | membrane rebalance_rest | np.True_"
+]
+},
+"form | membrane rebalance_rest | np.False_": {
+"same": [
+"form | membrane rebalance_rest | False"
+]
+},
+"form | membrane rebalance_rest | np.True_": {
+"same": [
+"form | membrane rebalance_rest | True"
+]
+},
+"form | mso_axon None | None": {
+"same": []
+},
+"form | mso_axon syn | None": {
+"same": [
+"form | mso_axon syn | SynParams",
+"form | mso_axon syn | SynParams of events",
+"form | mso_axon syn | SynParams default t_end given back"
+]
+},
+"form | mso_axon syn | SynParams": {
+"same": [
+"form | mso_axon syn | None",
+"form | mso_axon syn | SynParams of events",
+"form | mso_axon syn | SynParams default t_end given back"
+]
+},
+"form | mso_axon syn | SynParams default t_end given back": {
+"same": [
+"form | mso_axon syn | None",
+"form | mso_axon syn | SynParams",
+"form | mso_axon syn | SynParams of events"
+]
+},
+"form | mso_axon syn | SynParams of events": {
+"same": [
+"form | mso_axon syn | None",
+"form | mso_axon syn | SynParams",
+"form | mso_axon syn | SynParams default t_end given back"
+]
+},
+"form | prepulse_coincident_thresholds criterion | FACTOR": {
+"same": []
+},
+"form | prepulse_coincident_thresholds criterion | Relative": {
+"same": []
+},
+"form | prepulse_coincident_thresholds criterion | float": {
+"same": [
+"form | prepulse_coincident_thresholds criterion | int",
+"form | prepulse_coincident_thresholds criterion | np.float64"
+]
+},
+"form | prepulse_coincident_thresholds criterion | int": {
+"same": [
+"form | prepulse_coincident_thresholds criterion | float",
+"form | prepulse_coincident_thresholds criterion | np.float64"
+]
+},
+"form | prepulse_coincident_thresholds criterion | np.float64": {
+"same": [
+"form | prepulse_coincident_thresholds criterion | float",
+"form | prepulse_coincident_thresholds criterion | int"
+]
+},
+"form | rheobase_current criterion | FACTOR": {
+"same": []
+},
+"form | rheobase_current criterion | Relative": {
+"same": []
+},
+"form | rheobase_current criterion | float": {
+"same": [
+"form | rheobase_current criterion | int",
+"form | rheobase_current criterion | np.float64"
+]
+},
+"form | rheobase_current criterion | int": {
+"same": [
+"form | rheobase_current criterion | float",
+"form | rheobase_current criterion | np.float64"
+]
+},
+"form | rheobase_current criterion | np.float64": {
+"same": [
+"form | rheobase_current criterion | float",
+"form | rheobase_current criterion | int"
+]
+},
+"form | rheobase_current events | Fixed": {
+"same": [
+"form | rheobase_current events | list",
+"form | rheobase_current events | tuple"
+]
+},
+"form | rheobase_current events | None": {
+"same": []
+},
+"form | rheobase_current events | PairSource": {
+"same": []
+},
+"form | rheobase_current events | PairSource pre and inh": {
+"same": []
+},
+"form | rheobase_current events | callable": {
+"same": []
+},
+"form | rheobase_current events | list": {
+"same": [
+"form | rheobase_current events | tuple",
+"form | rheobase_current events | Fixed"
+]
+},
+"form | rheobase_current events | tuple": {
+"same": [
+"form | rheobase_current events | list",
+"form | rheobase_current events | Fixed"
+]
+},
+"form | run input_node2 | None": {
+"same": []
+},
+"form | run stop | inf": {
+"same": [
+"form | run stop | np.inf",
+"form | run stop | np.float64 inf",
+"form | run stop | np.float32 inf"
+]
+},
+"form | run stop | np.float32 inf": {
+"same": [
+"form | run stop | inf",
+"form | run stop | np.inf",
+"form | run stop | np.float64 inf"
+]
+},
+"form | run stop | np.float64 inf": {
+"same": [
+"form | run stop | inf",
+"form | run stop | np.inf",
+"form | run stop | np.float32 inf"
+]
+},
+"form | run stop | np.inf": {
+"same": [
+"form | run stop | inf",
+"form | run stop | np.float64 inf",
+"form | run stop | np.float32 inf"
+]
+},
+"form | run stop_on_spike None | None": {
+"same": []
+},
+"form | run stop_on_spike | inf": {
+"same": [
+"form | run stop_on_spike | np.inf",
+"form | run stop_on_spike | np.float64 inf",
+"form | run stop_on_spike | np.float32 inf"
+]
+},
+"form | run stop_on_spike | np.float32 inf": {
+"same": [
+"form | run stop_on_spike | inf",
+"form | run stop_on_spike | np.inf",
+"form | run stop_on_spike | np.float64 inf"
+]
+},
+"form | run stop_on_spike | np.float64 inf": {
+"same": [
+"form | run stop_on_spike | inf",
+"form | run stop_on_spike | np.inf",
+"form | run stop_on_spike | np.float32 inf"
+]
+},
+"form | run stop_on_spike | np.inf": {
+"same": [
+"form | run stop_on_spike | inf",
+"form | run stop_on_spike | np.float64 inf",
+"form | run stop_on_spike | np.float32 inf"
+]
+},
+"form | run syn EPSG | None": {
+"same": [
+"form | run syn EPSG | SynParams",
+"form | run syn EPSG | SynParams of events",
+"form | run syn EPSG | SynParams default t_end given back"
+]
+},
+"form | run syn EPSG | SynParams": {
+"same": [
+"form | run syn EPSG | None",
+"form | run syn EPSG | SynParams of events",
+"form | run syn EPSG | SynParams default t_end given back"
+]
+},
+"form | run syn EPSG | SynParams default t_end given back": {
+"same": [
+"form | run syn EPSG | None",
+"form | run syn EPSG | SynParams",
+"form | run syn EPSG | SynParams of events"
+]
+},
+"form | run syn EPSG | SynParams of events": {
+"same": [
+"form | run syn EPSG | None",
+"form | run syn EPSG | SynParams",
+"form | run syn EPSG | SynParams default t_end given back"
+]
+},
+"form | run syn | None": {
+"same": [
+"form | run syn | SynParams",
+"form | run syn | SynParams of events",
+"form | run syn | SynParams default t_end given back"
+]
+},
+"form | run syn | SynParams": {
+"same": [
+"form | run syn | None",
+"form | run syn | SynParams of events",
+"form | run syn | SynParams default t_end given back"
+]
+},
+"form | run syn | SynParams default t_end given back": {
+"same": [
+"form | run syn | None",
+"form | run syn | SynParams",
+"form | run syn | SynParams of events"
+]
+},
+"form | run syn | SynParams of events": {
+"same": [
+"form | run syn | None",
+"form | run syn | SynParams",
+"form | run syn | SynParams default t_end given back"
+]
+},
+"form | soma_voltage of a SomaGrid | SomaGrid": {
+"same": []
+},
+"form | spike_criterion criterion | FACTOR": {
+"same": []
+},
+"form | spike_criterion criterion | Relative": {
+"same": []
+},
+"form | spike_criterion criterion | float": {
+"same": []
+},
+"form | spike_criterion criterion | int": {
+"same": []
+},
+"form | spike_criterion criterion | np.float64": {
+"same": []
+},
+"form | spike_probability None | None": {
+"same": []
+},
+"form | spike_probability criterion | FACTOR": {
+"same": [
+"form | spike_probability criterion | float",
+"form | spike_probability criterion | int",
+"form | spike_probability criterion | np.float64",
+"form | spike_probability criterion | Relative"
+]
+},
+"form | spike_probability criterion | Relative": {
+"same": [
+"form | spike_probability criterion | float",
+"form | spike_probability criterion | int",
+"form | spike_probability criterion | np.float64",
+"form | spike_probability criterion | FACTOR"
+]
+},
+"form | spike_probability criterion | float": {
+"same": [
+"form | spike_probability criterion | int",
+"form | spike_probability criterion | np.float64",
+"form | spike_probability criterion | FACTOR",
+"form | spike_probability criterion | Relative"
+]
+},
+"form | spike_probability criterion | int": {
+"same": [
+"form | spike_probability criterion | float",
+"form | spike_probability criterion | np.float64",
+"form | spike_probability criterion | FACTOR",
+"form | spike_probability criterion | Relative"
+]
+},
+"form | spike_probability criterion | np.float64": {
+"same": [
+"form | spike_probability criterion | float",
+"form | spike_probability criterion | int",
+"form | spike_probability criterion | FACTOR",
+"form | spike_probability criterion | Relative"
+]
+},
+"form | spike_probability events | Fixed": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | None": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed"
+]
+},
+"form | spike_probability events | PairSource": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | PairSource pre and inh": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | callable": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | generator": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | iterator": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | tuple",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | list": {
+"same": [
+"form | spike_probability events | tuple",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability events | tuple": {
+"same": [
+"form | spike_probability events | list",
+"form | spike_probability events | iterator",
+"form | spike_probability events | generator",
+"form | spike_probability events | callable",
+"form | spike_probability events | PairSource",
+"form | spike_probability events | PairSource pre and inh",
+"form | spike_probability events | Fixed",
+"form | spike_probability events | None"
+]
+},
+"form | spike_probability inh | Inhibition": {
+"same": [
+"form | spike_probability inh | None",
+"form | spike_probability inh | Inhibition made by ipsg's numbers"
+]
+},
+"form | spike_probability inh | Inhibition made by ipsg's numbers": {
+"same": [
+"form | spike_probability inh | None",
+"form | spike_probability inh | Inhibition"
+]
+},
+"form | spike_probability inh | None": {
+"same": [
+"form | spike_probability inh | Inhibition",
+"form | spike_probability inh | Inhibition made by ipsg's numbers"
+]
+},
+"form | spike_probability seed | Generator": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | MT19937": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | PCG64": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | RandomState": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937"
+]
+},
+"form | spike_probability seed | SeedSequence": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | int": {
+"same": [
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | list of ints": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | np.int64",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_probability seed | np.int64": {
+"same": [
+"form | spike_probability seed | int",
+"form | spike_probability seed | list of ints",
+"form | spike_probability seed | Generator",
+"form | spike_probability seed | SeedSequence",
+"form | spike_probability seed | PCG64",
+"form | spike_probability seed | MT19937",
+"form | spike_probability seed | RandomState"
+]
+},
+"form | spike_sites lead | inf": {
+"same": [
+"form | spike_sites lead | np.inf",
+"form | spike_sites lead | np.float64 inf",
+"form | spike_sites lead | np.float32 inf"
+]
+},
+"form | spike_sites lead | np.float32 inf": {
+"same": [
+"form | spike_sites lead | inf",
+"form | spike_sites lead | np.inf",
+"form | spike_sites lead | np.float64 inf"
+]
+},
+"form | spike_sites lead | np.float64 inf": {
+"same": [
+"form | spike_sites lead | inf",
+"form | spike_sites lead | np.inf",
+"form | spike_sites lead | np.float32 inf"
+]
+},
+"form | spike_sites lead | np.inf": {
+"same": [
+"form | spike_sites lead | inf",
+"form | spike_sites lead | np.float64 inf",
+"form | spike_sites lead | np.float32 inf"
+]
+},
+"form | spike_sites rise | inf": {
+"same": [
+"form | spike_sites rise | np.inf",
+"form | spike_sites rise | np.float64 inf",
+"form | spike_sites rise | np.float32 inf"
+]
+},
+"form | spike_sites rise | np.float32 inf": {
+"same": [
+"form | spike_sites rise | inf",
+"form | spike_sites rise | np.inf",
+"form | spike_sites rise | np.float64 inf"
+]
+},
+"form | spike_sites rise | np.float64 inf": {
+"same": [
+"form | spike_sites rise | inf",
+"form | spike_sites rise | np.inf",
+"form | spike_sites rise | np.float32 inf"
+]
+},
+"form | spike_sites rise | np.inf": {
+"same": [
+"form | spike_sites rise | inf",
+"form | spike_sites rise | np.float64 inf",
+"form | spike_sites rise | np.float32 inf"
+]
+},
+"form | spiking_trials criterion | FACTOR": {
+"same": [
+"form | spiking_trials criterion | float",
+"form | spiking_trials criterion | int",
+"form | spiking_trials criterion | np.float64",
+"form | spiking_trials criterion | Relative"
+]
+},
+"form | spiking_trials criterion | Relative": {
+"same": [
+"form | spiking_trials criterion | float",
+"form | spiking_trials criterion | int",
+"form | spiking_trials criterion | np.float64",
+"form | spiking_trials criterion | FACTOR"
+]
+},
+"form | spiking_trials criterion | float": {
+"same": [
+"form | spiking_trials criterion | int",
+"form | spiking_trials criterion | np.float64",
+"form | spiking_trials criterion | FACTOR",
+"form | spiking_trials criterion | Relative"
+]
+},
+"form | spiking_trials criterion | int": {
+"same": [
+"form | spiking_trials criterion | float",
+"form | spiking_trials criterion | np.float64",
+"form | spiking_trials criterion | FACTOR",
+"form | spiking_trials criterion | Relative"
+]
+},
+"form | spiking_trials criterion | np.float64": {
+"same": [
+"form | spiking_trials criterion | float",
+"form | spiking_trials criterion | int",
+"form | spiking_trials criterion | FACTOR",
+"form | spiking_trials criterion | Relative"
+]
+},
+"form | spiking_trials event_lists | list of lists": {
+"same": [
+"form | spiking_trials event_lists | tuple of tuples",
+"form | spiking_trials event_lists | list of tuples"
+]
+},
+"form | spiking_trials event_lists | list of tuples": {
+"same": [
+"form | spiking_trials event_lists | list of lists",
+"form | spiking_trials event_lists | tuple of tuples"
+]
+},
+"form | spiking_trials event_lists | tuple of tuples": {
+"same": [
+"form | spiking_trials event_lists | list of lists",
+"form | spiking_trials event_lists | list of tuples"
+]
+},
+"form | step_fires criterion | FACTOR": {
+"same": [
+"form | step_fires criterion | float",
+"form | step_fires criterion | int",
+"form | step_fires criterion | np.float64",
+"form | step_fires criterion | Relative"
+]
+},
+"form | step_fires criterion | Relative": {
+"same": [
+"form | step_fires criterion | float",
+"form | step_fires criterion | int",
+"form | step_fires criterion | np.float64",
+"form | step_fires criterion | FACTOR"
+]
+},
+"form | step_fires criterion | float": {
+"same": [
+"form | step_fires criterion | int",
+"form | step_fires criterion | np.float64",
+"form | step_fires criterion | FACTOR",
+"form | step_fires criterion | Relative"
+]
+},
+"form | step_fires criterion | int": {
+"same": [
+"form | step_fires criterion | float",
+"form | step_fires criterion | np.float64",
+"form | step_fires criterion | FACTOR",
+"form | step_fires criterion | Relative"
+]
+},
+"form | step_fires criterion | np.float64": {
+"same": [
+"form | step_fires criterion | float",
+"form | step_fires criterion | int",
+"form | step_fires criterion | FACTOR",
+"form | step_fires criterion | Relative"
+]
+},
+"form | step_fires events | Fixed": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh"
+]
+},
+"form | step_fires events | None": {
+"same": []
+},
+"form | step_fires events | PairSource": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | PairSource pre and inh": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | callable": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | generator": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | iterator": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | tuple",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | list": {
+"same": [
+"form | step_fires events | tuple",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_fires events | tuple": {
+"same": [
+"form | step_fires events | list",
+"form | step_fires events | iterator",
+"form | step_fires events | generator",
+"form | step_fires events | callable",
+"form | step_fires events | PairSource",
+"form | step_fires events | PairSource pre and inh",
+"form | step_fires events | Fixed"
+]
+},
+"form | step_response criterion | FACTOR": {
+"same": [
+"form | step_response criterion | float",
+"form | step_response criterion | int",
+"form | step_response criterion | np.float64",
+"form | step_response criterion | Relative"
+]
+},
+"form | step_response criterion | Relative": {
+"same": [
+"form | step_response criterion | float",
+"form | step_response criterion | int",
+"form | step_response criterion | np.float64",
+"form | step_response criterion | FACTOR"
+]
+},
+"form | step_response criterion | float": {
+"same": [
+"form | step_response criterion | int",
+"form | step_response criterion | np.float64",
+"form | step_response criterion | FACTOR",
+"form | step_response criterion | Relative"
+]
+},
+"form | step_response criterion | int": {
+"same": [
+"form | step_response criterion | float",
+"form | step_response criterion | np.float64",
+"form | step_response criterion | FACTOR",
+"form | step_response criterion | Relative"
+]
+},
+"form | step_response criterion | np.float64": {
+"same": [
+"form | step_response criterion | float",
+"form | step_response criterion | int",
+"form | step_response criterion | FACTOR",
+"form | step_response criterion | Relative"
+]
+},
+"form | step_response events | Fixed": {
+"same": [
+"form | step_response events | list",
+"form | step_response events | tuple",
+"form | step_response events | iterator",
+"form | step_response events | generator"
+]
+},
+"form | step_response events | None": {
+"same": []
+},
+"form | step_response events | PairSource": {
+"same": []
+},
+"form | step_response events | PairSource pre and inh": {
+"same": []
+},
+"form | step_response events | callable": {
+"same": []
+},
+"form | step_response events | generator": {
+"same": [
+"form | step_response events | list",
+"form | step_response events | tuple",
+"form | step_response events | iterator",
+"form | step_response events | Fixed"
+]
+},
+"form | step_response events | iterator": {
+"same": [
+"form | step_response events | list",
+"form | step_response events | tuple",
+"form | step_response events | generator",
+"form | step_response events | Fixed"
+]
+},
+"form | step_response events | list": {
+"same": [
+"form | step_response events | tuple",
+"form | step_response events | iterator",
+"form | step_response events | generator",
+"form | step_response events | Fixed"
+]
+},
+"form | step_response events | tuple": {
+"same": [
+"form | step_response events | list",
+"form | step_response events | iterator",
+"form | step_response events | generator",
+"form | step_response events | Fixed"
+]
+},
+"form | synaptic syn | SynParams": {
+"same": [
+"form | synaptic syn | SynParams of events"
+]
+},
+"form | synaptic syn | SynParams default t_end given back": {
+"same": []
+},
+"form | synaptic syn | SynParams of events": {
+"same": [
+"form | synaptic syn | SynParams"
+]
+},
+"form | threshold_curve_width margin | inf": {
+"same": [
+"form | threshold_curve_width margin | np.inf",
+"form | threshold_curve_width margin | np.float64 inf",
+"form | threshold_curve_width margin | np.float32 inf"
+]
+},
+"form | threshold_curve_width margin | np.float32 inf": {
+"same": [
+"form | threshold_curve_width margin | inf",
+"form | threshold_curve_width margin | np.inf",
+"form | threshold_curve_width margin | np.float64 inf"
+]
+},
+"form | threshold_curve_width margin | np.float64 inf": {
+"same": [
+"form | threshold_curve_width margin | inf",
+"form | threshold_curve_width margin | np.inf",
+"form | threshold_curve_width margin | np.float32 inf"
+]
+},
+"form | threshold_curve_width margin | np.inf": {
+"same": [
+"form | threshold_curve_width margin | inf",
+"form | threshold_curve_width margin | np.float64 inf",
+"form | threshold_curve_width margin | np.float32 inf"
+]
+},
+"form | threshold_curve_width thresholds in an array | inf": {
+"same": [
+"form | threshold_curve_width thresholds in an array | np.inf",
+"form | threshold_curve_width thresholds in an array | np.float64 inf",
+"form | threshold_curve_width thresholds in an array | np.float32 inf",
+"form | threshold_curve_width thresholds in an array | nan",
+"form | threshold_curve_width thresholds in an array | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds in an array | nan": {
+"same": [
+"form | threshold_curve_width thresholds in an array | inf",
+"form | threshold_curve_width thresholds in an array | np.inf",
+"form | threshold_curve_width thresholds in an array | np.float64 inf",
+"form | threshold_curve_width thresholds in an array | np.float32 inf",
+"form | threshold_curve_width thresholds in an array | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds in an array | np.float32 inf": {
+"same": [
+"form | threshold_curve_width thresholds in an array | inf",
+"form | threshold_curve_width thresholds in an array | np.inf",
+"form | threshold_curve_width thresholds in an array | np.float64 inf",
+"form | threshold_curve_width thresholds in an array | nan",
+"form | threshold_curve_width thresholds in an array | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds in an array | np.float64 inf": {
+"same": [
+"form | threshold_curve_width thresholds in an array | inf",
+"form | threshold_curve_width thresholds in an array | np.inf",
+"form | threshold_curve_width thresholds in an array | np.float32 inf",
+"form | threshold_curve_width thresholds in an array | nan",
+"form | threshold_curve_width thresholds in an array | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds in an array | np.float64 nan": {
+"same": [
+"form | threshold_curve_width thresholds in an array | inf",
+"form | threshold_curve_width thresholds in an array | np.inf",
+"form | threshold_curve_width thresholds in an array | np.float64 inf",
+"form | threshold_curve_width thresholds in an array | np.float32 inf",
+"form | threshold_curve_width thresholds in an array | nan"
+]
+},
+"form | threshold_curve_width thresholds in an array | np.inf": {
+"same": [
+"form | threshold_curve_width thresholds in an array | inf",
+"form | threshold_curve_width thresholds in an array | np.float64 inf",
+"form | threshold_curve_width thresholds in an array | np.float32 inf",
+"form | threshold_curve_width thresholds in an array | nan",
+"form | threshold_curve_width thresholds in an array | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds | inf": {
+"same": [
+"form | threshold_curve_width thresholds | np.inf",
+"form | threshold_curve_width thresholds | np.float64 inf",
+"form | threshold_curve_width thresholds | np.float32 inf",
+"form | threshold_curve_width thresholds | nan",
+"form | threshold_curve_width thresholds | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds | nan": {
+"same": [
+"form | threshold_curve_width thresholds | inf",
+"form | threshold_curve_width thresholds | np.inf",
+"form | threshold_curve_width thresholds | np.float64 inf",
+"form | threshold_curve_width thresholds | np.float32 inf",
+"form | threshold_curve_width thresholds | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds | np.float32 inf": {
+"same": [
+"form | threshold_curve_width thresholds | inf",
+"form | threshold_curve_width thresholds | np.inf",
+"form | threshold_curve_width thresholds | np.float64 inf",
+"form | threshold_curve_width thresholds | nan",
+"form | threshold_curve_width thresholds | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds | np.float64 inf": {
+"same": [
+"form | threshold_curve_width thresholds | inf",
+"form | threshold_curve_width thresholds | np.inf",
+"form | threshold_curve_width thresholds | np.float32 inf",
+"form | threshold_curve_width thresholds | nan",
+"form | threshold_curve_width thresholds | np.float64 nan"
+]
+},
+"form | threshold_curve_width thresholds | np.float64 nan": {
+"same": [
+"form | threshold_curve_width thresholds | inf",
+"form | threshold_curve_width thresholds | np.inf",
+"form | threshold_curve_width thresholds | np.float64 inf",
+"form | threshold_curve_width thresholds | np.float32 inf",
+"form | threshold_curve_width thresholds | nan"
+]
+},
+"form | threshold_curve_width thresholds | np.inf": {
+"same": [
+"form | threshold_curve_width thresholds | inf",
+"form | threshold_curve_width thresholds | np.float64 inf",
+"form | threshold_curve_width thresholds | np.float32 inf",
+"form | threshold_curve_width thresholds | nan",
+"form | threshold_curve_width thresholds | np.float64 nan"
+]
+},
+"form | two_cpt None | None": {
+"same": []
+},
+"form | two_cpt stop_when_settled | False": {
+"same": [
+"form | two_cpt stop_when_settled | True",
+"form | two_cpt stop_when_settled | np.True_",
+"form | two_cpt stop_when_settled | np.False_"
+]
+},
+"form | two_cpt stop_when_settled | True": {
+"same": [
+"form | two_cpt stop_when_settled | False",
+"form | two_cpt stop_when_settled | np.True_",
+"form | two_cpt stop_when_settled | np.False_"
+]
+},
+"form | two_cpt stop_when_settled | np.False_": {
+"same": [
+"form | two_cpt stop_when_settled | True",
+"form | two_cpt stop_when_settled | False",
+"form | two_cpt stop_when_settled | np.True_"
+]
+},
+"form | two_cpt stop_when_settled | np.True_": {
+"same": [
+"form | two_cpt stop_when_settled | True",
+"form | two_cpt stop_when_settled | False",
+"form | two_cpt stop_when_settled | np.False_"
+]
+},
+"form | two_cpt syn | None": {
+"same": [
+"form | two_cpt syn | SynParams",
+"form | two_cpt syn | SynParams of events",
+"form | two_cpt syn | SynParams default t_end given back"
+]
+},
+"form | two_cpt syn | SynParams": {
+"same": [
+"form | two_cpt syn | None",
+"form | two_cpt syn | SynParams of events",
+"form | two_cpt syn | SynParams default t_end given back"
+]
+},
+"form | two_cpt syn | SynParams default t_end given back": {
+"same": [
+"form | two_cpt syn | None",
+"form | two_cpt syn | SynParams",
+"form | two_cpt syn | SynParams of events"
+]
+},
+"form | two_cpt syn | SynParams of events": {
+"same": [
+"form | two_cpt syn | None",
+"form | two_cpt syn | SynParams",
+"form | two_cpt syn | SynParams default t_end given back"
+]
+},
+"form | with_dendrites klt_lambda | inf": {
+"same": [
+"form | with_dendrites klt_lambda | np.inf",
+"form | with_dendrites klt_lambda | np.float64 inf",
+"form | with_dendrites klt_lambda | np.float32 inf"
+]
+},
+"form | with_dendrites klt_lambda | np.float32 inf": {
+"same": [
+"form | with_dendrites klt_lambda | inf",
+"form | with_dendrites klt_lambda | np.inf",
+"form | with_dendrites klt_lambda | np.float64 inf"
+]
+},
+"form | with_dendrites klt_lambda | np.float64 inf": {
+"same": [
+"form | with_dendrites klt_lambda | inf",
+"form | with_dendrites klt_lambda | np.inf",
+"form | with_dendrites klt_lambda | np.float32 inf"
+]
+},
+"form | with_dendrites klt_lambda | np.inf": {
+"same": [
+"form | with_dendrites klt_lambda | inf",
+"form | with_dendrites klt_lambda | np.float64 inf",
+"form | with_dendrites klt_lambda | np.float32 inf"
+]
+},
 "holder | Event tau | float32": {
 "same": []
 },

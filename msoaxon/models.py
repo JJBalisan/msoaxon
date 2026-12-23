@@ -307,6 +307,7 @@ _names_keywords(Two)
 Cell = Multi | Two
 
 
+@_checks.own
 class _Resolved(NamedTuple):
     """A cell as the runs take it: its membrane built, its options keywords.
 

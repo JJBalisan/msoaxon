@@ -3,14 +3,17 @@
 Where the package expects a number or numbers it takes plain ones only
 (#431): an int or a float (NumPy's too), a list, a tuple and a NumPy array
 of whole or real numbers. tests/holder_values.py has the calls, the
-holders and the kinds of number.
+holders and the kinds of number, and (FORMS) every documented form that is
+no number and stays as it is, at every argument that takes it: a NumPy
+seed, an event source, a Relative, an Inhibition, a SynParams, a marker,
+None as a default, a flag, a dict of settings, a result given back.
 
 holder_values_main.json is the record of the code before #431 (main at
-7a73077, written by `python tests/holder_values.py`): every call with plain
-inputs that worked there, and the other plain calls that gave the same,
-bit for bit. No number is in the record, so it does not depend on the
-machine. (On one machine the two versions are compared bit for bit with
-the script's second output; the pull request has the count.)
+2d2bc3f, written by `python tests/holder_values.py`): every call with plain
+inputs or such a form that worked there, and the others of the same call
+that gave the same, bit for bit. No number is in the record, so it does not
+depend on the machine. (On one machine the two versions are compared bit
+for bit with the script's second output; the pull request has the count.)
 """
 
 import functools
@@ -67,7 +70,20 @@ def test_every_plain_kind_has_calls_that_worked():
         assert counts.get(("holder", holder), 0) >= 40, holder
     for kind in holder_values.PLAIN_NUMBERS:
         assert counts.get(("number", kind), 0) >= 40, kind
-    assert len(RECORD) > 800
+    assert len(RECORD) > 1200
+    # the forms that are no numbers: every kind of seed in every function
+    # that draws from one, as main took them
+    for call in (
+        "spike_probability seed",
+        "bilateral_spike_probability seed",
+        "fibre_window seed",
+        "itd_tuning seed",
+        "fibre_events rng",
+        "bilateral_events rng",
+    ):
+        for kind in holder_values.SEEDS:
+            assert f"form | {call} | {kind}" in RECORD, (call, kind)
+    assert sum(case.startswith("form | ") for case in RECORD) >= 390
 
 
 def test_the_record_tells_a_tuple_from_a_list_where_the_code_does():

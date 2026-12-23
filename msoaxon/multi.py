@@ -289,6 +289,7 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_array:
     return jac.copy()
 
 
+@_checks.own
 class _Densities(NamedTuple):
     """What membrane() sets per compartment, under Membrane's names."""
 

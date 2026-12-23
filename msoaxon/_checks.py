@@ -99,7 +99,33 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 # What most arguments of most calls are: a value of one of these types is
 # plain, so the checks below pass it without a look
-PLAIN = frozenset({float, int, np.float64, type(None)})
+# NumPy's whole and real scalar types, as the type objects themselves: a
+# class of the caller's that calls itself numpy.float64 is none of them. Not
+# a time span, which is an integer to NumPy.
+_NUMPY = frozenset(
+    kind
+    for kind in set(np.sctypeDict.values())
+    if issubclass(kind, np.floating | np.integer)
+    and np.dtype(kind).kind in "fiu"
+)
+PLAIN = frozenset({float, int, type(None)}) | _NUMPY
+# inside a list or a tuple None is no number: it is a default, as a whole
+_ITEMS = PLAIN - {type(None)}
+# msoaxon's own classes of numbers, which it hands out and takes back: its
+# named tuples (constants.TwoGateH, a Window) and synaptic.DefaultTEnd
+OWN: set[type] = set()
+
+
+def own(cls: type) -> type:
+    """Marks a tuple or float class of msoaxon's as plain numbers (only_plain).
+
+    By the class itself: one of the caller's with the same name or the same
+    __module__ is not it.
+    """
+    OWN.add(cls)
+    return cls
+
+
 # for only_plain_arguments, where a call has no keywords to look at
 NO_KEYWORDS: dict[str, Any] = {}
 # NumPy's arrays have no more dimensions than this, so nothing that is
@@ -130,7 +156,7 @@ def only_plain(
     _path: tuple[Any, ...] = (),
     *,
     bools: bool = False,
-    text: bool = False,
+    whole: bool = False,
 ) -> None:
     """Raises TypeError unless value is a plain number or plain numbers (#431).
 
@@ -141,9 +167,11 @@ def only_plain(
     - a NumPy array (numpy.ndarray itself) of a whole or real dtype, of any
       shape, a 0-d one too;
     - a list or a tuple of these, nested to any depth;
-    - None, which the checks after this one take or refuse by name;
+    - None as the whole value, which the checks after this one take or
+      refuse by name (inside a list or a tuple it is refused here);
     - what msoaxon itself hands out: its named tuples (constants.TwoGateH,
-      a Window) and its own float (synaptic.DefaultTEnd).
+      a Window) and its own float (synaptic.DefaultTEnd), known by the
+      class objects themselves (own).
 
     Everything else is refused, by name: True and False (Python took them
     as 1 and 0, without a sign of it), a complex number, a Fraction, a
@@ -168,7 +196,8 @@ def only_plain(
             then ends with " (name of where())".
         bools: Whether True and False are values here: the markers of
             spiking.count_rising_edges.
-        text: Whether text is a value here: a setting of a cell.
+        whole: Whether the number is a whole one: the message then says
+            int(...) and not float(...).
 
     Raises:
         TypeError: Naming the argument (is_bool says if it is for a bool).
@@ -177,7 +206,17 @@ def only_plain(
     """
     kind = type(value)
     if kind in PLAIN:
-        return
+        if value is not None or not _path:
+            return
+        raise fault(
+            NotPlainError,
+            f"{name} must hold numbers only, got None among them: None is "
+            "not taken as a number, only as a whole argument where it is "
+            "the default. Write float('nan') where a nan is a documented "
+            "marker",
+            name,
+            where,
+        )
     if kind is bool or kind is np.bool_:
         if bools:
             return
@@ -200,24 +239,18 @@ def only_plain(
             raise fault(
                 _BOOL, f"{name} must be {what}, got {value!r}", name, where
             )
-    elif kind is list or kind is tuple or _own(kind, tuple):
-        if not PLAIN.issuperset(map(type, value)):  # that is at C speed
+    elif kind is list or kind is tuple or kind in OWN:
+        if issubclass(kind, float):  # msoaxon's own float
+            return
+        if not _ITEMS.issuperset(map(type, value)):  # that is at C speed
             inner = _inside(name, value, where, _path)
             for item in value:
-                if type(item) not in PLAIN:
-                    only_plain(name, item, where, inner, bools=bools, text=text)
+                if type(item) not in _ITEMS:
+                    only_plain(
+                        name, item, where, inner, bools=bools, whole=whole
+                    )
         return
-    elif _one_plain(kind, value, text):
-        return
-    raise fault(NotPlainError, _not_plain(name, value), name, where)
-
-
-def _one_plain(kind: type, value: Any, text: bool) -> bool:
-    """Whether value is one plain number of a type that PLAIN does not list."""
-    if isinstance(value, np.generic):
-        # NumPy's own, and not a time span, which is an int to NumPy
-        return kind.__module__ == "numpy" and value.dtype.kind in "fiu"
-    return (text and kind is str) or _own(kind, float)
+    raise fault(NotPlainError, _not_plain(name, value, whole), name, where)
 
 
 class NotPlainError(TypeError, ValueError):
@@ -229,13 +262,16 @@ class NotPlainError(TypeError, ValueError):
     """
 
 
-def _own(kind: type, base: type) -> bool:
-    """Whether kind is a subclass of base that msoaxon itself defines."""
-    return issubclass(kind, base) and internal(kind.__module__)
+def _not_plain(name: str, value: Any, whole: bool = False) -> str:
+    """Returns the message for a value that is no plain number or numbers.
 
-
-def _not_plain(name: str, value: Any) -> str:
-    """Returns the message for a value that is no plain number or numbers."""
+    It says what to pass instead only where that is then taken and loses
+    nothing but the type (_converts): no float(...) for a complex number
+    with an imaginary part, a date, a time span or text that is no
+    number, no int(...) for 3.5 or for a seed of "7.0", and no list(...)
+    for a dict (its keys) or a set (no order).
+    """
+    to = "int" if whole else "float"
     kind = type(value)
     what = kind.__name__
     if kind.__module__ not in ("builtins", "numpy"):
@@ -252,15 +288,21 @@ def _not_plain(name: str, value: Any) -> str:
             "or ints (a masked array filled or compressed first)"
         )
     if isinstance(value, str | bytes | bytearray):
+        hint = f". Pass {to}(...) of it" if _converts(value, whole) else ""
         return (
-            f"{name} must be a number, got {value!r}: text is not taken. "
-            "Pass float(...) of it"
+            f"{name} must be a number, got {value!r}: text is not taken{hint}"
         )
     holds = any(hasattr(kind, how) for how in ("__iter__", "__getitem__"))
     if holds and not isinstance(value, np.generic):
+        if isinstance(value, Mapping):
+            hint = "Pass a list of its numbers (list(...) of it is its keys)"
+        elif isinstance(value, set | frozenset):
+            hint = "Pass a list of its numbers, in their order (a set has none)"
+        else:
+            hint = "Pass list(...) of it"
         return (
             f"{name} must be a number, or a list, a tuple or an array of "
-            f"numbers, got {shown}: {what} is not taken. Pass list(...) of it"
+            f"numbers, got {shown}: {what} is not taken. {hint}"
         )
     if hasattr(kind, "__array__") and not isinstance(value, np.generic):
         return (
@@ -268,15 +310,42 @@ def _not_plain(name: str, value: Any) -> str:
             f"numbers, got {shown}: {what} is not taken. Pass "
             "numpy.asarray(...) of it"
         )
-    hint = (
-        ". Pass float(...) of it"
-        if hasattr(kind, "__float__") or hasattr(kind, "__index__")
-        else ""
-    )
+    only = "an int" if whole else "an int or a float"
     return (
         f"{name} must be a number, got {shown}: {what} is not taken, only "
-        f"an int or a float (NumPy's too){hint}"
+        f"{only} (NumPy's too){_advice(value, whole)}"
     )
+
+
+def _advice(value: Any, whole: bool) -> str:
+    """What to pass for one value that is no plain number, or nothing."""
+    kind = type(value)
+    if isinstance(value, complex | np.complexfloating):
+        return ". Pass its real part (.real)" if value.imag == 0 else ""
+    if isinstance(value, np.generic) and not isinstance(value, np.number):
+        return ""  # a date, a time span, a record
+    if whole or isinstance(value, int | np.integer):
+        return ". Pass int(...) of it" if _converts(value, True) else ""
+    if not hasattr(kind, "__float__") and hasattr(kind, "__index__"):
+        return ". Pass int(...) of it"
+    return ". Pass float(...) of it" if _converts(value, False) else ""
+
+
+def _converts(value: Any, whole: bool) -> bool:
+    """Whether int(value), or float(value), is a number that says the same.
+
+    For the advice of a refusal: int(...) of 3.5, of "7.0" or of an object
+    that only has __float__ is no advice, and neither is float(...) of
+    text that is no number.
+    """
+    try:
+        if not whole:
+            float(value)
+            return True
+        got = int(value)
+        return isinstance(value, str | bytes | bytearray) or bool(got == value)
+    except Exception:  # noqa: BLE001  (whatever the caller's class raises)
+        return False
 
 
 def _inside(
@@ -376,6 +445,7 @@ def _hints(obj: Any) -> dict[str, Any]:
         return {}
 
 
+@own
 class Numbers(NamedTuple):
     """The arguments of a function that are numbers (numeric_arguments).
 
@@ -387,6 +457,7 @@ class Numbers(NamedTuple):
         open: Whether it takes further keywords (**kw).
         also: For a number that may be something else by its annotation
             (float | str, int | np.random.Generator), the classes of that.
+        whole: The names of the numbers that are whole by their annotation.
     """
 
     where: str
@@ -395,6 +466,28 @@ class Numbers(NamedTuple):
     takes: frozenset[str] = frozenset()
     open: bool = False
     also: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
+    whole: frozenset[str] = frozenset()
+
+
+# what NumPy takes as a seed beside whole numbers
+_SEEDS = (
+    np.random.Generator,
+    np.random.SeedSequence,
+    np.random.BitGenerator,
+    np.random.RandomState,
+)
+# the arguments that are seeds, whatever their annotation says (seed: int):
+# np.random.default_rng takes each of _SEEDS there, and check_seed after
+# the gate says what the function takes
+SEED_NAMES = ("seed", "rng")
+# The numbers of every function read here, by name, with the classes each
+# may also be: what a function with **kw hands on is checked when the
+# function is entered, in its own name, also when nothing is computed (an
+# empty list of delays). A name that is a number in one function and
+# something else in another is left to the function it reaches.
+HANDED_ON: dict[str, tuple[type, ...]] = {}
+_NOT_HANDED_ON: set[str] = set()
+_HANDED_WHOLE: set[str] = set()
 
 
 def numeric_arguments(
@@ -413,9 +506,25 @@ def numeric_arguments(
     parameters = inspect.signature(fn).parameters.values()
     numeric = {
         p.name: _also(hints.get(p.name, p.annotation))
+        + (_SEEDS if p.name in SEED_NAMES else ())
         for p in parameters
         if p.name[0] != "_" and _is_number(hints.get(p.name, p.annotation))
     }
+    whole = frozenset(name for name in numeric if _is_whole(hints.get(name)))
+    for p in parameters:
+        if p.name in numeric and p.name not in _NOT_HANDED_ON:
+            HANDED_ON[p.name] = tuple(
+                {*HANDED_ON.get(p.name, ()), *numeric[p.name]}
+            )
+            if p.name in whole:
+                _HANDED_WHOLE.add(p.name)
+        elif p.name not in numeric and p.kind not in (
+            p.VAR_KEYWORD,
+            p.VAR_POSITIONAL,
+        ):
+            _NOT_HANDED_ON.add(p.name)
+            HANDED_ON.pop(p.name, None)
+    FORWARDED.update(numeric)
     return Numbers(
         where or fn.__name__,
         tuple(
@@ -427,7 +536,14 @@ def numeric_arguments(
         frozenset(p.name for p in parameters),
         any(p.kind is p.VAR_KEYWORD for p in parameters),
         {name: also for name, also in numeric.items() if also},
+        whole,
     )
+
+
+def _is_whole(hint: Any) -> bool:
+    """Whether a number's annotation says a whole one: int, int | None."""
+    members = typing.get_args(hint) or (hint,)
+    return int in members and float not in members
 
 
 def _also(hint: Any) -> tuple[type, ...]:
@@ -465,23 +581,60 @@ def plain_arguments(
     Raises:
         TypeError: Naming the argument and the function (only_plain).
     """
-    where, names, numeric = numbers[:3]
-    also = numbers.also
+    names = numbers.names
     for at, value in enumerate(args):
-        if (
-            type(value) not in PLAIN
-            and at < len(names)
-            and names[at] in numeric
-            and not isinstance(value, also.get(names[at], ()))
-        ):
-            only_plain(names[at], value, where)
+        if type(value) not in PLAIN and at < len(names):
+            _argument(numbers, names[at], value)
     for name, value in kw.items():
-        if (
-            type(value) not in PLAIN
-            and name in numeric
-            and not isinstance(value, also.get(name, ()))
-        ):
-            only_plain(name, value, where)
+        if type(value) not in PLAIN:
+            _argument(numbers, name, value)
+
+
+def _argument(numbers: Numbers, name: str, value: Any) -> None:
+    """plain_arguments for one argument whose type is not in PLAIN.
+
+    A number of the function, or of what its **kw hands on (HANDED_ON),
+    must be plain. Anything else is looked at for an input object (an
+    Event, a Relative, a list of events): its numbers may have been set
+    after it was made, and the function computes with them (held).
+    """
+    if name in numbers.numeric:
+        also = numbers.also.get(name, ())
+        whole = name in numbers.whole
+    elif numbers.open and name in HANDED_ON and name not in numbers.takes:
+        also = HANDED_ON[name]
+        whole = name in _HANDED_WHOLE
+    else:
+        held(
+            type(value).__name__ if name == "self" else name,
+            value,
+            numbers.where,
+        )
+        return
+    if not isinstance(value, also):
+        only_plain(name, value, numbers.where, whole=whole)
+    elif type(value) in HELD:  # a Relative as the criterion
+        plain_fields(value, name, numbers.where)
+
+
+def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
+    """Raises TypeError for a number that is not plain in an input object.
+
+    For an argument that is an Event, an Inhibition, a Relative, a
+    PairSource or a SynParams, or a list or tuple of them (of lists of
+    them too: the event lists of a trial). Anything else passes unread.
+    """
+    kind = type(value)
+    if kind in HELD:
+        plain_fields(value, name, where)
+    elif (
+        (kind is list or kind is tuple)
+        and _deep
+        and not PLAIN.issuperset(map(type, value))
+    ):
+        for at, item in enumerate(value):
+            if type(item) not in PLAIN:
+                held(f"{name}[{at}]", item, where, _deep - 1)
 
 
 # What a model or a builder says to the letter, because stored tests hold
@@ -579,35 +732,75 @@ def numbers_first(
     return checked
 
 
-# the fields of a dataclass that are numbers, read once for each class,
-# each with the classes that its annotation names beside numbers (_also)
-_NUMERIC_FIELDS: dict[type, tuple[tuple[str, tuple[type, ...]], ...]] = {}
+# The fields of an input class: those that are numbers, each with the
+# classes that its annotation names beside numbers (_also) and whether it
+# is whole, and the names of the others. Read once for each class.
+_Fields = tuple[tuple[tuple[str, tuple[type, ...], bool], ...], tuple[str, ...]]
+_NUMERIC_FIELDS: dict[type, _Fields] = {}
+# the input classes whose objects are read where they are an argument
+# (held): an Event, an Inhibition, a Relative, a SynParams, a source
+HELD: set[type] = set()
 
 
-def plain_fields(obj: Any) -> None:
+def input_class(cls: type) -> type:
+    """Marks a dataclass of inputs whose numbers a function computes with.
+
+    An object of it is then read wherever it is an argument (held), by
+    the class itself.
+    """
+    HELD.add(cls)
+    return cls
+
+
+def _fields(cls: type) -> _Fields:
+    """Reads which fields of a dataclass are numbers, once."""
+    hints = _hints(cls)
+    numeric, others = [], []
+    for f in dataclasses.fields(cls):
+        hint = hints.get(f.name, f.type)
+        if _is_number(hint):
+            numeric.append((f.name, _also(hint), _is_whole(hint)))
+        else:
+            others.append(f.name)
+    found = _NUMERIC_FIELDS[cls] = (tuple(numeric), tuple(others))
+    return found
+
+
+def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
     """Raises TypeError for a number field of a dataclass that is not plain.
 
-    For a __post_init__: the fields annotated as numbers (_is_number), as
-    plain_arguments reads a function's arguments (#431).
+    The fields annotated as numbers (_is_number), as plain_arguments reads
+    a function's arguments (#431), and the input objects in its other
+    fields (the inh of a PairSource, the events of a SynParams).
+
+    Args:
+        obj: The object.
+        name: The argument that it is, with `where`: the message is then
+            about "name.field", of that function. For a function that
+            reads the object: a field can be set after the object was
+            made.
+        where: That function. Without it the message is about the field
+            of the class, and stays so (settle): for a __post_init__.
     """
     cls = type(obj)
-    names = _NUMERIC_FIELDS.get(cls)
-    if names is None:
-        hints = _hints(cls)
-        names = tuple(
-            (f.name, _also(hints.get(f.name, f.type)))
-            for f in dataclasses.fields(cls)
-            if _is_number(hints.get(f.name, f.type))
-        )
-        _NUMERIC_FIELDS[cls] = names
-    for name, also in names:
-        value = getattr(obj, name)
-        if type(value) not in PLAIN and not isinstance(value, also):
+    numeric, others = _NUMERIC_FIELDS.get(cls) or _fields(cls)
+    for field, also, whole in numeric:
+        value = getattr(obj, field)
+        if type(value) in PLAIN or isinstance(value, also):
+            continue
+        if where:
+            only_plain(f"{name}.{field}", value, where, whole=whole)
+        else:
             try:
-                only_plain(name, value, cls.__name__)
+                only_plain(field, value, cls.__name__, whole=whole)
             except (TypeError, ValueError) as error:
                 settle(error)
                 raise
+    for field in others:
+        value = getattr(obj, field)
+        if type(value) not in PLAIN:
+            inner = f"{name}.{field}" if where else field
+            held(inner, value, where or cls.__name__)
 
 
 def check_number(**values: Any) -> None:
@@ -716,15 +909,6 @@ def check_resolved(
     )
 
 
-# what NumPy takes as a seed beside whole numbers
-_SEEDS = (
-    np.random.Generator,
-    np.random.SeedSequence,
-    np.random.BitGenerator,
-    np.random.RandomState,
-)
-
-
 def check_seed(
     name: str, value: Any, where: str = "", generator: bool = True
 ) -> None:
@@ -744,7 +928,7 @@ def check_seed(
     """
     if generator and isinstance(value, _SEEDS):
         return
-    only_plain(name, value, where)
+    only_plain(name, value, where, whole=True)
     held = scalar(value)
     if isinstance(held, float | np.floating):
         # NumPy's own words name no argument: "SeedSequence expects int or
@@ -1008,6 +1192,30 @@ def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
             f"{y_name} must be one value for each of {x_name}, got shapes "
             f"{np.shape(y)} and {np.shape(x)}"
         )
+
+
+def as_arrays(*values: Any) -> tuple[Any, ...]:
+    """Returns the values, each list or tuple of numbers as a NumPy array.
+
+    For a function that checks long tables and then computes with them:
+    every check and NumPy itself would make an array of a list again. It
+    is np.asarray's array, the one NumPy would make. The values come back
+    as they were given if one of them is no rectangle of whole or real
+    numbers: the checks then say so of what the caller gave.
+    """
+    out = []
+    for value in values:
+        if type(value) is list or type(value) is tuple:
+            try:
+                made = np.asarray(value)
+            except (ValueError, TypeError, OverflowError):  # ragged, 10**400
+                return values
+            if made.dtype.kind not in "fiu":
+                return values
+            out.append(made)
+        else:
+            out.append(value)
+    return tuple(out)
 
 
 def check_run(t: Any, x: Any, n: int = 1) -> tuple[int, ...]:

@@ -239,15 +239,20 @@ These are no numbers, and stay as they are:
 
 - `events`: a callable or a `PairSource`, or a list, a tuple or an iterator of
   `Event` objects;
-- `Event`, `Inhibition`, `Relative` and `SynParams` objects (their numbers follow
-  the rule, also when a field is set later: a run checks again);
+- `Event`, `Inhibition`, `Relative`, `PairSource` and `SynParams` objects (their
+  numbers follow the rule, also when a field is set later: every function that
+  is given one checks it again before it computes);
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
 - a `Morphology`;
 - option names, such as `"active-full"` or `klt_to_leak="chord"`;
-- `None` where it is a default;
+- `None` where it is a default, as the whole argument. Inside a list or a
+  tuple of numbers it is refused: write `float("nan")` where a `nan` is a
+  documented marker;
 - a seed that is a NumPy `Generator`, `SeedSequence`, `BitGenerator` or
-  `RandomState`;
+  `RandomState`, in `spike_probability`, `bilateral_spike_probability`,
+  `fibre_window`, `itd_tuning`, `fibre_events` and `bilateral_events`
+  (`batch` and `SynParams.random_in` take a whole number only, as before);
 - the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
   given to the window functions;
 - flags such as `rebalance_rest=True`, and the markers of
@@ -256,6 +261,15 @@ These are no numbers, and stay as they are:
 What msoaxon hands out is taken back where it holds numbers: its named tuples
 (`constants.TwoGateH` and `HTau`, a `Window`, a `SomaGrid` and the other
 results), its arrays, its `np.float64` results and `synaptic.DefaultTEnd`.
+These are known by the classes themselves: a class of your own with the same
+name, or one that says it is NumPy's or msoaxon's, is refused.
+
+A keyword that a function hands on to another (the `g`, `tau` or `nodes` that
+`bilateral_spike_probability` gives to the fibres) is checked when the function
+is entered, also when there is nothing to compute, and the error names the
+function that was called. The error says what to pass instead only where that
+is then taken and loses nothing: `int(...)` for a seed or a count, no
+`float(...)` for a complex number with an imaginary part.
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing

@@ -19,6 +19,7 @@ from msoaxon import (
 )
 
 
+@_checks.own
 class SomaGrid(NamedTuple):
     """soma_voltage's result."""
 
@@ -115,6 +116,7 @@ PASSIVE_RESOLUTION = 1e-9
 MIN_GRID = 400
 
 
+@_checks.own
 class Passive(NamedTuple):
     """passive_response's result."""
 
@@ -230,6 +232,7 @@ def passive_response(
     )
 
 
+@_checks.own
 class Tuning(NamedTuple):
     """tuning_summary's result."""
 
@@ -304,6 +307,7 @@ def tuning_summary(
     )
 
 
+@_checks.own
 class TrainResistance(NamedTuple):
     """train_resistance's result."""
 

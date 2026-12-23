@@ -78,6 +78,7 @@ HEIGHT_AT = 2.0
 HEIGHT_REL_TOL = 1e-3  # that threshold's tolerance: the height is flat there
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class Relative:
     """A spike criterion as a fraction of the model's own spike height.
@@ -626,6 +627,7 @@ def _search_threshold(
     )
 
 
+@_checks.own
 class GNa2Calibration(NamedTuple):
     """The axonal Na conductance that gives a two-compartment threshold.
 
@@ -1076,6 +1078,7 @@ def _window(
     return twice_edge(site), th0
 
 
+@_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
 
@@ -2249,6 +2252,7 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
+@_checks.own
 class Window(NamedTuple):
     """coincidence_window's result."""
 
@@ -2391,6 +2395,7 @@ def coincidence_window(
     )
 
 
+@_checks.own
 class LowestThreshold(NamedTuple):
     """lowest_threshold's result."""
 
@@ -2980,6 +2985,7 @@ def bilateral_spike_probability(
         raise better from None
 
 
+@_checks.own
 class FibreWindow(NamedTuple):
     """fibre_window's result."""
 
@@ -3054,6 +3060,7 @@ def fibre_window(
         raise better from None
 
 
+@_checks.own
 class ItdTuning(NamedTuple):
     """itd_tuning's result."""
 
@@ -3140,6 +3147,7 @@ def itd_tuning(
         raise better from None
 
 
+@_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result [nS]."""
 

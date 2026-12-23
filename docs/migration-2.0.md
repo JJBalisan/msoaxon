@@ -210,13 +210,30 @@ use; below 1 pA `soma_impedance` also runs the membrane's drift without the
 sine and wants a response ten times it. A `delay_tol` above a `span` that is not 0 in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
-From 2.1 on, only plain numbers are taken where a number or numbers are
-expected: an `int` or a `float` (NumPy's too), a NumPy array of whole or real
-numbers, and a list or a tuple of these. `True` and `False`, a `range`, a
-generator, a `Fraction`, a masked array, text and every other holder or kind of
-number are a `TypeError` that names the argument and says what to pass instead
-(`list(range(...))`, `float(...)`). `stop_on_spike` must be above 0. The whole
-rule, with what is refused and what stays as it is, is in
+**Only plain numbers are taken.** 1.x did not look at what kind of thing a
+number was, so `delays=range(5)`, a generator, a `Fraction`, a masked array,
+`"0.2"` or `True` for a number ran where Python and NumPy could read it, each
+as they happened to. 2.0 takes, where a
+number or numbers are expected, an `int` or a `float` (NumPy's too), a NumPy
+array of whole or real numbers, and a list or a tuple of these. Everything else
+is a `TypeError` that names the argument and the function and says what to
+pass instead:
+
+| 1.x | 2.0 |
+|---|---|
+| `delays=range(5)`, a generator, an iterator, a `deque`, `d.values()` | `list(...)` of it |
+| a pandas Series | `series.to_numpy()` |
+| a masked array | `.filled(...)` or `.compressed()` of it |
+| a `Fraction`, a `Decimal`, `"0.2"`, an object with `__float__` | `float(...)` of it |
+| an `IntEnum`, a subclass of `int` or `float` of your own | `int(...)` or `float(...)` of it |
+| `True` or `False` for a number (they were 1 and 0) | the number |
+| `None` inside a list of numbers (NumPy read it as `nan`) | `float("nan")` where a `nan` is a documented marker |
+| `stop_on_spike=0` | a criterion above 0 |
+
+A NumPy `Generator`, `SeedSequence`, `BitGenerator` or `RandomState` is still
+taken as a seed, and event sources, `Relative`, `Inhibition` and `SynParams`
+objects, option names, flags and `None` as a default are as they were. The
+whole rule, with what is refused and what stays as it is, is in
 [the notes on the port](port.md).
 
 Four more, in the coincidence searches and the cells:
