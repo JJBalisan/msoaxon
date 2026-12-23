@@ -669,6 +669,7 @@ DIFFS = [
     "MATLAB and msoaxon", "MATLAB and its tight run",
     "msoaxon and its tight run", "both tight runs",
     "MATLAB and msoaxon with TwoCpt.m's gKHT",
+    "msoaxon with TwoCpt.m's gKHT and its tight run",
     "both tight runs, msoaxon with TwoCpt.m's gKHT",
 ]  # fmt: skip
 REST = [
@@ -768,9 +769,13 @@ def voltage_section(D: dict, cj: dict) -> str:
                 return fmt(fn(a, b, kn))[0] if a and b else "-"
 
             tight = mtt[k] if mtt else None
-            twin = ["-", "-"]
+            twin = ["-", "-", "-"]
             if k == "two":
-                twin = [d(mt[k], ow["two_compat"]), d(tight, tg["two_compat"])]
+                twin = [
+                    d(mt[k], ow["two_compat"]),
+                    d(ow["two_compat"], tg["two_compat"], gap),
+                    d(tight, tg["two_compat"]),
+                ]
             diffs.append(
                 [
                     label,
@@ -806,7 +811,7 @@ def voltage_section(D: dict, cj: dict) -> str:
         "of the spline: what joining a run's saved points adds. A tight "
         f"run is the same code at a tolerance of {cj['tight_tol']:g} "
         "(MATLAB: a scratch copy with only the tolerance edited). The last "
-        "two columns are `two` only: msoaxon's 2-CPT cell with TwoCpt.m's "
+        "three columns are `two` only: msoaxon's 2-CPT cell with TwoCpt.m's "
         f"gKHT, {p['gkht']:.4g} nS, from {where}, and at its own tolerance "
         "TwoCpt.m's 1e-6.\n\n" + table(DIFFS, diffs)
     )
@@ -1445,7 +1450,9 @@ def main() -> None:
     cj = json.loads((pathlib.Path(__file__).parent / "cases.json").read_text())
     run = sys.argv[3] if len(sys.argv) > 3 else ""
     page, complete = build_page(pathlib.Path(sys.argv[1]), cj, run)
-    pathlib.Path(sys.argv[2]).write_text(page, encoding="utf-8")
+    # the same bytes on every system, so a page can be compared with one
+    out = pathlib.Path(sys.argv[2])
+    out.write_text(page, encoding="utf-8", newline="\n")
     if not complete:
         sys.exit("the page is INCOMPLETE: see its gaps")
 

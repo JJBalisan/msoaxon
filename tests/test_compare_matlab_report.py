@@ -842,7 +842,26 @@ def test_differences_are_between_the_named_runs(tmp_path):
     # MATLAB and msoaxon (straight lines, then splines); MATLAB and its
     # tight; msoaxon and its tight; both tight
     assert cells[2:7] == ["0", "0", "2", "0", "2"]
-    assert cells[7:] == ["-", "-"]
+    assert cells[7:] == ["-", "-", "-"]
+
+
+def test_the_error_of_msoaxon_with_twocpt_s_gkht_has_its_column(tmp_path):
+    content = files()
+    tight = content["python_results.json"]["tight"]["traces"][3]
+    tight["two_compat"]["soma"][10] += 2.0  # that tight run only
+    text, complete = page(tmp_path, content)
+    assert complete
+    body = body_of(text, "Voltage, peaks and differences")
+    head, *rows = body.split("Largest difference [mV]")[1].split("\n| ")
+    assert "The last three columns are `two` only" in head
+    assert rows[0].split("\n")[0].split(" | ")[-2:] == [
+        "msoaxon with TwoCpt.m's gKHT and its tight run",
+        "both tight runs, msoaxon with TwoCpt.m's gKHT |",
+    ]
+    row = next(r for r in rows if r.startswith("4: EPSG 60, node 3 | two"))
+    cells = [c.strip() for c in row.split("|")[:-1]]
+    # MATLAB and it; it and its tight run; both tight runs
+    assert cells[7:] == ["0", "2", "2"]
 
 
 def test_rest_and_drift(tmp_path):

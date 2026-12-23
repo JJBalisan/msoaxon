@@ -50,6 +50,7 @@ models
 rust
 validation
 compare-matlab
+compare-matlab-run
 literature
 spike-and-resonance
 events
