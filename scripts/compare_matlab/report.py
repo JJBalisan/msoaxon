@@ -28,6 +28,7 @@ import sys
 from typing import Any
 
 import numpy as np
+from scipy import interpolate
 
 from msoaxon import coincidence
 
@@ -44,6 +45,8 @@ STARTS = (
     "python_first_run",
 )
 ERRORS = ("synaptic_error", "extra_error")  # a part's failure, kept as text
+REST_KNOTS = (5.0, 15.0)  # the rest and Synaptic runs' start and stop [ms]
+SPLINE_MIN = 4  # samples that a cubic spline needs
 CAUSES = (
     "No cause is given here: causes of differences are examined by hand "
     "from the raw files (the artifact). The candidates are the three known "
@@ -207,6 +210,8 @@ def schemas(cj: dict) -> dict[str, Any]:
         out[f"matlab_job_r{r}.json"] = mmeta | {
             "points": "n",
             "order": "s",
+            "default_threads": "n",
+            "processors": "n",
             **{w: way | {"threads": "n"} for w in WAYS},
         }
         out[f"python_job_r{r}.json"] = pmeta | {
@@ -214,6 +219,7 @@ def schemas(cj: dict) -> dict[str, Any]:
             "order": "s",
             "halving": ways,
             "search": ways,
+            "two_compat": ("L", job, "n"),
         }
     startup = dict.fromkeys(("import_s", "first_run_s"), "n")
     tags = [
@@ -610,14 +616,38 @@ def max_peak(tr: dict) -> list[float]:
     return [float(np.max(arr(tr[k]))) for k in ("soma", "axon")]
 
 
-def max_diff(a: dict, b: dict) -> float:
-    """Returns the largest voltage difference, soma or axon, of two runs."""
-    out = 0.0
-    for x, y in ((a, b), (b, a)):
-        for k in ("soma", "axon"):
-            yy = np.interp(arr(x["t"]), arr(y["t"]), arr(y[k]))
-            out = max(out, float(np.max(np.abs(arr(x[k]) - yy))))
+def at_times(ref: dict, k: str, t: np.ndarray, knots: Any) -> np.ndarray:
+    """Returns a run's soma or axon voltage at other times.
+
+    With `knots` (the times at which the input starts and stops, where the
+    voltage has a corner): a cubic spline through the run's own samples on
+    each stretch between them. Without: straight lines between the samples.
+    """
+    rt, rv = arr(ref["t"]), arr(ref[k])
+    out = np.interp(t, rt, rv)
+    if knots is None:
+        return out
+    edges = [-np.inf, *sorted(knots), np.inf]
+    for a, b in zip(edges, edges[1:], strict=False):
+        mine, asked = (rt >= a) & (rt <= b), (t >= a) & (t <= b)
+        if mine.sum() >= SPLINE_MIN and asked.any():
+            spline = interpolate.CubicSpline(rt[mine], rv[mine])
+            out[asked] = spline(t[asked])
     return out
+
+
+def gap(run: dict, ref: dict, knots: Any = None) -> float:
+    """Largest voltage difference at `run`'s own time points, soma or axon."""
+    t = arr(run["t"])
+    return max(
+        float(np.max(np.abs(arr(run[k]) - at_times(ref, k, t, knots))))
+        for k in ("soma", "axon")
+    )
+
+
+def max_diff(a: dict, b: dict, knots: Any = None) -> float:
+    """Returns the largest voltage difference of two runs, on both's points."""
+    return max(gap(a, b, knots), gap(b, a, knots))
 
 
 def width(th: Any) -> float:
@@ -635,7 +665,8 @@ PEAKS = [
     "time of the axon peak, MATLAB", "time of the axon peak, msoaxon",
 ]  # fmt: skip
 DIFFS = [
-    "input", "model", "MATLAB and msoaxon", "MATLAB and its tight run",
+    "input", "model", "MATLAB and msoaxon, straight lines",
+    "MATLAB and msoaxon", "MATLAB and its tight run",
     "msoaxon and its tight run", "both tight runs",
     "MATLAB and msoaxon with TwoCpt.m's gKHT",
     "both tight runs, msoaxon with TwoCpt.m's gKHT",
@@ -691,11 +722,16 @@ def peak(tr: dict, k: str) -> tuple[float, float]:
     return float(v[i]), float(arr(tr["t"])[i])
 
 
-def items(D: dict, cj: dict) -> list[tuple[str, dict, dict, dict, dict]]:
-    """Returns (label, MATLAB, MATLAB tight, msoaxon, msoaxon tight) runs.
+def knots_of(c: dict) -> tuple[float, float]:
+    """Returns the times at which an input starts and stops [ms]."""
+    return (float(c["start"]), float(c["stop"]))
 
-    Each is a dict of models. The inputs, then Synaptic and rest. MATLAB's
-    tight run is None for an input that is not an accuracy case.
+
+def items(D: dict, cj: dict) -> list[tuple]:
+    """Returns (label, MATLAB, MATLAB tight, msoaxon, msoaxon tight, knots).
+
+    Each run is a dict of models. The inputs, then Synaptic and rest.
+    MATLAB's tight run is None for an input that is not an accuracy case.
     """
     m, a = D["matlab_results.json"], D["matlab_accuracy.json"]
     p = D["python_results.json"]
@@ -706,11 +742,11 @@ def items(D: dict, cj: dict) -> list[tuple[str, dict, dict, dict, dict]]:
         mt = None  # an input that is not an accuracy case has no tight run
         if k + 1 in by_id:
             mt = {b: by_id[k + 1][b]["tight"] for b in BOTH}
-        out.append(
-            (label_of(k, c), m["traces"][k], mt, o["traces"][k], t["traces"][k])
-        )
+        runs = (m["traces"][k], mt, o["traces"][k], t["traces"][k])
+        out.append((label_of(k, c), *runs, knots_of(c)))
     for name in ("synaptic", "rest"):
-        out.append((name, m[name], a[f"tight_{name}"], o[name], t[name]))
+        runs = (m[name], a[f"tight_{name}"], o[name], t[name])
+        out.append((name, *runs, REST_KNOTS))
     return out
 
 
@@ -722,14 +758,14 @@ def voltage_section(D: dict, cj: dict) -> str:
         return text
     p = D[names[1]]
     peaks, diffs = [], []
-    for label, mt, mtt, ow, tg in items(D, cj):
+    for label, mt, mtt, ow, tg, kn in items(D, cj):
         for k in BOTH:
             (sm, tsm), (am, tam) = peak(mt[k], "soma"), peak(mt[k], "axon")
             (sp, tsp), (ap, tap) = peak(ow[k], "soma"), peak(ow[k], "axon")
             peaks.append([label, k, *fmt(sm, sp, tsm, tsp, am, ap, tam, tap)])
 
-            def d(a: Any, b: Any) -> str:
-                return fmt(max_diff(a, b))[0] if a and b else "-"
+            def d(a: Any, b: Any, fn: Any = max_diff, kn: Any = kn) -> str:
+                return fmt(fn(a, b, kn))[0] if a and b else "-"
 
             tight = mtt[k] if mtt else None
             twin = ["-", "-"]
@@ -739,9 +775,10 @@ def voltage_section(D: dict, cj: dict) -> str:
                 [
                     label,
                     k,
+                    *fmt(max_diff(mt[k], ow[k])),
                     d(mt[k], ow[k]),
-                    d(mt[k], tight),
-                    d(ow[k], tg[k]),
+                    d(mt[k], tight, gap),
+                    d(ow[k], tg[k], gap),
                     d(tight, tg[k]),
                     *twin,
                 ]
@@ -757,9 +794,17 @@ def voltage_section(D: dict, cj: dict) -> str:
         "MATLAB's saved noise trace, and the rest run (no input, "
         f"{cj['rest_t_end']:g} ms).\n\n"
         + table(PEAKS, peaks)
-        + "Largest difference [mV] between two runs: over time, soma and "
-        "axon, on both runs' own time points, interpolated linearly. A "
-        f"tight run is the same code at a tolerance of {cj['tight_tol']:g} "
+        + "Largest difference [mV] between two runs, over time, soma and "
+        "axon. The two solvers save different time points, so one run has "
+        "to be read between its points: by a cubic spline through its "
+        "samples, on each stretch between the times at which the input "
+        "starts and stops. Two runs are compared on the time points of "
+        "both, and the larger difference is given; a run and its own tight "
+        "run on the run's time points only, so that column is the solver's "
+        "error at the points it saved. The column 'straight lines' is the "
+        "first comparison with straight lines between the samples in place "
+        "of the spline: what joining a run's saved points adds. A tight "
+        f"run is the same code at a tolerance of {cj['tight_tol']:g} "
         "(MATLAB: a scratch copy with only the tolerance edited). The last "
         "two columns are `two` only: msoaxon's 2-CPT cell with TwoCpt.m's "
         f"gKHT, {p['gkht']:.4g} nS, from {where}, and at its own tolerance "
@@ -914,23 +959,28 @@ def threshold_section(D: dict, cj: dict) -> str:
     )
 
 
-def err(run: dict) -> float:
-    """Largest difference between a run and its tight run, over time."""
+def err(run: dict, knots: Any = None) -> float:
+    """Largest difference between a run and its tight run, over time.
+
+    With knots: at the run's own time points, the tight run read by splines.
+    Without: on both runs' time points, with straight lines between them.
+    """
     keys = ("t", "soma", "axon")
-    return max_diff(
-        {k: run["default"][k] for k in keys}, {k: run["tight"][k] for k in keys}
-    )
+    own = {k: run["default"][k] for k in keys}
+    tight = {k: run["tight"][k] for k in keys}
+    return max_diff(own, tight) if knots is None else gap(own, tight, knots)
 
 
-def accuracy_rows(D: dict, cj: dict) -> list[tuple[str, str, dict, dict]]:
-    """Returns (input, model, MATLAB's runs, msoaxon's runs), paired by id."""
+def accuracy_rows(D: dict, cj: dict) -> list[tuple]:
+    """Returns (input, model, MATLAB's, msoaxon's runs, knots), by id."""
     m, p = D["matlab_accuracy.json"], D["python_accuracy.json"]
     pc = {c["case"]: c for c in p["cases"]}  # never by position
     out = []
     for cm in m["cases"]:
-        label = f"{cm['case']:.0f}: {cj['runs'][int(cm['case']) - 1]['stim']}"
-        label += f" {cj['runs'][int(cm['case']) - 1]['amp']}"
-        out += [(label, k, cm[k], pc[cm["case"]][k]) for k in BOTH]
+        c = cj["runs"][int(cm["case"]) - 1]
+        label = f"{cm['case']:.0f}: {c['stim']} {c['amp']}"
+        kn = knots_of(c)
+        out += [(label, k, cm[k], pc[cm["case"]][k], kn) for k in BOTH]
     return out
 
 
@@ -941,27 +991,36 @@ def accuracy_section(D: dict, cj: dict) -> str:
         return text
     m = D[names[0]]
     rows = []
-    for label, model, rm, rp in accuracy_rows(D, cj):
+    for label, model, rm, rp, kn in accuracy_rows(D, cj):
         for side, r in (("MATLAB", rm), ("msoaxon", rp)):
             secs = [
                 med(r[k]["seconds"], 1e3, " ms") for k in ("default", "tight")
             ]
-            rows.append([label, model, side, *fmt(err(r)), *secs])
+            points = len(r["default"]["t"])
+            errors = fmt(err(r, kn), err(r))
+            rows.append([label, model, side, *errors, points, *secs])
     head = [
         "input",
         "model",
         "side",
         "error [mV]",
+        "error with straight lines [mV]",
+        "time points saved",
         "time of the run",
         "time of the tight run",
     ]
     return (
-        "Error: the largest difference over time [mV] between the run and "
-        "the same code at a tolerance of "
-        f"{m['tight_tol']:g} (MATLAB: {m['tight_copy']}), on both runs' own "
-        "time points. Each side's own tolerance: msoAxon.m 1e-8, TwoCpt.m "
-        "1e-6 (absolute and relative); msoaxon's are its cells' defaults. "
-        "Times: median (range) of the repeats.\n\n" + table(head, rows)
+        "Error: the largest difference [mV], soma or axon, between the run "
+        "at the time points it saved and the same code at a tolerance of "
+        f"{m['tight_tol']:g} (MATLAB: {m['tight_copy']}), the tight run read "
+        "between its points by cubic splines as in the first section. "
+        "'With straight lines' is the same on both runs' time points with "
+        "straight lines between the samples: it adds what joining the saved "
+        "points of the run itself costs, which is larger where fewer points "
+        "are saved. Each side's own tolerance: msoAxon.m 1e-8, TwoCpt.m "
+        "1e-6 (absolute and relative); msoaxon's are its cells' defaults, "
+        "1e-8 for both. Times: median (range) of the repeats.\n\n"
+        + table(head, rows)
     )
 
 
@@ -1067,9 +1126,10 @@ def job_section(D: dict, cj: dict) -> str:
     ms = [D[n] for n in job_names(cj, ("matlab",))]
     ps = [D[n] for n in job_names(cj, ("python",))]
     n = cj["sweep_job"]
+    threads = f"{ms[0]['all']['threads']:.0f}"
     sec = {
         "MATLAB, one thread": [r["one"]["seconds"] for r in ms],
-        "MATLAB, all threads": [r["all"]["seconds"] for r in ms],
+        f"MATLAB, {threads} threads": [r["all"]["seconds"] for r in ms],
         "msoaxon, one core": [r["halving"]["one"]["seconds"] for r in ps],
         "msoaxon, all cores": [r["halving"]["all"]["seconds"] for r in ps],
     }
@@ -1092,13 +1152,16 @@ def job_section(D: dict, cj: dict) -> str:
     same = [
         differing(ms[0]["one"][k], ps[0]["halving"]["one"][k]) for k in BOTH
     ]
+    same.append(differing(ms[0]["one"]["two"], ps[0]["two_compat"]))
     return (
         f"The sweep of {n} delays (0 to {(n - 1) / 25:g} ms), both models, "
         f"by the bisection; {len(ms)} rounds, taking turns, each side on one "
         "core and on all in an order that changes with the round. MATLAB's "
         "files are serial and unchanged: its two rows are the same files "
-        "with MATLAB's own computational threads limited to one "
-        f"(`maxNumCompThreads(1)`) and left at {ms[0]['all']['threads']:.0f}. "
+        "with MATLAB's computational threads set to one "
+        f"(`maxNumCompThreads(1)`) and to {threads}, of the machine's "
+        f"{ms[0]['processors']:.0f} processors. MATLAB's own choice on this "
+        f"machine, as in every other part, is {ms[0]['default_threads']:.0f}. "
         f"msoaxon uses a pool of processes on {ps[0]['cores']:.0f} cores, "
         "whose start-up is inside its time. Median over the rounds (range). "
         "The last column is MATLAB's one-thread time of the same round over "
@@ -1107,7 +1170,8 @@ def job_section(D: dict, cj: dict) -> str:
         + "Every round of a side gave the same thresholds on one core and on "
         "all (a difference is a gap at the top). Delays at which MATLAB's "
         "and msoaxon's thresholds differ, and the largest difference [nS]: "
-        f"`multi` {same[0]}; `two` {same[1]}.\n\n"
+        f"`multi` {same[0]}; `two` {same[1]}; `two`, msoaxon with TwoCpt.m's "
+        f"gKHT and tolerance, {same[2]}.\n\n"
     )
 
 
@@ -1198,8 +1262,8 @@ def better_section(D: dict, cj: dict) -> str:
         f"'{low[0]}'.\n\n"
     )
     rows = []
-    for label, model, rm, rp in accuracy_rows(D, cj):
-        em, ep = err(rm), err(rp)
+    for label, model, rm, rp, kn in accuracy_rows(D, cj):
+        em, ep = err(rm, kn), err(rp, kn)
         if em <= ep:
             rows.append([label, model, *fmt(em, ep)])
     n = len(accuracy_rows(D, cj))
@@ -1212,6 +1276,109 @@ def better_section(D: dict, cj: dict) -> str:
         head = ["input", "model", "MATLAB's error [mV]", "msoaxon's [mV]"]
         return text + ":\n\n" + table(head, rows)
     return text + ".\n\n"
+
+
+def span(v: Any, scale: float = 1.0, unit: str = "") -> str:
+    """Returns "smallest–largest" of v, scaled, with a unit."""
+    v = arr(v) * scale
+    return f"{v.min():.3g}–{v.max():.3g}{unit}"
+
+
+def summary_section(D: dict, cj: dict) -> str:
+    """Returns the headline table: every row is in a section below."""
+    names = [*speed_names(cj), *job_names(cj), "startup.json"]
+    names += ["matlab_accuracy.json", "python_accuracy.json"]
+    if text := shown(D, names):
+        return text
+    rows = []
+    for model, what in (
+        ("multi", "45 compartments"),
+        ("two", "two compartments"),
+    ):
+        rr = [x for x in run_ratios(D, cj) if x[1] == model]
+        ratios = [np.median(x[4]) for x in rr]
+        every = [v for x in rr for v in x[4]]
+        rows.append(
+            [
+                f"One run, {what}: range over the {len(rr)} inputs",
+                span([np.median(x[2]) for x in rr], 1e3, " ms"),
+                span([np.median(x[3]) for x in rr], 1e3, " ms"),
+                f"{np.median(ratios):.3g}× ({span(every)})",
+            ]
+        )
+    rows += [
+        [name.capitalize(), med(a, 1, " s"), med(b, 1, " s"), med(r, 1, "×")]
+        for name, a, b, r in sweep_ratios(D, cj)
+    ]
+    ms = [D[n] for n in job_names(cj, ("matlab",))]
+    ps = [D[n] for n in job_names(cj, ("python",))]
+    n, threads = cj["sweep_job"], f"{ms[0]['all']['threads']:.0f}"
+    for w, mine, yours in (
+        ("one", "one thread", "one core"),
+        ("all", f"{threads} threads", "all cores"),
+    ):
+        a = [r[w]["seconds"] for r in ms]
+        b = [r["halving"][w]["seconds"] for r in ps]
+        ratio = [x / y for x, y in zip(a, b, strict=True)]
+        what = f"Sweep of {n} delays, both models, bisection: MATLAB on "
+        what += f"{mine}, msoaxon on {yours}"
+        rows.append(
+            [what, med(a, 1, " s"), med(b, 1, " s"), med(ratio, 1, "×")]
+        )
+    st = D["startup.json"]["rounds"]
+    a = [r["matlab_first_run"]["seconds"] for r in st]
+    b = [r["python_first_run"]["seconds"] for r in st]
+    ratio = [x / y for x, y in zip(a, b, strict=True)]
+    rows.append(
+        [
+            "A new process: start, one 45-compartment run, stop",
+            med(a, 1, " s"),
+            med(b, 1, " s"),
+            med(ratio, 1, "×"),
+        ]
+    )
+    a = [r["matlab_first_run"]["peak_rss_mb"] for r in st]
+    b = [r["python_first_run"]["peak_rss_mb"] for r in st]
+    ratio = [x / y for x, y in zip(a, b, strict=True)]
+    rows.append(
+        [
+            "Peak memory of that process",
+            med(a, 1, " MB"),
+            med(b, 1, " MB"),
+            med(ratio, 1, "×"),
+        ]
+    )
+    for model, what in (
+        ("multi", "45 compartments"),
+        ("two", "two compartments"),
+    ):
+        rr = [x for x in accuracy_rows(D, cj) if x[1] == model]
+        em = [err(x[2], x[4]) for x in rr]
+        ep = [err(x[3], x[4]) for x in rr]
+        ratio = "-"  # an error of 0 has no ratio
+        if min(ep) > 0:
+            each = [x / y for x, y in zip(em, ep, strict=True)]
+            ratio = f"{np.median(each):.3g}× ({span(each)})"
+        rows.append(
+            [
+                f"Solver's error at its own tolerance, {what}: range over "
+                f"the {len(rr)} inputs",
+                span(em, 1, " mV"),
+                span(ep, 1, " mV"),
+                ratio,
+            ]
+        )
+    return (
+        "Every row is from a section below, which says how it was measured. "
+        "A time is the median over the rounds with their range in brackets, "
+        "or, where it says so, the range over the inputs of each input's "
+        "median. The ratio is MATLAB's value over msoaxon's: of each round, "
+        "median and range; for the single runs the median over the inputs "
+        "with the range over every input and round; for the error the "
+        "median and range over the inputs (below 1: MATLAB's error is the "
+        "smaller).\n\n"
+        + table(["", "MATLAB", "msoaxon", "MATLAB over msoaxon"], rows)
+    )
 
 
 def header(D: dict, run: str = "") -> str:
@@ -1239,6 +1406,7 @@ def header(D: dict, run: str = "") -> str:
 
 
 SECTIONS = (
+    ("Summary", summary_section),
     ("Voltage, peaks and differences", voltage_section),
     ("Resting potential and drift", rest_section),
     ("Thresholds, window, rheobase", threshold_section),

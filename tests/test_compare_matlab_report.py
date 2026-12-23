@@ -109,6 +109,8 @@ def job(side: str, rnd: int) -> dict:
         return meta("job", rnd) | {
             "points": JOB,
             "order": order,
+            "default_threads": 1,
+            "processors": 4,
             "one": way(240.0) | {"threads": 1},
             "all": way(200.0) | {"threads": 4},
         }
@@ -117,6 +119,7 @@ def job(side: str, rnd: int) -> dict:
         "order": order,
         "halving": {"one": way(4.0), "all": way(1.5)},
         "search": {"one": way(7.0), "all": way(2.5)},
+        "two_compat": curve(JOB),
     }
 
 
@@ -835,9 +838,10 @@ def test_differences_are_between_the_named_runs(tmp_path):
     row = next(r for r in body.splitlines() if r.startswith("| 4: EPSG 60"))
     cells = [c.strip() for c in row.split("|")[1:-1]]
     assert cells[1] == "multi"
-    # MATLAB and msoaxon; MATLAB and its tight; msoaxon and its tight; tights
-    assert cells[2:6] == ["0", "2", "0", "2"]
-    assert cells[6:] == ["-", "-"]
+    # MATLAB and msoaxon (straight lines, then splines); MATLAB and its
+    # tight; msoaxon and its tight; both tight
+    assert cells[2:7] == ["0", "0", "2", "0", "2"]
+    assert cells[7:] == ["-", "-"]
 
 
 def test_rest_and_drift(tmp_path):
@@ -919,7 +923,7 @@ def test_the_larger_job(tmp_path):
     assert complete
     title = "A larger job, one core and all cores"
     assert "| MATLAB, one thread | 240 (240–300) s | 1 (1–1)× |" in text
-    assert "| MATLAB, all threads | 200 (200–200) s | 1.2 (1.2–1.5)× |" in text
+    assert "| MATLAB, 4 threads | 200 (200–200) s | 1.2 (1.2–1.5)× |" in text
     assert row_of(text, title, "| msoaxon, one core").endswith(
         "| 4 (4–4) s | 60 (60–75)× |"
     )
@@ -1062,3 +1066,98 @@ def test_workflow_runs_the_job_start_up_and_size_and_sets_no_mode():
     assert 'size.py" "$OUT/size.json" "$ORIG"' in w
     assert 'report.py" "$OUT" "$OUT/report.md" "$GITHUB_RUN_ID"' in w
     assert "pull_request" not in w.split("jobs:")[0].split("on:")[1]
+
+
+def smooth(t):
+    """A voltage with a corner at 5 ms, where an input starts."""
+    bump = 20 * np.exp(-(((t - 8) / 1.5) ** 2))
+    return -68 + bump + 3 * np.maximum(t - 5, 0)
+
+
+def test_a_run_is_read_between_its_points_by_splines():
+    def run(n):
+        t = np.linspace(0, 20, n)
+        return {"t": t.tolist(), "soma": smooth(t), "axon": smooth(t) + 1}
+
+    ref, other = run(201), run(173)
+    lines = report.gap(other, ref)
+    splines = report.gap(other, ref, (5.0, 10.0))
+    across = report.gap(other, ref, (50.0,))  # no knot at the corner
+    assert lines > 1e-2
+    assert splines < 1e-4
+    assert across > 10 * splines
+    # on the reference's own points nothing is read between points
+    assert report.gap(ref, ref, (5.0, 10.0)) < 1e-12
+    assert report.max_diff(other, ref, (5.0, 10.0)) >= splines
+    # a stretch with too few samples for a spline keeps the straight lines
+    few = report.at_times(ref, "soma", np.array([0.05]), (0.2, 10.0))
+    assert few[0] == pytest.approx(np.interp(0.05, ref["t"], ref["soma"]))
+
+
+def test_the_error_is_at_the_run_s_own_points(tmp_path):
+    content = files()
+    t = np.linspace(0, 20, 41)
+    fine = np.linspace(0, 20, 401)
+    for side in ("matlab", "python"):
+        run = content[f"{side}_accuracy.json"]["cases"][0]["multi"]
+        run["default"] |= {
+            "t": t.tolist(),
+            "soma": smooth(t).tolist(),
+            "axon": smooth(t).tolist(),
+        }
+        run["tight"] |= {
+            "t": fine.tolist(),
+            "soma": smooth(fine).tolist(),
+            "axon": smooth(fine).tolist(),
+        }
+    content["matlab_accuracy.json"]["cases"][0]["multi"]["default"]["soma"][
+        20
+    ] += 0.25
+    text, complete = page(tmp_path, content)
+    assert complete
+    title = "Accuracy for the time spent"
+    row = row_of(text, title, "| 1: EPSGpair 60 | multi | MATLAB")
+    cells = [c.strip() for c in row.split("|")[1:-1]]
+    assert float(cells[3]) == pytest.approx(0.25, abs=1e-3)  # the fault alone
+    assert float(cells[4]) > 0.4  # and what straight lines add to it
+    assert cells[5] == "41"
+    row = row_of(text, title, "| 1: EPSGpair 60 | multi | msoaxon")
+    cells = [c.strip() for c in row.split("|")[1:-1]]
+    assert float(cells[3]) < 1e-3
+    assert float(cells[4]) > 0.1
+    # the summary and the list of where MATLAB is better use the first
+    better = body_of(text, "Where MATLAB does as well or better")
+    assert "| 1: EPSGpair 60 | multi |" not in better
+    assert "0–0.25 mV" in row_of(
+        text, "Summary", "| Solver's error at its own tolerance, 45"
+    )
+
+
+def test_summary_has_every_headline(tmp_path):
+    text, complete = page(tmp_path, files(quick=2))
+    assert complete
+    body = body_of(text, "Summary")
+    assert text.index("## Summary") < text.index("## Voltage")
+    for row in (
+        "| One run, 45 compartments: range over the 8 inputs "
+        "| 5.5–110 ms | 5.5–5.5 ms | 20× (1–20) |",
+        "| Sweep of 25 delays, both models, bisection, all cores "
+        "| 60 (60–60) s | 0.9 (0.9–0.9) s | 66.67 (66.67–66.67)× |",
+        "| Sweep of 100 delays, both models, bisection: MATLAB on one "
+        "thread, msoaxon on one core | 240 (240–240) s | 4 (4–4) s "
+        "| 60 (60–60)× |",
+        "| Sweep of 100 delays, both models, bisection: MATLAB on 4 "
+        "threads, msoaxon on all cores | 200 (200–200) s | 1.5 (1.5–1.5) s "
+        "| 133.3 (133.3–133.3)× |",
+        "| A new process: start, one 45-compartment run, stop "
+        "| 11 (11–11) s | 0.35 (0.35–0.35) s | 31.43 (31.43–31.43)× |",
+        "| Peak memory of that process | 900 (900–900) MB | 70 (70–70) MB "
+        "| 12.86 (12.86–12.86)× |",
+    ):
+        assert row in body, row
+    content = files()
+    del content["startup.json"]
+    (tmp_path / "x").mkdir()
+    text, complete = page(tmp_path / "x", content)
+    assert not complete
+    assert body_of(text, "Summary").startswith("Not shown: startup.json")
