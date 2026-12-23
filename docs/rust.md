@@ -249,7 +249,9 @@ recovers (#245), so msoaxon applies that limit to each step instead.
 Memory, for a direct caller of `msoaxon_core` (#435): what the caller sets the
 size of raises `MemoryError` if it does not fit (arrays, sequences, a
 stimulus's table, a prefix's key, a trajectory, the model's copy for an
-integrator or a search). The solver's own matrices and vectors are not covered:
+integrator or a search, the work space of `f(t, x)`). An array argument is
+read after every argument of the call is converted, as it then is. The
+solver's own matrices and vectors are not covered:
 diffsol and faer build them with no way to fail, and their size is the number
 of compartments. A model with more compartments than memory holds can still end
 the process.

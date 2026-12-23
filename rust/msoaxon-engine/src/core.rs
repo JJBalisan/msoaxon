@@ -555,6 +555,14 @@ impl EventInputs {
                 )));
             }
         }
+        // an onset that is no time gives a rate that is no number, and a
+        // run's breakpoints, its start and its stop are read from them
+        if let Some(&t) = ev.t.iter().find(|t| !t.is_finite()) {
+            return Err(CoreError::new(format!(
+                "every event onset must be finite, got {}",
+                shown(t)
+            )));
+        }
         let mut k = room(count)?;
         for &i in &ev.k {
             k.push(compartment(i)?);
@@ -629,6 +637,23 @@ pub(crate) fn room<T>(n: usize) -> Result<Vec<T>, CoreError> {
 /// `no_memory`'s error where `collect` would end the process (#435).
 pub(crate) fn gathered<T>(n: usize, items: impl Iterator<Item = T>) -> Result<Vec<T>, CoreError> {
     integrate::gather(n, items).map_err(CoreError)
+}
+
+/// `n` zeros, or `no_memory`'s error where `vec![0.0; n]` would end the
+/// process.
+pub(crate) fn zeros(n: usize) -> Result<Vec<f64>, CoreError> {
+    let mut v = room(n)?;
+    v.resize(n, 0.0);
+    Ok(v)
+}
+
+/// `x` as Python writes a float that is not finite, for an error's text.
+pub(crate) fn shown(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_string()
+    } else {
+        x.to_string()
+    }
 }
 
 /// `v.to_vec()`, or `no_memory`'s error where it would end the process.
@@ -768,11 +793,17 @@ impl Stim {
         Ok(())
     }
 
+    /// Whether [`add_to`](Self::add_to) needs its `density`.
+    fn sums_events(&self) -> bool {
+        matches!(self, Stim::Events(_))
+    }
+
     /// Adds the input current density to `total`.
     ///
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
-    /// the soma.
-    fn add_to(&self, t: f64, v: &[f64], sa: &[f64], total: &mut [f64]) {
+    /// the soma. `density` is the caller's work space for an "Events"
+    /// stimulus: a zero per compartment (empty for any other stimulus).
+    fn add_to(&self, t: f64, v: &[f64], sa: &[f64], total: &mut [f64], density: &mut [f64]) {
         let (k, iext) = match *self {
             Stim::None => (0, 0.0),
             Stim::Ramp {
@@ -903,13 +934,13 @@ impl Stim {
                 // zero per compartment, each event added in list order, then
                 // the sums added to every compartment (an exact 0.0 where no
                 // event enters, which also turns an event's -0.0 into +0.0)
-                let mut density = vec![0.0f64; total.len()];
+                assert_eq!(density.len(), total.len());
                 for e in 0..onset.len() {
                     let ke = k[e];
                     let i = scale_g[e] * (e_rev[e] - v[ke]) * w[e].unitary(t - onset[e]);
                     density[ke] += -i / sa[ke];
                 }
-                for (sum, d) in total.iter_mut().zip(&density) {
+                for (sum, d) in total.iter_mut().zip(&*density) {
                     *sum += d;
                 }
                 return;
@@ -1440,11 +1471,29 @@ impl MultiRhs {
     /// Writes dx/dt for state `x` at time `t` into `out` (both
     /// [`nstates`](Self::nstates) long).
     pub fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        self.eval_v(t, x, &mut out[..self.n]);
+        self.gate_rates(x, out);
+    }
+
+    /// [`eval`](Self::eval) for a caller that is not the solver (the
+    /// binding's `f(t, x)`), with the same numbers: its work space, whose
+    /// size is the model's, is asked for with a check, so a model too large
+    /// for it is `no_memory`'s error, not the end of the process (#435).
+    pub fn try_eval(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<(), CoreError> {
+        let n = self.n;
+        let (mut total, mut axial) = (zeros(n)?, zeros(n)?);
+        let mut density = zeros(if self.stim.sums_events() { n } else { 0 })?;
+        let work = (&mut total[..], &mut axial[..], &mut density[..]);
+        self.eval_v_in(t, x, &mut out[..n], work);
+        self.gate_rates(x, out);
+        Ok(())
+    }
+
+    /// The gates' rates, every entry of [`eval`](Self::eval) after dV/dt.
+    fn gate_rates(&self, x: &[f64], out: &mut [f64]) {
         let n = self.n;
         let c = &self.gating;
-        let (dv, rest) = out.split_at_mut(n);
-        self.eval_v(t, x, dv);
-
+        let (_, rest) = out.split_at_mut(n);
         let (v, rest_x) = x.split_at(n);
         let (m, rest_x) = rest_x.split_at(n);
         let (h, rest_x) = rest_x.split_at(n);
@@ -1482,6 +1531,23 @@ impl MultiRhs {
     /// without the gates' cost.
     pub fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
         let n = self.n;
+        let (mut total, mut axial) = (vec![0.0f64; n], vec![0.0f64; n]);
+        let mut density = vec![0.0f64; if self.stim.sums_events() { n } else { 0 }];
+        let work = (&mut total[..], &mut axial[..], &mut density[..]);
+        self.eval_v_in(t, x, dv, work);
+    }
+
+    /// [`eval_v`](Self::eval_v) in the caller's work space `(total, axial,
+    /// density)`: a zero per compartment each (`density` only for an
+    /// "Events" stimulus, else empty).
+    fn eval_v_in(
+        &self,
+        t: f64,
+        x: &[f64],
+        dv: &mut [f64],
+        (total, axial, density): (&mut [f64], &mut [f64], &mut [f64]),
+    ) {
+        let n = self.n;
         let c = &self.gating;
         let (v, rest) = x.split_at(n);
         let (m, rest) = rest.split_at(n);
@@ -1492,7 +1558,6 @@ impl MultiRhs {
         let (a, tail) = rest.split_at(n);
         let (u, b) = self.split_tail(tail);
 
-        let mut total = vec![0.0f64; n];
         for i in 0..n {
             let vi = v[i];
             let ina = self.g_na[i]
@@ -1515,11 +1580,10 @@ impl MultiRhs {
                 total[i] += g_m[i] * u[i] * (v[i] - c.v_k);
             }
         }
-        self.stim.add_to(t, v, &self.sa, &mut total);
+        self.stim.add_to(t, v, &self.sa, total, density);
 
         // the axial current: np.subtract.at, then np.add.at, both in edge order
         // (for the chain this is msoAxon.m's I[:-1] -= flow; I[1:] += flow)
-        let mut axial = vec![0.0f64; n];
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
             axial[pa] -= self.g_ax[e] * (v[pa] - v[ch]);
         }
@@ -2634,6 +2698,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn try_eval_is_eval_bit_for_bit() {
+        // #435: the binding's f(t, x) asks for its work space with a check;
+        // the numbers are eval's, also where two events share a compartment
+        let events = [("Events", events_model(3.0), 5.3)];
+        let models = stim_models().into_iter().chain(m_models()).chain(events);
+        for (name, rhs, t) in models {
+            for (state, x) in jac_states_for(&rhs) {
+                let mut want = vec![0.0; rhs.nstates()];
+                let mut got = vec![f64::NAN; rhs.nstates()];
+                rhs.eval(t, &x, &mut want);
+                rhs.try_eval(t, &x, &mut got).unwrap();
+                let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&got), bits(&want), "{name}, {state}");
+            }
+        }
+    }
+
+    #[test]
     fn the_jacobian_is_the_tree_pattern_and_central_differences_of_eval() {
         // every V column perturbed by a central difference: rows off the
         // pattern must not move at all (bit for bit), rows on it must agree
@@ -3076,6 +3158,16 @@ pub(crate) mod tests {
         assert!(msg.contains("events k=45 is not in 0..45"), "{msg}");
         let msg = build(&|s| s.events.as_mut().unwrap().g.push(1.0)).unwrap();
         assert!(msg.contains("events g has 4 entries, expected 3"), "{msg}");
+        // #435: an onset that is no time was taken, and the rates were NaN
+        for (bad, text) in [
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            let msg = build(&|s| s.events.as_mut().unwrap().t[1] = bad).unwrap();
+            let want = format!("every event onset must be finite, got {text}");
+            assert_eq!(msg, want);
+        }
         let msg = build(&|s| s.events.as_mut().unwrap().k.push(0)).unwrap();
         assert!(msg.contains("events k has 4 entries, expected 3"), "{msg}");
     }

@@ -66,6 +66,13 @@ pub trait Model: Clone + Send + 'static {
     fn nv(&self) -> usize;
     /// Writes dx/dt at (t, x) into `out`.
     fn eval(&self, t: f64, x: &[f64], out: &mut [f64]);
+    /// `eval` for a caller that is not the solver, or `no_memory`'s error
+    /// where its work space does not fit (#435). `eval` itself, for a model
+    /// that needs none.
+    fn try_eval(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<(), CoreError> {
+        self.eval(t, x, out);
+        Ok(())
+    }
     /// Writes the leading [`nv`](Self::nv) entries of `eval`, the
     /// voltages' rates, into `dv`.
     fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]);
@@ -99,6 +106,9 @@ impl Model for MultiRhs {
     }
     fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
         MultiRhs::eval(self, t, x, out);
+    }
+    fn try_eval(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<(), CoreError> {
+        MultiRhs::try_eval(self, t, x, out)
     }
     fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
         MultiRhs::eval_v(self, t, x, dv);
@@ -431,11 +441,15 @@ impl<R: Model> Eqn<R> {
     /// the step is linear, the settled one's at t1.
     fn short_step(&self, out: &mut Run, t1: f64) -> Result<(), CoreError> {
         let t0 = out.t[out.t.len() - 1];
-        let y0 = out.y[out.y.len() - self.nstates..].to_vec();
-        let mut dy = vec![0.0; self.nstates];
+        // this run's own vectors, each asked for with a check (#435)
+        let n = self.nstates;
+        let held = |v: Result<Vec<f64>, String>| v.map_err(CoreError);
+        let y0 = held(gather(n, out.y[out.y.len() - n..].iter().copied()))?;
+        let mut dy = held(room(n))?;
+        dy.resize(n, 0.0);
         self.rhs.eval(t1, &y0, &mut dy);
         let at = |dt: f64| y0.iter().zip(&dy).map(move |(y, d)| y + dt * d);
-        let (mut t, mut y) = (t1, at(t1 - t0).collect::<Vec<_>>());
+        let (mut t, mut y) = (t1, held(gather(n, at(t1 - t0)))?);
         if self.starts_on_spike(&y0, &y) {
             out.stopped = true;
             return Ok(());
@@ -448,7 +462,7 @@ impl<R: Model> Eqn<R> {
             let dt = (t1 - t0) * (g0[0] / (g0[0] - g1[0]));
             // the output times stay strictly increasing
             t = (t0 + dt).clamp(t0.next_up(), t1);
-            y = at(dt).collect();
+            y = held(gather(n, at(dt)))?;
         }
         out.stopped = rises(0) || rises(1);
         append(&mut out.t, &[t])?;
@@ -1091,8 +1105,8 @@ impl<R: Model> Integrator<R> {
             .reduce(f64::min);
 
         let mut out = Run {
-            t: vec![t0],
-            y: y0.to_vec(),
+            t: gather(1, [t0].into_iter()).map_err(CoreError)?,
+            y: gather(n, y0.iter().copied()).map_err(CoreError)?,
             stopped: false,
         };
         // a fresh state at (t0, y0): every segment starts anew
@@ -1183,7 +1197,7 @@ impl<R: Model> Integrator<R> {
             let tt = solver.state().t;
             let start = &out.y[out.y.len() - n..];
             if events.spike.is_some_and(|s| s.margin(start) == 0.0) {
-                let mut end = Vec::with_capacity(n);
+                let mut end = room(n).map_err(CoreError)?;
                 row.for_each_batch_host([solver.state().y], |_, [y], _| end.extend_from_slice(y));
                 if problem.eqn.starts_on_spike(start, &end) {
                     out.stopped = true;
@@ -1499,7 +1513,8 @@ impl<R: Model> Integrator<R> {
     ) -> Result<(bool, f64), RunError> {
         let whole = |e: CoreError| (0.0, t_end, e);
         self.problem.eqn.rhs.set_events(table).map_err(whole)?;
-        // the onsets are checked finite, so min and max need no NaN rule
+        // `set_events` refused an onset that is not finite, so min and max
+        // need no NaN rule
         let start = table.t.iter().copied().fold(f64::INFINITY, f64::min);
         let stop = table.t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let short = |e: String| whole(CoreError(e));
@@ -1579,6 +1594,19 @@ impl<R: Model> Integrator<R> {
         self.or_undo((0.0, t_end), |it| {
             let short = |e: String| (0.0, t_end, CoreError(e));
             let mut out = room(trials.len()).map_err(short)?;
+            // every trial's onsets, before the first run: from an onset that
+            // is no time, start and stop below are inf or NaN, and the run
+            // was a resting one that said "no spike"
+            if let Some(t) = trials
+                .iter()
+                .flat_map(|&(_, t1, t2)| [t1, t2])
+                .find(|t| !t.is_finite())
+            {
+                return Err(short(format!(
+                    "every onset of a pair must be finite, got {}",
+                    crate::core::shown(t)
+                )));
+            }
             for &(amp, t1, t2) in trials {
                 // Python's min and max: t1 unless t2 is strictly beyond it
                 let first = if t2 < t1 { t2 } else { t1 };
@@ -2015,6 +2043,38 @@ mod tests {
             LEFT.set(u32::MAX);
             assert!(call(&mut it, true), "{name}: no error");
             assert!(next(&mut it) == want, "{name}: failed");
+        }
+    }
+
+    #[test]
+    fn a_trial_with_an_onset_that_is_no_time_is_refused() {
+        // #435: (False, t_end) came back, a resting run's answer
+        let (y0, t_end, tols) = (state(), 8.0, (1e-6, 1e-6, 1.0));
+        let spike = Spike {
+            axon_col: 10,
+            factor: 1.0,
+        };
+        let stops = (spike, true);
+        let prefix = |_| -> Result<Vec<f64>, RunError> { panic!("no run is made") };
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut it = Integrator::new(pair_model(1.0)).unwrap();
+            for trial in [(7.0, bad, 6.0), (7.0, 6.0, bad)] {
+                // the bad trial is the second: the first is not run either
+                let trials = [(7.0, 6.0, 6.5), trial];
+                let got = it.pair_trials(&y0, t_end, tols, stops, (0.2, 0.2), &trials, prefix);
+                let (a, b, e) = got.unwrap_err();
+                assert_eq!((a, b), (0.0, t_end));
+                assert!(
+                    e.0.starts_with("every onset of a pair must be finite"),
+                    "{e}"
+                );
+            }
+            let mut it = Integrator::new(events_model(3.0)).unwrap();
+            let mut table = events_table();
+            table.t[2] = bad;
+            let got = it.event_trials([table], &y0, t_end, tols, stops, prefix);
+            let (_, _, e) = got.unwrap_err();
+            assert!(e.0.starts_with("every event onset must be finite"), "{e}");
         }
     }
 

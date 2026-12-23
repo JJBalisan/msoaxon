@@ -13,8 +13,9 @@
 //! filled, and raises `MemoryError` if it does not fit: every array and
 //! sequence argument and their copies (`to_vec`, `Seq`), a table of a
 //! stimulus, the edges of a morphology, the key of a quiet prefix, a
-//! trajectory, the answers, and the copy of the model that `integrator()`
-//! and every search take. A sequence is read up to its own `len()` and no
+//! trajectory, the answers, the copy of the model that `integrator()` and
+//! every search take, and the work space of `f(t, x)`, which no solver
+//! stands behind. A sequence is read up to its own `len()` and no
 //! further; of a dict only the names the model knows are copied
 //! (`numbers`); a stimulus's name is at most `NAME_BYTES` long.
 //!
@@ -24,18 +25,22 @@
 //! (its compartments, not its tables or events). A model with more
 //! compartments than memory holds can still end the process. Nor are the
 //! few small objects of fixed size that every call makes for Python (an
-//! array's header, a float for an error's text, a callback's arguments):
-//! pyo3 and numpy's crate panic if Python has no memory for one. The lists
-//! this module returns are not among them: each entry is made with a check.
+//! array's header, a float for an error's text, a callback's arguments,
+//! what pyo3 itself makes while it reads the arguments or raises): pyo3
+//! and numpy's crate panic if Python has no memory for one. The lists this
+//! module returns are not among them: each entry is made with a check.
 //!
 //! Python's code runs inside a call in four places, and nothing of Rust's
 //! is borrowed from a Python object in any of them. (1) While arguments are
-//! read (`__len__`, `__iter__`, `__float__`, `__index__`, `numpy.array` for
-//! an array that must be copied): only Python's own iterator is held. An
-//! array argument is checked where it is read (`Whole`) and its numbers are
-//! read later, in the function's body, by the shape it then has; code that
-//! runs for a later argument and changes the array in between is the
-//! caller's own, and gets the array as it left it. (2) The callbacks of the
+//! read (`__len__`, `__iter__`, `__float__`, `__index__`): only Python's own
+//! iterator is held. An array argument is a plain reference then (`Arr`);
+//! its numbers are read in the function's body, after every argument is
+//! converted, by `Arr::read`: that checks the array's type, dimensions and
+//! layout, borrows it, lets Rust's code read it, and gives the borrow back,
+//! with no Python from the checks to the end (`numpy.array`, for an array
+//! that must be copied, runs before them). Code that runs for a later
+//! argument and changes the array gets it read as it left it, or TypeError
+//! if it is no longer such an array. (2) The callbacks of the
 //! search hooks (`smallest_firing`, `crossing`, `smallest_crossing`,
 //! `lowest_crossing`): only floats and the search's own vectors are held,
 //! no lock and no array. (3) A signal's handler during a run
@@ -49,7 +54,10 @@ pub use msoaxon_engine::{
     two_gate_h,
 };
 
-use numpy::{ndarray::Dimension, Element, Ix1, Ix2, PyArray1, PyArray2, PyArrayMethods};
+use numpy::ndarray::{ArrayView, Dimension};
+use numpy::{
+    Element, Ix1, Ix2, PyArray, PyArray1, PyArray2, PyArrayMethods, PyUntypedArrayMethods,
+};
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{
     PyIndexError, PyMemoryError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
@@ -61,6 +69,7 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering::Greater;
 use std::collections::{HashMap, TryReserveError};
 use std::ffi::c_ulong;
+use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
@@ -103,39 +112,78 @@ fn check_tols(py: Python<'_>, (rtol, atol, max_step): (f64, f64, f64)) -> PyResu
     Ok(())
 }
 
-/// An array argument whose elements lie where ndarray's views and slices look:
-/// aligned, and whole elements apart. numpy's crate checks neither, and reads
-/// one field of a packed record array at the wrong places, so any other array
-/// is copied first. Every array argument here is one of these.
-struct Whole<'py, T: Element, D: Dimension>(numpy::PyReadonlyArray<'py, T, D>);
-type PyReadonlyArray1<'py, T> = Whole<'py, T, Ix1>;
-type PyReadonlyArray2<'py, T> = Whole<'py, T, Ix2>;
+/// An array argument: the object, kept as a plain reference while the
+/// other arguments are converted, and its numbers, read by [`read`](Self::read)
+/// only after that. Every array argument here is one of these.
+///
+/// No typed borrow of numpy's crate lives while Python can run (#435): such
+/// a borrow takes the array's type, dimensions and layout as fixed, and
+/// Python code (a later argument's `__float__`, say) can change all three
+/// of the same object. So the extraction only checks that the object is
+/// such an array now, for the TypeError with the argument's name, and
+/// `read` checks everything again where it borrows.
+struct Arr<'py, T, D>(Bound<'py, PyAny>, PhantomData<(T, D)>);
+type Arr1<'py, T> = Arr<'py, T, Ix1>;
+type Arr2<'py, T> = Arr<'py, T, Ix2>;
 
-impl<'a, 'py, T: Element + 'a, D: Dimension + 'a> FromPyObject<'a, 'py> for Whole<'py, T, D> {
+impl<'a, 'py, T: Element + 'a, D: Dimension + 'a> FromPyObject<'a, 'py> for Arr<'py, T, D> {
     type Error = PyErr;
 
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        let a: numpy::PyReadonlyArray<'py, T, D> = ob.extract()?;
-        let size = std::mem::size_of::<T>() as isize;
-        let strides = numpy::PyUntypedArrayMethods::strides(&*a);
-        if a.data().is_aligned() && strides.iter().all(|s| s % size == 0) {
-            return Ok(Self(a));
-        }
-        // np.array, not the array's own copy(): a subclass may return any
-        // layout there. This is a plain new array, aligned and contiguous.
-        let numpy = ob.py().import("numpy")?;
-        let order = [("order", "C")].into_py_dict(ob.py())?;
-        numpy
-            .call_method("array", (ob,), Some(&order))?
-            .extract()
-            .map(Self)
+        ob.cast::<PyArray<T, D>>()?;
+        Ok(Self(ob.to_owned(), PhantomData))
     }
 }
 
-impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
-    type Target = numpy::PyReadonlyArray<'py, T, D>;
-    fn deref(&self) -> &Self::Target {
-        &self.0
+impl<'py, T: Element, D: Dimension> Arr<'py, T, D> {
+    fn py(&self) -> Python<'py> {
+        self.0.py()
+    }
+
+    /// `f` of the array's numbers, as the array is now. Call it after every
+    /// argument of the call is converted, and run no Python in `f` (no call
+    /// into Python, no object made or dropped, the GIL kept).
+    ///
+    /// The elements must lie where ndarray's views and slices look: aligned,
+    /// and whole elements apart. numpy's crate checks neither, and reads one
+    /// field of a packed record array at the wrong places, so any other
+    /// array is copied first (`numpy.array`, which is Python's code: it runs
+    /// before the borrow is taken). Then, with no Python in between: the
+    /// type and dimensions are checked, the layout is checked, the array is
+    /// borrowed, `f` reads it, and the borrow is given back.
+    fn read<R>(&self, f: impl FnOnce(ArrayView<'_, T, D>) -> R) -> PyResult<R> {
+        fn whole<T: Element, D: Dimension>(a: &Bound<'_, PyArray<T, D>>) -> bool {
+            let size = std::mem::size_of::<T>() as isize;
+            a.data().is_aligned() && a.strides().iter().all(|s| s % size == 0)
+        }
+        // the extraction's check again: the object may be another array now
+        fn typed<'a, 'py, T: Element, D: Dimension>(
+            ob: &'a Bound<'py, PyAny>,
+        ) -> PyResult<&'a Bound<'py, PyArray<T, D>>> {
+            ob.cast().map_err(|_| {
+                PyTypeError::new_err(
+                    "an array argument changed its type or its dimensions \
+                     while the other arguments were read",
+                )
+            })
+        }
+        let py = self.py();
+        let mut ob = self.0.clone();
+        if !whole(typed::<T, D>(&ob)?) {
+            // np.array, not the array's own copy(): a subclass may return any
+            // layout there. This is a plain new array, aligned and contiguous.
+            let order = [("order", "C")].into_py_dict(py)?;
+            ob = py
+                .import("numpy")?
+                .call_method("array", (&ob,), Some(&order))?;
+        }
+        let a = typed::<T, D>(&ob)?.try_readonly()?;
+        if !whole(&a) {
+            return Err(PyValueError::new_err(
+                "an array argument changed while it was read",
+            ));
+        }
+        Ok(f(a.as_array()))
     }
 }
 
@@ -171,13 +219,14 @@ impl<'a, 'py, T: FromPyObjectOwned<'py>> FromPyObject<'a, 'py> for Seq<T> {
         let mut v: Vec<T> = Vec::new();
         v.try_reserve_exact(n).map_err(|_| no_room::<T>(n))?;
         for item in ob.try_iter()? {
-            let x = item?.extract::<T>().map_err(Into::into)?;
+            let item = item?;
+            // counted before it is converted: an entry too many is not read
             if v.len() == n {
                 return Err(PyValueError::new_err(format!(
                     "a sequence of {n} entries gave more than {n}"
                 )));
             }
-            v.push(x);
+            v.push(item.extract::<T>().map_err(Into::into)?);
         }
         Ok(Seq(v))
     }
@@ -208,19 +257,32 @@ const NAME_BYTES: usize = 64;
 ///
 /// Only known names are copied, each once, so the map is no larger than the
 /// lists in `known`, whatever the dict holds: pyo3's `HashMap<String, f64>`
-/// copied every key (#435). And no dict iterator of pyo3's is held while a
-/// value's `__float__` runs: that one panics if the dict changes under it.
-/// The names are read first, through Python's own iterator (a dict that
-/// changes then is its RuntimeError), and the values looked up after.
+/// copied every key (#435).
+///
+/// Three passes, all over the dictionary itself (`PyDict_Next`,
+/// `PyDict_GetItem`), never through a subclass's own `__iter__`, `keys` or
+/// `__getitem__`, which may show other names than the ones the values are
+/// read by. (1) Every name is checked; no Python runs, so the dict cannot
+/// change under the pass. (2) The known names' values are taken, as
+/// references. (3) Each is converted; its `__float__` is Python's code and
+/// may change the dict, which nothing here reads again.
 fn numbers(
     dict: &Bound<'_, PyDict>,
     what: &str,
     known: &[&[&'static str]],
 ) -> PyResult<HashMap<String, f64>> {
+    let py = dict.py();
     let is_known = |name: &str| known.iter().any(|names| names.contains(&name));
-    for name in dict.as_any().try_iter()? {
-        let name = name?;
-        let name = name.cast::<PyString>()?.to_str()?;
+    let (mut at, mut key) = (0, std::ptr::null_mut());
+    // SAFETY: the GIL is held and `dict` is a dict; `key` is the dict's own
+    // reference, valid until the dict changes, and nothing in this loop
+    // runs Python: a str's type is checked and its UTF-8 read.
+    while unsafe { pyo3::ffi::PyDict_Next(dict.as_ptr(), &mut at, &mut key, std::ptr::null_mut()) }
+        != 0
+    {
+        let name = unsafe { Borrowed::from_ptr(py, key) };
+        let name = name.cast::<PyString>()?;
+        let name = name.to_str()?;
         if !is_known(name) {
             // the text of `from_map`, for a name short enough to quote
             return Err(PyValueError::new_err(if name.len() <= NAME_BYTES {
@@ -231,13 +293,20 @@ fn numbers(
         }
     }
     let count = known.iter().map(|names| names.len()).sum();
-    let mut map = HashMap::new();
-    map.try_reserve(count)
+    let mut values: Vec<(&'static str, Bound<'_, PyAny>)> = Vec::new();
+    values
+        .try_reserve_exact(count)
         .map_err(|_| no_room::<(String, f64)>(count))?;
     for &name in known.iter().flat_map(|names| names.iter()) {
         if let Some(value) = dict.get_item(name)? {
-            map.insert(name.to_string(), value.extract()?);
+            values.push((name, value));
         }
+    }
+    let mut map = HashMap::new();
+    map.try_reserve(count)
+        .map_err(|_| no_room::<(String, f64)>(count))?;
+    for (name, value) in values {
+        map.insert(name.to_string(), value.extract()?);
     }
     Ok(map)
 }
@@ -308,16 +377,17 @@ fn list<'py>(
 
 /// A copy of a 1-d array, or MemoryError where `to_vec` would end the
 /// process (#435).
-fn to_vec<T: Element + Copy>(a: &PyReadonlyArray1<'_, T>) -> PyResult<Vec<T>> {
-    let a = a.as_array();
-    let mut v = Vec::new();
-    v.try_reserve_exact(a.len())
-        .map_err(|_| no_memory(a.len()))?;
-    match a.as_slice() {
-        Some(s) => v.extend_from_slice(s),
-        None => v.extend(a.iter().copied()),
-    }
-    Ok(v)
+fn to_vec<T: Element + Copy>(a: &Arr1<'_, T>) -> PyResult<Vec<T>> {
+    a.read(|a| {
+        let mut v = Vec::new();
+        v.try_reserve_exact(a.len())
+            .map_err(|_| no_memory(a.len()))?;
+        match a.as_slice() {
+            Some(s) => v.extend_from_slice(s),
+            None => v.extend(a.iter().copied()),
+        }
+        Ok(v)
+    })?
 }
 
 /// A copy of `x` with no spare capacity, or the error where `to_vec` would
@@ -483,33 +553,36 @@ fn call<'py, R: integrate::Model>(
     rhs: &R,
     py: Python<'py>,
     t: f64,
-    x: PyReadonlyArray1<'py, f64>,
+    x: Arr1<'py, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    let len = x.len()?;
-    if len != rhs.nstates() {
-        return Err(PyValueError::new_err(format!(
-            "x has {len} entries, expected {}",
-            rhs.nstates()
-        )));
-    }
-    let mut out: Vec<f64> = integrate::room(len).map_err(spikes_err)?;
-    out.resize(len, 0.0);
-    match x.as_slice() {
-        Ok(xs) => rhs.eval(t, xs, &mut out),
-        Err(_) => rhs.eval(t, &to_vec(&x)?, &mut out),
-    }
-    Ok(PyArray1::from_vec(py, out))
+    let n = rhs.nstates();
+    // all of it while x is borrowed: Rust's code only, and the room for the
+    // answer, a copy and the model's work space each asked for with a check
+    let out = x.read(|x| -> Result<Vec<f64>, String> {
+        if x.len() != n {
+            return Err(format!("x has {} entries, expected {n}", x.len()));
+        }
+        let mut out: Vec<f64> = integrate::room(n)?;
+        out.resize(n, 0.0);
+        match x.as_slice() {
+            Some(xs) => rhs.try_eval(t, xs, &mut out),
+            None => rhs.try_eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
+        }
+        .map_err(|e| e.0)?;
+        Ok(out)
+    })?;
+    Ok(PyArray1::from_vec(py, out.map_err(spikes_err)?))
 }
 
 /// The "Events" table from its `ev_*` arrays: all seven or none.
 fn event_table(
-    ev_t: Option<PyReadonlyArray1<'_, f64>>,
-    ev_k: Option<PyReadonlyArray1<'_, i64>>,
-    ev_g: Option<PyReadonlyArray1<'_, f64>>,
-    ev_rise: Option<PyReadonlyArray1<'_, f64>>,
-    ev_decay: Option<PyReadonlyArray1<'_, f64>>,
-    ev_inv_peak: Option<PyReadonlyArray1<'_, f64>>,
-    ev_e_rev: Option<PyReadonlyArray1<'_, f64>>,
+    ev_t: Option<Arr1<'_, f64>>,
+    ev_k: Option<Arr1<'_, i64>>,
+    ev_g: Option<Arr1<'_, f64>>,
+    ev_rise: Option<Arr1<'_, f64>>,
+    ev_decay: Option<Arr1<'_, f64>>,
+    ev_inv_peak: Option<Arr1<'_, f64>>,
+    ev_e_rev: Option<Arr1<'_, f64>>,
 ) -> PyResult<Option<core::EventTable>> {
     // a table with a missing column is a bug
     match (ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev) {
@@ -583,22 +656,22 @@ impl MultiRhs {
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        g_na: PyReadonlyArray1<'_, f64>,
-        g_kht: PyReadonlyArray1<'_, f64>,
-        g_klt: PyReadonlyArray1<'_, f64>,
-        g_h: PyReadonlyArray1<'_, f64>,
-        g_lk: PyReadonlyArray1<'_, f64>,
-        vlk: PyReadonlyArray1<'_, f64>,
-        na_vhalf: PyReadonlyArray1<'_, f64>,
-        cap: PyReadonlyArray1<'_, f64>,
-        sa: PyReadonlyArray1<'_, f64>,
-        g_ax: PyReadonlyArray1<'_, f64>,
-        parent: PyReadonlyArray1<'_, i64>,
-        child: PyReadonlyArray1<'_, i64>,
+        g_na: Arr1<'_, f64>,
+        g_kht: Arr1<'_, f64>,
+        g_klt: Arr1<'_, f64>,
+        g_h: Arr1<'_, f64>,
+        g_lk: Arr1<'_, f64>,
+        vlk: Arr1<'_, f64>,
+        na_vhalf: Arr1<'_, f64>,
+        cap: Arr1<'_, f64>,
+        sa: Arr1<'_, f64>,
+        g_ax: Arr1<'_, f64>,
+        parent: Arr1<'_, i64>,
+        child: Arr1<'_, i64>,
         active: [bool; 6],
         gating: &Bound<'_, PyDict>,
         stim_type: &str,
-        g_m: Option<PyReadonlyArray1<'_, f64>>,
+        g_m: Option<Arr1<'_, f64>>,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
         axon_h: Option<(usize, f64, f64)>,
         start: f64,
@@ -608,17 +681,17 @@ impl MultiRhs {
         k2: i64,
         f: f64,
         epsg: (f64, f64, f64),
-        t_syn: Option<PyReadonlyArray1<'_, f64>>,
-        g_syn: Option<PyReadonlyArray1<'_, f64>>,
+        t_syn: Option<Arr1<'_, f64>>,
+        g_syn: Option<Arr1<'_, f64>>,
         vsyn: f64,
         diff: Option<f64>,
-        ev_t: Option<PyReadonlyArray1<'_, f64>>,
-        ev_k: Option<PyReadonlyArray1<'_, i64>>,
-        ev_g: Option<PyReadonlyArray1<'_, f64>>,
-        ev_rise: Option<PyReadonlyArray1<'_, f64>>,
-        ev_decay: Option<PyReadonlyArray1<'_, f64>>,
-        ev_inv_peak: Option<PyReadonlyArray1<'_, f64>>,
-        ev_e_rev: Option<PyReadonlyArray1<'_, f64>>,
+        ev_t: Option<Arr1<'_, f64>>,
+        ev_k: Option<Arr1<'_, i64>>,
+        ev_g: Option<Arr1<'_, f64>>,
+        ev_rise: Option<Arr1<'_, f64>>,
+        ev_decay: Option<Arr1<'_, f64>>,
+        ev_inv_peak: Option<Arr1<'_, f64>>,
+        ev_e_rev: Option<Arr1<'_, f64>>,
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
         let params = core::Params {
@@ -668,7 +741,7 @@ impl MultiRhs {
         &self,
         py: Python<'py>,
         t: f64,
-        x: PyReadonlyArray1<'py, f64>,
+        x: Arr1<'py, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
         call(&self.inner, py, t, x)
     }
@@ -741,17 +814,17 @@ impl TwoCptRhs {
         t_top: f64,
         two_pi_f: f64,
         epsg: (f64, f64, f64),
-        t_syn: Option<PyReadonlyArray1<'_, f64>>,
-        g_syn: Option<PyReadonlyArray1<'_, f64>>,
+        t_syn: Option<Arr1<'_, f64>>,
+        g_syn: Option<Arr1<'_, f64>>,
         vsyn: f64,
         diff: Option<f64>,
-        ev_t: Option<PyReadonlyArray1<'_, f64>>,
-        ev_k: Option<PyReadonlyArray1<'_, i64>>,
-        ev_g: Option<PyReadonlyArray1<'_, f64>>,
-        ev_rise: Option<PyReadonlyArray1<'_, f64>>,
-        ev_decay: Option<PyReadonlyArray1<'_, f64>>,
-        ev_inv_peak: Option<PyReadonlyArray1<'_, f64>>,
-        ev_e_rev: Option<PyReadonlyArray1<'_, f64>>,
+        ev_t: Option<Arr1<'_, f64>>,
+        ev_k: Option<Arr1<'_, i64>>,
+        ev_g: Option<Arr1<'_, f64>>,
+        ev_rise: Option<Arr1<'_, f64>>,
+        ev_decay: Option<Arr1<'_, f64>>,
+        ev_inv_peak: Option<Arr1<'_, f64>>,
+        ev_e_rev: Option<Arr1<'_, f64>>,
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
         let spec = two::TwoStimSpec {
@@ -793,7 +866,7 @@ impl TwoCptRhs {
         &self,
         py: Python<'py>,
         t: f64,
-        x: PyReadonlyArray1<'py, f64>,
+        x: Arr1<'py, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
         call(&self.inner, py, t, x)
     }
@@ -1076,7 +1149,7 @@ impl Integrator {
     fn run_segments<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         edges: Seq<f64>,
         rtol: f64,
         atol: f64,
@@ -1084,8 +1157,7 @@ impl Integrator {
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<RunArrays<'py>> {
-        let n = y0.len()?;
-        let (run, _) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
+        let (run, _, n) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
         run_arrays(py, run, n)
     }
 
@@ -1098,7 +1170,7 @@ impl Integrator {
     fn decide_segments<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         edges: Seq<f64>,
         rtol: f64,
         atol: f64,
@@ -1106,9 +1178,8 @@ impl Integrator {
         spike: (usize, f64),
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(bool, f64, f64)> {
-        let n = y0.len()?;
         let tols = (rtol, atol, max_step);
-        let (run, events) = self.solve(py, y0, &edges, tols, Some(spike), settled)?;
+        let (run, events, n) = self.solve(py, y0, &edges, tols, Some(spike), settled)?;
         let spike = events.spike.expect("spike was given");
         let (spiked, peak) = run.decision(n, &spike, edges[edges.len() - 1]);
         Ok((spiked, peak, run.t[run.t.len() - 1]))
@@ -1126,7 +1197,7 @@ impl Integrator {
     fn smallest_crossing<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         edges: Seq<f64>,
         rtol: f64,
         atol: f64,
@@ -1160,7 +1231,7 @@ impl Integrator {
     fn halving<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         edges: Seq<f64>,
         rtol: f64,
         atol: f64,
@@ -1196,7 +1267,7 @@ impl Integrator {
     fn delay_crossing<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         edges: (f64, f64),
         rtol: f64,
         atol: f64,
@@ -1217,6 +1288,10 @@ impl Integrator {
         }
         if !delay_tol.is_finite() || delay_tol.partial_cmp(&0.0) != Some(Greater) {
             return Err(refused(py, "delay_tol", "> 0 and finite", delay_tol));
+        }
+        // the pair's first onset, as `_common.check_stimulus` checks it
+        if !start.is_finite() {
+            return Err(refused(py, "start", "finite", start));
         }
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
@@ -1242,7 +1317,7 @@ impl Integrator {
     fn pair_trials<'py>(
         &self,
         py: Python<'py>,
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         t_end: f64,
         rtol: f64,
         atol: f64,
@@ -1256,6 +1331,12 @@ impl Integrator {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
+        // as `coincidence` refuses them (a delay must be finite): an onset
+        // that is no time made a resting run that said "no spike"
+        let mut onsets = trials.iter().flat_map(|&(_, t1, t2)| [t1, t2]);
+        if let Some(t) = onsets.find(|t| !t.is_finite()) {
+            return Err(refused(py, "every onset of a pair", "finite", t));
+        }
         let quiet = quiet.get();
         self.check_quiet(quiet)?;
         let found = py.detach(|| -> Result<_, Busy> {
@@ -1281,7 +1362,7 @@ impl Integrator {
         &self,
         py: Python<'py>,
         key: &[u8],
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         b: f64,
         rtol: f64,
         atol: f64,
@@ -1321,7 +1402,7 @@ impl Integrator {
         py: Python<'py>,
         quiet: Py<Integrator>,
         key: &[u8],
-        y0: PyReadonlyArray1<'py, f64>,
+        y0: Arr1<'py, f64>,
         t_end: f64,
         rtol: f64,
         atol: f64,
@@ -1334,6 +1415,12 @@ impl Integrator {
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let n = y0.len();
+        // every trial's onsets before the first run (`synaptic` wants each
+        // in [0, t_end)); the model refuses them too, trial by trial
+        let mut onsets = tables.iter().flat_map(|table| table.0.iter());
+        if let Some(&t) = onsets.find(|t| !t.is_finite()) {
+            return Err(refused(py, "every event onset", "finite", t));
+        }
         self.check_quiet(quiet.get())?;
         let hits = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
@@ -1443,23 +1530,24 @@ impl Integrator {
         Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
-    /// run_segments' checks and solve: see [`checked`](Self::checked).
+    /// run_segments' checks and solve, and the length of y0: see
+    /// [`checked`](Self::checked).
     fn solve(
         &self,
         py: Python<'_>,
-        y0: PyReadonlyArray1<'_, f64>,
+        y0: Arr1<'_, f64>,
         edges: &[f64],
         (rtol, atol, max_step): (f64, f64, f64),
         spike: Option<(usize, f64)>,
         settled: Option<(f64, usize, f64)>,
-    ) -> PyResult<(integrate::Run, integrate::Events)> {
+    ) -> PyResult<(integrate::Run, integrate::Events, usize)> {
         let (y0, events) = self.checked(y0, edges, (rtol, atol, max_step), spike, settled)?;
         let run = py.detach(|| {
             self.held()
                 .map(|mut it| it.run_segments(&y0, edges, rtol, atol, max_step, &events))
         })?;
         let run = run.map_err(|(a, b, e)| segment_err(py, a, b, e))?;
-        Ok((run, events))
+        Ok((run, events, y0.len()))
     }
 
     /// A run's arguments checked: the events from `_solve`'s specs, their
@@ -1469,7 +1557,7 @@ impl Integrator {
     /// and a NaN spike factor or settled level (an event that never fires).
     fn checked(
         &self,
-        y0: PyReadonlyArray1<'_, f64>,
+        y0: Arr1<'_, f64>,
         edges: &[f64],
         tols: (f64, f64, f64),
         spike: Option<(usize, f64)>,
@@ -1515,7 +1603,7 @@ impl Integrator {
 /// contract of `synaptic.interp_g`. Exposed so the tests can hold the port
 /// of numpy's interpolation to numpy (tests/test_fast.py).
 #[pyfunction]
-fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) -> PyResult<f64> {
+fn interp(xs: Arr1<'_, f64>, ys: Arr1<'_, f64>, x: f64) -> PyResult<f64> {
     let table = core::Table {
         x: to_vec(&xs)?,
         y: to_vec(&ys)?,
@@ -1537,8 +1625,8 @@ fn interp(xs: PyReadonlyArray1<'_, f64>, ys: PyReadonlyArray1<'_, f64>, x: f64) 
 #[pyfunction(name = "half_width")]
 fn half_width_py(
     py: Python<'_>,
-    delays: PyReadonlyArray1<'_, f64>,
-    thresholds: PyReadonlyArray1<'_, f64>,
+    delays: Arr1<'_, f64>,
+    thresholds: Arr1<'_, f64>,
     margin: f64,
 ) -> PyResult<f64> {
     use half_width::HalfWidthError::*;
@@ -1561,9 +1649,9 @@ const MAX_NUS: usize = 16;
 #[pyfunction]
 fn cubic_spline<'py>(
     py: Python<'py>,
-    x: PyReadonlyArray1<'py, f64>,
-    y: PyReadonlyArray1<'py, f64>,
-    at: PyReadonlyArray1<'py, f64>,
+    x: Arr1<'py, f64>,
+    y: Arr1<'py, f64>,
+    at: Arr1<'py, f64>,
     nus: Seq<usize>,
 ) -> PyResult<Bound<'py, PyList>> {
     if nus.len() > MAX_NUS {
@@ -1631,8 +1719,8 @@ type Spikes<'py> = (
 #[allow(clippy::too_many_arguments)]
 fn find_spikes<'py>(
     py: Python<'py>,
-    t: PyReadonlyArray1<'py, f64>,
-    x: PyReadonlyArray2<'py, f64>,
+    t: Arr1<'py, f64>,
+    x: Arr2<'py, f64>,
     n: usize,
     eligible: Seq<usize>,
     reference: usize,
@@ -1640,11 +1728,12 @@ fn find_spikes<'py>(
     rise: f64,
     lead: f64,
 ) -> PyResult<Spikes<'py>> {
-    let (t, x) = (t.as_array(), x.as_array());
-    if x.nrows() != t.len() || x.ncols() < n || t.is_empty() {
-        return Err(PyValueError::new_err(
-            "x must have a row per time and n columns or more",
-        ));
+    // Of t and x only the shapes are read here: the checks below run
+    // Python for an error's text, so the arrays are borrowed after them.
+    let shape = "x must have a row per time and n columns or more";
+    let (t_len, (rows, columns)) = (t.read(|t| t.len())?, x.read(|x| x.dim())?);
+    if rows != t_len || columns < n || t_len == 0 {
+        return Err(PyValueError::new_err(shape));
     }
     if eligible
         .iter()
@@ -1670,26 +1759,52 @@ fn find_spikes<'py>(
     // refused that `initiation.find_spikes` refuses (`_checks.check_run`):
     // one that is not finite, or one before the time before it. The filter
     // below dropped such rows in silence, and no spike was found.
-    let mut keep: Vec<usize> = Vec::new();
-    for i in 0..t.len() {
-        if !t[i].is_finite() {
-            return Err(refused(py, "every time", "finite", t[i]));
-        }
-        if i > 0 && t[i] < t[i - 1] {
-            return Err(refused(py, "t", "increasing: after another", t[i]));
-        }
-        if i == 0 || t[i] > t[i - 1] {
-            integrate::put(&mut keep, i).map_err(spikes_err)?;
-        }
+    //
+    // Each array is read while it is borrowed, by Rust's code alone; what
+    // an error needs from Python (a float's repr) is made after.
+    enum Unread {
+        Time(&'static str, &'static str, f64),
+        Said(String),
     }
-    let tk: Vec<f64> =
-        integrate::gather(keep.len(), keep.iter().map(|&i| t[i])).map_err(spikes_err)?;
-    let mut v: Vec<Vec<f64>> = integrate::room(n).map_err(spikes_err)?;
-    for c in 0..n {
-        let column = keep.iter().map(|&i| x[[i, c]]);
-        let column = integrate::gather(keep.len(), column).map_err(spikes_err)?;
-        integrate::put(&mut v, column).map_err(spikes_err)?;
-    }
+    let kept = t.read(|t| -> Result<(Vec<usize>, Vec<f64>), Unread> {
+        if t.len() != t_len {
+            return Err(Unread::Said(shape.to_string()));
+        }
+        let mut keep: Vec<usize> = Vec::new();
+        for i in 0..t.len() {
+            if !t[i].is_finite() {
+                return Err(Unread::Time("every time", "finite", t[i]));
+            }
+            if i > 0 && t[i] < t[i - 1] {
+                return Err(Unread::Time("t", "increasing: after another", t[i]));
+            }
+            if i == 0 || t[i] > t[i - 1] {
+                integrate::put(&mut keep, i).map_err(Unread::Said)?;
+            }
+        }
+        let mut tk: Vec<f64> = integrate::room(keep.len()).map_err(Unread::Said)?;
+        tk.extend(keep.iter().map(|&i| t[i])); // as many as the room
+        Ok((keep, tk))
+    })?;
+    let (keep, tk) = kept.map_err(|e| match e {
+        Unread::Time(name, must, v) => refused(py, name, must, v),
+        Unread::Said(text) => spikes_err(text),
+    })?;
+    let v = x.read(|x| -> Result<Vec<Vec<f64>>, String> {
+        // x as it is now: its shape was read before the checks above
+        if x.nrows() != t_len || x.ncols() < n {
+            return Err(shape.to_string());
+        }
+        let mut v: Vec<Vec<f64>> = integrate::room(n)?;
+        for c in 0..n {
+            let from = x.column(c);
+            let mut column: Vec<f64> = integrate::room(keep.len())?;
+            column.extend(keep.iter().map(|&i| from[i])); // as many as the room
+            v.push(column); // within the room for n
+        }
+        Ok(v)
+    })?;
+    let v = v.map_err(spikes_err)?;
     let sites = initiation::Sites {
         eligible: &eligible,
         reference,

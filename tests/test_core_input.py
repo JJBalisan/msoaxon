@@ -12,6 +12,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 import pytest
@@ -752,21 +753,28 @@ def test_a_dict_of_numbers_is_read_by_the_names_the_model_knows(which):
 
 
 @pytest.mark.parametrize("which", ["params", "gating"])
-def test_a_value_that_empties_its_dict_is_an_error_not_a_panic(which):
-    """Before: PanicException("dictionary changed size during iteration")."""
+def test_a_value_that_empties_its_dict_changes_nothing(which):
+    """Before: PanicException("dictionary changed size during iteration").
+
+    Every value is taken from the dict before the first is converted, so
+    the model is the one the dict held when the call was made.
+    """
     dicts = dict(zip(("params", "gating"), _two_dicts(), strict=True))
     mine = dict(dicts[which])
+    name = {"params": "cap1", "gating": next(iter(mine))}[which]
+    value = mine[name]
 
     class Clears:
         def __float__(self):
             mine.clear()
-            return 1.0
+            return value
 
-    # the first name that is read: every later one is then missing
-    mine[{"params": "cap1", "gating": next(iter(mine))}[which]] = Clears()
-    with pytest.raises(ValueError, match="^missing "):
-        _fast._ext.TwoCptRhs(**{**dicts, which: mine}, stim_type="none")
+    mine[name] = Clears()
+    y0 = _two_rhs()[1]
+    got = _fast._ext.TwoCptRhs(**{**dicts, which: mine}, stim_type="none")
     assert mine == {}
+    want = _fast._ext.TwoCptRhs(**dicts, stim_type="none")
+    np.testing.assert_array_equal(got(0.0, y0), want(0.0, y0))
 
 
 class _NoLength:
@@ -909,11 +917,276 @@ def test_crossing_takes_a_few_points_to_start_from():
         call([(0.5, 0.5)] * 1025)
 
 
+# --- the fourth review: arrays, f(t, x), dict subclasses, onsets, counts
+
+
+def _changing(y, change):
+    """A tolerance whose `__float__` changes the array `y`, read before it."""
+
+    class Changes:
+        def __float__(self):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # numpy: set by reshape
+                if change == "dimensions":
+                    y.shape = (len(y), 1)
+                elif change == "type":
+                    y.dtype = np.float32
+                else:
+                    y[0] += 1.0
+            return TOLS["rtol"]
+
+    return Changes()
+
+
+@pytest.mark.parametrize("change", ["dimensions", "type"])
+def test_an_array_a_later_argument_makes_another_is_refused(run, change):
+    """Before: read as the float64 vector it was (a panic, or past its end)."""
+    it, y0 = run
+    y = np.array(y0)
+    with pytest.raises(TypeError, match="^an array argument changed its type"):
+        it.run_segments(y, EDGES, _changing(y, change), 1e-6, 0.5)
+    y = np.array(y0)
+    with pytest.raises(TypeError, match="^an array argument changed its type"):
+        it.quiet_prefix(b"k", y, 1.0, _changing(y, change), 1e-6, 0.5)
+
+
+def test_an_array_a_later_argument_writes_to_is_read_as_it_left_it(run):
+    it, y0 = run
+    y = np.array(y0)
+    _, got, _ = it.run_segments(y, EDGES, _changing(y, "values"), 1e-6, 0.5)
+    assert y[0] == y0[0] + 1.0
+    _, want, _ = it.run_segments(y, EDGES, **TOLS)
+    np.testing.assert_array_equal(got, want)
+
+
+def test_find_spikes_reads_its_trace_after_every_argument():
+    """`eligible` is converted after x; it may leave x another array."""
+    t, x, *_ = _one_spike()
+    want = _spikes(t, x)
+    seen = np.array(x)
+
+    class Reshapes:
+        def __index__(self):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                seen.shape = (seen.size,)
+            return 0
+
+    with pytest.raises(TypeError, match="^an array argument changed its type"):
+        _fast._ext.find_spikes(t, seen, 1, [Reshapes()], 0, None, 20.0, 0.6)
+
+    class Writes:
+        def __index__(self):
+            seen[...] = x
+            return 0
+
+    seen = np.zeros_like(x)
+    got = _fast._ext.find_spikes(t, seen, 1, [Writes()], 0, None, 20.0, 0.6)
+    assert got[:2] == want[:2] and got[0]
+
+
+def test_an_array_is_free_again_after_the_call(run):
+    """No borrow outlives the call: the caller can change the array."""
+    it, y0 = run
+    y = np.array(y0)
+    it.run_segments(y, EDGES, **TOLS)
+    assert y.flags.writeable
+    y.resize(len(y0) + 1, refcheck=False)
+    with pytest.raises(ValueError):
+        it.run_segments(y, EDGES, **TOLS)
+
+
+def _wide_multi_rhs(n):
+    """The 45-compartment fixture as a chain of `n`, and a state for it."""
+    real = _fast._ext.MultiRhs
+    each = ("g_na", "g_kht", "g_klt", "g_h", "g_lk", "vlk", "na_vhalf")
+
+    def make(**kw):
+        kw |= {name: np.resize(kw[name], n) for name in (*each, "cap", "sa")}
+        kw["parent"] = np.arange(n - 1, dtype=np.int64)
+        kw["child"] = np.arange(1, n, dtype=np.int64)
+        return real(**{**kw, "g_ax": np.resize(kw["g_ax"], n - 1)})
+
+    _fast._ext.MultiRhs = make
+    try:
+        rhs, y0 = test_fast_arrays._multi_rhs()
+    finally:
+        _fast._ext.MultiRhs = real
+    return rhs, np.repeat(y0.reshape(-1, 45)[:, :1], n, axis=1).ravel()
+
+
+def test_a_wide_model_still_gives_its_derivative():
+    rhs, x = _wide_multi_rhs(90)
+    narrow, y0 = test_fast_arrays._multi_rhs()
+    dx = rhs(0.0, x)
+    assert dx.shape == x.shape and np.isfinite(dx).all()
+    # the far end is at rest, as the 45-compartment model's is
+    np.testing.assert_allclose(dx[89], narrow(0.0, y0)[44], atol=1e-9)
+
+
+def _case_wide_call():
+    """f(t, x) of 400 000 compartments, with less room at each call.
+
+    The answer is 7 vectors of that length, the work space 2: between "all
+    fits" and "the answer does not fit" the work space is what does not.
+    """
+    n = 400_000
+    rhs, x = _wide_multi_rhs(n)
+    rhs(0.0, x)
+    test_fast_arrays._cap_own_memory(40 * 2**20)
+    held, calls = [], 0
+    while True:
+        try:
+            rhs(0.0, x)
+        except MemoryError as e:
+            return f"after {calls > 0} calls, MemoryError: {e}"
+        calls += 1
+        held.append(bytearray(2**19))
+
+
+def _case_list_no_memory():
+    """A list of 3000 floats, with Python's memory ending at each of its
+    last 1500 allocations in turn (`_testcapi.set_nomemory`).
+
+    Those are the list's own: its entries and its growth, after every
+    argument is read. An earlier one is pyo3's, which panics for it.
+    """
+    import _testcapi  # noqa: PLC0415
+
+    onsets = [float(i) for i in range(1, 3001)]
+
+    def call():
+        return _fast._ext.breakpoints("Events", 1.0, 2.0, 4000.0, onsets)
+
+    want, first, errors = call(), 6000, 0
+    assert len(want) >= 3000
+    while errors < 1500:
+        _testcapi.set_nomemory(first, 0)
+        try:
+            got = call()
+        except MemoryError:
+            got = None
+        finally:
+            _testcapi.remove_mem_hooks()
+        if got is None:
+            errors += 1
+        else:  # the call makes fewer allocations than `first`
+            assert not errors and got == want and first > 1500, first
+        first -= 1
+    return f"{errors} of {first + errors + 1}"
+
+
+UNDER_A_CAP |= {
+    "wide_call": (
+        "^after True calls, MemoryError: Unable to allocate 3.052 MiB "
+        "for an array of 400000 floats$"
+    ),
+    "list_no_memory": "^1500 of [0-9]{4}$",
+}
+
+
+class _Hides(dict):
+    """A dict whose own iterator, keys and items hide the name "_typo"."""
+
+    def __iter__(self):
+        return (k for k in super().__iter__() if k != "_typo")
+
+    def keys(self):
+        return list(self)
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+    def __contains__(self, name):
+        return name != "_typo" and super().__contains__(name)
+
+
+@pytest.mark.parametrize("which", ["params", "gating"])
+def test_a_dict_subclass_is_read_as_the_dict_it_is(which):
+    """Before: the names came from its own iterator, the values not."""
+    dicts = dict(zip(("params", "gating"), _two_dicts(), strict=True))
+    _fast._ext.TwoCptRhs(
+        **{**dicts, which: _Hides(dicts[which])}, stim_type="none"
+    )
+    hidden = _Hides(dicts[which], _typo=1.0)
+    assert "_typo" not in list(hidden)
+    with pytest.raises(ValueError, match='^unknown .* "_typo"$'):
+        _fast._ext.TwoCptRhs(**{**dicts, which: hidden}, stim_type="none")
+
+
+@pytest.mark.parametrize("bad", [nan, inf, -inf])
+def test_an_onset_that_is_no_time_is_refused(bad):
+    """Before: a resting run's (False, t_end), or a derivative of NaN."""
+    pair = "^every onset of a pair must be finite, got "
+    for trial in [(30.0, bad, 5.0), (30.0, 5.0, bad)]:
+        with pytest.raises(ValueError, match=pair):
+            # the first trial is not run either
+            _with_a_sequence("pair_trials", [(30.0, 5.0, 5.5), trial])
+    event = "^every event onset must be finite, got "
+    with pytest.raises(ValueError, match=event):
+        _with_a_sequence("event_trials column", [bad])
+    names = ("t", "k", "g", "rise", "decay", "inv_peak", "e_rev")
+    columns = _event_columns(2, t=np.array([5.0, bad]))
+    table = {f"ev_{n}": c for n, c in zip(names, columns, strict=True)}
+    with pytest.raises(ValueError, match=event):
+        _two_rhs("Events", amp=1.0, **table)
+    real = _fast._ext.MultiRhs
+    _fast._ext.MultiRhs = lambda **kw: real(
+        **{**kw, **table, "stim_type": "Events"}
+    )
+    try:
+        with pytest.raises(ValueError, match=event):
+            test_fast_arrays._multi_rhs()
+    finally:
+        _fast._ext.MultiRhs = real
+    it, y0 = _two_rhs("EPSGpair")[0].integrator(), _two_rhs()[1]
+    with pytest.raises(ValueError, match="^start must be finite, got "):
+        it.delay_crossing(
+            y0, (0.0, 8.0), *TOLS.values(), SPIKE, False, bad, (0.1, 0.2),
+            -inf, 1.0, 0.01,
+        )  # fmt: skip
+
+
+def test_a_pair_whose_second_input_never_comes_still_runs():
+    """`_common.stimulus` lets stop be inf; that is no trial's onset."""
+    syn = synaptic.SynParams(t_end=8.0)
+    P = two.get_params(-68.0, 3, 1, "active-full")
+    s = _common.stimulus("EPSGpair", 5.0, inf, 30.0, 8.0, syn)
+    rhs, y0 = _fast._build_two("EPSGpair", s, P), two.initial_state(P)
+    assert np.isfinite(rhs(6.0, y0)).all()
+    t, _, _ = rhs.integrator().run_segments(y0, [0.0, 5.0, 8.0], **TOLS)
+    assert t[-1] == 8.0
+
+
+def test_an_entry_too_many_is_not_converted():
+    """Before: its `__float__` ran, and then the sequence was refused."""
+    ran = []
+
+    class Extra:
+        def __float__(self):
+            ran.append(1)
+            return 9.0
+
+    class Long:
+        def __len__(self):
+            return 2
+
+        def __getitem__(self, i):
+            return (0.0, 6.0, Extra())[i]
+
+    it, y0 = _two_rhs()[0].integrator(), _two_rhs()[1]
+    with pytest.raises(ValueError, match="^a sequence of 2 entries gave more"):
+        it.run_segments(y0, Long(), **TOLS)
+    assert not ran
+
+
 # last: its cases are every `_case_` above
 @pytest.mark.skipif(sys.platform != "win32", reason="caps by a job object")
 @pytest.mark.parametrize("case", sorted(UNDER_A_CAP))
 def test_what_does_not_fit_is_a_memory_error_not_the_end(case):
     """Each case in a process of its own, which is killed if it hangs."""
+    if case == "list_no_memory":
+        pytest.importorskip("_testcapi")  # CPython's own test module
     here = pathlib.Path(__file__).resolve().parent
     code = (
         "import warnings; warnings.simplefilter('ignore'); "
