@@ -15,7 +15,9 @@ The values are module constants of `constants`, `multi`, `two` and `synaptic`.
 Six of them may be rebound between runs (`multi.V_NA = 74.0`), but not while a
 run is going on in another thread:
 
-- the reversal potentials `multi.V_NA`, `multi.V_K` and `multi.V_H`;
+- the reversal potentials `multi.V_NA`, `multi.V_K` and `multi.V_H`. They
+  are the 45-compartment model's. A `Two` ignores all three: `two.get_params`
+  fixes its Na and K reversal potentials, and its `ih_reversal` sets h's;
 - the Q10 factors of the time constants of the p, a and u gates,
   `constants._P_TEMP`, `constants._A_TEMP` and `constants._U_TEMP`.
 
@@ -85,7 +87,7 @@ channel has conductance 0 (`two.get_params`).
 | Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
 | State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
 | Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), `msoAxon.m`'s values, near the steady state at -68 mV (0.1192, 0.6699, 0.0006, 0.2868, 0.6646, 0.2244: w and z are 0.01 off two-decimal rounding), so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
-| Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV) | code |
+| Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV). Without it the default cell is still settling when the input starts at 5 ms: its EPSG-pair threshold, 48.0078 nS, is about 0.03% above the 47.9923 nS of an input that starts at 12 ms. `rebalance_rest=True` is the way to start at rest: that cell's threshold, 48.0671 nS, is the same at every start, as is `Two()`'s (47.7573 nS) | code |
 | Default analysis v0 | -68 mV | code |
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
 | Input | Current density [pA/µm²] into `input_node`; see "Stimuli" below | `msoAxon.m` |

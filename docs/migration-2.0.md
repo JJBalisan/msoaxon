@@ -486,6 +486,8 @@ took the same settings as `model_kw=`:
   milliseconds and then fire. In the run of the third row the axon first rises
   10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
   1.14.0's searches ended a run early when it looked settled, before that spike,
-  so they called it silent and gave a threshold that is too high. 2.0 runs it to
+  so they called it silent and gave a threshold that is too high: by 0.03% to
+  4% in the cells first found, but for `Two(node=45)` the pair threshold was
+  8.86 nS with that stop and is 2.77 nS without it. 2.0 runs it to
   its end ([Validation](validation.md), "Settled stop, off"). This can
   change any threshold, window or spike count of a cell with changed settings.

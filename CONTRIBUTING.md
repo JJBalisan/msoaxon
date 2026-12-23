@@ -140,8 +140,10 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 ## The pull request
 
 - One subject, and as small as it can be.
-- A line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), if a user could
-  notice the change.
+- A line for [CHANGELOG.md](CHANGELOG.md), if a user could notice the change.
+  Between releases it goes under "Unreleased". A release has no such heading
+  (`main` then has a version without `.dev0`): write the line in the pull
+  request instead.
 - What you ran to check it, and "Fixes #123" if it closes an issue.
 - All checks green.
 
