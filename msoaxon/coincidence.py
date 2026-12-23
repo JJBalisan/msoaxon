@@ -2315,8 +2315,19 @@ def coincidence_window(
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) * th0 it stays
-    above. Every saved curve does (their only dips are <0.1% of th0, on
-    the plateau at about twice th0).
+    above. Up to a delay of 1.5 ms every saved curve does (their only
+    dips there are <0.1% of th0, on the plateau at about twice th0).
+    Beyond 1.5 ms the threshold falls again: for Two() and Multi() it is
+    about 1.83 times th0 at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at
+    3 ms, so about 0.23 to 0.24 th0 below the plateau at its lowest
+    (near 2.3 ms). With the default pair and spike criterion, a margin
+    above about 0.77 but below 1 therefore gives a second range of
+    spiking delays near 2 to 3 ms, which this function does not look
+    for. With the default max_delay of 1 ms it cannot meet it. With a
+    larger one the result depends on where max_delay falls: with
+    margin=0.85, Two() and Multi() give nan for max_delay=2.25 (the
+    input still spikes there) and the first boundary for max_delay=3.0
+    (Two(): 0.8109 ms, as with the default).
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -2769,14 +2780,16 @@ def spike_probability(
     N(0, jitter) ms independently. With input_node2 each EPSG stays at
     its own site: the one at input_node2 comes `delay` after the one at
     input_node, so before it for a negative delay, and also where the
-    jitter changes their order (#443; until 2.0.0rc1 the earlier EPSG
-    was always at input_node, so the sign of a delay was lost). This
-    holds for any two different sites. For mirror-image sites it is the
-    same cell seen in a mirror, so with delays given as Python floats or
-    float64 the results are those of 2.0.0rc1 but for a trial within
-    rounding (about 1e-10 nS) of its threshold. With two different sites
-    a delay of a narrower type (float32, float16) is now read as that
-    same number in double precision; 2.0.0rc1 added it to the onset in
+    jitter changes their order (#443; without events, dt_inh or inh, msoaxon
+    1.x always put the earlier EPSG at input_node, so a negative delay put
+    the EPSGs at the wrong sites). This holds for any two different sites. For
+    mirror-image sites it is the same cell seen in a mirror, so with
+    delays given as Python floats or float64 the native-mode results
+    before and after that change agree, but for a trial within rounding
+    (about 1e-10 nS in the cases measured) of its threshold. With two
+    different sites a delay of a narrower type (float32, float16) is now
+    read as that
+    same number in double precision; msoaxon 1.x added it to the onset in
     the narrow type, which rounded the onset: a float16 delay of 0.2 ms
     at the mirror-image sites 46 and 51 of multi.with_dendrites() has
     its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).

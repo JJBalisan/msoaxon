@@ -285,7 +285,7 @@ def test_the_run_gets_the_onsets_that_chose_its_sites(monkeypatch):
 
 
 def test_one_site_passes_its_trials_on_untouched(monkeypatch):
-    """One site's arithmetic is that of 2.0.0rc1, for narrow delays too."""
+    """One site's arithmetic is as before #443, for narrow delays too."""
     seen = []
 
     def ordered(_model, trials, _run):
@@ -303,8 +303,8 @@ def test_one_site_passes_its_trials_on_untouched(monkeypatch):
 def test_a_narrow_positive_delay_at_mirror_sites_is_read_in_double():
     """float16(0.2) is 0.19995: its threshold is 52.981 nS, not 52.925.
 
-    2.0.0rc1 added the delay to the onset in float16, which rounded the
-    onset; 52.95 nS fired there. The pair as events never did.
+    Before #443 the delay was added to the onset in float16, which rounded
+    the onset; 52.95 nS fired there. The pair as events never did.
     """
     mirror = {"input_node": 46, "input_node2": 51}
     narrow = np.array([0.2], dtype=np.float16)
