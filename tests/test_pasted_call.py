@@ -5,6 +5,9 @@ keyword that 2.0 removed, and named coincident_threshold whichever function
 was called. Here each printed call is pasted and must give the same error.
 """
 
+import functools
+
+import numpy as np
 import pytest
 
 from msoaxon import Multi, Two, _bisect, coincidence, constants, multi, synaptic
@@ -348,3 +351,37 @@ def test_events_without_sites_replay_once_filled_in():
     assert "max_delay=0.5" in shown
     filled = shown.replace("<a PairSource>", "synaptic.PairSource()")
     assert raised(lambda: eval(filled, dict(NAMES))) == message  # noqa: S307
+
+
+# --- NumPy scalars (second review of #453) ------------------------------------
+
+
+def test_a_narrow_numpy_float_is_not_taken_for_the_default():
+    """np.float16(0.1) == 0.1 to NumPy, but the run with it is another."""
+    tau = (np.float16(0.1), np.float16(0.18))
+    assert tau == synaptic.EPSG_TAU
+    call = functools.partial(
+        coincidence.prepulse_coincident_thresholds,
+        Two(),
+        [-0.75],
+        g_pre=95.46,
+        workers=1,
+    )
+    message = raised(lambda: call(epsg_tau=tau))
+    shown = call_with_a_part_to_replace(message)
+    assert "epsg_tau=(<a float16>, <a float16>)" in shown
+    filled = shown.replace(
+        "(<a float16>, <a float16>)", "(np.float16(0.1), np.float16(0.18))"
+    )
+    assert raised(lambda: eval(filled, {**NAMES, "np": np})) == message  # noqa: S307
+
+
+def test_a_relative_fraction_of_numpy_is_shown_as_a_plain_number():
+    message = raised(
+        lambda: coincidence.coincident_threshold(
+            BY_6_MV, criterion=coincidence.Relative(np.float64(0.01))
+        )
+    )
+    shown = head(message)
+    assert "np." not in shown
+    assert raised(lambda: eval(shown, dict(NAMES))) == message  # noqa: S307
