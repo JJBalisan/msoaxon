@@ -89,7 +89,10 @@ instead:
     built: the text `"False"` rebalanced the cell (#446);
   - a plain EPSG pair with a delay below -5 ms, which started its second EPSG
     before the run, and `lowest_threshold` without `events` with a `span`
-    above 5 ms, which searches such delays (#442).
+    above 5 ms, which searches such delays (#442);
+  - a search on a `Multi` whose start fires a spike before the input, such as
+    `coincident_threshold(Multi(v0=-60.0), 0.0)`, which returned 46.748 nS:
+    it raises `FiresWithoutInputError`, itself a `ValueError` (#430).
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
 
@@ -141,17 +144,23 @@ is -68.12 mV instead of -66.83 mV.
 - **`coincidence.coincidence_window` and `spike_probability` with `dt_inh=` or
   `inh=` and input sites other than the default** measure a `Relative`
   criterion's spike with the pair at those sites, as `coincident_threshold`
-  does; before, with the pair at node 1 (#323). Only such calls change: on
+  does; before, with the pair at node 1 (#323). The reference spike is also
+  that of the pair with the IPSG now (#428, under "Changed"), so with a
+  `Relative` criterion a call with `dt_inh=` or `inh=` can change at the
+  default sites too. No call with a criterion in mV changes by either. On
   `Multi()` with `dt_inh=-0.2`, `Relative(0.5)` and `input_node=3`, the window
-  at 3% goes from 144.351 µs (th0 7.0573 nS) to 134.913 µs (3.4096 nS), and
-  with `input_node2=5` too from 170.702 µs (10.6011 nS) to 78.478 µs
-  (2.1001 nS). No published number moves.
+  at 3% goes from 144.351 µs (th0 7.0573 nS) to 134.677 µs (3.2838 nS), and
+  with `input_node2=5` too from 170.702 µs (10.6011 nS) to 77.842 µs
+  (2.0434 nS). No published number moves.
 - **`coincidence.spike_probability` with `events=`, `dt_inh=` or `inh=`**
   measures a `Relative` criterion's reference spike with the call's
   `epsg_tau`, as `coincidence_window` does; before, with the default time
-  constants (#323). Only calls with a `Relative` criterion and a non-default
-  `epsg_tau` change: on `Multi()` with `epsg_tau=(0.2, 0.6)` the reference
-  spike is 38.001 mV, not 38.425 mV. No published number moves.
+  constants (#323). With `events=` the reference is now the pair of the
+  source itself, so its `tau` and its sites count too (#428, under
+  "Changed"). Only calls with a `Relative` criterion change by these two, and
+  of those without inhibition only the ones with time constants or sites
+  other than the defaults: on `Multi()` with `epsg_tau=(0.2, 0.6)` the
+  reference spike is 38.001 mV, not 38.425 mV. No published number moves.
 - **`coincidence.coincidence_window` with an `input_node2` at another site than
   `input_node`** adds the edges of both sides; it doubled one of them. On
   `Multi()`, sites 1 and 2 gave 1.3236 ms and sites 2 and 1 gave 0.2178 ms; now
@@ -204,6 +213,14 @@ is -68.12 mV instead of -66.83 mV.
   a threshold, about 1e-10 nS in the cases measured. A float32 or float16
   delay at two different sites is now computed in double precision, which can
   change results at positive delays too, also at mirror-image sites (#443).
+- **`somatic.ap_amplitude(...).peak_above_rest` of a `Multi` that does not
+  start at rest** is measured from the soma's voltage just before the step,
+  not from v0: `ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest` is
+  33.329 mV, not 20.347 mV. For a cell that starts at rest it is the same to
+  the bit (#430).
+- **A threshold search with `ceiling=math.inf` on a cell that cannot fire**
+  returns `inf` with `msoaxon.SearchLimitWarning`; it stopped with the
+  solver's `RuntimeError` (#429).
 - **`morph.jac * other`** multiplies entry by entry: `Morphology.jac` is a
   `scipy.sparse.csc_array` now. Write `morph.jac @ other` for the matrix
   product (#445).
@@ -215,7 +232,9 @@ the result it gave, and can now issue `msoaxon.StimulusWarning`: a `"step"`
 there always warns, and a `"ramp"`, `"ramp2"`, `"sine"`, `"Synaptic"` or
 `"SynapticPair"` warns when the compartment's area differs from the soma's
 (#441). `msoaxon.FiresWithoutInputError` can be imported from `msoaxon`
-(#446).
+(#446), and more searches raise it (#430, under "Fixed"). A search with
+`ceiling=math.inf` whose way up ends where the solver fails issues
+`msoaxon.SearchLimitWarning` (#429).
 
 Published numbers that move, none of them by a change to the model: the
 resonance numbers ([Somatic spike and resonance](docs/spike-and-resonance.md))
@@ -274,7 +293,9 @@ tables; the nightly check accepts either set as a whole (#318).
   settings can change both results: with `klt_to_leak="chord"` from -60 mV
   the soma is at -81.7 mV at 5 ms and no spike is fired, and for a membrane
   with `klt_to_leak` the warning names no resting voltage. The warning gives
-  the cell to paste; the results do not change (#412, #446).
+  the cell to paste, and by itself changes no result (#412, #446). A search on
+  a cell whose start fires is now refused, and `peak_above_rest` of such a
+  cell has another reference (#430, under "Fixed").
 - `msoaxon.StimulusWarning`: a run whose stimulus gives no input, or another
   one than its arguments say, warns with the call to make instead: an EPSG that
   stops before or soon after it starts, a `Multi` ramp that starts before 5 ms, a
@@ -286,6 +307,28 @@ tables; the nightly check accepts either set as a whole (#318).
 - `msoaxon.FiresWithoutInputError`: the error of a search on a cell that fires
   before its input starts can now be imported from `msoaxon`, so that a scan
   over many cells can catch exactly this. It is still a `ValueError` (#446).
+- `msoaxon.SearchLimitWarning`: a threshold search with `ceiling=math.inf`
+  that finds no spike before the solver fails returns `inf` with this warning
+  (#429, under "Fixed").
+- Two comparisons with the literature in
+  [the literature page](docs/literature.md) (#436). They are new published
+  numbers; none that was published before changes.
+  - Franken et al. 2015's pre-pulse experiment in their own protocol. The
+    models disagree with the paper in size: after a pre-pulse of a 3 mV EPSP
+    the main EPSG's threshold rises by 15.8 nS (1.0 ms) and 15.3 nS (0.75 ms)
+    in the 45-compartment model, about 2.2 times their 7.2 and 6.6 nS. The
+    50% spike probability criterion does not close the gap.
+  - Myoga et al. 2014's inhibition at their 60 nS, in two tables that belong
+    together. At this package's reversal (-80 mV) the window's centre moves
+    by -70 and +32 µs, against their -73 and 41 µs. At their reversal
+    (-90 mV) the models overshoot: -94 and +51 µs, about 29% and 24% beyond
+    their best delays, and about 18% and 50% as changes from their 7 µs
+    without inhibition.
+  - `scripts/franken_prepulse.py` is new, and `scripts/inhibition_window.py`
+    takes `--inh-reversal`, `--rel-tol` and `--delay-tol`; its defaults give
+    the published 40 nS table, to the bit. The nightly check of the published
+    numbers reads the new tables, and `tests/test_text_numbers.py` checks 24
+    numbers of the text in every test run.
 
 ### Changed
 
@@ -406,6 +449,39 @@ tables; the nightly check accepts either set as a whole (#318).
   soupsieve are for the documentation, and tables is for the optional NeuroML
   tests. Pillow also comes with Matplotlib, which msoaxon requires; msoaxon's
   wheel does not fix its version, so your own installation decides it (#445).
+- A `Relative` criterion's reference spike follows the call. `Relative(f)` is
+  a fraction of the spike of an EPSG pair at twice its 10 mV threshold. That
+  pair is now the pair of the call itself; it was the plain pair with the
+  call's `epsg_tau` and sites, whatever drove the cell (#428):
+  - with `events=PairSource(...)`, the source's `tau`, `node` and `node2`;
+  - with `dt_inh=` or `inh=`, that pair with the IPSG, so the spike the cell
+    fires under the inhibition;
+  - in `prepulse_coincident_thresholds`, the pair with each pre-pulse (the
+    threshold with no pre-pulse keeps the plain pair's);
+  - for `spiking_trials`' lists and a tuple of events, the pair read from
+    their excitatory events; for `bilateral_spike_probability`,
+    `fibre_window` and `itd_tuning`, one EPSG a side with the drive's `tau`,
+    at its `nodes`;
+  - an event source that is a function of your own cannot be read and keeps
+    the call's pair. Where a call with `events=` also gives an `epsg_tau`
+    other than the default, an `input_node` other than 1 or an `input_node2`,
+    that setting is the call's.
+
+  With the default time constants and sites and no inhibition or pre-pulse
+  nothing changes, to the bit, and no criterion in mV changes. Examples on
+  `Multi()` with `Relative(0.5)`:
+  `coincident_threshold(Multi(), 0.0, events=PairSource(tau=(0.2, 0.6)))` is
+  37.051 nS (37.060 with the plain pair as the reference);
+  `coincidence_window(Multi(), 0.03, dt_inh=-0.2, delay_tol=1e-3,
+  rel_tol=1e-3)` is 198.857 µs wide (198.889);
+  `prepulse_coincident_thresholds(Multi()).thresholds` are 66.874, 68.784 and
+  58.022 nS (66.979, 68.932 and 58.125); and
+  `coincident_threshold(Multi(), 0.0, events=PairSource(node=3))` is 3.4547 nS
+  (6.9513). On `Two()`, `events=PairSource(node=2)` gives 6.2898 nS (6.3633).
+  The first call with a given inhibition or pre-pulse measures its spike,
+  which costs one search more. For another reference, give the criterion in
+  mV: `spike_criterion()` turns a `Relative` one into mV for the pair you
+  name. [The migration guide](docs/migration-2.0.md) has the rest.
 
 ### Fixed
 
@@ -548,6 +624,71 @@ tables; the nightly check accepts either set as a whole (#318).
   of these compare native mode before and after the fix; a change from 1.x's
   exact mode can move a threshold further. No published number uses a call
   with two different sites (#443).
+- A threshold search with `ceiling=math.inf` on a cell that cannot fire
+  stopped with the solver's `RuntimeError`: nothing spikes, so the search
+  stepped its amplitude up until the solver failed. It now returns `inf` with
+  the new `msoaxon.SearchLimitWarning`, which gives the largest amplitude that
+  ran and the next, where the solver failed:
+  `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
+  ceiling=math.inf)` gives `inf` and says, on Windows and Linux, "the largest
+  that ran there was 1759218604441600.0 nS: at the next,
+  3518437208883200.0 nS, the solver failed". Where the solver fails depends
+  on the platform's arithmetic (about 1e12 nS on a Mac with an Intel
+  processor). `inf` there means "no spike at the amplitudes that ran", not
+  "none at any amplitude". This holds for the searches that take `ceiling`,
+  in both models: `coincidence.coincident_threshold`,
+  `resonance.sine_threshold_current`,
+  `resonance.epsg_train_threshold_conductance` and, through their keywords,
+  the two resonance scans. No call that finds a spike changes. The solver's
+  `RuntimeError` is still raised where the run at the guess itself fails,
+  where something spikes next to a failed run, and for a finite ceiling that
+  the solver cannot reach (`ceiling=1e300`); a finite ceiling within the range
+  that ran, such as `ceiling=1e5` here, returns `inf` without the warning
+  (#429).
+- A search on a `Multi` that fires at its start is refused. A `Multi` with
+  another v0 than -68 mV and no `rebalance_rest` is not at rest, and with the
+  other settings at their defaults its start fires a spike in the far axon
+  from a v0 of about -62 mV up. The check for "fires with no input" looked
+  only at the cell's `node`, where that spike is about 5 mV high, so
+  `coincident_threshold(Multi(v0=-60.0), 0.0)` returned 46.748 nS for the
+  cell as the spike left it. The check now reads every compartment of the
+  45-compartment model before the input starts, and the searches (thresholds,
+  curves, windows, `lowest_threshold`, `rheobase_current`, the train
+  thresholds, the halving search) raise `FiresWithoutInputError`, which names
+  the compartment and what was measured. `coincidence_window` with a given
+  `threshold0` checks it too. This is a criterion on voltages, not a test for
+  a spike: it also refuses a cell in which a compartment drifts up by more
+  than the criterion with no spike, and it can miss a spike where the soma
+  rises with the axon. Cells that do not cross it are searched as before, for
+  example `Multi(v0=-63.0)` and `Multi(v0=-60.0, membrane={"klt_to_leak":
+  "chord"})`. A cell built at rest settles a little at its start, and a
+  criterion below that is refused: 0.04 mV for the default cell (#430).
+- `somatic.ap_amplitude(...).peak_above_rest` of a `Multi` that does not start
+  at rest is measured from the soma's voltage just before the step, not from
+  v0, which the soma has left by then:
+  `ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest` is 33.329 mV (was
+  20.347), and for `Multi(v0=-75.0)` 34.236 mV (was 41.045). Where the cell
+  starts at rest (every `Two`; a `Multi` at -68 mV or with `rebalance_rest`)
+  it is still the peak above v0, to the bit: the default cell's stays
+  33.766 mV. The other fields do not change. In a sweep over v0 the value so
+  jumps at -68 mV, where the reference changes: by 0.13 mV for the default
+  cell (#430).
+- The cache of runs before the stimulus is limited to 256 MiB as well as to
+  64 runs: those used longest ago are dropped first, and a single run larger
+  than that is not kept. With a late input and a small `max_step` it could
+  hold gigabytes (20 `Multi` cells with the input at 500 ms and
+  `max_step=0.01`: 2.6 GB). No result changes (#432).
+- `msoaxon_core`, called directly, refuses bad input with a `ValueError` where
+  it panicked, ran without end or took the value in silence: for example a
+  table that starts with NaN, an end time or edge that is not finite, a
+  negative, NaN or infinite `rtol` or `atol`, a `max_step` below 0 or NaN, a
+  NaN spike criterion, and an event onset that is not finite. It raises
+  `MemoryError`, not a panic or the end of the process, for a sequence,
+  table, key or state too large for memory, and so does
+  `initiation.spike_sites` where memory runs out while it copies the trace or
+  reads its spikes. A model with more compartments than memory holds can
+  still end the process in the solver's own matrices. Calls through msoaxon's
+  own functions are unchanged (#435).
 - msoaxon no longer uses scipy's sparse matrix classes, which scipy 2.0
   deprecates: with scipy 2.0.0rc1, `python -W error -c "import msoaxon"`
   failed. The Jacobian patterns (`Morphology.jac`, `multi.jac_sparsity`) are
@@ -603,12 +744,6 @@ tables; the nightly check accepts either set as a whole (#318).
 
 ### Known faults, not fixed yet
 
-- A pair threshold without a ceiling, or with a very high one, on a cell that
-  cannot fire, such as `coincident_threshold(Two(model_type="active-H",
-  node=9), 0.0, ceiling=math.inf)`, stops with a solver error instead of
-  returning inf: the search doubles the conductance until it reaches one at
-  which the solver fails. With `ceiling=1e5` this call returns inf. 1.14.0
-  does the same (#429).
 - In the 45-compartment model, a current stimulus at an `input_node` other
   than 1 does not give the current its amplitude says:
   `msoaxon.run(Multi(), "sine", ..., amp, input_node=k)`, and the same for

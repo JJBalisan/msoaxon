@@ -86,7 +86,7 @@ shows which.
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
 | `"two"` | `Two()` |
-| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. A search refuses a cell that fires so (`FiresWithoutInputError`, #430), and `ap_amplitude` measures its `peak_above_rest` from the soma's voltage just before the step. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
+| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: a run gives the same numbers, with a `msoaxon.NotAtRestWarning` once a call; a search on a cell whose start fires is refused (see "Wrong input that now raises"). Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. A search refuses a cell that fires so (`FiresWithoutInputError`, #430), and `ap_amplitude` measures its `peak_above_rest` from the soma's voltage just before the step. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
@@ -217,6 +217,7 @@ Four more, in the coincidence searches and the cells:
 | a search or a spike test on a 45-compartment cell with `node=1`, as `coincidence.threshold("multi", 0.0, node=1)`: the ordinary pair threshold and the rheobase were `inf`, since the spike test compared the soma with itself | `coincidence.coincident_threshold(Multi(node=1), 0.0)` is a `ValueError` that says so. Give a `node` from 2 up. `msoaxon.run` and the measures that test no spike still take `Multi(node=1)` |
 | `multi.membrane(-60.0, rebalance_rest="False")`: any value that Python takes as true rebalanced the cell, this text too | a `ValueError`: `rebalance_rest` must be `True` or `False`. It is raised when the membrane is built: by `multi.membrane`, or by the first run or search of `Multi(membrane={"rebalance_rest": "False"})` |
 | `coincidence.threshold("two", -6.0)`, a plain pair with a delay below −5 ms: 95.5 nS, with the second EPSG starting before the run | `coincidence.coincident_threshold(Two(), -6.0)` is a `ValueError`; a delay of exactly −5 ms is taken. The same in `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`. The threshold searches with `events=synaptic.PairSource()` refused such an onset already; the event trials of `spike_probability` still move it to 0 ms |
+| `coincidence.threshold("multi", 0.0, v0=-60.0)`, a search on a 45-compartment cell whose start fires a spike in the far axon before the input: 46.748 nS, for the cell as that spike left it | `coincidence.coincident_threshold(Multi(v0=-60.0), 0.0)` raises `msoaxon.FiresWithoutInputError`, a `ValueError`, which names the compartment that crossed the criterion. The searches read every compartment before the input starts. `Multi(v0=-63.0)`, which does not cross it, is searched as before. Add `rebalance_rest=True` to the membrane for a cell at rest at that voltage |
 | `coincidence.best_delay("two", span=5.5)`, which searches such delays | `coincidence.lowest_threshold(Two(), span=5.5)` is a `ValueError`: without `events` the `span` is 5 ms at most |
 
 ## Names that are gone
@@ -294,6 +295,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 |---|---|
 | `coincidence.threshold("two", 0.1, rel_tol=1e-3)` | `coincidence.coincident_threshold(Two(), 0.1, rel_tol=1e-3)` |
 | `coincidence.threshold("two", 0.1, model_kw={"max_step": 0.01})` | `coincidence.coincident_threshold(Two(), 0.1, max_step=0.01)` |
+| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
 | `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, th0)` |
@@ -422,11 +424,18 @@ number:
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
 | `synaptic.synaptic(SynParams(t_end=20.006))`: an end between two points of the 0.01 ms grid | last point 20.01 ms, 6.4775 at 20.008 ms | last point 20.00 ms, 0 at 20.008 ms |
+| `somatic.spike_amplitude("multi", 6000.0, v0=-55.0)["peak_above_rest"]`, now `somatic.ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest`: measured from the soma's voltage just before the step, where the cell does not start at rest | 20.347 mV | 33.329 mV |
+| the same with `v0=-75.0` | 41.045 mV | 34.236 mV |
 | `coincidence.best_delay("two", span=3.0)`, now `coincidence.lowest_threshold(Two(), span=3.0)` | 84.1 nS at 2.35 ms | 47.757 nS at 0.0007 ms |
 | the same with `span=2.1` | 95.5 nS at 1.49 ms | 47.757 nS at 0.0007 ms |
 | `coincidence.probability_trials("multi", [-0.2, 0.2], 65.0, stim="EPSGbilateral", input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0, model_kw={"mem": multi.membrane(-68.0, morph=multi.with_dendrites())})`, now `coincidence.spike_probability(Multi(morph=multi.with_dendrites()), [-0.2, 0.2], 65.0, input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0)` | 1, 1 | 0, 1 |
 | the same with the delay `np.array([0.2], dtype=np.float16)`, the mirror-image sites 46 and 51, and 52.95 nS | 1 | 0 |
 
+- The `peak_above_rest` rows: where a `Multi` does not start at rest (a v0
+  other than −68 mV without `rebalance_rest`), the soma has left v0 by the
+  time of the step, and the peak is now measured from the soma's voltage just
+  before the step. Where the cell starts at rest it is the peak above v0, as
+  before. The 1.14.0 numbers of these two rows are from its exact mode.
 - The `lowest_threshold` rows: with a `span` above the default 0.5 ms the
   search of a plain pair could miss the dip near delay 0 and end on a side dip
   or on the flat part of the curve. Where the threshold at delay 0 is finite,
